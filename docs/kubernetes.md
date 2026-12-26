@@ -54,7 +54,7 @@ Neither image sets where its program listens. By default the API listens on `127
 
 ## Running it
 
-It needs Docker, with about 8 GiB of memory for its virtual machine on a Mac; `just kind-up` downloads the pinned `kind` and `kubectl` into `~/.cache/slm-ocr/tools/` once and checks their SHA-256s.
+It needs Docker, with about 8 GiB of memory for its virtual machine on a Mac; `just kind-up` downloads the pinned `kind` and `kubectl` into `~/.cache/slm-ocr/tools/` once and checks their SHA-256s. It runs on macOS and Linux only: no Windows builds of the two are pinned.
 
 ```sh
 just kind-up        # the local registry, the cluster, its fake GPUs and its platform
@@ -394,6 +394,8 @@ The base declares what is scraped, as the [Prometheus Operator](https://promethe
 | Every engine pod | `PodMonitor` `engine` | 8000, where requests go too | `engine` | vLLM's queue gauges, `vllm:num_requests_waiting` and `_running` |
 | KEDA's operator, in `keda` | `ServiceMonitor` `keda-operator`, in `monitoring` | 8080 | `keda-operator` | What each trigger read, and errors |
 
+Neither the job store nor the gateway is scraped.
+
 Each series has the target's namespace as `namespace`, which the engine's trigger and the dashboards read, and its pod as `pod`. KEDA names the scaled object's namespace `namespace` too; its monitor sets `honorLabels`, so that `keda_scaler_*{namespace="slm-ocr"}` is the stack's and the operator's own target keeps `namespace="keda"`. No monitor sets an interval: Prometheus's own applies, 5 s on kind.
 
 **The reference's engine is scraped by nothing** and its scaler's query asks for a label that its Prometheus does not write ([A1](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/00-reference-analysis.md)); here a test on kind fails if a target is missing or down.
@@ -510,7 +512,7 @@ At the median `always` adds 0.4 to 1.4 ms to a submission, the sum of its two ro
 
 Earlier runs on the Mac, writing as fast as they go, measured 1.42 to 1.53 × of anonymous memory and 6.1 to 7.6 × of volume, and an [earlier CI run](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51775465879/job/160062456000) 4.43 × of volume at 88 MiB/s. `just kind-measure` fails if the volume passes its claim at 25 MiB/s or less.
 
-**Cluster up.** `just kind-up` took 581 s from nothing on the Mac: filling the registry 435 s over its network, creating the cluster 111 s with the node image's pull, and the platform 35 s. With the registry filled and the node image present it took 64 s in an earlier run. On CI's runner it took 130 s: 47 s, 40 s and 43 s.
+**Cluster up.** `just kind-up` took 581 s from nothing on the Mac: filling the registry 435 s over its network, creating the cluster 111 s with the node image's pull, and the platform 35 s. With the registry filled and the node image present it took 64 s in an earlier run. On CI's runner it took 130 s: 47 s, 40 s and 43 s. All of these are from [pull request #154](https://github.com/daharalabs/slm-ocr-pipeline/pull/154), before Grafana and Envoy Gateway joined the platform.
 
 ## The pins under `deploy/`
 
@@ -550,7 +552,7 @@ Most tests on kind run with [KEDA paused](#scaling), one API, one worker and one
 - applying the overlay again leaves the replicas scaled by hand;
 - [the network policies](#network-policies): from the API, the worker, the job store, Prometheus and fresh pods in the stack's, another, `monitoring` and `keda` namespaces, each connection to the stack's ports and to a server outside it is open or dropped as the table says, the DNS answers, and the policies were made before any workload;
 - [the job store's own checks](#the-job-store), for which the workers are stopped;
-- [the gateway](#the-gateway): it is programmed and its proxy runs as above on the CPU node; the contract suite passes through it over TLS; what is outside `/v1/jobs` is 404 from it and a plain-HTTP request gets no answer; an answer 20 s after its request passes, with the network policies and without them.
+- [the gateway](#the-gateway): it is programmed and its proxy runs as above on the CPU node; the contract suite passes through it over TLS; what is outside `/v1/jobs` is 404 from it and a plain-HTTP request gets no answer; a call without a valid [API key](#api-keys) is answered 401 and never reaches the API, a key added or deleted takes effect with no restart, and no key is found in a log; an answer 20 s after its request passes, with the network policies and without them.
 
 [The exit evidence](#from-zero-and-back) runs with KEDA scaling, and so do the [scaling](#scaling) tests:
 
