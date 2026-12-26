@@ -12,8 +12,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use deadpool_redis::{Connection, Manager, Pool, PoolError, Runtime};
-use redis::AsyncConnectionConfig;
+use redis::aio::ConnectionLike;
 use redis::streams::StreamInfoGroupsReply;
+use redis::{AsyncConnectionConfig, ErrorKind, Pipeline, ServerError, Value};
 
 use admission::Admission;
 pub use documents::{DocumentStore, MAX_DOCUMENT_BYTES, RedisDocuments};
@@ -55,6 +56,10 @@ pub enum StoreError {
     /// as a full server refuses a write.
     #[error("the job store did not do it: {0}")]
     Server(#[from] redis::RedisError),
+    /// The job's transaction was sent, and whether it queued the job is not
+    /// known: a reply was lost, or the replies do not show that nothing ran.
+    #[error("the job store may or may not have queued the job: {0}")]
+    OutcomeUnknown(#[source] redis::RedisError),
     /// The server's memory is at or over the mark for new documents.
     #[error("the job store uses {used} of its {max} bytes, at or over the mark for new documents")]
     MemoryShort {
@@ -156,6 +161,59 @@ fn unreadable(error: redis::RedisError, corrupt: impl FnOnce() -> StoreError) ->
     } else {
         StoreError::Server(error)
     }
+}
+
+/// Run `transaction`, an atomic pipeline, and judge it by each of the server's
+/// replies. The client library's own reading of a transaction reports a refused
+/// `MULTI` as it reports a discarded transaction, though the commands then run
+/// one by one, and it drops what a refused `EXEC` says.
+async fn run_transaction(
+    connection: &mut Connection,
+    transaction: &Pipeline,
+) -> Result<(), StoreError> {
+    // The replies to `MULTI`, to each command as it is queued and to `EXEC`.
+    let replies = connection
+        .req_packed_commands(transaction, 0, transaction.len() + 2)
+        .await
+        .map_err(StoreError::OutcomeUnknown)?;
+    transaction_result(replies)
+}
+
+/// What a transaction's replies say was done. Only one that was begun and then
+/// discarded, which `EXEC` says with `EXECABORT`, certainly ran nothing.
+fn transaction_result(mut replies: Vec<Value>) -> Result<(), StoreError> {
+    let executed = replies.pop();
+    let mut queued = replies.into_iter();
+    let begun = queued.next();
+    let unknown = |error: ServerError| StoreError::OutcomeUnknown(error.into());
+    match (begun, executed) {
+        (Some(Value::Okay), Some(Value::Array(results))) => {
+            first_error(results).map_or(Ok(()), |error| Err(unknown(error)))
+        }
+        (Some(Value::Okay), Some(Value::ServerError(error))) if error.code() == "EXECABORT" => {
+            // A command refused as it was queued says why.
+            Err(StoreError::Server(
+                first_error(queued).unwrap_or(error).into(),
+            ))
+        }
+        (Some(Value::ServerError(error)), _) | (_, Some(Value::ServerError(error))) => {
+            Err(unknown(error))
+        }
+        _ => Err(StoreError::OutcomeUnknown(
+            (
+                ErrorKind::UnexpectedReturnType,
+                "the replies to a transaction cannot be read",
+            )
+                .into(),
+        )),
+    }
+}
+
+fn first_error(replies: impl IntoIterator<Item = Value>) -> Option<ServerError> {
+    replies.into_iter().find_map(|reply| match reply {
+        Value::ServerError(error) => Some(error),
+        _ => None,
+    })
 }
 
 fn corrupt(job_id: &JobId, reason: String) -> StoreError {
@@ -269,36 +327,35 @@ impl JobStore {
     ///
     /// # Errors
     ///
-    /// The server could not be reached or refused the write. A refusal while the
-    /// commands are queued, as a full server's (`OOM`), discards the whole
-    /// transaction, and then there is neither a record nor an entry. Other
-    /// errors promise less: a command that fails while the transaction runs does
-    /// not undo the others, and a reply lost after `EXEC` leaves the job queued.
+    /// No connection could be had, or the server discarded the whole
+    /// transaction, as a full server does (`OOM`): there is then neither a
+    /// record nor an entry. Any other failure after the transaction was sent is
+    /// [`StoreError::OutcomeUnknown`]: a command that fails while the
+    /// transaction runs does not undo the others, a reply lost after `EXEC`
+    /// leaves the job queued, and with `MULTI` refused each command runs on its
+    /// own.
     pub async fn enqueue(&self, job_id: &JobId, created_at: RecordTime) -> Result<(), StoreError> {
         let record = JobRecord {
             created_at,
             state: JobState::Queued,
         };
         let key = self.keys.record(job_id);
-        let mut connection = self.connections.get().await?;
-        let () = redis::pipe()
+        let mut transaction = redis::pipe();
+        transaction
             .atomic()
             .cmd("HSET")
             .arg(&key)
             .arg(record.to_fields())
-            .ignore()
             .cmd("EXPIRE")
             .arg(&key)
             .arg(self.job_ttl.as_secs())
-            .ignore()
             .cmd("XADD")
             .arg(self.keys.stream())
             .arg("*")
             .arg("job_id")
-            .arg(job_id.as_str())
-            .ignore()
-            .query_async(&mut connection)
-            .await?;
+            .arg(job_id.as_str());
+        let mut connection = self.connections.get().await?;
+        run_transaction(&mut connection, &transaction).await?;
         tracing::info!(job_id = %job_id, "the job is queued");
         Ok(())
     }
