@@ -1,20 +1,22 @@
 """Which of CI's jobs a change has to run, and whether the run passed.
 
-    python3 scripts/ci_jobs.py decide   writes `kind=true` or `kind=false`
+    python3 scripts/ci_jobs.py decide   writes `kind=...` and `mcp=...`
     python3 scripts/ci_jobs.py gate     fails unless every job ended as it should
 
-``decide`` is the ``changes`` job of ``ci.yml``: it says whether the jobs on kind
-have anything to test. On ``main``, by hand, on anything but a pull request and
-on a pull request into another branch than ``main`` (``BASE``) they do. On a
-pull request into ``main`` they do unless every path it changes is known to be
-unrelated to them, so a path this file does not name runs them, as does a
+``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
+``false``, whether the jobs on kind (``kind``) and the MCP tool's job on macOS
+(``mcp``) have anything to test. On ``main``, by hand, on anything but a pull
+request and on a pull request into another branch than ``main`` (``BASE``) they
+do. On a pull request into ``main`` each does unless every path it changes is
+known to be unrelated to it, so a path its lists do not name runs it, as does a
 comparison that fails.
 
 ``gate`` is ``ci-ok``: it reads ``NEEDS``, the workflow's ``toJSON(needs)``, and
-passes if every job succeeded. A job named in ``SKIPPABLE`` may also have been
-skipped, if ``changes`` succeeded and said `kind=false`. ``ci-ok`` fails a
-failed or cancelled job by itself before it runs this, as this file is the pull
-request's own copy; what is left to it is to judge the skips.
+passes if every job succeeded. ``SKIPPABLE`` holds ``job=output`` pairs: such a
+job may also have been skipped, if ``changes`` succeeded and said ``false`` in
+that output. ``ci-ok`` fails a job that neither succeeded nor was skipped by
+itself before it runs this, as this file is the pull request's own copy; what is
+left to it is to judge the skips.
 
 Both run on the runner's own Python, with the standard library alone.
 """
@@ -28,10 +30,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-# What the jobs on kind read, run or build from. A name that ends in "/" is a
-# directory and all that is in it. Each of these runs the jobs, though a
-# directory below is unrelated.
-DEPENDENCIES = (
+# In each list, a name that ends in "/" is a directory and all that is in it.
+
+# What the jobs on kind read, run or build from. Each of these runs them, though
+# a directory of KIND_UNRELATED holds it.
+KIND_DEPENDENCIES = (
     # The jobs themselves, and this decision.
     ".github/workflows/ci.yml",
     "scripts/ci_jobs.py",
@@ -67,9 +70,8 @@ DEPENDENCIES = (
     "contracts/",
 )
 
-# What the jobs on kind cannot depend on. A path in neither list runs them.
-UNRELATED = (
-    # Documentation, plans, records and licence texts.
+# Documentation, plans, records and licence texts, which no job here depends on.
+_DOCUMENTS = (
     "AGENTS.md",
     "CLAUDE.md",
     "CONTRIBUTING.md",
@@ -81,17 +83,17 @@ UNRELATED = (
     "plans/",
     "results/",
     "mkdocs.yml",
-    # Packages that are in no image and that no test on kind imports.
-    "benchmarks/",
-    "targets/",
-    # Tests and settings of checks that other jobs run.
+)
+
+# Settings of checks that other jobs run, and the repository's other settings on
+# GitHub.
+_OTHER_SETTINGS = (
     "scripts/tests/",
     "typings/",
     "deny.toml",
     "cliff.toml",
     ".editorconfig",
     ".pre-commit-config.yaml",
-    # The repository's other settings on GitHub.
     ".github/ISSUE_TEMPLATE/",
     ".github/dependabot.yml",
     ".github/pull_request_template.md",
@@ -99,6 +101,71 @@ UNRELATED = (
     ".github/workflows/pr-title.yml",
     ".github/workflows/release.yml",
 )
+
+# What the jobs on kind cannot depend on. A path in neither list runs them.
+KIND_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    # Packages that are in no image and that no test on kind imports.
+    "benchmarks/",
+    "targets/",
+)
+
+# What the MCP tool's job reads or runs: `uv sync --locked` and `just test-mcp`,
+# with no Docker, model or Rust. Each of these runs it, though a directory of
+# MCP_UNRELATED holds it.
+MCP_DEPENDENCIES = (
+    # The job itself, and this decision.
+    ".github/workflows/ci.yml",
+    "scripts/ci_jobs.py",
+    # The recipe, and the environment: the manifest of every workspace member,
+    # and the lock. The root manifest also holds pytest's settings.
+    "justfile",
+    ".python-version",
+    "pyproject.toml",
+    "uv.lock",
+    "benchmarks/pyproject.toml",
+    "contract-suite/pyproject.toml",
+    "core/pyproject.toml",
+    "services/worker/pyproject.toml",
+    "targets/modal/pyproject.toml",
+    # The tool, its tests and their coverage settings.
+    "clients/mcp/",
+    # The plugin that those settings load into every run of pytest.
+    "core/tests/onnx_runtime_off.py",
+    # The in-memory implementation that the tests run against, and the documents
+    # and results of the contract that it and they read.
+    "contract-suite/",
+    "contracts/",
+)
+
+# What the MCP tool's job cannot depend on. A path in neither list runs it.
+MCP_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    # The pipeline, the services and the targets, which the tool does not import,
+    # and the scripts, which its recipe does not run.
+    "benchmarks/",
+    "core/",
+    "services/",
+    "targets/",
+    "scripts/",
+    # Rust, images, the cluster and the servers the other tests start.
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "deploy/",
+    "compose.yaml",
+    "simulator/",
+)
+
+# The two decisions, each by the name of its output.
+LISTS = {
+    "kind": (KIND_DEPENDENCIES, KIND_UNRELATED),
+    "mcp": (MCP_DEPENDENCIES, MCP_UNRELATED),
+}
 
 
 def _listed(path: str, entries: Iterable[str]) -> bool:
@@ -108,12 +175,13 @@ def _listed(path: str, entries: Iterable[str]) -> bool:
     )
 
 
-def affecting(paths: Iterable[str]) -> list[str]:
-    """Those of ``paths`` that can change what the jobs on kind do."""
+def affecting(paths: Iterable[str], job: str = "kind") -> list[str]:
+    """Those of ``paths`` that can change what the jobs of ``job`` do."""
+    dependencies, unrelated = LISTS[job]
     return [
         path
         for path in paths
-        if _listed(path, DEPENDENCIES) or not _listed(path, UNRELATED)
+        if _listed(path, dependencies) or not _listed(path, unrelated)
     ]
 
 
@@ -136,25 +204,32 @@ def changed_paths() -> list[str]:
     return [name for name in names.split("\0") if name]
 
 
-def _runs_the_jobs_on_kind(event: str, base: str) -> bool:
+def _compared(event: str, base: str) -> list[str] | None:
+    """The paths that decide which jobs run, or nothing if they all do."""
     if event != "pull_request":
-        print(f"the event is {event!r}, not a pull request: the jobs run")
-        return True
-    # A skip holds only against a base that has passed them, as main has. Another
-    # branch may not have, and a change of base to main starts no new run.
+        print(f"the event is {event!r}, not a pull request: every job runs")
+        return None
+    # A skip holds only against a base that has passed the jobs, as main has.
+    # Another branch may not have, and a change of base to main starts no new run.
     if base != "main":
-        print(f"the base is {base!r}, not main: the jobs run")
-        return True
+        print(f"the base is {base!r}, not main: every job runs")
+        return None
     try:
         paths = changed_paths()
     except (OSError, UnicodeError, subprocess.CalledProcessError) as error:
-        print(f"::warning::the change could not be compared, so they run: {error}")
-        return True
+        print(f"::warning::the change could not be compared, so all run: {error}")
+        return None
     if not paths:
-        print("no changed path was found: the jobs run")
+        print("no changed path was found: every job runs")
+        return None
+    return paths
+
+
+def _runs(job: str, paths: list[str] | None) -> bool:
+    if paths is None:
         return True
-    found = affecting(paths)
-    print(f"{len(found)} of {len(paths)} changed paths can affect the jobs on kind")
+    found = affecting(paths, job)
+    print(f"{job}: {len(found)} of {len(paths)} changed paths can affect its jobs")
     for path in found:
         print(f"  {path!r}")
     return bool(found)
@@ -162,10 +237,11 @@ def _runs_the_jobs_on_kind(event: str, base: str) -> bool:
 
 def decide() -> None:
     event, base = os.environ.get("EVENT", ""), os.environ.get("BASE", "")
-    kind = "true" if _runs_the_jobs_on_kind(event, base) else "false"
-    print(f"kind={kind}")
+    paths = _compared(event, base)
+    outputs = [f"{job}={'true' if _runs(job, paths) else 'false'}" for job in LISTS]
+    print(*outputs)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        output.write(f"kind={kind}\n")
+        output.writelines(f"{line}\n" for line in outputs)
 
 
 def complaints(needs: Mapping[str, Any], skippable: Sequence[str]) -> list[str]:
@@ -173,16 +249,18 @@ def complaints(needs: Mapping[str, Any], skippable: Sequence[str]) -> list[str]:
     if not needs:
         return ["no job's result was given"]
     changes = needs.get("changes", {})
-    unaffected = (
-        changes.get("result") == "success"
-        and changes.get("outputs", {}).get("kind") == "false"
-    )
+    decided = changes.get("result") == "success"
+    outputs = changes.get("outputs", {})
+    # A job may be skipped only on the word of the output named for it.
+    unaffected = {
+        job
+        for job, _, output in (entry.partition("=") for entry in skippable)
+        if decided and outputs.get(output) == "false"
+    }
     found: list[str] = []
     for name, job in needs.items():
         result = job.get("result")
-        if result == "success":
-            continue
-        if result == "skipped" and name in skippable and unaffected:
+        if result == "success" or (result == "skipped" and name in unaffected):
             continue
         found.append(f"the job {name} finished with {result!r}")
     return found
