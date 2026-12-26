@@ -651,9 +651,14 @@ def test_a_late_answer_is_passed_through_without_the_policies_too(
 # body without end: the API would end a stopped upload after its own 10 s.
 
 
-def _stalled(sent: bytes) -> tuple[float, bytes]:
-    """Send ``sent`` over TLS on a port forward of its own and nothing after it;
-    the seconds until the connection is closed, and what was answered."""
+def _stalled(rest: bytes) -> tuple[float, bytes]:
+    """Begin a ``POST /echo`` with the ``contract`` client's key, send ``rest``
+    of it over TLS on a port forward of its own and nothing after that; the
+    seconds until the connection is closed, and what was answered. The key is
+    added here, so that no failure prints it among a function's arguments."""
+    head = (
+        f"POST /echo HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {_key()}\r\n"
+    )
     trusted = ssl.create_default_context(cafile=CA)
     with forwarded() as url:
         host, port = url.removeprefix("https://").split(":")
@@ -662,7 +667,7 @@ def _stalled(sent: bytes) -> tuple[float, bytes]:
             trusted.wrap_socket(plain, server_hostname=host) as held,
         ):
             began = time.monotonic()
-            held.sendall(sent)
+            held.sendall(head.encode() + rest)
             received = b""
             with contextlib.suppress(ConnectionResetError, ssl.SSLError, TimeoutError):
                 while chunk := held.recv(4096):
@@ -673,12 +678,11 @@ def _stalled(sent: bytes) -> tuple[float, bytes]:
 def test_a_request_that_stops_arriving_is_ended_after_75_s(echo: None) -> None:
     with client() as gate:
         _ready_to_answer(gate, "/echo")
-    head = (
-        f"POST /echo HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {_key()}\r\n"
-    )
     cases = {
-        "in its body": f"{head}Content-Length: 100\r\n\r\n0123456789".encode(),
-        "in its headers": head.encode(),
+        # Ten bytes of the hundred it says it has.
+        "in its body": b"Content-Length: 100\r\n\r\n0123456789",
+        # No blank line, so more headers may come.
+        "in its headers": b"",
     }
     with ThreadPoolExecutor(len(cases)) as pool:
         ended = dict(zip(cases, pool.map(_stalled, cases.values()), strict=True))
