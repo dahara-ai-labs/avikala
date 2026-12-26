@@ -135,4 +135,4 @@ A credential is sent only to the target in `SLM_OCR_MCP_URL`: over `https`, or o
 
 ## How it is tested
 
-The tool's tests run in CI on Linux, macOS and Windows (the job `mcp`, or `just test-mcp`). An MCP client from the official SDK starts `slm-ocr-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter. That client is driven by a test, not by a model.
+The tool's tests run in CI on Linux, macOS and Windows (the jobs `mcp` and `mcp (macos-15)`, or `just test-mcp`). On a pull request into `main` the macOS job runs only if the change can affect the tool, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/ci_jobs.py) lists; on every commit on `main` it runs. An MCP client from the official SDK starts `slm-ocr-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter. That client is driven by a test, not by a model.
