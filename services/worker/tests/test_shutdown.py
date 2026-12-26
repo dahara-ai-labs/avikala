@@ -101,7 +101,9 @@ def test_an_attempt_past_the_deadline_is_ended_and_handed_back_for_another(
             await until(lambda: second.parsed, within=3)
             assert deliveries(valkey) == [1]
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -136,7 +138,10 @@ def test_an_entry_that_the_read_under_way_brings_is_handed_back(
         parser = ScriptedParser()
         config = settings(valkey_url, engine)
         async with working(config, parser) as running:
-            await until(lambda: valkey.info("clients")["blocked_clients"] == 1)
+            await until(
+                lambda: valkey.info("clients")["blocked_clients"] == 1,
+                seen=lambda: valkey.info("clients")["blocked_clients"],
+            )
             running.stop.request()
             submit(valkey)
             async with asyncio.timeout(5):
@@ -172,7 +177,10 @@ def test_a_job_being_handed_back_when_the_order_comes_is_handed_back_once(
             engine.status = 503
             released = rigged(running).shut("release")
             gate.set()
-            await until(lambda: "release" in rigged(running).calls)
+            await until(
+                lambda: "release" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             running.stop.request()
             await asyncio.sleep(1.3)
             released.set()
@@ -235,7 +243,7 @@ def test_a_heartbeat_that_waits_on_the_job_store_holds_up_no_hand_back(
             store = rigged(running)
             await until(lambda: parser.parsed)
             store.shut("touch")
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             running.stop.request()
             async with asyncio.timeout(BOUND):
                 await running.task
@@ -267,11 +275,11 @@ def test_a_reader_that_waits_on_a_touch_holds_up_no_hand_back(
             # After a failed heartbeat the reader touches too, before it takes
             # anything back.
             store.failing["touch"] = redis.ConnectionError("gone")
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             del store.failing["touch"]
             store.calls.clear()
             store.shut("touch")
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             running.stop.request()
             async with asyncio.timeout(BOUND):
                 await running.task
@@ -302,15 +310,15 @@ def test_every_wait_of_a_stop_comes_out_of_one_bound(
         )
         async with working(config, parser, store_class=Rigged) as running:
             store = rigged(running)
-            await until(lambda: len(parser.parsed) == 2)
+            await until(lambda: len(parser.parsed) == 2, seen=lambda: parser.parsed)
             # A read that does not return, a hand-back under way that fails,
             # and an attempt that runs on.
             store.shut("reclaim")
-            await until(lambda: "reclaim" in store.calls)
+            await until(lambda: "reclaim" in store.calls, seen=lambda: store.calls)
             engine.status = 503
             store.failing["release"] = redis.ConnectionError("gone")
             gate.set()
-            await until(lambda: "release" in store.calls)
+            await until(lambda: "release" in store.calls, seen=lambda: store.calls)
             running.stop.request()
             async with asyncio.timeout(BOUND):
                 await running.task
@@ -326,7 +334,9 @@ def test_a_start_that_the_job_store_holds_up_does_not_hold_a_stop(
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
             store = rigged(running)
             store.shut("delete_idle_consumers")
-            await until(lambda: "delete_idle_consumers" in store.calls)
+            await until(
+                lambda: "delete_idle_consumers" in store.calls, seen=lambda: store.calls
+            )
             running.stop.request()
             async with asyncio.timeout(BOUND):
                 await running.task
@@ -358,7 +368,7 @@ def test_a_stop_hands_back_no_entry_that_another_worker_has(
             await until(lambda: parser.parsed)
             [(entry_id, _, _, _)] = pending(valkey)
             valkey.xclaim(STREAM, "workers", "other", 0, [entry_id])
-            await until(lambda: parser.ended == ["job-1"])
+            await until(lambda: parser.ended == ["job-1"], seen=lambda: parser.ended)
             running.stop.now()
             async with asyncio.timeout(BOUND):
                 await running.task
@@ -408,7 +418,10 @@ def test_an_order_to_stop_while_the_job_store_is_away_at_startup_is_obeyed(
         config = settings(valkey_url, engine)
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
             rigged(running).failing["ensure_group"] = redis.ConnectionError("gone")
-            await until(lambda: "ensure_group" in rigged(running).calls)
+            await until(
+                lambda: "ensure_group" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             running.stop.request()
             async with asyncio.timeout(10):
                 await running.task
@@ -604,7 +617,10 @@ def test_a_hand_back_that_never_ends_does_not_hold_the_worker(
             engine.status = 503
             rigged(running).failing["release"] = redis.ConnectionError("gone")
             gate.set()
-            await until(lambda: "release" in rigged(running).calls)
+            await until(
+                lambda: "release" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             running.stop.request()
             async with asyncio.timeout(8):
                 await running.task

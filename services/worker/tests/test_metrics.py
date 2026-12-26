@@ -35,6 +35,7 @@ from worker_support import (
     Server,
     drained,
     idle_for,
+    left,
     pending,
     record,
     status,
@@ -120,13 +121,16 @@ def test_attempts_are_counted_by_how_they_ended(
         parser.answers["crash"] = DocumentFault("crashed", "it crashed")
         config = settings(valkey_url, engine, WORKER_SHUTDOWN_TIMEOUT="1")
         async with working(config, parser, metrics=metrics) as running:
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
             # The job store has each job's end before the worker reads its reply.
-            await until(lambda: read(metrics, "attempts_running") == 0)
+            await until(
+                lambda: read(metrics, "attempts_running") == 0,
+                seen=lambda: read(metrics, "attempts_running"),
+            )
             assert read(metrics, "engine_ready") == 1
             parser.hold("held")
             submit(valkey, "held")
-            await until(lambda: "held" in parser.parsed)
+            await until(lambda: "held" in parser.parsed, seen=lambda: parser.parsed)
             assert read(metrics, "attempts_running") == 1
             running.stop.request()
             async with asyncio.timeout(10):
@@ -170,7 +174,7 @@ def test_nothing_of_a_job_or_its_document_is_in_the_metrics(
             report(pages=1, requests=1, retries=0),
         )
         async with working(settings(valkey_url, engine), parser, metrics=metrics):
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
 
     play(scenario())
 
@@ -193,7 +197,10 @@ def test_an_attempt_that_failed_and_is_to_be_taken_back_is_left_pending(
         parser.answers["lost-process"] = Unanswered("it was killed")
         parser.answers["raises"] = RuntimeError("what the parser says")
         async with working(settings(valkey_url, engine), parser, metrics=metrics):
-            await until(lambda: ended(metrics).get("left_pending") == 2)
+            await until(
+                lambda: ended(metrics).get("left_pending") == 2,
+                seen=lambda: ended(metrics).get("left_pending"),
+            )
             assert read(metrics, "attempts_running") == 0
 
     play(scenario())
@@ -215,7 +222,10 @@ def test_a_fault_of_the_workers_own_leaves_the_attempt_pending(
             metrics=metrics,
         ) as running:
             rigged(running).failing["start"] = RuntimeError("a fault")
-            await until(lambda: ended(metrics) == {"left_pending": 1})
+            await until(
+                lambda: ended(metrics) == {"left_pending": 1},
+                seen=lambda: ended(metrics),
+            )
 
     play(scenario())
 
@@ -236,11 +246,13 @@ def test_a_job_with_nothing_left_to_do_is_counted_as_gone(
         parser = ScriptedParser()
         gate = parser.hold("during")
         async with working(settings(valkey_url, engine), parser, metrics=metrics):
-            await until(lambda: "during" in parser.parsed)
+            await until(lambda: "during" in parser.parsed, seen=lambda: parser.parsed)
             valkey.delete(record("during"))
             gate.set()
-            await until(lambda: drained(valkey))
-            await until(lambda: ended(metrics) == {"gone": 3})
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
+            await until(
+                lambda: ended(metrics) == {"gone": 3}, seen=lambda: ended(metrics)
+            )
 
     play(scenario())
 
@@ -261,8 +273,10 @@ def test_an_entry_delivered_too_often_of_a_finished_job_is_counted_as_gone(
     async def scenario() -> None:
         config = settings(valkey_url, engine, WORKER_MAX_ATTEMPTS="1")
         async with working(config, ScriptedParser(), metrics=metrics):
-            await until(lambda: drained(valkey))
-            await until(lambda: ended(metrics) == {"gone": 1})
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
+            await until(
+                lambda: ended(metrics) == {"gone": 1}, seen=lambda: ended(metrics)
+            )
 
     play(scenario())
 
@@ -285,8 +299,10 @@ def test_an_entry_that_another_consumer_has_is_counted_as_lost(
             await until(lambda: parser.parsed)
             [(entry_id, _, _, _)] = pending(valkey)
             valkey.xclaim(STREAM, "workers", "other", 0, [entry_id])
-            await until(lambda: parser.ended == ["job-1"])
-            await until(lambda: ended(metrics) == {"lost": 1})
+            await until(lambda: parser.ended == ["job-1"], seen=lambda: parser.ended)
+            await until(
+                lambda: ended(metrics) == {"lost": 1}, seen=lambda: ended(metrics)
+            )
 
     play(scenario())
 
@@ -314,7 +330,9 @@ def test_a_heartbeat_that_finds_the_entry_the_worker_just_finished_is_not_counte
         async with working(
             config, ScriptedParser(), store_class=SlowToHear, metrics=metrics
         ):
-            await until(lambda: ended(metrics) == {"succeeded": 1})
+            await until(
+                lambda: ended(metrics) == {"succeeded": 1}, seen=lambda: ended(metrics)
+            )
 
     play(scenario())
 
@@ -335,7 +353,9 @@ def test_an_entry_taken_back_is_counted(
         async with working(
             settings(valkey_url, engine), ScriptedParser(), metrics=metrics
         ):
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -350,7 +370,10 @@ def test_the_entry_a_stopping_worker_hands_back_from_its_read_is_counted(
     async def scenario() -> None:
         config = settings(valkey_url, engine)
         async with working(config, ScriptedParser(), metrics=metrics) as running:
-            await until(lambda: valkey.info("clients")["blocked_clients"] == 1)
+            await until(
+                lambda: valkey.info("clients")["blocked_clients"] == 1,
+                seen=lambda: valkey.info("clients")["blocked_clients"],
+            )
             running.stop.request()
             submit(valkey)
             async with asyncio.timeout(5):
@@ -400,11 +423,19 @@ def test_a_job_handed_back_after_its_parse_and_taken_on_again_counts_twice(
             await until(lambda: parser.parsed)
             engine.status = 503
             gate.set()
-            await until(lambda: ended(metrics) == {"handed_back": 1})
+            await until(
+                lambda: ended(metrics) == {"handed_back": 1},
+                seen=lambda: ended(metrics),
+            )
             assert read(metrics, "engine_ready") == 0
             engine.status = 200
-            await until(lambda: status(valkey) == "partial")
-            await until(lambda: read(metrics, "attempts_running") == 0)
+            await until(
+                lambda: status(valkey) == "partial", seen=lambda: status(valkey)
+            )
+            await until(
+                lambda: read(metrics, "attempts_running") == 0,
+                seen=lambda: read(metrics, "attempts_running"),
+            )
 
     play(scenario())
 

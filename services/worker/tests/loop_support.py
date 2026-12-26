@@ -27,7 +27,9 @@ RESULT = b'{"pages": []}'
 _SLOW_CALLBACK = 0.25
 # The name of the tasks that run a test's own steps, which are not judged by
 # that. A test waits for its calls to the job store and reads the metrics where
-# the worker runs, so how long its steps take says how loaded the machine is.
+# the worker runs, so how long its steps take says how loaded the machine is. A
+# coroutine of the product is therefore not awaited in such a task, but in one of
+# its own (``asyncio.create_task``), where it is judged.
 TEST_TASK = "test"
 # What asyncio says of a slow step of such a task starts like this.
 _STEP_OF_THE_TEST = re.compile(rf"Executing <Task \w+ name='{TEST_TASK}' ")
@@ -133,10 +135,9 @@ async def working(
     What made it stop of its own accord is raised there."""
     stop = Stop()
     asked = config.pipeline.engine
-    async with (
-        store_class(config) as store,
-        EngineClient(asked.base_url, asked.model) as client,
-    ):
+    store = store_class(config)
+    client = EngineClient(asked.base_url, asked.model)
+    try:
         worker = Worker(config, store, parser, engine or client, stop, **options)
         running = Running(worker, store, stop, asyncio.create_task(worker.run()))
         try:
@@ -146,18 +147,30 @@ async def working(
             if not running.faulted:
                 async with asyncio.timeout(20):
                     await running.task
+    finally:
+        # The product's own closing, each in a task of its own so that it is
+        # judged.
+        await asyncio.create_task(client.aclose())
+        await asyncio.create_task(store.aclose())
 
 
-async def until(condition: Callable[[], object], *, within: float = 10) -> None:
-    """Wait until ``condition`` is true."""
+async def until(
+    condition: Callable[[], object],
+    *,
+    within: float = 10,
+    seen: Callable[[], object] | None = None,
+) -> None:
+    """Wait until ``condition`` is true. A failure says what was waited for and,
+    with ``seen``, what there was instead, which a condition that compares does
+    not say by itself."""
     deadline = time.monotonic() + within
-    while not (seen := condition()):
+    while not condition():
         if time.monotonic() > deadline:
-            waited_for = inspect.getsource(condition).strip()
-            raise AssertionError(
-                f"still not true after {within:g} s: {waited_for} (it last "
-                f"answered {seen!r})"
-            )
+            message = f"still not true after {within:g} s: "
+            message += inspect.getsource(condition).strip()
+            if seen is not None:
+                message += f"; seen {seen()!r}"
+            raise AssertionError(message)
         await asyncio.sleep(0.02)
 
 

@@ -27,6 +27,7 @@ from worker_support import (
     deliveries,
     drained,
     hash_of,
+    left,
     pending,
     record,
     result,
@@ -59,11 +60,18 @@ def test_a_job_store_restarted_while_a_job_is_finished_is_asked_again(
             await until(lambda: parser.parsed)
             await asyncio.to_thread(server.stop)
             gate.set()
-            await until(lambda: rigged(running).calls.count("finish") >= 2)
+            await until(
+                lambda: rigged(running).calls.count("finish") >= 2,
+                seen=lambda: rigged(running).calls.count("finish"),
+            )
             await asyncio.to_thread(server.start)
             with client_of(server.url) as client:
                 valkey: Server = client
-                await until(lambda: status(valkey) == "succeeded", within=20)
+                await until(
+                    lambda: status(valkey) == "succeeded",
+                    within=20,
+                    seen=lambda: status(valkey),
+                )
         # Finished once, by the one attempt there was.
         assert parser.parsed == ["job-1"]
 
@@ -88,10 +96,15 @@ def test_a_read_that_fails_is_tried_again(
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
             store = rigged(running)
             store.failing["reclaim"] = redis.ConnectionError("to 127.0.0.1:16379")
-            await until(lambda: store.calls.count("reclaim") >= 3)
+            await until(
+                lambda: store.calls.count("reclaim") >= 3,
+                seen=lambda: store.calls.count("reclaim"),
+            )
             assert status(valkey) == "queued"
             del store.failing["reclaim"]
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -181,7 +194,9 @@ def test_a_user_who_may_not_do_a_step_costs_no_job_an_attempt(
     async def mended() -> None:
         parser = ScriptedParser()
         async with working(settings(restricted(), engine), parser):
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
         assert parser.parsed == ["job-1"]
 
     play(mended())
@@ -208,7 +223,7 @@ def test_a_user_who_may_not_delete_entries_leaves_a_finished_job_to_be_dropped(
     async def mended() -> None:
         parser = ScriptedParser()
         async with working(settings(restricted(), engine), parser):
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
         assert parser.parsed == []
 
     play(mended())
@@ -324,7 +339,7 @@ def test_a_dead_letter_the_store_refuses_stops_the_worker_and_keeps_the_job(
         parser = ScriptedParser()
         parser.answers["job-1"] = DocumentFault("crashed", "SIGSEGV")
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
 
     play(mended())
 
@@ -343,7 +358,10 @@ def test_a_dead_letter_refused_for_a_job_the_store_refuses_keeps_it_too(
         config = settings(valkey_url, engine)
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
             start = rigged(running).shut("start")
-            await until(lambda: "start" in rigged(running).calls)
+            await until(
+                lambda: "start" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             valkey.set(DEAD, "not a stream")
             start.set()
             assert DEAD in await running.fault()
@@ -371,7 +389,10 @@ def test_a_hand_back_the_store_refuses_is_logged_and_leaves_the_entry(
             engine.status = 503
             rigged(running).failing["release"] = redis.ResponseError("refused")
             gate.set()
-            await until(lambda: "the entry could not be handed back" in caplog.messages)
+            await until(
+                lambda: "the entry could not be handed back" in caplog.messages,
+                seen=lambda: caplog.messages,
+            )
 
     play(scenario())
 
@@ -407,7 +428,8 @@ def test_a_fault_of_the_workers_own_in_an_attempt_leaves_the_job_counted(
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
             rigged(running).failing["start"] = RuntimeError("the text of a reply")
             await until(
-                lambda: "the attempt failed within the worker" in caplog.messages
+                lambda: "the attempt failed within the worker" in caplog.messages,
+                seen=lambda: caplog.messages,
             )
 
     play(scenario())
@@ -435,7 +457,11 @@ def test_a_job_is_handed_back_once_an_outage_is_over(
             # Longer than a stopping worker would try for.
             await asyncio.sleep(3)
             del store.failing["release"]
-            await until(lambda: deliveries(valkey) == [0], within=15)
+            await until(
+                lambda: deliveries(valkey) == [0],
+                within=15,
+                seen=lambda: deliveries(valkey),
+            )
 
     play(scenario())
 
@@ -460,11 +486,11 @@ def test_a_hand_back_that_waits_holds_up_no_other_entrys_heartbeat(
         )
         async with working(config, parser, store_class=Rigged) as running:
             store = rigged(running)
-            await until(lambda: len(parser.parsed) == 2)
+            await until(lambda: len(parser.parsed) == 2, seen=lambda: parser.parsed)
             engine.status = 503
             released = store.shut("release")
             gate.set()
-            await until(lambda: "release" in store.calls)
+            await until(lambda: "release" in store.calls, seen=lambda: store.calls)
             await asyncio.sleep(3)
             [kept] = [idle for _, _, idle, count in pending(valkey) if count == 1]
             assert kept < 2000
@@ -489,7 +515,11 @@ def test_a_user_who_may_not_ping_is_told_why_the_worker_is_unready(
         async with working(
             settings(url, engine), ScriptedParser(), remind_every=1
         ) as running:
-            not_ready = running.worker.not_ready
+
+            def not_ready() -> asyncio.Task[str | None]:
+                # A task of its own, as the listener's, so that it is judged.
+                return asyncio.create_task(running.worker.not_ready())
+
             async with asyncio.timeout(5):
                 while await not_ready() == "the engine is not ready":
                     await asyncio.sleep(0.05)
@@ -508,7 +538,9 @@ def test_a_user_who_may_not_ping_is_told_why_the_worker_is_unready(
             assert len(lines()) == 3
             # The jobs are done all the same.
             submit(valkey)
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -524,7 +556,11 @@ def test_a_ping_that_fails_for_want_of_a_connection_is_not_called_refused(
     async def scenario() -> None:
         config = settings(valkey_url, engine)
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
-            not_ready = running.worker.not_ready
+
+            def not_ready() -> asyncio.Task[str | None]:
+                # A task of its own, as the listener's, so that it is judged.
+                return asyncio.create_task(running.worker.not_ready())
+
             async with asyncio.timeout(5):
                 while await not_ready() is not None:
                     await asyncio.sleep(0.05)
@@ -558,11 +594,17 @@ def test_once_the_reader_has_made_a_missed_heartbeat_good_it_reads_on(
             await until(lambda: parser.parsed)
             store.failing["touch"] = redis.ConnectionError("gone")
             # The heartbeat's, and then the reader's.
-            await until(lambda: store.calls.count("touch") >= 2)
+            await until(
+                lambda: store.calls.count("touch") >= 2,
+                seen=lambda: store.calls.count("touch"),
+            )
             del store.failing["touch"]
             submit(valkey, "next")
-            await until(lambda: status(valkey, "next") == "succeeded")
+            await until(
+                lambda: status(valkey, "next") == "succeeded",
+                seen=lambda: status(valkey, "next"),
+            )
             gate.set()
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
 
     play(scenario())

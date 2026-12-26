@@ -51,6 +51,7 @@ from worker_support import (
     hash_of,
     holders,
     idle_for,
+    left,
     pending,
     record,
     result,
@@ -87,7 +88,7 @@ def test_a_job_goes_from_queued_to_running_to_its_outcome(
             assert running["status"] == "running"
             assert running["started_at"]
             gate.set()
-            await until(lambda: status(valkey) == ends)
+            await until(lambda: status(valkey) == ends, seen=lambda: status(valkey))
 
         assert parser.documents == [b"%PDF-"]
 
@@ -126,7 +127,10 @@ def test_a_job_that_never_ends_holds_one_slot_and_no_more(
         parser.hold("stuck")
         config = settings(valkey_url, engine, WORKER_MAX_JOBS="2")
         async with working(config, parser):
-            await until(lambda: status(valkey, "quick") == "succeeded")
+            await until(
+                lambda: status(valkey, "quick") == "succeeded",
+                seen=lambda: status(valkey, "quick"),
+            )
             assert status(valkey, "stuck") == "running"
         # It was ended at the stop, and its job handed back.
         assert parser.ended == ["stuck"]
@@ -149,7 +153,10 @@ def test_no_more_attempts_run_at_once_than_the_worker_has_slots(
             # The worker never holds a job it is not working on.
             assert (parser.parsed, len(pending(valkey))) == (["first"], 1)
             gate.set()
-            await until(lambda: status(valkey, "second") == "succeeded")
+            await until(
+                lambda: status(valkey, "second") == "succeeded",
+                seen=lambda: status(valkey, "second"),
+            )
 
     play(scenario())
 
@@ -167,7 +174,9 @@ def test_the_entry_of_a_consumer_that_stopped_is_taken_after_the_claim_idle_time
             valkey_url, engine, WORKER_HEARTBEAT="1", WORKER_CLAIM_IDLE="3"
         )
         async with working(config, ScriptedParser()) as first:
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
             first.stop.now()
         submit(valkey, "left")
         taken_by(valkey, "gone")
@@ -180,7 +189,10 @@ def test_the_entry_of_a_consumer_that_stopped_is_taken_after_the_claim_idle_time
             await asyncio.sleep(2)
             assert holders(valkey) == ["gone"]
             assert parser.parsed == []
-            await until(lambda: status(valkey, "left") == "succeeded")
+            await until(
+                lambda: status(valkey, "left") == "succeeded",
+                seen=lambda: status(valkey, "left"),
+            )
             assert 2.9 <= time.monotonic() - since < 6
         assert hash_of(valkey, record("left"))["started_at"] == CREATED
 
@@ -215,7 +227,10 @@ def test_an_idle_entry_is_found_behind_more_than_ten_that_are_touched(
         since = time.monotonic()
         try:
             async with working(config, parser):
-                await until(lambda: status(valkey, "idle") == "succeeded")
+                await until(
+                    lambda: status(valkey, "idle") == "succeeded",
+                    seen=lambda: status(valkey, "idle"),
+                )
                 taken = time.monotonic() - since
         finally:
             toucher.cancel()
@@ -248,8 +263,12 @@ def test_a_handed_back_entry_is_taken_at_once(
             assert parser.parsed == []
             [back] = [e for e, consumer, _, _ in pending(valkey) if consumer == "other"]
             since = time.monotonic()
-            assert await running.store.release("other", back, 0)
-            await until(lambda: status(valkey, "back") == "succeeded")
+            release = running.store.release("other", back, 0)
+            assert await asyncio.create_task(release)
+            await until(
+                lambda: status(valkey, "back") == "succeeded",
+                seen=lambda: status(valkey, "back"),
+            )
             assert time.monotonic() - since < 2
         assert parser.parsed == ["back"]
 
@@ -277,7 +296,9 @@ def test_a_long_attempt_with_heartbeats_is_not_taken_by_another_worker(
                     assert deliveries(valkey) == [1]
                     await asyncio.sleep(0.5)
                 gate.set()
-                await until(lambda: status(valkey) == "succeeded")
+                await until(
+                    lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+                )
         assert second.parsed == []
 
     play(scenario())
@@ -302,18 +323,18 @@ def test_a_worker_whose_entry_is_taken_ends_its_attempt_and_finishes_nothing(
             async with working(config, second) as taking:
                 await until(lambda: second.parsed)
                 beats.set()
-                await until(lambda: first.ended == ["job-1"])
+                await until(lambda: first.ended == ["job-1"], seen=lambda: first.ended)
                 assert status(valkey) == "running"
                 assert holders(valkey) == [taking.worker.consumer]
-                assert (
-                    await lost.store.dead_letter(
-                        lost.worker.consumer, entry, DeadLetterReason.CRASHED, "no"
-                    )
-                    == "lost"
+                letting_go = lost.store.dead_letter(
+                    lost.worker.consumer, entry, DeadLetterReason.CRASHED, "no"
                 )
+                assert await asyncio.create_task(letting_go) == "lost"
                 assert (status(valkey), valkey.xlen(DEAD)) == ("running", 0)
                 gate.set()
-                await until(lambda: status(valkey) == "succeeded")
+                await until(
+                    lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+                )
 
     play(scenario())
 
@@ -330,10 +351,16 @@ def test_an_entry_taken_before_the_parse_starts_is_not_parsed(
         parser = ScriptedParser()
         async with working(config, parser, store_class=Rigged) as running:
             start = rigged(running).shut("start")
-            await until(lambda: "start" in rigged(running).calls)
+            await until(
+                lambda: "start" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             entry = only_entry(valkey)
             valkey.xclaim(STREAM, "workers", "other", 0, [entry.id])
-            await until(lambda: "touch" in rigged(running).calls)
+            await until(
+                lambda: "touch" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             await asyncio.sleep(0.2)
             start.set()
             await asyncio.sleep(0.5)
@@ -356,10 +383,10 @@ def test_an_outcome_is_not_written_once_the_entry_is_taken_during_an_outage(
         async with working(config, ScriptedParser(), store_class=Rigged) as running:
             store = rigged(running)
             store.failing["finish"] = redis.ConnectionError("gone")
-            await until(lambda: "finish" in store.calls)
+            await until(lambda: "finish" in store.calls, seen=lambda: store.calls)
             entry = only_entry(valkey)
             valkey.xclaim(STREAM, "workers", "other", 0, [entry.id])
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             # Past the wait before the next try, which is under 2 s by now.
             await asyncio.sleep(2)
             tried = store.calls.count("finish")
@@ -392,11 +419,16 @@ def test_a_reclaim_of_the_workers_own_entry_starts_no_second_attempt(
             entry = only_entry(valkey)
             for _ in range(attempts):
                 idle_for(valkey, entry, running.worker.consumer, 400)
-                await until(lambda: pending(valkey)[0][2] < 10_000)
+                await until(
+                    lambda: pending(valkey)[0][2] < 10_000,
+                    seen=lambda: pending(valkey)[0][2],
+                )
                 await asyncio.sleep(0.3)
             assert (parser.parsed, deliveries(valkey)) == (["job-1"], [1])
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -421,10 +453,13 @@ def test_a_reclaim_of_its_own_entry_that_is_gone_at_once_ends_the_attempt(
             entry = only_entry(valkey)
             touch = rigged(running).shut("touch")
             idle_for(valkey, entry, running.worker.consumer, 400)
-            await until(lambda: "touch" in rigged(running).calls)
+            await until(
+                lambda: "touch" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             valkey.xclaim(STREAM, "workers", "other", 0, [entry.id])
             touch.set()
-            await until(lambda: parser.ended == ["job-1"])
+            await until(lambda: parser.ended == ["job-1"], seen=lambda: parser.ended)
 
     play(scenario())
 
@@ -448,7 +483,7 @@ def test_an_outage_of_the_heartbeats_adds_no_attempt(
             store = rigged(running)
             await until(lambda: parser.parsed)
             store.failing["touch"] = redis.ConnectionError("gone")
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             entry = only_entry(valkey)
             idle_for(valkey, entry, running.worker.consumer, 400)
             store.calls.clear()
@@ -457,11 +492,13 @@ def test_an_outage_of_the_heartbeats_adds_no_attempt(
             assert "reclaim" not in store.calls
             del store.failing["touch"]
             store.calls.clear()
-            await until(lambda: "reclaim" in store.calls)
+            await until(lambda: "reclaim" in store.calls, seen=lambda: store.calls)
             assert store.calls.index("touch") < store.calls.index("reclaim")
             assert (parser.parsed, deliveries(valkey)) == (["job-1"], [1])
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -484,7 +521,7 @@ def test_a_job_store_paused_for_longer_than_the_claim_idle_time_costs_no_attempt
         parser = ScriptedParser()
         gates = [parser.hold(f"job-{number}") for number in range(held)]
         async with working(config, parser):
-            await until(lambda: len(parser.parsed) == held)
+            await until(lambda: len(parser.parsed) == held, seen=lambda: parser.parsed)
             valkey.client_pause(4500)
             # The server answers no command of anyone until the pause is over.
             await asyncio.sleep(6)
@@ -492,7 +529,7 @@ def test_a_job_store_paused_for_longer_than_the_claim_idle_time_costs_no_attempt
             assert deliveries(valkey) == [1] * held
             for gate in gates:
                 gate.set()
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
 
     play(scenario())
 
@@ -516,10 +553,14 @@ def test_attempts_that_fail_leave_the_job_to_be_taken_back_until_the_last(
             await asyncio.sleep(0.3)
             assert (status(valkey), deliveries(valkey)) == ("running", [1])
             parser.answers["job-1"] = Unanswered("it was killed")
-            await until(lambda: len(parser.parsed) == 2)
+            await until(lambda: len(parser.parsed) == 2, seen=lambda: parser.parsed)
             await asyncio.sleep(0.3)
             assert (status(valkey), deliveries(valkey)) == ("running", [2])
-            await until(lambda: status(valkey) == "failed", within=20)
+            await until(
+                lambda: status(valkey) == "failed",
+                within=20,
+                seen=lambda: status(valkey),
+            )
         assert len(parser.parsed) == 3
 
     play(scenario())
@@ -544,7 +585,7 @@ def test_a_fault_of_the_documents_own_is_given_up_on_at_once(
         parser = ScriptedParser()
         parser.answers["job-1"] = DocumentFault(reason, "SIGSEGV")
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
         assert len(parser.parsed) == 1
 
     play(scenario())
@@ -568,7 +609,7 @@ def test_an_entry_delivered_more_often_than_allowed_is_not_run(
         )
         parser = ScriptedParser()
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
         assert parser.parsed == []
 
     play(scenario())
@@ -587,7 +628,7 @@ def test_a_result_over_the_limit_fails_the_job_for_good(
         parser = ScriptedParser()
         parser.answers["job-1"] = ResultTooLarge("the result is too large")
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
 
     play(scenario())
 
@@ -610,7 +651,10 @@ def test_an_exception_of_the_parser_counts_as_an_attempt_and_is_logged_by_type(
         parser = ScriptedParser()
         parser.answers["broken"] = RuntimeError("the text of the document")
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey, "fine") == "succeeded")
+            await until(
+                lambda: status(valkey, "fine") == "succeeded",
+                seen=lambda: status(valkey, "fine"),
+            )
         assert (status(valkey, "broken"), deliveries(valkey)) == ("running", [1])
 
     play(scenario())
@@ -634,7 +678,7 @@ def test_an_exception_of_the_parser_on_the_last_attempt_gives_the_job_up_at_once
         parser.answers["job-1"] = RuntimeError("the text of the document")
         config = settings(valkey_url, engine, WORKER_MAX_ATTEMPTS="1")
         async with working(config, parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
 
     play(scenario())
 
@@ -672,13 +716,17 @@ def test_an_attempt_the_engine_may_have_spoilt_is_handed_back(
             engine.status = 503
             gate.set()
             # Handed back: idle for the claim idle time, and not counted.
-            await until(lambda: deliveries(valkey) == [0])
+            await until(
+                lambda: deliveries(valkey) == [0], seen=lambda: deliveries(valkey)
+            )
             assert pending(valkey)[0][2] >= 60_000
             await asyncio.sleep(1.5)
             assert (parser.parsed, status(valkey)) == (["job-1"], "running")
             parser.answers.clear()
             engine.status = 200
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
         assert parser.parsed == ["job-1", "job-1"]
 
     play(scenario())
@@ -695,7 +743,7 @@ def test_a_failed_parse_with_the_engine_ready_is_final(
         parser = ScriptedParser()
         parser.answers["job-1"] = ParseFailed("recognition_failed", "all failed")
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
         assert parser.parsed == ["job-1"]
 
     play(scenario())
@@ -718,10 +766,15 @@ def test_an_engine_back_while_a_job_is_handed_back_takes_it_up_again(
             engine.status = 503
             released = rigged(running).shut("release")
             gate.set()
-            await until(lambda: "release" in rigged(running).calls)
+            await until(
+                lambda: "release" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             parser.answers.clear()
             engine.status = 200
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
             released.set()
         assert parser.parsed == ["job-1", "job-1"]
 
@@ -745,13 +798,18 @@ def test_a_count_that_cannot_be_read_as_an_entry_is_taken_back_is_asked_again(
         async with working(config, parser, store_class=Rigged) as running:
             store = rigged(running)
             store.failing["deliveries"] = redis.ConnectionError("gone")
-            await until(lambda: store.calls.count("deliveries") >= 2)
+            await until(
+                lambda: store.calls.count("deliveries") >= 2,
+                seen=lambda: store.calls.count("deliveries"),
+            )
             del store.failing["deliveries"]
             await until(lambda: parser.parsed)
             # Taken once, not left to be taken back and counted again.
             assert deliveries(valkey) == [2]
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -777,7 +835,10 @@ def test_a_hand_back_made_twice_takes_no_more_than_the_attempt_off_the_count(
             engine.status = 503
             store.lost_replies.add("release")
             gate.set()
-            await until(lambda: store.calls.count("release") == 2)
+            await until(
+                lambda: store.calls.count("release") == 2,
+                seen=lambda: store.calls.count("release"),
+            )
             await asyncio.sleep(0.2)
             # The first delivery, the dead worker's, stays counted.
             assert deliveries(valkey) == [1]
@@ -812,12 +873,19 @@ def test_a_count_set_back_twice_is_set_back_once(
             await until(lambda: parser.parsed)
             store.lost_replies.add("touch")
             idle_for(valkey, only_entry(valkey), running.worker.consumer, 400)
-            await until(lambda: store.calls.count("touch") == 2)
+            await until(
+                lambda: store.calls.count("touch") == 2,
+                seen=lambda: store.calls.count("touch"),
+            )
             await asyncio.sleep(0.2)
             assert deliveries(valkey) == [2]
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
-            await until(lambda: ended(metrics) == {"succeeded": 1})
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
+            await until(
+                lambda: ended(metrics) == {"succeeded": 1}, seen=lambda: ended(metrics)
+            )
 
     play(scenario())
 
@@ -855,11 +923,11 @@ def test_a_hand_back_being_retried_is_given_up_once_the_entry_is_taken_on_again(
             engine.status = 503
             store.failing["release"] = redis.ConnectionError("gone")
             gate.set()
-            await until(lambda: "release" in store.calls)
+            await until(lambda: "release" in store.calls, seen=lambda: store.calls)
             second = parser.hold("job-1")
             engine.status = 200
             idle_for(valkey, only_entry(valkey), running.worker.consumer, 400)
-            await until(lambda: len(parser.parsed) == 2)
+            await until(lambda: len(parser.parsed) == 2, seen=lambda: parser.parsed)
             # The job store answers again while the second attempt runs.
             del store.failing["release"]
             store.calls.clear()
@@ -869,8 +937,12 @@ def test_a_hand_back_being_retried_is_given_up_once_the_entry_is_taken_on_again(
             assert deliveries(valkey) == [1]
             assert pending(valkey)[0][2] < 300_000
             second.set()
-            await until(lambda: status(valkey) == "partial")
-            await until(lambda: ended(metrics) == {"partial": 1})
+            await until(
+                lambda: status(valkey) == "partial", seen=lambda: status(valkey)
+            )
+            await until(
+                lambda: ended(metrics) == {"partial": 1}, seen=lambda: ended(metrics)
+            )
         assert parser.ended == []
 
     play(scenario())
@@ -917,11 +989,11 @@ def test_an_order_to_stop_or_a_lost_entry_leaves_a_job_taken_on_again_unrun(
             engine.status = 503
             store.failing["release"] = redis.ConnectionError("gone")
             gate.set()
-            await until(lambda: "release" in store.calls)
+            await until(lambda: "release" in store.calls, seen=lambda: store.calls)
             engine.status = 200
             touch = store.shut("touch")
             idle_for(valkey, only_entry(valkey), running.worker.consumer, 400)
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             del store.failing["release"]
             if happens == "taken":
                 valkey.xclaim(STREAM, "workers", "other", 0, [only_entry(valkey).id])
@@ -976,11 +1048,11 @@ def test_an_entry_taken_on_again_as_a_stop_is_under_way_is_counted_once(
             engine.status = 503
             store.failing["release"] = redis.ConnectionError("gone")
             gate.set()
-            await until(lambda: "release" in store.calls)
+            await until(lambda: "release" in store.calls, seen=lambda: store.calls)
             reclaim = store.shut("reclaim")
             engine.status = 200
             store.calls.clear()
-            await until(lambda: "reclaim" in store.calls)
+            await until(lambda: "reclaim" in store.calls, seen=lambda: store.calls)
             idle_for(valkey, only_entry(valkey), running.worker.consumer, 400)
             running.stop.request()
             del store.failing["release"]
@@ -1022,12 +1094,16 @@ def test_a_job_finished_by_another_worker_is_left_as_it_is(
             await until(lambda: first.parsed)
             rigged(slow).shut("touch")
             async with working(config, second):
-                await until(lambda: status(valkey) == "succeeded")
+                await until(
+                    lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+                )
             finished = hash_of(valkey, record("job-1"))
             # The first worker has not learnt that its entry is gone.
             gate.set()
             step = "dead_letter" if isinstance(late, DocumentFault) else "finish"
-            await until(lambda: step in rigged(slow).calls)
+            await until(
+                lambda: step in rigged(slow).calls, seen=lambda: rigged(slow).calls
+            )
             await asyncio.sleep(0.3)
             assert hash_of(valkey, record("job-1")) == finished
             rigged(slow).gates.pop("touch").set()
@@ -1051,7 +1127,7 @@ def test_a_job_whose_record_has_expired_is_dropped(
     async def scenario() -> None:
         parser = ScriptedParser()
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
         assert parser.parsed == []
 
     play(scenario())
@@ -1069,7 +1145,7 @@ def test_a_job_whose_document_has_expired_fails(
     async def scenario() -> None:
         parser = ScriptedParser()
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
         assert parser.parsed == []
 
     play(scenario())
@@ -1098,7 +1174,9 @@ def test_a_malformed_entry_is_dead_lettered_and_the_worker_goes_on(
     async def scenario() -> None:
         parser = ScriptedParser()
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
         assert parser.parsed == ["job-1"]
 
     play(scenario())
@@ -1143,7 +1221,7 @@ def test_a_job_the_store_refuses_is_dead_lettered_and_others_finish(
 
     async def scenario() -> None:
         async with working(settings(valkey_url, engine), ScriptedParser()):
-            await until(lambda: drained(valkey))
+            await until(lambda: drained(valkey), seen=lambda: left(valkey))
 
     play(scenario())
 
@@ -1166,12 +1244,14 @@ def test_nothing_is_read_while_the_engine_is_not_ready(
         async with working(
             settings(valkey_url, engine), ScriptedParser(), remind_every=0.5
         ):
-            await until(lambda: len(engine.asked) >= 3)
+            await until(lambda: len(engine.asked) >= 3, seen=lambda: engine.asked)
             assert valkey.xlen(STREAM) == 1
             assert pending(valkey) == []
             assert status(valkey) == "queued"
             engine.status = 200
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -1187,9 +1267,12 @@ def test_the_engine_is_logged_as_unready_once_and_then_once_a_minute(
 
     async def scenario() -> None:
         async with working(settings(valkey_url, engine), ScriptedParser()):
-            await until(lambda: len(engine.asked) >= 3)
+            await until(lambda: len(engine.asked) >= 3, seen=lambda: engine.asked)
             engine.status = 200
-            await until(lambda: "the engine is ready" in caplog.messages)
+            await until(
+                lambda: "the engine is ready" in caplog.messages,
+                seen=lambda: caplog.messages,
+            )
 
     play(scenario())
 
@@ -1211,7 +1294,8 @@ def test_an_engine_too_slow_to_answer_is_not_ready(
             await until(
                 lambda: (
                     "the engine is not ready: no answer within 1 s" in caplog.messages
-                )
+                ),
+                seen=lambda: caplog.messages,
             )
             assert pending(valkey) == []
 
@@ -1274,7 +1358,9 @@ def test_a_parse_process_that_cannot_start_hands_the_job_back_and_stops_the_work
             # Counted as the first: the worker that could not start it cost none.
             assert deliveries(valkey) == [1]
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -1308,7 +1394,9 @@ def test_a_server_over_its_memory_limit_gives_its_jobs(
 
     async def scenario() -> None:
         async with working(settings(valkey_url, engine), ScriptedParser()):
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -1325,7 +1413,9 @@ def test_a_server_that_comes_back_empty_gets_its_group_again(
             valkey.flushall()
             await until(lambda: valkey.exists(STREAM) and valkey.xinfo_groups(STREAM))
             submit(valkey)
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -1347,9 +1437,13 @@ def test_idle_consumers_are_deleted_at_startup_and_then_again_and_again(
             tidy_every=0.2,
             consumer_idle=timedelta(milliseconds=200),
         ):
-            await until(lambda: "long-gone" not in consumers())
+            await until(
+                lambda: "long-gone" not in consumers(), seen=lambda: consumers()
+            )
             valkey.xgroup_createconsumer(STREAM, "workers", "gone-since")
-            await until(lambda: "gone-since" not in consumers())
+            await until(
+                lambda: "gone-since" not in consumers(), seen=lambda: consumers()
+            )
 
     play(scenario())
 
@@ -1367,7 +1461,10 @@ def test_a_tidying_that_fails_is_logged_and_tried_again(
         ) as running:
             store = rigged(running)
             store.failing["delete_idle_consumers"] = redis.ConnectionError("gone")
-            await until(lambda: store.calls.count("delete_idle_consumers") >= 3)
+            await until(
+                lambda: store.calls.count("delete_idle_consumers") >= 3,
+                seen=lambda: store.calls.count("delete_idle_consumers"),
+            )
 
     play(scenario())
 
@@ -1404,7 +1501,10 @@ def test_an_entry_taken_before_its_attempts_are_counted_is_left_alone(
         config = settings(valkey_url, engine, WORKER_CLAIM_IDLE="60")
         async with working(config, parser, store_class=Rigged) as running:
             count = rigged(running).shut("deliveries")
-            await until(lambda: "deliveries" in rigged(running).calls)
+            await until(
+                lambda: "deliveries" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             valkey.xclaim(STREAM, "workers", "other", 0, [only_entry(valkey).id])
             count.set()
             await asyncio.sleep(0.3)
@@ -1434,7 +1534,10 @@ def test_a_job_that_is_no_longer_this_workers_is_not_handed_back(
             valkey.xclaim(STREAM, "workers", "other", 0, [only_entry(valkey).id])
             engine.status = 503
             gate.set()
-            await until(lambda: "release" in rigged(running).calls)
+            await until(
+                lambda: "release" in rigged(running).calls,
+                seen=lambda: rigged(running).calls,
+            )
             await asyncio.sleep(0.2)
 
     play(scenario())
@@ -1480,7 +1583,7 @@ def test_the_parse_report_is_logged_with_the_job(
             "unreadable_document", "it cannot be read", report
         )
         async with working(settings(valkey_url, engine), parser):
-            await until(lambda: status(valkey) == "failed")
+            await until(lambda: status(valkey) == "failed", seen=lambda: status(valkey))
 
     play(scenario())
 
@@ -1513,12 +1616,19 @@ def test_taking_back_its_own_entry_through_an_outage_does_not_stop_the_worker(
             # its count back fails for a while.
             store.failing["touch"] = redis.ConnectionError("gone")
             idle_for(valkey, only_entry(valkey), running.worker.consumer, 400)
-            await until(lambda: store.calls.count("touch") >= 2)
+            await until(
+                lambda: store.calls.count("touch") >= 2,
+                seen=lambda: store.calls.count("touch"),
+            )
             del store.failing["touch"]
-            await until(lambda: deliveries(valkey) == [1])
+            await until(
+                lambda: deliveries(valkey) == [1], seen=lambda: deliveries(valkey)
+            )
             assert parser.parsed == ["job-1"]
             gate.set()
-            await until(lambda: status(valkey) == "succeeded")
+            await until(
+                lambda: status(valkey) == "succeeded", seen=lambda: status(valkey)
+            )
 
     play(scenario())
 
@@ -1544,7 +1654,7 @@ def test_an_order_to_stop_ends_the_retries_of_taking_back_its_own_entry(
             store = rigged(running)
             store.failing["touch"] = redis.ConnectionError("gone")
             idle_for(valkey, only_entry(valkey), running.worker.consumer, 400)
-            await until(lambda: "touch" in store.calls)
+            await until(lambda: "touch" in store.calls, seen=lambda: store.calls)
             running.stop.request()
             async with asyncio.timeout(10):
                 await running.task

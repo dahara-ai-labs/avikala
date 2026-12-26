@@ -125,6 +125,11 @@ def drained(valkey: Server) -> bool:
     return valkey.xlen(STREAM) == 0 and not pending(valkey)
 
 
+def left(valkey: Server) -> str:
+    """What is left of the jobs, for a failure that waited for none."""
+    return f"{valkey.xlen(STREAM)} in the stream, pending {pending(valkey)}"
+
+
 def dead_letters(valkey: Server) -> list[dict[str, str]]:
     """The entries of the dead-letter stream, the oldest first."""
     return [fields for _, fields in valkey.xrange(DEAD)]
