@@ -1356,21 +1356,29 @@ jobs:
     timeout-minutes: 5
     steps:
       # Here, and not in the script below, which is the pull request's own copy:
-      # what failed or was cancelled fails this job whatever the script says.
-      - name: Require that no job failed or was cancelled
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      # a job that neither succeeded nor was skipped fails this one whatever the
+      # script says. A job that no runner took ends as `abandoned`.
+      - name: Require that every job succeeded or was skipped
         env:
           NEEDS: ${{ toJSON(needs) }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$NEEDS"
-          echo "::error::a job failed or was cancelled"
-          exit 1
+          for result in $RESULTS; do
+            case $result in
+              success | skipped) ;;
+              *)
+                echo "::error::a job ended with '$result'"
+                exit 1
+                ;;
+            esac
+          done
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Require every job to have succeeded, or to have been skipped
+      - name: Require that every skip was called for
         env:
           NEEDS: ${{ toJSON(needs) }}
           # The jobs that may be skipped, each when the output of `changes`

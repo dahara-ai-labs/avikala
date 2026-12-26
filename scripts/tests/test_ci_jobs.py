@@ -250,12 +250,20 @@ def _in_the_repository(name: str) -> str | None:
     return origin.relative_to(ROOT).as_posix()
 
 
+def _files_of(name: str) -> set[str]:
+    """The files of the repository that importing ``name`` runs: the module's,
+    and the ``__init__.py`` of each package above it."""
+    parts = name.split(".")
+    prefixes = (".".join(parts[:end]) for end in range(1, len(parts) + 1))
+    return {path for prefix in prefixes if (path := _in_the_repository(prefix))}
+
+
 def test_what_the_tests_on_kind_import_is_a_dependency() -> None:
     deploy = ROOT / "deploy"
     sources = [*deploy.glob("tests/*.py"), *deploy.glob("slm_kube/*.py")]
     names = set[str]().union(*(_imported(path) for path in sources))
     imports = names - sys.stdlib_module_names
-    found = {path for name in imports if (path := _in_the_repository(name))}
+    found = set[str]().union(*(_files_of(name) for name in imports))
     assert "core/tests/large_documents.py" in found
     assert "deploy/slm_kube/gateway.py" in found
     assert ci_jobs.affecting(sorted(found)) == sorted(found)
@@ -279,8 +287,7 @@ def _imported_in_turn(files: list[Path]) -> set[str]:
             continue
         found.add(path)
         for name in _imported(ROOT / path) - sys.stdlib_module_names:
-            if module := _in_the_repository(name):
-                waiting.append(module)
+            waiting.extend(_files_of(name))
     return found
 
 
@@ -298,6 +305,9 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
         "contract-suite/src/slm_ocr_contract/memory/app.py",
         # Imported by the in-memory implementation, not by the tool's tests.
         "contract-suite/src/slm_ocr_contract/memory/documents.py",
+        # Run on the way to the modules above, though nothing names them.
+        "contract-suite/src/slm_ocr_contract/__init__.py",
+        "contract-suite/src/slm_ocr_contract/memory/__init__.py",
         "core/tests/onnx_runtime_off.py",
     } <= found
     assert ci_jobs.affecting(sorted(found), "mcp") == sorted(found)
@@ -510,7 +520,7 @@ def _needs(
         (_needs(decision="failure", **{"mcp-macos": "skipped"}), False),
         (_needs(**{"mcp-macos": "failure"}), False),
         (_needs(**{"mcp-macos": "cancelled"}), False),
-        # A result that is not one of GitHub's four, or none at all.
+        # What `needs` gives for a job that no runner took, and no result.
         (_needs(**{"mcp-macos": "abandoned"}), False),
         (_needs(**{"mcp-macos": ""}), False),
     ],
@@ -585,19 +595,59 @@ def test_the_workflows_gate_stands_for_every_job() -> None:
         assert skippable[name] in jobs["changes"]["outputs"], name
 
 
-def test_a_failed_or_cancelled_job_fails_the_gate_without_the_script() -> None:
+@pytest.mark.parametrize(
+    ("results", "passes"),
+    [
+        ("success success", True),
+        ("success skipped", True),
+        ("success failure", False),
+        ("cancelled success", False),
+        # A job that no runner took.
+        ("success abandoned skipped", False),
+        ("success a-result-added-later", False),
+    ],
+)
+def test_the_workflows_own_step_fails_any_other_result(
+    results: str, passes: bool
+) -> None:
+    """The step's own script, as the runner runs it."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("needs bash")
+    step = _jobs()["ci-ok"]["steps"][0]
+    done = subprocess.run(  # noqa: S603 - the workflow's own script
+        [bash, "-e", "-o", "pipefail", "-c", step["run"]],
+        check=False,
+        capture_output=True,
+        env={**os.environ, "NEEDS": "{}", "RESULTS": results},
+    )
+    assert (done.returncode == 0) is passes
+
+
+def test_a_job_that_did_not_end_well_fails_the_gate_without_the_script() -> None:
     """The script is the pull request's own copy, so the workflow fails such a
     run itself, before it checks anything out."""
     first, checkout, _ = _jobs()["ci-ok"]["steps"]
     assert "actions/checkout" in checkout["uses"]
     assert "uses" not in first
-    assert first["if"] == (
-        "${{ contains(needs.*.result, 'failure')"
-        " || contains(needs.*.result, 'cancelled') }}"
-    )
-    assert first["run"].splitlines()[-1] == "exit 1"
+    # It runs whatever the jobs did.
+    assert "if" not in first
+    assert first["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
     assert "scripts/" not in first["run"]
-    assert "continue-on-error" not in first
+
+
+def test_no_job_or_step_may_fail_without_failing_the_run() -> None:
+    """With ``continue-on-error`` a failed job reports ``success`` to ``ci-ok``,
+    and a failed step leaves its job succeeded."""
+    jobs = _jobs()
+    lenient = [name for name, job in jobs.items() if "continue-on-error" in job]
+    lenient += [
+        f"{name}: {step.get('name', step.get('run', step.get('uses')))}"
+        for name, job in jobs.items()
+        for step in job.get("steps", [])
+        if "continue-on-error" in step
+    ]
+    assert lenient == []
 
 
 def _uses_the_cluster(job: dict[str, Any]) -> bool:

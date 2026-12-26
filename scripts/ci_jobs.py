@@ -14,9 +14,9 @@ comparison that fails.
 ``gate`` is ``ci-ok``: it reads ``NEEDS``, the workflow's ``toJSON(needs)``, and
 passes if every job succeeded. ``SKIPPABLE`` holds ``job=output`` pairs: such a
 job may also have been skipped, if ``changes`` succeeded and said ``false`` in
-that output. ``ci-ok`` fails a failed or cancelled job by itself before it runs
-this, as this file is the pull request's own copy; what is left to it is to
-judge the skips.
+that output. ``ci-ok`` fails a job that neither succeeded nor was skipped by
+itself before it runs this, as this file is the pull request's own copy; what is
+left to it is to judge the skips.
 
 Both run on the runner's own Python, with the standard library alone.
 """
