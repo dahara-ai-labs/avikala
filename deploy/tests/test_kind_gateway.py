@@ -37,6 +37,7 @@ from kind_support import (
     get,
     is_ready,
     kubectl,
+    pod,
     pods,
     port_forward,
     sampling,
@@ -292,8 +293,18 @@ def test_the_proxy_has_the_limits_and_their_policies_are_accepted() -> None:
     assert _buckets() == [600, 600, 5]
     connections = _in_the_proxy("connection_limit.v3.ConnectionLimit")
     assert {c["max_connections"] for c in connections} == {"64"}
-    managers = _in_the_proxy("v3.HttpConnectionManager")
-    assert {m["request_timeout"] for m in managers if "request_timeout" in m} == {"75s"}
+    managers = [
+        m for m in _in_the_proxy("v3.HttpConnectionManager") if "request_timeout" in m
+    ]
+    assert {m["request_timeout"] for m in managers} == {"75s"}
+    idle = {m["common_http_protocol_options"]["idle_timeout"] for m in managers}
+    assert idle == {"60s"}
+    handshakes = [
+        node["transport_socket_connect_timeout"]
+        for node in _nodes(json.loads(_config_dump()))
+        if "transport_socket_connect_timeout" in node and "filters" in node
+    ]
+    assert handshakes == ["10s"]
 
 
 def test_a_client_over_its_limit_is_429_and_another_is_not() -> None:
@@ -358,6 +369,180 @@ def test_a_client_over_its_limit_is_429_and_another_is_not() -> None:
     assert _api_requests() == before + len(passed) + len(others), (
         "behaviour: the API counted a call that the gateway refused"
     )
+
+
+# Sent from a pod straight to the proxies' Service, as a client of a load
+# balancer is: kubectl port-forward, between the two, would change what a closed
+# connection looks like. It sends a document as the MCP tool does, with HTTPX,
+# and says what came of each attempt. The keys come on standard input.
+_REFUSED_UPLOADS = """
+import asyncio, json, ssl, sys
+
+import httpx
+
+given = json.load(sys.stdin)
+trusted = ssl.create_default_context(cadata=given["authority"])
+
+
+def client(key):
+    return httpx.AsyncClient(
+        base_url="https://api.slm-ocr.test",
+        verify=trusted,
+        headers={"Authorization": "Bearer " + key},
+        timeout=60,
+    )
+
+
+async def over_its_limit(key):
+    async with client(key) as reading:
+        for _ in range(20):
+            if (await reading.get("/v1/jobs/no-such-job")).status_code == 429:
+                return
+    raise SystemExit("precondition: the client was not over its limit")
+
+
+async def submit(key, size, agent):
+    document = b"%PDF-1.7".ljust(size, b"0")
+    async with client(key) as sending:
+        try:
+            answer = await sending.post(
+                "/v1/jobs",
+                files={"document": ("document", document)},
+                headers={"User-Agent": agent},
+            )
+        except httpx.HTTPError as error:
+            return type(error).__name__
+    return str(answer.status_code)
+
+
+async def main():
+    saw = []
+    for case in given["cases"]:
+        for _ in range(case["times"]):
+            if case["over_its_limit"]:
+                await over_its_limit(case["key"])
+            outcome = await submit(case["key"], case["size"], case["agent"])
+            saw.append([case["agent"], outcome])
+    print(json.dumps(saw))
+
+
+asyncio.run(main())
+"""
+# What a client may see of an answer that comes while it is still sending.
+_BROKEN = {"ReadError", "WriteError", "RemoteProtocolError"}
+
+
+@contextlib.contextmanager
+def _a_client_in_the_cluster() -> Generator[str]:
+    """A pod of the worker's image in the ``default`` namespace, which no network
+    policy closes, that resolves ``api.slm-ocr.test``, one of the certificate's
+    names, to the proxies' Service."""
+    worker = get("deployment", "worker", IN)["spec"]["template"]["spec"]
+    [container] = worker["containers"]
+    name = "refused-uploads"
+    manifest = pod(
+        name,
+        container["image"],
+        namespace="default",
+        nodeSelector={"slm-ocr.dev/pool": "cpu"},
+        hostAliases=[
+            {"ip": _service()["spec"]["clusterIP"], "hostnames": ["api.slm-ocr.test"]}
+        ],
+    )
+    try:
+        apply(manifest)
+        kubectl(
+            "wait",
+            f"pod/{name}",
+            "--namespace=default",
+            "--for=condition=Ready",
+            "--timeout=180s",
+        )
+        yield name
+    finally:
+        kubectl(
+            "delete",
+            "pod",
+            name,
+            "--namespace=default",
+            "--ignore-not-found",
+            "--wait",
+            "--timeout=120s",
+        )
+
+
+def _submissions() -> float:
+    """The submissions the API has counted."""
+    with port_forward(f"pod/{one_pod('api')}", 8082) as url:
+        text = httpx.get(f"{url}/metrics", timeout=30).text
+    return sum(
+        float(line.rsplit(" ", 1)[1])
+        for line in text.splitlines()
+        if line.startswith("slm_ocr_api_request_seconds_count{")
+        and 'operation="submitDocument"' in line
+    )
+
+
+def test_a_refused_submission_is_not_always_seen_as_refused() -> None:
+    """The gateway answers a call over its limit, or with a wrong key, once its
+    headers are in, and closes the connection soon after. A client that is still
+    sending a large document may see a broken connection in place of the answer,
+    as ``docs/kubernetes.md`` says. This records what one sees here."""
+    run = uuid.uuid4().hex
+    sizes = {"8 B": 8, "1 MiB": 1 << 20, "10 MiB": 10 << 20}
+    cases: list[dict[str, Any]] = [
+        {
+            "status": status,
+            "agent": f"refused-{run}-{status}-{size}",
+            "key": key,
+            "over_its_limit": status == "429",
+            "size": sizes[size],
+            "times": 3,
+        }
+        for status, key in (
+            ("429", _key("limit-test")),
+            ("401", api_keys.new_key()),
+        )
+        for size in sizes
+    ]
+    before = _submissions()
+    given = {"authority": CA.read_text(encoding="utf-8"), "cases": cases}
+    with _a_client_in_the_cluster() as name:
+        ran = kubectl(
+            "exec",
+            "--stdin",
+            "--namespace=default",
+            name,
+            "--",
+            "python",
+            "-c",
+            _REFUSED_UPLOADS,
+            stdin=json.dumps(given),
+            check=False,
+        )
+    assert ran.returncode == 0, ran.stderr
+    saw: list[list[str]] = json.loads(ran.stdout)
+    for case in cases:
+        outcomes = [outcome for agent, outcome in saw if agent == case["agent"]]
+        print(f"refused {case['status']}, {case['size']} bytes: {outcomes}")
+        allowed: set[str] = {case["status"]}
+        allowed |= set() if case["size"] == 8 else _BROKEN
+        wrong = (
+            "behaviour, or a token came back to the bucket (precondition): "
+            f"{case['status']}, {case['size']} bytes: {outcomes}"
+        )
+        assert len(outcomes) == 3, wrong
+        assert set(outcomes) <= allowed, wrong
+    # The gateway's own record: it answered each with the refusal.
+    logged = _access_log("user-agent", f"refused-{run}-", len(saw))
+    for case in cases:
+        answered = [
+            str(line["response_code"])
+            for line in logged
+            if line["user-agent"] == case["agent"]
+        ]
+        assert answered == [case["status"]] * 3, "behaviour"
+    assert _submissions() == before, "behaviour: the API got a refused submission"
 
 
 def _set_submissions_limit(requests: int) -> None:
@@ -647,57 +832,73 @@ def test_a_late_answer_is_passed_through_without_the_policies_too(
         _passes_a_late_answer(gate)
 
 
-# A request that stops arriving (C136), against the echo pod, which waits for a
-# body without end: the API would end a stopped upload after its own 10 s.
+# A request that stops arriving, and a connection with none (C136). A request
+# goes to the echo pod, which waits for a body without end: the API would end a
+# stopped upload after its own 10 s.
 
 
-def _stalled(rest: bytes) -> tuple[float, bytes]:
-    """Begin a ``POST /echo`` with the ``contract`` client's key, send ``rest``
-    of it over TLS on a port forward of its own and nothing after that; the
-    seconds until the connection is closed, and what was answered. The key is
-    added here, so that no failure prints it among a function's arguments."""
+def _held(tls: bool, rest: bytes | None) -> tuple[float, bytes]:
+    """Open a connection to the gateway on a port forward of its own and, with
+    ``tls``, do the handshake; with ``rest``, begin a ``POST /echo`` with the
+    ``contract`` client's key and send ``rest`` of it; then nothing. The seconds
+    until the connection is closed, and what was answered. The key is added
+    here, so that no failure prints it among a function's arguments."""
     head = (
         f"POST /echo HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {_key()}\r\n"
     )
     trusted = ssl.create_default_context(cafile=CA)
     with forwarded() as url:
         host, port = url.removeprefix("https://").split(":")
-        with (
-            socket.create_connection((host, int(port)), timeout=150) as plain,
-            trusted.wrap_socket(plain, server_hostname=host) as held,
-        ):
-            began = time.monotonic()
-            held.sendall(head.encode() + rest)
-            received = b""
-            with contextlib.suppress(ConnectionResetError, ssl.SSLError, TimeoutError):
-                while chunk := held.recv(4096):
-                    received += chunk
-            return time.monotonic() - began, received
+        began = time.monotonic()
+        received = b""
+        with socket.create_connection((host, int(port)), timeout=150) as plain:
+            held = trusted.wrap_socket(plain, server_hostname=host) if tls else plain
+            with held, contextlib.suppress(ConnectionResetError, ssl.SSLError):
+                if rest is not None:
+                    held.sendall(head.encode() + rest)
+                with contextlib.suppress(TimeoutError):
+                    while chunk := held.recv(4096):
+                        received += chunk
+        return time.monotonic() - began, received
 
 
-def test_a_request_that_stops_arriving_is_ended_after_75_s(echo: None) -> None:
+# Each case: whether it shakes hands, what it sends, and the gateway's limit.
+_HELD: dict[str, tuple[bool, bytes | None, int]] = {
+    # Ten bytes of the hundred it says it has.
+    "stopped in its body": (True, b"Content-Length: 100\r\n\r\n0123456789", 75),
+    # No blank line, so more headers may come.
+    "stopped in its headers": (True, b"", 75),
+    "with no request": (True, None, 60),
+    "with no handshake": (False, None, 10),
+}
+
+
+def test_a_connection_that_holds_still_is_ended_after_its_time(echo: None) -> None:
     with client() as gate:
         _ready_to_answer(gate, "/echo")
-    cases = {
-        # Ten bytes of the hundred it says it has.
-        "in its body": b"Content-Length: 100\r\n\r\n0123456789",
-        # No blank line, so more headers may come.
-        "in its headers": b"",
-    }
-    with ThreadPoolExecutor(len(cases)) as pool:
-        ended = dict(zip(cases, pool.map(_stalled, cases.values()), strict=True))
-    for where, (took, received) in ended.items():
+    with ThreadPoolExecutor(len(_HELD)) as pool:
+        running = {
+            what: pool.submit(_held, tls, rest)
+            for what, (tls, rest, _) in _HELD.items()
+        }
+    ended = {what: future.result() for what, future in running.items()}
+    for what, (took, received) in ended.items():
         status = received.partition(b"\r\n")[0]
-        print(f"a request stopped {where} ended after {took:.1f} s with {status!r}")
-    for where, (took, _) in ended.items():
-        assert took > 74, (
-            f"precondition: stopped {where}, the connection ended after {took:.1f} s, "
-            "before the gateway's 75 s, so something else ended it"
+        print(f"a connection {what} ended after {took:.1f} s with {status!r}")
+    for what, (took, _) in ended.items():
+        limit = _HELD[what][2]
+        assert took > limit - 1, (
+            f"precondition: {what}, it ended after {took:.1f} s, before the "
+            f"gateway's {limit} s, so something else ended it"
         )
-        assert took < 105, f"behaviour: stopped {where}, held for {took:.1f} s"
-    assert ended["in its body"][1].startswith(b"HTTP/1.1 408"), "behaviour"
+        assert took < limit + 30, f"behaviour: {what}, held for {took:.1f} s"
+    assert ended["stopped in its body"][1].startswith(b"HTTP/1.1 408"), "behaviour"
     # With its headers unfinished, closed with or without an answer.
-    assert ended["in its headers"][1][:12] in (b"", b"HTTP/1.1 408"), "behaviour"
+    assert ended["stopped in its headers"][1][:12] in (b"", b"HTTP/1.1 408"), (
+        "behaviour"
+    )
+    for what in ("with no request", "with no handshake"):
+        assert ended[what][1] == b"", "behaviour"
 
 
 # API keys (C133).
@@ -1023,6 +1224,114 @@ def test_a_bad_value_stored_before_the_policy_can_be_found_and_removed(
         _seconds_until(gate, leaked, 401, lambda: _set_key("early", None))
 
 
+# What a BackendTrafficPolicy may say of limits (C134).
+
+_LIMITS_POLICY = "slm-ocr-gateway-rate-limits"
+
+
+def _rules_now() -> list[Any]:
+    policy = get("backendtrafficpolicy", gateway.NAME, IN)
+    return policy["spec"]["rateLimit"]["local"]["rules"]
+
+
+def _patch_rules(rules: list[Any], *options: str) -> subprocess.CompletedProcess[str]:
+    """A change of the route's limits, which may be refused."""
+    patch = {"spec": {"rateLimit": {"local": {"rules": rules}}}}
+    return kubectl(
+        "patch",
+        "backendtrafficpolicy",
+        gateway.NAME,
+        IN,
+        "--type=merge",
+        f"--patch={json.dumps(patch)}",
+        *options,
+        check=False,
+    )
+
+
+def _limit(requests: int, *selectors: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "clientSelectors": list(selectors),
+        "limit": {"requests": requests, "unit": "Minute"},
+    }
+
+
+def _refused_limits(ran: subprocess.CompletedProcess[str]) -> bool:
+    return ran.returncode != 0 and _LIMITS_POLICY in ran.stderr
+
+
+def test_a_limit_the_proxies_cannot_take_is_refused_and_revocation_holds(
+    added: list[str],
+) -> None:
+    """Each of these values would leave the policy ``Accepted`` while the proxies
+    refused their route configuration, the keys with it, so none is stored."""
+    each = {"headers": [{"name": _CLIENT_HEADER, "type": "Distinct"}]}
+    post, put = {"methods": [{"value": "POST"}]}, {"methods": [{"value": "PUT"}]}
+
+    def header(name: str, kind: str = "Distinct", **value: str) -> dict[str, Any]:
+        return {"headers": [{"name": name, "type": kind} | value]}
+
+    refused = {
+        "a limit of none": _limit(0, each),
+        "two methods in a selector": _limit(
+            5, each | {"methods": [{"value": "POST"}, {"value": "PUT"}]}
+        ),
+        "a method in each of two selectors": _limit(5, each | post, put),
+        "an empty regular expression": _limit(
+            5, header(_CLIENT_HEADER, "RegularExpression", value="")
+        ),
+        "a header's name with a line break": _limit(5, header("a\nb")),
+    }
+    compiled = get("validatingadmissionpolicy", _LIMITS_POLICY)
+    checked = compiled.get("status", {}).get("typeChecking", {})
+    assert not checked.get("expressionWarnings"), checked
+    rules = _rules_now()
+
+    def in_force() -> bool | None:
+        ran = _patch_rules([refused["a limit of none"]], "--dry-run=server")
+        return True if _refused_limits(ran) else None
+
+    wait_until("the limits' policy to be in force", in_force, 120)
+    shut_out = api_keys.new_key()
+    added.append("shut-out")
+    with client(None) as gate:
+        _seconds_until(gate, shut_out, 404, lambda: _set_key("shut-out", shut_out))
+        try:
+            for what, rule in refused.items():
+                ran = _patch_rules([*rules, rule])
+                assert _refused_limits(ran), f"{what}: {ran.stdout}{ran.stderr}"
+            second = {
+                "apiVersion": "gateway.envoyproxy.io/v1alpha1",
+                "kind": "BackendTrafficPolicy",
+                "metadata": {"name": "second", "namespace": "slm-ocr"},
+                "spec": {
+                    "targetRefs": [
+                        {
+                            "group": "gateway.networking.k8s.io",
+                            "kind": "HTTPRoute",
+                            "name": "api",
+                        }
+                    ],
+                    "rateLimit": {"local": {"rules": [refused["a limit of none"]]}},
+                },
+            }
+            created = kubectl(
+                "create",
+                "--filename=-",
+                "--dry-run=server",
+                stdin=json.dumps(second),
+                check=False,
+            )
+            assert _refused_limits(created), created.stderr
+        finally:
+            # Nothing to undo, unless one of them was taken.
+            restored = _patch_rules(rules)
+        assert restored.returncode == 0, restored.stderr
+        # The proxies still take a change: a key deleted now is refused.
+        _seconds_until(gate, shut_out, 401, lambda: _set_key("shut-out", None))
+    assert _buckets() == [600, 600, 5]
+
+
 def _traces(key: str) -> tuple[str, ...]:
     """The forms in which a key could be written: whole, without its prefix, and
     in base64, as a Secret's data is."""
@@ -1058,9 +1367,9 @@ def _logs() -> dict[str, str]:
     return found
 
 
-def _access_log(path: str, lines: int) -> list[dict[str, Any]]:
-    """The proxy's access log's lines of calls to ``path``, once there are
-    ``lines`` of them: Envoy writes them every 10 s."""
+def _access_log(field: str, start: str, lines: int) -> list[dict[str, Any]]:
+    """The proxy's access log's lines whose ``field`` begins with ``start``, once
+    there are ``lines`` of them: Envoy writes them every 10 s."""
 
     def written() -> list[dict[str, Any]] | None:
         [proxy] = _proxies()
@@ -1074,11 +1383,11 @@ def _access_log(path: str, lines: int) -> list[dict[str, Any]]:
         found = [
             line
             for line in log_lines(said)
-            if str(line.get("x-envoy-origin-path", "")).startswith(path)
+            if str(line.get(field, "")).startswith(start)
         ]
         return found if len(found) >= lines else None
 
-    return wait_until(f"{lines} lines of {path} in the access log", written, 90)
+    return wait_until(f"{lines} lines of {start} in the access log", written, 90)
 
 
 def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
@@ -1117,7 +1426,7 @@ def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
     assert not any(trace in dump for key in keys for trace in _traces(key))
 
     # The access log has each call, with its path and without its query.
-    lines = _access_log(path, 5)
+    lines = _access_log("x-envoy-origin-path", path, 5)
     assert {line["x-envoy-origin-path"] for line in lines} == {path}
     answered = sorted(int(line["response_code"]) for line in lines)
     assert answered == [401, 401, 401, 404, 404]

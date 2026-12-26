@@ -201,6 +201,7 @@ Everything in the namespace is closed by default: a policy denies all ingress an
 | `EnvoyProxy` | `slm-ocr` | The proxies: their image by digest, the CPU pool, a read-only root, an access log without query strings; kind 1 replica with a `ClusterIP` Service, production 2 behind a `LoadBalancer` |
 | `SecurityPolicy` | `slm-ocr` | On the `Gateway`: every route needs an [API key](#api-keys) |
 | `ValidatingAdmissionPolicy` and its binding | `slm-ocr-gateway-api-keys` | The keys' Secret takes [no value the gateway cannot read](#api-keys) |
+| `ValidatingAdmissionPolicy` and its binding | `slm-ocr-gateway-rate-limits` | A `BackendTrafficPolicy` takes [no limit the proxies would refuse](#rate-limits) |
 | `HTTPRoute` | `api` | The path prefix `/v1/jobs` to the Service `api`, port 8080, with a timeout of 90 s |
 | `BackendTrafficPolicy` | `slm-ocr` | On the `HTTPRoute`: each client's [rate limits](#rate-limits) |
 | `ClientTrafficPolicy` | `slm-ocr` | TLS 1.2 at least, and [limits on clients](#limits-on-clients) |
@@ -315,7 +316,22 @@ A [`BackendTrafficPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/m
 
 **Over a limit** the gateway answers 429, with `local_rate_limited` as its body and `Retry-After`, and the API never sees the call. That answer, and those of calls let by, carry `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, of the bucket that refills slowest of those the call took from. The [MCP tool](mcp.md#waiting-retries-and-repeated-calls) sends such a call again.
 
-**Changing them.** Production's figures are in the base's `backendtrafficpolicy.yaml`; the kind overlay's `gateway-limits.yaml` replaces the whole list of rules, so an overlay with figures of its own lists every rule. A limit must be at least 1; to shut a client out, delete [its key](#api-keys). Add no other `BackendTrafficPolicy` without the same `rateLimit`: one on a rule of the route takes this one's place there. The render tests hold each overlay to the figures above and fail on a route with no limits, on a rule that counts by a header a client sets, and on such a policy, so change them with the figures. On a cluster, the `x-ratelimit-limit` of an answer says what the proxy holds that call to.
+**A large submission may not see the refusal.** The gateway refuses a call, over its limit (429) or with no valid key (401), as soon as its headers are in, then stops reading and closes the connection. Over HTTP/1.1, a client still sending a body can then get a broken connection in place of the answer. So the MCP tool reports a large document so refused as a submission whose outcome is unknown, and does not send it again, though no job was made ([#217](https://github.com/daharalabs/slm-ocr-pipeline/issues/217)). A test on kind sends documents of up to 10 MiB from a pod and records what it sees of each refusal.
+
+**Changing them.** Production's figures are in the base's `backendtrafficpolicy.yaml`; the kind overlay's `gateway-limits.yaml` replaces the whole list of rules, so an overlay with figures of its own lists every rule. To shut a client out, delete [its key](#api-keys), not its allowance. Add no other `BackendTrafficPolicy` without the same `rateLimit`: one on a rule of the route takes this one's place there. The render tests hold each overlay to the figures above and fail on a route with no limits, on a rule that counts by a header a client sets, on such a policy and on the values below, so change them with the figures. On a cluster, the `x-ratelimit-limit` of an answer says what the proxy holds that call to.
+
+**Some values would stop the gateway.** Envoy Gateway v1.10.1 takes each of these, reads the policy `Accepted` and sends it on, and the proxies would refuse their whole route configuration, the API keys with it: they would keep the one they had, so a key deleted from then on would still be taken, and a proxy started then would have no route. The [`ValidatingAdmissionPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/gateway/validatingadmissionpolicy-limits.yaml) `slm-ocr-gateway-rate-limits` refuses to create or update a `BackendTrafficPolicy` in `slm-ocr` with one:
+
+- a limit of 0 requests;
+- two methods in one rule, which make the same bucket twice;
+- a regular expression, for a header, path or query parameter: an empty one is such a value, the policy cannot tell which others Envoy compiles, and no limit here uses one;
+- a header's name that is not an HTTP token, such as one with a line break.
+
+The policy does not check a `BackendTrafficPolicy` stored before it was applied, or while it or its binding was gone. This checks one, and changes nothing:
+
+```sh
+kubectl annotate backendtrafficpolicy slm-ocr --namespace slm-ocr slm-ocr/check=1 --overwrite --dry-run=server
+```
 
 ### Limits on clients
 
@@ -325,12 +341,16 @@ The [`ClientTrafficPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/
 |---|---|---|
 | Connections at once, per proxy | 1,024 | 64 |
 | A request's arrival, from its first byte until its last is passed to the API | 75 s | 75 s |
+| A connection with no request in progress | 60 s | 60 s |
+| A TLS handshake | 10 s | 10 s |
 
-**Connections** are counted with a key or without one, and one over the limit is closed. A client with no key can therefore take all of a proxy's connections.
+**Connections** are counted with a key or without one, and one over the limit is closed. A client with no key can therefore take all of a proxy's connections, and keeps one for as long as it sends a request on it at least every 60 s.
 
-**A request that stops arriving** is ended after 75 s: answered 408, and its connection closed. The API has limits of its own on a [submission's body](api.md#submitting-a-document), 10 s without a byte and 60 s in all, which end a stopped upload first. The gateway's is what ends a request that stops in its headers. It also counts the time the API waits for a turn, up to 10 s, before it reads a body, which is why it is above the two together; a test fails if it is not. A connection that has begun no request is not held to it.
+**A request that stops arriving** is ended after 75 s, answered 408. Over HTTP/1.1 its connection is closed with it; over HTTP/2, which the listener offers too, only its stream ends, and the connection lasts until it is idle. The API has limits of its own on a [submission's body](api.md#submitting-a-document), 10 s without a byte and 60 s in all, which end a stopped upload first. The gateway's is what ends a request that stops in its headers. It also counts the time the API waits for a turn, up to 10 s, before it reads a body, which is why it is above the two together; a test fails if it is not.
 
-A test on kind has a request stopped in its headers, and one stopped in its body to a server that waits without end, each ended after 75 s.
+**An idle connection**, with no request in progress from the moment it opens, is closed after 60 s, and **one whose TLS handshake is not done** after 10 s; Envoy's own default for an idle connection is an hour. A client that polls is not cut off: the MCP tool waits at most 10 s between two reads of a job, and one that waits longer than 60 s opens a new connection.
+
+A test on kind, over HTTP/1.1, has a request stopped in its headers and one stopped in its body to a server that waits without end each ended after 75 s, a connection with no request closed after 60 s and one with no handshake after 10 s.
 
 ## Scaling
 

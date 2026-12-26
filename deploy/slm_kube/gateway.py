@@ -109,6 +109,19 @@ def api_body_timeout_default() -> int:
 
 
 @functools.cache
+def longest_poll_pause() -> float:
+    """The longest the MCP tool waits between two reads of a job, read from its
+    code."""
+    source = (ROOT / "clients" / "mcp" / "src" / "slm_ocr_mcp" / "target.py").read_text(
+        encoding="utf-8"
+    )
+    match = re.search(r"^ {4}longest: float = ([0-9.]+)$", source, re.MULTILINE)
+    if not match:
+        raise LookupError("target.py has no longest pause between polls")
+    return float(match[1])
+
+
+@functools.cache
 def job_store_response_timeout() -> int:
     """The longest the API waits for the job store to answer a command, which no
     setting changes."""
@@ -229,6 +242,26 @@ def _rules(policy: Object) -> list[dict[str, Any]]:
     return policy["spec"].get("rateLimit", {}).get("local", {}).get("rules", [])
 
 
+def _refused_by_the_proxies(
+    rule: dict[str, Any], selectors: list[dict[str, Any]]
+) -> list[str]:
+    """What of the rule Envoy Gateway would take and the proxies refuse, their
+    route configuration whole. The admission policy of the limits holds a cluster
+    to the same."""
+    problems: list[str] = []
+    if rule["limit"]["requests"] < 1:
+        problems.append("must allow at least 1 request")
+    # Each method makes a bucket of its own with the same descriptor.
+    if sum(len(s.get("methods", [])) for s in selectors) > 1:
+        problems.append("names more than one method")
+    matches = [
+        match for s in selectors for match in (*s.get("headers", []), s.get("path", {}))
+    ] + [match for s in selectors for match in s.get("queryParams", [])]
+    if any(match.get("type") == "RegularExpression" for match in matches):
+        problems.append("uses a regular expression")
+    return problems
+
+
 def _rule_problems(rules: list[dict[str, Any]], client_header: str) -> list[str]:
     """Why the rules would not limit each client by the ID of its key."""
     problems: list[str] = []
@@ -245,10 +278,11 @@ def _rule_problems(rules: list[dict[str, Any]], client_header: str) -> list[str]
         ]
         if rule.get("shadowMode"):
             problems.append(f"rule {at} is in shadow mode, which refuses nothing")
-        # A limit of 0 is not one Envoy takes, so Envoy Gateway would publish no
-        # change at all from then on.
-        if rule["limit"]["requests"] < 1:
-            problems.append(f"rule {at} must allow at least 1 request")
+        problems += [
+            f"rule {at} {problem}, which the proxies would refuse with every "
+            "route and key"
+            for problem in _refused_by_the_proxies(rule, selectors)
+        ]
         # A rule for each client's every request.
         for_each_client |= [set(s) for s in selectors] == [{"headers"}] and [
             (h["name"], h.get("type")) for h in headers
@@ -300,8 +334,10 @@ def limit_problems(objects: Manifests) -> list[str]:
 def client_limit_problems(overlay: Manifests) -> list[str]:
     """Why the gateway could lack a limit on its clients, or nothing (C136): no
     limit on connections, a request given no longer to arrive than the API may
-    take to read it, or a second ``ClientTrafficPolicy``, which on a listener
-    would take the place of the gateway's."""
+    take to read it, a connection that could idle for Envoy's hour or take as
+    long to shake hands, an idle one closed between a client's polls, or a second
+    ``ClientTrafficPolicy``, which on a listener would take the place of the
+    gateway's."""
     namespace = overlay.one("Gateway", NAME)["metadata"]["namespace"]
     policies = [o for o in overlay.objects if o["kind"] == "ClientTrafficPolicy"]
     problems = [
@@ -320,10 +356,20 @@ def client_limit_problems(overlay: Manifests) -> list[str]:
     reading = int(
         settings.get("API_SUBMISSION_WAIT", api_defaults()["API_SUBMISSION_WAIT"])
     ) + int(settings.get("API_BODY_TIMEOUT", api_body_timeout_default()))
-    given = spec.get("timeout", {}).get("http", {}).get("requestReceivedTimeout")
+    timeouts = spec.get("timeout", {})
+    given = timeouts.get("http", {}).get("requestReceivedTimeout")
     if given is None or _seconds(given) <= reading:
         problems.append(
             f"requestReceivedTimeout, {given}, is not above the API's {reading} s "
             "to take a body"
         )
+    idle = timeouts.get("http", {}).get("idleTimeout")
+    if idle is None or _seconds(idle) <= longest_poll_pause():
+        problems.append(
+            f"idleTimeout, {idle}, is not above the {longest_poll_pause():g} s "
+            "between a client's polls"
+        )
+    handshake = timeouts.get("tcp", {}).get("tlsHandshakeTimeout")
+    if handshake is None or _seconds(handshake) <= 0:
+        problems.append(f"tlsHandshakeTimeout, {handshake}, ends no handshake")
     return problems

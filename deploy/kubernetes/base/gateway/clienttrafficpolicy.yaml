@@ -24,3 +24,10 @@ spec:
   timeout:
     http:
       requestReceivedTimeout: 75s
+      # A connection with no request in progress, from when it opens, is closed
+      # after this; Envoy's default is an hour. Far above the 10 s that the MCP
+      # tool waits at most between two reads of a job.
+      idleTimeout: 60s
+    tcp:
+      # And one whose TLS handshake is not done, after this.
+      tlsHandshakeTimeout: 10s
