@@ -980,9 +980,12 @@ def _selections() -> dict[str, str]:
 def test_each_kind_job_runs_its_own_tests() -> None:
     assert _selections() == {
         "kubernetes (workloads)": (
-            "not (test_kind_scaling or test_kind_monitoring) and not test_kind_gateway"
+            "not (test_kind_exit or test_kind_scaling or test_kind_monitoring)"
+            " and not test_kind_gateway"
         ),
-        "kubernetes (scaling)": "test_kind_scaling or test_kind_monitoring",
+        "kubernetes (scaling)": (
+            "test_kind_exit or test_kind_scaling or test_kind_monitoring"
+        ),
         "kubernetes-gateway": "test_kind_gateway",
     }
 
