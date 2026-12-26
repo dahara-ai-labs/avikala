@@ -1056,8 +1056,9 @@ jobs:
   # have something new to say, the measurements of its job store. Nothing leaves
   # the runner.
   # The tests on kind, in two jobs side by side, each on a cluster of its own:
-  # the scaling and the scraping in one, everything else in the other, but the
-  # gateway's, which have the job `kubernetes-gateway` to themselves.
+  # the exit evidence, the scaling and the scraping in one, everything else in the
+  # other, but the gateway's, which have the job `kubernetes-gateway` to
+  # themselves.
   kubernetes:
     name: kubernetes (${{ matrix.shard }})
     needs: changes
@@ -1071,9 +1072,9 @@ jobs:
       matrix:
         include:
           - shard: workloads
-            select: not (test_kind_scaling or test_kind_monitoring) and not test_kind_gateway
+            select: not (test_kind_exit or test_kind_scaling or test_kind_monitoring) and not test_kind_gateway
           - shard: scaling
-            select: test_kind_scaling or test_kind_monitoring
+            select: test_kind_exit or test_kind_scaling or test_kind_monitoring
     env:
       # List every test, show what the passing ones print, and run this shard's.
       PYTEST_ADDOPTS: >-

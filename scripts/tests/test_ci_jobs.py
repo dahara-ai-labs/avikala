@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -454,3 +455,62 @@ def test_every_job_on_kind_waits_for_the_decision() -> None:
         assert jobs[name].get("if") == SKIP_CONDITION, name
         assert name in skippable, name
         assert name in gate["needs"], name
+
+
+def _selections() -> dict[str, str]:
+    """The ``-k`` of each run of ``just kind-test`` in CI, by job and shard."""
+    found: dict[str, str] = {}
+    for name, job in _jobs().items():
+        if not any(s.get("run") == "just kind-test" for s in job.get("steps", [])):
+            continue
+        selected = job["env"]["PYTEST_ADDOPTS"].partition("-k ")[2].strip().strip('"')
+        for shard in job.get("strategy", {}).get("matrix", {}).get("include", [{}]):
+            found[f"{name} {shard.get('shard', '')}".strip()] = selected.replace(
+                "${{ matrix.select }}", shard.get("select", "")
+            )
+    return found
+
+
+def _collected(*arguments: str) -> set[str]:
+    """The tests on kind that pytest would run with ``arguments``."""
+    environment = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    listing = subprocess.run(  # noqa: S603 - this interpreter, on the tests on kind
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "deploy/tests",
+            "-m",
+            "kubernetes",
+            "--collect-only",
+            "-q",
+            "--no-cov",
+            "-p",
+            "no:cacheprovider",
+            *arguments,
+        ],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    # 5 is pytest's "nothing collected", which the assertions report better.
+    assert listing.returncode in (0, 5), listing.stdout + listing.stderr
+    return {line for line in listing.stdout.splitlines() if "::" in line}
+
+
+def test_every_test_on_kind_runs_in_exactly_one_job() -> None:
+    """A selection that misses a test leaves it never run, and two that share one
+    run it twice. pytest itself reads each job's ``-k``."""
+    every = _collected()
+    assert every
+    selections = _selections()
+    assert len(selections) > 1, selections
+    runs = Counter(
+        test
+        for expression in selections.values()
+        for test in _collected("-k", expression)
+    )
+    assert {test: runs[test] for test in every if runs[test] != 1} == {}
