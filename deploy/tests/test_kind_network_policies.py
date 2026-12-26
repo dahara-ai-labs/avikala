@@ -10,7 +10,8 @@ where one to a port that nothing listens on is answered at once; the two are tol
 apart, and only the first counts as refused. The tests of the other modules run
 with the policies in place too: they show that the allowed flows carry jobs, and
 KEDA's operator reading the job store; the gateway's tests, the contract suite
-among them, show that its proxies still reach the API.
+among them, show that its proxies still reach the API. The last test puts back
+the two policies of an earlier version and applies these manifests over them.
 
 A proxy's image has no shell to try a connection from, so a pod with the labels
 Envoy Gateway gives its proxies, beside them, stands for one: what it reaches and
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from subprocess import CompletedProcess
 
 import pytest
+import yaml
 
 from kind_jobs import api_client
 from kind_support import (
@@ -34,8 +36,9 @@ from kind_support import (
     pod,
     pods,
     scale,
+    wait_until,
 )
-from slm_kube import NAMESPACE, gateway
+from slm_kube import NAMESPACE, OVERLAYS, cluster, gateway, manifests, tools
 
 pytestmark = pytest.mark.kubernetes
 
@@ -379,3 +382,117 @@ def test_no_workload_is_older_than_a_policy() -> None:
     assert workloads
     # Times of one format, so their order as text is their order in time.
     assert max(policies) <= min(workloads)
+
+
+# The two policies that let every pod open the API's port, as the manifests had
+# them up to v0.6.0.
+_PORT_8080 = [{"port": 8080}]
+_EARLIER: list[dict[str, object]] = [
+    {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "api-from-anyone", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "api"}},
+            "policyTypes": ["Ingress"],
+            "ingress": [{"ports": _PORT_8080}],
+        },
+    },
+    {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "to-the-api", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Egress"],
+            "egress": [
+                {
+                    "to": [
+                        {
+                            "podSelector": {
+                                "matchLabels": {"app.kubernetes.io/name": "api"}
+                            }
+                        }
+                    ],
+                    "ports": _PORT_8080,
+                }
+            ],
+        },
+    },
+]
+_LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
+
+
+def _apply_objects(objects: list[dict[str, object]], *options: str) -> None:
+    kubectl("apply", *options, "--filename=-", stdin=yaml.safe_dump_all(objects))
+
+
+def _make_it_the_earlier_version(how: str) -> None:
+    """The two policies as an earlier version left them, on the objects that are
+    there, so that each keeps its age."""
+    if how == "client-side":
+        _apply_objects(_EARLIER)
+        return
+    _apply_objects(_EARLIER, "--server-side", "--force-conflicts")
+    # A cluster deployed server-side alone has no client-side record.
+    kubectl(
+        "annotate",
+        "networkpolicy",
+        "api-from-anyone",
+        "to-the-api",
+        f"{_LAST_APPLIED}-",
+        IN,
+    )
+
+
+def _apply_these_manifests(how: str) -> None:
+    """As ``just kind-deploy`` applies the overlay, or server-side, its
+    policies alone."""
+    if how == "client-side":
+        cluster.apply_overlay()
+        return
+    rendered = manifests.render(OVERLAYS / "kind", str(tools.kubectl()))
+    _apply_objects(
+        [o for o in rendered.objects if o["kind"] == "NetworkPolicy"], "--server-side"
+    )
+
+
+def _wait_to_reach_the_api(address: str, expected: dict[str, str]) -> None:
+    def reached() -> bool | None:
+        found = {name: SOURCES[name]().tries([address])[0] for name in expected}
+        print(found)
+        return True if found == expected else None
+
+    wait_until(f"the API to be reached as {expected}", reached, 120)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("client-side", "client-side"),
+        ("client-side", "server-side"),
+        ("server-side", "server-side"),
+        ("server-side", "client-side"),
+    ],
+)
+def test_applying_over_an_earlier_version_closes_the_api(
+    addresses: dict[str, str], before: str, after: str
+) -> None:
+    """An operator upgrades by applying, which removes no object: the policies
+    that opened the API are emptied by the ones of the same names."""
+    try:
+        _make_it_the_earlier_version(before)
+        _wait_to_reach_the_api(
+            addresses["api"],
+            {"unlabelled": "open", "outside": "open", "proxy": "open"},
+        )
+        _apply_these_manifests(after)
+        _wait_to_reach_the_api(
+            addresses["api"],
+            {"unlabelled": "dropped", "outside": "dropped", "proxy": "open"},
+        )
+        for name, rules in (("api-from-anyone", "ingress"), ("to-the-api", "egress")):
+            assert not get("networkpolicy", name, IN)["spec"].get(rules), name
+    finally:
+        # Whatever failed, the API is closed again for the tests that follow.
+        cluster.apply_overlay()

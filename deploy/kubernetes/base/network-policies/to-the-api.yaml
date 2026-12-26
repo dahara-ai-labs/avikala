@@ -1,0 +1,11 @@
+# Admits nothing: until 12.5 the policy of this name let every pod of the
+# namespace open the API's port. It stays for as long as api-from-anyone, and
+# for the same reason.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-the-api
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: []

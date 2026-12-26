@@ -3,20 +3,22 @@
 ingress (C137 of ``plans/milestone-12-gateway.md``). No cluster: CI's Python job
 runs these; ``test_kind_network_policies.py`` checks that kind enforces them."""
 
+import copy
 import itertools
-import os
+import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
 from policy_support import Peer, connects
-from slm_kube import gateway, manifests, measure
+from slm_kube import ROOT, gateway, manifests, measure
 from slm_kube.manifests import Manifests, Object
 
 OVERLAYS = ("kind", "production")
 NAMESPACE = "slm-ocr"
-OVERLAYS_DIRECTORY = Path(__file__).resolve().parents[1] / "kubernetes" / "overlays"
+KUBERNETES = Path(__file__).resolve().parents[1] / "kubernetes"
+OVERLAYS_DIRECTORY = KUBERNETES / "overlays"
 _WORKLOADS = (
     "Deployment",
     "StatefulSet",
@@ -261,38 +263,59 @@ def test_the_rule_names_the_gateway_of_the_stacks_namespace(
     }
 
 
-def test_an_overlay_can_name_the_namespace_envoy_gateway_runs_in(
+def _documented_patch() -> str:
+    """The block of ``docs/kubernetes.md`` for a cluster that installed Envoy
+    Gateway elsewhere, as a reader copies it."""
+    text = (ROOT / "docs" / "kubernetes.md").read_text(encoding="utf-8")
+    after = text.split("**Envoy Gateway in another namespace.**", 1)[1]
+    return after.split("```yaml\n", 1)[1].split("```", 1)[0]
+
+
+def test_the_documented_patch_moves_the_gateways_namespace_and_nothing_else(
     tmp_path: Path, rendered: dict[str, Manifests]
 ) -> None:
-    """The patch that ``docs/kubernetes.md`` gives a cluster that installed Envoy
-    Gateway elsewhere."""
-    here = tmp_path.resolve()
-    patch = {
-        "op": "replace",
-        "path": "/spec/ingress/0/from/0/namespaceSelector/matchLabels"
-        "/kubernetes.io~1metadata.name",
-        "value": "gateways",
-    }
-    (here / "kustomization.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "resources": [os.path.relpath(OVERLAYS_DIRECTORY / "production", here)],
-                "patches": [
-                    {
-                        "target": {
-                            "kind": "NetworkPolicy",
-                            "name": "api-from-the-gateway",
-                        },
-                        "patch": yaml.safe_dump([patch]),
-                    }
-                ],
-            }
-        )
-    )
-    patched = manifests.render(here)
+    """Followed as the text says: its block is added to the end of the
+    ``patches:`` list that the production overlay already has. A second
+    ``patches:`` key would replace the first without a word, and the sizes with
+    it."""
+    for part in ("base", "overlays/production"):
+        shutil.copytree(KUBERNETES / part, tmp_path / part)
+    file = tmp_path / "overlays" / "production" / "kustomization.yaml"
+    lines = file.read_text(encoding="utf-8").splitlines(keepends=True)
+    end = lines.index("patches:\n") + 1
+    while lines[end].startswith(" "):
+        end += 1
+    lines.insert(end, _documented_patch())
+    file.write_text("".join(lines), encoding="utf-8")
+    patched = manifests.render(file.parent)
+
+    expected = copy.deepcopy(rendered["production"].objects)
+    [policy] = [o for o in expected if o["metadata"]["name"] == "api-from-the-gateway"]
+    selector = policy["spec"]["ingress"][0]["from"][0]["namespaceSelector"]
+    selector["matchLabels"]["kubernetes.io/metadata.name"] = "your-gateway-namespace"
+    assert patched.objects == expected
     api = _peers(patched)["api"]
-    assert connects(patched.objects, _proxy(namespace="gateways"), api, 8080)
+    moved = _proxy(namespace="your-gateway-namespace")
+    assert connects(patched.objects, moved, api, 8080)
     assert not connects(patched.objects, _proxy(), api, 8080)
+
+
+# The policies of an earlier version that let every pod open the API's port, by
+# the direction each had rules for.
+_EMPTIED = {"api-from-anyone": "Ingress", "to-the-api": "Egress"}
+
+
+@pytest.mark.parametrize("name", _EMPTIED)
+def test_an_earlier_versions_open_policy_stays_and_admits_nothing(
+    overlay: Manifests, name: str
+) -> None:
+    """``kubectl apply`` keeps an object that the manifests no longer name, and
+    policies add up, so only one of the same name closes it. Its list of rules is
+    written out as empty, which an apply sets whatever made the object."""
+    spec = overlay.one("NetworkPolicy", name)["spec"]
+    direction = _EMPTIED[name]
+    assert spec["policyTypes"] == [direction]
+    assert spec[direction.lower()] == []
 
 
 def test_the_policies_come_before_every_workload(overlay: Manifests) -> None:
