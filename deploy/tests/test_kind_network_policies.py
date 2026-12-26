@@ -99,6 +99,46 @@ REACHES: dict[str, set[str]] = {
 _OWN = {"api": {"api", "api-metrics"}, "worker": {"worker"}, "valkey": {"valkey"}}
 
 
+# The two policies that let every pod open the API's port, as the manifests had
+# them up to v0.6.0.
+_PORT_8080 = [{"port": 8080}]
+# Their names: the manifests keep both, admitting nothing.
+_EMPTIED = ("api-from-anyone", "to-the-api")
+_EARLIER: list[dict[str, object]] = [
+    {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "api-from-anyone", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "api"}},
+            "policyTypes": ["Ingress"],
+            "ingress": [{"ports": _PORT_8080}],
+        },
+    },
+    {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "to-the-api", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Egress"],
+            "egress": [
+                {
+                    "to": [
+                        {
+                            "podSelector": {
+                                "matchLabels": {"app.kubernetes.io/name": "api"}
+                            }
+                        }
+                    ],
+                    "ports": _PORT_8080,
+                }
+            ],
+        },
+    },
+]
+
+
 def _stand_in(name: str) -> str:
     return f"network-{name}"
 
@@ -371,8 +411,10 @@ def test_no_workload_is_older_than_a_policy() -> None:
         return [
             o["metadata"]["creationTimestamp"]
             for o in get(kind, IN)["items"]
-            # The tests' own, made long after the workloads.
-            if o["metadata"]["name"] != _OPEN_EGRESS_POLICY
+            # The tests' own, made long after the workloads, and the two that
+            # admit nothing, which the upgrade test makes again: when those were
+            # made changes nothing.
+            if o["metadata"]["name"] not in (_OPEN_EGRESS_POLICY, *_EMPTIED)
         ]
 
     policies = created("networkpolicies")
@@ -384,77 +426,25 @@ def test_no_workload_is_older_than_a_policy() -> None:
     assert max(policies) <= min(workloads)
 
 
-# The two policies that let every pod open the API's port, as the manifests had
-# them up to v0.6.0.
-_PORT_8080 = [{"port": 8080}]
-_EARLIER: list[dict[str, object]] = [
-    {
-        "apiVersion": "networking.k8s.io/v1",
-        "kind": "NetworkPolicy",
-        "metadata": {"name": "api-from-anyone", "namespace": NAMESPACE},
-        "spec": {
-            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "api"}},
-            "policyTypes": ["Ingress"],
-            "ingress": [{"ports": _PORT_8080}],
-        },
-    },
-    {
-        "apiVersion": "networking.k8s.io/v1",
-        "kind": "NetworkPolicy",
-        "metadata": {"name": "to-the-api", "namespace": NAMESPACE},
-        "spec": {
-            "podSelector": {},
-            "policyTypes": ["Egress"],
-            "egress": [
-                {
-                    "to": [
-                        {
-                            "podSelector": {
-                                "matchLabels": {"app.kubernetes.io/name": "api"}
-                            }
-                        }
-                    ],
-                    "ports": _PORT_8080,
-                }
-            ],
-        },
-    },
-]
-_LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
-
-
-def _apply_objects(objects: list[dict[str, object]], *options: str) -> None:
-    kubectl("apply", *options, "--filename=-", stdin=yaml.safe_dump_all(objects))
+def _apply_objects(
+    objects: list[dict[str, object]], *options: str, check: bool = True
+) -> CompletedProcess[str]:
+    documents = yaml.safe_dump_all(objects)
+    return kubectl("apply", *options, "--filename=-", stdin=documents, check=check)
 
 
 def _make_it_the_earlier_version(how: str) -> None:
-    """The two policies as an earlier version left them, on the objects that are
-    there, so that each keeps its age."""
-    if how == "client-side":
-        _apply_objects(_EARLIER)
-        return
-    _apply_objects(_EARLIER, "--server-side", "--force-conflicts")
-    # A cluster deployed server-side alone has no client-side record.
-    kubectl(
-        "annotate",
-        "networkpolicy",
-        "api-from-anyone",
-        "to-the-api",
-        f"{_LAST_APPLIED}-",
-        IN,
-    )
+    """The two policies as a cluster deployed that way holds them: made anew, so
+    that no other way of applying has a hand in them."""
+    kubectl("delete", "networkpolicy", *_EMPTIED, IN, "--ignore-not-found")
+    _apply_objects(_EARLIER, *([] if how == "client-side" else ["--server-side"]))
 
 
-def _apply_these_manifests(how: str) -> None:
-    """As ``just kind-deploy`` applies the overlay, or server-side, its
-    policies alone."""
-    if how == "client-side":
-        cluster.apply_overlay()
-        return
+def _apply_server_side(*options: str) -> CompletedProcess[str]:
+    """The overlay's policies alone, applied server-side."""
     rendered = manifests.render(OVERLAYS / "kind", str(tools.kubectl()))
-    _apply_objects(
-        [o for o in rendered.objects if o["kind"] == "NetworkPolicy"], "--server-side"
-    )
+    policies = [o for o in rendered.objects if o["kind"] == "NetworkPolicy"]
+    return _apply_objects(policies, "--server-side", *options, check=False)
 
 
 def _wait_to_reach_the_api(address: str, expected: dict[str, str]) -> None:
@@ -479,20 +469,33 @@ def test_applying_over_an_earlier_version_closes_the_api(
     addresses: dict[str, str], before: str, after: str
 ) -> None:
     """An operator upgrades by applying, which removes no object: the policies
-    that opened the API are emptied by the ones of the same names."""
+    that opened the API are emptied by the ones of the same names. Client-side,
+    as ``just kind-deploy`` applies the overlay, that needs nothing more;
+    server-side over a cluster deployed client-side is refused until forced."""
+    opened = {"unlabelled": "open", "outside": "open", "proxy": "open"}
     try:
         _make_it_the_earlier_version(before)
-        _wait_to_reach_the_api(
-            addresses["api"],
-            {"unlabelled": "open", "outside": "open", "proxy": "open"},
-        )
-        _apply_these_manifests(after)
+        _wait_to_reach_the_api(addresses["api"], opened)
+        if after == "client-side":
+            cluster.apply_overlay()
+        else:
+            applied = _apply_server_side()
+            if before == "client-side":
+                # Client-side apply owns the rules: said aloud, and still open.
+                print(applied.stderr)
+                assert applied.returncode != 0
+                assert "conflict" in applied.stderr
+                assert ".spec.ingress" in applied.stderr
+                _wait_to_reach_the_api(addresses["api"], opened)
+                applied = _apply_server_side("--force-conflicts")
+            assert applied.returncode == 0, applied.stderr
         _wait_to_reach_the_api(
             addresses["api"],
             {"unlabelled": "dropped", "outside": "dropped", "proxy": "open"},
         )
-        for name, rules in (("api-from-anyone", "ingress"), ("to-the-api", "egress")):
+        for name, rules in zip(_EMPTIED, ("ingress", "egress"), strict=True):
             assert not get("networkpolicy", name, IN)["spec"].get(rules), name
     finally:
         # Whatever failed, the API is closed again for the tests that follow.
+        kubectl("delete", "networkpolicy", *_EMPTIED, IN, "--ignore-not-found")
         cluster.apply_overlay()

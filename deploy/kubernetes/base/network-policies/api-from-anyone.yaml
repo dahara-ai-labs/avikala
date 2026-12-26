@@ -1,9 +1,10 @@
 # Admits nothing. Until 12.5 the policy of this name let every pod open the
 # API's port. `kubectl apply` keeps an object that the manifests no longer name,
 # and policies add up, so without this one an upgraded cluster's API would stay
-# open. The empty list is written out, so that the apply sets it whatever made
-# the object. It can go once upgrading from v0.6.0 or earlier is no longer
-# supported.
+# open. The empty list is written out, so that no apply leaves the old rules
+# without a word: a client-side one replaces them, and a server-side one over a
+# client-side deployment is refused until it has --force-conflicts. It can go
+# once upgrading from v0.6.0 or earlier is no longer supported.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -311,7 +311,8 @@ def test_an_earlier_versions_open_policy_stays_and_admits_nothing(
 ) -> None:
     """``kubectl apply`` keeps an object that the manifests no longer name, and
     policies add up, so only one of the same name closes it. Its list of rules is
-    written out as empty, which an apply sets whatever made the object."""
+    written out as empty, so that an apply cannot leave the old rules without a
+    word: client-side it replaces them, whatever made the object."""
     spec = overlay.one("NetworkPolicy", name)["spec"]
     direction = _EMPTIED[name]
     assert spec["policyTypes"] == [direction]
