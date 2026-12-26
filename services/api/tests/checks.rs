@@ -354,20 +354,30 @@ mod stand_ins {
 
     #[tokio::test]
     async fn a_check_waits_for_a_slot_and_its_time_starts_when_it_does() {
-        // Each check takes two seconds, and the limit is three.
+        // The first check holds the one slot until its time runs out. The
+        // second waits for all of that, and still has the whole limit for a
+        // checker that answers at once.
         let checker = checker(
-            &stand_in("slow"),
+            &stand_in("hangs-on-hold"),
             &[("API_MAX_CHECKS", "1"), ("API_CHECK_TIMEOUT", "3")],
         );
         let started = Instant::now();
 
-        let (first, second) = tokio::join!(checker.check(b"one"), checker.check(b"two"));
+        let (first, (second, took)) = tokio::join!(checker.check(b"hold"), async {
+            let verdict = checker.check(b"two").await;
+            (verdict, started.elapsed())
+        });
 
-        // The slow checker fails if two of it run at once.
-        assert_eq!(first.unwrap(), Verdict::Accepted { pages: 1 });
-        assert_eq!(second.unwrap(), Verdict::Accepted { pages: 1 });
-        let took = started.elapsed();
-        assert!(took >= Duration::from_secs(4), "{took:?}");
+        assert_unreadable(&first.unwrap());
+        assert_eq!(
+            second.unwrap(),
+            Verdict::Accepted { pages: 1 },
+            "the second check, answered {took:?} after it was asked for"
+        );
+        assert!(
+            took >= Duration::from_secs(3),
+            "the second check did not wait for the slot: answered after {took:?}"
+        );
     }
 
     #[tokio::test]
