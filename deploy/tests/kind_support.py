@@ -56,13 +56,21 @@ def wait_until[T](
     probe: Callable[[], T | None],
     timeout: float = 180,
     every: float = 1,
+    *,
+    seen: Callable[[], object] | None = None,
 ) -> T:
+    """What ``probe`` answers once it is not ``None``. ``TimeoutError`` after
+    ``timeout`` seconds names ``what`` was waited for and, with ``seen``, what
+    there is instead."""
     deadline = time.monotonic() + timeout
     while True:
         if (found := probe()) is not None:
             return found
         if time.monotonic() > deadline:
-            raise TimeoutError(what)
+            message = f"waited {timeout:g} s for {what}"
+            if seen is not None:
+                message = f"{message}; seen {seen()!r}"
+            raise TimeoutError(message)
         time.sleep(every)
 
 
