@@ -888,7 +888,8 @@ async fn a_job_whose_transaction_s_reply_is_lost_is_queued_and_not_unavailable()
 }
 
 /// A user that may not begin a transaction has its commands run one by one, so
-/// the job is queued although `EXEC` answers an error.
+/// the job is queued. One that may not run `EXEC` either, as one without
+/// `@transaction`, is told by it that a transaction was discarded.
 #[tokio::test]
 async fn a_job_queued_by_a_user_that_may_not_use_multi_is_not_unavailable() {
     let Some(api) = api().await else {
@@ -897,7 +898,7 @@ async fn a_job_queued_by_a_user_that_may_not_use_multi_is_not_unavailable() {
     let () = redis::cmd("ACL")
         .arg("SETUSER")
         .arg("api")
-        .arg(&["on", ">secret", "~*", "&*", "+@all", "-multi"])
+        .arg(&["on", ">secret", "~*", "&*", "+@all", "-multi", "-exec"])
         .query_async(&mut api.valkey.connection().await)
         .await
         .unwrap();
@@ -906,6 +907,11 @@ async fn a_job_queued_by_a_user_that_may_not_use_multi_is_not_unavailable() {
     let (answer, captured) = submit_logged(&url).await;
 
     let job_id = assert_outcome_unknown(&answer, &captured);
+    let line = line_about_a_job(&captured);
+    assert!(
+        line["error"].as_str().unwrap().contains("'multi' command"),
+        "{line}"
+    );
     assert_eq!(api.entries().await, std::slice::from_ref(&job_id));
 }
 
@@ -920,6 +926,7 @@ async fn a_transaction_that_may_have_run_is_an_internal_error_sent_once() {
         (Fault::TransactionReplyLost, ""),
         (Fault::CommandFailed, "WRONGTYPE"),
         (Fault::MultiRefused, "'multi' command"),
+        (Fault::MultiAndExecRefused, "'multi' command"),
     ] {
         let server = StandIn::start(fault).await;
 

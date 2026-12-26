@@ -22,6 +22,9 @@ pub enum Fault {
     ExecRefused,
     /// `MULTI` itself is refused, so each command after it runs on its own.
     MultiRefused,
+    /// Both `MULTI` and `EXEC` are refused, so each command between them runs
+    /// on its own, and `EXEC` says that a transaction was discarded.
+    MultiAndExecRefused,
 }
 
 /// A server that answers what a submission asks of the job store, with `fault`.
@@ -70,7 +73,7 @@ async fn answer(stream: TcpStream, fault: Fault, received: Arc<Mutex<Vec<String>
         received.lock().unwrap().push(name.clone());
         let reply = match name.as_str() {
             "SET" if fault == Fault::DocumentReplyLost => return,
-            "MULTI" if fault == Fault::MultiRefused => {
+            "MULTI" if matches!(fault, Fault::MultiRefused | Fault::MultiAndExecRefused) => {
                 "-NOPERM User api has no permissions to run the 'multi' command\r\n".to_owned()
             }
             "MULTI" => {
@@ -86,6 +89,10 @@ async fn answer(stream: TcpStream, fault: Fault, received: Arc<Mutex<Vec<String>
                                        not allowed when used memory > 'maxmemory'.\r\n"
                     .to_owned(),
                 Fault::MultiRefused => "-ERR EXEC without MULTI\r\n".to_owned(),
+                Fault::MultiAndExecRefused => "-EXECABORT Transaction discarded because of: \
+                                               NOPERM User api has no permissions to run the \
+                                               'exec' command\r\n"
+                    .to_owned(),
                 _ => "-EXECABORT Transaction discarded because of previous errors.\r\n".to_owned(),
             },
             "HSET" if fault == Fault::TransactionRefused => {
