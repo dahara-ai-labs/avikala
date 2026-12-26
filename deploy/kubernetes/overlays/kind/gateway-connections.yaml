@@ -1,0 +1,10 @@
+# Fewer connections than production's per proxy (C136), as kind's one proxy has
+# less memory.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: slm-ocr
+spec:
+  connection:
+    connectionLimit:
+      value: 64

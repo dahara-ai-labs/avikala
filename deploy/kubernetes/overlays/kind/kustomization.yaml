@@ -53,6 +53,8 @@ patches:
   - path: worker-scaling.yaml
   - path: engine-scaling.yaml
   - path: gateway-proxies.yaml
+  - path: gateway-limits.yaml
+  - path: gateway-connections.yaml
   # Answers after 1.5 s, so that a job takes some seconds and scaling can be
   # seen (C96).
   - target:

@@ -218,15 +218,8 @@ def test_a_429_past_the_deadline_is_an_error_that_names_it(
     assert target.jobs == 0
 
 
-# What the tool says once an attempt was answered 503.
-MAY_EXIST = (
-    "A job may have been made on the target, since an answer of 503 does not show "
-    "that none was."
-)
-
-
-def test_a_503_until_the_deadline_leaves_the_outcome_unknown(
-    workspace: Path, gateway: Perimeter
+def test_a_503_until_the_deadline_says_that_no_job_was_made(
+    workspace: Path, gateway: Perimeter, target: Memory
 ) -> None:
     gateway.rules.append(Rule("POST", status=503, body=UNAVAILABLE, times=1000))
     env = settings(workspace, gateway.url, TIMEOUT="0.4")
@@ -234,10 +227,11 @@ def test_a_503_until_the_deadline_leaves_the_outcome_unknown(
     [result] = parse(workspace, gateway, env=env).results
 
     assert error(result) == (
-        "The submission's outcome is unknown: the target cannot take a document "
-        "now (503), and the deadline of 0.4 s leaves no time to try again. "
-        f"{MAY_EXIST} Calling parse_document again submits the document anew."
+        "The document was not submitted, and no job was made: the target cannot "
+        "take a document now (503), and the deadline of 0.4 s leaves no time to "
+        "try again."
     )
+    assert target.jobs == 0
 
 
 @pytest.mark.parametrize(
@@ -245,12 +239,13 @@ def test_a_503_until_the_deadline_leaves_the_outcome_unknown(
     [
         (
             Rule("POST", status=422, body={"code": "unreadable_document"}),
-            "The target refused the document (422): unreadable_document.",
+            "The target refused the document (422): unreadable_document. No job "
+            "was made.",
         ),
         (
             Rule("POST", status=401),
             "The target's perimeter refused the credentials (401). Check "
-            "SLM_OCR_MCP_AUTH and the credential it sends.",
+            "SLM_OCR_MCP_AUTH and the credential it sends. No job was made.",
         ),
         (
             Rule("POST", status=404),
@@ -260,14 +255,14 @@ def test_a_503_until_the_deadline_leaves_the_outcome_unknown(
     ],
     ids=["422", "401", "404"],
 )
-def test_a_refusal_after_a_503_does_not_say_that_no_job_was_made(
+def test_a_refusal_after_a_503_is_told_as_any_other(
     workspace: Path, gateway: Perimeter, then: Rule, answer: str
 ) -> None:
     gateway.rules += [Rule("POST", status=503, body=UNAVAILABLE), then]
 
     [result] = parse(workspace, gateway).results
 
-    assert error(result) == f"{answer} {MAY_EXIST}"
+    assert error(result) == answer
 
 
 @pytest.mark.parametrize(
