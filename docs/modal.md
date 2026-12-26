@@ -151,7 +151,7 @@ In a container, Modal imports the app's module, which builds the same functions 
 
 ### The images
 
-Two images, the project's own, built by Modal and published nowhere, both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/target/images.py); [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) has what each carries):
+Two images, the project's own, built by Modal and published nowhere ([ADR 0005](adr/0005-licence-and-terms-constraints.md), amendment of 2026-12-26), both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/target/images.py); [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) has what each carries):
 
 - **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `slm-ocr`, `slm-ocr-worker` and `slm-ocr-modal`, built from the checkout and installed with `--no-deps`. Modal mounts its own client into the container.
 - **The simulator's**: the simulator's program, copied out of its pinned image, which is distroless and so cannot run as a Modal function, and [`simulator/config.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/simulator/config.yaml).

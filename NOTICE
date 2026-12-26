@@ -311,6 +311,10 @@ project's own, which it builds and does not publish, on the Python base above:
 the target's, with the packages of targets/modal/requirements.txt and the
 layout model's weights, and the simulator's. The target's image takes uv from
 the image above and keeps its program at /.uv/uv; the simulator's takes none.
+Both are defined in code and built by Modal, from the official Debian-based base
+pinned by digest, and are allowed by the amendment of 2026-12-26 to
+docs/adr/0005 on images built through Modal. CI builds them with Docker from the
+same steps, and publishes neither.
 
 The simulator's image holds the simulator's program, copied unmodified out of
 its publisher's image (above, under the kind cluster), and nothing else of that
@@ -325,9 +329,10 @@ statically linked Go program with the standard library and runtime of Go 1.27.4
 them. Each licence was read from the module's archive on proxy.golang.org, whose
 hash matched the one the program records, on 2026-12-26. The Mozilla Public
 License is allowed, unmodified, by the amendment of 2026-12-23 to docs/adr/0005
-on file-level copyleft; go-sqlite3-wasm is SQLite 3.54.1, in the public domain,
-translated into Go; go-digest's documentation, which is not in the program, is
-under a Creative Commons licence.
+on file-level copyleft. go-sqlite3-wasm is SQLite 3.54.1, translated into Go;
+SQLite's authors have placed it in the public domain, which the amendment of
+2026-12-26 counts as permissive. go-digest's documentation, which is not in the
+program, is under a Creative Commons licence.
 
     Go modules built into the simulator's program:
 
