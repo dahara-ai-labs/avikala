@@ -97,7 +97,7 @@ Their copyleft is in the base system only. Unmodified means what it means for an
 
 ## Amendment, 2026-12-26: public domain, and images built through Modal
 
-The rule above stands, with two further allowances.
+The rule above stands, with two further allowances, decided by the owner on 2026-12-26.
 
 **Public domain.** Code its authors have placed in the public domain counts as permissive. The first such case is SQLite, translated into Go as `go-sqlite3-wasm` and compiled into the simulator's binary.
 
