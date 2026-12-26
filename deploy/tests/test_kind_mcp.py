@@ -40,7 +40,6 @@ from gateway_support import (
     use_up_the_limit,
 )
 from kind_jobs import (
-    DOCUMENTS,
     IDLE,
     api_client,
     assert_succeeded,
@@ -51,6 +50,7 @@ from kind_jobs import (
     idle,
     scaled_object,
     scaled_replicas,
+    second_page,
     two_pages,
     worker_and_engine_pods,
 )
@@ -366,9 +366,9 @@ def _as_the_limited_client(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     # Small, so that it is all sent before the gateway's answer: a large one that
-    # is refused may not be seen as refused (issue #217).
-    document = (DOCUMENTS / "one-page.pdf").read_bytes()
-    (workspace / "one-page.pdf").write_bytes(document)
+    # is refused may not be seen as refused (issue #217). With text, so that its
+    # job's Markdown is not empty.
+    (workspace / "page.pdf").write_bytes(second_page())
     emptied: list[float] = []
 
     def use_up() -> None:
@@ -381,7 +381,7 @@ def _as_the_limited_client(
         heard = _agent(
             _environment(workspace, gate.url, "limit-test", deadline),
             tmp_path / "log",
-            "one-page.pdf",
+            "page.pdf",
             before=use_up,
         )
     calls = _tools_calls(first_mark, mark())

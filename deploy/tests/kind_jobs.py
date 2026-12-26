@@ -150,6 +150,16 @@ def repeated_pages(times: int) -> bytes:
     return written.getvalue()
 
 
+def second_page() -> bytes:
+    """The second of the two pages of text alone: under 5 KiB, and with text for
+    the pipeline to read, where the contract's one-page document is blank."""
+    writer = PdfWriter()
+    writer.add_page(PdfReader(BytesIO(two_pages())).pages[1])
+    written = BytesIO()
+    writer.write(written)
+    return written.getvalue()
+
+
 def log_lines(text: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.splitlines() if line.startswith("{")]
 
