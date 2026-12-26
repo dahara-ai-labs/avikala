@@ -1,4 +1,4 @@
-# Coverage of the MCP tool alone, as CI's `mcp` job measures it on each system
+# Coverage of the MCP tool alone, as CI's `mcp` jobs measure it on each system
 # (`just test-mcp`): every line and branch of the package, but for the opener of
 # the other system, whose name the recipe gives.
 
