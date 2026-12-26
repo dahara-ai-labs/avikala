@@ -634,18 +634,51 @@ def test_a_spawn_that_fails_is_unavailable_and_leaves_no_key() -> None:
     assert target.dictionary.values == {}
 
 
-def test_keys_that_cannot_be_removed_are_logged_and_it_is_still_unavailable(
+@pytest.mark.parametrize("failing", ["spawn", "call:"])
+def test_keys_that_cannot_be_removed_once_the_call_may_be_made_leave_it_unknown(
+    logs: StringIO, failing: str
+) -> None:
+    target = Target()
+
+    def fail() -> None:
+        target.dictionary.failure = ModalConnectionError("no")
+        raise ModalConnectionError("no")
+
+    if failing == "spawn":
+        target.delivery.on_spawn = lambda job_id: fail()
+    else:
+        target.dictionary.before_put = lambda key: (
+            fail() if key.startswith(failing) else None
+        )
+
+    response = target.submit()
+
+    assert_not_accepted(response, 500, "internal_error")
+    assert response.json()["detail"] == (
+        "It is not known whether the job was queued. Submitting the document "
+        "again may make a second job."
+    )
+    messages = [line["message"] for line in lines(logs) if "job_id" in line]
+    assert messages == [
+        "its keys were not removed",
+        "whether the job was queued is not known",
+    ]
+
+
+def test_keys_that_cannot_be_removed_before_the_call_is_made_are_unavailable(
     logs: StringIO,
 ) -> None:
     target = Target()
 
-    def fail(job_id: str) -> None:
-        target.dictionary.failure = ModalConnectionError("no")
-        raise ModalConnectionError("no")
+    def fail(key: str) -> None:
+        if key.startswith("document:"):
+            target.dictionary.failure = ModalConnectionError("no")
+            raise ModalConnectionError("no")
 
-    target.delivery.on_spawn = fail
+    target.dictionary.before_put = fail
 
     assert_not_accepted(target.submit(), 503, "service_unavailable")
+    assert target.delivery.spawned == []
     messages = [line["message"] for line in lines(logs) if "job_id" in line]
     assert messages == [
         "its keys were not removed",

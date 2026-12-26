@@ -1,10 +1,8 @@
 """One call's dealings with a target: submit a document, wait for its job, read
 its result (C141).
 
-A submission is sent again only when it certainly made no job, but for one
-answer: a 503 ``service_unavailable`` is sent again though it does not show it,
-and the call no longer says that no job was made. A read is repeated on anything
-that may pass. Both give up at the call's deadline.
+A submission is sent again only when it certainly made no job. A read is
+repeated on anything that may pass. Both give up at the call's deadline.
 """
 
 import email.utils
@@ -82,16 +80,6 @@ _NOT_CONNECTED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 # A read answered so may succeed later.
 _PASSING = (429, 502, 503, 504)
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]+")
-# What is said once a submission has been answered 503.
-_MAY_EXIST = (
-    "A job may have been made on the target, since an answer of 503 does not show "
-    "that none was."
-)
-
-
-def _jobs_made(may_exist: bool) -> str:
-    """What to say of the jobs a submission that was not taken has made."""
-    return _MAY_EXIST if may_exist else "No job was made."
 
 
 def _refuse_certificate(error: BaseException) -> None:
@@ -210,8 +198,6 @@ class Call:
     async def submit(self, document: bytes) -> str:
         """The ID of the job made for ``document``."""
         pauses = self._pacing.pauses()
-        # Whether an earlier attempt may have made a job.
-        may_exist = False
         while True:
             try:
                 # Shielded, so that a cancelled call still learns of the job it
@@ -240,27 +226,16 @@ class Call:
                 [response] = answers
                 if response.status_code == 202:
                     return self._job_id(response)
-                problem = self._not_taken(response, may_exist)
+                problem = self._not_taken(response)
                 asked = _retry_after(response)
-                may_exist = may_exist or response.status_code == 503
             if not await self._pause_to_retry(
                 pauses, asked, f"{problem}; submitting again"
             ):
-                raise self._not_submitted(problem, may_exist)
-
-    def _not_submitted(self, problem: str, may_exist: bool) -> TargetError:
-        why = (
-            f"{problem}, and the deadline of {self._deadline.seconds:g} s leaves no "
-            "time to try again."
-        )
-        if may_exist:
-            return TargetError(
-                f"The submission's outcome is unknown: {why} {_MAY_EXIST} Calling "
-                "parse_document again submits the document anew."
-            )
-        return TargetError(
-            f"The document was not submitted, and no job was made: {why}"
-        )
+                raise TargetError(
+                    f"The document was not submitted, and no job was made: {problem}, "
+                    f"and the deadline of {self._deadline.seconds:g} s leaves no time "
+                    "to try again."
+                )
 
     def _job_id(self, response: httpx.Response) -> str:
         job_id = _json_object(response).get("job_id")
@@ -269,26 +244,25 @@ class Call:
             raise _outcome_unknown("an accepted answer without a job ID")
         return job_id
 
-    def _not_taken(self, response: httpx.Response, may_exist: bool) -> str:
+    def _not_taken(self, response: httpx.Response) -> str:
         """Why a submission was not taken, if it can be sent again. Raises for
         any other answer."""
         status = response.status_code
         body = _json_object(response)
         code = body.get("code")
-        # The perimeter refuses before the target, so a 429 made no job. A 503
-        # `service_unavailable` is sent again too (C141), though the Kubernetes
-        # API also answers it when the reply to the job's transaction is lost
-        # after it ran (docs/job-store.md; issue #194).
+        # The perimeter refuses before the target, so a 429 made no job. A target
+        # answers 503 `service_unavailable` only when it made none either, and
+        # 500 when it does not know (docs/api.md; C175 for the Modal target).
         if status == 429:
             return "the perimeter limits the rate of requests (429)"
         if status == 503 and code == "service_unavailable":
             return "the target cannot take a document now (503)"
         if status in (401, 403):
-            raise TargetError(f"{_perimeter_refusal(status)} {_jobs_made(may_exist)}")
+            raise TargetError(f"{_perimeter_refusal(status)} No job was made.")
         if status in (404, 405):
             raise TargetError(
                 f"The submission was answered {status}: SLM_OCR_MCP_URL may not be "
-                "the target's base URL." + (f" {_MAY_EXIST}" if may_exist else "")
+                "the target's base URL."
             )
         if 400 <= status < 500:
             said = (self._said(code), self._said(body.get("detail")))
@@ -296,7 +270,7 @@ class Call:
             raise TargetError(
                 f"The target refused the document ({status})"
                 + (f": {reason}" if reason else "")
-                + f". {_jobs_made(may_exist)}"
+                + ". No job was made."
             )
         raise _outcome_unknown(f"answered {status}")
 

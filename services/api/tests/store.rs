@@ -591,6 +591,8 @@ async fn a_full_server_refuses_the_write_and_keeps_what_it_has() {
     let late = JobId::random();
     let error = store.enqueue(&late, RecordTime::now()).await.unwrap_err();
     assert!(error.to_string().contains("OOM"), "{error}");
+    // Refused as it was queued, so nothing ran.
+    assert!(matches!(error, StoreError::Server(_)), "{error:?}");
     let problem = Problem::for_job(&late, &error);
     assert_eq!(problem.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(problem.code(), Some("service_unavailable"));
@@ -600,6 +602,28 @@ async fn a_full_server_refuses_the_write_and_keeps_what_it_has() {
 
     assert_eq!(documents.get(&kept).await.unwrap(), Some(document(1024)));
     assert!(store.record(&kept).await.unwrap().is_some());
+}
+
+/// The server runs the commands of a transaction one by one, and does not undo
+/// them when one fails.
+#[tokio::test]
+async fn a_command_that_fails_as_the_transaction_runs_leaves_the_outcome_unknown() {
+    let Some(valkey) = Valkey::start().await else {
+        return;
+    };
+    let store = store(&valkey, &[]);
+    let mut server = valkey.connection().await;
+    // So `XADD` fails as it runs, after `HSET` and `EXPIRE` have run.
+    let () = server.set("slm-ocr:jobs", "no stream").await.unwrap();
+    let job_id = JobId::random();
+
+    let error = store.enqueue(&job_id, RecordTime::now()).await.unwrap_err();
+
+    assert!(matches!(error, StoreError::OutcomeUnknown(_)), "{error:?}");
+    let problem = Problem::for_job(&job_id, &error);
+    assert_eq!(problem.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(problem.code(), Some("internal_error"));
+    assert!(store.record(&job_id).await.unwrap().is_some());
 }
 
 /// The server's `total_connections_received`.
