@@ -35,11 +35,20 @@ On SIGTERM or SIGINT (Ctrl-C) the API takes no more connections, finishes the re
 | It does not begin with the signature of a PDF, a PNG or a JPEG | 415 `unsupported_document_type` |
 | It cannot be opened, or is over the pixel limit, or cannot be checked [within what a check may use](#document-checks) | 422 `unreadable_document` |
 | It is a PDF of more than `API_PAGE_LIMIT` pages | 422 `too_many_pages` |
-| The check gives no verdict, [too many jobs are unfinished](job-store.md#unfinished-jobs-are-limited), or the job store cannot take the job | 503 `service_unavailable` |
+| The check gives no verdict, [too many jobs are unfinished](job-store.md#unfinished-jobs-are-limited), or the job store cannot take the job, and no job was made | 503 `service_unavailable` |
+| It is [not known](job-store.md#submitting-a-job) whether the job store queued the job | 500 `internal_error` |
 
 The part named `document` is the one whose `Content-Disposition` has a `name` parameter that says `document`; if it has two `name` parameters, which `multipart/form-data` does not provide for, the last counts. A file part is one whose `Content-Disposition` has a `filename` parameter, even an empty one. The names of both parameters are matched in any case, and text inside another parameter's quoted value is not a parameter. The file name and the declared media type are not used, and other parts are ignored. A file name need not be UTF-8: one in Latin-1, say, makes a file part too. A part header may not hold a control character other than the tab, whichever part it is of, the file name included: the multipart parser reads no such header, and the request is 400 `missing_document`, as the contract permits. A client can percent-encode such a character. A part may have no more than 32 headers, which is as many as the multipart parser reads; one with more is 400 `missing_document` too, as the contract also permits. A header's length has no limit of its own, only the body's. The signature and everything after it are judged by the [checker](#document-checks); the API itself looks only at the request and at the document's size.
 
 An accepted document is written to the [job store](job-store.md#submitting-a-job) first, then its job record and stream entry in one transaction. A refused request leaves nothing there. A write that fails part of the way can leave a document, which expires.
+
+**Sending a submission again** after a failure depends on the answer:
+
+- **503 `service_unavailable`:** no job was made, so sending the document again makes one at most.
+- **500 `internal_error`:** a job may have been made. It can be queued and processed, and the client has no ID for it, so sending the document again can make a second job.
+- **A 4xx of the table:** the request is at fault, and the same one is refused again.
+
+An answer that does not arrive, or that something in front of the API gives in its place, leaves it unknown too whether a job was made.
 
 Two sorts of bound keep uploads from exhausting the API.
 
@@ -48,7 +57,7 @@ Two sorts of bound keep uploads from exhausting the API.
 
 **Memory.** A submission takes more than its document, which is copied while it is written to the job store. With 32 submissions of a 10,485,760-byte PNG at once, all accepted, the API's resident memory peaked at 700 MiB on macOS 27.2.1 (the real checker; `ps`, sampled every 10 ms) and at 803 MiB on Linux (an arm64 `rust:1.100-slim` container under Docker 29.9.3; a stand-in checker; `VmHWM`), from 4 to 5 MiB idle: 22 to 25 MiB a submission. On Linux 653 MiB was still resident after the third of three rounds. These are from an Apple M6 (12 cores, 32 GB) and a release build (`cargo build --release -p slm-ocr-api`, Rust 1.100.1); the script that sends the load is in the description of [pull request #97](https://github.com/daharalabs/slm-ocr-pipeline/pull/97). The checkers' memory comes [on top](#document-checks).
 
-These bounds limit what an upload holds and for how long, not who may upload. A client that sends a little more just inside the idle limit still keeps its turn for `API_BODY_TIMEOUT`, and one that opens many connections makes others wait or be turned away. Limits on connections and on the rate of requests are the gateway's ([milestone 12](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/02-milestones.md), decision D22).
+These bounds limit what an upload holds and for how long, not who may upload. A client that sends a little more just inside the idle limit still keeps its turn for `API_BODY_TIMEOUT`, and one that opens many connections makes others wait or be turned away. Limits on connections and on the rate of requests are set at the gateway, not by the API (decision D22): on the Kubernetes target, [its rate limits](kubernetes.md#rate-limits) and [limits on clients](kubernetes.md#limits-on-clients).
 
 A body that arrives in time is read to its end before anything is answered, a refusal too, so that a client that sends all of it before it listens still gets the answer. A client that closes its connection while its document is being checked gives up its submission: the checker is killed and the turn freed. One that goes away while the job is being written may leave only the document, which expires, or a queued job that no client knows of. That job's record and document expire but its stream entry does not: it stays until a worker's script [drops it](job-store.md#when-a-jobs-keys-have-expired). The log has the job's ID, on the line `the request ended while its job was being written`.
 
@@ -116,7 +125,7 @@ The labels' values:
 |---|---|
 | `operation` | The contract's `submitDocument`, `getJob` and `getJobResult`, `healthz`, `readyz`, and `other` for every other path and method. A `HEAD` counts as a `GET` does, under the same operation |
 | `status` | The answer's HTTP status |
-| `reason` | The contract's code for a document at fault: `missing_document`, `multiple_documents`, `document_too_large`, `unsupported_document_type`, `unreadable_document` or `too_many_pages`. Else `no_turn`, `no_verdict` (the [check gave none](#document-checks)), `unfinished_limit` ([`API_MAX_UNFINISHED`](job-store.md#unfinished-jobs-are-limited)), `memory_high_water` ([`API_REDIS_HIGH_WATER`](job-store.md#memory)), `job_store_unavailable` or `internal_error` |
+| `reason` | The contract's code for a document at fault: `missing_document`, `multiple_documents`, `document_too_large`, `unsupported_document_type`, `unreadable_document` or `too_many_pages`. Else `no_turn`, `no_verdict` (the [check gave none](#document-checks)), `unfinished_limit` ([`API_MAX_UNFINISHED`](job-store.md#unfinished-jobs-are-limited)), `memory_high_water` ([`API_REDIS_HIGH_WATER`](job-store.md#memory)), `job_store_unavailable` or `internal_error`, which covers a submission after which it is [not known](job-store.md#submitting-a-job) whether the job was queued |
 | `verdict` | `accepted`, `document_too_large`, `unsupported_document_type`, `unreadable_document`, `too_many_pages`, or `no_verdict` |
 | `kind` | `pool_timeout` (no connection was ready in time), `pool` (the pool failed otherwise), `connection` (the server could not be reached, or the connection broke), `timeout` (it did not answer in time), `reply` (it answered with an error, as for a permission the user lacks), `memory_unread`, `corrupt_record` or `corrupt_result` |
 
@@ -203,7 +212,7 @@ The [Kubernetes target](kubernetes.md#the-workloads) runs the API with `API_LIST
 
 ## Errors
 
-Errors are Problem Details (RFC 9457) with the contract's `code`. A job store that cannot be reached, a connection that is not ready in time, a server too short of memory for a new document, as many jobs unfinished as `API_MAX_UNFINISHED` allows, a write the server refuses, a [check](#document-checks) that gives no verdict and a submission that gets no [turn](#submitting-a-document) in time are 503 `service_unavailable`. A job record the API cannot read, or a result that is not stored as a string, is 500 `internal_error`. A path or method that does not exist is 404 or 405 with no `code`. The cause goes to the log, not to the client.
+Errors are Problem Details (RFC 9457) with the contract's `code`. A job store that cannot be reached, a connection that is not ready in time, a server too short of memory for a new document, as many jobs unfinished as `API_MAX_UNFINISHED` allows, a write the server refuses before the job's transaction runs, a [check](#document-checks) that gives no verdict and a submission that gets no [turn](#submitting-a-document) in time are 503 `service_unavailable`. A submission after which it is [not known](job-store.md#submitting-a-job) whether the job was queued, a job record the API cannot read, or a result that is not stored as a string, is 500 `internal_error`. A path or method that does not exist is 404 or 405 with no `code`. The cause goes to the log, not to the client.
 
 ## Logs
 

@@ -1,6 +1,6 @@
 # The Kubernetes target
 
-The Kubernetes **target** is the Rust [API](api.md), the [worker](worker.md), an **engine** and the [job store](job-store.md), deployed with Kustomize from [`deploy/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/): on a [kind](https://kind.sigs.k8s.io) cluster here and in CI, with a **simulator** as its engine and fake GPUs, and in a production shape that is checked but not applied. The [milestone 9 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-09-kubernetes.md) sets out how it is deployed and scaled. In place are [the two images](#the-images) the project builds, the cluster, its platform, the [job store](#the-job-store) on it, [the API, the worker and the engine](#the-workloads), [their autoscaling](#scaling) from zero, [default-deny network policies](#network-policies), [the scraping of their metrics](#scraping), [the dashboards](#dashboards) and, in front of the API, [the gateway](#the-gateway) with TLS. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md).
+The Kubernetes **target** is the Rust [API](api.md), the [worker](worker.md), an **engine** and the [job store](job-store.md), deployed with Kustomize from [`deploy/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/): on a [kind](https://kind.sigs.k8s.io) cluster here and in CI, with a **simulator** as its engine and fake GPUs, and in a production shape that is checked but not applied. The [milestone 9 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-09-kubernetes.md) sets out how it is deployed and scaled. In place are [the two images](#the-images) the project builds, the cluster, its platform, the [job store](#the-job-store) on it, [the API, the worker and the engine](#the-workloads), [their autoscaling](#scaling) from zero, [the exit evidence](#from-zero-and-back) of it, [default-deny network policies](#network-policies), [the scraping of their metrics](#scraping), [the dashboards](#dashboards) and, in front of the API, [the gateway](#the-gateway) with TLS and [API keys](#api-keys). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md).
 
 | Path | What it holds |
 |---|---|
@@ -54,11 +54,11 @@ Neither image sets where its program listens. By default the API listens on `127
 
 ## Running it
 
-It needs Docker, with about 8 GiB of memory for its virtual machine on a Mac; `just kind-up` downloads the pinned `kind` and `kubectl` into `~/.cache/slm-ocr/tools/` once and checks their SHA-256s.
+It needs Docker, with about 8 GiB of memory for its virtual machine on a Mac; `just kind-up` downloads the pinned `kind` and `kubectl` into `~/.cache/slm-ocr/tools/` once and checks their SHA-256s. It runs on macOS and Linux only: no Windows builds of the two are pinned.
 
 ```sh
 just kind-up        # the local registry, the cluster, its fake GPUs and its platform
-just kind-secrets   # the job store's passwords and users and the gateway's certificate, in files git ignores
+just kind-secrets   # the job store's passwords and users, and the gateway's certificate and test keys, in files git ignores
 just kind-deploy    # build the images, load them and apply the kind overlay
 just kind-test      # the tests on kind, which change the job store
 just kind-down      # delete the cluster; --all deletes the registry too
@@ -73,12 +73,13 @@ kubectl port-forward --namespace slm-ocr service/api 8080:8080   # in one termin
 curl -F document=@contracts/examples/documents/two-page-text.pdf http://127.0.0.1:8080/v1/jobs
 ```
 
-or through [the gateway](#the-gateway), over TLS:
+or through [the gateway](#the-gateway), over TLS and with an [API key](#api-keys):
 
 ```sh
 kubectl port-forward --namespace envoy-gateway-system "$(kubectl get service --namespace envoy-gateway-system \
   --selector=gateway.envoyproxy.io/owning-gateway-name=slm-ocr --output name)" 8443:443   # in one terminal
 curl --cacert deploy/kubernetes/overlays/kind/secrets/gateway-ca.crt \
+  -H "Authorization: Bearer $(cat deploy/kubernetes/overlays/kind/secrets/contract.api-key)" \
   -F document=@contracts/examples/documents/two-page-text.pdf https://localhost:8443/v1/jobs
 ```
 
@@ -90,7 +91,7 @@ kubectl port-forward --namespace monitoring service/grafana 3000:3000
 
 ### The cluster
 
-[Three nodes](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kind/cluster.yaml) from kind's node image for Kubernetes v1.37.0: a control plane, a node labelled `slm-ocr.dev/pool=cpu` and one labelled `slm-ocr.dev/pool=gpu`. After creating them, `just kind-up` advertises 2 `nvidia.com/gpu` on the GPU node by patching its status, and taints it `nvidia.com/gpu=present:NoSchedule`, so that the scheduler places pods on it as on a real GPU pool: the engine will request a GPU and tolerate the taint, and nothing else does.
+[Three nodes](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kind/cluster.yaml) from kind's node image for Kubernetes v1.37.0: a control plane, a node labelled `slm-ocr.dev/pool=cpu` and one labelled `slm-ocr.dev/pool=gpu`. After creating them, `just kind-up` advertises 2 `nvidia.com/gpu` on the GPU node by patching its status, and taints it `nvidia.com/gpu=present:NoSchedule`, so that the scheduler places pods on it as on a real GPU pool: the engine requests a GPU and tolerates the taint, and nothing else does.
 
 The kubelets run with `singleProcessOOMKill: true`. Without it, a container that reaches its memory limit has every process killed; with it, the kernel kills one process, the one with the highest score ([Out of memory](#out-of-memory)), so a parse that needs too much memory is killed alone and its worker goes on. It is a requirement of any cluster that runs this stack, set in the kubelet's configuration, which a managed cluster may not let its operator change.
 
@@ -191,15 +192,19 @@ Everything in the namespace is closed by default: a policy denies all ingress an
 
 ## The gateway
 
-[Envoy Gateway](https://gateway.envoyproxy.io) v1.10.1 stands in front of the API: its proxy terminates TLS and passes the contract's jobs on to the Service `api`. It is configured with the [Gateway API](https://gateway-api.sigs.k8s.io)'s resources and Envoy Gateway's own, in [`base/gateway/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/kubernetes/base/gateway/); the [milestone 12 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md) (C131 to C137) sets out what it does. API keys and rate limits, and the narrowing of the API's network policy to the gateway, are later tasks of that milestone: until then the gateway asks no key, and the API still takes connections from any pod.
+[Envoy Gateway](https://gateway.envoyproxy.io) v1.10.1 stands in front of the API: its proxy terminates TLS and passes the contract's jobs on to the Service `api`. It is configured with the [Gateway API](https://gateway-api.sigs.k8s.io)'s resources and Envoy Gateway's own, in [`base/gateway/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/kubernetes/base/gateway/); the [milestone 12 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md) (C131 to C137) sets out what it does. Every route on it needs an [API key](#api-keys), and each client is held to [rate limits](#rate-limits). The narrowing of the API's network policy to the gateway is a later task of that milestone: until then the API still takes connections from any pod in the cluster, which reaches it with no key and no limit of the gateway's.
 
 | Object | Name | What it says |
 |---|---|---|
 | `GatewayClass` | `slm-ocr` | Envoy Gateway's controller serves its gateways |
 | `Gateway` | `slm-ocr` | One HTTPS listener on 443 with the certificate of the Secret `gateway-tls`; no plain-HTTP listener |
-| `EnvoyProxy` | `slm-ocr` | The proxies: their image by digest, the CPU pool, a read-only root; kind 1 replica, production 2; a `ClusterIP` Service, which in production becomes a `LoadBalancer` when 12.3 adds API keys |
+| `EnvoyProxy` | `slm-ocr` | The proxies: their image by digest, the CPU pool, a read-only root, an access log without query strings; kind 1 replica with a `ClusterIP` Service, production 2 behind a `LoadBalancer` |
+| `SecurityPolicy` | `slm-ocr` | On the `Gateway`: every route needs an [API key](#api-keys) |
+| `ValidatingAdmissionPolicy` and its binding | `slm-ocr-gateway-api-keys` | The keys' Secret takes [no value the gateway cannot read](#api-keys) |
+| `ValidatingAdmissionPolicy` and its binding | `slm-ocr-gateway-rate-limits` | A `BackendTrafficPolicy` takes [no limit the proxies would refuse](#rate-limits) |
 | `HTTPRoute` | `api` | The path prefix `/v1/jobs` to the Service `api`, port 8080, with a timeout of 90 s |
-| `ClientTrafficPolicy` | `slm-ocr` | TLS 1.2 at least |
+| `BackendTrafficPolicy` | `slm-ocr` | On the `HTTPRoute`: each client's [rate limits](#rate-limits) |
+| `ClientTrafficPolicy` | `slm-ocr` | TLS 1.2 at least, and [limits on clients](#limits-on-clients) |
 
 **Only the contract's jobs are routed.** `/healthz`, `/readyz`, the metrics and every path outside `/v1/jobs` are answered 404 by the gateway itself, and a plain-HTTP request to its port is not answered. `Location` stays the relative `jobs/<job_id>`, which resolves behind the gateway unchanged. The hop from the proxy to the API is plain HTTP inside the cluster.
 
@@ -228,7 +233,124 @@ A test renders each overlay and fails if the timeout is not above the 55 s as it
 
 **On kind**, `just kind-secrets` makes a certificate authority and a server certificate, ECDSA P-256 and valid for 90 days, for `localhost`, `127.0.0.1` and `api.slm-ocr.test` (`.test` is reserved, RFC 6761), in [`overlays/kind/secrets/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/kubernetes/overlays/kind/secrets/): the overlay makes the Secret `gateway-tls` from them, and `gateway-ca.crt` is what a client trusts. The authority's key is not kept. Running it again keeps the certificate until 30 days before it expires. The [contract suite](contract.md) trusts the authority through `SSL_CERT_FILE`, which its HTTP client, HTTPX, reads; `curl` takes `--cacert`.
 
-**In production**, the operator installs Envoy Gateway v1.10, as KEDA is installed, and provides the Secret `gateway-tls` in `slm-ocr`, of type `kubernetes.io/tls`, from [cert-manager](https://cert-manager.io) or otherwise: the manifests only name it. The proxies' Service is `ClusterIP`, reached from inside the cluster alone, **until task 12.3 adds API keys, which makes it a `LoadBalancer`**: the API is never published without a key. The kind cluster installs no cert-manager, which would add images and custom resources for one certificate.
+**In production**, the operator installs Envoy Gateway v1.10, as KEDA is installed, and provides the Secret `gateway-tls` in `slm-ocr`, of type `kubernetes.io/tls`, from [cert-manager](https://cert-manager.io) or otherwise: the manifests only name it. The proxies' Service is a `LoadBalancer`; every route through it needs an [API key](#api-keys), so the operator also creates the keys' Secret. The kind cluster installs no cert-manager, which would add images and custom resources for one certificate.
+
+### API keys
+
+A [`SecurityPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/gateway/securitypolicy.yaml) with `apiKeyAuth` on the `Gateway` asks every call on every route for a key, which a client sends as `Authorization: Bearer <key>`. A call with no key, a wrong or deleted one, or one anywhere else, such as in a query parameter or under another header, is answered 401 by the gateway and never reaches the API. The gateway takes the `Authorization` header out of the request it passes on, and sends the client's ID in `x-slm-ocr-client`, replacing any value the client sent.
+
+**Add no other policy without the same keys.** Envoy Gateway does not merge policies: a `SecurityPolicy` on a route, a rule or a listener takes the place of the `Gateway`'s there, so one added for CORS alone, say, would serve that route with no key. A test renders each overlay and fails on any other `SecurityPolicy` without the same `apiKeyAuth`, and on a route attached to anything but this `Gateway`. It cannot see what a cluster's operator adds by other means: give such a policy the same `apiKeyAuth`.
+
+**Issued.** A key is `slmocr_` followed by 32 random bytes in base64url, 43 characters:
+
+```sh
+uv run --locked --directory deploy python -m slm_kube keys new <client>
+```
+
+It prints the key alone, with no newline. The client ID is letters, digits, `.`, `_` and `-`. The prefix lets the repository's [`.gitleaks.toml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/.gitleaks.toml) find a key committed by mistake, which the hooks of `just hooks` check for.
+
+**Stored.** In the Secret `gateway-api-keys` in `slm-ocr`, one entry per client ID, with the key as its value, which must be ASCII and not empty: `apiKeyAuth` keeps keys as they are, not hashed. [Encrypt Secrets at rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/), and limit who can read them in `slm-ocr`; [the gateway's controller can](#its-install). Envoy holds the keys in its configuration, marked sensitive, so its configuration dump shows them redacted.
+
+On kind, `just kind-secrets` writes keys for the clients `contract`, `mcp` and `limit-test` into `overlays/kind/secrets/<client>.api-key`, which git ignores, and the overlay makes the Secret from them; running it again keeps them. In production the operator creates the Secret, from the repository's root. The commands go on only if a key was made:
+
+```sh
+umask 077
+uv run --locked --directory deploy python -m slm_kube keys new partner > partner.api-key &&
+  test -s partner.api-key &&
+  kubectl create secret generic gateway-api-keys --namespace slm-ocr --from-file=partner=partner.api-key
+```
+
+Delete the file once the client has its key; git ignores `*.api-key` in this repository.
+
+**Rotated.** Add the client's new key under a new client ID and give it to the client. Both keys are taken until the old one is deleted, so the client is never without one:
+
+```sh
+umask 077
+uv run --locked --directory deploy python -m slm_kube keys new partner.2027-01 > partner.api-key &&
+  test -s partner.api-key &&
+  printf '{"stringData":{"partner.2027-01":"%s"}}' "$(cat partner.api-key)" |
+  kubectl patch secret gateway-api-keys --namespace slm-ocr --type=merge --patch-file=/dev/stdin
+```
+
+The patch is read from standard input so that the key is in no process's arguments.
+
+**Revoked.** Once the client uses its new key, or at once for a key that leaked, delete the entry:
+
+```sh
+kubectl patch secret gateway-api-keys --namespace slm-ocr --type=merge --patch='{"data":{"partner":null}}'
+```
+
+The gateway takes up a change to the Secret by itself, with no pod restarted. **A key is revoked once a call with it is answered 401**: make that call. Until then the proxies may still hold it, as they keep their last configuration whenever Envoy Gateway fails to build a new one, or is not running.
+
+**A value the gateway cannot read is refused.** An empty value, or one that is not UTF-8 text, makes Envoy Gateway v1.10.1 fail to build the proxies' configuration: the proxies keep the last one, with every key it held, so a key deleted from then on is still taken, and no call is answered 500. The [`ValidatingAdmissionPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/gateway/validatingadmissionpolicy.yaml) `slm-ocr-gateway-api-keys` refuses to create or update the Secret `gateway-api-keys` in `slm-ocr` with a value that is empty or not ASCII, which no key issued here is. It is cluster-scoped, so applying it needs that permission.
+
+The policy does not check a Secret stored before it was applied, or while it or its binding was gone. This checks one, and changes nothing:
+
+```sh
+kubectl annotate secret gateway-api-keys --namespace slm-ocr slm-ocr/check=1 --overwrite --dry-run=server
+```
+
+A Secret that holds such a value is refused, with the client IDs at fault. Remove or replace all of them in one update, which the policy takes; until then it refuses every other. Then confirm with a call that each key deleted meanwhile is answered 401.
+
+**What closes the gateway.** If `gateway-api-keys` is missing, or two client IDs hold the same key, the gateway answers **every** call 500 and passes none on.
+
+**Never logged.** The API never gets the key. The proxy's access log records no request header but the user agent, `X-Forwarded-For`, `X-Request-Id` and the authority, and writes the path without its query (Envoy's `%PATH(NQ)%`), so that a key sent in the query by mistake is not written; a test on kind looks for one in the logs of the proxy, the controller and the API, and in the proxy's configuration dump. A key that a client puts in the path itself, or in one of those headers, would be written. Keep the proxy's log level at its default: at `debug`, Envoy logs each request's headers, `Authorization` among them.
+
+### Rate limits
+
+A [`BackendTrafficPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/gateway/backendtrafficpolicy.yaml) on the route limits each client's calls with Envoy's local rate limit, which **each proxy counts on its own**:
+
+| A client's bucket in one proxy | Production | kind |
+|---|---|---|
+| All its requests | 600 a minute | 600 a minute |
+| Its submissions (`POST`) | 60 a minute | 600 a minute |
+| Those of the client `limit-test`, for the tests | none | 5 a minute |
+
+**Who is counted.** A client is the ID of its key. The gateway puts that ID in `x-slm-ocr-client`, in place of whatever the client sent there, before the limit reads it, so a client can neither use another's allowance nor step out of its own. During a [rotation](#api-keys) each of a client's IDs has buckets of its own. A call with no valid key is answered 401 before the limit: it counts against no client, and no rate limit holds it back; only the [limit on connections](#limits-on-clients) does.
+
+**The bound is burst plus rate.** A bucket holds its figure, starts full and refills continuously, so at 60 a minute it gains one token a second. In any 60 s a client can get up to **twice** the figure from each proxy: what the full bucket holds, then a minute's refill. A submission takes a token from each of its two buckets.
+
+**Several proxies multiply it.** The proxies share no count. With production's two, a client can get up to 2,400 requests and 240 submissions in any 60 s, and 1,200 and 120 a minute sustained. The load balancer picks a proxy for each connection, so a client on one connection gets one proxy's allowance. The replicas are fixed by each overlay, with no autoscaler, so the bound is known; changing them changes it.
+
+**A bucket is only in the proxy's memory.** A proxy that restarts starts every bucket full, and so does a change to the configuration of the gateway's routes, which [a change of the keys](#api-keys) is. Each rule keeps at most 10,000 clients' buckets, the least recently used giving way.
+
+**Over a limit** the gateway answers 429, with `local_rate_limited` as its body and `Retry-After`, and the API never sees the call. That answer, and those of calls let by, carry `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, of the bucket that refills slowest of those the call took from. The [MCP tool](mcp.md#waiting-retries-and-repeated-calls) sends such a call again.
+
+**A large submission may not see the refusal.** The gateway refuses a call, over its limit (429) or with no valid key (401), as soon as its headers are in, then stops reading and closes the connection. Over HTTP/1.1, a client still sending a body can then get a broken connection in place of the answer. So the MCP tool reports a large document so refused as a submission whose outcome is unknown, and does not send it again, though no job was made ([#217](https://github.com/daharalabs/slm-ocr-pipeline/issues/217)). A test on kind sends documents of up to 10 MiB from a pod and records what it sees of each refusal.
+
+**Changing them.** Production's figures are in the base's `backendtrafficpolicy.yaml`; the kind overlay's `gateway-limits.yaml` replaces the whole list of rules, so an overlay with figures of its own lists every rule. To shut a client out, delete [its key](#api-keys), not its allowance. Add no other `BackendTrafficPolicy` without the same `rateLimit`: one on a rule of the route takes this one's place there. The render tests hold each overlay to the figures above and fail on a route with no limits, on a rule that counts by a header a client sets, on such a policy and on the values below, so change them with the figures. On a cluster, the `x-ratelimit-limit` of an answer says what the proxy holds that call to.
+
+**Some values would stop the gateway.** Envoy Gateway v1.10.1 takes each of these, reads the policy `Accepted` and sends it on, and the proxies would refuse their whole route configuration, the API keys with it: they would keep the one they had, so a key deleted from then on would still be taken, and a proxy started then would have no route. The [`ValidatingAdmissionPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/gateway/validatingadmissionpolicy-limits.yaml) `slm-ocr-gateway-rate-limits` refuses to create or update a `BackendTrafficPolicy` in `slm-ocr` with one:
+
+- a limit of 0 requests;
+- two methods in one rule, which make the same bucket twice;
+- a regular expression, for a header, path or query parameter: an empty one is such a value, the policy cannot tell which others Envoy compiles, and no limit here uses one;
+- a header's name that is not an HTTP token, such as one with a line break.
+
+The policy does not check a `BackendTrafficPolicy` stored before it was applied, or while it or its binding was gone. This checks one, and changes nothing:
+
+```sh
+kubectl annotate backendtrafficpolicy slm-ocr --namespace slm-ocr slm-ocr/check=1 --overwrite --dry-run=server
+```
+
+### Limits on clients
+
+The [`ClientTrafficPolicy`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/gateway/clienttrafficpolicy.yaml) on the `Gateway` also holds each proxy to these:
+
+| Limit | Production | kind |
+|---|---|---|
+| Connections at once, per proxy | 1,024 | 64 |
+| A request's arrival, from its first byte until its last is passed to the API | 75 s | 75 s |
+| A connection with no request in progress | 60 s | 60 s |
+| A TLS handshake | 10 s | 10 s |
+
+**Connections** are counted with a key or without one, and one over the limit is closed. A client with no key can therefore take all of a proxy's connections, and keeps one for as long as it sends a request on it at least every 60 s.
+
+**A request that stops arriving** is ended after 75 s, answered 408. Over HTTP/1.1 its connection is closed with it; over HTTP/2, which the listener offers too, only its stream ends, and the connection lasts until it is idle. The API has limits of its own on a [submission's body](api.md#submitting-a-document), 10 s without a byte and 60 s in all, which end a stopped upload first. The gateway's is what ends a request that stops in its headers. It also counts the time the API waits for a turn, up to 10 s, before it reads a body, which is why it is above the two together; a test fails if it is not.
+
+**An idle connection**, with no request in progress from the moment it opens, is closed after 60 s, and **one whose TLS handshake is not done** after 10 s; Envoy's own default for an idle connection is an hour. A client that polls is not cut off: the MCP tool waits at most 10 s between two reads of a job, and one that waits longer than 60 s opens a new connection.
+
+A test on kind, over HTTP/1.1, has a request stopped in its headers and one stopped in its body to a server that waits without end each ended after 75 s, a connection with no request closed after 60 s and one with no handshake after 10 s.
 
 ## Scaling
 
@@ -261,9 +383,11 @@ The engine's `ScaledObject` has two triggers, combined by the formula `(jobs ?? 
 
 One job can be enough to ask for a second engine: the pipeline keeps up to 32 recognition requests in flight for a parse, and the simulator takes 2. The queue is read as late as Prometheus's last scrape, and the HPA acts at its own interval, so an engine is added some seconds after requests begin to wait. The address is the Service the Prometheus Operator makes in `monitoring`, `prometheus-operated`; a cluster whose Prometheus is elsewhere sets its own `serverAddress` in its overlay.
 
-**A removed engine drains.** A scale-down, a rollout or a node's drain can remove an engine that has requests. Its `preStop` sleeps 5 s, so that the Service drops it first; then, on SIGTERM, the simulator finishes what it has, for up to 30 s, and answers new requests with 503, which the pipeline sends again. In [the test](#in-ci), an engine removed while both had requests running was drained and stopped within its 30 s, and every job ended `succeeded`.
+**A removed engine drains.** A scale-down, a rollout or a node's drain can remove an engine that has requests. Its `preStop` sleeps 5 s, so that the Service drops it first; then, on SIGTERM, the simulator finishes what it has, for up to 30 s, and answers new requests with 503, keeping the connection open. How long that takes is set by everything the engine has waiting or running, which it answers two at a time, and not by the time of one answer: at 1.5 s an answer, a dozen open requests take about 9 s (calculated).
 
-**The drain must end within the client's resends.** The simulator's 503 keeps the connection open, and the pipeline's client may send the request again over the same one, to the same draining engine: four sends, over about 3.5 to 7 s. Where the drain outlasts them, the element fails and its job ends `partial`. The drain's length is set by everything the engine has waiting or running when it is told to stop, which it answers two at a time, and not by the time of one answer: at 1.5 s an answer, a dozen open requests take about 9 s (calculated). On kind the [test](#in-ci) removes an engine with a shallow queue, and every job ends `succeeded`; in a [run of it](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51884392618) with both engines slowed to 3 s an answer, one job of four ended `partial`. An engine with slower answers or a deeper queue is in that case. [Task 9.10](https://github.com/daharalabs/slm-ocr-pipeline/issues/207) is to have a resend reach another engine.
+**What is sent to a draining engine reaches another.** The workers keep their connections, so requests go on arriving at a draining engine over them. The pipeline's client closes a connection that answered 503 and sends each resend over a new one, which the Service gives to another engine, having dropped the draining one. After a 503 its last of four sends is not before 30 s after the first, so that it outlasts the drain where no other engine serves yet, as in a rollout of a single one; it succeeds if the new engine is ready by then. In [the test](#in-ci), an engine removed with a deep queue, while the workers go on sending, drains and stops within its 30 s, and every job ends `succeeded`.
+
+This counts on a draining engine answering 503 or breaking the connection, as the simulator does. A real vLLM does otherwise ([C101](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-09-kubernetes.md)): read from its source and not run, it answers an aborted request with a success whose `finish_reason` is `abort`, and may answer a new one with a 500, and neither is sent again. [Issue #212](https://github.com/daharalabs/slm-ocr-pipeline/issues/212) is to settle that before a real engine runs here or in the Modal target's deployed session (task 6.8), whichever comes first.
 
 **When Prometheus cannot be read**, the jobs still decide. Until the trigger has failed more than 3 polls in a row, the `ScaledObject` is in error and the replicas stay as they are, so a job that arrives then waits up to three polling intervals; after that the formula reads the queue as nothing, so there is one engine while a job is unfinished and none once the stream is empty. A scale-to-zero needs no Prometheus.
 
@@ -286,6 +410,37 @@ kubectl annotate --namespace slm-ocr scaledobject/worker autoscaling.keda.sh/pau
 
 **Namespace.** KEDA runs in a namespace of its own, so each trigger's address names the stack's, and so does the `queue` trigger's query, `sum(vllm:num_requests_waiting{namespace="slm-ocr"})`: each overlay writes its namespace into both. An overlay layered on `production` with a `namespace:` of its own moves the `ScaledObject`s but changes neither, since `production`'s replacements have run by then: KEDA would not scale from zero, and the queue would read 0 with no error, so no second engine. Repeat the [`replacements` block](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/overlays/production/kustomization.yaml) in that overlay, where it works unchanged and fixes both.
 
+## From zero and back
+
+The exit evidence of the [milestone plan](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/02-milestones.md): on kind, with [the simulator](simulator.md) as the engine and fake GPUs, an idle cluster takes jobs, scales up, finishes every one and scales back to none. [`test_kind_exit.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/tests/test_kind_exit.py) shows it, with KEDA scaling and nothing set by hand unless said:
+
+1. **From none to many and back.** With no worker and no engine, six documents of four pages are submitted, to an engine that the kind overlay slows to answer after 1.5 s. The workers go from 0 to 2 and back to 0, and the engine from 0 to at least 1 and at most 2, the GPUs the overlay declares, and back to 0. Every job ends `succeeded` with a result that [the contract](contract.md) accepts, each finished once, and at least two workers finish jobs. Afterwards the job stream is empty, nothing is pending and the dead-letter stream is empty. The test samples both Deployments' replicas every 2 s.
+2. **A busy worker removed by a scale-down.** Two workers each hold a job, and the longer job's pod is given `controller.kubernetes.io/pod-deletion-cost: "-1000"`. When the other job ends, KEDA's HPA asks for one worker and the busy one is removed. It hands its job back after `WORKER_SHUTDOWN_TIMEOUT` (5 s on kind), its metrics counting one hand-back, and the worker left finishes it, with no delivery counted twice. To set the two jobs' times, the test holds the engine at one replica, sets its time to answer to 4 s through its admin endpoint, and pauses the workers' scaling only while it gives each worker its job.
+3. **A worker killed holding the last job.** KEDA keeps a worker, which takes the job back after `WORKER_CLAIM_IDLE` and finishes it; the workers go to none only after that.
+
+Each also checks that the job store refused no program's user (`ACL LOG`), and no container may restart but the one the third case kills. The first two cases remove pods by design, and a removed pod takes its restart count with it, so they read every container's count each second while they run. After each of the three, the counts of the pods that are left are read once more.
+
+Run it on the cluster of [Running it](#running-it), after `just kind-deploy`:
+
+```sh
+SLM_OCR_REQUIRE_KIND=1 uv run --locked pytest deploy/tests/test_kind_exit.py --no-cov -rP
+```
+
+**Measured** on two runs of the same tests, on GitHub's `ubuntu-24.04` runner (4 CPUs, 15.6 GiB, Docker 28.0.4), with kind v0.33.0 (Kubernetes v1.37.0), KEDA 2.21.2, Valkey 9.2.2 and the simulator v1.1.0 answering after 1.5 s: the `kubernetes (scaling)` job of [run 51915778190](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51915778190/job/160511241470), at commit `faa8c69`, and of [run 51940111141](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51940111141/job/160588508741), at `af89fca`. Each job ran `just kind-up`, built the two images, then ran `just kind-secrets`, `just kind-deploy` and `just kind-test`, with `PYTEST_ADDOPTS='--verbose -rP -k "test_kind_exit or test_kind_scaling or test_kind_monitoring"'`. Both ran before the first two cases read the restart counts as they run, so they checked only the pods left when each test ended. From none to many and back:
+
+| Seconds after the first submission | Run 51915778190 | Run 51940111141 |
+|---|---:|---:|
+| A ready engine | 2.5 | 8.8 |
+| A ready worker | 6.9 | 13.2 |
+| 2 workers, the most, asked for | 6.9 | 6.6 |
+| 2 engines, the most, asked for | 22.6 | 37.1 |
+| Every job ended | 86.7 | 94.0 |
+| No worker again | 115.9 | 120.7 |
+| No engine again | 115.9 | 120.7 |
+| Jobs handed back by a scale-down (a count) | 1 | 0 |
+
+Each time but "every job ended" is that of the first sample that showed it, the replicas being sampled every 2 s. In both runs the six jobs ran on 2 workers, both ready at once. The time to a ready engine varies between runs, and so does the number of jobs handed back, which depends on whether the worker that a scale-down removes holds one. In both runs, the busy worker of the second case was told to stop 12.2 s after the other job ended, with its own job still running and its engine answering after 4 s, and the job of the third case ended 80 s after its worker was killed.
+
 ## Scraping
 
 The base declares what is scraped, as the [Prometheus Operator](https://prometheus-operator.dev)'s monitors ([`api-monitor.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/api-monitor.yaml), [`worker-monitor.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/worker-monitor.yaml) and [`engine-monitor.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/engine-monitor.yaml)), and the kind platform adds KEDA's:
@@ -296,6 +451,8 @@ The base declares what is scraped, as the [Prometheus Operator](https://promethe
 | Every worker pod, to which no Service routes | `PodMonitor` `worker` | 8081 | `worker` | [the worker's](worker.md#metrics) |
 | Every engine pod | `PodMonitor` `engine` | 8000, where requests go too | `engine` | vLLM's queue gauges, `vllm:num_requests_waiting` and `_running` |
 | KEDA's operator, in `keda` | `ServiceMonitor` `keda-operator`, in `monitoring` | 8080 | `keda-operator` | What each trigger read, and errors |
+
+Neither the job store nor the gateway is scraped.
 
 Each series has the target's namespace as `namespace`, which the engine's trigger and the dashboards read, and its pod as `pod`. KEDA names the scaled object's namespace `namespace` too; its monitor sets `honorLabels`, so that `keda_scaler_*{namespace="slm-ocr"}` is the stack's and the operator's own target keeps `namespace="keda"`. No monitor sets an interval: Prometheus's own applies, 5 s on kind.
 
@@ -413,7 +570,7 @@ At the median `always` adds 0.4 to 1.4 ms to a submission, the sum of its two ro
 
 Earlier runs on the Mac, writing as fast as they go, measured 1.42 to 1.53 × of anonymous memory and 6.1 to 7.6 × of volume, and an [earlier CI run](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51775465879/job/160062456000) 4.43 × of volume at 88 MiB/s. `just kind-measure` fails if the volume passes its claim at 25 MiB/s or less.
 
-**Cluster up.** `just kind-up` took 581 s from nothing on the Mac: filling the registry 435 s over its network, creating the cluster 111 s with the node image's pull, and the platform 35 s. With the registry filled and the node image present it took 64 s in an earlier run. On CI's runner it took 130 s: 47 s, 40 s and 43 s.
+**Cluster up.** `just kind-up` took 581 s from nothing on the Mac: filling the registry 435 s over its network, creating the cluster 111 s with the node image's pull, and the platform 35 s. With the registry filled and the node image present it took 64 s in an earlier run. On CI's runner it took 130 s: 47 s, 40 s and 43 s. All of these are from [pull request #154](https://github.com/daharalabs/slm-ocr-pipeline/pull/154), before Grafana and Envoy Gateway joined the platform.
 
 ## The pins under `deploy/`
 
@@ -440,7 +597,7 @@ Every digest is that of the multi-platform index, so it names the same image on 
 
 ## In CI
 
-The `kubernetes` and `kubernetes-gateway` jobs of [`ci.yml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/.github/workflows/ci.yml), which `ci-ok` requires, put the stack on clusters of their own: `kubernetes-gateway` runs [the gateway](#the-gateway)'s tests, and `kubernetes` the rest. On a pull request into `main` they run only if the change can affect them, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/ci_jobs.py) lists; on `main`, when the workflow is started by hand, and on a pull request into another branch, they always run. The `kubernetes` job runs `just kind-up`, builds the two images from the Actions cache, then runs `just kind-secrets`, `just kind-deploy` and `just kind-test` on GitHub's runner, and prints every pod's state and logs when one fails. It runs as two shards side by side, each on a cluster of its own: `scaling` runs the tests of [scaling](#scaling) and of [scraping and the dashboards](#scraping), and `workloads` all the others but the gateway's, among them any new module's. The tests of the rendered manifests, the dashboards' structure among them, run in the Python job. On GitHub's runner the `workloads` shard took 15 min 52 s and `scaling` 15 min 3 s, side by side, and `kubernetes-measure`, when it measured, 8 min 42 s ([run of pull request #201](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51891611080)). `kubernetes-gateway` took 6 min 8 s ([run of pull request #205](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51905084293/job/160477368466)).
+The `kubernetes` and `kubernetes-gateway` jobs of [`ci.yml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/.github/workflows/ci.yml), which `ci-ok` requires, put the stack on clusters of their own: `kubernetes-gateway` runs [the gateway](#the-gateway)'s tests, and `kubernetes` the rest. On a pull request into `main` they run only if the change can affect them, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/ci_jobs.py) lists; on `main`, when the workflow is started by hand, and on a pull request into another branch, they always run. The `kubernetes` job runs `just kind-up`, builds the two images from the Actions cache, then runs `just kind-secrets`, `just kind-deploy` and `just kind-test` on GitHub's runner, and prints every pod's state and logs when one fails. It runs as two shards side by side, each on a cluster of its own: `scaling` runs [the exit evidence](#from-zero-and-back), the tests of [scaling](#scaling) and of [scraping and the dashboards](#scraping), and `workloads` all the others but the gateway's, among them any new module's. The tests of the rendered manifests, the dashboards' structure among them, run in the Python job. On GitHub's runner the `workloads` shard took 14 min 38 s and `scaling`, the exit evidence in it, 18 min 47 s, side by side ([run of pull request #210](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51915778190)), and `kubernetes-measure`, in a run where it measured, 8 min 42 s ([run of pull request #201](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51891611080)). `kubernetes-gateway` took 6 min 8 s ([run of pull request #205](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51905084293/job/160477368466)).
 
 Most tests on kind run with [KEDA paused](#scaling), one API, one worker and one engine unless a test scales them:
 
@@ -453,21 +610,20 @@ Most tests on kind run with [KEDA paused](#scaling), one API, one worker and one
 - applying the overlay again leaves the replicas scaled by hand;
 - [the network policies](#network-policies): from the API, the worker, the job store, Prometheus and fresh pods in the stack's, another, `monitoring` and `keda` namespaces, each connection to the stack's ports and to a server outside it is open or dropped as the table says, the DNS answers, and the policies were made before any workload;
 - [the job store's own checks](#the-job-store), for which the workers are stopped;
-- [the gateway](#the-gateway): it is programmed and its proxy runs as above on the CPU node; the contract suite passes through it over TLS; what is outside `/v1/jobs` is 404 from it and a plain-HTTP request gets no answer; an answer 20 s after its request passes, with the network policies and without them.
+- [the gateway](#the-gateway): it is programmed and its proxy runs as above on the CPU node; the contract suite passes through it over TLS; what is outside `/v1/jobs` is 404 from it and a plain-HTTP request gets no answer; a call without a valid [API key](#api-keys) is answered 401 and never reaches the API, a key added or deleted takes effect with no restart, and no key is found in a log; an answer 20 s after its request passes, with the network policies and without them.
 
-The [scaling](#scaling) tests run with KEDA scaling:
+[The exit evidence](#from-zero-and-back) runs with KEDA scaling, and so do the [scaling](#scaling) tests:
 
 - a job submitted to an idle cluster starts a worker and an engine and ends `succeeded`, and both go back to none within the cool-down and two polling intervals;
 - four jobs at once take the workers to their maximum of 2, with at least one engine and at most 2, and every job ends `succeeded`, is finished by one worker only and leaves nothing in the stream or the dead-letter stream;
-- a worker killed with SIGKILL while it holds the only job leaves a worker that takes the job back after `WORKER_CLAIM_IDLE`, longer than the cool-down, and finishes it;
 - with the job store stopped for longer than the cool-down, the workers and the engine keep their replicas, and scaling goes on once it is back;
 - with no engine the `queue` trigger reads 0 and the `ScaledObject` reports no error;
 - requests waiting at the engine take the engines from 1 to 2, and back to 1 once nothing waits, with the jobs still unfinished (the workers paused at none, so that they hand their jobs back);
 - with the trigger pointed at a Service with no endpoints, a job still starts one engine and no more, and the engine goes back to none within the cool-down and 5 polling intervals of the job's end.
 
-Each ends by checking that the job store refused no program's user (`ACL LOG`), `keda` among them in the scaling tests, and that no container in the namespace has restarted, but for the worker that a test kills; the job's log shows each test's restart counts.
+Each ends by checking that the job store refused no program's user (`ACL LOG`), `keda` among them in the scaling tests, and that no container of the pods left in the namespace has restarted, but for the worker that [the exit evidence](#from-zero-and-back) kills; the job's log shows each test's restart counts. A pod removed by then is not seen by that check, so the first two cases of the exit evidence also read the counts while they run.
 
-With KEDA paused again, an engine removed while both engines have requests waiting is drained and stops within its 30 s, and every job ends `succeeded` ([the drain](#scaling-on-the-engines-queue)).
+With KEDA paused again, and the engines slowed to 2.5 s an answer, an engine removed with a deep queue while the workers go on sending is drained and stops within its 30 s, and every job ends `succeeded` ([the drain](#scaling-on-the-engines-queue)).
 
 [Scraping and the dashboards](#scraping) are tested on kind too:
 

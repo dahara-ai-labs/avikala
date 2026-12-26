@@ -16,6 +16,7 @@ use slm_ocr_api::health;
 use slm_ocr_api::metrics::{self, Metrics};
 use slm_ocr_api::store::JobStore;
 use support::documents::{DOCUMENT_LIMIT, MULTIPART, Part, document, field, fixture, multipart};
+use support::faults::{Fault, StandIn};
 use support::http::{Answer, get, post, post_head};
 use support::scrape::Scrape;
 use support::{Captured, Valkey, config, real_checker, scratch};
@@ -599,6 +600,22 @@ async fn a_job_store_that_is_gone_is_counted_by_the_reads_and_by_readiness() {
         &api.scrape().await,
         &[("timeout", 1.0), ("connection", 2.0)],
     );
+}
+
+#[tokio::test]
+async fn a_submission_whose_outcome_is_unknown_is_counted_as_an_internal_error() {
+    let Some(checker) = real_checker() else {
+        return;
+    };
+    let server = StandIn::start(Fault::TransactionReplyLost).await;
+    let (address, metrics, _store) = serve(server.url(), &[]).await;
+
+    let body = multipart(&[document(fixture("one-page.pdf"))]);
+    assert_eq!(post(address, JOBS, MULTIPART, &body).await.status, 500);
+
+    let scrape = Scrape::of(metrics, &checker).await;
+    assert_store_errors(&scrape, &[("connection", 1.0)]);
+    assert_refusals(&scrape, &["internal_error"]);
 }
 
 /// The gauges read from the job store when scraped.
