@@ -28,12 +28,20 @@ DOCUMENTS = ROOT / "contracts" / "examples" / "documents"
 SUITE = ROOT / "contract-suite" / "src" / "slm_ocr_contract" / "suite"
 
 
-def run_contract_suite(url: str, environment: Mapping[str, str] | None = None) -> None:
+def run_contract_suite(
+    url: str,
+    environment: Mapping[str, str] | None = None,
+    key: str | None = None,
+) -> None:
     """The contract suite against the target at ``url``, a kind cluster's, with
-    ``environment`` added to this one; it fails unless every test passes. The
-    options that this run's ``PYTEST_ADDOPTS`` adds, such as a CI job's
-    selection of tests, are not passed on to it."""
+    ``environment`` added to this one; it fails unless every test passes. With
+    ``key``, every request carries it as ``Authorization: Bearer``, as the
+    gateway asks: the suite reads it from ``SLM_OCR_CONTRACT_HEADERS``, so it
+    is on no command line, and hides it in what it prints. The options that this
+    run's ``PYTEST_ADDOPTS`` adds, such as a CI job's selection of tests, are
+    not passed on to it."""
     inherited = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    bearer = {"SLM_OCR_CONTRACT_HEADERS": f"Authorization: Bearer {key}"} if key else {}
     ran = subprocess.run(  # noqa: S603 - this interpreter, on the suite
         [
             sys.executable,
@@ -52,7 +60,7 @@ def run_contract_suite(url: str, environment: Mapping[str, str] | None = None) -
             "--poll-interval=0.5",
         ],
         cwd=ROOT,
-        env=inherited | dict(environment or {}),
+        env=inherited | bearer | dict(environment or {}),
         capture_output=True,
         text=True,
         timeout=900,
@@ -104,9 +112,15 @@ def four_pages() -> bytes:
     """The two pages of text twice: 20 requests to the slowed engine, which takes
     two at once, so 15 s or more, and a result of about 1.6 MiB, within the 2 MiB
     that the kind workers keep (the simulator echoes each image back)."""
+    return repeated_pages(2)
+
+
+def repeated_pages(times: int) -> bytes:
+    """The two pages of text ``times`` over, each time 10 requests and about
+    0.8 MiB of result."""
     pages = PdfReader(BytesIO(two_pages())).pages
     writer = PdfWriter()
-    for _ in range(2):
+    for _ in range(times):
         for page in pages:
             writer.add_page(page)
     written = BytesIO()
