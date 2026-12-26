@@ -69,7 +69,7 @@ An entry for an agent that reads an `mcpServers` map, for the Kubernetes target:
 
 The key is one the Kubernetes target's operator [issues](kubernetes.md#api-keys); on kind, `just kind-secrets` writes one for this tool in `deploy/kubernetes/overlays/kind/secrets/mcp.api-key`.
 
-For the Kubernetes target [on kind](kubernetes.md#running-it), where the gateway is reached through a port forwarded to it and its certificate is signed by an authority of the cluster's own:
+For the Kubernetes target [on kind](kubernetes.md#running-it), where the gateway is reached through a port forwarded to it and its certificate is signed by an authority of the cluster's own. Forward the port in a terminal where you have run the `export KUBECONFIG=…` that `just kind-up` prints, since the cluster's kubeconfig is a file of its own:
 
 ```sh
 kubectl port-forward --namespace envoy-gateway-system "$(kubectl get service --namespace envoy-gateway-system \

@@ -4,8 +4,9 @@ made, and with an API key that it wrote too."""
 
 import base64
 import ssl
+import time
 import uuid
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -13,6 +14,7 @@ import httpx
 
 from kind_jobs import log_lines
 from kind_support import (
+    IN,
     Forwarded,
     get,
     kubectl,
@@ -95,6 +97,54 @@ def client(name: str | None = "contract") -> Generator[httpx.Client]:
         ) as made,
     ):
         yield made
+
+
+def use_up_the_limit(
+    call: Callable[[], httpx.Response], sleep: Callable[[float], None] = time.sleep
+) -> None:
+    """Leave the client that ``call`` calls as over its rate limit, with its next
+    token a whole period away, less under a second, the time of two calls and how
+    late the sleep wakes.
+
+    At a first 429 its bucket holds any part of a token, so the next may come at
+    any moment up to a period later. So wait what the 429 asks for, take the
+    token that came back and be refused again: the bucket then holds only what
+    has refilled since the token was due, which ``Retry-After``, rounded up to a
+    second, keeps under a second's worth."""
+
+    def refused() -> tuple[httpx.Response, int]:
+        """The first 429, and how many calls passed before it."""
+        answered: list[int] = []
+        for passed in range(12):
+            answer = call()
+            answered.append(answer.status_code)
+            if answer.status_code == 429:
+                return answer, passed
+        raise AssertionError(
+            f"precondition: the client was not over its limit: {answered}"
+        )
+
+    first, _ = refused()
+    sleep(int(first.headers["retry-after"]))
+    _, passed = refused()
+    assert passed, "precondition: no token had come back after Retry-After"
+
+
+def seconds_for_a_token(client_id: str) -> float:
+    """How long the bucket of the client ``client_id`` takes to gain a token, by
+    the rule for it in the gateway's policy on the cluster."""
+    policy = get("backendtrafficpolicy", gateway.NAME, IN)
+    [limit] = [
+        rule["limit"]
+        for rule in policy["spec"]["rateLimit"]["local"]["rules"]
+        if any(
+            header.get("value") == client_id
+            for selector in rule.get("clientSelectors", [])
+            for header in selector.get("headers", [])
+        )
+    ]
+    assert limit["unit"] == "Minute", limit
+    return 60 / limit["requests"]
 
 
 def _proxys_log() -> list[dict[str, Any]]:

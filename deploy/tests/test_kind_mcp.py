@@ -16,7 +16,8 @@ and the keys are looked for in all it answers and writes.
 """
 
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -33,8 +34,10 @@ from gateway_support import (
     api_key,
     client,
     mark,
+    seconds_for_a_token,
     steadily_forwarded,
     traces,
+    use_up_the_limit,
 )
 from kind_jobs import (
     DOCUMENTS,
@@ -49,8 +52,10 @@ from kind_jobs import (
     scaled_object,
     scaled_replicas,
     two_pages,
+    worker_and_engine_pods,
 )
 from kind_support import (
+    Forwarded,
     assert_no_program_was_refused,
     reset_refusals,
     sampling,
@@ -78,13 +83,32 @@ _LIMITED = "the perimeter limits the rate of requests (429)"
 def _wait_for_the_replicas(
     what: str, probe: Callable[[], bool | None], timeout: float
 ) -> None:
-    """``wait_until``, whose failure also says how many replicas there were."""
+    """``wait_until``, whose failure also says how many replicas and which pods
+    there were."""
     try:
         wait_until(what, probe, timeout)
     except TimeoutError:
         raise TimeoutError(
-            f"{what}: not after {timeout:.0f} s, with {scaled_replicas()} replicas"
+            f"{what}: not after {timeout:.0f} s, with {scaled_replicas()} replicas "
+            f"and the pods {worker_and_engine_pods()}"
         ) from None
+
+
+@contextmanager
+def _forwarded_for_the_tool() -> Generator[Forwarded]:
+    """``steadily_forwarded``, which then prints what ``kubectl`` said each time
+    it ended, whether the block passed or not. What the tool wrote has been
+    searched for keys by then (``_agent``)."""
+    with steadily_forwarded() as gate:
+        try:
+            yield gate
+        finally:
+            print(
+                "the port forward to the gateway was started again "
+                f"{len(gate.ended)} times",
+                *gate.ended[-10:],
+                sep="\n",
+            )
 
 
 @pytest.fixture(autouse=True)
@@ -272,7 +296,7 @@ def test_the_tool_parses_a_document_through_the_gateway_from_an_idle_cluster(
     dead_before = dead_letters()
 
     first_mark = mark()
-    with without_restarts() as restarts, steadily_forwarded() as gate:
+    with without_restarts() as restarts, _forwarded_for_the_tool() as gate:
         idle_before = sample(0)
         with sampling(lambda: sample(0), every=2) as during:
             heard = _agent(
@@ -301,6 +325,9 @@ def test_the_tool_parses_a_document_through_the_gateway_from_an_idle_cluster(
     read = [(path, status) for method, path, status in calls if method == "GET"]
     assert read[-1:] == [(f"{job}/result", 200)], calls
     assert {path for path, _ in read} == {job, f"{job}/result"}, calls
+    # The tool would try a read again after a fault of the gateway's, so each is
+    # looked at.
+    assert {status for _, status in read} == {200}, calls
     assert len(read) == len(calls) - 1, calls
 
     samples = [replace(s, at=s.at - heard.called_at[0]) for s in (idle_before, *during)]
@@ -324,76 +351,98 @@ def test_the_tool_parses_a_document_through_the_gateway_from_an_idle_cluster(
         f"  {seen.workers_none:6.1f}  no worker again ({seen.most_workers} at most)",
         f"  {seen.engine_none:6.1f}  no engine again ({seen.most_engines} at most)",
         times,
-        f"{len(calls)} calls of the tool at the gateway; the port forward to it "
-        f"was started again {len(gate.ended)} times",
+        f"{len(calls)} calls of the tool at the gateway",
         sep="\n",
     )
 
 
-def _use_up_the_limit() -> None:
-    """Call as ``limit-test``, which may make 5 calls a minute, until the gateway
-    answers 429. A token then comes back to its bucket within 12 s."""
-    with client("limit-test") as limited:
-        answered: list[int] = []
-        for _ in range(12):
-            answered.append(limited.get("/v1/jobs/no-such-job").status_code)
-            if answered[-1] == 429:
-                return
-    raise AssertionError(f"precondition: limit-test was not over its limit: {answered}")
-
-
-def _as_the_limited_client(tmp_path: Path, deadline: int) -> tuple[_Heard, list[int]]:
+def _as_the_limited_client(
+    tmp_path: Path, deadline: int, room: float
+) -> tuple[_Heard, list[int], list[int]]:
     """One call of the tool with the key of ``limit-test``, over its limit when
-    the call is made: what was heard, and the statuses the gateway logged for the
-    tool's submissions."""
+    the call is made, and no more than ``room`` s after its last refusal: what
+    was heard, and the statuses the gateway logged for the tool's submissions and
+    for its reads."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     # Small, so that it is all sent before the gateway's answer: a large one that
     # is refused may not be seen as refused (issue #217).
     document = (DOCUMENTS / "one-page.pdf").read_bytes()
     (workspace / "one-page.pdf").write_bytes(document)
+    emptied: list[float] = []
+
+    def use_up() -> None:
+        with client("limit-test") as limited:
+            use_up_the_limit(lambda: limited.get("/v1/jobs/no-such-job"))
+            emptied.append(time.monotonic())
+
     first_mark = mark()
-    with steadily_forwarded() as gate:
+    with _forwarded_for_the_tool() as gate:
         heard = _agent(
             _environment(workspace, gate.url, "limit-test", deadline),
             tmp_path / "log",
             "one-page.pdf",
-            before=_use_up_the_limit,
+            before=use_up,
         )
     calls = _tools_calls(first_mark, mark())
     submitted = [status for method, _, status in calls if method == "POST"]
+    read = [status for method, _, status in calls if method == "GET"]
+    after = heard.called_at[0] - emptied[0]
     print(
-        f"over its limit, the tool's submissions were answered {submitted}; the "
-        f"call took {heard.took[0]:.1f} s; the port forward was started again "
-        f"{len(gate.ended)} times",
+        f"over its limit, the tool was called {after:.1f} s after its last refusal; "
+        f"its submissions were answered {submitted}, its reads {read}; the call "
+        f"took {heard.took[0]:.1f} s",
         *(f"  {at:6.1f}  the tool: {message}" for at, message in heard.progress[0]),
         sep="\n",
     )
-    return heard, submitted
+    assert after < room, (
+        f"precondition: the call came {after:.1f} s after the refusal, so a token "
+        "may have been back"
+    )
+    return heard, submitted, read
+
+
+def _deadline_and_room() -> tuple[int, float]:
+    """A deadline of the tool's that no token of ``limit-test`` comes back
+    within, and how long after its last refusal the call may be made for that to
+    hold. After ``use_up_the_limit`` the next token is a period away, less under
+    a second of rounding and less the delays of its own calls and sleep, for
+    which another second is left. The deadline is under half of what remains,
+    and the rest is the room: 5 s and 5 s for a token every 12."""
+    period = seconds_for_a_token("limit-test")
+    usable = period - 2
+    deadline = int(usable) // 2
+    return deadline, usable - deadline
 
 
 def test_over_its_limit_the_tool_reports_the_429_and_recovers(tmp_path: Path) -> None:
-    heard, submitted = _as_the_limited_client(tmp_path, _DEADLINE)
+    _, room = _deadline_and_room()
+    heard, submitted, read = _as_the_limited_client(tmp_path, _DEADLINE, room)
 
     [result] = heard.results
     said = [message for _, message in heard.progress[0]]
     assert f"{_LIMITED}; submitting again" in said, said
     assert submitted[-1:] == [202], submitted
     assert set(submitted[:-1]) == {429}, submitted
+    # Reads over the limit are refused too, and nothing else goes wrong.
+    assert read[-1:] == [200], read
+    assert set(read) <= {200, 429}, read
     print(_assert_the_jobs_markdown(result))
 
 
 def test_over_its_limit_with_no_time_left_the_tool_names_the_rate_limit(
     tmp_path: Path,
 ) -> None:
-    """A deadline of 5 s, below the 12 s in which a token comes back."""
-    heard, submitted = _as_the_limited_client(tmp_path, 5)
+    """A deadline below the time in which a token comes back, 5 s of the 12."""
+    deadline, room = _deadline_and_room()
+    heard, submitted, read = _as_the_limited_client(tmp_path, deadline, room)
 
     [result] = heard.results
     assert result.is_error
     assert texts(result) == [
         f"The document was not submitted, and no job was made: {_LIMITED}, and the "
-        "deadline of 5 s leaves no time to try again."
+        f"deadline of {deadline} s leaves no time to try again."
     ]
     assert set(submitted) == {429}, submitted
+    assert read == []
     assert unfinished() == (0, 0)

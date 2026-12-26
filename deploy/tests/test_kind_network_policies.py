@@ -20,6 +20,7 @@ others do not is down to the labels and the namespace that the rule names.
 """
 
 import json
+import os
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from subprocess import CompletedProcess
@@ -411,10 +412,14 @@ def test_no_workload_is_older_than_a_policy() -> None:
     it again, with ``just kind-down``. It cannot show the order on a fresh
     cluster, where all are made within about the one second that a creation time
     tells apart; ``test_the_policies_come_before_every_workload`` checks the
-    order they are rendered in. Skipped once the upgrade test has made the
-    policies again on this cluster."""
+    order they are rendered in. Once the upgrade test has made the policies
+    again on a cluster, their ages show nothing: the test is then skipped, or
+    fails with ``SLM_OCR_REQUIRE_FRESH_CLUSTER=1``, as in CI, where each job
+    makes its cluster and this must have run on it."""
     if _REMADE in get("namespace", NAMESPACE)["metadata"].get("annotations", {}):
-        pytest.skip("the upgrade test has made the policies again, after the workloads")
+        remade = "the upgrade test has made the policies again, after the workloads"
+        assert os.environ.get("SLM_OCR_REQUIRE_FRESH_CLUSTER") != "1", remade
+        pytest.skip(remade)
 
     def created(kind: str) -> list[str]:
         return [

@@ -147,3 +147,9 @@ def test_the_python_job_cannot_skip_the_render_tests() -> None:
         s for s in _jobs()["python"]["steps"] if s.get("run") == "just check-python"
     ]
     assert step["env"]["SLM_OCR_REQUIRE_KUBECTL"] == "1"
+
+
+def test_the_kind_job_cannot_skip_the_test_of_the_policies_age() -> None:
+    # It skips on a cluster whose policies a test has made again, unless a fresh
+    # one is required.
+    assert _jobs()["kubernetes"]["env"]["SLM_OCR_REQUIRE_FRESH_CLUSTER"] == "1"

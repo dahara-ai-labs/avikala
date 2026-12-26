@@ -204,12 +204,22 @@ def cool_down_and_two_polls(name: str) -> int:
     return spec["cooldownPeriod"] + 2 * spec["pollingInterval"]
 
 
+def worker_and_engine_pods() -> list[str]:
+    """The names of the workers' and the engine's pods, those being deleted among
+    them, and said to be."""
+    selector = "--selector=app.kubernetes.io/name in (worker,engine)"
+    return [
+        found["metadata"]["name"]
+        + (" (terminating)" if "deletionTimestamp" in found["metadata"] else "")
+        for found in get("pods", IN, selector)["items"]
+    ]
+
+
 def at_rest() -> bool | None:
     """No worker and no engine asked for, and no pod of either left."""
     if not idle():
         return None
-    left = get("pods", IN, "--selector=app.kubernetes.io/name in (worker,engine)")
-    return True if not left["items"] else None
+    return True if not worker_and_engine_pods() else None
 
 
 def scaled_object(name: str) -> Any:
