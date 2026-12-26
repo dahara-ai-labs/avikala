@@ -146,6 +146,11 @@ def _proxy(overlay: Manifests) -> dict[str, Any]:
     return overlay.one("EnvoyProxy", "slm-ocr")["spec"]["provider"]["kubernetes"]
 
 
+def test_the_proxies_are_as_many_as_the_overlay_says(overlay: Manifests) -> None:
+    # Each counts on its own (C134), so no autoscaler may add one.
+    assert "envoyHpa" not in _proxy(overlay)
+
+
 def test_the_gateway_names_its_proxies_settings(overlay: Manifests) -> None:
     spec = overlay.one("Gateway", "slm-ocr")["spec"]
     assert spec["infrastructure"]["parametersRef"] == {
@@ -510,6 +515,338 @@ def test_the_policys_pattern_takes_the_base64_of_ascii_alone(
     assert wrong == []
 
 
+# Rate limits (C134).
+
+
+def _rule(requests: int, *, header: dict[str, str] | None = None, post: bool = False):
+    """A rule of one bucket, or one for each client, of ``requests`` a minute."""
+    header = header or {"name": "x-slm-ocr-client", "type": "Distinct"}
+    selector: dict[str, Any] = {"headers": [header]}
+    if post:
+        selector["methods"] = [{"value": "POST"}]
+    return {
+        "clientSelectors": [selector],
+        "limit": {"requests": requests, "unit": "Minute"},
+    }
+
+
+_LIMIT_TEST = {"name": "x-slm-ocr-client", "type": "Exact", "value": "limit-test"}
+_RULES = {
+    "production": [_rule(600), _rule(60, post=True)],
+    # So that the contract suite can run several times within a minute, and the
+    # client `limit-test` can pass a limit in seconds.
+    "kind": [_rule(600), _rule(600, post=True), _rule(5, header=_LIMIT_TEST)],
+}
+
+
+def _limits(objects: Manifests) -> dict[str, Any]:
+    return objects.one("BackendTrafficPolicy", "slm-ocr")
+
+
+@pytest.mark.parametrize("name", OVERLAYS)
+def test_the_route_has_the_overlays_limits(
+    rendered: dict[str, Manifests], name: str
+) -> None:
+    [policy] = _of_kind(rendered[name], "BackendTrafficPolicy")
+    assert policy["spec"] == {
+        "targetRefs": [_TO_THE_ROUTE],
+        "rateLimit": {"local": {"rules": _RULES[name]}},
+    }
+    assert gateway.limit_problems(rendered[name]) == []
+
+
+def test_the_limits_are_applied_before_any_route(overlay: Manifests) -> None:
+    kinds = [o["kind"] for o in overlay.objects]
+    assert kinds.index("BackendTrafficPolicy") < kinds.index("HTTPRoute")
+
+
+def _without_the_limits(objects: Manifests) -> None:
+    objects.objects.remove(_limits(objects))
+
+
+def _limits_target(**target: object) -> Callable[[Manifests], None]:
+    def change(objects: Manifests) -> None:
+        spec = _limits(objects)["spec"]
+        del spec["targetRefs"]
+        spec.update(target)
+
+    return change
+
+
+def _limit_rules(*rules: dict[str, Any]) -> Callable[[Manifests], None]:
+    def change(objects: Manifests) -> None:
+        _limits(objects)["spec"]["rateLimit"]["local"]["rules"] = list(rules)
+
+    return change
+
+
+def _second_route(objects: Manifests) -> None:
+    route = copy.deepcopy(objects.one("HTTPRoute", "api"))
+    route["metadata"]["name"] = "another"
+    objects.objects.append(route)
+
+
+def _second_limits(spec: dict[str, object]) -> Callable[[Manifests], None]:
+    def change(objects: Manifests) -> None:
+        objects.objects.append(
+            {
+                "apiVersion": "gateway.envoyproxy.io/v1alpha1",
+                "kind": "BackendTrafficPolicy",
+                "metadata": {"name": "second", "namespace": "slm-ocr"},
+                "spec": copy.deepcopy(spec),
+            }
+        )
+
+    return change
+
+
+_FOR_ALL: dict[str, Any] = {"limit": {"requests": 600, "unit": "Minute"}}
+
+
+def _selecting(*selectors: dict[str, Any]) -> dict[str, Any]:
+    return {"clientSelectors": list(selectors)} | _FOR_ALL
+
+
+_EACH: dict[str, Any] = {"headers": [{"name": "x-slm-ocr-client", "type": "Distinct"}]}
+_POST: dict[str, Any] = {"methods": [{"value": "POST"}]}
+_PUT: dict[str, Any] = {"methods": [{"value": "PUT"}]}
+_BY_METHOD: dict[str, Any] = {
+    "clientSelectors": [{"methods": [{"value": "POST"}]}],
+    "limit": {"requests": 60, "unit": "Minute"},
+}
+_TIMEOUT_ONLY: dict[str, object] = {"timeout": {"http": {"requestTimeout": "5s"}}}
+_FAILING_LIMITS: dict[str, tuple[Callable[[Manifests], None], str]] = {
+    "no-policy": (_without_the_limits, "HTTPRoute/api"),
+    "on-another-route": (
+        _limits_target(targetRefs=[_TO_THE_ROUTE | {"name": "other"}]),
+        "HTTPRoute/api",
+    ),
+    "on-one-rule": (
+        _limits_target(targetRefs=[_TO_THE_ROUTE | {"sectionName": "jobs"}]),
+        "HTTPRoute/api",
+    ),
+    "by-selector": (
+        _limits_target(
+            targetSelectors=[
+                {"group": _TO_THE_ROUTE["group"], "kind": "HTTPRoute"} | _SELECTOR
+            ]
+        ),
+        "HTTPRoute/api",
+    ),
+    "in-another-namespace": (
+        _moved("BackendTrafficPolicy", "slm-ocr"),
+        "HTTPRoute/api",
+    ),
+    "a-route-without-limits": (_second_route, "HTTPRoute/another"),
+    "no-rules": (_limit_rules(), "HTTPRoute/api"),
+    "no-rule-for-each-client": (
+        _limit_rules(_rule(5, header=_LIMIT_TEST)),
+        "for each client",
+    ),
+    "by-a-header-a-client-sets": (
+        _limit_rules(_rule(600, header={"name": "x-client", "type": "Distinct"})),
+        "x-client",
+    ),
+    "one-bucket-for-all": (_limit_rules(_rule(600), _FOR_ALL), "for each client"),
+    "one-bucket-by-method": (_limit_rules(_rule(600), _BY_METHOD), "for each client"),
+    "a-limit-of-none": (_limit_rules(_rule(600), _rule(0, post=True)), "at least 1"),
+    "two-methods-in-a-selector": (
+        _limit_rules(
+            _rule(600),
+            _selecting(
+                _EACH | {"methods": [{"value": "POST"}, {"value": "PUT"}]},
+            ),
+        ),
+        "more than one method",
+    ),
+    "a-method-in-each-of-two-selectors": (
+        _limit_rules(_rule(600), _selecting(_EACH | _POST, _PUT)),
+        "more than one method",
+    ),
+    "a-regular-expression-for-a-path": (
+        _limit_rules(
+            _rule(600),
+            _selecting(_EACH, {"path": {"type": "RegularExpression", "value": ""}}),
+        ),
+        "regular expression",
+    ),
+    "not-enforced": (
+        _limit_rules(_rule(600) | {"shadowMode": True}),
+        "shadow",
+    ),
+    "a-second-policy-on-a-rule": (
+        _second_limits(
+            {"targetRefs": [_TO_THE_ROUTE | {"sectionName": "jobs"}]} | _TIMEOUT_ONLY
+        ),
+        "BackendTrafficPolicy/second",
+    ),
+    "a-second-policy-on-the-route": (
+        _second_limits({"targetRefs": [_TO_THE_ROUTE]} | _TIMEOUT_ONLY),
+        "BackendTrafficPolicy/second",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_FAILING_LIMITS))
+def test_the_limit_check_fails_what_would_leave_a_route_unlimited(
+    rendered: dict[str, Manifests], case: str
+) -> None:
+    change, said = _FAILING_LIMITS[case]
+    broken = copy.deepcopy(rendered["kind"])
+    change(broken)
+    problems = gateway.limit_problems(broken)
+    assert any(said in problem for problem in problems), problems
+
+
+# Limits on clients (C136).
+
+
+def _client_policy(objects: Manifests) -> dict[str, Any]:
+    return objects.one("ClientTrafficPolicy", "slm-ocr")
+
+
+@pytest.mark.parametrize(("name", "connections"), [("kind", 64), ("production", 1024)])
+def test_the_listener_has_the_overlays_limits_on_clients(
+    rendered: dict[str, Manifests], name: str, connections: int
+) -> None:
+    spec = _client_policy(rendered[name])["spec"]
+    assert spec["connection"] == {"connectionLimit": {"value": connections}}
+    assert spec["timeout"] == {
+        "http": {"requestReceivedTimeout": "75s", "idleTimeout": "60s"},
+        "tcp": {"tlsHandshakeTimeout": "10s"},
+    }
+    assert gateway.client_limit_problems(rendered[name]) == []
+
+
+def test_a_request_has_longer_to_arrive_than_the_api_gives_it() -> None:
+    # 10 s for a turn and 60 s for the body, under the gateway's 75 s.
+    assert gateway.api_defaults()["API_SUBMISSION_WAIT"] == 10
+    assert gateway.api_body_timeout_default() == 60
+
+
+def _client_time(
+    section: str, name: str, value: str | None
+) -> Callable[[Manifests], None]:
+    def change(objects: Manifests) -> None:
+        timeouts = _client_policy(objects)["spec"]["timeout"][section]
+        if value is None:
+            del timeouts[name]
+        else:
+            timeouts[name] = value
+
+    return change
+
+
+def test_the_mcp_tools_polls_are_closer_than_an_idle_connection_lasts() -> None:
+    assert gateway.longest_poll_pause() == 10
+
+
+def _no_connection_limit(objects: Manifests) -> None:
+    del _client_policy(objects)["spec"]["connection"]
+
+
+def _body_timeout(objects: Manifests) -> None:
+    objects.one("ConfigMap", "api-config")["data"]["API_BODY_TIMEOUT"] = "70"
+
+
+def _second_client_policy(objects: Manifests) -> None:
+    objects.objects.append(
+        {
+            "apiVersion": "gateway.envoyproxy.io/v1alpha1",
+            "kind": "ClientTrafficPolicy",
+            "metadata": {"name": "second", "namespace": "slm-ocr"},
+            "spec": {"targetRefs": [_TO_THE_GATEWAY | {"sectionName": "https"}]},
+        }
+    )
+
+
+_FAILING_CLIENTS: dict[str, tuple[Callable[[Manifests], None], str]] = {
+    "no-time-limit": (
+        _client_time("http", "requestReceivedTimeout", None),
+        "requestReceivedTimeout",
+    ),
+    # Envoy takes 0 as no limit.
+    "a-time-limit-of-none": (
+        _client_time("http", "requestReceivedTimeout", "0s"),
+        "requestReceivedTimeout",
+    ),
+    "a-time-limit-under-the-apis": (
+        _client_time("http", "requestReceivedTimeout", "70s"),
+        "requestReceivedTimeout",
+    ),
+    "the-api-given-longer": (_body_timeout, "requestReceivedTimeout"),
+    "no-idle-timeout": (_client_time("http", "idleTimeout", None), "idleTimeout"),
+    "an-idle-timeout-under-a-polls-pause": (
+        _client_time("http", "idleTimeout", "10s"),
+        "idleTimeout",
+    ),
+    "no-handshake-timeout": (
+        _client_time("tcp", "tlsHandshakeTimeout", None),
+        "tlsHandshakeTimeout",
+    ),
+    "a-handshake-timeout-of-none": (
+        _client_time("tcp", "tlsHandshakeTimeout", "0s"),
+        "tlsHandshakeTimeout",
+    ),
+    "no-connection-limit": (_no_connection_limit, "connectionLimit"),
+    "a-policy-on-the-listener": (_second_client_policy, "ClientTrafficPolicy/second"),
+}
+
+
+@pytest.mark.parametrize("case", list(_FAILING_CLIENTS))
+def test_the_client_limit_check_fails_what_would_lose_a_limit(
+    rendered: dict[str, Manifests], case: str
+) -> None:
+    change, said = _FAILING_CLIENTS[case]
+    broken = copy.deepcopy(rendered["kind"])
+    change(broken)
+    problems = gateway.client_limit_problems(broken)
+    assert any(said in problem for problem in problems), problems
+
+
+# What a BackendTrafficPolicy may say of limits (C134).
+
+_LIMITS_POLICY = "slm-ocr-gateway-rate-limits"
+
+
+def test_the_limits_are_held_to_values_the_proxy_takes(overlay: Manifests) -> None:
+    policy = overlay.one("ValidatingAdmissionPolicy", _LIMITS_POLICY)["spec"]
+    assert policy["failurePolicy"] == "Fail"
+    # Every BackendTrafficPolicy of the namespace: each can reach the proxy's
+    # route configuration.
+    assert policy["matchConstraints"] == {
+        "resourceRules": [
+            {
+                "apiGroups": ["gateway.envoyproxy.io"],
+                "apiVersions": ["v1alpha1"],
+                "operations": ["CREATE", "UPDATE"],
+                "resources": ["backendtrafficpolicies"],
+            }
+        ]
+    }
+    binding = overlay.one("ValidatingAdmissionPolicyBinding", _LIMITS_POLICY)["spec"]
+    assert binding == {
+        "policyName": _LIMITS_POLICY,
+        "validationActions": ["Deny"],
+        "matchResources": {
+            "namespaceSelector": {
+                "matchLabels": {
+                    "kubernetes.io/metadata.name": _limits(overlay)["metadata"][
+                        "namespace"
+                    ]
+                }
+            }
+        },
+    }
+    # What each refuses is tried on kind, where the API server judges it.
+    assert [v["message"] for v in policy["validations"]] == [
+        "every limit must be at least 1 request",
+        "a rule may name one method",
+        "a selector may use no regular expression",
+        "a header's name must be an HTTP token",
+    ]
+
+
 # The access log (C133).
 
 # Envoy Gateway v1.10.1's own JSON fields (internal/xds/translator/accesslog.go),
@@ -643,9 +980,12 @@ def _selections() -> dict[str, str]:
 def test_each_kind_job_runs_its_own_tests() -> None:
     assert _selections() == {
         "kubernetes (workloads)": (
-            "not (test_kind_scaling or test_kind_monitoring) and not test_kind_gateway"
+            "not (test_kind_exit or test_kind_scaling or test_kind_monitoring)"
+            " and not test_kind_gateway"
         ),
-        "kubernetes (scaling)": "test_kind_scaling or test_kind_monitoring",
+        "kubernetes (scaling)": (
+            "test_kind_exit or test_kind_scaling or test_kind_monitoring"
+        ),
         "kubernetes-gateway": "test_kind_gateway",
     }
 

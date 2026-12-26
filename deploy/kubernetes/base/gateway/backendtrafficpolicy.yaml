@@ -1,0 +1,39 @@
+# The route's rate limits (C134), which each proxy counts on its own, so a
+# client can get up to as many times them as there are proxies. A client is the
+# ID of its key, which the SecurityPolicy sets in x-slm-ocr-client in place of
+# any a client sent; a call without a valid key is answered 401 before this and
+# counts against no client. Each client has a bucket for all its requests and
+# one for its submissions (POST). A bucket starts full and refills
+# continuously, so in any 60 s it passes up to twice its figure. These values
+# are production's; the kind overlay has its own.
+#
+# Add no other BackendTrafficPolicy without this same rateLimit: one on a rule
+# of the route takes this one's place there. A test fails on one.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: slm-ocr
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - headers:
+                - name: x-slm-ocr-client
+                  type: Distinct
+          limit:
+            requests: 600
+            unit: Minute
+        - clientSelectors:
+            - headers:
+                - name: x-slm-ocr-client
+                  type: Distinct
+              methods:
+                - value: POST
+          limit:
+            requests: 60
+            unit: Minute

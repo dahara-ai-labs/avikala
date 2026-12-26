@@ -1,0 +1,12 @@
+# For the namespace slm-ocr, where the gateway's policies are.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: slm-ocr-gateway-rate-limits
+spec:
+  policyName: slm-ocr-gateway-rate-limits
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: slm-ocr

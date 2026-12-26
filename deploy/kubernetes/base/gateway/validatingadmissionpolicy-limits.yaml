@@ -1,0 +1,44 @@
+# No BackendTrafficPolicy of the stack may hold a value that Envoy Gateway takes
+# and the proxies refuse. The policy would read Accepted, while the proxies
+# refused the whole route configuration, the API keys with it, and kept the one
+# they had: a key deleted from then on would still be taken, and a proxy started
+# then would have no route (docs/kubernetes.md, "Rate limits"). Refused: a limit
+# of 0; two methods in one rule, which make one bucket twice; any regular
+# expression, since an empty one is such a value and nothing here can tell which
+# others Envoy compiles; and a header's name that is not an HTTP token. It does
+# not check a policy that was stored before it was there.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: slm-ocr-gateway-rate-limits
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["gateway.envoyproxy.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["backendtrafficpolicies"]
+  variables:
+    - name: rules
+      expression: >-
+        has(object.spec.rateLimit) && has(object.spec.rateLimit.local) && has(object.spec.rateLimit.local.rules) ?
+        object.spec.rateLimit.local.rules : []
+  validations:
+    - expression: variables.rules.all(r, r.limit.requests >= 1)
+      message: every limit must be at least 1 request
+    - expression: >-
+        variables.rules.all(r, !has(r.clientSelectors) ||
+        (r.clientSelectors.filter(s, has(s.methods) && size(s.methods) > 0).size() <= 1 &&
+        r.clientSelectors.all(s, !has(s.methods) || size(s.methods) <= 1)))
+      message: a rule may name one method
+    - expression: >-
+        variables.rules.all(r, !has(r.clientSelectors) || r.clientSelectors.all(s,
+        (!has(s.path) || !has(s.path.type) || s.path.type != 'RegularExpression') &&
+        (!has(s.headers) || s.headers.all(h, !has(h.type) || h.type != 'RegularExpression')) &&
+        (!has(s.queryParams) || s.queryParams.all(q, !has(q.type) || q.type != 'RegularExpression'))))
+      message: a selector may use no regular expression
+    - expression: >-
+        variables.rules.all(r, !has(r.clientSelectors) || r.clientSelectors.all(s,
+        !has(s.headers) || s.headers.all(h, h.name.matches(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"))))
+      message: a header's name must be an HTTP token
