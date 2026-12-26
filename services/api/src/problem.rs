@@ -233,6 +233,15 @@ impl Problem {
                 tracing::warn!(job_id = %job_id, error = %error, "the job store is full");
                 Self::service_unavailable("Job storage is full. Try again later.")
             }
+            StoreError::OutcomeUnknown(_) => {
+                tracing::warn!(job_id = %job_id, error = %error, "whether the job was queued is not known");
+                Self::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Some(ErrorCode::InternalError),
+                    "It is not known whether the job was queued. Submitting the document \
+                     again may make a second job.",
+                )
+            }
             StoreError::PoolTimeout
             | StoreError::Pool(_)
             | StoreError::Server(_)

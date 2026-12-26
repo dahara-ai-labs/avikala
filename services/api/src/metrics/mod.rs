@@ -394,7 +394,9 @@ pub(crate) fn refusal_by_the_store(error: &StoreError) -> &'static str {
         | StoreError::Pool(_)
         | StoreError::Server(_)
         | StoreError::MemoryUnread(_) => JOB_STORE_UNAVAILABLE,
-        StoreError::CorruptRecord { .. } | StoreError::CorruptResult { .. } => INTERNAL_ERROR,
+        StoreError::OutcomeUnknown(_)
+        | StoreError::CorruptRecord { .. }
+        | StoreError::CorruptResult { .. } => INTERNAL_ERROR,
     }
 }
 
@@ -405,10 +407,14 @@ fn error_kind(error: &StoreError) -> Option<&'static str> {
         StoreError::PoolTimeout => "pool_timeout",
         StoreError::Pool(_) => "pool",
         // A time-out is one of the errors of input and output too.
-        StoreError::Server(error) if error.is_timeout() => "timeout",
-        StoreError::Server(error) if error.is_io_error() => "connection",
+        StoreError::Server(error) | StoreError::OutcomeUnknown(error) if error.is_timeout() => {
+            "timeout"
+        }
+        StoreError::Server(error) | StoreError::OutcomeUnknown(error) if error.is_io_error() => {
+            "connection"
+        }
         // The server answered, and with an error.
-        StoreError::Server(_) => "reply",
+        StoreError::Server(_) | StoreError::OutcomeUnknown(_) => "reply",
         StoreError::MemoryUnread(_) => "memory_unread",
         StoreError::CorruptRecord { .. } => "corrupt_record",
         StoreError::CorruptResult { .. } => "corrupt_result",

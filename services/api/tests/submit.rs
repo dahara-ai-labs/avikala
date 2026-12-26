@@ -22,6 +22,7 @@ use support::documents::{
     BODY_ALLOWANCE, DOCUMENT_LIMIT, MULTIPART, Part, disposed, document, field, file, fixture,
     multipart, pdf_of_pages, png_of_size,
 };
+use support::faults::{Fault, StandIn, losing_the_transaction_s_reply};
 use support::http::{Answer, get, post, post_chunked, post_head};
 use support::{Captured, Valkey, config, free_port, make_large_documents, real_checker, scratch};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -827,6 +828,104 @@ async fn a_transaction_the_server_refuses_leaves_only_a_document_that_expires() 
         .await
         .unwrap();
     assert!((86_000..=86_400).contains(&ttl), "{ttl}");
+}
+
+/// Submit a document to the API on the server at `url`: the answer, and what
+/// was logged.
+async fn submit_logged(url: &str) -> (Answer, Captured) {
+    let (address, _store) = serve(url, &[]).await;
+    let body = multipart(&[document(fixture("one-page.pdf"))]);
+    let captured = Captured::default();
+    let logs = captured.capture();
+    let answer = post(address, JOBS, MULTIPART, &body).await;
+    drop(logs);
+    (answer, captured)
+}
+
+#[track_caller]
+fn assert_outcome_unknown(answer: &Answer, captured: &Captured) -> String {
+    assert_problem(answer, 500, "internal_error");
+    assert_eq!(
+        answer.json()["detail"],
+        "It is not known whether the job was queued. Submitting the document again may \
+         make a second job."
+    );
+    let line = line_about_a_job(captured);
+    assert_eq!(line["level"], "WARN", "{line}");
+    assert_eq!(
+        line["message"], "whether the job was queued is not known",
+        "{line}"
+    );
+    line["job_id"].as_str().unwrap().to_owned()
+}
+
+/// The reply is lost after the transaction has run: the job is queued in full,
+/// and a worker will process it.
+#[tokio::test]
+async fn a_job_whose_transaction_s_reply_is_lost_is_queued_and_not_unavailable() {
+    let Some(api) = api().await else {
+        return;
+    };
+    let relay = losing_the_transaction_s_reply(&api.valkey.url()).await;
+
+    let (answer, captured) = submit_logged(&relay).await;
+
+    let job_id = assert_outcome_unknown(&answer, &captured);
+    assert_eq!(api.entries().await, std::slice::from_ref(&job_id));
+    let record = format!("slm-ocr:job:{job_id}");
+    let status: String = api
+        .valkey
+        .connection()
+        .await
+        .hget(&record, "status")
+        .await
+        .unwrap();
+    assert_eq!(status, "queued");
+    assert_eq!(
+        api.keys().await,
+        [&record, &format!("{record}:document"), "slm-ocr:jobs"]
+    );
+}
+
+#[tokio::test]
+async fn a_transaction_that_may_have_run_is_an_internal_error_sent_once() {
+    if real_checker().is_none() {
+        return;
+    }
+    // A refusal of `EXEC` itself runs nothing, but the client's library does
+    // not pass it on, so the API cannot know that.
+    for fault in [
+        Fault::TransactionReplyLost,
+        Fault::CommandFailed,
+        Fault::ExecRefused,
+    ] {
+        let server = StandIn::start(fault).await;
+
+        let (answer, captured) = submit_logged(server.url()).await;
+
+        assert_outcome_unknown(&answer, &captured);
+        assert_eq!(server.received("EXEC"), 1, "{fault:?}");
+    }
+}
+
+/// Without the record and the stream entry there is no job, whatever became of
+/// the document.
+#[tokio::test]
+async fn a_failure_that_cannot_have_made_a_job_is_unavailable() {
+    if real_checker().is_none() {
+        return;
+    }
+    for (fault, transactions) in [
+        (Fault::DocumentReplyLost, 0),
+        (Fault::TransactionRefused, 1),
+    ] {
+        let server = StandIn::start(fault).await;
+
+        let (answer, _) = submit_logged(server.url()).await;
+
+        assert_problem(&answer, 503, "service_unavailable");
+        assert_eq!(server.received("EXEC"), transactions, "{fault:?}");
+    }
 }
 
 #[tokio::test]

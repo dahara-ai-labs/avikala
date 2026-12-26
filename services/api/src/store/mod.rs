@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use deadpool_redis::{Connection, Manager, Pool, PoolError, Runtime};
-use redis::AsyncConnectionConfig;
 use redis::streams::StreamInfoGroupsReply;
+use redis::{AsyncConnectionConfig, ErrorKind, ServerErrorKind};
 
 use admission::Admission;
 pub use documents::{DocumentStore, MAX_DOCUMENT_BYTES, RedisDocuments};
@@ -55,6 +55,10 @@ pub enum StoreError {
     /// as a full server refuses a write.
     #[error("the job store did not do it: {0}")]
     Server(#[from] redis::RedisError),
+    /// The job's transaction was sent, and whether it queued the job is not
+    /// known: its reply was lost, or it did not say that nothing ran.
+    #[error("the job store may or may not have queued the job: {0}")]
+    OutcomeUnknown(#[source] redis::RedisError),
     /// The server's memory is at or over the mark for new documents.
     #[error("the job store uses {used} of its {max} bytes, at or over the mark for new documents")]
     MemoryShort {
@@ -155,6 +159,16 @@ fn unreadable(error: redis::RedisError, corrupt: impl FnOnce() -> StoreError) ->
         corrupt()
     } else {
         StoreError::Server(error)
+    }
+}
+
+/// What a failed transaction means. Only one that the server discarded, having
+/// refused a command as it was queued, certainly ran nothing.
+fn transaction_failed(error: redis::RedisError) -> StoreError {
+    if error.kind() == ErrorKind::Server(ServerErrorKind::ExecAbort) {
+        StoreError::Server(error)
+    } else {
+        StoreError::OutcomeUnknown(error)
     }
 }
 
@@ -269,11 +283,12 @@ impl JobStore {
     ///
     /// # Errors
     ///
-    /// The server could not be reached or refused the write. A refusal while the
-    /// commands are queued, as a full server's (`OOM`), discards the whole
-    /// transaction, and then there is neither a record nor an entry. Other
-    /// errors promise less: a command that fails while the transaction runs does
-    /// not undo the others, and a reply lost after `EXEC` leaves the job queued.
+    /// No connection could be had, or the server refused a command as it was
+    /// queued, as a full server does (`OOM`): the whole transaction is then
+    /// discarded, and there is neither a record nor an entry. Any failure after
+    /// the transaction was sent is [`StoreError::OutcomeUnknown`]: a command
+    /// that fails while the transaction runs does not undo the others, and a
+    /// reply lost after `EXEC` leaves the job queued.
     pub async fn enqueue(&self, job_id: &JobId, created_at: RecordTime) -> Result<(), StoreError> {
         let record = JobRecord {
             created_at,
@@ -298,7 +313,8 @@ impl JobStore {
             .arg(job_id.as_str())
             .ignore()
             .query_async(&mut connection)
-            .await?;
+            .await
+            .map_err(transaction_failed)?;
         tracing::info!(job_id = %job_id, "the job is queued");
         Ok(())
     }

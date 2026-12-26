@@ -2,8 +2,9 @@
 ``Store`` and a ``Delivery`` (C175).
 
 A submission is checked in the contract's order, by the pipeline's **checker**
-in a process of its own, then written and spawned. A read answers from the job's
-record. What Modal's clients do is blocking, so it runs in threads.
+in a process of its own, then written and spawned. A submission that fails is 503
+when it made no job, and 500 when that is not known. A read answers from the
+job's record. What Modal's clients do is blocking, so it runs in threads.
 
 Its logs hold a job's ID and nothing of a document, a request's headers or a
 failure's message, which may name the engine's URL.
@@ -76,6 +77,11 @@ class _RefusalError(Exception):
         self.status = status
         self.code = code
         self.detail = detail
+
+
+class _OutcomeUnknownError(Exception):
+    """A submission that failed with its call perhaps made and its keys perhaps
+    left, so that the job may be parsed."""
 
 
 def _missing_document() -> _RefusalError:
@@ -220,6 +226,17 @@ class _Target:
         self._accepting += 1
         try:
             await asyncio.to_thread(self._accept, job_id, document)
+        except _OutcomeUnknownError as error:
+            _logger.warning(
+                "whether the job was queued is not known",
+                extra=about | {"error": _causes(error)},
+            )
+            raise _RefusalError(
+                500,
+                "internal_error",
+                "It is not known whether the job was queued. Submitting the "
+                "document again may make a second job.",
+            ) from None
         except Exception as error:
             _logger.warning(
                 "the job was not accepted", extra=about | {"error": _causes(error)}
@@ -278,20 +295,27 @@ class _Target:
             raise _unavailable("Too many jobs are unfinished. Try again later.")
 
     def _accept(self, job_id: str, document: bytes) -> None:
-        """Writes the job and spawns it. A failure leaves none of its keys."""
+        """Writes the job and spawns it. A failure leaves none of its keys, unless
+        they cannot be removed; if the call may have been made by then, the
+        outcome is unknown."""
+        # Set before the spawn, which may start the call and still fail.
+        may_be_spawned = False
         try:
             created = self._store.create(job_id)
             if created:
                 self._store.write_document(job_id, document)
+                may_be_spawned = True
                 self._store.write_call(job_id, self._delivery.spawn(job_id))
-        except Exception:
-            self._discard(job_id)
+        except Exception as error:
+            if not self._discard(job_id) and may_be_spawned:
+                raise _OutcomeUnknownError from error
             raise
         if not created:
             # The keys are another job's, and are left as they are.
             raise StoreError("a job with this ID exists")
 
-    def _discard(self, job_id: str) -> None:
+    def _discard(self, job_id: str) -> bool:
+        """Removes the job's keys, and says whether it did."""
         try:
             self._store.delete(job_id)
         except StoreError as error:
@@ -300,6 +324,8 @@ class _Target:
                 "its keys were not removed",
                 extra={"job_id": job_id, "error": _causes(error)},
             )
+            return False
+        return True
 
     async def read_job(self, request: Request) -> Response:
         job_id, record = await self._find(request)
