@@ -711,3 +711,32 @@ def test_an_app_that_could_not_be_stopped_stays_open_in_the_ledger(
     [session] = read_ledger(ledger).sessions
     assert session.ended is None
     assert f"--end-session {session.id}" in out.getvalue()
+
+
+def test_a_first_ctrl_c_as_the_end_is_recorded_is_dropped(ledger: Path) -> None:
+    """As after an app that failed to start, where no signal came before."""
+    at = Time()
+    app = StandInApp(ledger, start_failure=RuntimeError("image build failed"))
+    interrupting: list[bool] = []
+
+    def clock() -> datetime:
+        if app.ledger_at_start is not None:
+            interrupting.append(True)
+            signal.raise_signal(signal.SIGINT)
+        return at.clock()
+
+    try:
+        with pytest.raises(RuntimeError):
+            launch(
+                app,
+                Guard(ledger, NothingSpent(), clock=clock),
+                sleep=at.sleep,
+                out=io.StringIO(),
+            )
+    # Which would otherwise end the whole test run.
+    except KeyboardInterrupt:
+        pytest.fail("a Ctrl-C cut the ledger's write short")
+
+    assert interrupting
+    [session] = read_ledger(ledger).sessions
+    assert session.ended == NOW

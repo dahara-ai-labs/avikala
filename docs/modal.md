@@ -155,11 +155,16 @@ In a container, Modal imports the app's module, which builds the same functions 
 `just modal-target` runs the target for one session, through the launcher and the guard of [every session](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
 
 ```sh
+export SLM_OCR_MODAL_BUDGET=30
 just modal-target simulator                          # an ephemeral session of 30 minutes
 just modal-target simulator --max-tokens 2500
 just modal-target simulator --engine-header 'X-Return-Error: 500'
 just modal-target vllm-glm-ocr --deploy --limit 60   # a deployed session
 ```
+
+The breakdown's sessions run with a budget of $30 (C184), the workspace's monthly credits; without the [variable](#settings) the guard uses $50.
+
+**Run sessions from one machine only.** The ledger, and the lock that stops two deployed sessions, are each machine's own: two machines would count neither other's spend, and could deploy over each other.
 
 | Option | Meaning |
 | --- | --- |
@@ -167,6 +172,12 @@ just modal-target vllm-glm-ocr --deploy --limit 60   # a deployed session
 | `--deploy` | A deployed session |
 | `--engine-header 'Name: value'` | A test header for the simulator; it can be given more than once. Refused for the real engine, and `Authorization` and the proxy token's headers are refused for both |
 | `--max-tokens N` | `parse`'s `SLM_OCR_MAX_TOKENS`, for the simulator alone |
+
+#### What is uploaded
+
+`just modal-target` runs from an export of the checked-out commit ([`scripts/modal_target.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/modal_target.py)), made with `git archive` in a temporary directory: the launcher loads its packages from it, the wheels of the images are built from it, and the source Modal mounts, the requirements and the simulator's settings are read from it. So nothing that Git does not track at that commit is uploaded or run: no ignored file, such as a `.env` or an API key, no untracked file, and no uncommitted change. An ephemeral session names what is not committed, and so not in it. The command refuses to run from anything but such an export. The layout model's weights come from the local copy, each file checked against its SHA-256.
+
+#### What is checked first
 
 Before anything is recorded or spent, the command checks the ledger, the layout model (`just fetch-models`), which goes into the target's image, and the Secret `slm-ocr-engine-proxy` with its key, whose value it cannot read. It makes the Dict `slm-ocr-cold-start` if it is not there, as the [cold-start recorder](#recording-a-cold-start) reads it before it sends anything.
 
@@ -180,13 +191,19 @@ Before anything is recorded or spent, the command checks the ledger, the layout 
 | If the launcher is killed | Modal should stop it, as it is ephemeral; this has not been observed yet | It stays deployed, and takes no document from its deadline |
 | Left behind by a session that ends | Nothing | Nothing |
 
-In both, the session is in the ledger before the app starts. Each has a Dict of its own for its jobs, `slm-ocr-target-jobs-<session>`, created before the app and deleted after it has stopped, so that no document or result outlives the session. The app is stopped at the limit, on Ctrl-C, SIGTERM or SIGHUP. At the start, the command deletes the Dicts of the sessions the ledger shows ended or past their limit, and says which sessions of the target are still open. A Dict of a session this machine's ledger does not hold is left, and named. At the end it prints this project's apps from `uv run modal app list`.
+In both, the session is in the ledger before the app starts. Each has a Dict of its own for its jobs, `slm-ocr-target-jobs-<session>`, created before the app and deleted after it has stopped, so that no document or result outlives the session. The app is stopped at the limit, on Ctrl-C, SIGTERM or SIGHUP. At the start, the command deletes the Dicts of the sessions the ledger shows ended or past their limit, and says which sessions of the target are still open. A Dict of a session this machine's ledger does not hold is left, and named. At the end it reads `uv run modal app list`, and prints this project's apps.
+
+#### The exit status
+
+The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. A first deploy that fails to build an image ends this way too.
+
+A Dict that cannot be deleted, the session's own or an earlier one's, or Dicts that cannot be listed, also make it exit with 1; an app confirmed stopped is recorded as ended all the same.
 
 The output holds the app's URLs, which name the workspace, and a refusal of the guard names the month's spend: keep both out of pull requests and committed files.
 
 #### The deadline
 
-Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503, `parse` ends its job `failed`, and `sweep` stops the app. It is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: its containers scale down 60 s after their last request. Two limits to that, until task 6.8 has tried it on Modal:
+Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503 and `parse` ends its job `failed`. `sweep` runs hourly while the app is deployed, and stops it at its first run after the deadline, which can be up to an hour after it. The deadline is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: with no new documents, its containers scale down 60 s after their last request. Two limits to that, until task 6.8 has tried it on Modal:
 
 - Whether a function may stop its own app is not known. If it may not, the app stays deployed and idle until it is stopped by hand.
 - While it is deployed, a request with the proxy token can still start a container of `api` or of the engine, deadline or not.
@@ -202,13 +219,13 @@ The command prints these, with its own names, before the app starts.
 3. `uv run modal dict list`, then `uv run modal dict delete slm-ocr-target-jobs-<session>`.
 4. `just modal-spend --end-session <session>`.
 
-A stop, or a Dict's deletion, is tried four times, and each attempt that fails is said; with no network, the client's own retries can make one take minutes. A stop that cannot be confirmed makes the command say so with the commands above, exit with 1 and leave the session open in the ledger, so that it still counts; the Dict is deleted all the same. A Dict that cannot be deleted also makes it exit with 1.
+A stop, a Dict's deletion and the read of the app list are each tried four times, and each attempt that fails is said; with no network, the client's own retries can make one take minutes. The Dict is deleted even when the app could not be stopped.
 
 ### The images
 
 Two images, the project's own, built by Modal and published nowhere ([ADR 0005](adr/0005-licence-and-terms-constraints.md), amendment of 2026-12-26), both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/target/images.py); [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) has what each carries):
 
-- **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `slm-ocr`, `slm-ocr-worker` and `slm-ocr-modal`, built from the checkout and installed with `--no-deps`. Modal mounts its own client into the container.
+- **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `slm-ocr`, `slm-ocr-worker` and `slm-ocr-modal`, built by a session from [an export of the commit](#what-is-uploaded), and by `just modal-images` from the checkout, and installed with `--no-deps`. Modal mounts its own client into the container.
 - **The simulator's**: the simulator's program, copied out of its pinned image, which is distroless and so cannot run as a Modal function, and [`simulator/config.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/simulator/config.yaml).
 
 After `uv.lock` changes, `just modal-target-requirements` writes the export again; `just check` fails until it matches.

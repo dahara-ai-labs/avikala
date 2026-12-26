@@ -26,9 +26,13 @@ from slm_ocr_modal.budget import (
     read_ledger,
     target_resources,
 )
-from slm_ocr_modal.session import Admitted
+from slm_ocr_modal.session import (
+    Admitted,
+    _signals_as_interrupts,  # pyright: ignore[reportPrivateUsage]
+    printer,
+)
 from slm_ocr_modal.target import images
-from slm_ocr_modal.target_session import AppRow
+from slm_ocr_modal.target_session import AppRow, TargetSession
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 APP = "slm-ocr-target"
@@ -80,6 +84,11 @@ class StandInModal:
     during: dict[str, Callable[[], None]] = field(
         default_factory=dict[str, "Callable[[], None]"]
     )
+    before: dict[str, Callable[[], None]] = field(
+        default_factory=dict[str, "Callable[[], None]"]
+    )
+    """Runs once, before a step has had its effect."""
+
     built: list[apps.Options] = field(default_factory=list[apps.Options])
     ledger: Path | None = None
     ledger_at: dict[str, LedgerData] = field(default_factory=dict[str, LedgerData])
@@ -96,6 +105,8 @@ class StandInModal:
             if name in self.takes_effect_on_failure:
                 effect()
             raise self.fail[name].pop(0)
+        if name in self.before:
+            self.before.pop(name)()
         effect()
         if name in self.during:
             self.during.pop(name)()
@@ -130,8 +141,8 @@ class StandInModal:
         self.step("app_list")
         if self.listed is not None:
             return self.listed
-        state = "deployed" if self.deployed else "stopped"
-        return [AppRow(APP_ID, APP, state, "0")]
+        state = "ephemeral" if self.running else "stopped"
+        return [AppRow(APP_ID, APP, "deployed" if self.deployed else state, "0")]
 
     def halt(self) -> None:
         self.deployed = self.running = False
@@ -253,6 +264,7 @@ class Sessions:
         engine: str = "vllm-glm-ocr",
         sleep: Callable[[float], None] | None = None,
         files_of: Callable[[Path], images.Files] | None = None,
+        commit: str | None = None,
     ) -> int:
         return target_session.main(
             [engine, *arguments],
@@ -262,6 +274,7 @@ class Sessions:
             build=self.modal.build,
             files=files_of or files,
             repository=self.checkout,
+            uploads=lambda: commit or git(self.checkout, "rev-parse", "HEAD"),
             ledger=self.ledger,
             summary=lambda cycle: Summary(),
             clock=self.time.clock,
@@ -434,20 +447,51 @@ def test_ctrl_c_at_any_step_still_leaves_nothing(
     left_nothing(sessions)
 
 
-@pytest.mark.parametrize("published", [False, True], ids=["nothing", "published"])
-def test_a_deploy_that_fails_is_in_the_ledger_and_leaves_nothing(
-    sessions: Sessions, published: bool
-) -> None:
-    sessions.modal.fail["deploy"] = [RuntimeError("image build failed")]
-    if published:
-        sessions.modal.takes_effect_on_failure.add("deploy")
+def test_a_deploy_that_published_and_failed_is_stopped(sessions: Sessions) -> None:
+    sessions.modal.fail["deploy"] = [RuntimeError("answer lost")]
+    sessions.modal.takes_effect_on_failure.add("deploy")
 
     assert sessions.run("--deploy") == 1
 
     left_nothing(sessions)
-    assert ("stop" in sessions.modal.events) == published
+    assert "stop" in sessions.modal.events
     assert sessions.session().ceiling == Decimal("0.884637")
     assert "failed: RuntimeError" in sessions.printed
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("image build failed"), KeyboardInterrupt()]
+)
+def test_a_deploy_that_did_not_return_and_left_nothing_to_see_stays_open(
+    sessions: Sessions, failure: BaseException
+) -> None:
+    """A publish may still be on its way, so nothing is confirmed."""
+    sessions.modal.fail["deploy"] = [failure]
+
+    assert sessions.run("--deploy") == 1
+
+    assert sessions.time.slept == timedelta(seconds=60)
+    assert sessions.session().ended is None
+    assert STOP_APP in sessions.printed
+    assert LIST_APPS in sessions.printed
+    assert f"--end-session {sessions.session().id}" in sessions.printed
+    assert sessions.modal.dicts == {COLD_START}
+
+
+def test_a_publish_that_lands_after_the_interrupt_is_found_and_stopped(
+    sessions: Sessions,
+) -> None:
+    sessions.modal.fail["deploy"] = [KeyboardInterrupt()]
+
+    def land(seconds: float) -> None:
+        sessions.time.sleep(seconds)
+        if sessions.time.slept == timedelta(seconds=20):
+            sessions.modal.deployed = True
+
+    assert sessions.run("--deploy", sleep=land) == 0, sessions.printed
+
+    left_nothing(sessions)
+    assert "stop" in sessions.modal.events
 
 
 def test_a_failed_deploy_that_cannot_be_checked_may_still_be_running(
@@ -571,15 +615,61 @@ def test_a_deployed_app_that_the_list_still_shows_is_not_taken_as_stopped(
 
 
 @pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
-def test_a_list_that_cannot_be_read_is_said(
+def test_a_list_that_cannot_be_read_leaves_the_session_open(
     sessions: Sessions, kind: tuple[str, ...]
 ) -> None:
-    sessions.modal.fail["app_list"] = [ConnectionError("lost")]
+    """Whether something still runs is then unknown."""
+    sessions.modal.fail["app_list"] = [ConnectionError("lost")] * 10
+
+    assert sessions.run(*kind) == 1, sessions.printed
+
+    stop = STOP_APP if kind else f"uv run modal app stop {APP_ID}"
+    assert stop in sessions.printed
+    assert LIST_APPS in sessions.printed
+    assert f"--end-session {sessions.session().id}" in sessions.printed
+    assert sessions.session().ended is None
+
+
+@pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
+def test_a_list_is_read_again_until_it_shows_the_app_stopped(
+    sessions: Sessions, kind: tuple[str, ...]
+) -> None:
+    def stopping() -> None:
+        sessions.modal.listed = [AppRow(APP_ID, APP, "stopping...", "1")]
+        # Before the next read of the list.
+        sessions.modal.before["app_list"] = settle
+
+    def settle() -> None:
+        sessions.modal.listed = None
+
+    sessions.modal.before["app_list"] = stopping
 
     assert sessions.run(*kind) == 0, sessions.printed
 
-    assert f"run `{LIST_APPS}`" in sessions.printed
+    assert sessions.modal.events.count("app_list") == 2
     left_nothing(sessions)
+
+
+def test_an_ephemeral_app_still_listed_as_running_is_not_taken_as_stopped(
+    sessions: Sessions,
+) -> None:
+    sessions.modal.listed = [AppRow(APP_ID, APP, "ephemeral", "1")]
+
+    assert sessions.run() == 1
+
+    assert f"uv run modal app stop {APP_ID}" in sessions.printed
+    assert sessions.session().ended is None
+
+
+def test_another_session_s_app_in_the_list_is_not_this_one_s(
+    sessions: Sessions,
+) -> None:
+    sessions.modal.listed = [
+        AppRow(APP_ID, APP, "stopped", "0"),
+        AppRow("ap-another", APP, "ephemeral", "1"),
+    ]
+
+    assert sessions.run() == 0, sessions.printed
 
 
 def test_an_ephemeral_app_whose_exit_fails_is_stopped_by_its_id(
@@ -695,10 +785,12 @@ def test_an_old_dict_that_cannot_be_deleted_does_not_stop_the_session(
     sessions.modal.dicts.add("slm-ocr-target-jobs-ended")
     sessions.modal.fail["delete_dict"] = [ConnectionError("lost")] * 4
 
-    assert sessions.run() == 0, sessions.printed
+    assert sessions.run() == 1, sessions.printed
 
     assert "uv run modal dict delete slm-ocr-target-jobs-ended" in sessions.printed
     assert "start" in sessions.modal.events
+    # The session itself ended well.
+    assert all(each.ended for each in read_ledger(sessions.ledger).sessions)
 
 
 def test_dicts_that_cannot_be_listed_do_not_stop_the_session(
@@ -706,9 +798,11 @@ def test_dicts_that_cannot_be_listed_do_not_stop_the_session(
 ) -> None:
     sessions.modal.fail["list_dicts"] = [ConnectionError("lost")]
 
-    assert sessions.run() == 0, sessions.printed
+    # What earlier sessions left is then unknown.
+    assert sessions.run() == 1, sessions.printed
 
     assert "could not be listed" in sessions.printed
+    assert "start" in sessions.modal.events
 
 
 def assert_refused(sessions: Sessions, *arguments: str) -> None:
@@ -788,8 +882,53 @@ def test_another_tag_is_not_a_release_tag(
 def test_an_ephemeral_session_runs_from_any_checkout(sessions: Sessions) -> None:
     commit_off_main(sessions.checkout)
     (sessions.checkout / "file").write_text("changed")
+    (sessions.checkout / "new.py").write_text("x = 1")
 
     assert sessions.run() == 0, sessions.printed
+
+    # And says what it does not upload.
+    head = git(sessions.checkout, "rev-parse", "HEAD")
+    assert f"uploads commit {head[:12]}" in sessions.printed
+    assert "file" in sessions.printed
+    assert "new.py" in sessions.printed
+
+
+def test_a_checkout_that_moved_since_the_export_is_not_deployed(
+    sessions: Sessions,
+) -> None:
+    """What is checked is what is uploaded."""
+    first = git(sessions.checkout, "rev-parse", "HEAD")
+    (sessions.checkout / "file").write_text("two")
+    git(sessions.checkout, "commit", "-am", "two")
+    git(sessions.checkout, "push", "origin", "main")
+
+    assert sessions.run("--deploy", commit=first) == 1
+
+    sessions.assert_nothing_started()
+    assert "moved" in sessions.printed
+
+
+@pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
+def test_a_session_outside_an_export_is_refused(
+    sessions: Sessions, kind: tuple[str, ...]
+) -> None:
+    """These tests run from the checkout, which is no export."""
+    code = target_session.main(
+        ["vllm-glm-ocr", *kind],
+        {},
+        sessions.out,
+        control_plane=sessions.modal,
+        build=sessions.modal.build,
+        files=files,
+        repository=sessions.checkout,
+        ledger=sessions.ledger,
+        summary=lambda cycle: Summary(),
+    )
+
+    assert code == 1
+    sessions.assert_nothing_started()
+    assert sessions.modal.events == []
+    assert "not an export" in sessions.printed
 
 
 def test_a_deployed_session_refuses_a_target_that_is_deployed(
@@ -1019,3 +1158,88 @@ def test_an_interrupt_before_the_session_says_where_to_look(
     sessions.assert_nothing_started()
     assert "just modal-spend" in sessions.printed
     assert LIST_APPS in sessions.printed
+
+
+@contextmanager
+def admitted(sessions: Sessions) -> Generator[Admitted]:
+    """A session as the launcher gives it, with its handling of signals, and
+    nothing of the launcher that would drop a signal first."""
+    with _signals_as_interrupts() as hold:
+        try:
+            yield Admitted(
+                "0a1b2c3d", NOW + timedelta(minutes=30), printer(sessions.out), hold
+            )
+        # Which would otherwise end the whole test run.
+        except KeyboardInterrupt:
+            pytest.fail("a Ctrl-C cut the clean-up short")
+
+
+def target(sessions: Sessions, *, deploy: bool) -> TargetSession:
+    return TargetSession(
+        "vllm-glm-ocr",
+        files(sessions.directory),
+        deploy=deploy,
+        extra_engine_headers=None,
+        max_tokens=None,
+        control=sessions.modal,
+        build=sessions.modal.build,
+        sleep=sessions.time.sleep,
+        monotonic=sessions.time.monotonic,
+    )
+
+
+def interrupt() -> None:
+    signal.raise_signal(signal.SIGINT)
+
+
+@pytest.mark.parametrize(
+    ("deploy", "step"), [(False, "exit"), (True, "stop")], ids=KIND_IDS
+)
+def test_a_first_ctrl_c_as_the_app_is_being_stopped_is_dropped(
+    sessions: Sessions, deploy: bool, step: str
+) -> None:
+    sessions.modal.ledger = None
+    sessions.modal.before[step] = interrupt
+
+    with admitted(sessions) as session, target(sessions, deploy=deploy).run(session):
+        pass
+
+    assert not sessions.modal.deployed
+    assert not sessions.modal.running
+
+
+def test_a_first_ctrl_c_as_the_dict_is_being_deleted_is_dropped(
+    sessions: Sessions,
+) -> None:
+    """With no app started, nothing before the deletion has held the signals."""
+    sessions.modal.ledger = None
+    sessions.modal.fail["create_dict"] = [ConnectionError("lost")]
+    sessions.modal.takes_effect_on_failure.add("create_dict")
+    sessions.modal.before["delete_dict"] = interrupt
+
+    with (
+        admitted(sessions) as session,
+        pytest.raises(ConnectionError),
+        target(sessions, deploy=True).run(session),
+    ):
+        pass
+
+    assert sessions.modal.dicts == set()
+
+
+def test_a_first_ctrl_c_as_a_failed_deploy_is_cleaned_up_is_dropped(
+    sessions: Sessions,
+) -> None:
+    sessions.modal.fail["deploy"] = [RuntimeError("answer lost")]
+    sessions.modal.takes_effect_on_failure.add("deploy")
+    sessions.modal.fail["stop"] = [ConnectionError("lost")]
+
+    # The find that the clean-up makes, not the one before the session.
+    def on_clean_up() -> None:
+        sessions.modal.before["find"] = interrupt
+
+    sessions.modal.before["create_dict"] = on_clean_up
+
+    assert sessions.run("--deploy") == 1, sessions.printed
+
+    assert not sessions.modal.deployed

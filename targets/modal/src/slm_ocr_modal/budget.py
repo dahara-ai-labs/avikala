@@ -492,9 +492,10 @@ class Guard:
             spend = self.reader.month_spend(data, now)
         except RefusedError:
             raise
-        # Whatever a reader fails with refuses, and nothing else is read.
+        # Whatever a reader fails with refuses, and nothing else is read. Its
+        # type alone: what a client answers can name the workspace.
         except Exception as error:
-            raise RefusedError(f"{type(error).__name__}: {error}") from error
+            raise RefusedError(type(error).__name__) from error
         return _checked(spend, "the month's spend")
 
 

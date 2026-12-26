@@ -115,12 +115,13 @@ def test_a_failed_billing_read_refuses_and_reads_nothing_else(ledger: Path) -> N
     record_outside_spend(ledger, Decimal(0), NOW)
 
     def failing(cycle: datetime) -> Summary:
-        raise ConnectionError("cannot reach Modal")
+        raise ConnectionError("cannot reach someone's workspace")
 
     stand_in = Guard(ledger, BillingSpendReader(failing), clock=Clock())
 
-    with pytest.raises(RefusedError, match="cannot reach Modal"):
+    with pytest.raises(RefusedError, match="ConnectionError") as refused:
         stand_in.admit("engine", Decimal(1), LIMIT)
+    assert "someone" not in str(refused.value)
 
 
 def test_the_billing_reader_refuses_a_missing_ledger(tmp_path: Path) -> None:

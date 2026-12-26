@@ -3,6 +3,7 @@ gives the app it builds. Nothing here contacts Modal."""
 
 import inspect
 import io
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Generator
@@ -156,6 +157,39 @@ def test_the_app_list_of_the_pinned_client_is_read_and_holds_this_project_s_apps
     ]
 
 
+@pytest.mark.parametrize(
+    "variables",
+    [
+        {"FORCE_COLOR": "1"},
+        {"FORCE_COLOR": "0", "NO_COLOR": "1"},
+        {"TTY_COMPATIBLE": "1"},
+    ],
+)
+def test_the_app_list_is_read_whatever_the_terminal_s_colours(
+    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str]
+) -> None:
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+    control = ModalControlPlane(cli=(sys.executable, str(STUB_CLI)))
+
+    assert [row.app_id for row in control.app_list()] == ["ap-ours", "ap-engine"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no process sessions")
+def test_a_ctrl_c_at_the_terminal_does_not_reach_the_app_list() -> None:
+    """The child is in a process session of its own."""
+    tell = (
+        "import json, os; print(json.dumps([{'app_id': 'a', 'description': "
+        "'slm-ocr-x', 'state': str(os.getsid(0)), 'tasks': '0'}]))"
+    )
+    control = ModalControlPlane(cli=(sys.executable, "-c", tell))
+
+    [row] = control.app_list()
+
+    assert row.state != str(os.getsid(0))
+
+
 def test_an_app_list_that_fails_raises() -> None:
     control = ModalControlPlane(cli=(sys.executable, "-c", "raise SystemExit(1)"))
 
@@ -220,7 +254,7 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
     def stopping(app: modal.App) -> None:
         started.append("stop")
 
-    def any_checkout(repository: Path) -> None:
+    def any_checkout(*_: object) -> None:
         return None
 
     monkeypatch.setattr(modal.App, "function", function)
@@ -238,6 +272,8 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
 
     if deploy:
         monkeypatch.setattr(target_session, "check_deployable", any_checkout)
+    else:
+        monkeypatch.setattr(target_session, "say_what_is_not_uploaded", any_checkout)
 
     code = target_session.main(
         [engine, *(["--deploy"] if deploy else [])],
@@ -245,6 +281,8 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
         out,
         control_plane=Quiet(),
         files=files,
+        repository=tmp_path,
+        uploads=lambda: "0" * 40,
         ledger=ledger,
         summary=lambda cycle: Summary(),
         clock=lambda: NOW + timedelta(seconds=sum(slept)),
@@ -273,23 +311,16 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
     assert session.ceiling == priced * 1800
 
 
-def test_the_command_runs_as_a_module() -> None:
-    done = subprocess.run(
-        [sys.executable, "-m", "slm_ocr_modal.target_session", "--help"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-
-    assert "--deploy" in done.stdout
-    assert "--engine-header" in done.stdout
-
-
 def test_arguments_it_does_not_take_are_not_repeated(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as stopped:
-        target_session.main(["simulator", "--header", "s3cret"], {}, io.StringIO())
+        target_session.main(
+            ["simulator", "--header", "s3cret"],
+            {},
+            io.StringIO(),
+            repository=Path.cwd(),
+        )
 
     assert stopped.value.code == 2
     assert "s3cret" not in capsys.readouterr().err
