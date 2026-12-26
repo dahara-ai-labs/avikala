@@ -1,0 +1,28 @@
+# The API's port takes the connections of the gateway's proxies alone (C137):
+# the pods Envoy Gateway makes, in its own namespace, for the Gateway slm-ocr of
+# the stack's namespace. The API asks for no key and counts no calls itself, so
+# the gateway's keys and limits hold only while nothing else reaches this port,
+# and x-slm-ocr-client, the client's ID, is the gateway's alone to set. A cluster
+# that runs Envoy Gateway in another namespace patches the namespace here; each
+# overlay writes the stack's own into the last label.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-from-the-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: proxy
+              gateway.envoyproxy.io/owning-gateway-name: slm-ocr
+              gateway.envoyproxy.io/owning-gateway-namespace: slm-ocr
+      ports:
+        - port: 8080

@@ -71,8 +71,9 @@ patches:
     target:
       kind: StatefulSet
       name: valkey
-# The job store's address as KEDA, in another namespace, reaches it, and the
-# namespace whose engines' queue it reads.
+# The job store's address as KEDA, in another namespace, reaches it, the
+# namespace whose engines' queue it reads, and that of the gateway whose proxies
+# the API's ingress admits.
 replacements:
   - source:
       kind: Namespace
@@ -94,6 +95,11 @@ replacements:
         options:
           delimiter: '"'
           index: 1
+      - select:
+          kind: NetworkPolicy
+          name: api-from-the-gateway
+        fieldPaths:
+          - spec.ingress.0.from.0.podSelector.matchLabels.[gateway.envoyproxy.io/owning-gateway-namespace]
 configMapGenerator:
   - name: valkey-config
     behavior: merge
