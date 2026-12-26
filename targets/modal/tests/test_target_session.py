@@ -12,15 +12,20 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from shutil import which
+from types import ModuleType
 from typing import NamedTuple
 
 import pytest
 
+import slm_ocr
+import slm_ocr_modal
+import slm_ocr_worker
 from app_support import files
 from slm_ocr_modal import target_session
 from slm_ocr_modal.apps import target as apps
 from slm_ocr_modal.budget import (
     LedgerData,
+    RefusedError,
     Session,
     create_ledger,
     read_ledger,
@@ -470,6 +475,8 @@ def test_a_deploy_that_did_not_return_and_left_nothing_to_see_stays_open(
 
     assert sessions.run("--deploy") == 1
 
+    assert f"the deploy did not return ({type(failure).__name__})" in sessions.printed
+    assert "image build failed" not in sessions.printed
     assert sessions.time.slept == timedelta(seconds=60)
     assert sessions.session().ended is None
     assert STOP_APP in sessions.printed
@@ -519,6 +526,33 @@ def test_a_start_that_fails_leaves_nothing(sessions: Sessions) -> None:
 
     left_nothing(sessions)
     assert LIST_APPS in sessions.printed
+
+
+def test_a_start_that_fails_with_an_app_still_listed_stays_open(
+    sessions: Sessions,
+) -> None:
+    """The app's ID is not known, so any ephemeral app of the target may be it."""
+    sessions.modal.fail["start"] = [RuntimeError("image build failed")]
+    sessions.modal.listed = [AppRow("ap-unknown", APP, "ephemeral", "1")]
+
+    assert sessions.run() == 1
+
+    assert sessions.session().ended is None
+    assert LIST_APPS in sessions.printed
+    assert f"--end-session {sessions.session().id}" in sessions.printed
+
+
+def test_an_app_still_initializing_after_its_deploy_failed_stays_open(
+    sessions: Sessions,
+) -> None:
+    """Its ID is not known either."""
+    sessions.modal.fail["deploy"] = [RuntimeError("answer lost")]
+    sessions.modal.takes_effect_on_failure.add("deploy")
+    sessions.modal.listed = [AppRow("ap-unknown", APP, "initializing...", "0")]
+
+    assert sessions.run("--deploy") == 1
+
+    assert sessions.session().ended is None
 
 
 def test_a_dict_that_cannot_be_created_starts_no_app(sessions: Sessions) -> None:
@@ -929,6 +963,57 @@ def test_a_session_outside_an_export_is_refused(
     sessions.assert_nothing_started()
     assert sessions.modal.events == []
     assert "not an export" in sessions.printed
+
+
+PACKAGES = (slm_ocr, slm_ocr_worker, slm_ocr_modal)
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def as_an_export(
+    monkeypatch: pytest.MonkeyPatch,
+    export: Path,
+    *,
+    marked: bool = True,
+    outside: ModuleType | None = None,
+) -> None:
+    """The packages as loaded from ``export``, but for ``outside``."""
+    export.mkdir()
+    if marked:
+        (export / target_session.EXPORT_MARKER).write_text(f"{COMMIT}\n")
+    monkeypatch.setattr(images, "CHECKOUT", export)
+    for package in PACKAGES:
+        root = export.parent / "checkout" if package is outside else export
+        monkeypatch.setattr(
+            package, "__file__", str(root / "src" / package.__name__ / "__init__.py")
+        )
+
+
+def test_packages_of_a_marked_export_are_taken_for_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    as_an_export(monkeypatch, tmp_path / "export")
+
+    assert target_session.exported_commit() == COMMIT
+
+
+@pytest.mark.parametrize("package", PACKAGES, ids=lambda each: each.__name__)
+def test_a_package_loaded_from_elsewhere_is_no_export(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, package: ModuleType
+) -> None:
+    """The marker alone does not say what was loaded."""
+    as_an_export(monkeypatch, tmp_path / "export", outside=package)
+
+    with pytest.raises(RefusedError, match="not an export"):
+        target_session.exported_commit()
+
+
+def test_an_export_without_its_marker_is_no_export(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    as_an_export(monkeypatch, tmp_path / "export", marked=False)
+
+    with pytest.raises(RefusedError, match="not an export"):
+        target_session.exported_commit()
 
 
 def test_a_deployed_session_refuses_a_target_that_is_deployed(

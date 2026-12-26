@@ -430,10 +430,10 @@ class TargetSession:
         self._deploying = True
         try:
             urls = app.deploy()
-        except BaseException:
+        except BaseException as error:
             # It may have been published all the same, or still be.
             session.hold_interrupts()
-            self._stop_what_was_deployed(session.say)
+            self._stop_what_was_deployed(type(error).__name__, session.say)
             raise
         self._remember(app.app_id)
         try:
@@ -454,13 +454,14 @@ class TargetSession:
         if not retrying(stop, f"stopping {self.name}", say, self._sleep):
             raise _not_stopped(self.name)
 
-    def _stop_what_was_deployed(self, say: Callable[[str], None]) -> None:
+    def _stop_what_was_deployed(self, failure: str, say: Callable[[str], None]) -> None:
         """Look for what a deploy that did not return may have published, and stop
         it. Unless it is found, nothing is confirmed, as a publish may still be on
-        its way."""
+        its way. ``failure`` names the type of what the deploy raised, which is
+        said here, as the error of an unconfirmed stop takes its place."""
         say(
-            f"the deploy did not return: looking for {_DEPLOY_LOOK_SECONDS} s for "
-            "what it may have published"
+            f"the deploy did not return ({failure}): looking for "
+            f"{_DEPLOY_LOOK_SECONDS} s for what it may have published"
         )
         until = self._monotonic() + _DEPLOY_LOOK_SECONDS
         while True:

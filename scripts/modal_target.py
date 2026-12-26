@@ -5,7 +5,9 @@ What a session uploads, the wheels of the images, the source Modal mounts, the
 requirements and the simulator's settings, is read from where the packages were
 loaded. So they are loaded from a ``git archive`` of the commit, which holds what
 Git tracks at it and nothing else: no ignored, untracked or uncommitted file can
-reach Modal, or run in the launcher (D17).
+reach Modal (D17). This script itself runs from the checkout, as would a module
+beside it that it imported; a deployed session's check for a clean tree covers
+those.
 
 The standard library only, until the export is loaded.
 """
