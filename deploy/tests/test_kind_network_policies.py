@@ -10,8 +10,9 @@ where one to a port that nothing listens on is answered at once; the two are tol
 apart, and only the first counts as refused. The tests of the other modules run
 with the policies in place too: they show that the allowed flows carry jobs, and
 KEDA's operator reading the job store; the gateway's tests, the contract suite
-among them, show that its proxies still reach the API. The last test puts back
-the two policies of an earlier version and applies these manifests over them.
+among them, show that its proxies still reach the API. The last test makes the
+policies as a cluster that ran an earlier version holds them and applies these
+manifests over them.
 
 A proxy's image has no shell to try a connection from, so a pod with the labels
 Envoy Gateway gives its proxies, beside them, stands for one: what it reaches and
@@ -22,6 +23,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from subprocess import CompletedProcess
+from typing import cast
 
 import pytest
 import yaml
@@ -104,6 +106,10 @@ _OWN = {"api": {"api", "api-metrics"}, "worker": {"worker"}, "valkey": {"valkey"
 _PORT_8080 = [{"port": 8080}]
 # Their names: the manifests keep both, admitting nothing.
 _EMPTIED = ("api-from-anyone", "to-the-api")
+# The policy that no earlier version had.
+_ADDED = "api-from-the-gateway"
+# On the namespace once the upgrade test has made the policies again.
+_REMADE = "slm-ocr.dev/test-remade-policies"
 _EARLIER: list[dict[str, object]] = [
     {
         "apiVersion": "networking.k8s.io/v1",
@@ -405,16 +411,17 @@ def test_no_workload_is_older_than_a_policy() -> None:
     it again, with ``just kind-down``. It cannot show the order on a fresh
     cluster, where all are made within about the one second that a creation time
     tells apart; ``test_the_policies_come_before_every_workload`` checks the
-    order they are rendered in."""
+    order they are rendered in. Skipped once the upgrade test has made the
+    policies again on this cluster."""
+    if _REMADE in get("namespace", NAMESPACE)["metadata"].get("annotations", {}):
+        pytest.skip("the upgrade test has made the policies again, after the workloads")
 
     def created(kind: str) -> list[str]:
         return [
             o["metadata"]["creationTimestamp"]
             for o in get(kind, IN)["items"]
-            # The tests' own, made long after the workloads, and the two that
-            # admit nothing, which the upgrade test makes again: when those were
-            # made changes nothing.
-            if o["metadata"]["name"] not in (_OPEN_EGRESS_POLICY, *_EMPTIED)
+            # The tests' own, made long after the workloads.
+            if o["metadata"]["name"] != _OPEN_EGRESS_POLICY
         ]
 
     policies = created("networkpolicies")
@@ -433,18 +440,37 @@ def _apply_objects(
     return kubectl("apply", *options, "--filename=-", stdin=documents, check=check)
 
 
+def _policies() -> list[dict[str, object]]:
+    """The kind overlay's policies, as they render now."""
+    rendered = manifests.render(OVERLAYS / "kind", str(tools.kubectl()))
+    return [o for o in rendered.objects if o["kind"] == "NetworkPolicy"]
+
+
+def _name(policy: Mapping[str, object]) -> str:
+    return cast("Mapping[str, str]", policy["metadata"])["name"]
+
+
+def _delete_the_policies() -> None:
+    names = [_name(p) for p in _policies()]
+    kubectl("delete", "networkpolicy", *names, IN, "--ignore-not-found")
+
+
 def _make_it_the_earlier_version(how: str) -> None:
-    """The two policies as a cluster deployed that way holds them: made anew, so
-    that no other way of applying has a hand in them."""
-    kubectl("delete", "networkpolicy", *_EMPTIED, IN, "--ignore-not-found")
-    _apply_objects(_EARLIER, *([] if how == "client-side" else ["--server-side"]))
+    """Every policy of the stack as a cluster deployed that way by an earlier
+    version holds it, the two that opened the API among them. All are made anew,
+    so that no other way of applying, and no case before this one, owns any of
+    their fields."""
+    rendered = _policies()
+    assert {*_EMPTIED, _ADDED} <= {_name(p) for p in rendered}
+    earlier = {_name(p): p for p in _EARLIER}
+    policies = [earlier.get(_name(p), p) for p in rendered if _name(p) != _ADDED]
+    _delete_the_policies()
+    _apply_objects(policies, *([] if how == "client-side" else ["--server-side"]))
 
 
 def _apply_server_side(*options: str) -> CompletedProcess[str]:
     """The overlay's policies alone, applied server-side."""
-    rendered = manifests.render(OVERLAYS / "kind", str(tools.kubectl()))
-    policies = [o for o in rendered.objects if o["kind"] == "NetworkPolicy"]
-    return _apply_objects(policies, "--server-side", *options, check=False)
+    return _apply_objects(_policies(), "--server-side", *options, check=False)
 
 
 def _wait_to_reach_the_api(address: str, expected: dict[str, str]) -> None:
@@ -471,8 +497,10 @@ def test_applying_over_an_earlier_version_closes_the_api(
     """An operator upgrades by applying, which removes no object: the policies
     that opened the API are emptied by the ones of the same names. Client-side,
     as ``just kind-deploy`` applies the overlay, that needs nothing more;
-    server-side over a cluster deployed client-side is refused until forced."""
+    server-side over a cluster deployed client-side is refused until forced,
+    for other policies beside those two."""
     opened = {"unlabelled": "open", "outside": "open", "proxy": "open"}
+    kubectl("annotate", "namespace", NAMESPACE, f"{_REMADE}=true", "--overwrite")
     try:
         _make_it_the_earlier_version(before)
         _wait_to_reach_the_api(addresses["api"], opened)
@@ -486,6 +514,9 @@ def test_applying_over_an_earlier_version_closes_the_api(
                 assert applied.returncode != 0
                 assert "conflict" in applied.stderr
                 assert ".spec.ingress" in applied.stderr
+                # One refusal for each object, the two emptied ones among them.
+                refused = applied.stderr.count("Apply failed with")
+                assert refused > len(_EMPTIED), applied.stderr
                 _wait_to_reach_the_api(addresses["api"], opened)
                 applied = _apply_server_side("--force-conflicts")
             assert applied.returncode == 0, applied.stderr
@@ -496,6 +527,7 @@ def test_applying_over_an_earlier_version_closes_the_api(
         for name, rules in zip(_EMPTIED, ("ingress", "egress"), strict=True):
             assert not get("networkpolicy", name, IN)["spec"].get(rules), name
     finally:
-        # Whatever failed, the API is closed again for the tests that follow.
-        kubectl("delete", "networkpolicy", *_EMPTIED, IN, "--ignore-not-found")
+        # Whatever failed, the API is closed again for the tests that follow,
+        # and the policies are as `just kind-deploy` makes them.
+        _delete_the_policies()
         cluster.apply_overlay()
