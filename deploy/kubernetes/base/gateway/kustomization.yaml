@@ -1,7 +1,8 @@
 # The gateway in front of the API (C131, C132 and C135): Envoy Gateway, which the
 # cluster must have installed, terminates TLS, asks each call for an API key
-# (C133) and routes the contract's jobs. An admission policy keeps out of the keys'
-# Secret a value that the gateway cannot read.
+# (C133), routes the contract's jobs and limits each client's calls (C134,
+# C136). An admission policy keeps out of the keys' Secret a value that the
+# gateway cannot read.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -9,6 +10,7 @@ resources:
   - gateway.yaml
   - envoyproxy.yaml
   - httproute.yaml
+  - backendtrafficpolicy.yaml
   - clienttrafficpolicy.yaml
   - securitypolicy.yaml
   - validatingadmissionpolicy.yaml

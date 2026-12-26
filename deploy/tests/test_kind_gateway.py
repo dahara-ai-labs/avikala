@@ -1,10 +1,12 @@
-"""The gateway on kind (tasks 12.2 and 12.3 of ``plans/milestone-12-gateway.md``).
+"""The gateway on kind (tasks 12.2 to 12.4 of ``plans/milestone-12-gateway.md``).
 Run with
 ``just kind-test``, after ``just kind-up``, ``just kind-secrets`` and ``just
 kind-deploy``. Each test reaches the proxies through ``kubectl port-forward`` to
 their Service, over TLS with the authority that ``just kind-secrets`` made, and
 with an API key that it wrote too. The tests that add keys to the Secret take
-them out again.
+them out again, and the one that lowers a rate limit puts it back. The tests of
+the rate limits come before those that change routes or keys, since each such
+change fills every client's bucket again.
 
 ``echo`` is a test pod that answers with what it received, after as long as it is
 asked to wait: a short script run in the worker's image, so that no other image
@@ -13,6 +15,7 @@ uses it adds, as the namespace denies all it does not name (C108).
 """
 
 import base64
+import contextlib
 import json
 import socket
 import ssl
@@ -20,8 +23,9 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -236,6 +240,207 @@ def test_a_plain_http_request_is_not_answered() -> None:
     assert b"HTTP/" not in received
 
 
+# Rate limits (C134) and the limits on clients (C136).
+
+# The header the gateway counts a client by, which it sets itself.
+_CLIENT_HEADER = "x-slm-ocr-client"
+
+
+def _nodes(found: object) -> Iterator[dict[str, Any]]:
+    """Every object in a tree of JSON."""
+    if isinstance(found, dict):
+        node = cast("dict[str, Any]", found)
+        yield node
+        for value in node.values():
+            yield from _nodes(value)
+    elif isinstance(found, list):
+        for value in cast("list[object]", found):
+            yield from _nodes(value)
+
+
+def _in_the_proxy(kind: str) -> list[dict[str, Any]]:
+    """The objects of the protobuf type whose name ends in ``kind``, in the
+    configuration the proxy has."""
+    return [
+        node
+        for node in _nodes(json.loads(_config_dump()))
+        if str(node.get("@type", "")).endswith(kind)
+    ]
+
+
+def _buckets() -> list[int]:
+    """What each bucket of the route's limits holds, in the order of the rules,
+    as the proxy has them."""
+    found = [
+        config
+        for config in _in_the_proxy("local_ratelimit.v3.LocalRateLimit")
+        if config.get("descriptors")
+    ]
+    assert len(found) <= 1, found
+    return [
+        bucket["token_bucket"]["max_tokens"]
+        for config in found
+        for bucket in config["descriptors"]
+    ]
+
+
+def test_the_proxy_has_the_limits_and_their_policies_are_accepted() -> None:
+    [ancestor] = get("backendtrafficpolicy", gateway.NAME, IN)["status"]["ancestors"]
+    conditions = {c["type"]: c["status"] for c in ancestor["conditions"]}
+    assert conditions["Accepted"] == "True", ancestor
+    # A policy can read Accepted and not be in the proxy, so what it has is read.
+    assert _buckets() == [600, 600, 5]
+    connections = _in_the_proxy("connection_limit.v3.ConnectionLimit")
+    assert {c["max_connections"] for c in connections} == {"64"}
+    managers = _in_the_proxy("v3.HttpConnectionManager")
+    assert {m["request_timeout"] for m in managers if "request_timeout" in m} == {"75s"}
+
+
+def test_a_client_over_its_limit_is_429_and_another_is_not() -> None:
+    """``limit-test`` may make 5 requests a minute: the sixth within seconds is
+    429 while the ``contract`` client's pass. A client is its key's ID, whatever
+    it says it is, and calls without a valid key use nobody's allowance. The API
+    sees none of what the gateway refuses."""
+    document = {"document": ("document", b"%PDF-1.7")}
+    before = _api_requests()
+    # A port forward of its own for the refused upload, which may end one.
+    with (
+        client("limit-test") as limited,
+        client() as beside,
+        client(None) as unkeyed,
+        client("limit-test") as submitting,
+    ):
+        began = time.monotonic()
+        # Each says it is the other.
+        claims = {_CLIENT_HEADER: "contract"}
+        passed = [limited.get(_NOWHERE, headers=claims)]
+        # More calls without a valid key, in its name, than limit-test may make.
+        nameless = [
+            unkeyed.get(_NOWHERE, headers=sent | {_CLIENT_HEADER: "limit-test"})
+            for sent in [{}, _bearer(api_keys.new_key())] * 4
+        ]
+        others: list[httpx.Response] = []
+        for _ in range(4):
+            others.append(beside.get(_NOWHERE, headers={_CLIENT_HEADER: "limit-test"}))
+            passed.append(limited.get(_NOWHERE, headers=claims))
+        sixth = limited.get(_NOWHERE, headers=claims)
+        submitted = submitting.post("/v1/jobs", files=document)
+        others.append(beside.get(_NOWHERE))
+        took = time.monotonic() - began
+    print(f"the calls took {took:.2f} s")
+    # A token comes back to limit-test's bucket every 12 s.
+    assert took < 12, f"precondition: the calls took {took:.1f} s, not under 12 s"
+
+    left = [answer.headers.get("x-ratelimit-remaining") for answer in passed]
+    full = ["4", "3", "2", "1", "0"]
+    assert left[0] == full[0], f"precondition: limit-test's bucket was not full: {left}"
+    if left != full:
+        refilled = any(
+            int(had or 0) > int(want) for had, want in zip(left, full, strict=True)
+        )
+        pytest.fail(
+            "precondition: the buckets were filled again during the calls"
+            if refilled
+            else "behaviour: other calls used limit-test's allowance"
+        )
+    assert [answer.status_code for answer in passed] == [404] * 5, "behaviour"
+    assert [answer.status_code for answer in nameless] == [401] * 8, (
+        "behaviour: a call without a valid key is not 401"
+    )
+    assert [answer.status_code for answer in others] == [404] * 5, (
+        "behaviour: the contract client was limited with limit-test"
+    )
+    for refused in (sixth, submitted):
+        assert refused.status_code == 429, "behaviour: a call over the limit passed"
+        assert refused.content == b"local_rate_limited", "behaviour"
+        assert refused.headers["x-ratelimit-limit"] == "5", "behaviour"
+        assert int(refused.headers["retry-after"]) >= 1, "behaviour"
+    assert _api_requests() == before + len(passed) + len(others), (
+        "behaviour: the API counted a call that the gateway refused"
+    )
+
+
+def _set_submissions_limit(requests: int) -> None:
+    """Change what the bucket of submissions holds, on the cluster."""
+    rule = "/spec/rateLimit/local/rules/1"
+    patch = [
+        {
+            "op": "test",
+            "path": f"{rule}/clientSelectors/0/methods/0/value",
+            "value": "POST",
+        },
+        {"op": "replace", "path": f"{rule}/limit/requests", "value": requests},
+    ]
+    kubectl(
+        "patch",
+        "backendtrafficpolicy",
+        gateway.NAME,
+        IN,
+        "--type=json",
+        f"--patch={json.dumps(patch)}",
+    )
+
+
+def _wait_for_buckets(buckets: list[int]) -> None:
+    def there() -> bool | None:
+        return True if _buckets() == buckets else None
+
+    wait_until(f"the proxy to have the buckets {buckets}", there, 120)
+
+
+def test_submissions_have_a_bucket_of_their_own(added: list[str]) -> None:
+    """On kind both of a client's buckets hold 600, so that of its submissions
+    is lowered to 3 here, on a client of the test's own."""
+    key = api_keys.new_key()
+    added.append("submitter")
+    with client(None) as gate:
+        _seconds_until(gate, key, 404, lambda: _set_key("submitter", key))
+    # A form with no document: the API answers 400, and no job is made.
+    nothing = {"other": ("other", b"")}
+    try:
+        _set_submissions_limit(3)
+        _wait_for_buckets([600, 3, 5])
+        with client(None) as gate, client(None) as refusing:
+            began = time.monotonic()
+            passed = [
+                gate.post("/v1/jobs", headers=_bearer(key), files=nothing)
+                for _ in range(3)
+            ]
+            fourth = refusing.post("/v1/jobs", headers=_bearer(key), files=nothing)
+            read = gate.get(_NOWHERE, headers=_bearer(key))
+            another = gate.post("/v1/jobs", headers=_bearer(_key()), files=nothing)
+            took = time.monotonic() - began
+    finally:
+        _set_submissions_limit(600)
+        _wait_for_buckets([600, 600, 5])
+    # A token comes back to the bucket of 3 every 20 s.
+    assert took < 20, f"precondition: the calls took {took:.1f} s, not under 20 s"
+    assert [answer.status_code for answer in passed] == [400] * 3, "behaviour"
+    assert fourth.status_code == 429, "behaviour: a fourth submission passed"
+    assert fourth.headers["x-ratelimit-limit"] == "3", "behaviour"
+    assert read.status_code == 404, "behaviour: a read was counted as a submission"
+    assert another.status_code == 400, "behaviour: one bucket for two clients"
+
+
+def test_a_change_of_the_keys_fills_every_bucket_again(added: list[str]) -> None:
+    """Envoy Gateway sends the proxies the route afresh, with new buckets, for
+    each change of the keys, as ``docs/kubernetes.md`` says."""
+    new = api_keys.new_key()
+    added.append("refill")
+    with client("limit-test") as limited:
+
+        def over() -> bool | None:
+            return True if limited.get(_NOWHERE).status_code == 429 else None
+
+        wait_until("limit-test to be over its limit", over, 30, every=0.1)
+        with client(None) as gate:
+            _seconds_until(gate, new, 404, lambda: _set_key("refill", new))
+        answer = limited.get(_NOWHERE)
+    # Full again: refilling alone takes 48 s to give back four tokens.
+    left = answer.headers.get("x-ratelimit-remaining")
+    assert (answer.status_code, left) == (404, "4")
+
+
 # The route's timeout, where it acts (C132).
 
 _ECHO = """
@@ -440,6 +645,55 @@ def test_a_late_answer_is_passed_through_without_the_policies_too(
     with client() as gate:
         _ready_to_answer(gate, "/echo")
         _passes_a_late_answer(gate)
+
+
+# A request that stops arriving (C136), against the echo pod, which waits for a
+# body without end: the API would end a stopped upload after its own 10 s.
+
+
+def _stalled(sent: bytes) -> tuple[float, bytes]:
+    """Send ``sent`` over TLS on a port forward of its own and nothing after it;
+    the seconds until the connection is closed, and what was answered."""
+    trusted = ssl.create_default_context(cafile=CA)
+    with forwarded() as url:
+        host, port = url.removeprefix("https://").split(":")
+        with (
+            socket.create_connection((host, int(port)), timeout=150) as plain,
+            trusted.wrap_socket(plain, server_hostname=host) as held,
+        ):
+            began = time.monotonic()
+            held.sendall(sent)
+            received = b""
+            with contextlib.suppress(ConnectionResetError, ssl.SSLError, TimeoutError):
+                while chunk := held.recv(4096):
+                    received += chunk
+            return time.monotonic() - began, received
+
+
+def test_a_request_that_stops_arriving_is_ended_after_75_s(echo: None) -> None:
+    with client() as gate:
+        _ready_to_answer(gate, "/echo")
+    head = (
+        f"POST /echo HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {_key()}\r\n"
+    )
+    cases = {
+        "in its body": f"{head}Content-Length: 100\r\n\r\n0123456789".encode(),
+        "in its headers": head.encode(),
+    }
+    with ThreadPoolExecutor(len(cases)) as pool:
+        ended = dict(zip(cases, pool.map(_stalled, cases.values()), strict=True))
+    for where, (took, received) in ended.items():
+        status = received.partition(b"\r\n")[0]
+        print(f"a request stopped {where} ended after {took:.1f} s with {status!r}")
+    for where, (took, _) in ended.items():
+        assert took > 74, (
+            f"precondition: stopped {where}, the connection ended after {took:.1f} s, "
+            "before the gateway's 75 s, so something else ended it"
+        )
+        assert took < 105, f"behaviour: stopped {where}, held for {took:.1f} s"
+    assert ended["in its body"][1].startswith(b"HTTP/1.1 408"), "behaviour"
+    # With its headers unfinished, closed with or without an answer.
+    assert ended["in its headers"][1][:12] in (b"", b"HTTP/1.1 408"), "behaviour"
 
 
 # API keys (C133).

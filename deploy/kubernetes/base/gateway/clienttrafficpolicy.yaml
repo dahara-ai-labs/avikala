@@ -1,4 +1,5 @@
-# TLS 1.2 at least (C135).
+# TLS 1.2 at least (C135), and the limits on clients (C136), which each proxy
+# keeps on its own.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:
@@ -10,3 +11,16 @@ spec:
       name: slm-ocr
   tls:
     minVersion: "1.2"
+  # Every connection counts, with a key or without one. Production's value; the
+  # kind overlay has its own.
+  connection:
+    connectionLimit:
+      value: 1024
+  # A request has this long from its first byte until the last of it has been
+  # passed on to the API, or a client that stops sending would hold its
+  # connection. Above the API's API_SUBMISSION_WAIT (10 s), for which it does not
+  # read the body, and API_BODY_TIMEOUT (60 s), so the API's own limits end an
+  # upload first. A test fails if it is not.
+  timeout:
+    http:
+      requestReceivedTimeout: 75s
