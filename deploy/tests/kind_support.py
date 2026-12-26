@@ -202,6 +202,77 @@ def port_forward(
         yield wait_until(f"a port forwarded to {resource}", address, 60)
 
 
+@dataclass(frozen=True)
+class Forwarded:
+    """A local port forwarded to the cluster while a block runs."""
+
+    url: str
+    # What kubectl had said each time it ended, before it was started again.
+    ended: list[str]
+
+
+@contextmanager
+def steady_port_forward(
+    resource: str,
+    port: int,
+    namespace: str = NAMESPACE,
+    *,
+    scheme: str = "http",
+    command: Callable[..., list[str]] = _against_the_cluster,
+) -> Generator[Forwarded]:
+    """``port_forward`` that stays at one address, for a client that is given it
+    once: ``kubectl port-forward`` ends when one connection through it fails, as
+    a refused upload can make it, and is then started again on the same local
+    port. ``command`` is what is run with ``kubectl``'s arguments, for a test."""
+    forward = ("port-forward", f"--namespace={namespace}", resource)
+    with tempfile.TemporaryDirectory() as directory:
+        starts = itertools.count()
+
+        def start(local: str) -> tuple[subprocess.Popen[str], Path]:
+            output = Path(directory) / f"output-{next(starts)}"
+            with output.open("w", encoding="utf-8") as written:
+                process = subprocess.Popen(  # noqa: S603 - the pinned kubectl, no shell
+                    command(*forward, f"{local}:{port}"),
+                    stdout=written,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                )
+            return process, output
+
+        process, output = start("")
+        ended: list[str] = []
+        stop = threading.Event()
+
+        def listening() -> str | None:
+            said = output.read_text(encoding="utf-8")
+            if found := re.search(r"Forwarding from 127\.0\.0\.1:(\d+)", said):
+                return found[1]
+            assert process.poll() is None, (
+                f"port-forward ended: {output.read_text(encoding='utf-8')}"
+            )
+            return None
+
+        def keep(local: str) -> None:
+            nonlocal process, output
+            while not stop.wait(0.2):
+                if process.poll() is not None:
+                    ended.append(output.read_text(encoding="utf-8"))
+                    process, output = start(local)
+
+        keeper: threading.Thread | None = None
+        try:
+            local = wait_until(f"a port forwarded to {resource}", listening, 60, 0.1)
+            keeper = threading.Thread(target=keep, args=(local,))
+            keeper.start()
+            yield Forwarded(f"{scheme}://127.0.0.1:{local}", ended)
+        finally:
+            stop.set()
+            if keeper is not None:
+                keeper.join(timeout=60)
+            process.terminate()
+            process.wait(timeout=30)
+
+
 class Followed:
     """What ``kubectl`` has printed beside a test: as of each call, and after the
     block what it had printed when the block ended."""

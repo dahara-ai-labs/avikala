@@ -1,10 +1,12 @@
 """The figures of the exit evidence, read from what the test on kind saw: when the
 replicas changed, and which jobs a scale-down handed back."""
 
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from kind_jobs import log_lines
+from kind_support import IN, get
 
 
 @dataclass(frozen=True)
@@ -15,6 +17,18 @@ class Sample:
     at: float
     replicas: Mapping[str, int]
     ready: Mapping[str, int]
+
+
+def sample(began: float) -> Sample:
+    """The replicas now, on the cluster, ``began`` being on the monotonic clock."""
+    found = get("deployments", "worker", "engine", IN)["items"]
+    return Sample(
+        at=time.monotonic() - began,
+        replicas={d["metadata"]["name"]: d["spec"]["replicas"] for d in found},
+        ready={
+            d["metadata"]["name"]: d["status"].get("readyReplicas", 0) for d in found
+        },
+    )
 
 
 @dataclass(frozen=True)

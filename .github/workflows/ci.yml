@@ -1074,9 +1074,9 @@ jobs:
       matrix:
         include:
           - shard: workloads
-            select: not (test_kind_exit or test_kind_scaling or test_kind_monitoring) and not test_kind_gateway
+            select: not (test_kind_exit or test_kind_scaling or test_kind_monitoring or test_kind_mcp) and not test_kind_gateway
           - shard: scaling
-            select: test_kind_exit or test_kind_scaling or test_kind_monitoring
+            select: test_kind_exit or test_kind_scaling or test_kind_monitoring or test_kind_mcp
     env:
       # List every test, show what the passing ones print, and run this shard's.
       PYTEST_ADDOPTS: >-

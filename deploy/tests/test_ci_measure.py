@@ -133,6 +133,9 @@ def test_the_tests_jobs_two_shards_divide_the_tests_on_kind_between_them() -> No
     }
     for module in scaling.split(" or "):
         assert (ROOT / "deploy" / "tests" / f"{module}.py").is_file(), module
+    # The MCP tool's exit test starts from an idle cluster, so it needs the
+    # shard in which KEDA scales.
+    assert "test_kind_mcp" in scaling.split(" or ")
     # Each shard reports though the other fails.
     assert job["strategy"]["fail-fast"] is False
     assert job["env"]["PYTEST_ADDOPTS"].endswith(' -k "${{ matrix.select }}"')

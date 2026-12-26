@@ -197,6 +197,21 @@ def idle() -> bool | None:
     return True if scaled_replicas() == IDLE else None
 
 
+def cool_down_and_two_polls(name: str) -> int:
+    """How long KEDA may take, by its ``ScaledObject`` of that name, to take a
+    Deployment to none once nothing is left for it."""
+    spec = scaled_object(name)
+    return spec["cooldownPeriod"] + 2 * spec["pollingInterval"]
+
+
+def at_rest() -> bool | None:
+    """No worker and no engine asked for, and no pod of either left."""
+    if not idle():
+        return None
+    left = get("pods", IN, "--selector=app.kubernetes.io/name in (worker,engine)")
+    return True if not left["items"] else None
+
+
 def scaled_object(name: str) -> Any:
     """The spec of KEDA's ``ScaledObject`` of that name."""
     return get("scaledobject", name, IN)["spec"]

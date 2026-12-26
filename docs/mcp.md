@@ -69,6 +69,33 @@ An entry for an agent that reads an `mcpServers` map, for the Kubernetes target:
 
 The key is one the Kubernetes target's operator [issues](kubernetes.md#api-keys); on kind, `just kind-secrets` writes one for this tool in `deploy/kubernetes/overlays/kind/secrets/mcp.api-key`.
 
+For the Kubernetes target [on kind](kubernetes.md#running-it), where the gateway is reached through a port forwarded to it and its certificate is signed by an authority of the cluster's own:
+
+```sh
+kubectl port-forward --namespace envoy-gateway-system "$(kubectl get service --namespace envoy-gateway-system \
+  --selector=gateway.envoyproxy.io/owning-gateway-name=slm-ocr --output name)" 8443:443
+```
+
+```json
+{
+  "mcpServers": {
+    "slm-ocr-kind": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/slm-ocr-pipeline", "--package", "slm-ocr-mcp", "slm-ocr-mcp"],
+      "env": {
+        "SLM_OCR_MCP_WORKSPACE": "/path/to/documents",
+        "SLM_OCR_MCP_URL": "https://localhost:8443",
+        "SLM_OCR_MCP_AUTH": "gateway",
+        "SLM_OCR_MCP_API_KEY_FILE": "/path/to/slm-ocr-pipeline/deploy/kubernetes/overlays/kind/secrets/mcp.api-key",
+        "SLM_OCR_MCP_CA_FILE": "/path/to/slm-ocr-pipeline/deploy/kubernetes/overlays/kind/secrets/gateway-ca.crt"
+      }
+    }
+  }
+}
+```
+
+The engine on kind is the [simulator](simulator.md), which answers with what it is sent: the Markdown holds each page's image as text, not what a recogniser read from it, and the workers take documents of 10 pages at most. A `kubectl port-forward` ends when one connection through it fails, as a refused upload [can make it](#waiting-retries-and-repeated-calls): start it again.
+
 For the Modal target, whose proxy takes a token of two parts:
 
 ```json
@@ -135,4 +162,8 @@ A credential is sent only to the target in `SLM_OCR_MCP_URL`: over `https`, or o
 
 ## How it is tested
 
-The tool's tests run in CI on Linux, macOS and Windows (the job `mcp`, or `just test-mcp`). An MCP client from the official SDK starts `slm-ocr-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter. That client is driven by a test, not by a model.
+The tool's tests run in CI on Linux, macOS and Windows (the job `mcp`, or `just test-mcp`). An MCP client from the official SDK starts `slm-ocr-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter.
+
+Against the Kubernetes target, CI's `kubernetes` job runs it [on kind](kubernetes.md#in-ci), through the gateway, over TLS and with an API key ([`test_kind_mcp.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/tests/test_kind_mcp.py)). The client starts the tool as above and parses a two-page document from an idle cluster, which starts a worker and an engine and goes back to none; a path that leads outside the workspace is refused with nothing sent; and a client over its rate limit is told so, and waits or gives up. The engine is the simulator, so this shows that the path works, not how well a document is recognised.
+
+In all of these the MCP client is driven by a test, not by a model: no vendor's agent, model or key is used.
