@@ -311,6 +311,23 @@ def test_a_stop_that_fails_is_logged_and_the_sweep_returns(
     assert TOKEN not in logs.getvalue()
 
 
+def test_a_sweep_that_fails_still_stops_the_app_past_the_deadline(
+    dictionary: FakeDict, logs: StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop is what ends a deployed session whose launcher died."""
+    stopped: list[str] = []
+
+    def broken(*_: object) -> None:
+        raise ValueError("a bug")
+
+    monkeypatch.setattr(functions, "sweep", broken)
+
+    with pytest.raises(ValueError, match="a bug"):
+        sweep_at(STOP_AT, stopped)
+
+    assert stopped == ["stopped"]
+
+
 def test_the_sweep_reads_the_clock_of_its_container(
     dictionary: FakeDict, logs: StringIO
 ) -> None:

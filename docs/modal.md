@@ -2,7 +2,7 @@
 
 Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/targets/modal/) (`slm_ocr_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md), C51).
 
-So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the engines' definitions](#the-engines) and [the Modal target's app](#the-modal-target). No command spends anything yet: the recipes that run an engine or the target come with later tasks of milestones 4 and 6.
+So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). The one command that spends is `just modal-target`: the recipes that run an engine alone come with later tasks of milestone 4.
 
 A **session** on this page is one run of an app by the launcher, and its **ceiling** the most that run can be billed for.
 
@@ -14,6 +14,7 @@ Set these on Modal before the first command that spends:
 2. A spend limit, as the owner prefers.
 3. A payment method on file, which Modal requires for GPUs.
 4. Before an engine is served: a proxy token (the dashboard's `/settings/proxy-auth-tokens`, or `uv run modal workspace proxy-tokens create`), named for this project, with its secret kept outside the repository.
+5. Before the Modal target runs: a Modal Secret made from that token, `slm-ocr-engine-proxy`, holding `SLM_OCR_ENGINE_HEADERS` with the two header lines `Modal-Key: …` and `Modal-Secret: …`, made in the dashboard, or with `uv run modal secret create slm-ocr-engine-proxy --from-dotenv <file>` from a file outside the checkout that you delete afterwards.
 
 ## Setting up
 
@@ -45,7 +46,7 @@ For example, one L4 container limited to 4 cores and 24 GiB costs at most $1.13 
 
 ### The session
 
-The launcher runs an app as an ephemeral app, never a deployed one (C52). It:
+The launcher runs an engine's app as an ephemeral app, never a deployed one (C52); the Modal target's [may also be deployed](#sessions-of-the-modal-target) for a session. It:
 
 1. refuses a session limit above 90 minutes (30 is the default), or a function with a `scaledown_window` above 300 s;
 2. computes the ceiling, and asks the guard, which writes the session to the ledger;
@@ -54,7 +55,7 @@ The launcher runs an app as an ephemeral app, never a deployed one (C52). It:
 
 The limit runs from when the start is asked for, so a slow start shortens the time the app serves. It is kept on the wall clock, which counts time the machine slept, and on a monotonic clock, which cannot be set back; whichever reaches it first stops the app. A start that hangs is not interrupted by the limit; stop it with Ctrl-C.
 
-SIGTERM and SIGHUP take the same path as Ctrl-C. A second of them is dropped, so that it does not cut short the stop the first began, and one that is ignored, as under `nohup`, stays ignored. Windows has no SIGHUP, and ending a process from outside it there runs none of this.
+SIGTERM and SIGHUP take the same path as Ctrl-C. After the first of the three, and once the launcher has begun to stop the app, a further one is dropped, so that it does not cut the stop short; end a launcher whose stop hangs with `kill -9`. One that is ignored, as under `nohup`, stays ignored. Windows has no SIGHUP, and ending a process from outside it there runs none of this.
 
 A launcher that is killed (SIGKILL), or whose machine stops, leaves its session open in the ledger. Its app is ephemeral, which Modal ties to the launching client, so Modal should stop it; this has not been observed on Modal yet, so check with `uv run modal app list`.
 
@@ -121,7 +122,7 @@ A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/m
 
 ## The Modal target
 
-The Modal **target** serves the [contract](contract.md) with one Modal app, `slm-ocr-target`, built by [`apps/target.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C172). It has not run on Modal yet, and no command runs it there: the launcher's sessions for it are task 6.5. It [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
+The Modal **target** serves the [contract](contract.md) with one Modal app, `slm-ocr-target`, built by [`apps/target.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C172). It has not run on Modal yet. `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time, and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
 
 | Function | What it does | Endpoint | CPU cores, memory | Containers | Dollars a second |
 | --- | --- | --- | --- | --- | --- |
@@ -148,6 +149,60 @@ The app is built for one **session**, from these, which each function gets as va
 | `SLM_OCR_MAX_TOKENS` | `parse` | The most a response may have, for the suite's `partial` outcome; refused unless the engine is the simulator |
 
 In a container, Modal imports the app's module, which builds the same functions again from these variables.
+
+### Sessions of the Modal target
+
+`just modal-target` runs the target for one session, through the launcher and the guard of [every session](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
+
+```sh
+just modal-target simulator                          # an ephemeral session of 30 minutes
+just modal-target simulator --max-tokens 2500
+just modal-target simulator --engine-header 'X-Return-Error: 500'
+just modal-target vllm-glm-ocr --deploy --limit 60   # a deployed session
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--limit MINUTES` | The session limit: 30 if not given, more than 3 and at most 90 |
+| `--deploy` | A deployed session |
+| `--engine-header 'Name: value'` | A test header for the simulator; it can be given more than once. Refused for the real engine, and `Authorization` and the proxy token's headers are refused for both |
+| `--max-tokens N` | `parse`'s `SLM_OCR_MAX_TOKENS`, for the simulator alone |
+
+Before anything is recorded or spent, the command checks the ledger, the layout model (`just fetch-models`), which goes into the target's image, and the Secret `slm-ocr-engine-proxy` with its key, whose value it cannot read. It makes the Dict `slm-ocr-cold-start` if it is not there, as the [cold-start recorder](#recording-a-cold-start) reads it before it sends anything.
+
+#### The two kinds
+
+| | Ephemeral (the default) | Deployed (`--deploy`) |
+| --- | --- | --- |
+| The app | `App.run()`, which Modal ties to the launcher | `App.deploy()`, which persists until it is stopped |
+| `sweep`'s hourly schedule | Not activated | Activated |
+| Starts from | Any checkout | A clean checkout of a commit on `origin/main` as last fetched, or of a release tag that `origin` has (D17), with no `slm-ocr-target` deployed and no other deployed session of this machine running |
+| If the launcher is killed | Modal should stop it, as it is ephemeral; this has not been observed yet | It stays deployed, and takes no document from its deadline |
+| Left behind by a session that ends | Nothing | Nothing |
+
+In both, the session is in the ledger before the app starts. Each has a Dict of its own for its jobs, `slm-ocr-target-jobs-<session>`, created before the app and deleted after it has stopped, so that no document or result outlives the session. The app is stopped at the limit, on Ctrl-C, SIGTERM or SIGHUP. At the start, the command deletes the Dicts of the sessions the ledger shows ended or past their limit, and says which sessions of the target are still open. A Dict of a session this machine's ledger does not hold is left, and named. At the end it prints this project's apps from `uv run modal app list`.
+
+The output holds the app's URLs, which name the workspace, and a refusal of the guard names the month's spend: keep both out of pull requests and committed files.
+
+#### The deadline
+
+Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503, `parse` ends its job `failed`, and `sweep` stops the app. It is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: its containers scale down 60 s after their last request. Two limits to that, until task 6.8 has tried it on Modal:
+
+- Whether a function may stop its own app is not known. If it may not, the app stays deployed and idle until it is stopped by hand.
+- While it is deployed, a request with the proxy token can still start a container of `api` or of the engine, deadline or not.
+
+So stop such an app by hand.
+
+#### When a launcher dies, or a stop fails
+
+The command prints these, with its own names, before the app starts.
+
+1. `uv run modal app list`, to see what runs.
+2. `uv run modal app stop slm-ocr-target` for a deployed app, or `uv run modal app stop <app ID>` for an ephemeral one.
+3. `uv run modal dict list`, then `uv run modal dict delete slm-ocr-target-jobs-<session>`.
+4. `just modal-spend --end-session <session>`.
+
+A stop, or a Dict's deletion, is tried four times, and each attempt that fails is said; with no network, the client's own retries can make one take minutes. A stop that cannot be confirmed makes the command say so with the commands above, exit with 1 and leave the session open in the ledger, so that it still counts; the Dict is deleted all the same. A Dict that cannot be deleted also makes it exit with 1.
 
 ### The images
 
@@ -184,7 +239,7 @@ A ledger that is lost takes its sessions with it: after creating a new one, the 
 
 ## Recording a cold start
 
-`just modal-target-cold-start <base-url>` records one **cold start** of the Modal target, end to end: from submitting a document while nothing runs to receiving its result ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C182). It is to be run against a deployed session, which spends ([what a session costs](#the-budget-guard)).
+`just modal-target-cold-start <base-url>` records one **cold start** of the Modal target, end to end: from submitting a document while nothing runs to receiving its result ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C182). It is to be run against a [deployed session](#sessions-of-the-modal-target), which spends ([what a session costs](#the-budget-guard)).
 
 It first counts the containers of every function of the app, and refuses to start if one runs, or if they cannot be counted. It then submits [`two-page-text.pdf`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/examples/documents/two-page-text.pdf), reads the job every 0.5 s until it has succeeded, reads the result, and writes a [cold-start file](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/results/README.md#cold-start-files) of kind `end-to-end` under `results/cold-start/`. One command records one run: for another, wait until every container has stopped.
 

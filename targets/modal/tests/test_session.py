@@ -25,7 +25,7 @@ from slm_ocr_modal.budget import (
     create_ledger,
     read_ledger,
 )
-from slm_ocr_modal.session import ModalApp, launch
+from slm_ocr_modal.session import Admitted, ModalApp, NotStoppedError, launch
 
 LAUNCHER = Path(__file__).with_name("launcher_process.py")
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
@@ -73,11 +73,14 @@ class StandInApp:
         self.start_failure = start_failure
         self.starting_takes = starting_takes
         self.stopping_takes: Callable[[], None] | None = None
+        self.stop_failure: Exception | None = None
+        self.admitted: Admitted | None = None
         self.events: list[str] = []
         self.ledger_at_start: LedgerData | None = None
 
     @contextmanager
-    def run(self) -> Generator[list[str]]:
+    def run(self, session: Admitted) -> Generator[list[str]]:
+        self.admitted = session
         self.ledger_at_start = read_ledger(self.ledger)
         if self.start_failure is not None:
             raise self.start_failure
@@ -90,6 +93,8 @@ class StandInApp:
             if self.stopping_takes is not None:
                 self.stopping_takes()
             self.events.append("stopped")
+            if self.stop_failure is not None:
+                raise self.stop_failure
 
 
 @pytest.fixture
@@ -208,7 +213,9 @@ def test_an_interrupt_while_the_app_starts_ends_the_session(ledger: Path) -> Non
     assert session.ended is not None
 
 
-STOP_SIGNALS = [each for each in signal.Signals if each.name in ("SIGTERM", "SIGHUP")]
+STOP_SIGNALS = [
+    each for each in signal.Signals if each.name in ("SIGINT", "SIGTERM", "SIGHUP")
+]
 
 
 @pytest.fixture
@@ -659,3 +666,48 @@ def test_what_is_added_after_a_modal_app_is_checked_is_not_started(
     assert started == []
     [session] = read_ledger(ledger).sessions
     assert session.ended == NOW
+
+
+def test_the_app_is_told_its_session_and_when_it_ends(ledger: Path) -> None:
+    at, app = Time(), StandInApp(ledger)
+
+    launch(
+        app,
+        guard(ledger, at),
+        timedelta(minutes=10),
+        sleep=at.sleep,
+        out=io.StringIO(),
+    )
+
+    [session] = read_ledger(ledger).sessions
+    assert app.admitted is not None
+    assert app.admitted.id == session.id
+    assert app.admitted.deadline == NOW + timedelta(minutes=10)
+
+
+@pytest.mark.parametrize("stop", [signal.SIGINT, *STOP_SIGNALS[1:]])
+def test_a_signal_while_the_limit_stops_the_app_is_dropped(
+    ledger: Path, handled: list[int], stop: signal.Signals
+) -> None:
+    """The stop that the limit began is not cut short."""
+    at, app = Time(), StandInApp(ledger)
+    app.stopping_takes = lambda: signal.raise_signal(stop)
+
+    assert launch(app, guard(ledger, at), sleep=at.sleep, out=io.StringIO()) == "limit"
+
+    assert app.events == ["started", "stopped"]
+    assert handled == []
+
+
+def test_an_app_that_could_not_be_stopped_stays_open_in_the_ledger(
+    ledger: Path,
+) -> None:
+    at, app, out = Time(), StandInApp(ledger), io.StringIO()
+    app.stop_failure = NotStoppedError("the app may still be running")
+
+    with pytest.raises(NotStoppedError, match="may still be running"):
+        launch(app, guard(ledger, at), sleep=at.sleep, out=out)
+
+    [session] = read_ledger(ledger).sessions
+    assert session.ended is None
+    assert f"--end-session {session.id}" in out.getvalue()

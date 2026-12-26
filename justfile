@@ -114,6 +114,11 @@ test-scorers:
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}
 
+# Run the Modal target for one session, `vllm-glm-ocr` or `simulator`, and stop
+# it at its limit; it spends (docs/modal.md, Sessions of the Modal target)
+modal-target engine *options:
+    @uv run --locked python -m slm_ocr_modal.target_session {{engine}} {{options}}
+
 # Print this month's spend on Modal and what the budget guard allows (spends nothing)
 modal-spend *options:
     @uv run --locked python -m slm_ocr_modal.spend {{options}}
