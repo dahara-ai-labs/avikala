@@ -1,0 +1,36 @@
+# The gateway's rate limits on kind (C134): enough for the contract suite to run
+# several times within a minute, and a low limit for the client `limit-test`
+# alone, so that a test can pass one in seconds. Kustomize replaces the list of
+# rules whole.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: slm-ocr
+spec:
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - headers:
+                - name: x-slm-ocr-client
+                  type: Distinct
+          limit:
+            requests: 600
+            unit: Minute
+        - clientSelectors:
+            - headers:
+                - name: x-slm-ocr-client
+                  type: Distinct
+              methods:
+                - value: POST
+          limit:
+            requests: 600
+            unit: Minute
+        - clientSelectors:
+            - headers:
+                - name: x-slm-ocr-client
+                  type: Exact
+                  value: limit-test
+          limit:
+            requests: 5
+            unit: Minute
