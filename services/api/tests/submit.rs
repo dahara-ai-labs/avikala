@@ -887,23 +887,47 @@ async fn a_job_whose_transaction_s_reply_is_lost_is_queued_and_not_unavailable()
     );
 }
 
+/// A user that may not begin a transaction has its commands run one by one, so
+/// the job is queued although `EXEC` answers an error.
+#[tokio::test]
+async fn a_job_queued_by_a_user_that_may_not_use_multi_is_not_unavailable() {
+    let Some(api) = api().await else {
+        return;
+    };
+    let () = redis::cmd("ACL")
+        .arg("SETUSER")
+        .arg("api")
+        .arg(&["on", ">secret", "~*", "&*", "+@all", "-multi"])
+        .query_async(&mut api.valkey.connection().await)
+        .await
+        .unwrap();
+    let url = api.valkey.url().replace("redis://", "redis://api:secret@");
+
+    let (answer, captured) = submit_logged(&url).await;
+
+    let job_id = assert_outcome_unknown(&answer, &captured);
+    assert_eq!(api.entries().await, std::slice::from_ref(&job_id));
+}
+
 #[tokio::test]
 async fn a_transaction_that_may_have_run_is_an_internal_error_sent_once() {
     if real_checker().is_none() {
         return;
     }
-    // A refusal of `EXEC` itself runs nothing, but the client's library does
-    // not pass it on, so the API cannot know that.
-    for fault in [
-        Fault::TransactionReplyLost,
-        Fault::CommandFailed,
-        Fault::ExecRefused,
+    // With `MULTI` refused the commands are not held back, so they run,
+    // whatever `EXEC` then answers.
+    for (fault, cause) in [
+        (Fault::TransactionReplyLost, ""),
+        (Fault::CommandFailed, "WRONGTYPE"),
+        (Fault::MultiRefused, "'multi' command"),
     ] {
         let server = StandIn::start(fault).await;
 
         let (answer, captured) = submit_logged(server.url()).await;
 
         assert_outcome_unknown(&answer, &captured);
+        let line = line_about_a_job(&captured);
+        assert!(line["error"].as_str().unwrap().contains(cause), "{line}");
         assert_eq!(server.received("EXEC"), 1, "{fault:?}");
     }
 }
@@ -918,6 +942,7 @@ async fn a_failure_that_cannot_have_made_a_job_is_unavailable() {
     for (fault, transactions) in [
         (Fault::DocumentReplyLost, 0),
         (Fault::TransactionRefused, 1),
+        (Fault::ExecRefused, 1),
     ] {
         let server = StandIn::start(fault).await;
 

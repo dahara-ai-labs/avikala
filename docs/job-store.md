@@ -52,13 +52,13 @@ The API writes a job in two steps:
 
 So an entry in the stream never exists without its record and its document.
 
-A failure before the transaction is sent, or a transaction refused while its commands are queued, as a full server refuses it, makes no job: at most it leaves a document, which expires. The API answers these 503 `service_unavailable`.
+A failure before the transaction is sent, or a transaction that the server discards whole, as a full server does, makes no job: at most it leaves a document, which expires. The API answers these 503 `service_unavailable`. A discarded transaction is one whose `MULTI` was accepted and whose `EXEC` answered `EXECABORT`, after a command was refused as it was queued or `EXEC` itself was refused.
 
 Once the transaction has been sent, any other failure leaves it unknown whether the job was queued. The API then answers 500 `internal_error`, and logs `whether the job was queued is not known` with the job's ID:
 
 - A reply lost after `EXEC` ran (a timeout or a dropped connection) leaves the job queued in full, and a worker processes it.
 - A command that fails while the transaction runs does not undo the others. If `slm-ocr:jobs` stopped being a stream between the read of its length and the transaction, the record would be written as `queued` and no entry added. A submission that finds it not a stream at the start is refused by that read, before anything is written, with 503.
-- A refusal of `EXEC` itself, after every command was queued, runs nothing, but is answered 500 too: the client library the API uses does not pass that refusal on.
+- A refusal of `MULTI` itself, as for a user without that command, leaves each command to run on its own, so the job can be queued although `EXEC` answers an error. The API reads each reply of the transaction to tell this from a discarded one: the client library's own reading does not.
 
 In each case the client never receives the `job_id`, and the job's keys expire.
 

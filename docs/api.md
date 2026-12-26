@@ -212,7 +212,7 @@ The [Kubernetes target](kubernetes.md#the-workloads) runs the API with `API_LIST
 
 ## Errors
 
-Errors are Problem Details (RFC 9457) with the contract's `code`. A job store that cannot be reached, a connection that is not ready in time, a server too short of memory for a new document, as many jobs unfinished as `API_MAX_UNFINISHED` allows, a write the server refuses, a [check](#document-checks) that gives no verdict and a submission that gets no [turn](#submitting-a-document) in time are 503 `service_unavailable`. A submission after which it is [not known](job-store.md#submitting-a-job) whether the job was queued, a job record the API cannot read, or a result that is not stored as a string, is 500 `internal_error`. A path or method that does not exist is 404 or 405 with no `code`. The cause goes to the log, not to the client.
+Errors are Problem Details (RFC 9457) with the contract's `code`. A job store that cannot be reached, a connection that is not ready in time, a server too short of memory for a new document, as many jobs unfinished as `API_MAX_UNFINISHED` allows, a write the server refuses before the job's transaction runs, a [check](#document-checks) that gives no verdict and a submission that gets no [turn](#submitting-a-document) in time are 503 `service_unavailable`. A submission after which it is [not known](job-store.md#submitting-a-job) whether the job was queued, a job record the API cannot read, or a result that is not stored as a string, is 500 `internal_error`. A path or method that does not exist is 404 or 405 with no `code`. The cause goes to the log, not to the client.
 
 ## Logs
 

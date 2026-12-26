@@ -18,8 +18,10 @@ pub enum Fault {
     CommandFailed,
     /// A command of the transaction is refused as it is queued, so none runs.
     TransactionRefused,
-    /// Every command is queued, and then `EXEC` itself is refused.
+    /// Every command is queued, and then `EXEC` itself is refused, so none runs.
     ExecRefused,
+    /// `MULTI` itself is refused, so each command after it runs on its own.
+    MultiRefused,
 }
 
 /// A server that answers what a submission asks of the job store, with `fault`.
@@ -68,6 +70,9 @@ async fn answer(stream: TcpStream, fault: Fault, received: Arc<Mutex<Vec<String>
         received.lock().unwrap().push(name.clone());
         let reply = match name.as_str() {
             "SET" if fault == Fault::DocumentReplyLost => return,
+            "MULTI" if fault == Fault::MultiRefused => {
+                "-NOPERM User api has no permissions to run the 'multi' command\r\n".to_owned()
+            }
             "MULTI" => {
                 in_transaction = true;
                 "+OK\r\n".to_owned()
@@ -77,12 +82,20 @@ async fn answer(stream: TcpStream, fault: Fault, received: Arc<Mutex<Vec<String>
                 Fault::CommandFailed => "*3\r\n:4\r\n:1\r\n-WRONGTYPE Operation against a key \
                                          holding the wrong kind of value\r\n"
                     .to_owned(),
+                Fault::ExecRefused => "-EXECABORT Transaction discarded because of: OOM command \
+                                       not allowed when used memory > 'maxmemory'.\r\n"
+                    .to_owned(),
+                Fault::MultiRefused => "-ERR EXEC without MULTI\r\n".to_owned(),
                 _ => "-EXECABORT Transaction discarded because of previous errors.\r\n".to_owned(),
             },
             "HSET" if fault == Fault::TransactionRefused => {
                 "-OOM command not allowed when used memory > 'maxmemory'.\r\n".to_owned()
             }
             _ if in_transaction => "+QUEUED\r\n".to_owned(),
+            // Outside a transaction, the job's commands run as they come.
+            "HSET" => ":4\r\n".to_owned(),
+            "EXPIRE" => ":1\r\n".to_owned(),
+            "XADD" => bulk("1-0"),
             "XLEN" => ":0\r\n".to_owned(),
             "INFO" => bulk("used_memory:1\r\nmaxmemory:0\r\n"),
             // A pooled connection is checked with a `PING` that it must echo.
