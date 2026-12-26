@@ -6,6 +6,9 @@ kind: Kustomization
 resources:
   - default-deny.yaml
   - dns.yaml
+  - api-from-the-gateway.yaml
+  # Two that admit nothing, over policies of an earlier version that admitted
+  # more: each file says why.
   - api-from-anyone.yaml
   - to-the-api.yaml
   - api.yaml

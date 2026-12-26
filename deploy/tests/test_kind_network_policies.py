@@ -1,13 +1,21 @@
 """The network policies on kind, as kindnet enforces them (task 9.7 of
-``plans/milestone-09-kubernetes.md``). Run with ``just kind-test``, after
-``just kind-up``, ``just kind-secrets`` and ``just kind-deploy``.
+``plans/milestone-09-kubernetes.md``, and task 12.5 of
+``plans/milestone-12-gateway.md``, which narrows the API's ingress to the
+gateway's proxies). Run with ``just kind-test``, after ``just kind-up``, ``just
+kind-secrets`` and ``just kind-deploy``.
 
 Each connection is a new one, from a pod to another's address: one made before a
 policy is applied would survive it. A refused one is dropped, so it times out,
 where one to a port that nothing listens on is answered at once; the two are told
 apart, and only the first counts as refused. The tests of the other modules run
 with the policies in place too: they show that the allowed flows carry jobs, and
-KEDA's operator reading the job store.
+KEDA's operator reading the job store; the gateway's tests, the contract suite
+among them, show that its proxies still reach the API. The last test puts back
+the two policies of an earlier version and applies these manifests over them.
+
+A proxy's image has no shell to try a connection from, so a pod with the labels
+Envoy Gateway gives its proxies, beside them, stands for one: what it reaches and
+others do not is down to the labels and the namespace that the rule names.
 """
 
 import json
@@ -16,17 +24,21 @@ from dataclasses import dataclass
 from subprocess import CompletedProcess
 
 import pytest
+import yaml
 
+from kind_jobs import api_client
 from kind_support import (
     IN,
     apply,
     get,
+    is_ready,
     kubectl,
     pod,
     pods,
     scale,
+    wait_until,
 )
-from slm_kube import NAMESPACE
+from slm_kube import NAMESPACE, OVERLAYS, cluster, gateway, manifests, tools
 
 pytestmark = pytest.mark.kubernetes
 
@@ -39,30 +51,92 @@ NAME = f"valkey.{NAMESPACE}.svc.cluster.local"
 # The pods that the tests make. Those that borrow a program's labels get its
 # policies, and are never ready, so that no Service sends them anything.
 _NEVER_READY = {"exec": {"command": ["false"]}, "periodSeconds": 60}
+# A label of the tests' own, which opens every egress of the pod that has it, so
+# that only the other end's ingress can refuse it.
+_OPEN_EGRESS = {"slm-ocr.dev/test-egress": "open"}
+_OPEN_EGRESS_POLICY = "network-open-egress"
 _STAND_INS: dict[str, tuple[str, dict[str, str]]] = {
     "unlabelled": (NAMESPACE, {}),
     "engine": (NAMESPACE, {"app.kubernetes.io/name": "engine"}),
+    # A proxy's labels in the stack's own namespace.
+    "borrowed": (NAMESPACE, gateway.PROXY_LABELS | _OPEN_EGRESS),
+    "proxy": (gateway.NAMESPACE, gateway.PROXY_LABELS),
+    "gateway-namespace": (gateway.NAMESPACE, {}),
+    "other-proxy": (
+        gateway.NAMESPACE,
+        gateway.PROXY_LABELS | {"gateway.envoyproxy.io/owning-gateway-name": "another"},
+    ),
     "outside": (OUTSIDE, {}),
+    "borrowed-outside": (OUTSIDE, gateway.PROXY_LABELS),
     "monitoring": ("monitoring", {}),
     "keda": ("keda", {}),
     "keda-operator": ("keda", {"app": "keda-operator"}),
 }
 
 # Who reaches what, of the addresses below. Every other connection is refused.
-# A program is not tried against its own pod.
-REACHES = {
-    "unlabelled": {"api"},
-    "engine": {"api"},
+# A program is not tried against its own pod. The API's port is the proxies'
+# alone; the same pod without their labels, or elsewhere, reaches the server
+# outside the stack and not the API.
+_SERVERS = {"server", "server-80"}
+REACHES: dict[str, set[str]] = {
+    "unlabelled": set(),
+    "engine": set(),
     "api": {"valkey"},
-    "worker": {"api", "valkey", "engine"},
-    "valkey": {"api"},
-    "outside": {"api", "server", "server-80"},
-    "monitoring": {"api", "server", "server-80"},
-    "prometheus": {"api", "api-metrics", "worker", "engine", "server", "server-80"},
-    "keda": {"api", "server", "server-80"},
-    "keda-operator": {"api", "server", "server-80", "valkey"},
+    "worker": {"valkey", "engine"},
+    "valkey": set(),
+    "proxy": {"api", *_SERVERS},
+    "gateway-namespace": _SERVERS,
+    "other-proxy": _SERVERS,
+    # Its egress is open, as the servers show.
+    "borrowed": _SERVERS,
+    "borrowed-outside": _SERVERS,
+    "outside": _SERVERS,
+    "monitoring": _SERVERS,
+    "prometheus": {"api-metrics", "worker", "engine", *_SERVERS},
+    "keda": _SERVERS,
+    "keda-operator": {"valkey", *_SERVERS},
 }
 _OWN = {"api": {"api", "api-metrics"}, "worker": {"worker"}, "valkey": {"valkey"}}
+
+
+# The two policies that let every pod open the API's port, as the manifests had
+# them up to v0.6.0.
+_PORT_8080 = [{"port": 8080}]
+# Their names: the manifests keep both, admitting nothing.
+_EMPTIED = ("api-from-anyone", "to-the-api")
+_EARLIER: list[dict[str, object]] = [
+    {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "api-from-anyone", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "api"}},
+            "policyTypes": ["Ingress"],
+            "ingress": [{"ports": _PORT_8080}],
+        },
+    },
+    {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "to-the-api", "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Egress"],
+            "egress": [
+                {
+                    "to": [
+                        {
+                            "podSelector": {
+                                "matchLabels": {"app.kubernetes.io/name": "api"}
+                            }
+                        }
+                    ],
+                    "ports": _PORT_8080,
+                }
+            ],
+        },
+    },
+]
 
 
 def _stand_in(name: str) -> str:
@@ -96,6 +170,20 @@ def _outside_server() -> dict[str, object]:
     return server
 
 
+def _open_egress() -> dict[str, object]:
+    anywhere: dict[str, object] = {}
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": _OPEN_EGRESS_POLICY, "namespace": NAMESPACE},
+        "spec": {
+            "podSelector": {"matchLabels": _OPEN_EGRESS},
+            "policyTypes": ["Egress"],
+            "egress": [anywhere],
+        },
+    }
+
+
 @pytest.fixture(scope="module")
 def addresses(one_of_each: None) -> Iterator[dict[str, str]]:
     """The address and port of what the stack serves, and of a server outside it,
@@ -116,6 +204,7 @@ def addresses(one_of_each: None) -> Iterator[dict[str, str]]:
     kubectl("create", "namespace", OUTSIDE)
     try:
         apply(_outside_server())
+        apply(_open_egress())
         for name, (namespace, labels) in _STAND_INS.items():
             made = pod(_stand_in(name), namespace=namespace, labels=labels)
             if labels:
@@ -142,6 +231,9 @@ def addresses(one_of_each: None) -> Iterator[dict[str, str]]:
         found["server-80"] = f"{outside['status']['podIP']}:80"
         yield found
     finally:
+        kubectl(
+            "delete", "networkpolicy", _OPEN_EGRESS_POLICY, IN, "--ignore-not-found"
+        )
         for name, (namespace, _) in _STAND_INS.items():
             if namespace != OUTSIDE:
                 kubectl(
@@ -271,25 +363,41 @@ def test_a_pod_of_the_stack_asks_the_clusters_dns(
 
 
 def test_the_api_servers_proxy_is_restricted_too(addresses: dict[str, str]) -> None:
-    """It connects from the control-plane node, which no rule of the engine's
-    admits, so what it sends to a pod on another node is dropped. What it sends
-    to the API's 8080, which anyone reaches, is answered."""
+    """It connects from the control-plane node, which no rule of the engine's or
+    the API's admits, so what it sends to a pod on another node is dropped. What
+    it sends to Prometheus, which no policy restricts, is answered."""
 
-    def through_the_proxy(app: str, port: int, path: str) -> CompletedProcess[str]:
+    def through_the_proxy(
+        namespace: str, name: str, port: int, path: str
+    ) -> CompletedProcess[str]:
         return kubectl(
             "get",
             "--raw",
-            f"/api/v1/namespaces/{NAMESPACE}/pods/{_deployed(app)}:{port}/proxy{path}",
+            f"/api/v1/namespaces/{namespace}/pods/{name}:{port}/proxy{path}",
             "--request-timeout=5s",
             check=False,
         )
 
-    answered = through_the_proxy("api", 8080, "/healthz")
+    answered = through_the_proxy("monitoring", PROMETHEUS, 9090, "/-/healthy")
     assert answered.returncode == 0, answered.stderr
-    dropped = through_the_proxy("engine", 8000, "/metrics")
-    print(dropped.stderr)
-    assert dropped.returncode != 0
-    assert "deadline" in dropped.stderr.lower() or "timeout" in dropped.stderr.lower()
+    for app, port, path in (("engine", 8000, "/metrics"), ("api", 8080, "/healthz")):
+        dropped = through_the_proxy(NAMESPACE, _deployed(app), port, path)
+        said = dropped.stderr.lower()
+        print(app, said)
+        assert dropped.returncode != 0, app
+        assert "deadline" in said or "timeout" in said, app
+
+
+def test_a_port_forward_reaches_the_api_and_its_pod_stays_ready(
+    addresses: dict[str, str],
+) -> None:
+    """A port forward reaches a pod from inside it, and the kubelet's probes
+    come from the pod's own node: no policy stops either."""
+    with api_client() as client:
+        assert client.get("/healthz").status_code == 200
+        assert client.get("/readyz").status_code == 200
+    [api] = [p for p in pods("api") if "pod-template-hash" in p["metadata"]["labels"]]
+    assert is_ready(api)
 
 
 def test_no_workload_is_older_than_a_policy() -> None:
@@ -300,7 +408,14 @@ def test_no_workload_is_older_than_a_policy() -> None:
     order they are rendered in."""
 
     def created(kind: str) -> list[str]:
-        return [o["metadata"]["creationTimestamp"] for o in get(kind, IN)["items"]]
+        return [
+            o["metadata"]["creationTimestamp"]
+            for o in get(kind, IN)["items"]
+            # The tests' own, made long after the workloads, and the two that
+            # admit nothing, which the upgrade test makes again: when those were
+            # made changes nothing.
+            if o["metadata"]["name"] not in (_OPEN_EGRESS_POLICY, *_EMPTIED)
+        ]
 
     policies = created("networkpolicies")
     workloads = created("deployments,statefulsets")
@@ -309,3 +424,78 @@ def test_no_workload_is_older_than_a_policy() -> None:
     assert workloads
     # Times of one format, so their order as text is their order in time.
     assert max(policies) <= min(workloads)
+
+
+def _apply_objects(
+    objects: list[dict[str, object]], *options: str, check: bool = True
+) -> CompletedProcess[str]:
+    documents = yaml.safe_dump_all(objects)
+    return kubectl("apply", *options, "--filename=-", stdin=documents, check=check)
+
+
+def _make_it_the_earlier_version(how: str) -> None:
+    """The two policies as a cluster deployed that way holds them: made anew, so
+    that no other way of applying has a hand in them."""
+    kubectl("delete", "networkpolicy", *_EMPTIED, IN, "--ignore-not-found")
+    _apply_objects(_EARLIER, *([] if how == "client-side" else ["--server-side"]))
+
+
+def _apply_server_side(*options: str) -> CompletedProcess[str]:
+    """The overlay's policies alone, applied server-side."""
+    rendered = manifests.render(OVERLAYS / "kind", str(tools.kubectl()))
+    policies = [o for o in rendered.objects if o["kind"] == "NetworkPolicy"]
+    return _apply_objects(policies, "--server-side", *options, check=False)
+
+
+def _wait_to_reach_the_api(address: str, expected: dict[str, str]) -> None:
+    def reached() -> bool | None:
+        found = {name: SOURCES[name]().tries([address])[0] for name in expected}
+        print(found)
+        return True if found == expected else None
+
+    wait_until(f"the API to be reached as {expected}", reached, 120)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("client-side", "client-side"),
+        ("client-side", "server-side"),
+        ("server-side", "server-side"),
+        ("server-side", "client-side"),
+    ],
+)
+def test_applying_over_an_earlier_version_closes_the_api(
+    addresses: dict[str, str], before: str, after: str
+) -> None:
+    """An operator upgrades by applying, which removes no object: the policies
+    that opened the API are emptied by the ones of the same names. Client-side,
+    as ``just kind-deploy`` applies the overlay, that needs nothing more;
+    server-side over a cluster deployed client-side is refused until forced."""
+    opened = {"unlabelled": "open", "outside": "open", "proxy": "open"}
+    try:
+        _make_it_the_earlier_version(before)
+        _wait_to_reach_the_api(addresses["api"], opened)
+        if after == "client-side":
+            cluster.apply_overlay()
+        else:
+            applied = _apply_server_side()
+            if before == "client-side":
+                # Client-side apply owns the rules: said aloud, and still open.
+                print(applied.stderr)
+                assert applied.returncode != 0
+                assert "conflict" in applied.stderr
+                assert ".spec.ingress" in applied.stderr
+                _wait_to_reach_the_api(addresses["api"], opened)
+                applied = _apply_server_side("--force-conflicts")
+            assert applied.returncode == 0, applied.stderr
+        _wait_to_reach_the_api(
+            addresses["api"],
+            {"unlabelled": "dropped", "outside": "dropped", "proxy": "open"},
+        )
+        for name, rules in zip(_EMPTIED, ("ingress", "egress"), strict=True):
+            assert not get("networkpolicy", name, IN)["spec"].get(rules), name
+    finally:
+        # Whatever failed, the API is closed again for the tests that follow.
+        kubectl("delete", "networkpolicy", *_EMPTIED, IN, "--ignore-not-found")
+        cluster.apply_overlay()
