@@ -52,12 +52,17 @@ from slm_ocr_modal.budget import (
 from slm_ocr_modal.published import UncommittedChangesError, clean_commit
 from slm_ocr_modal.session import (
     DEFAULT_LIMIT,
+    LIST_APPS,
     Admitted,
     ModalApp,
     NotStoppedError,
     check_limit,
+    ephemeral_run,
     launch,
+    not_stopped,
     printer,
+    retrying,
+    stop_app_by_id,
 )
 from slm_ocr_modal.target import images
 from slm_ocr_modal.target.settings import SettingsError
@@ -69,11 +74,11 @@ STOP_BEFORE = timedelta(minutes=3)
 DICT_PREFIX = f"{apps.APP_NAME}-jobs-"
 # Whose apps the record of `modal app list` holds: this project's alone.
 APP_PREFIX = "slm-ocr-"
-# Waited before each attempt to stop an app or delete a Dict, as a machine that
-# has just woken may have no network yet.
-RETRY_DELAYS = (0, 2, 5, 15)
-
-LIST_APPS = "uv run modal app list"
+# Said of a target that could not be stopped.
+_STILL_SERVING = (
+    "From its deadline it takes no document, but a request can still start a "
+    "container until it is stopped."
+)
 
 REPOSITORY = Path(__file__).resolve().parents[4]
 
@@ -170,7 +175,7 @@ class ModalControlPlane:
         return cast("Stoppable", app)
 
     def stop_app(self, app_id: str) -> None:
-        cast("Any", modal.App).lookup(app_id).stop()
+        stop_app_by_id(app_id)
 
     def app_list(self) -> list[AppRow]:
         done = subprocess.run(  # noqa: S603 - a fixed command
@@ -260,42 +265,13 @@ def _one_deployed_at_a_time(ledger: Path) -> Generator[None]:
         lock.release()
 
 
-def _retrying(
-    action: Callable[[], object],
-    what: str,
-    say: Callable[[str], None],
-    sleep: Callable[[float], None],
-) -> bool:
-    """Whether ``action``, which is ``what``, went through in one of its
-    attempts. Each that fails is said, as one can take minutes."""
-    for attempt, delay in enumerate(RETRY_DELAYS, start=1):
-        if delay:
-            sleep(delay)
-        try:
-            action()
-        # Whatever it failed with, the next attempt may go through.
-        except Exception as error:
-            say(
-                f"{what} failed ({type(error).__name__}), attempt {attempt} of "
-                f"{len(RETRY_DELAYS)}"
-            )
-            continue
-        return True
-    return False
-
-
 def _delete_command(jobs_dict: str) -> str:
     return f"uv run modal dict delete {jobs_dict}"
 
 
 def _not_stopped(app: str) -> NotStoppedError:
-    """``app`` is the name of a deployed app, or an ephemeral one's ID."""
-    return NotStoppedError(
-        f"{apps.APP_NAME} may still be running: it could not be confirmed stopped. "
-        f"Stop it with `uv run modal app stop {app}` and check with `{LIST_APPS}`. "
-        "From its deadline it takes no document, but a request can still start a "
-        "container until it is stopped."
-    )
+    """For the deployed app ``app``."""
+    return not_stopped(apps.APP_NAME, app, _STILL_SERVING)
 
 
 class TargetSession:
@@ -342,8 +318,20 @@ class TargetSession:
                 ),
                 self._files,
             )
-            served = self._deployed if self._deploy else self._ephemeral
-            with served(app, session) as urls:
+            served = (
+                self._deployed(app, session)
+                if self._deploy
+                else ephemeral_run(
+                    app.run(session),
+                    self.name,
+                    session,
+                    app_id=lambda: app.app_id,
+                    sleep=self._sleep,
+                    stop=self._control.stop_app,
+                    note=_STILL_SERVING,
+                )
+            )
+            with served as urls:
                 yield urls
         finally:
             session.hold_interrupts()
@@ -365,42 +353,6 @@ class TargetSession:
             f"Then `{_delete_command(jobs_dict)}` and `just modal-spend "
             f"--end-session {session.id}`."
         )
-
-    @contextmanager
-    def _ephemeral(
-        self, app: SessionApp, session: Admitted
-    ) -> Generator[Sequence[str]]:
-        running = app.run(session)
-        try:
-            urls = running.__enter__()
-        except BaseException:
-            session.say(
-                f"{self.name} did not start. Modal stops an ephemeral app whose "
-                f"client goes away; check with `{LIST_APPS}`."
-            )
-            raise
-        # Read while it runs: the app forgets it once it is left.
-        app_id = app.app_id
-        try:
-            if app_id:
-                session.say(f"to stop it by hand: `uv run modal app stop {app_id}`")
-            yield urls
-        finally:
-            session.hold_interrupts()
-            try:
-                running.__exit__(None, None, None)
-            except Exception as error:
-                session.say(
-                    f"leaving {self.name} failed ({type(error).__name__}): stopping "
-                    "it by its ID"
-                )
-                if app_id is None or not _retrying(
-                    lambda: self._control.stop_app(app_id),
-                    f"stopping {self.name}",
-                    session.say,
-                    self._sleep,
-                ):
-                    raise _not_stopped(app_id or "<the ID in the app list>") from None
 
     @contextmanager
     def _deployed(self, app: SessionApp, session: Admitted) -> Generator[Sequence[str]]:
@@ -431,7 +383,7 @@ class TargetSession:
                 if self._control.find_deployed(self.name) is not None:
                     raise
 
-        if not _retrying(stop, f"stopping {self.name}", say, self._sleep):
+        if not retrying(stop, f"stopping {self.name}", say, self._sleep):
             raise _not_stopped(self.name)
 
     def _stop_what_was_deployed(self, say: Callable[[str], None]) -> None:
@@ -441,11 +393,11 @@ class TargetSession:
             if found is not None:
                 found.stop()
 
-        if not _retrying(stop, f"stopping {self.name}", say, self._sleep):
+        if not retrying(stop, f"stopping {self.name}", say, self._sleep):
             raise _not_stopped(self.name)
 
     def _delete(self, jobs_dict: str, say: Callable[[str], None]) -> None:
-        if _retrying(
+        if retrying(
             lambda: self._control.delete_dict(jobs_dict),
             f"deleting the Dict {jobs_dict}",
             say,
@@ -517,7 +469,7 @@ def _clean_up_earlier(
                 f"no session is using it, delete it: `{_delete_command(name)}`"
             )
         elif _over(session, now):
-            if _retrying(
+            if retrying(
                 partial(control.delete_dict, name),
                 f"deleting the Dict {name}",
                 say,

@@ -19,7 +19,7 @@ from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from types import FrameType
-from typing import Literal, Protocol, TextIO, cast
+from typing import Any, Literal, Protocol, TextIO, cast
 
 import modal
 
@@ -40,6 +40,12 @@ MAX_SCALEDOWN_WINDOW = 300
 # The longest one sleep, so that a machine that slept through the limit stops
 # the app soon after it wakes.
 _TICK_SECONDS = 5.0
+
+# Waited before each attempt to stop an app or delete what it left, as a machine
+# that has just woken may have no network yet.
+RETRY_DELAYS = (0, 2, 5, 15)
+
+LIST_APPS = "uv run modal app list"
 
 # Besides Ctrl-C, what asks a launcher to end: ``kill``, a supervisor or a
 # command's timeout, and a closed terminal (SIGHUP, which Windows lacks).
@@ -188,6 +194,92 @@ def check_limit(limit: timedelta) -> None:
             f"refused: the session limit is {limit}; it must be above 0 and at most "
             f"{MAX_LIMIT // timedelta(minutes=1)} minutes"
         )
+
+
+def retrying(
+    action: Callable[[], object],
+    what: str,
+    say: Callable[[str], None],
+    sleep: Callable[[float], None],
+) -> bool:
+    """Whether ``action``, which is ``what``, went through in one of its
+    attempts. Each that fails is said, as one can take minutes."""
+    for attempt, delay in enumerate(RETRY_DELAYS, start=1):
+        if delay:
+            sleep(delay)
+        try:
+            action()
+        # Whatever it failed with, the next attempt may go through.
+        except Exception as error:
+            say(
+                f"{what} failed ({type(error).__name__}), attempt {attempt} of "
+                f"{len(RETRY_DELAYS)}"
+            )
+            continue
+        return True
+    return False
+
+
+def not_stopped(name: str, app: str, note: str = "") -> NotStoppedError:
+    """The error of the app ``name`` that could not be confirmed stopped. ``app``
+    is what ``modal app stop`` takes: a deployed app's name, or an ephemeral
+    one's ID. ``note`` is added for the operator."""
+    return NotStoppedError(
+        f"{name} may still be running: it could not be confirmed stopped. Stop it "
+        f"with `uv run modal app stop {app}` and check with `{LIST_APPS}`."
+        + (f" {note}" if note else "")
+    )
+
+
+def stop_app_by_id(app_id: str) -> None:
+    """Stop the app of ``app_id``, which may be an ephemeral one."""
+    cast("_Deployable", cast("Any", modal.App).lookup(app_id)).stop()
+
+
+@contextmanager
+def ephemeral_run(
+    running: AbstractContextManager[Sequence[str]],
+    name: str,
+    session: Admitted,
+    *,
+    app_id: Callable[[], str | None],
+    sleep: Callable[[float], None],
+    stop: Callable[[str], object] = stop_app_by_id,
+    note: str = "",
+) -> Generator[Sequence[str]]:
+    """``running``, the run of the ephemeral app ``name``, entered and left.
+
+    If leaving it fails, the app is stopped by its ID, and ``NotStoppedError`` is
+    raised if that cannot be done either. ``app_id`` is asked for while the app
+    runs, as it forgets the ID once it is left.
+    """
+    try:
+        urls = running.__enter__()
+    except BaseException:
+        session.say(
+            f"{name} did not start. Modal stops an ephemeral app whose client goes "
+            f"away; check with `{LIST_APPS}`."
+        )
+        raise
+    started = app_id()
+    try:
+        if started:
+            session.say(f"to stop it by hand: `uv run modal app stop {started}`")
+        yield urls
+    finally:
+        session.hold_interrupts()
+        try:
+            running.__exit__(None, None, None)
+        except Exception as error:
+            session.say(
+                f"leaving {name} failed ({type(error).__name__}): stopping it by its ID"
+            )
+            if started is None or not retrying(
+                lambda: stop(started), f"stopping {name}", session.say, sleep
+            ):
+                raise not_stopped(
+                    name, started or "<the ID in the app list>", note
+                ) from None
 
 
 def _check_limits(app: LaunchableApp, limit: timedelta) -> None:
