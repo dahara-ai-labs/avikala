@@ -171,7 +171,7 @@ Everything in the namespace is closed by default: a policy denies all ingress an
 
 | From | To | Port | Why |
 |---|---|---|---|
-| Anyone, inside or outside the cluster | `api` | 8080 | [The gateway](#the-gateway) and other clients submit documents and read jobs; a later task of milestone 12 narrows this to the gateway |
+| The proxies of [the gateway](#the-gateway), in `envoy-gateway-system` | `api` | 8080 | They pass on the calls of clients that submit documents and read jobs |
 | `api` | `valkey` | 6379 | Jobs and their results |
 | `worker` | `valkey` | 6379 | The job stream |
 | `worker` | `engine` | 8000 | Recognition requests |
@@ -181,18 +181,37 @@ Everything in the namespace is closed by default: a policy denies all ingress an
 | Prometheus, in `monitoring` | `engine` | 8000 | The engine's metrics |
 | Every pod of the namespace | the cluster's DNS | 53, TCP and UDP | The names of the Services |
 
+- **The API's port is the gateway's alone.** The API asks for no key and counts no calls itself, so a pod that reached it directly would pass the gateway's [keys](#api-keys) and [limits](#rate-limits), and could write any client ID into `x-slm-ocr-client`, which the gateway sets. The [rule](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/base/network-policies/api-from-the-gateway.yaml) admits the pods of `envoy-gateway-system` that carry the three labels Envoy Gateway gives the proxies of the `Gateway` `slm-ocr`: `app.kubernetes.io/component: proxy`, and `gateway.envoyproxy.io/owning-gateway-name` and `-namespace`. Those labels anywhere else admit nothing, and neither does another pod of that namespace; whoever can create or label pods there can pass for a proxy.
 - **The engine has one port**, which serves `/metrics` and `/admin/config` alike, and a network policy cannot tell paths apart: admitting Prometheus to scrape it admits it to `/admin/config`, which takes no credentials. That is accepted for the simulator, whose image has no second port.
 - **The namespaces and labels** of KEDA and Prometheus are those their publishers give them: the namespace `keda` and the label `app: keda-operator`; the namespace `monitoring` and the label `app.kubernetes.io/name: prometheus`. The cluster's DNS is the pods of `kube-system` labelled `k8s-app: kube-dns`. A cluster that runs any of them elsewhere, or a DNS cache on each node, patches the policies in its overlay. Those namespaces get no default-deny policy of their own, so KEDA reaches Prometheus, and so does Grafana, without any rule here.
-- **A pod of your own** in the namespace reaches the API and the DNS, and nothing else: give it a policy of its own for what it needs, on both ends, as [`just kind-measure`](#measurements) does for its benchmark pod.
-- **Not restricted:** a node reaches its own pods, so the kubelet's probes pass; and `kubectl port-forward` and `kubectl exec` reach a pod from inside it.
-- **The API server's proxy is restricted** (`kubectl proxy`, `…/pods/NAME:PORT/proxy/…`): it connects from the control-plane node, so what it sends to a pod on another node is dropped unless a rule admits that source, as only `api`'s 8080 does here. Use `kubectl port-forward` instead.
+- **A pod of your own** in the namespace reaches the DNS and nothing else: give it a policy of its own for what it needs, on both ends, as [`just kind-measure`](#measurements) does for its benchmark pod. A client of the API goes through [the gateway](#the-gateway), with a key.
+- **Not restricted:** a node reaches its own pods, so the kubelet's probes pass, and so does anything else on that node's network, such as a pod with `hostNetwork` scheduled there, which the stack's namespace refuses and another may not; and `kubectl port-forward` and `kubectl exec` reach a pod from inside it, so whoever may use them in the namespace reaches the API with no key.
+- **The API server's proxy is restricted** (`kubectl proxy`, `…/pods/NAME:PORT/proxy/…`): it connects from the control-plane node, so what it sends to a pod on another node is dropped unless a rule admits that source, and none here does. Use `kubectl port-forward` instead.
+- **On a cluster that ran an earlier version**, `kubectl apply` leaves in place the policies that the manifests no longer name, and policies add up, so the API stays open to every pod until they are deleted: `kubectl delete networkpolicy api-from-anyone to-the-api --namespace slm-ocr --ignore-not-found`. A connection made before the change survives it, so then restart the API's pods.
 - **The cluster must enforce them.** kind's own CNI does; a CNI that does not ignores them without a word. A connection made before a policy is applied survives it, so the overlays render the policies before every workload, and `kubectl apply` makes them first. On a cluster that already ran the stack without them, restart its pods to end the connections made before.
 
-[The tests on kind](#in-ci) open each connection from a fresh pod or from the program's own and check that it is let through or dropped.
+[The tests on kind](#in-ci) open each connection from a fresh pod or from the program's own and check that it is let through or dropped. The proxies' image has no shell, so a pod with their labels stands for one, and the gateway's own tests, the contract suite among them, show that the proxies reach the API.
+
+**`envoy-gateway-system` has no default-deny policy.** Neither this project nor Envoy Gateway's `install.yaml` makes a policy there, so anything in the cluster may reach the proxies and the controller, and they may open any connection that the other end admits: the proxies' to the controller for their configuration, the controller's to the API server, its certificate Job's and DNS go on as installed. What the proxies may reach is bounded on the receiving side instead, since every service in `slm-ocr` admits only its named clients: the API's 8080 is all of it that a proxy can open. Whoever wants the namespace closed too writes its policies for their own install of Envoy Gateway.
+
+**Envoy Gateway in another namespace.** A cluster that installed it elsewhere patches the rule's namespace in its production overlay:
+
+```yaml
+patches:
+  - target:
+      kind: NetworkPolicy
+      name: api-from-the-gateway
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: your-gateway-namespace
+```
+
+This holds for Envoy Gateway's default deploy mode, which runs the proxies beside its controller. In its `GatewayNamespace` mode they would run in `slm-ocr`, where the default deny closes their way to the controller, which this project does not open.
 
 ## The gateway
 
-[Envoy Gateway](https://gateway.envoyproxy.io) v1.10.1 stands in front of the API: its proxy terminates TLS and passes the contract's jobs on to the Service `api`. It is configured with the [Gateway API](https://gateway-api.sigs.k8s.io)'s resources and Envoy Gateway's own, in [`base/gateway/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/kubernetes/base/gateway/); the [milestone 12 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md) (C131 to C137) sets out what it does. Every route on it needs an [API key](#api-keys), and each client is held to [rate limits](#rate-limits). The narrowing of the API's network policy to the gateway is a later task of that milestone: until then the API still takes connections from any pod in the cluster, which reaches it with no key and no limit of the gateway's.
+[Envoy Gateway](https://gateway.envoyproxy.io) v1.10.1 stands in front of the API: its proxy terminates TLS and passes the contract's jobs on to the Service `api`. It is configured with the [Gateway API](https://gateway-api.sigs.k8s.io)'s resources and Envoy Gateway's own, in [`base/gateway/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/deploy/kubernetes/base/gateway/); the [milestone 12 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md) (C131 to C137) sets out what it does. Every route on it needs an [API key](#api-keys), and each client is held to [rate limits](#rate-limits). The [network policies](#network-policies) admit no other pod to the API's port, so a call from inside the cluster goes through the gateway too.
 
 | Object | Name | What it says |
 |---|---|---|
@@ -408,7 +427,7 @@ kubectl annotate --namespace slm-ocr scaledobject/worker autoscaling.keda.sh/pau
 
 `just kind-measure` pauses both at no replicas while it measures, since the entries it writes count as jobs.
 
-**Namespace.** KEDA runs in a namespace of its own, so each trigger's address names the stack's, and so does the `queue` trigger's query, `sum(vllm:num_requests_waiting{namespace="slm-ocr"})`: each overlay writes its namespace into both. An overlay layered on `production` with a `namespace:` of its own moves the `ScaledObject`s but changes neither, since `production`'s replacements have run by then: KEDA would not scale from zero, and the queue would read 0 with no error, so no second engine. Repeat the [`replacements` block](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/overlays/production/kustomization.yaml) in that overlay, where it works unchanged and fixes both.
+**Namespace.** KEDA runs in a namespace of its own, so each trigger's address names the stack's, and so does the `queue` trigger's query, `sum(vllm:num_requests_waiting{namespace="slm-ocr"})`: each overlay writes its namespace into both, and into the [rule](#network-policies) that admits the gateway's proxies to the API, which selects them by their gateway's namespace. An overlay layered on `production` with a `namespace:` of its own moves the objects but changes none of the three, since `production`'s replacements have run by then: KEDA would not scale from zero, the queue would read 0 with no error, so no second engine, and no call would reach the API. Repeat the [`replacements` block](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/kubernetes/overlays/production/kustomization.yaml) in that overlay, where it works unchanged and fixes all three.
 
 ## Scraping
 
@@ -575,7 +594,7 @@ Most tests on kind run with [KEDA paused](#scaling), one API, one worker and one
 - a worker is unready while its engine has no replica, and the API while the job store is down;
 - a worker pod and an API pod patched to less memory than a parse or a check takes lose the parse process or the checker alone, not their own process;
 - applying the overlay again leaves the replicas scaled by hand;
-- [the network policies](#network-policies): from the API, the worker, the job store, Prometheus and fresh pods in the stack's, another, `monitoring` and `keda` namespaces, each connection to the stack's ports and to a server outside it is open or dropped as the table says, the DNS answers, and the policies were made before any workload;
+- [the network policies](#network-policies): from the API, the worker, the job store, Prometheus and fresh pods in the stack's, the gateway's, another, `monitoring` and `keda` namespaces, each connection to the stack's ports and to a server outside it is open or dropped as the table says, the API's port open to a pod with the gateway's proxies' labels in their namespace alone; a port forward still reaches the API, the DNS answers, and the policies were made before any workload;
 - [the job store's own checks](#the-job-store), for which the workers are stopped;
 - [the gateway](#the-gateway): it is programmed and its proxy runs as above on the CPU node; the contract suite passes through it over TLS; what is outside `/v1/jobs` is 404 from it and a plain-HTTP request gets no answer; an answer 20 s after its request passes, with the network policies and without them.
 

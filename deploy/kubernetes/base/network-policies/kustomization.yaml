@@ -6,8 +6,7 @@ kind: Kustomization
 resources:
   - default-deny.yaml
   - dns.yaml
-  - api-from-anyone.yaml
-  - to-the-api.yaml
+  - api-from-the-gateway.yaml
   - api.yaml
   - worker.yaml
   - engine.yaml

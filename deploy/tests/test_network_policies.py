@@ -1,16 +1,18 @@
 """Default-deny network policies as ``kubectl kustomize`` renders them (C108 of
-``plans/milestone-09-kubernetes.md``). No cluster: CI's Python job runs these;
-``test_kind_network_policies.py`` checks that kind enforces them."""
+``plans/milestone-09-kubernetes.md``), and the gateway's rule on the API's
+ingress (C137 of ``plans/milestone-12-gateway.md``). No cluster: CI's Python job
+runs these; ``test_kind_network_policies.py`` checks that kind enforces them."""
 
 import itertools
+import os
 from pathlib import Path
 
 import pytest
 import yaml
 
 from policy_support import Peer, connects
-from slm_kube import manifests, measure
-from slm_kube.manifests import Manifests
+from slm_kube import gateway, manifests, measure
+from slm_kube.manifests import Manifests, Object
 
 OVERLAYS = ("kind", "production")
 NAMESPACE = "slm-ocr"
@@ -78,10 +80,13 @@ _CLIENTS = (
     "keda-operator",
     "dns",
     "kube-proxy",
+    "proxy",
+    "controller",
+    "proxy-of-another-gateway",
 )
 ALLOWED = (
-    # Anyone reaches the API.
-    {(client, "api", 8080, "TCP") for client in _CLIENTS if client != "api"}
+    # The gateway's proxies reach the API, and nothing else does (C137).
+    {("proxy", "api", 8080, "TCP")}
     # The API and the worker reach the job store, and the worker its engine.
     | {
         ("api", "valkey", 6379, "TCP"),
@@ -137,7 +142,19 @@ def _peers(overlay: Manifests) -> dict[str, Peer]:
         "dns": Peer("kube-system", {"k8s-app": "kube-dns"}),
         # Another pod beside the DNS, which no program may reach.
         "kube-proxy": Peer("kube-system", {"k8s-app": "kube-proxy"}),
+        "proxy": _proxy(),
+        "controller": Peer(gateway.NAMESPACE, {"control-plane": "envoy-gateway"}),
+        "proxy-of-another-gateway": _proxy(
+            {"gateway.envoyproxy.io/owning-gateway-name": "another"}
+        ),
     }
+
+
+def _proxy(
+    changed: dict[str, str] | None = None, namespace: str = gateway.NAMESPACE
+) -> Peer:
+    """A proxy of the gateway by the labels Envoy Gateway gives it."""
+    return Peer(namespace, gateway.PROXY_LABELS | (changed or {}))
 
 
 def _ports(overlay: Manifests) -> set[int]:
@@ -181,6 +198,101 @@ def test_a_label_borrowed_outside_its_namespace_admits_nothing(
     for source in borrowed:
         for name, port in (("valkey", 6379), ("engine", 8000), ("worker", 8081)):
             assert not connects(overlay.objects, source, peers[name], port)
+
+
+# Every pod that might pass for a proxy, or try the API directly.
+_NOT_A_PROXY = {
+    "a pod of the stack": Peer(NAMESPACE),
+    "a worker": Peer(NAMESPACE, {"app.kubernetes.io/name": "worker"}),
+    "a proxy's labels in the stack's namespace": _proxy(namespace=NAMESPACE),
+    "a proxy's labels in another namespace": _proxy(namespace="default"),
+    "a pod of the gateway's namespace": Peer(gateway.NAMESPACE),
+    "a proxy of a gateway of another namespace": _proxy(
+        {"gateway.envoyproxy.io/owning-gateway-namespace": "other"}
+    ),
+    **{
+        f"a pod of the gateway's namespace without {missing}": Peer(
+            gateway.NAMESPACE,
+            {k: v for k, v in gateway.PROXY_LABELS.items() if k != missing},
+        )
+        for missing in gateway.PROXY_LABELS
+    },
+}
+
+
+def _open_egress() -> Object:
+    """A policy that lets every pod of the stack open any connection, so that
+    only the other end's ingress can refuse it."""
+    anywhere: dict[str, object] = {}
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "open-egress", "namespace": NAMESPACE},
+        "spec": {"podSelector": {}, "policyTypes": ["Egress"], "egress": [anywhere]},
+    }
+
+
+@pytest.mark.parametrize("source", _NOT_A_PROXY)
+def test_the_apis_ingress_refuses_all_but_the_gateways_proxies_by_itself(
+    overlay: Manifests, source: str
+) -> None:
+    """With every egress of the stack's pods open, so that a pod given a way
+    out, as ``just kind-measure`` gives its own, still cannot reach the API,
+    which asks for no key itself."""
+    api = _peers(overlay)["api"]
+    objects = [*overlay.objects, _open_egress()]
+    assert connects(objects, _proxy(), api, 8080)
+    assert not connects(objects, _NOT_A_PROXY[source], api, 8080)
+
+
+def test_the_rule_names_the_gateway_of_the_stacks_namespace(
+    overlay: Manifests,
+) -> None:
+    [rule] = overlay.one("NetworkPolicy", "api-from-the-gateway")["spec"]["ingress"]
+    [admitted] = rule["from"]
+    assert rule["ports"] == [{"port": 8080}]
+    assert admitted["podSelector"]["matchLabels"] == gateway.PROXY_LABELS | {
+        "gateway.envoyproxy.io/owning-gateway-namespace": overlay.one(
+            "Gateway", gateway.NAME
+        )["metadata"]["namespace"]
+    }
+    assert admitted["namespaceSelector"]["matchLabels"] == {
+        "kubernetes.io/metadata.name": gateway.NAMESPACE
+    }
+
+
+def test_an_overlay_can_name_the_namespace_envoy_gateway_runs_in(
+    tmp_path: Path, rendered: dict[str, Manifests]
+) -> None:
+    """The patch that ``docs/kubernetes.md`` gives a cluster that installed Envoy
+    Gateway elsewhere."""
+    here = tmp_path.resolve()
+    patch = {
+        "op": "replace",
+        "path": "/spec/ingress/0/from/0/namespaceSelector/matchLabels"
+        "/kubernetes.io~1metadata.name",
+        "value": "gateways",
+    }
+    (here / "kustomization.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "resources": [os.path.relpath(OVERLAYS_DIRECTORY / "production", here)],
+                "patches": [
+                    {
+                        "target": {
+                            "kind": "NetworkPolicy",
+                            "name": "api-from-the-gateway",
+                        },
+                        "patch": yaml.safe_dump([patch]),
+                    }
+                ],
+            }
+        )
+    )
+    patched = manifests.render(here)
+    api = _peers(patched)["api"]
+    assert connects(patched.objects, _proxy(namespace="gateways"), api, 8080)
+    assert not connects(patched.objects, _proxy(), api, 8080)
 
 
 def test_the_policies_come_before_every_workload(overlay: Manifests) -> None:
