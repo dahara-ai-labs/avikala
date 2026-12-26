@@ -3,7 +3,9 @@ says, a stand-in engine whose health a test switches, and a worker running on th
 test's own event loop, in asyncio's debug mode."""
 
 import asyncio
+import inspect
 import logging
+import re
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
 from contextlib import asynccontextmanager, contextmanager
@@ -23,6 +25,12 @@ RESULT = b'{"pages": []}'
 # A callback that keeps the event loop longer than this has blocked it: a call to
 # the job store that is waited for does so for as long as the server takes.
 _SLOW_CALLBACK = 0.25
+# The name of the tasks that run a test's own steps, which are not judged by
+# that. A test waits for its calls to the job store and reads the metrics where
+# the worker runs, so how long its steps take says how loaded the machine is.
+TEST_TASK = "test"
+# What asyncio says of a slow step of such a task starts like this.
+_STEP_OF_THE_TEST = re.compile(rf"Executing <Task \w+ name='{TEST_TASK}' ")
 
 
 class ScriptedParser:
@@ -143,9 +151,13 @@ async def working(
 async def until(condition: Callable[[], object], *, within: float = 10) -> None:
     """Wait until ``condition`` is true."""
     deadline = time.monotonic() + within
-    while not condition():
+    while not (seen := condition()):
         if time.monotonic() > deadline:
-            raise AssertionError(f"still not true after {within:g} s")
+            waited_for = inspect.getsource(condition).strip()
+            raise AssertionError(
+                f"still not true after {within:g} s: {waited_for} (it last "
+                f"answered {seen!r})"
+            )
         await asyncio.sleep(0.02)
 
 
@@ -158,16 +170,22 @@ class _SlowCallbacks(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         message = record.getMessage()
-        if message.startswith("Executing ") and " took " in message:
+        if not message.startswith("Executing ") or " took " not in message:
+            return
+        if not _STEP_OF_THE_TEST.match(message):
             self.said.append(message)
 
 
 def play(scenario: Coroutine[Any, Any, None]) -> None:
-    """Run ``scenario`` in asyncio's debug mode, and fail if a callback blocked
-    the event loop."""
+    """Run ``scenario`` in asyncio's debug mode, and fail if a callback that is
+    not the test's own blocked the event loop: one of the worker's, or of what it
+    runs."""
     slow = _SlowCallbacks()
 
     async def watched() -> None:
+        task = asyncio.current_task()
+        assert task is not None
+        task.set_name(TEST_TASK)
         asyncio.get_running_loop().slow_callback_duration = _SLOW_CALLBACK
         await scenario
 
@@ -177,4 +195,7 @@ def play(scenario: Coroutine[Any, Any, None]) -> None:
         asyncio.run(watched(), debug=True)
     finally:
         logger.removeHandler(slow)
-    assert not slow.said, slow.said
+    assert not slow.said, (
+        f"the event loop was to be held for no longer than {_SLOW_CALLBACK} s at "
+        f"a time, and was: {slow.said}"
+    )

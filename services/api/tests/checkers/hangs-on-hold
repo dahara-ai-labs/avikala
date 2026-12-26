@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs until it is killed on the document "hold", and accepts every other one at
+# once.
+if [ "$(cat)" = hold ]; then
+    exec sleep 600
+fi
+echo '{"verdict": "accepted", "pages": 1}'

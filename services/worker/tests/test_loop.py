@@ -14,6 +14,7 @@ from redis.exceptions import NoPermissionError
 
 from loop_support import (
     RESULT,
+    TEST_TASK,
     Engine,
     ScriptedParser,
     play,
@@ -209,7 +210,7 @@ def test_an_idle_entry_is_found_behind_more_than_ten_that_are_touched(
         config = settings(
             valkey_url, engine, WORKER_HEARTBEAT="1", WORKER_CLAIM_IDLE="3"
         )
-        toucher = asyncio.create_task(keep_touching())
+        toucher = asyncio.create_task(keep_touching(), name=TEST_TASK)
         parser = ScriptedParser()
         since = time.monotonic()
         try:
@@ -1373,12 +1374,24 @@ def test_a_tidying_that_fails_is_logged_and_tried_again(
     assert "the idle consumers could not be deleted: ConnectionError" in caplog.messages
 
 
-def test_the_harness_fails_a_scenario_that_blocks_the_event_loop() -> None:
-    async def scenario() -> None:
+def test_the_harness_fails_a_task_that_blocks_the_event_loop() -> None:
+    async def blocking() -> None:
         time.sleep(0.4)
+
+    async def scenario() -> None:
+        await asyncio.create_task(blocking())
 
     with pytest.raises(AssertionError, match="took"):
         play(scenario())
+
+
+def test_the_harness_does_not_judge_the_test_s_own_steps() -> None:
+    async def scenario() -> None:
+        time.sleep(0.4)
+        await asyncio.sleep(0)
+        time.sleep(0.4)
+
+    play(scenario())
 
 
 def test_an_entry_taken_before_its_attempts_are_counted_is_left_alone(

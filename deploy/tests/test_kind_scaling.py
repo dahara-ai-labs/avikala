@@ -264,13 +264,57 @@ def test_requests_waiting_at_the_engine_add_one_and_an_empty_queue_removes_it(
         # The workers are stopped, and hand their jobs back: the jobs stay
         # unfinished, so one engine is wanted, and no request waits, so no more.
         with scaling.paused(replicas=0, names=("worker",)):
-            wait_until("one engine again", lambda: engines() == 1 or None, 180)
+            _wait_for_an_empty_queue(metrics)
+            wait_until(
+                "one engine again",
+                lambda: engines() == 1 or None,
+                _ONE_ENGINE_WITHIN,
+                seen=lambda: (scaled_replicas(), _value(metrics, QUEUE)),
+            )
             assert unfinished()[0] > 0
             assert _value(metrics, QUEUE) == 0
             print("one engine again, with the jobs unfinished and nothing waiting")
         ended = [finished_job(client, job_id, 400) for job_id in jobs]
 
     assert [job["status"] for job in ended] == ["succeeded"] * len(jobs), ended
+
+
+# Once no request waits, the autoscaler removes an engine at its next look, every
+# 15 s (the controller manager's default), with no stabilization window on kind;
+# the cool-down is only for the last engine. Some looks, for a slow runner.
+_ONE_ENGINE_WITHIN = 6 * 15
+# The requests that four jobs of four pages can leave at the engines, which answer
+# 2 at a time, each after 1.5 s, on one engine if it comes to that: 60 s. Then a
+# scrape, every 5 s. Twice that, for a slow runner.
+_QUEUE_EMPTIES_WITHIN = 2 * (4 * 20 / 2 * 1.5 + 5)
+
+
+def _wait_for_an_empty_queue(metrics: Prometheus) -> None:
+    """Wait until the workers' pods are gone and no request waits at an engine,
+    from which time none can: an engine goes on answering what a worker that is
+    gone had asked of it. Before that, the queue can read 0 between two jobs, and
+    above 0 a scrape later."""
+
+    def worker_pods() -> list[str]:
+        found = get("pods", IN, "--selector=app.kubernetes.io/name=worker")["items"]
+        return [pod["metadata"]["name"] for pod in found]
+
+    grace = get("deployment", "worker", IN)["spec"]["template"]["spec"][
+        "terminationGracePeriodSeconds"
+    ]
+    # Those being deleted still send.
+    wait_until(
+        "no pod of a worker",
+        lambda: True if not worker_pods() else None,
+        grace + 20,
+        seen=worker_pods,
+    )
+    wait_until(
+        "no request waiting at an engine",
+        lambda: True if _value(metrics, QUEUE) == 0 else None,
+        _QUEUE_EMPTIES_WITHIN,
+        seen=lambda: (_value(metrics, QUEUE), scaled_replicas()),
+    )
 
 
 # A Service that nothing answers: it has no endpoints.
