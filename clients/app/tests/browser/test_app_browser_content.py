@@ -876,7 +876,9 @@ def test_a_figure_is_kept_when_the_app_stops_and_drawn_when_it_is_back(
     tab = open_tab()
     first = tab.page.locator('.part[data-page="1"] .crop img')
     with running(opened=opened) as app:
-        page = open_document(tab, app, "opened")
+        # What was read on every page is had before the app stops.
+        with tab.page.expect_response(lambda one: one.url.endswith("/pages/30")):
+            page = open_document(tab, app, "opened")
         expect(first).to_be_visible()
         port = app.port
 

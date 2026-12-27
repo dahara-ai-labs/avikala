@@ -107,7 +107,7 @@ function runs(block, spent) {
   });
   for (const run of block.runs.slice(drawn.length))
     left += ("math" in run ? run.math : run.text).length;
-  return { made, left };
+  return { made: made.length === 1 ? made[0] : made, left };
 }
 
 /**
@@ -127,15 +127,17 @@ function drawBlock(block, number, { element, spent, table }) {
       if (block.source?.startsWith("\\[") && others.length === 0 && "math" in run)
         return formula(run.math, true, spent);
       const { made, left } = runs(block, spent);
-      const note = cutNote(left, "characters are");
+      /** @param {unknown} drawnText */
+      const noted = (drawnText) =>
+        left ? [drawnText, cutNote(left, "characters are")] : drawnText;
       // A heading of a page read whole says its level itself (C325). Each is
       // under the heading of its page, which is there however little of the
       // document is.
       if (element.type === "title" || block.heading === 1)
-        return html`<h3 class="title" dir="auto">${made}</h3>${note}`;
+        return noted(html`<h3 class="title" dir="auto">${made}</h3>`);
       if (element.type === "section_heading" || block.heading)
-        return html`<h3 class="heading" dir="auto">${made}</h3>${note}`;
-      return html`<p dir="auto">${made}</p>${note}`;
+        return noted(html`<h3 class="heading" dir="auto">${made}</h3>`);
+      return noted(html`<p dir="auto">${made}</p>`);
     }
     case "code": {
       const { text, left } = taken(block.text, spent);
@@ -160,15 +162,13 @@ function drawBlock(block, number, { element, spent, table }) {
  * @param {Drawing} drawing */
 function blocks(drawing) {
   const all = drawing.element.blocks;
-  return [
-    all
-      .slice(0, LIMITS.blocks)
-      .map(
-        (block, at) =>
-          html`<div class="block" data-block=${at + 1}>${drawBlock(block, at + 1, drawing)}</div>`,
-      ),
-    cutNote(all.length - LIMITS.blocks, "blocks are"),
-  ];
+  const made = (/** @type {Block} */ block, /** @type {number} */ at) =>
+    html`<div class="block" data-block=${at + 1}>${drawBlock(block, at + 1, drawing)}</div>`;
+  if (all.length === 1) return made(all[0], 0);
+  const drawn = all.slice(0, LIMITS.blocks).map(made);
+  return all.length > LIMITS.blocks
+    ? [drawn, cutNote(all.length - LIMITS.blocks, "blocks are")]
+    : drawn;
 }
 
 /**
@@ -180,22 +180,21 @@ function blocks(drawing) {
  */
 function content(drawing, page, pictured) {
   const { element } = drawing;
-  const figure =
-    element.type === "figure" ? figureView(element, page, pictured) : nothing;
+  const figure = element.type === "figure" ? figureView(element, page, pictured) : null;
+  /** @param {unknown} said */
+  const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "waiting")
-    return [
+    return withPicture(
       html`<div class="unread" role="img" aria-label="Not read yet"></div>`,
-      figure,
-    ];
+    );
   if (element.status === "failed") {
-    return [
+    return withPicture(
       html`<div class="part-failed field" data-kind="failed">${sign("failed")}
       <span>This part could not be read. Look at it on the page.</span></div>`,
-      figure,
-    ];
+    );
   }
   // A figure's picture and what was not read of it, then its lettering.
-  if (element.type === "figure") return [figure, blocks(drawing)];
+  if (figure) return [figure, blocks(drawing)];
   if (element.blocks.length === 0) {
     return html`<p class="nothing">${icon("minus")} Nothing to read here</p>`;
   }

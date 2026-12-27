@@ -5,14 +5,21 @@ import { html } from "../vendor/lit-html/lit-html.js";
 import { pieces } from "./controls.js";
 import { cutText, told } from "./limits.js";
 
-/** @param {string} text */
-export const marked = (text) =>
-  pieces(text).map((piece) =>
+/**
+ * The text, as itself where nothing in it is marked: a list of one costs the page
+ * nodes, of which it has a budget (C321).
+ *
+ * @param {string} text
+ */
+export function marked(text) {
+  const made = pieces(text).map((piece) =>
     typeof piece === "string"
       ? piece
       : html`<span class="control"
           title="An invisible character that reorders text">${piece.mark}</span>`,
   );
+  return made.length === 1 ? made[0] : made;
+}
 
 /**
  * A string of a document up to `most` characters, saying how many more there are.
