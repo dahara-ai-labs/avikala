@@ -211,7 +211,9 @@ def _report(
     else:
         counted = True
         say(f"the month's spend, as the guard counts it: {money(spend)}")
-        if budget is None:
+        if guard.overridden is not None:
+            say(f"the guard would refuse every session: {guard.overridden}")
+        elif budget is None:
             say(f"the guard would refuse every session: {BUDGET_NOT_SET}")
         else:
             left = max(budget.spendable - spend, Decimal(0))

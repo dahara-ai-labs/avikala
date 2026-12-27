@@ -22,6 +22,8 @@ Set these on Modal before the first command that spends, in each workspace that 
 
 Nothing here is tied to one workspace. To use another than the active profile's, name its profile with `export MODAL_PROFILE=<profile>`, which Modal's client, its command line and the guard all read. Prefer that to `modal profile activate`: a profile named by the variable has [a ledger of its own](#the-ledger), and an activated one does not. Volumes, Secrets and settings are each workspace's, so the weights are downloaded in every workspace that runs an engine.
 
+Modal's client takes `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, where set, over a profile's credentials. With either beside `MODAL_PROFILE`, the guard refuses every session: the run would be in the token's workspace and the record in the profile's ledger. Without `MODAL_PROFILE`, a token chooses the workspace and the ledger is the unnamed one, so unset both unless that is meant.
+
 The guard needs a ledger, which only this command creates:
 
 ```sh
@@ -59,7 +61,7 @@ The limit runs from when the start is asked for, so a slow start shortens the ti
 
 SIGTERM and SIGHUP take the same path as Ctrl-C. After the first of the three, and once the launcher has begun to stop the app, a further one is dropped, so that it does not cut the stop short; end a launcher whose stop hangs with `kill -9`. One that is ignored, as under `nohup`, stays ignored. Windows has no SIGHUP, and ending a process from outside it there runs none of this.
 
-A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. If that cannot be confirmed, because the list cannot be read or still shows the app, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero. A session whose app could not be stopped by its ID stays open too, even if the list then shows it stopped.
+A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. The list can lag by some seconds, so a line such as `the app list still shows it running: look 1 of 4` is a wait, not a failure. It also looks again while a stopped app still shows a task; one that shows it at the last look is said, and counts as stopped. If that cannot be confirmed, because the list cannot be read or still shows the app, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero. A session whose app could not be stopped by its ID stays open too, even if the list then shows it stopped.
 
 A launcher that is killed (SIGKILL), or whose machine stops, leaves its session open in the ledger. Its app is ephemeral, which Modal ties to the launching client, so Modal should stop it; this has not been observed on Modal yet, so check with `uv run modal app list`.
 

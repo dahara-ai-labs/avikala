@@ -162,6 +162,26 @@ def test_an_app_whose_work_is_done_is_stopped_at_once(
     assert read_ledger(ledger).sessions[0].ended == time_.now
 
 
+def test_the_line_that_starts_a_session_does_not_name_the_home_folder(
+    home: Path,
+) -> None:
+    """The folder holds the user's name, and the line is pasted elsewhere."""
+    ledger = home / ".config" / "slm-ocr" / "modal-ledger.json"
+    create_ledger(ledger)
+    time_, out = Time(), io.StringIO()
+
+    launch(
+        StandInApp(ledger),
+        guard(ledger, time_),
+        sleep=time_.sleep,
+        monotonic=time_.monotonic,
+        out=out,
+    )
+
+    assert "recorded in ~/.config/slm-ocr/modal-ledger.json" in out.getvalue()
+    assert str(home) not in out.getvalue()
+
+
 def test_a_clock_stepped_back_does_not_lengthen_the_session(ledger: Path) -> None:
     at, app = Time(), StandInApp(ledger)
 
@@ -838,6 +858,90 @@ def test_an_engine_app_is_stopped_by_its_id_with_modal_s_own_stop(
         pass
 
     assert stopped == [APP_ID]
+
+
+def answers(engine: EngineRun, *rows: AppRow) -> None:
+    """Each read of the app list gives the next of ``rows``, the last from then
+    on."""
+    remaining = list(rows)
+
+    def listing() -> list[AppRow]:
+        return [remaining.pop(0) if len(remaining) > 1 else remaining[0]]
+
+    engine.rows = listing
+
+
+def listed(state: str, tasks: str) -> AppRow:
+    return AppRow(APP_ID, "slm-ocr-test", state, tasks)
+
+
+def test_an_app_not_yet_listed_as_stopped_is_not_said_to_be_a_failure(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
+    answers(engine, listed("stopping...", "1"), listed("stopped", "0"))
+
+    engine.launch(ledger, at, out)
+
+    printed = out.getvalue()
+    assert "the app list still shows it running: look 1 of 4" in printed
+    assert "failed" not in printed
+    assert "Error" not in printed
+    assert read_ledger(ledger).sessions[0].ended is not None
+
+
+def test_a_stopped_app_with_a_task_is_looked_at_until_it_has_none(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
+    answers(engine, listed("stopped", "1"), listed("stopped", "0"))
+
+    engine.launch(ledger, at, out)
+
+    printed = out.getvalue()
+    assert "a container of a stopped app is still ending: look 1 of 4" in printed
+    assert "slm-ocr-test stopped, tasks 0" in printed
+    assert "stopped, tasks 1" not in printed
+    assert "failed" not in printed
+    assert read_ledger(ledger).sessions[0].ended is not None
+
+
+def test_a_container_that_goes_on_ending_is_said_and_the_session_ended(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stopped app starts nothing more, and its session's ceiling counts for a
+    day after it ended."""
+    engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
+    answers(engine, listed("stopped", "1"))
+
+    engine.launch(ledger, at, out)
+
+    printed = out.getvalue()
+    assert "look 4 of 4" in printed
+    assert "a container was still ending at the last look" in printed
+    assert "slm-ocr-test stopped, tasks 1" in printed
+    assert read_ledger(ledger).sessions[0].ended is not None
+
+
+def test_a_list_that_cannot_be_read_again_leaves_a_stopped_app_ended(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list that was read showed the app stopped."""
+    engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
+    reads: list[AppRow] = []
+
+    def listing() -> list[AppRow]:
+        if reads:
+            raise ConnectionError("lost")
+        reads.append(listed("stopped", "1"))
+        return reads
+
+    engine.rows = listing
+
+    engine.launch(ledger, at, out)
+
+    assert "(ConnectionError), attempt 2 of 4" in out.getvalue()
+    assert read_ledger(ledger).sessions[0].ended is not None
 
 
 @pytest.mark.parametrize("state", ["ephemeral", "stopping...", "disabled"])

@@ -293,7 +293,10 @@ def test_a_full_disk_is_refused_and_leaves_nothing(
 
     monkeypatch.setattr(Path, "open", opening)
 
-    assert_refused(run, match="No space left on device")
+    assert_refused(
+        run,
+        match="cannot write model.safetensors of org/model: No space left on device",
+    )
 
 
 def test_a_revision_that_is_not_a_commit_is_refused(server: Hub, volume: Path) -> None:
@@ -390,5 +393,42 @@ def test_another_manifest_is_downloaded_as_it_is(server: Hub, volume: Path) -> N
 def test_a_directory_that_cannot_be_made_is_refused(server: Hub, volume: Path) -> None:
     (volume / "org").write_bytes(b"a file in the way")
 
-    with pytest.raises(WeightsError, match="org/model"):
+    with pytest.raises(WeightsError, match="cannot make the directory of org/model"):
         Run(server, volume)()
+
+
+def test_a_file_s_folder_that_cannot_be_made_is_refused(
+    server: Hub, volume: Path
+) -> None:
+    other = Manifest("org/other", REVISION, (pinned("layout/model.bin", CONFIG),))
+    (volume / other.directory).mkdir(parents=True)
+    (volume / other.directory / "layout").write_bytes(b"a file in the way")
+
+    with pytest.raises(
+        WeightsError, match=r"cannot make the directory of layout/model\.bin"
+    ):
+        Run(server, volume, other)()
+
+
+@pytest.mark.parametrize(
+    ("name", "what"),
+    [
+        ("config.json", "cannot read config.json of org/model"),
+        (weights.MARKER, "cannot read the marker of org/model"),
+    ],
+)
+def test_a_file_that_cannot_be_read_is_said_to_be_that(
+    run: Run, monkeypatch: pytest.MonkeyPatch, name: str, what: str
+) -> None:
+    run()
+    real_open: Any = Path.open
+
+    def opening(path: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if path.name == name and mode == "rb":
+            raise OSError(errno.EIO, "Input/output error")
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", opening)
+
+    with pytest.raises(WeightsError, match=f"{what}: Input/output error"):
+        run()
