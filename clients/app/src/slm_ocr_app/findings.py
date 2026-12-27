@@ -78,7 +78,7 @@ _CHANGED = "The result file changed while it was being checked."
 
 _IDENTIFIER = re.compile(r"[a-z0-9_-]{1,40}")
 
-# The most of a string of the document that a reason quotes.
+# The most of an element's error message that a reason quotes.
 _MAX_QUOTED = 300
 
 # Why a total was not judged that says something of its whole table, not of a
@@ -240,10 +240,6 @@ def parts_not_read(subject: Subject) -> Answer:
     )
 
 
-def _quoted(text: str) -> str:
-    return text if len(text) <= _MAX_QUOTED else f"{text[:_MAX_QUOTED]}…"
-
-
 def _of_shape(grid: Grid, checked: TableChecked) -> Iterator[Found]:
     """What is wrong with a table's shape: doubtful, as each may be how the
     document itself is written."""
@@ -265,7 +261,8 @@ def _of_shape(grid: Grid, checked: TableChecked) -> Iterator[Found]:
 
 def _wrong_total(grid: Grid, table: Table, total: TableTotal) -> Found:
     cell = table.at(total.row - 1, total.column - 1)
-    read = _quoted(cell.text if cell else total.stated)
+    # A number that is read as one is short.
+    read = cell.text if cell else total.stated
     added = "beside it in its row" if total.sums is Sums.COLUMNS else "above it"
     return Found(
         kind="does_not_add_up",
@@ -324,22 +321,34 @@ def _of_totals(grid: Grid, table: Table, checked: TableChecked) -> Iterator[Foun
         yield _not_judged(grid, totals)
 
 
-def _read_whole(subject: Subject) -> str | None:
-    """That pages were read whole, in words, if any were."""
-    numbers = [
+def _whole_pages(subject: Subject, status: str) -> list[str]:
+    """The numbers of the pages that are one element of this status."""
+    return [
         str(page.number)
         for page in subject.pages
-        if any(element.whole_page for element in page.elements)
+        if any(one.whole_page and one.status == status for one in page.elements)
     ]
-    if not numbers:
-        return None
+
+
+def _pages_were(subject: Subject, numbers: Sequence[str]) -> str:
+    """``The page was``, ``Page 2 was`` or ``Pages 2 and 3 were``."""
     if len(subject.pages) == 1:
-        which = "The page was"
-    elif len(numbers) == 1:
-        which = f"Page {numbers[0]} was"
-    else:
-        which = f"Pages {', '.join(numbers[:-1])} and {numbers[-1]} were"
-    return f"{which} read whole, and this check does not look into such text."
+        return "The page was"
+    if len(numbers) == 1:
+        return f"Page {numbers[0]} was"
+    return f"Pages {', '.join(numbers[:-1])} and {numbers[-1]} were"
+
+
+def _pages_not_looked_at(subject: Subject) -> Iterator[str]:
+    """Which pages no table check looks at, and why, in words."""
+    if whole := _whole_pages(subject, "succeeded"):
+        which = _pages_were(subject, whole)
+        yield f"{which} read whole, and this check does not look into such text."
+    # A page of which nothing was read: whatever tables it has are not here.
+    if unread := _whole_pages(subject, "failed"):
+        which = _pages_were(subject, unread)
+        them = "it" if len(unread) == 1 else "them"
+        yield f"{which} not read, so no table on {them} was checked."
 
 
 def table_shapes_and_totals(subject: Subject) -> Answer:
@@ -381,14 +390,13 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         found += _of_shape(grid, checked)
         found += _of_totals(grid, grid.table, checked)
 
-    not_looked_at = [_read_whole(subject)]
+    not_looked_at = list(_pages_not_looked_at(subject))
     if unread:
         those = "1 table" if unread == 1 else f"{unread} tables"
         was = "it was" if unread == 1 else "they were"
         rest = " The other tables were checked." if read else ""
         not_looked_at.append(f"{those} could not be read, so {was} not checked.{rest}")
-    said = " ".join(one for one in not_looked_at if one)
-    return Answer(found, said or None)
+    return Answer(found, " ".join(not_looked_at) or None)
 
 
 def checks() -> Checks:
@@ -592,7 +600,9 @@ class Checker:
 
     async def _apart(self, check: Check, result: Mapping[str, object]) -> Answer:
         try:
-            said = await self._process.ask({**_reference(check), **result})
+            said = await self._process.ask(
+                {**_reference(check), **result}, document=str(result["result"])
+            )
         except DocumentProcessError as error:
             why = _NOT_RUN[error.reason].format(limit=self._time_limit)
             return self._not_run(check, str(error), why)
@@ -636,7 +646,8 @@ def _subject_of(request: dict[str, Any]) -> Subject | None:
     return _read[sha256]
 
 
-def _run_one(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    """One request of the server's: one check over one result."""
     looked_at = _subject_of(request)
     if looked_at is None:
         return {"changed": True}, b""
@@ -651,7 +662,7 @@ def _run_one(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
 
 
 def main() -> None:
-    serve(_run_one)
+    serve(handle)
 
 
 if __name__ == "__main__":

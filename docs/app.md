@@ -2,7 +2,7 @@
 
 `slm-ocr app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/app/) (`slm_ocr_app`) and is being built in [milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
-**What it does today:** it shows a **document** beside what was read on it: one you give it with its result, or a sample. It does not read a document itself yet, and it does not yet mark sums and doubtful places, correct or download anything; those follow, task by task.
+**What it does today:** it shows a **document** beside what was read on it: one you give it with its result, or a sample. Its server checks an opened result and reports what it finds, but the page does not yet draw those **findings** on the document; it says how many places need a look. The app does not read a document itself yet, and does not yet correct or download anything. Those follow, task by task.
 
 ## Running it
 
@@ -42,6 +42,19 @@ What was read is shown as text, never as markup. A table and a formula are shown
 Nothing of either file is copied or kept: the app reads them where they are. A document or result is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
 
 Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They need no engine and no model. An installed package has none; they are in the checkout.
+
+## What is checked
+
+What a check says about one place that you should look at is a **finding**. Its kind is one of four: a part that *failed*, something *doubtful*, a figure that *does not add up*, or something that *could not be judged*, which claims nothing and is only counted and listed. Two checks run over an opened result. A sample shows findings written by hand.
+
+| Check | What it gives |
+| --- | --- |
+| Every part was read | A finding for each element of the result that failed, with the reason the result holds. |
+| Shape and stated totals of tables | The [table checks](table-check.md): a row, a row of headings or an end of a table that looks wrong is doubtful; a stated total that is not the sum of its figures does not add up, at the cell where it is stated; a total that cannot be judged says why. A table that states no total is checked for its shape alone. |
+
+The app never says that something is correct. A check that did not look at all it should have says so: a page read whole, a page that was not read, or a table that cannot be read as rows and columns is named, and the check counts as not run, so that the app does not say "No problem found". No finding means only that these checks found nothing: they [find a part of the faults](table-check.md#what-it-catches).
+
+Each check but the first runs in a process of its own, like the ones that [open documents](#documents-are-opened-apart), with a limit of 30 seconds. One that raises, takes too long, crashes, needs too much memory or gives back too much counts as not run, with the reason, and the document and the other checks are not affected. The first check only reads which parts failed, so it runs in the server, and what it marks cannot be lost with a process. An opened document is shown once its checks have run or have run out of time.
 
 ## The pictures of the pages
 

@@ -2,6 +2,8 @@
 pages and itself."""
 
 import asyncio
+import hashlib
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -9,8 +11,11 @@ from typing import Any
 import pytest
 
 import checks_standin
-from findings_support import opened_document, opened_page
+from findings_support import answered, opened_document, opened_page
 from opened_support import element, files, plain_pages
+from slm_ocr.pipeline.table_check import TableChecked, check_table
+from slm_ocr.pipeline.table_grid import Table
+from slm_ocr.result import Result
 from slm_ocr_app import findings
 from slm_ocr_app.shapes import Document, Page
 from webapp_support import running
@@ -307,15 +312,23 @@ def test_more_findings_than_are_listed_are_said_to_be(tmp_path: Path) -> None:
     )
 
 
-def test_a_page_read_whole_that_failed_is_a_finding_for_the_page(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "message",
+    [
+        "the engine did not answer in time.",
+        # The pipeline's two messages where an inked part or page came back empty.
+        "layout detection found no region on this page, which has ink on it",
+    ],
+)
+def test_a_whole_page_that_failed_is_a_finding_for_the_page(
+    tmp_path: Path, message: str
 ) -> None:
     whole = element(
         1,
         status="failed",
         type="other",
         bounding_box=[0, 0, 1, 1],
-        error={"message": "the engine did not answer in time."},
+        error={"message": message},
     )
 
     document, page = _findings(tmp_path, whole)
@@ -323,10 +336,28 @@ def test_a_page_read_whole_that_failed_is_a_finding_for_the_page(
     assert page.elements[0].whole_page
     (finding,) = page.findings
     assert finding.element == "p1-1"
-    assert finding.reason == (
-        "This page could not be read: the engine did not answer in time."
-    )
+    assert finding.reason == f"This page could not be read: {message.rstrip('.')}."
     assert document.findings.failed == 1
+    # It was not read whole: it was not read, and so not checked.
+    (tables,) = [one for one in document.checks if one.id == "tables"]
+    assert (tables.state, tables.why) == (
+        "could_not_run",
+        "The page was not read, so no table on it was checked.",
+    )
+
+
+def test_an_empty_answer_over_ink_is_a_finding_with_the_pipeline_s_words(
+    tmp_path: Path,
+) -> None:
+    message = "the recogniser's answer was empty, although there is ink to read"
+
+    _, page = _findings(
+        tmp_path, element(1, status="failed", error={"message": message})
+    )
+
+    (finding,) = page.findings
+    assert (finding.kind, finding.element) == ("failed", "p1-1")
+    assert finding.reason == f"This part could not be read: {message}."
 
 
 def test_tables_in_a_page_read_whole_are_said_not_to_be_checked(
@@ -474,3 +505,155 @@ def test_a_result_that_changed_is_not_checked(tmp_path: Path) -> None:
         "The result file changed while it was being checked.",
     )
     assert said
+
+
+def test_a_check_run_in_the_server_that_raises_counts_as_not_run(
+    tmp_path: Path,
+) -> None:
+    _, result = files(tmp_path, plain_pages(1), [element(1)])
+    checks = findings.Checks()
+    checks.register(checks_standin.raises, identifier="here", name="Here", here=True)
+    said: list[str] = []
+
+    async def check() -> findings.Marked:
+        checker = findings.Checker(checks, say=said.append)
+        try:
+            return await checker.run(result, "0" * 64, 1, [])
+        finally:
+            await checker.close()
+
+    marked = asyncio.run(check())
+
+    assert [(one.state, one.why) for one in marked.checks] == [
+        ("could_not_run", "It failed while it ran.")
+    ]
+    # The terminal is told the kind of fault, and nothing it said.
+    assert said == ["slm-ocr app: the check here did not run: ValueError"]
+
+
+def test_a_check_still_running_does_not_hold_the_app_open(tmp_path: Path) -> None:
+    opened = files(tmp_path, plain_pages(1), [element(1)])
+    checks = _with(checks_standin.hangs)
+    began = time.monotonic()
+
+    with running(opened=opened, checks=checks) as app:
+        found = Document.model_validate(answered(app, "/api/documents/opened"))
+        assert found.state == "opening"
+        time.sleep(1)
+
+    assert time.monotonic() - began < 10
+
+
+def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> None:
+    """The process's own end, run here: a table of every sort at once."""
+    markdown = "| Item | Amount |\n|---|---|\n| Pens | 1 |"
+    elements = [
+        _table(*_GOODS, ("Total", "46.50")),
+        {**_table(*_GOODS, ("Total", "36,50")), "id": "p1-2"},
+        element(3, type="other", text=markdown),
+        element(4, type="table", text="<table></table>", text_format="html"),
+        element(5, type="table", status="failed"),
+        {
+            **_table(
+                ("Day", "In", "Out"), ("1", "5", "6"), ("2", "7"), ("3", "8", "9")
+            ),
+            "id": "p1-6",
+        },
+    ]
+    for at, one in enumerate(elements):
+        one["reading_order"] = at
+    _, result = files(tmp_path, plain_pages(1), elements)
+    data = result.read_bytes()
+    request: dict[str, Any] = {
+        "check": "slm_ocr_app.findings:table_shapes_and_totals",
+        "paths": [],
+        "result": str(result),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "size": len(data),
+    }
+
+    answer, body = findings.handle(request)
+
+    assert body == b""
+    assert [(one["kind"], one["element"]) for one in answer["findings"]] == [
+        ("does_not_add_up", "p1-1"),
+        ("could_not_be_judged", "p1-3"),
+        ("could_not_be_judged", "p1-4"),
+        ("doubtful", "p1-6"),
+    ]
+    assert answer["could_not_run"] == (
+        "3 tables could not be read, so they were not checked. The other tables "
+        "were checked."
+    )
+    result.write_bytes(data + b" ")
+    # A process that has read it keeps what it read; a new one reads the file.
+    findings._read.clear()  # pyright: ignore[reportPrivateUsage]
+    assert findings.handle(request) == ({"changed": True}, b"")
+    result.unlink()
+    assert findings.handle(request) == ({"changed": True}, b"")
+
+
+def test_a_long_error_message_is_not_quoted_whole(tmp_path: Path) -> None:
+    message = "no\n  answer " + "x" * 1_000
+
+    _, page = _findings(
+        tmp_path, element(1, status="failed", error={"message": message})
+    )
+
+    assert page.findings[0].reason == (
+        f"This part could not be read: no answer {'x' * 290}…"
+    )
+
+
+def _table_findings(tmp_path: Path, *elements: dict[str, Any]) -> findings.Answer:
+    """What the table check says of these elements, run here."""
+    _, path = files(tmp_path, plain_pages(1), elements)
+    result = Result.model_validate_json(path.read_bytes())
+    return findings.table_shapes_and_totals(findings.subject(result))
+
+
+def test_the_totals_of_a_table_too_large_to_judge_are_one_finding(
+    tmp_path: Path,
+) -> None:
+    head = ["Item", "A", "B", "C", "D", "E"]
+    rows = [[f"Row {at}", "1", "1", "1", "1", "1"] for at in range(1_700)]
+
+    answer = _table_findings(
+        tmp_path, _table(head, *rows, ["Total", "9", "9", "9", "9", "9"])
+    )
+
+    (finding,) = answer.findings
+    assert (finding.kind, finding.rows, finding.columns) == (
+        "could_not_be_judged",
+        (),
+        (),
+    )
+    assert finding.reason == (
+        "5 totals of this table could not be judged: the table is too large for "
+        "its totals to be judged."
+    )
+
+
+def test_a_table_the_check_fails_on_is_named_and_the_others_are_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails_on_two_columns(table: Table) -> TableChecked:
+        if table.column_count == 2:
+            raise ValueError("canary")
+        return check_table(table)
+
+    monkeypatch.setattr("slm_ocr_app.findings.check_table", fails_on_two_columns)
+    other = _table(("A", "B", "C"), ("1", "2", "3"))
+
+    answer = _table_findings(
+        tmp_path,
+        _table(*_GOODS),
+        {**other, "id": "p1-2", "reading_order": 2000},
+    )
+
+    (finding,) = answer.findings
+    assert (finding.kind, finding.element) == ("could_not_be_judged", "p1-1")
+    assert answer.could_not_run == (
+        "1 table could not be read, so it was not checked. The other tables were "
+        "checked."
+    )
