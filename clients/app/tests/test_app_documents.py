@@ -94,6 +94,11 @@ def test_a_sample_s_picture_is_its_file(app: Running) -> None:
         "/api/documents/statement/pages/0",
         "/api/documents/statement/pages/one",
         "/api/documents/statement/pages/4/image",
+        # Longer than any file's name, and than Python reads as a number.
+        "/api/documents/statement/pages/" + "9" * 300,
+        "/api/documents/statement/pages/" + "9" * 300 + "/image",
+        "/api/documents/statement/pages/" + "9" * 5000,
+        "/api/documents/statement/pages/" + "9" * 5000 + "/image",
         "/api/documents/..%2F..%2Fpages/pages/1",
         "/api/documents/statement/pages/1/words",
     ],

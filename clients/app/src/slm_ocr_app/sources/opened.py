@@ -8,6 +8,7 @@ them is copied or kept.
 """
 
 import asyncio
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,6 +34,9 @@ from slm_ocr_app.shapes import (
 from slm_ocr_app.sources import Picture, PictureError, Wanted
 
 _MIB = 1024**2
+
+# A string as ``repr`` writes it, its own quotes and backslashes escaped.
+_QUOTED = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""", re.DOTALL)
 
 # How long a call waits for a document that is still being opened, before it
 # answers that it is.
@@ -63,6 +67,11 @@ class _Ready:
     elements: list[list[Read]]
     """Of each page, in reading order."""
     failed: int
+
+
+def _name(path: Path) -> str:
+    """The file's name as text. A name need not be any: on Linux it is bytes."""
+    return os.fsencode(path.name).decode("utf-8", "replace")
 
 
 def _mib(size: int) -> str:
@@ -111,7 +120,7 @@ def _invalid(name: str, error: ValidationError) -> str:
     said = first["msg"]
     if first["type"] == "value_error":
         # The semantic check names elements by their IDs, which the file holds.
-        said = re.sub(r"(['\"]).*?\1", "…", said.removeprefix("Value error, "))
+        said = _QUOTED.sub("…", said.removeprefix("Value error, "))
     where = ".".join(str(part) for part in first["loc"])
     said = f"{where}: {said}" if where else said
     return f"{name} is not a result of this project (result.v1). {said[:300]}."
@@ -128,14 +137,14 @@ def _result(path: Path, limit: int) -> Result:
             data = file.read(limit + 1)
     except OSError as error:
         raise _RefusedError(
-            "result_invalid", f"{path.name} cannot be read: {error.strerror}."
+            "result_invalid", f"{_name(path)} cannot be read: {error.strerror}."
         ) from None
     if len(data) > limit:
         raise _RefusedError("result_too_large", _too_large(None, limit, "results"))
     try:
         return Result.model_validate_json(data)
     except ValidationError as error:
-        raise _RefusedError("result_invalid", _invalid(path.name, error)) from None
+        raise _RefusedError("result_invalid", _invalid(_name(path), error)) from None
 
 
 def _same_document(result: Result, document: OpenedDocument) -> None:
@@ -237,7 +246,7 @@ class Opened:
         state, ready, error = await self._summary()
         return Listed(
             id=self.id,
-            name=self._files.document.name,
+            name=_name(self._files.document),
             source="opened",
             state=state,
             error=error,
@@ -251,7 +260,7 @@ class Opened:
         pages = ready.document.pages if ready else []
         return Document(
             id=self.id,
-            name=self._files.document.name,
+            name=_name(self._files.document),
             source="opened",
             state=state,
             error=error,

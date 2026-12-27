@@ -31,6 +31,11 @@ def _count(value: str, at_least: int) -> int | None:
     return int(value) if int(value) >= at_least else None
 
 
+def _page_number(request: Request) -> int | None:
+    """The page named in the address, or ``None`` where it names none."""
+    return _count(request.path_params["number"], 1)
+
+
 def routes(sources: Mapping[str, Source]) -> list[Route]:
     async def listed(request: Request) -> Response:
         return _answer(
@@ -48,14 +53,16 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
 
     async def page(request: Request) -> Response:
         source = sources.get(request.path_params["document"])
+        number = _page_number(request)
         found = None
-        if source is not None:
-            found = await source.page(request.path_params["number"])
+        if source is not None and number is not None:
+            found = await source.page(number)
         return _missing() if found is None else _answer(found)
 
     async def picture(request: Request) -> Response:
         source = sources.get(request.path_params["document"])
-        if source is None:
+        number = _page_number(request)
+        if source is None or number is None:
             return _missing()
         width = None
         if "width" in request.query_params:
@@ -68,9 +75,7 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
 
         again = request.query_params.get("again") == "1"
         try:
-            found = await source.picture(
-                request.path_params["number"], width, wanted, again
-            )
+            found = await source.picture(number, width, wanted, again)
         except PictureError as error:
             status = {"failed": 500, "dropped": 503}.get(error.reason, 410)
             return JSONResponse({"error": error.reason}, status)
@@ -82,6 +87,6 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
     return [
         Route("/api/documents", listed),
         Route(one, document),
-        Route(one + "/pages/{number:int}", page),
-        Route(one + "/pages/{number:int}/image", picture),
+        Route(one + "/pages/{number}", page),
+        Route(one + "/pages/{number}/image", picture),
     ]
