@@ -600,8 +600,38 @@ def test_what_is_not_drawn_for_its_size_is_counted_listed_and_explained(
     _clean(tab)
 
 
+# --- Time ---
+
+# The time from the next key press to the frame after the one that shows the mark:
+# the position among the marks has changed, and the focus is on the mark.
+_TIME = """() => {
+  window.__time = () => new Promise((done) => {
+    const at = () => document.querySelector(
+      ".app[data-mode=one] .stage .walk .at, .app[data-mode=side] .dock .walk .at",
+    )?.textContent;
+    const before = at();
+    let from;
+    addEventListener("keydown", (event) => (from = event.timeStamp),
+      { capture: true, once: true });
+    const watch = new MutationObserver(() => {
+      if (!from || !at() || at() === before) return;
+      watch.disconnect();
+      requestAnimationFrame(() => setTimeout(() => done(performance.now() - from), 0));
+    });
+    watch.observe(document.body,
+      { subtree: true, childList: true, characterData: true });
+  });
+}"""
+
+
+def _timed(page: Page, key: str) -> float:
+    page.evaluate("window.__measured = window.__time(), undefined")
+    page.keyboard.press(key)
+    return page.evaluate("window.__measured")
+
+
 def test_thousands_of_marks_stay_quick_and_say_what_is_not_listed(
-    open_tab: Open, tmp_path: Path
+    open_tab: Open, tmp_path: Path, browser_name: str
 ) -> None:
     pages = [
         (
@@ -631,6 +661,15 @@ def test_thousands_of_marks_stay_quick_and_say_what_is_not_listed(
         )
         page.keyboard.press("k")
         expect(page.locator(".dock .walk .at")).to_have_text("3,000 of 3,000")
+        # From one to the next among them: a time with room for a slow machine, as
+        # what is held is that it does not grow with their number.
+        page.evaluate(_TIME)
+        times = [_timed(page, "j" if at % 2 == 0 else "k") for at in range(20)]
+        print(
+            f"{browser_name}: key to mark among 3,000: median of {len(times)} "
+            f"{median(times):.1f} ms, most {max(times):.1f} ms"
+        )
+        assert median(times) <= 250
         page.keyboard.press("o")
         panel = page.get_by_role("region", name="What was found")
         expect(panel.locator(".listed .found-item")).to_have_count(150)
@@ -713,36 +752,6 @@ def test_the_four_meanings_differ_without_their_colours(
             )
         )
     assert len(set(lines)) == 4, lines
-
-
-# --- Time ---
-
-# The time from the next key press to the frame after the one that shows the mark:
-# the position among the marks has changed, and the focus is on the mark.
-_TIME = """() => {
-  window.__time = () => new Promise((done) => {
-    const at = () => document.querySelector(
-      ".app[data-mode=one] .stage .walk .at, .app[data-mode=side] .dock .walk .at",
-    )?.textContent;
-    const before = at();
-    let from;
-    addEventListener("keydown", (event) => (from = event.timeStamp),
-      { capture: true, once: true });
-    const watch = new MutationObserver(() => {
-      if (!from || !at() || at() === before) return;
-      watch.disconnect();
-      requestAnimationFrame(() => setTimeout(() => done(performance.now() - from), 0));
-    });
-    watch.observe(document.body,
-      { subtree: true, childList: true, characterData: true });
-  });
-}"""
-
-
-def _timed(page: Page, key: str) -> float:
-    page.evaluate("window.__measured = window.__time(), undefined")
-    page.keyboard.press(key)
-    return page.evaluate("window.__measured")
 
 
 @pytest.mark.parametrize("view", ["side", "one"])

@@ -394,7 +394,6 @@ function pageNames({ pageMarks, current, open }) {
     ${shown.map(({ mark: { finding } }) => {
       const kind = kindOf(finding);
       return html`<button class="mark-name" type="button" data-kind=${kind}
-        data-current=${finding.id === current ? "yes" : nothing}
         aria-current=${finding.id === current ? "true" : nothing}
         @click=${() => open(finding)}>${sign(kind)}<strong>${WORDS[kind]}</strong>
         <span dir="auto">${marked(cutText(finding.reason, 120).text)}</span></button>`;
