@@ -794,7 +794,12 @@ _STATES: dict[str, tuple[str, bool, Callable[[Page], None], str]] = {
     "statement-sum": ("statement", False, _press("j"), ".dock .reason"),
     "statement-lost-row": ("statement", False, _press("j", "j"), ".dock .reason"),
     "statement-doubtful": ("statement", False, _press("j", "j", "j"), ".dock .reason"),
-    "statement-not-read": ("statement", False, _press("k"), ".dock .reason"),
+    "statement-not-read": (
+        "statement",
+        False,
+        _press("j", "j", "j", "j"),
+        ".dock .reason",
+    ),
     "statement-unjudged": ("statement", False, _unjudged, ".dock .reason"),
     "statement-list": ("statement", False, _press("o"), ".found-panel"),
     "statement-keys": ("statement", False, _press("?"), "dialog.keys"),

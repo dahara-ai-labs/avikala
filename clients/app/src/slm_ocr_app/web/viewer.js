@@ -617,8 +617,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     sizes = new ResizeObserver(() => {
       rewidth();
-      ribbon();
+      // The pictures beside a mark are placed by their size, and what is at hand
+      // stays in sight in the new room.
       if (view === "one") drawOne();
+      else {
+        drawDock();
+        if (chosen || current) reveal("resize");
+      }
+      ribbon();
     });
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
@@ -1215,7 +1221,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   }
 
   /** Show what is chosen, on the side it was not chosen on.
-   * @param {"page" | "text" | "key" | "step"} from */
+   * @param {"page" | "text" | "key" | "step" | "resize"} from */
   function reveal(from) {
     const focused = from === "key" || from === "step";
     if (view === "one") {
