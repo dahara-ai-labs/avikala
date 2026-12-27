@@ -214,7 +214,6 @@ class Opened:
                 _result, self._files.result, self._max_result_bytes
             )
             _same_document(result, document)
-            pages = await asyncio.to_thread(_read_pages, result)
         except _RefusedError as refused:
             # To the terminal as well, without what would move its cursor.
             said = "".join(
@@ -223,8 +222,10 @@ class Opened:
             )
             self._say(f"slm-ocr app: not opened: {said}")
             return refused.error
+        # The pages are made while the checks run.
+        pages = asyncio.ensure_future(asyncio.to_thread(_read_pages, result))
         marked = await self._checker.run(self._files.result, sha256, size, pages)
-        return _Ready(document, pages, marked, f"sha256:{sha256}")
+        return _Ready(document, await pages, marked, f"sha256:{sha256}")
 
     async def _found(self, patience: float | None = None) -> _Ready | Error | None:
         """What opening it came to, or ``None`` if it has not yet."""
