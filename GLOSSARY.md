@@ -38,6 +38,10 @@ _Avoid_: chunk, segment, result item
 What a check says about one place in a result that a person should look at: which check, where, and why. It says that something failed, is doubtful, does not add up or could not be judged, never that the rest is correct.
 _Avoid_: error, warning, issue, flag, alert
 
+**Note**:
+What a check says beside its findings: two figures that differ and may belong to different things, or a row that may be printed twice, for a person to look at. It is no fault and is not counted as one.
+_Avoid_: soft finding, warning, remark
+
 **Correction**:
 What a person puts in place of something that was read. It is kept apart from the result, with what was read before.
 _Avoid_: edit, fix, override, annotation
