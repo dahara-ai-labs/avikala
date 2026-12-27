@@ -129,6 +129,11 @@ def engine_server(
 
         def _send(self, answered: Answer) -> None:
             status, headers, body = answered
+            # vLLM's server closes the connection after this error alone, which
+            # none of its own handlers takes: uvicorn closes it, and says so in
+            # no header.
+            if status == 500 and SHUTTING_DOWN in body:
+                self.close_connection = True
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)

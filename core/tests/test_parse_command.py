@@ -6,6 +6,7 @@ the **simulator**.
 
 import base64
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -23,6 +24,7 @@ import pytest
 from PIL import Image
 
 from engine_server_support import (
+    ENGINE_DIED,
     MODAL_HEADERS_VARIABLE,
     SHUTTING_DOWN,
     Answer,
@@ -140,6 +142,28 @@ def test_a_parse_whose_engine_shuts_down_midway_succeeds(
     assert (ran.code, ran.err, engine.served) == (0, "", 4)
     result = Result.model_validate_json(ran.out)
     assert [element.text for element in result.elements] == ["what was read"] * 2
+
+
+def test_an_engine_that_dies_is_warned_of_on_standard_error(
+    document: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def died(number: int, asked: Asked) -> Answer:
+        return (500, {}, vllm_error(ENGINE_DIED))
+
+    # As in a process of its own, with no handler on the root logger.
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    with engine_server(died) as engine:
+        ran = run(capsys, [*single_stage(engine.base_url), str(document)])
+
+    assert (ran.code, ran.out) == (1, "")
+    assert ran.err.splitlines()[:2] == [
+        "the engine said it had died, status 500, attempt 1",
+        "the engine said twice that it had died, status 500; the request is not "
+        "sent again",
+    ]
+    assert engine.base_url not in ran.err
 
 
 def second_request_refused(number: int, asked: Asked) -> Answer:

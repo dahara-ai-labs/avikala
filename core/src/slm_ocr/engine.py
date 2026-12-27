@@ -13,11 +13,11 @@ An engine that is being removed says so in its own way. The simulator, draining,
 answers 503 and can keep the connection open, so that connection is closed. vLLM,
 read from its source at v0.36.0 and not run, answers a request it aborted with a
 success whose ``finish_reason`` is ``abort``, one whose image it can no longer
-prepare with a 500, and one that was in its engine when that died with another
-500. The request is then sent again from the start, the last of these once only,
-because it may be what killed the engine. A request that is sent again goes over a
-new connection, which an address with several engines behind it can give to
-another.
+prepare with a 500, and one that was in its engine when that died, or that arrived
+once it had, with another 500. The request is then sent again from the start, the
+last of these once only, because it may be what killed the engine. A request that
+is sent again goes over a new connection, which an address with several engines
+behind it can give to another.
 
 One redirect is followed: a 303 whose ``Location`` has the scheme, host and port
 that were asked, so that nothing is sent anywhere else. Modal answers a request
@@ -29,6 +29,7 @@ generation, is not sent twice. It does not count as sending the request again.
 import asyncio
 import base64
 import functools
+import logging
 import random as random_module
 import re
 import ssl
@@ -53,11 +54,15 @@ _RETRIED_STATUSES = frozenset({429, 502, _UNAVAILABLE, 504})
 
 # vLLM's two answers with a 500 as it shuts down, read from its source at v0.36.0
 # (C101). The first is Python's own message: the request's image could not be
-# prepared, so it never reached the engine. The second says that the engine died,
-# in a shutdown or a crash, and the request may have been in it.
+# prepared, so it never reached the engine. The second says that the engine has
+# died, in a shutdown or a crash, and the request may have been in it.
 _INTERNAL_ERROR = 500
 _SHUTTING_DOWN = "cannot schedule new futures after shutdown"
 _ENGINE_DIED = "The server had an error while processing your request."
+
+# What is logged is fixed text with a status and a count, never an address or an
+# answer: the Kubernetes target's parse process lets it through for that reason.
+_LOG = logging.getLogger(__name__)
 
 # The most redirects one call, or one readiness question, follows: with Modal's
 # one every 150 s, about 50 minutes (C61).
@@ -212,10 +217,11 @@ class RetryPolicy:
     ``Retry-After`` gets that wait instead.
 
     After an answer that says the engine is stopping (a 503, an aborted request,
-    or vLLM's 500 as it shuts down) the last attempt waits longer if it has to,
-    until ``drain`` seconds after the first such answer: an engine that is
-    draining gives them until it has finished what it had. If the overall timeout
-    leaves no time for that, the wait is the usual one.
+    or either of vLLM's 500s) the last attempt waits longer if it has to, until
+    ``drain`` seconds after the first such answer: an engine that is draining
+    gives them until it has finished what it had, and where one engine replaces
+    another, the new one may not be reachable yet. If the overall timeout leaves
+    no time for that, the wait is the usual one.
     """
 
     max_attempts: int = 4
@@ -293,7 +299,8 @@ def _aborted(response: httpx.Response) -> bool:
     text, if it has any, is not the answer."""
     try:
         return response.json()["choices"][0]["finish_reason"] == "abort"
-    except (ValueError, LookupError, TypeError):
+    # A `RecursionError` for a body nested too deeply to be read.
+    except (ValueError, LookupError, TypeError, RecursionError):
         return False
 
 
@@ -301,7 +308,8 @@ def _error_message(response: httpx.Response) -> object:
     """The message in the body of an error as vLLM shapes one, or ``None``."""
     try:
         return response.json()["error"]["message"]
-    except (ValueError, LookupError, TypeError):
+    # A `RecursionError` for a body nested too deeply to be read.
+    except (ValueError, LookupError, TypeError, RecursionError):
         return None
 
 
@@ -691,7 +699,26 @@ class EngineClient:
                         failure = "it is shutting down"
                         stopping = final = True
                     elif said == _ENGINE_DIED and not died:
-                        died = final = True
+                        _LOG.warning(
+                            "the engine said it had died, status 500, attempt %d",
+                            attempts,
+                        )
+                        # Waited for as one that is stopping: it is what a
+                        # request gets as vLLM shuts down, and a replacement may
+                        # not be reachable yet. That costs no engine more, as a
+                        # second such answer ends the request.
+                        died = stopping = final = True
+                    elif said == _ENGINE_DIED:
+                        said_twice = (
+                            "the engine said twice that it had died, status 500"
+                        )
+                        _LOG.warning("%s; the request is not sent again", said_twice)
+                        raise EngineRejectedError(
+                            status,
+                            response.text,
+                            attempts=attempts,
+                            message=said_twice,
+                        )
                     else:
                         raise EngineRejectedError(
                             status, response.text, attempts=attempts

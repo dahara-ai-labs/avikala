@@ -3,6 +3,7 @@ returns, what it retries and which error each failure raises."""
 
 import asyncio
 import json
+import logging
 import pickle
 import socket
 import ssl
@@ -1384,6 +1385,8 @@ async def test_a_request_whose_engine_died_is_sent_once_more_and_no_more(
 
     assert raised.value.status == 500
     assert raised.value.attempts == len(between) + 2 == len(engine.requests)
+    assert str(raised.value) == "the engine said twice that it had died, status 500"
+    assert raised.value.body == vllm_error(ENGINE_DIED)
 
 
 @pytest.mark.parametrize(
@@ -1428,3 +1431,58 @@ async def test_after_a_redirect_such_an_answer_sends_the_request_again(
 
     assert completion.attempts == 2
     assert [request.method for request in engine.requests] == ["POST", "GET", "POST"]
+
+
+async def test_after_a_dead_engine_the_last_resend_waits_for_a_replacement() -> None:
+    # The only engine is gone, and its replacement is not yet reachable.
+    refused = httpx.ConnectError("refused")
+    engine, time = ScriptedEngine(server_error(ENGINE_DIED), refused), FakeTime()
+
+    async with client_for(engine, time) as client:
+        with pytest.raises(EngineUnavailableError):
+            await read_page(client)
+
+    assert time.sleeps == [1.0, 2.0, 27.0]
+
+
+async def test_a_dead_engine_is_logged_without_its_address(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    died = server_error(ENGINE_DIED)
+    engine, time = ScriptedEngine(died, died), FakeTime()
+
+    with caplog.at_level(logging.WARNING, logger="slm_ocr.engine"):
+        async with client_for(engine, time) as client:
+            with pytest.raises(EngineRejectedError):
+                await read_page(client)
+
+    assert caplog.record_tuples == [
+        (
+            "slm_ocr.engine",
+            logging.WARNING,
+            "the engine said it had died, status 500, attempt 1",
+        ),
+        (
+            "slm_ocr.engine",
+            logging.WARNING,
+            "the engine said twice that it had died, status 500; the request is "
+            "not sent again",
+        ),
+    ]
+    assert "engine:8000" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "raises"),
+    [(200, MalformedResponseError), (500, EngineRejectedError)],
+)
+async def test_a_deeply_nested_answer_is_the_client_s_own_error(
+    status: int, raises: type[EngineError]
+) -> None:
+    body = "[" * 100_000 + "]" * 100_000
+
+    async with answering(httpx.Response(status, content=body)) as client:
+        with pytest.raises(raises) as raised:
+            await read_page(client)
+
+    assert raised.value.attempts == 1

@@ -74,6 +74,9 @@ class Engines:
                     b"Content-Length: %d\r\n\r\n%s" % (status, len(body), body)
                 )
                 await writer.drain()
+                # As vLLM's server does after this error alone.
+                if SHUTTING_DOWN.encode() in body:
+                    break
         except asyncio.IncompleteReadError:
             pass  # The client closed the connection.
         finally:
@@ -178,4 +181,20 @@ async def test_what_a_vllm_shutting_down_answers_is_resent_over_new_connections(
         answer = await read_page(client)
 
     assert (answer.text, answer.attempts) == ("x", 3)
+    assert stub.seen == [1, 2, 3]
+
+
+async def test_a_connection_closed_after_a_shutdown_500_is_not_used_again() -> None:
+    async with (
+        engines() as stub,
+        EngineClient(stub.url, "test/recogniser", sleep=no_wait) as client,
+    ):
+        stub.answers = [
+            (b"500 Internal Server Error", vllm_error(SHUTTING_DOWN).encode())
+        ]
+        await read_page(client)
+
+        answer = await read_page(client)
+
+    assert (answer.text, answer.attempts) == ("x", 1)
     assert stub.seen == [1, 2, 3]
