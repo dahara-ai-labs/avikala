@@ -106,8 +106,8 @@ _MOSTLY_THE_PAGE = 0.5
 # What came back from a picture read as the page is taken for a page's text where
 # at least half of its characters stand in lines this long, and those lines hold
 # at least this many: paragraphs, not labels or bullets.
-_LONG_LINE = 40
-_LEAST_IN_LONG_LINES = 400
+_LONG_LINE = 25
+_LEAST_IN_LONG_LINES = 300
 
 # Regions found inside an image that is read as the page, which keep their own
 # reading: a table stays a table, and a caption names a figure.
