@@ -42,11 +42,12 @@ from pydantic import BaseModel, ConfigDict
 
 from slm_ocr.pipeline.numbers import Ambiguous, Number, is_blank, read_number
 from slm_ocr.pipeline.table_grid import Cell, Table
-from slm_ocr.pipeline.table_marks import states_amount
+from slm_ocr.pipeline.table_marks import raised_digits
 from slm_ocr.pipeline.tables import (
     decimal_marks,
     heading_rows,
     is_year,
+    states_amount,
     tables_of,
     unproven,
 )
@@ -146,6 +147,7 @@ class Why(StrEnum):
     CURRENCIES = "several_currencies"
     MARKED = "marked_cr_or_dr"
     UNREADABLE = "unreadable_value"
+    RAISED_DIGITS = "raised_digits"
     PLACES = "different_places"
     HEADING = "heading_says_not_a_sum"
     TOTAL_LABEL = "label_says_not_a_sum"
@@ -169,6 +171,7 @@ _WHY_NOT = {
     Why.CURRENCIES: "the values are in several currencies",
     Why.MARKED: "the values are marked CR or DR",
     Why.UNREADABLE: "a value could not be read as a number",
+    Why.RAISED_DIGITS: "it is not summed because of raised digits",
     Why.PLACES: "the values are written to different numbers of places",
     Why.HEADING: "a heading says the values are not for adding",
     Why.TOTAL_LABEL: "the total's label says it is not a plain sum",
@@ -217,7 +220,8 @@ class TableTotal(_Model):
     """Where the total is stated."""
 
     stated: str
-    """Its value, as a plain decimal number."""
+    """Its value, as a plain decimal number; where the total is not summed for
+    raised digits of its own, the text of its cell."""
 
     sum: str | None
     """What the values add up to; ``None`` if nothing was added."""
@@ -433,9 +437,20 @@ class _Reading:
         with_numbers = (
             cell.row
             for cell in self.table.cells
-            if states_amount(cell.parts) or read_number(cell.figure or "") is not None
+            if states_amount(cell) or read_number(cell.figure or "") is not None
         )
         return next(with_numbers, self.table.row_count)
+
+    @cached_property
+    def raised_columns(self) -> frozenset[int]:
+        """The columns in which a cell below the headings has raised or lowered
+        digits."""
+        return frozenset(
+            column
+            for cell in self.table.cells
+            if cell.row >= self.first_row_to_add and raised_digits(cell.parts)
+            for column in range(cell.column, cell.column + cell.column_span)
+        )
 
     @cached_property
     def heading_rows(self) -> int:
@@ -933,6 +948,8 @@ class _RowTotals:
 
     def judged(self, row: int, column: int, stated: Number, mark: str) -> _Judged:
         reading = self.reading
+        if column in reading.raised_columns:
+            return _not_judged(stated, Why.RAISED_DIGITS)
         values = reading.values(column, mark)
         items: list[_Item] = []
         data: list[_Item] = []
@@ -1055,6 +1072,27 @@ class _RowTotals:
         return _not_judged(stated, Why.AT_THE_TOP)
 
 
+def _unsummed(sums: Sums, cell: Cell) -> TableTotal:
+    """A stated total that is not read, for its raised digits."""
+    return TableTotal(
+        answer=Answer.NOT_JUDGED,
+        sums=sums,
+        row=cell.row + 1,
+        column=cell.column + 1,
+        stated=cell.text,
+        sum=None,
+        added=(),
+        why=Why.RAISED_DIGITS,
+        why_not=_WHY_NOT[Why.RAISED_DIGITS],
+    )
+
+
+def _raised_amount(cell: Cell) -> bool:
+    """Whether ``cell`` states a figure with raised or lowered digits."""
+    base = "".join(part.text for part in cell.parts if part.position is None)
+    return raised_digits(cell.parts) and read_number(base.strip()) is not None
+
+
 def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
     """The cells that state a number in a total row, after its label."""
     for row in sorted(reading.total_rows):
@@ -1063,8 +1101,13 @@ def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
             cell
             for cell in reading.rows[row]
             if cell.column > label.column
-            and read_number(cell.figure or "") is not None
-            and not reading.unproven(cell.column, cell.figure or "")
+            and (
+                _raised_amount(cell)
+                or (
+                    read_number(cell.figure or "") is not None
+                    and not reading.unproven(cell.column, cell.figure or "")
+                )
+            )
         )
 
 
@@ -1072,6 +1115,9 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
     judge = _RowTotals(reading, reading.total_rows)
     totals: list[TableTotal] = []
     for cell in _stated_in_rows(reading):
+        if _raised_amount(cell):
+            totals.append(_unsummed(Sums.ROWS, cell))
+            continue
         marks = reading.marks(cell.column)
         figure = cell.figure or ""
         stated = [read_number(figure, decimal_mark=mark) for mark in marks]
@@ -1104,6 +1150,8 @@ def _too_large(reading: _Reading) -> list[TableTotal]:
     )
     totals: list[TableTotal] = []
     for sums, cell in stated:
+        if _raised_amount(cell) and len(totals) < _MAX_TOTAL_CELLS:
+            totals.append(_unsummed(sums, cell))
         number = read_number(cell.figure or "", decimal_mark=".")
         if isinstance(number, Number) and len(totals) < _MAX_TOTAL_CELLS:
             judged = _not_judged(number, Why.TOO_LARGE)
@@ -1246,6 +1294,11 @@ def _judged_across(
     judged: dict[int, _Judged] = {}
     for row, stated, values, prefixes in rows:
         total = prefixes.added(best)
+        if any(
+            (cell := table.at(row, at)) and raised_digits(cell.parts) for at in columns
+        ):
+            judged[row] = _not_judged(stated, Why.RAISED_DIGITS)
+            continue
         if total is None:
             judged[row] = _not_judged(stated, Why.UNREADABLE)
             continue
@@ -1293,7 +1346,17 @@ def _column_totals(reading: _Reading) -> list[TableTotal]:
                     if (number := values[row].number) is not None
                 }
             ]
-        for row in sorted(set[int]().union(*under)):
+        raised = {
+            cell.row: cell
+            for cell in reading.table.cells
+            if cell.column == column
+            and cell.row >= reading.heading_rows
+            and _raised_amount(cell)
+        }
+        for row in sorted(set[int](raised).union(*under)):
+            if row in raised:
+                totals.append(_unsummed(Sums.COLUMNS, raised[row]))
+                continue
             judged = [found[row] for found in under if row in found]
             totals.append(_settled(judged).total(Sums.COLUMNS, row, column))
     return totals

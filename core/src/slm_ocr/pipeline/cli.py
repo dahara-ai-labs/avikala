@@ -42,7 +42,7 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_options,
 )
-from slm_ocr.pipeline.table_check import Answer, Report, check_result
+from slm_ocr.pipeline.table_check import Answer, Report, Why, check_result
 from slm_ocr.result import Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
@@ -260,7 +260,11 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     _say_findings(report, unjudged=arguments.unjudged)
     listed = report
     if not arguments.unjudged:
-        judged = (t for t in report.totals if t.answer is not Answer.NOT_JUDGED)
+        judged = (
+            t
+            for t in report.totals
+            if t.answer is not Answer.NOT_JUDGED or t.why is Why.RAISED_DIGITS
+        )
         listed = report.model_copy(update={"totals": tuple(judged)})
     written = listed.model_dump_json(indent=2).encode() + b"\n"
     try:
@@ -281,14 +285,15 @@ def _say_findings(report: Report, *, unjudged: bool) -> None:
     for found in report.findings:
         _say(f"{_place(found.page, found.element_id)}: {found.message}")
     answers = [total.answer for total in report.totals]
-    if unjudged:
-        for total in report.totals:
-            if total.answer is Answer.NOT_JUDGED:
-                _say(
-                    f"{_place(total.page, total.element_id)}: the total in row "
-                    f"{total.row}, column {total.column} could not be judged: "
-                    f"{total.why_not}."
-                )
+    # What is not summed for raised digits is said whether asked for or not.
+    for total in report.totals:
+        said = unjudged or total.why is Why.RAISED_DIGITS
+        if said and total.answer is Answer.NOT_JUDGED:
+            _say(
+                f"{_place(total.page, total.element_id)}: the total in row "
+                f"{total.row}, column {total.column} could not be judged: "
+                f"{total.why_not}."
+            )
     _say(
         f"slm-ocr: tables checked: {report.tables}, not checked: "
         f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "

@@ -21,7 +21,7 @@ Each finding is written to standard error as a sentence with its page and elemen
 ## Two levels
 
 - **A finding** says that something is wrong. For a sum it reads *does not add up*. **This can be the document's own mistake**, and the sentence says so.
-- **Could not be judged** says nothing either way. These are counted, and listed only with `--unjudged`.
+- **Could not be judged** says nothing either way. These are counted, and listed only with `--unjudged`, but for those not summed because of raised digits, which are always listed.
 
 A false mark costs more than a missed fault, so the rules mark only what the table makes plain, and leave a good deal unjudged.
 
@@ -44,6 +44,7 @@ A total is checked only where the table states one: a row labelled, or a column 
 
 - the values or the total are percentages, in several currencies, marked `CR` or `DR`, or written to different numbers of places;
 - a value cannot be read as a number;
+- a cell of the column, or of the row for a total beside its values, has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). This is said without `--unjudged`;
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;

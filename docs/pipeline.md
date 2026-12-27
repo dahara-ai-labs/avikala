@@ -196,16 +196,11 @@ A table is reduced to its table tags, and what another tag leaves is a space, wi
 
 In the grid that `read_table` gives, which the table checks and the exports read, a cell **says the mark in its text**, `10^6`, `1,200^2`, `H_2O`, `~~850.00~~ 900.00`, and lists its pieces with how each is printed (`Cell.parts`). The same holds for a mark that a recogniser writes as LaTeX (`1,200$^{2}$`, `$10^{6}$`), as `~~` or as a raised or lowered Unicode character; the element's `text` keeps those as written. A formula that is more than marks, as `$1.2 \times 10^{-3}$`, stays as written in both.
 
-No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, **the figure that a footnote's mark stands after**, and nothing where there is any doubt. The rule is narrow on purpose, as a mark taken wrongly gives a wrong number that looks right. The mark is raised, the text before it is a figure and nothing else, and the mark is one of:
+No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, what stands before a mark that **can only be a footnote's**, and nothing else. Such a mark is raised and is stars, daggers, `§`, `#`, or one letter `a`, `b` or `c`, alone or in brackets.
 
-- stars, daggers, `§`, `#` or `¶`;
-- one letter `a`, `b` or `c` (any other letter may be a unit);
-- anything in brackets, as `(1)` or `[a]`;
-- **one** digit 1 to 9, only after a figure that ends in two decimals or a group of thousands, and only in a column that shows no power or unit.
+**No cell with a raised or lowered digit has a figure.** A raised digit may be a note's number, a power, pence or tenths of a penny, and nothing in the cell says which. The cell keeps its text with the mark, `1,200^1`, so nothing is lost, and a total that would need it says that it is **not summed because of raised digits**: in the check's report, on standard error without `--unjudged`, and in an export's findings. Lowered and struck text, any other letter and a formula give no figure either. A heading or a label with a raised mark at its end is read without it, so `£000` with a note still heads its column.
 
-So there is no figure for a power, raised pence or cents (`£1,299` with a raised `99`), a unit, or lowered or struck text.
-
-**Money is not a formula.** Two dollar signs are the ends of a formula only if what stands between them holds a sign of LaTeX and is not an amount followed by more words, and the closing one is before no digit and no mark. So `$1,200 - $900` is printed characters, and no character of a cell is lost.
+**Money is not a formula.** A closing dollar sign before a digit or a mark, or a space on one side only, makes none; and where a cell holds two amounts, a dollar sign is a printed character. No character of a cell is lost.
 
 Not seen: a mark that the recogniser wrote as a plain character, `1,2002`; a lone `_{…}` outside a formula, which is taken for printed text; and in a Markdown table a mark written as `<sup/>`, which stays as written.
 

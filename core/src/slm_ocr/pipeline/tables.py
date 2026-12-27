@@ -20,7 +20,6 @@ from slm_ocr.pipeline.numbers import (
     read_number,
 )
 from slm_ocr.pipeline.table_grid import Cell, Table, read_table
-from slm_ocr.pipeline.table_marks import states_amount
 from slm_ocr.result import Element, ElementStatus, ElementType, Result, TextFormat
 
 _log = logging.getLogger(__name__)
@@ -83,6 +82,22 @@ def is_year(text: str) -> bool:
     return re.fullmatch(r"(?:19|20)[0-9]{2}", text) is not None
 
 
+# A figure that says an amount: with decimals or a group, or of three digits.
+_AMOUNT = re.compile(r"[0-9][.,][0-9]{2}|[0-9]{3}")
+
+
+def states_amount(cell: Cell) -> bool:
+    """Whether a marked cell states an amount, though none may be read from it:
+    such a cell heads no column. ``£000`` and ``Q1`` with a note do."""
+    base = "".join(part.text for part in cell.parts if part.position is None).strip()
+    if not _AMOUNT.search(base):
+        return False
+    values = [base] if read_number(base) is not None else base.split()
+    return all(
+        read_number(value) is not None and not is_year(value) for value in values
+    )
+
+
 def heading_rows(table: Table) -> int:
     """The rows at the top that head the columns: the header rows, or in a table
     that marks none, the rows with no number but years. A table with no number at
@@ -93,7 +108,7 @@ def heading_rows(table: Table) -> int:
         cell.row
         for cell in table.cells
         if _SCALED.search(cell.text)
-        or states_amount(cell.parts)
+        or states_amount(cell)
         or (
             read_number(cell.figure or "") is not None
             and not is_year(cell.figure or "")

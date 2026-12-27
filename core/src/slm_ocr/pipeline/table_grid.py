@@ -20,7 +20,6 @@ from slm_ocr.pipeline.table_marks import (
     Position,
     figure_of,
     parts_of,
-    shows_power,
     unfootnoted,
     written,
 )
@@ -66,20 +65,15 @@ class Cell:
     are every character read, the spaces and line breaks among them, without the
     signs that ``text`` says the marks with. No piece is empty."""
 
-    among_powers: bool = False
-    """Its column shows powers or units, so that a raised digit in it may be
-    one."""
-
     @property
     def figure(self) -> str | None:
-        """What a number may be read from: ``text`` where nothing is marked, the
-        figure that a footnote's mark stands after, and ``None`` where there is
-        any doubt, as for a power, raised pence, a unit's letter or a lowered or
-        struck figure. It is ``None`` for ``~~850.00~~ 900.00`` too, so that a
-        strike wrongly seen never chooses an amount. A raised digit is taken for
-        a note's number only in a column that shows no power or unit. A number
-        is never read from ``text`` itself."""
-        return figure_of(self.text, self.parts, among_powers=self.among_powers)
+        """What a number may be read from: ``text`` where nothing is marked,
+        what stands before a mark that can only be a footnote's (a star, a
+        dagger, ``§``, ``#``, or ``a``, ``b`` or ``c``), and ``None`` else: so
+        for every raised or lowered digit, which may be a power, pence or a
+        note's number, and for struck text, so that a strike wrongly seen never
+        chooses an amount. A number is never read from ``text`` itself."""
+        return figure_of(self.text, self.parts)
 
     @property
     def plain(self) -> str:
@@ -468,22 +462,6 @@ def _placed(
                 )
             )
             column += column_span
-    powered = {
-        column
-        for cell in cells
-        if shows_power(cell.text, cell.parts)
-        for column in range(cell.column, cell.column + cell.column_span)
-    }
-    if powered:
-        cells = [
-            replace(cell, among_powers=True)
-            if cell.parts
-            and not powered.isdisjoint(
-                range(cell.column, cell.column + cell.column_span)
-            )
-            else cell
-            for cell in cells
-        ]
     header_rows = 0
     for given in rows:
         if not given or not all(cell.header for cell in given):

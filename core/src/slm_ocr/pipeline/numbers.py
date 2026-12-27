@@ -19,7 +19,6 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
 from slm_ocr.pipeline.table_grid import Table
-from slm_ocr.pipeline.table_marks import CURRENCY
 
 # Longer than any amount; a cell past it is not read, which bounds the digits of
 # every number and so the arithmetic on them.
@@ -54,8 +53,9 @@ _FIGURE_FOOTNOTE = re.compile(
     re.VERBOSE,
 )
 
-_CURRENCY_FIRST = re.compile(rf"\A(?:{CURRENCY})\s*")
-_CURRENCY_LAST = re.compile(rf"\s*(?:{CURRENCY})\Z")
+_CURRENCY = r"US\$|A\$|C\$|[$€£¥₹₩₽¢]|USD|EUR|GBP|INR|JPY|CHF|CNY|AUD|CAD|SGD|Rs\.?"
+_CURRENCY_FIRST = re.compile(rf"\A(?:{_CURRENCY})\s*")
+_CURRENCY_LAST = re.compile(rf"\s*(?:{_CURRENCY})\Z")
 _MARKER = re.compile(r"\s*\b(?P<marker>CR|DR|Cr|Dr)\.?\Z")
 _RUPEES = frozenset({"₹", "Rs", "Rs.", "INR"})
 _MINUS = "-\u2212\u2013"  # A hyphen, a minus sign and an en dash.
