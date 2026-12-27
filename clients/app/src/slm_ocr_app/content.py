@@ -27,6 +27,7 @@ from slm_ocr_app.shapes import (
     SourceBlock,
     TextBlock,
     TextRun,
+    written,
 )
 
 # Read in this order: an escaped character opens nothing.
@@ -64,6 +65,13 @@ def runs(text: str) -> list[TextRun | MathRun]:
     return made
 
 
+def text_block(text: str, heading: int | None = None) -> TextBlock:
+    """``text`` as a block, with its source where its runs are not it."""
+    parts = runs(text)
+    source = None if written(parts) == text else text
+    return TextBlock(kind="text", heading=heading, runs=parts, source=source)
+
+
 def _whole_page(element: Read) -> bool:
     """Whether the element is a whole page read at once: it has no region, so no
     layout label, and its box is the page's."""
@@ -88,7 +96,7 @@ def _blocks(element: Read, whole: bool) -> list[Block]:
         case ElementType.CODE:
             return [CodeBlock(kind="code", text=text)]
         case _:
-            return [TextBlock(kind="text", runs=runs(text))]
+            return [text_block(text)]
 
 
 def _element(element: Read) -> Element:

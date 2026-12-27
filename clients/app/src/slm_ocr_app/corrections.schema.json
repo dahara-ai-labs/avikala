@@ -64,7 +64,7 @@
             "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$", "description": "Unique in the file. A finding about the row names it."},
             "element": {"$ref": "#/$defs/text"},
             "block": {"$ref": "#/$defs/count"},
-            "before": {"type": "integer", "minimum": 2, "description": "The row of the table as read that it stands before, or one more than there are for after the last. Never a row of headings."}
+            "before": {"type": "integer", "minimum": 1, "description": "The row of the table as read that it stands before, or one more than there are for after the last. Never a row of headings."}
           }
         },
         "now": {"type": "array", "items": {"$ref": "#/$defs/text"}, "maxItems": 200, "description": "A text for each column."},

@@ -32,7 +32,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from slm_ocr_app.content import runs
+from slm_ocr_app.content import text_block
 from slm_ocr_app.keep import Keep, NotKeptError
 from slm_ocr_app.shapes import (
     AddedRow,
@@ -44,7 +44,6 @@ from slm_ocr_app.shapes import (
     Element,
     FormulaBlock,
     LookedAt,
-    MathRun,
     NotSaved,
     Page,
     Place,
@@ -103,13 +102,7 @@ def _source(read: AsRead, element: Element, number: int) -> str | None:
         return "" if element.status == "failed" and number == 1 else None
     match _block(element, number):
         case TextBlock() as block:
-            kept = read.sources.get((element.id, number))
-            if kept is not None:
-                return kept
-            return "".join(
-                f"${run.math}$" if isinstance(run, MathRun) else run.text
-                for run in block.runs
-            )
+            return read.sources.get((element.id, number), block.written())
         case FormulaBlock() as block:
             return block.latex
         case CodeBlock() as block:
@@ -207,8 +200,8 @@ def _row_fits(document: _Document, row: AddedRow, now: Sequence[str]) -> None:
     if not isinstance(block, TableBlock):
         raise ValueError("A row can be added to a table only.")
     table = block.table
-    # Never before the first row, nor before another row of headings.
-    if not max(2, table.header_rows + 1) <= row.before <= table.rows + 1:
+    # Never before a row of headings.
+    if not table.header_rows < row.before <= table.rows + 1:
         raise ValueError("A row is added among the rows below the headings.")
     if len(now) != table.columns:
         raise ValueError(f"A row of this table has {table.columns} cells.")
@@ -438,7 +431,7 @@ def _rewritten(block: Block | None, element: Element, now: str) -> Block:
     the kind its element calls for."""
     match block:
         case TextBlock():
-            return block.model_copy(update={"runs": runs(now)})
+            return text_block(now, block.heading)
         case FormulaBlock():
             return block.model_copy(update={"latex": now})
         case CodeBlock() | SourceBlock():
@@ -448,7 +441,7 @@ def _rewritten(block: Block | None, element: Element, now: str) -> Block:
         case _ if element.type == "code":
             return CodeBlock(kind="code", text=now)
         case _:
-            return TextBlock(kind="text", runs=runs(now))
+            return text_block(now)
 
 
 def _changed(

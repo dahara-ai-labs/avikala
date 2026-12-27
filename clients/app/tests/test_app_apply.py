@@ -6,7 +6,7 @@ from typing import Any
 
 from findings_support import added, change, looked_at
 from slm_ocr_app.corrections import Corrected, apply
-from slm_ocr_app.shapes import CorrectionsFile, Page, TableBlock
+from slm_ocr_app.shapes import CorrectionsFile, Page, TableBlock, TextBlock
 from slm_ocr_app.sources import AsRead
 from slm_ocr_app.sources.recording import SAMPLES, Recording
 
@@ -77,6 +77,16 @@ def _rows(corrected: Corrected, identifier: str) -> list[list[str]]:
 
 
 _GOODS = [["Item", "Amount"], ["Pens", "12"], ["Paper", "24"], ["Total", "46"]]
+
+
+def test_a_lost_first_row_is_added_to_a_table_without_headings() -> None:
+    table = _table("g", _GOODS[1:])
+    table["blocks"][0]["table"]["header_rows"] = 0
+    read = _read(table)
+    corrected = apply(read, _entries(added("a1", "g", 1, "Ink", "10")))
+
+    assert not corrected.not_applied
+    assert _rows(corrected, "g") == [["Ink", "10"], *_GOODS[1:]]
 
 
 def test_texts_formulas_and_cells_are_what_was_put() -> None:
@@ -191,6 +201,17 @@ def test_a_place_inside_a_merged_cell_is_no_place() -> None:
     assert len(made.not_applied) == 1
 
 
+def test_a_corrected_text_holds_nothing_of_the_source_it_had() -> None:
+    old, new = r"At \(r\) a month", r"At \(s\) a year"
+    text = {"kind": "text", "heading": 2, "runs": [{"text": old}], "source": old}
+    made = apply(_read(_element("t", text)), _entries(change("t", old, new)))
+
+    [block] = made.pages[0].elements[0].blocks
+    assert isinstance(block, TextBlock)
+    assert (block.written(), block.heading) == (new, 2)
+    assert old not in block.model_dump_json()
+
+
 def test_a_part_that_was_not_read_holds_what_was_typed() -> None:
     failed: dict[str, Any] = {"status": "failed", "error": "no answer"}
     read = _read(
@@ -206,9 +227,8 @@ def test_a_part_that_was_not_read_holds_what_was_typed() -> None:
 
     paragraph, formula, code = made.pages[0].elements
     assert (paragraph.status, paragraph.error) == ("succeeded", None)
-    assert paragraph.blocks[0].model_dump() == {
+    assert paragraph.blocks[0].model_dump(exclude_none=True) == {
         "kind": "text",
-        "heading": None,
         "runs": [{"text": "Typed"}],
     }
     assert formula.blocks[0].model_dump() == {"kind": "formula", "latex": "x^2"}
