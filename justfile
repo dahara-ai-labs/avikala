@@ -6,6 +6,11 @@
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
+# Playwright's installer removes builds that it takes to be unused, those that
+# another environment pins included; the app's tests and olmOCR-bench's scorer
+# pin different ones.
+export PLAYWRIGHT_SKIP_BROWSER_GC := "1"
+
 # List the recipes
 default:
     @just --list
