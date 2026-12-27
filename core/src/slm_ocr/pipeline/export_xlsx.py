@@ -536,7 +536,9 @@ class _Book:
         signed: set[tuple[int, int]] = set()
         texts = {(cell.row, cell.column): cell.text for cell in table.cells}
         for column in range(table.column_count):
-            for cell in column_reading(table, column).cells:
+            cells = column_reading(table, column).cells
+            comma = any(_comma_decimal(texts[cell.row, column]) for cell in cells)
+            for cell in cells:
                 read = read_number(texts[cell.row, column])
                 if isinstance(read, Ambiguous):
                     read = read.grouped
@@ -544,7 +546,7 @@ class _Book:
                     signed.add((cell.row, column))
                 if cell.certainty is not Certainty.CERTAIN or cell.number is None:
                     continue
-                shown = _shown(texts[cell.row, column], cell.number)
+                shown = _shown(texts[cell.row, column], cell.number, comma)
                 if shown is None:
                     continue
                 if shown[1] not in self._number_formats:
@@ -936,18 +938,29 @@ def _summary(findings: Sequence[Placed]) -> str:
 _DIGIT_RUN = re.compile(r"[0-9]+(?:[,.'\u2019 \u00a0\u2009\u202f][0-9]+)*")
 
 
-def _shown(text: str, number: Number) -> tuple[float, str] | None:
+def _comma_decimal(text: str) -> bool:
+    """Whether ``text`` is a number whose comma can only be its decimal mark, as
+    ``12,50`` and ``1.265,30`` are: it shows that points part thousands."""
+    number = read_number(text)
+    run = _DIGIT_RUN.search(text)
+    if not isinstance(number, Number) or not number.places or run is None:
+        return False
+    return run[0].rfind(",") > run[0].rfind(".")
+
+
+def _shown(text: str, number: Number, comma_decimal: bool) -> tuple[float, str] | None:
     """The value of a certain number and the format that shows it most nearly as
     ``text`` has it, or ``None`` if it is to stay text.
 
     It stays text if it is marked ``CR`` or ``DR``, whose sign is not certain,
     ends in a footnote's mark, which a number would not show, has more digits
-    than a double holds, has two or more points, as an address or a date does,
-    is a whole number of nine digits or more with nothing grouping them, as an
-    account's or a phone's is, or is a plus sign with digits in groups
-    parted by spaces and nothing else, as a telephone number is. The format is
-    made of the digits' shape and of the signs that ``read_number`` knows, and of
-    nothing else of the document.
+    than a double holds, has two or more points while nothing shows that points
+    part thousands, as an address or a date does (``comma_decimal`` says that a
+    number of its column has a comma for its decimal mark), is a whole number of
+    nine digits or more with nothing grouping them, as an account's or a phone's
+    is, or is a plus sign with digits in groups parted by spaces and nothing
+    else, as a telephone number is. The format is made of the digits' shape and
+    of the signs that ``read_number`` knows, and of nothing else of the document.
     """
     run = _DIGIT_RUN.search(text)
     if number.marker or has_footnote(text) or run is None:
@@ -957,7 +970,7 @@ def _shown(text: str, number: Number) -> tuple[float, str] | None:
         return None
     places = number.places
     long_whole = not places and digits.isdigit() and len(digits) >= _LONG_WHOLE
-    if long_whole or digits.count(".") >= 2:
+    if long_whole or (digits.count(".") >= 2 and not comma_decimal):
         return None
     whole = digits
     if places:

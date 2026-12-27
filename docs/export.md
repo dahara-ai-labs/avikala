@@ -48,7 +48,7 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 | A number with a mark of a footnote, as `1,200.00*` or `1,200.00 (1)` | Text: a number would not show the mark. |
 | Leading zeros, as `000123` | Text. An identifier keeps its zeros. |
 | A whole number of nine digits or more with nothing grouping it, as an account, phone or reference number, or more than 15 digits | Text. |
-| Two or more points, as `192.168.100.200`, and so also an amount written `1.234.567,89` | Text. An address or a date is written so. |
+| Two or more points, as `192.168.100.200` or `1.000.000`, with no number in its column that has a comma for its decimal mark | Text. An address, a version or a date is written so. `1.234.567,89` shows its own comma and is a number. |
 | Dates, as `12.03.2024` or `2024-03-12`, and times | Text. No date is ever made. A month and year such as `12.2024` reads as a number with those digits. |
 | A plus sign with digits in groups parted by spaces, as `+49 170 123 456` | Text, as a telephone number. |
 | Percentages, as `12 %` | A number, 0.12, shown as a percentage. |

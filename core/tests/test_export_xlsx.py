@@ -271,6 +271,7 @@ def test_a_result_without_tables_says_so() -> None:
         ("12345678", 12345678, "0"),
         ("123,456,789,012,345", 123456789012345, "#,##0"),
         ("123456789.50", 123456789.5, "0.00"),
+        ("1.234.567,89", 1234567.89, "#,##0.00"),
     ],
 )
 def test_a_certain_number_is_a_number_shown_as_it_was_printed(
@@ -298,8 +299,9 @@ def test_a_certain_number_is_a_number_shown_as_it_was_printed(
         "$123456789",
         # An address, or a date or a time, as often as an amount.
         "192.168.100.200",
-        "1.234.567,89",
         "1.000.000",
+        "12.05.2026",
+        "1.2.3",
         "12:30:00",
         "4111 1111 1111 1111",
         "12 500",
@@ -1031,6 +1033,43 @@ def test_the_frozen_rows_hold_the_whole_of_a_merged_heading() -> None:
 
     assert sheets["Table 1"].frozen == "A8"
     assert sheets["Table 2"].frozen == ""
+
+
+@pytest.mark.parametrize(
+    ("texts", "values"),
+    [
+        (("1.234.567,89", "12.500,00"), (1234567.89, 12500)),
+        # Another cell of the column proves that the points part thousands.
+        (("1.000.000", "12,50"), (1000000, 12.5)),
+        (("2.500.000", "1 265,30"), (2500000, 1265.3)),
+    ],
+)
+def test_points_part_thousands_where_a_comma_decimal_proves_it(
+    texts: tuple[str, ...], values: tuple[float, ...]
+) -> None:
+    table = one_column(*texts)["Table 1"]
+
+    assert tuple(table.value(f"A{row}") for row in (2, 3)) == values
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        # Versions, addresses and dates: nothing shows a comma for decimals, and
+        # a point that is written twice proves nothing of itself.
+        ("3.100.200", "4.200.300", "1.0.0"),
+        ("192.168.100.200", "10.100.100.100"),
+        ("12.05.2026", "1.06.202", "3.100.200"),
+        ("1.000.000", "1,250"),
+        ("1.000.000", "1,000,000"),
+    ],
+)
+def test_points_stay_text_where_nothing_proves_them(texts: tuple[str, ...]) -> None:
+    table = one_column(*texts)["Table 1"]
+
+    for row, text in enumerate(texts, start=2):
+        if text.count(".") >= 2:
+            assert table.value(f"A{row}") == text
 
 
 LONG = "A heading of many words that takes several lines. " * 12
