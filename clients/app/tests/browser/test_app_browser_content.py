@@ -1,7 +1,8 @@
 """Tables, formulas and figures in the text, in a real browser."""
 
 import json
-from collections.abc import Generator
+import re
+from collections.abc import Generator, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -459,10 +460,14 @@ def _sample_figure(sample: str, label: str) -> tuple[list[float], dict[str, Any]
 
 
 def _assert_cut_from_the_page(
-    page: Page, box: list[float], paper: dict[str, Any]
+    page: Page,
+    box: list[float],
+    paper: Mapping[str, Any],
+    crop: Locator | None = None,
 ) -> None:
     """The picture shows the figure's box of the page's picture, and no more."""
-    crop = page.locator(".picture .crop").first
+    crop = crop or page.locator(".picture .crop").first
+    crop.scroll_into_view_if_needed()
     image = crop.locator("img")
     expect(image).to_be_visible()
     frame = crop.bounding_box()
@@ -511,6 +516,57 @@ def test_a_chart_stands_in_the_text_cut_from_the_page(open_tab: Open) -> None:
             " return [look.filter, look.mixBlendMode, look.opacity] }"
         ) == ["none", "normal", "1"]
     _clean(tab)
+
+
+@pytest.mark.parametrize("sample", ["delivery", "report", "statement"])
+def test_every_figure_of_a_sample_is_its_box_of_the_page(
+    open_tab: Open, sample: str
+) -> None:
+    document = json.loads((SAMPLES / sample / "document.json").read_text("utf-8"))
+    tab = open_tab()
+    with running() as app:
+        page = open_document(tab, app, sample)
+        seen = 0
+        for paper in document["pages"]:
+            number = paper["number"]
+            read = json.loads(
+                (SAMPLES / sample / "pages" / f"{number}.json").read_text("utf-8")
+            )
+            for at, one in enumerate(read["elements"]):
+                if one["type"] != "figure":
+                    continue
+                page.locator(f'.thumb[data-page="{number}"]').dispatch_event("click")
+                crop = page.locator(f"{part(page, number, at)} .picture .crop")
+                _assert_cut_from_the_page(page, one["box"], paper, crop)
+                shown = crop.bounding_box()
+                assert shown
+                x0, _, x1, _ = one["box"]
+                per_unit = 4 / 3 if paper["unit"] == "point" else 1
+                assert shown["width"] <= (x1 - x0) * paper["width"] * per_unit + 1
+                expect(crop.locator("img")).to_have_attribute(
+                    "alt",
+                    re.compile(rf"^(Chart|Seal|Picture) on page {number}, cut from"),
+                )
+                seen += 1
+        assert seen
+    _clean(tab)
+
+
+def test_every_figure_of_a_golden_result_is_its_box_of_the_page(
+    golden: tuple[Tab, Page],
+) -> None:
+    _, page = golden
+    boxes = [
+        one["bounding_box"] for one in _golden("figures", 4) if one["type"] == "figure"
+    ]
+    assert boxes
+    paper = page.locator('.paper[data-page="4"]').bounding_box()
+    assert paper
+    figures = page.locator('.page[data-page="4"] .part.figure')
+    expect(figures).to_have_count(len(boxes))
+    for at, box in enumerate(boxes):
+        crop = figures.nth(at).locator(".picture .crop")
+        _assert_cut_from_the_page(page, box, paper, crop)
 
 
 def test_a_logo_stays_small(open_tab: Open) -> None:
