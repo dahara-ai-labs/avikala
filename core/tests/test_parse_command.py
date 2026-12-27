@@ -6,6 +6,7 @@ the **simulator**.
 
 import base64
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -23,7 +24,9 @@ import pytest
 from PIL import Image
 
 from engine_server_support import (
+    ENGINE_DIED,
     MODAL_HEADERS_VARIABLE,
+    SHUTTING_DOWN,
     Answer,
     Asked,
     EngineServer,
@@ -31,6 +34,8 @@ from engine_server_support import (
     engine_server,
     modal_engine_server,
     reads,
+    vllm_abort,
+    vllm_error,
 )
 from pipeline_support import small_pdf
 from slm_ocr.pipeline import cli, models
@@ -117,6 +122,48 @@ def test_a_parse_writes_the_result_to_standard_output_and_exits_0(
     result = Result.model_validate_json(ran.out)
     assert [element.text for element in result.elements] == ["what was read"]
     assert ran.out == result.model_dump_json(indent=2) + "\n"
+
+
+def stopping_at_first(number: int, asked: Asked) -> Answer:
+    """A vLLM that shuts down as the first two requests arrive (issue #212)."""
+    if number == 0:
+        return (200, {}, vllm_abort())
+    if number == 1:
+        return (500, {}, vllm_error(SHUTTING_DOWN))
+    return reads("what was read")
+
+
+def test_a_parse_whose_engine_shuts_down_midway_succeeds(
+    two_pages: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with engine_server(stopping_at_first) as engine:
+        ran = run(capsys, [*single_stage(engine.base_url), str(two_pages)])
+
+    assert (ran.code, ran.err, engine.served) == (0, "", 4)
+    result = Result.model_validate_json(ran.out)
+    assert [element.text for element in result.elements] == ["what was read"] * 2
+
+
+def test_an_engine_that_dies_is_warned_of_on_standard_error(
+    document: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def died(number: int, asked: Asked) -> Answer:
+        return (500, {}, vllm_error(ENGINE_DIED))
+
+    # As in a process of its own, with no handler on the root logger.
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    with engine_server(died) as engine:
+        ran = run(capsys, [*single_stage(engine.base_url), str(document)])
+
+    assert (ran.code, ran.out) == (1, "")
+    assert ran.err.splitlines()[:2] == [
+        "the engine said it had died, status 500, attempt 1",
+        "the engine said twice that it had died, status 500; the request is not "
+        "sent again",
+    ]
+    assert engine.base_url not in ran.err
 
 
 def second_request_refused(number: int, asked: Asked) -> Answer:

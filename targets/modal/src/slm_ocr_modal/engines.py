@@ -199,6 +199,11 @@ ENGINES: Mapping[str, EngineSpec] = MappingProxyType(
 _MEDIA_LIMIT = json.dumps({"image": 1, "video": 0}, separators=(",", ":"))
 
 
+# No flag says how an engine stops. vLLM's default then aborts what it has, which
+# the pipeline's client sends again (issue #212, C101, `docs/kubernetes.md`).
+# Its `--shutdown-timeout` would let that finish instead: task 4.5 observes what a
+# stopping engine answers, task 6.8 decides the flag for Modal, and a real engine
+# that first runs on the Kubernetes target is given it, with a grace period above.
 def command_line(spec: EngineSpec) -> list[str]:
     """The command that serves ``spec``. What it does not name is the engine's
     default: batching among them (C59), and speculative decoding, which is off."""

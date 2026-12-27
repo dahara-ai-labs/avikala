@@ -222,7 +222,7 @@ Inside, the pipeline's own bounds apply: the [limits on an image](pipeline.md#th
 
 `WORKER_MAX_RESULT_BYTES` is a bound chosen, not measured. Against the simulator, which echoes each image it is sent, a page with text makes about 400 KB of result, which says nothing of what a long real document needs; results from real engines come with milestone 10. It is chosen [together with the API's limit on unfinished jobs and the server's `maxmemory`](job-store.md#unfinished-jobs-are-limited).
 
-What it writes to standard error is logged by the worker line by line, each cut at 4 KiB, with the `target` `parse_job.stderr` and the job's `job_id`. A native library may write there whatever it likes; the parse process's own part is small: an error it does not expect is reported by its type and the module that raised it, without its message or a traceback, which could hold what the document holds.
+What it writes to standard error is logged by the worker line by line, each cut at 4 KiB, with the `target` `parse_job.stderr` and the job's `job_id`. A native library may write there whatever it likes; the parse process's own part is small: an error it does not expect is reported by its type and the module that raised it, without its message or a traceback, which could hold what the document holds; and the engine client's warnings are passed on, which say that an engine said it had died and are fixed text with a status and a count.
 
 ### How an ending is judged
 

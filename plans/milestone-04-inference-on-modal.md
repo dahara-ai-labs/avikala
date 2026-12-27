@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | v1 — 2026-12-23 (agreed by the owner), revised in review: CPU and memory limits on every function raise the ceiling from $6.42 to $6.84, which the owner approved on 2026-12-24 |
+| Version | v1.1 — 2026-12-27 (4.5 also observes how a stopping engine answers, issue #212). v1 — 2026-12-23 (agreed by the owner), revised in review: CPU and memory limits on every function raise the ceiling from $6.42 to $6.84, which the owner approved on 2026-12-24 |
 | Goal | Real **recognisers** behind real **engines**, at zero cost when idle |
 | Exit evidence | `slm-ocr parse <file>` returns real Markdown through an engine on Modal, for each of vLLM with GLM-OCR, vLLM with Qwen 3.5 4B and SGLang with GLM-OCR; a recorded **cold-start** timeline (container start, weights loaded, engine ready, first token) for each of the three; the milestone's release tagged, with the next minor version in the order milestones close (owner question 11) |
 | Real GPU | Planned about $2.40, ceiling about $6.85 (arithmetic in "What it costs"); inside the milestone plan's $5–10, the $50 monthly budget (D16) and the Starter plan's $30 monthly credit. Every task that spends runs only after the owner approves it in that session. Task 4.9, optional, spends nothing: it runs the pipeline on an Apple-silicon Mac with a local engine and needs no GPU account. |
@@ -229,6 +229,7 @@ Spends GPU: planned about 45 minutes of container time, $0.79; ceiling two 60-mi
 - In one approved session: serve the engine through `just modal-engine vllm-glm-ocr`; before any parse, clear the engine's compile cache and record three cold starts; then run `slm-ocr parse` on the fixtures, in both shapes, and on the public paper, with `--wait-ready` and the proxy headers. The paper is arXiv:1706.03762v7, all 15 pages (the file fetched from `https://arxiv.org/pdf/1706.03762v7` on 2026-12-23 has SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697`); record the hash of the file parsed.
 - Send the engine one 3,024 × 3,024 image directly, with the proxy headers and a small `max_tokens`, so that the client does not resize it: its prompt tokens say which reading of the processor in "The context-length check" holds.
 - Check that a request without proxy credentials gets 401 and starts no container, and that the container stops within the scale-down window after the last request.
+- Stop the engine while requests are running and a new one arrives, and record what each is answered: the status, the `finish_reason`, the error's message and whether the connection stays open ([issue #212](https://github.com/daharalabs/slm-ocr-pipeline/issues/212), C101). Record whether a stop of the container signals the vLLM process. The pipeline's client matches two of vLLM's messages, read from its source and never observed (`docs/kubernetes.md`).
 - Compare the session's cost in Modal's billing with the guard's ceiling.
 - `docs/modal.md`: the engine, its versions, the commands, the timeline and what it cost. Move rows V2, V27 (for GLM-OCR on vLLM) and V28 to in place; add to V8 and V9 that GLM-OCR is served on vLLM; add to V13 that the engines require proxy authentication.
 
@@ -240,6 +241,7 @@ Spends GPU: planned about 45 minutes of container time, $0.79; ceiling two 60-mi
 - The prompt tokens the engine reports for the 3,024 × 3,024 image are within 1 % of 6,084 or of 11,664 plus the text prompt's, and `docs/modal.md` says which reading holds.
 - An unauthenticated request got 401, and the app's container list showed no container started by it.
 - The container stopped within 120 s of the last request, while the app was still served, shown by the container list.
+- What a stopping engine answered is in `docs/modal.md`, beside what was read from its source; an answer the client does not send again, or a message it matches that differs, has an issue.
 - The session's cost from Modal's billing (or the ledger's ceiling if the plan has no read) is in the pull request beside the plan's figure.
 - The rows are updated, and every relative link in the changed documents resolves.
 

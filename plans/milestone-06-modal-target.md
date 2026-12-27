@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | v2 — 2026-12-25 (revised after the review of the pull request of 6.0; agreed by the owner on 2026-12-26 with every recommendation, questions 1 to 11) |
+| Version | v2.1 — 2026-12-27 (6.8 also decides how its engine stops, issue #212). v2 — 2026-12-25 (revised after the review of the pull request of 6.0; agreed by the owner on 2026-12-26 with every recommendation, questions 1 to 11) |
 | Goal | The whole submit-and-poll service, deployable with one command |
 | Exit evidence | The contract suite passes against the deployed **Modal target**, on a real **engine** (6.8), with the suite's `partial` and `failed` outcomes and Schemathesis passing against the same application with the **simulator** as its engine (6.7); **cold start** measured end to end, three times from zero (6.8); the milestone's release tagged, as the next minor version in the order milestones close (owner question 11 of milestone 4) |
 | Real GPU | Planned about $1.18, ceiling $4.60 (arithmetic in "What it costs"), inside the milestone plan's "about $2" for the planned figure. Only 6.7 (CPU only) and 6.8 (GPU) spend, each after the owner approves it in that session. Every other task is GPU-free and can be built now. With milestones 4 and 5 at their ceilings, 6.8 does not fit in January's $25 and waits for February (owner question 2). |
@@ -268,6 +268,7 @@ Spends GPU: planned about $0.85; ceiling two 60-minute sessions, $3.5385. Runs o
 - One deployed session, `just modal-target vllm-glm-ocr --deploy`, from a clean checkout of a commit on `main` (or, if owner question 1 keeps D17 as it is, an ephemeral session, with the deploy moved to after the tag): three end-to-end cold starts from zero with `just modal-target-cold-start` (C182); then the contract suite with `--expect-outcome succeeded --page-limit 500 --poll-timeout 1200`, and the wait for its last job.
 - Check the 401 without credentials, and that every container stopped within 120 s of the last job finishing, as 6.7 does.
 - Once past the deadline, call `sweep` once and check whether it stopped the app (C181); then the session's own stop, and `uv run modal app list` recorded.
+- Before the session, decide from what 4.5 observed whether the engine is given vLLM's `--shutdown-timeout`, which lets the requests it has finish before it stops ([issue #212](https://github.com/daharalabs/slm-ocr-pipeline/issues/212), C101), and record the answer beside the engine definitions.
 - `docs/modal.md`: the deployment command, the three cold starts with hardware, versions and commands, whether the deadline's stop works, and the cost; rows V1, V13 and V18 move to in place for the Modal target.
 
 **Accept when**
@@ -275,6 +276,7 @@ Spends GPU: planned about $0.85; ceiling two 60-minute sessions, $3.5385. Runs o
 - Three cold-start files of kind `end-to-end` under `results/cold-start/`, each with every point of C182, the commit, the app's name, every image digest and the GPU Modal reports, and no URL or header.
 - Unauthenticated requests got 401 and started no container; once the last job had finished, no container of any function was running within 120 s.
 - Whether `sweep` stopped the app past the deadline is recorded, with the container and app lists that show it.
+- The pull request says whether `--shutdown-timeout` is set, and why.
 - Each session's ceiling, the guard's answer and the metered cost are in the pull request beside the plan's figure.
 - The session stopped the app and deleted its Dict: `uv run modal app list`, recorded after the session, shows no app of the project, and `uv run modal dict list` no `slm-ocr-target-jobs-` Dict.
 - The rows are updated, and every relative link in the changed documents resolves.
