@@ -8,7 +8,8 @@ rasterisation, then layout detection and cropping (**two-stage**) or goes whole
 to the recogniser (**single-stage**). What is to be read is prepared by the
 recogniser, resized and encoded, before the page image is let go of. Both shapes
 read through the same recogniser interface. Assembly makes the result from what
-was read.
+was read. A caller that wants to know what is read as it is read gives an
+observer (``events``).
 
 Nothing read is not the same as nothing there (V5). Where an answer is empty, or
 layout detection finds no region on a page, the page image's ink is asked
@@ -61,6 +62,7 @@ from slm_ocr.pipeline.documents import (
     too_large,
 )
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
+from slm_ocr.pipeline.events import Observer, Teller
 from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import LayoutDetector, Region, postprocess
 from slm_ocr.pipeline.profiles import load_profile
@@ -240,6 +242,8 @@ class _Parse:
     page_images: asyncio.Semaphore
     """One permit for each page image the parse may hold."""
 
+    teller: Teller
+
 
 class Pipeline:
     """Turns documents into results, as ``config`` says.
@@ -335,7 +339,9 @@ class Pipeline:
     ) -> None:
         await self.aclose()
 
-    async def parse(self, data: bytes) -> ParseOutcome:
+    async def parse(
+        self, data: bytes, *, observer: Observer | None = None
+    ) -> ParseOutcome:
         """The result of the document in ``data``, the outcome and a report.
 
         The outcome is ``succeeded`` with no failed element, a blank document
@@ -344,12 +350,19 @@ class Pipeline:
         document that cannot be processed or one with a failed element of which
         nothing was read, whatever elements were not sent. Only a fault raises.
 
+        ``observer`` is told what is read as it is read (``events``). It changes
+        nothing of the parse. Whatever it raises ends the parse, and comes out of
+        it as it was raised.
+
         Cancelling it cancels its requests.
         """
         tally = _Tally()
+        teller = Teller(observer, self._config.layout.label_mappings)
         try:
-            pages = await self._read_pages(data, tally)
+            pages = await self._read_watched(data, tally, teller)
         except DocumentError as error:
+            if error is teller.raised:
+                raise
             return self._failed(tally, error.code, str(error))
         with tally.timing("assemble"):
             result = assemble(pages, self._config.layout.label_mappings)
@@ -420,18 +433,35 @@ class Pipeline:
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
 
-    async def _read_pages(self, data: bytes, tally: _Tally) -> list[ReadPage]:
+    async def _read_watched(
+        self, data: bytes, tally: _Tally, teller: Teller
+    ) -> list[ReadPage]:
+        """``_read_pages``, ending with what the observer raised if it did,
+        whatever else ended the reading."""
+        try:
+            return await self._read_pages(data, tally, teller)
+        except BaseException:
+            if teller.raised is None:
+                raise
+        # Outside the handler, so that what ended the reading is not its context.
+        raise teller.raised
+
+    async def _read_pages(
+        self, data: bytes, tally: _Tally, teller: Teller
+    ) -> list[ReadPage]:
         """What is read on each page of the document in ``data``."""
         with tally.timing("open"):
             document = await asyncio.to_thread(
                 open_document, data, self._config.documents
             )
         tally.pages = len(document.pages)
+        teller.opened(document.pages)
         parse = _Parse(
             document,
             tally,
             _Backlog(self._config.concurrency),
             asyncio.Semaphore(self._config.page_images),
+            teller,
         )
         failure: BaseException
         try:
@@ -464,13 +494,22 @@ class Pipeline:
             order += 1
             region = Region(label=None, box=box, score=None, order=order)
             lost.append(ReadRegion(region=region, recognition=failure))
+        parse.teller.laid_out(
+            page,
+            size,
+            [cut.region for cut in cuts] + [read.region for read in lost],
+        )
+        # What will not be read is done already.
+        for position, read in enumerate(lost, start=len(cuts) + 1):
+            parse.teller.element_done(page, size, position, read)
         async with asyncio.TaskGroup() as group:
             regions = [
-                group.create_task(self._read_region(parse, page.number, position, cut))
+                group.create_task(self._read_and_tell(parse, page, size, position, cut))
                 for position, cut in enumerate(cuts, start=1)
             ]
             # Each task holds its own payload, and only until it is done with it.
             del cuts
+        parse.teller.page_done(page.number)
         return ReadPage(
             page=page, size=size, regions=[task.result() for task in regions] + lost
         )
@@ -560,6 +599,18 @@ class Pipeline:
             cuts.append(_Cut(region, mapping.element_type, reading, ink))
         return cuts
 
+    async def _read_and_tell(
+        self,
+        parse: _Parse,
+        page: DocumentPage,
+        size: tuple[int, int],
+        position: int,
+        cut: _Cut,
+    ) -> ReadRegion:
+        read = await self._read_region(parse, page.number, position, cut)
+        parse.teller.element_done(page, size, position, read)
+        return read
+
     async def _read_region(
         self, parse: _Parse, page: int, position: int, cut: _Cut
     ) -> ReadRegion:
@@ -568,6 +619,7 @@ class Pipeline:
         payload, kind = cut.reading
         try:
             async with self._slots:
+                parse.teller.go_on()
                 # Counted as it is sent: a parse that fails part-way cancels
                 # requests the engine has had.
                 parse.tally.requests += 1

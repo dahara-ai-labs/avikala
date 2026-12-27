@@ -254,6 +254,44 @@ The code is [`_undrawn.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/
 
 `--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals (the number of characters in a page's text layer is `null` where it was not counted). It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
+## Watching a parse
+
+A program that uses the library can be told what is read as it is read, to show pages before the document is finished. It gives `parse` an **observer**, a function that is called with each event:
+
+```python
+from slm_ocr.pipeline.events import ElementDone, ParseEvent
+
+
+def observer(event: ParseEvent) -> None:
+    if isinstance(event, ElementDone):
+        print(event.id, event.status)
+
+
+outcome = await pipeline.parse(data, observer=observer)
+```
+
+The command, the worker and the targets give none. The events are frozen values, in [`events.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/events.py), and their fields are named as in `result.v1`:
+
+| Event | When | What it holds |
+|---|---|---|
+| `DocumentOpened` | Once, when the document has passed its checks. | `pages`: each page's number, size and unit. |
+| `PageLaidOut` | When a page's regions are found and cut out, before any of them is read. | `page`, and `elements`: every element the page will have, in reading order, each with its `id`, `page`, `type`, `layout_label` and `bounding_box`. |
+| `ElementDone` | When an element is read, has failed, or is one that is not sent. | The same fields, and `status`, `text`, `text_format` and `error`. |
+| `PageDone` | When every element of the page is done. | `page`. |
+
+**The order.** `DocumentOpened` comes first. Each page is laid out once, then each element it lists is done once, then the page is done once. Pages are read side by side, so their events come between one another, a later page can be done before an earlier one, and the elements of a page are done in any order. In a two-stage pipeline a blank page is laid out with no element, and a page on which [layout detection found no region](#nothing-read-is-a-failure), and which has ink, with the one element over the whole page, which is then done as failed. A page with [text that could not be drawn](#text-in-a-font-the-pdf-does-not-embed), or that could not be checked for it, lists one more element after its regions, which is done as failed before any of them. A single-stage pipeline lays out every page, a blank one too, with one element over the whole page.
+
+**What is told stays true.** An element is told once everything that can change it has happened, the look for ink among it, so it is the element of the result, field by field. One field is left out: `reading_order` counts across pages, and is not known until every page before has been laid out. It is the element's place when the elements of all pages are put one after another, in page order, each page's as `PageLaidOut` lists them. The result's `markdown` is made at the end and is not told.
+
+**How it ends.** `parse` returning or raising is the end; no event says so, and none comes after it.
+
+- A refused document tells nothing.
+- A parse that fails part-way, as on a page that cannot be rendered, leaves pages that were never laid out or never done.
+- A parse in which nothing could be read is `failed` and has no result, although every element was told: as failed, but for one that is not sent to the recogniser, which is told as `succeeded` with empty `text`.
+- Once the parse is asked to stop, by cancelling its task or by a time limit around it, nothing more is told. What was told before stays true.
+
+**The observer's side.** It is called on the event loop, one event at a time, and never from another thread. It is an ordinary function, not an `async` one, and it has to return at once: while it runs, no request is sent or answered and no page moves on, and the time it takes counts against [the time limits of the requests](#configuration) and in the report's total. Whatever can block, such as writing to a pipe or a disk, it hands to a queue. It is given copies of what was found, and cannot change the result through them. Whatever it raises, a cancellation among it, ends the parse: no further request is sent, `parse` raises that same object, also if something else failed meanwhile, and the observer is not called again. An event's representation leaves the text of the document out, but the `text` field holds it, so what an observer logs is its own care.
+
 ## Tables as a grid, and their checks
 
 Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
