@@ -1,6 +1,6 @@
 # pypdfium2 ships no type information. These are the calls that
-# `slm_ocr.pipeline.documents` and the harness's failure set make, and nothing
-# else.
+# `slm_ocr.pipeline.documents`, the harness's failure set and the maker of the
+# app's samples make, and nothing else.
 
 from collections.abc import Iterator, Sequence
 
@@ -42,6 +42,9 @@ class PdfPage:
     def close(self) -> None: ...
 
 class PdfDocument:
+    raw: object
+    @classmethod
+    def new(cls) -> PdfDocument: ...
     def __init__(self, data: bytes, /) -> None: ...
     def __len__(self) -> int: ...
     def __getitem__(self, i: int) -> PdfPage: ...
