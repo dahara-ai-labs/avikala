@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | v1.5 — 2026-12-27 (the app: D35, and JavaScript for its pages in D11 and D30) |
+| Version | v1.6 — 2026-12-27 (the app: D35, and JavaScript for its pages in D11 and D30). v1.5 — 2026-12-27 (D21: techniques without training may also be chosen after local trials). v1.4 — 2026-12-26 (D17: the launcher's deployed session may deploy a commit on `main`) |
 | Source | Three rounds of design review with the project owner, 2026-11-15 to 2026-11-16 |
 | Status | Every row is agreed. Changing one is the owner's call: raise it, then update this file and bump the version. |
 
@@ -52,7 +52,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 | D18 | **Benchmarks**: OmniDocBench v1.6 and olmOCR-bench with their official scorers, plus 50–100 permissively licensed documents of our own that include **digital pages**. The harness is trusted only after it reproduces one published score. |
 | D19 | Open-source comparison on the same GPU: Docling, MinerU, Marker, olmOCR, the PaddleOCR-VL pipeline, the GLM-OCR SDK. |
 | D20 | Hosted comparison: Mistral OCR, Azure Document Intelligence, Google Document AI and AWS Textract on a 500-page subset, capped at $25. Each provider's terms are re-read before publishing. |
-| D21 | Techniques that need no training are chosen after baseline results show where errors are. No model training in the first version. |
+| D21 | Techniques that need no training are chosen after results that show where errors are: the baseline's, or those of trials on a developer's machine with bars fixed in advance (milestone 15). No model training in the first version. |
 
 ## Operations
 
@@ -86,4 +86,4 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 | A real-GPU Kubernetes run on a hyperscaler | After milestone 10, if budget remains |
 | Distributed tracing | After milestone 9 |
 | When the S3-compatible storage backend lands | When a job needs more than 10 MB |
-| Which training-free techniques to build beyond the digital-page path | After milestone 10 |
+| Which training-free techniques to build beyond the digital-page path and the decisions of milestone 15 | After milestone 10 |
