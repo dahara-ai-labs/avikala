@@ -106,7 +106,7 @@ An empty variable counts as not set.
 
 `just modal-weights` downloads every **recogniser**'s files from the Hugging Face Hub onto the Volume `slm-ocr-weights` (Volumes v2), in one session of at most 15 minutes through the launcher and [the guard](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
 
-What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes) and Qwen 3.5 4B (11 files, 9,342,816,694 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
+What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes), Qwen 3.5 4B (11 files, 9,342,816,694 bytes) and PaddleOCR-VL-1.8 (11 files, 1,930,277,466 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
 
 Each file comes from `resolve/<commit>/` with the certificate verified, and a redirect is followed only to another https address. It is written under a temporary name, renamed once its size and SHA-256 match, and committed to the Volume. A file already there is hashed again, never trusted: it is kept if it matches and replaced if not. The marker, `.manifest-sha256`, is removed before anything changes and written last. A run that fails keeps what it had checked, so the next one downloads only the rest.
 
@@ -171,15 +171,18 @@ The command exits with 0 only once the function has answered and the app list sh
 
 ## The engines
 
-Three **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. `vllm-glm-ocr` has [run on Modal](#what-vllm-with-glm-ocr-did-on-modal); the other two have not. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
+Four **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. `vllm-glm-ocr` has [run on Modal](#what-vllm-with-glm-ocr-did-on-modal); the other three have not. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
 | `vllm-glm-ocr` | vLLM 0.36.0 | `zai-org/GLM-OCR` | 16,384 |
 | `vllm-qwen3.5-4b` | vLLM 0.36.0 | `Qwen/Qwen3.5-4B` | 20,480 |
+| `vllm-paddleocr-vl-1.8` | vLLM 0.36.0 | `PaddlePaddle/PaddleOCR-VL-1.8` | 8,192 |
 | `sglang-glm-ocr` | SGLang 1.0.1 | `zai-org/GLM-OCR` | 16,384 |
 
 Each context length holds the largest image a page can become at the 3,500 px cap, 256 tokens of prompt and the profile's `max_tokens`, which a test recomputes from the shipped recogniser profiles. A request takes one image and no video. Prefix caching and the engine's caches of processed images are off, as every crop is different, and there is no speculative decoding or multi-token prediction. vLLM takes 0.90 of the GPU's memory; batching stays at each engine's defaults. The engine is given the weights as a local path under the repository's name, and Qwen's thinking is off in the engine too.
+
+PaddleOCR-VL-1.8's card serves it with vLLM 0.19.0 and `--trust-remote-code`. vLLM 0.36.0 has the architecture built in and loads the configuration, tokenizer and image processor with Transformers' own classes, so the engine is given no such flag and the repository's Python files are not downloaded. Its weights are 1.92 GB, in bfloat16. Its table tokens need no field of a request: see [tables in OTSL](pipeline.md#tables-in-otsl).
 
 ### The container
 

@@ -76,6 +76,8 @@ class PipelineConfig(ConfigModel):
         ]
         if self.recognition.crop_margin:
             ignored.append("recognition.crop_margin")
+        if self.recognition.read_pictures:
+            ignored.append("recognition.read_pictures")
         if self.models_dir is not None:
             ignored.append("models_dir")
         if ignored:
