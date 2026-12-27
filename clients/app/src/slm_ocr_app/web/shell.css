@@ -223,6 +223,7 @@ svg.icon {
 .cover {
   flex: 1 0 auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   gap: 22px;
   padding: 34px clamp(16px, 4vw, 56px);
@@ -278,6 +279,7 @@ svg.icon {
     max-width: 100%;
 
     code {
+      min-width: 0;
       font: 1.0625rem / 46px var(--mono);
       padding: 0 18px;
       overflow-x: auto;
