@@ -87,6 +87,9 @@ def _check_label(label: str) -> None:
         raise ValueError(f"{label!r} is not a layout label")
 
 
+Box = tuple[float, float, float, float]
+
+
 @dataclass(frozen=True, kw_only=True)
 class Region:
     """An area of a page image, or the whole of it."""
@@ -96,7 +99,7 @@ class Region:
     ``LayoutConfig.label_mappings``; ``None`` for a whole page, which no layout
     detection labelled."""
 
-    box: tuple[float, float, float, float]
+    box: Box
     """``(x0, y0, x1, y1)`` in the page image's pixels, origin top left. As a
     detector returns it, it can reach past the page or be empty."""
 
@@ -106,6 +109,25 @@ class Region:
     order: int
     """The position in the page's reading order, lower first. No two regions of
     a page share one; positions need not be consecutive."""
+
+    taken: tuple[Box, ...] = ()
+    """The boxes of the regions that gave way to this picture and stick out of
+    it, which it is cropped to hold as well."""
+
+    apart: tuple[Box, ...] = ()
+    """The boxes of regions that are read themselves, which the part the crop
+    grows by leaves out. Only a picture with ``taken`` boxes has any."""
+
+    @property
+    def extent(self) -> Box:
+        """The box that holds this one and all it has ``taken``."""
+        boxes = (self.box, *self.taken)
+        return (
+            min(box[0] for box in boxes),
+            min(box[1] for box in boxes),
+            max(box[2] for box in boxes),
+            max(box[3] for box in boxes),
+        )
 
     def __post_init__(self) -> None:
         if self.label is not None:
@@ -185,8 +207,6 @@ class LayoutConfig(ConfigModel):
         return thresholds
 
 
-Box = tuple[float, float, float, float]
-
 # Not dropped for lying inside another box: a picture, a chart or a seal is read
 # apart from the text around it.
 _FIGURES = frozenset({"image", "chart", "seal"})
@@ -227,8 +247,9 @@ def postprocess(
     found = _without_duplicates(found, config, unsent)
     found = _without_listed_references(found, config.reference_containment, unsent)
     found = _without_page_sized_images(found, width, height, config, unsent)
-    found = _without_contained(found, config.containment, unsent)
-    return sorted(found, key=lambda region: region.order)
+    kept = _without_contained(found, config.containment, unsent)
+    kept = _with_what_pictures_took(found, kept, config.containment, unsent)
+    return sorted(kept, key=lambda region: region.order)
 
 
 def _score(region: Region) -> float:
@@ -356,6 +377,39 @@ def _without_contained(
             return kept
         # It takes nothing with it, so what was dropped for it is judged again.
         given_way += within
+
+
+def _with_what_pictures_took(
+    found: list[Region],
+    kept: list[Region],
+    containment: float,
+    unsent: frozenset[str],
+) -> list[Region]:
+    """``kept`` with, on each picture that is sent, what gave way to it and
+    sticks out of it. A region that another kept one holds is read with that."""
+    sent = [region for region in kept if region.label not in unsent]
+    given_way = [region for region in found if region not in kept]
+    with_taken: list[Region] = []
+    for region in kept:
+        if region.label in _FIGURES and region.label not in unsent:
+            others = [other for other in sent if other is not region]
+            taken = tuple(
+                lost.box
+                for lost in given_way
+                if inside(lost.box, region.box) >= containment
+                and inside(lost.box, region.box) < 1
+                and not any(
+                    other.label not in _FIGURES
+                    and inside(lost.box, other.box) >= containment
+                    for other in others
+                )
+            )
+            if taken:
+                region = replace(
+                    region, taken=taken, apart=tuple(other.box for other in others)
+                )
+        with_taken.append(region)
+    return with_taken
 
 
 def _outermost(

@@ -8,11 +8,12 @@ text.
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from pydantic import Field, field_validator
 
 from slm_ocr.pipeline._model import ConfigModel
@@ -128,13 +129,22 @@ class Recogniser(Protocol):
 
 
 def crop_region(
-    image: Image.Image, box: tuple[float, float, float, float], *, margin: int = 0
+    image: Image.Image,
+    box: tuple[float, float, float, float],
+    *,
+    margin: int = 0,
+    also: Sequence[tuple[float, float, float, float]] = (),
+    apart: Sequence[tuple[float, float, float, float]] = (),
 ) -> Image.Image:
     """The part of ``image`` inside ``box``, with ``margin`` pixels around it, as
     far as the page goes.
 
     ``box`` is ``(x0, y0, x1, y1)`` in pixels. A pixel it covers in part is
     taken whole. Raises ``ValueError`` if it covers no pixel of the page.
+
+    Where a box of ``also`` sticks out of that, the crop grows to hold it, and
+    in the part it grows by, what lies in a box of ``apart`` and in none of
+    ``also`` is painted white, as it is read elsewhere.
     """
     width, height = image.size
     x0, y0 = math.floor(box[0]), math.floor(box[1])
@@ -143,14 +153,39 @@ def crop_region(
     # off the page, some pixels of its own.
     if max(0, x0) >= min(width, x1) or max(0, y0) >= min(height, y1):
         raise ValueError(f"the box {box} covers no pixel of the page")
-    return image.crop(
-        (
-            max(0, x0 - margin),
-            max(0, y0 - margin),
-            min(width, x1 + margin),
-            min(height, y1 + margin),
-        )
+    shown = (
+        max(0, x0 - margin),
+        max(0, y0 - margin),
+        min(width, x1 + margin),
+        min(height, y1 + margin),
     )
+    taken = [
+        (
+            max(0, math.floor(a)),
+            max(0, math.floor(b)),
+            min(width, math.ceil(c)),
+            min(height, math.ceil(d)),
+        )
+        for a, b, c, d in also
+    ]
+    boxes = [shown, *taken]
+    left = min(box[0] for box in boxes)
+    top = min(box[1] for box in boxes)
+    right = max(box[2] for box in boxes)
+    bottom = max(box[3] for box in boxes)
+    if (left, top, right, bottom) == shown:
+        return image.crop(shown)
+    crop = image.crop((left, top, right, bottom))
+    draw = ImageDraw.Draw(crop)
+    for a, b, c, d in apart:
+        x0, y0 = max(left, math.floor(a)), max(top, math.floor(b))
+        x1, y1 = min(right, math.ceil(c)), min(bottom, math.ceil(d))
+        if x0 < x1 and y0 < y1:
+            draw.rectangle((x0 - left, y0 - top, x1 - left - 1, y1 - top - 1), "white")
+    # What the box holds and what it took are painted over by nothing.
+    for box in (*taken, shown):
+        crop.paste(image.crop(box), (box[0] - left, box[1] - top))
+    return crop
 
 
 class RecognitionConfig(ConfigModel):

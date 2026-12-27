@@ -43,7 +43,7 @@ import asyncio
 import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from importlib.metadata import version
 from types import TracebackType
@@ -166,7 +166,7 @@ class _Cut:
         """Whether there is something in the region that an answer should have
         read."""
         if self.for_page:  # It was read as the page, so it is asked as one.
-            return self.ink.in_picture(self.region.box)
+            return self.ink.in_picture(self.region.extent)
         if self.element_type is ElementType.FIGURE:
             return False
         if self.region.label is None:  # A whole page.
@@ -589,6 +589,8 @@ class Pipeline:
             if index in given_way:
                 continue
             mapping = mappings[region.label]
+            if index in pages:
+                region = self._grown(index, regions, given_way, unsent)
             reading = None
             if mapping.kind is not None and index not in unsent:
                 # The crop is not named, so that it is gone once it is prepared.
@@ -597,6 +599,8 @@ class Pipeline:
                         page_image.image,
                         region.box,
                         margin=self._config.recognition.crop_margin,
+                        also=region.taken,
+                        apart=region.apart,
                     )
                 )
                 reading = (payload, mapping.kind)
@@ -612,6 +616,35 @@ class Pipeline:
                 )
             )
         return cuts
+
+    def _grown(
+        self,
+        index: int,
+        regions: Sequence[Region],
+        given_way: frozenset[int],
+        unsent: frozenset[int],
+    ) -> Region:
+        """The image at ``index`` that is read as the page, holding what gave way
+        to it and sticks out of it."""
+        page = regions[index]
+        containment = self._config.layout.containment
+        mappings = self._config.layout.label_mappings
+        taken = tuple(
+            regions[other].box
+            for other in sorted(given_way)
+            if containment <= inside(regions[other].box, page.box) < 1
+        )
+        if not taken:
+            return page
+        apart = tuple(
+            region.box
+            for other, region in enumerate(regions)
+            if other != index
+            and other not in given_way
+            and other not in unsent
+            and mappings[cast("str", region.label)].kind is not None
+        )
+        return replace(page, taken=(*page.taken, *taken), apart=(*page.apart, *apart))
 
     def _pictures_left(
         self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
