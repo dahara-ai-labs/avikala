@@ -97,7 +97,7 @@ def test_it_prints_the_cost_and_what_the_guard_would_allow(
     assert "a ceiling of up to $32.66" in run.output
     assert "Modal's own table of rates" in run.output
     assert "L4 $0.000206" in run.output
-    assert "2026-12-23" in run.output
+    assert "2026-12-27" in run.output
     assert ledger.read_bytes() == before
 
 

@@ -111,21 +111,26 @@ class AppRow:
     tasks: str
 
 
-def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
-    """This project's apps, as ``modal app list`` has them."""
-    # Without what makes the client colour its JSON, which then cannot be read.
+def cli_environment() -> dict[str, str]:
+    """The environment Modal's command line is run in: without what makes it
+    colour its JSON, which then cannot be read."""
     environment = {
         name: value
         for name, value in os.environ.items()
         if name not in ("FORCE_COLOR", "TTY_COMPATIBLE")
     }
+    return environment | {"TERM": "dumb"}
+
+
+def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
+    """This project's apps, as ``modal app list`` has them."""
     done = subprocess.run(  # noqa: S603 - a fixed command
         [*(cli or MODAL_CLI), "app", "list", "--json"],
         capture_output=True,
         text=True,
         timeout=60,
         check=True,
-        env=environment | {"TERM": "dumb"},
+        env=cli_environment(),
         # A Ctrl-C that the launcher drops must not end the child either.
         start_new_session=True,
     )
@@ -139,6 +144,12 @@ def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
         for row in json.loads(done.stdout)
         if str(row["description"]).startswith(APP_PREFIX)
     ]
+
+
+def is_stopped(row: AppRow) -> bool:
+    """Whether the list shows ``row``'s app as stopped with no container left.
+    Right after a stop it can still show it running, or stopped with a task."""
+    return row.state == "stopped" and row.tasks == "0"
 
 
 def may_be_running(row: AppRow, name: str, app_id: str | None) -> bool:
@@ -541,10 +552,16 @@ def launch(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     out: TextIO | None = None,
+    work: Callable[[Admitted, Sequence[str]], None] | None = None,
+    show_urls: bool = True,
     until: Callable[[float], bool] | None = None,
 ) -> Ending:
     """Run ``app`` until ``limit`` has passed since it was asked to start, or
-    until Ctrl-C, SIGTERM or SIGHUP, and say which. Raises ``RefusedError``,
+    until Ctrl-C, SIGTERM or SIGHUP, and say which. With ``work``, the app is
+    stopped once that returns or raises, and it is for ``work`` to keep to the
+    deadline it is given; what it raises is raised here, after the app has
+    stopped. ``show_urls`` is off where the output must not name the workspace.
+    Raises ``RefusedError``,
     before anything starts, for a session that breaks a rule or does not fit in
     the budget, and ``NotStoppedError`` for one whose app may still be running,
     which stays open in the ledger.
@@ -564,6 +581,7 @@ def launch(
             f"spend was not read; budget {money(budget.budget)}, reserve "
             f"{money(budget.reserve)}."
         ) from error
+    guard.check_rates(app.functions)
     with _signals_as_interrupts() as hold:
         session = guard.admit(app.name, ceiling, limit)
         stopped = True
@@ -582,27 +600,35 @@ def launch(
                 f"session {session}: starting {app.name} for at most {limit}, ceiling "
                 f"{money(ceiling)}, recorded in {_from_home(guard.ledger)}"
             )
-            with app.run(Admitted(session, deadline, say, hold)) as urls:
+            admitted = Admitted(session, deadline, say, hold)
+            with app.run(admitted) as urls:
                 # Caught in here, so that the app is left the ordinary way, whatever
                 # its context does with an interrupt.
                 try:
                     say(f"{app.name} is running; Ctrl-C stops it")
-                    for url in urls:
-                        say(f"  {url}")
-                    while (seconds := left()) > 0:
-                        tick = min(seconds, _TICK_SECONDS)
-                        if until is None:
-                            sleep(tick)
-                        elif until(tick):
-                            say("the work is done: stopping")
-                            return "done"
+                    if show_urls:
+                        for url in urls:
+                            say(f"  {url}")
+                    if work is not None:
+                        work(admitted, urls)
+                    else:
+                        while (seconds := left()) > 0:
+                            tick = min(seconds, _TICK_SECONDS)
+                            if until is None:
+                                sleep(tick)
+                            elif until(tick):
+                                say("the work is done: stopping")
+                                return "done"
                 except KeyboardInterrupt:
                     say("interrupted: stopping")
                     return "interrupt"
                 finally:
                     hold()
-                say("the session limit is reached: stopping")
-            return "limit"
+                if work is None:
+                    say("the session limit is reached: stopping")
+                else:
+                    say("the work is done: stopping")
+            return "limit" if work is None else "done"
         except KeyboardInterrupt:
             say("interrupted while the app was starting or stopping")
             return "interrupt"

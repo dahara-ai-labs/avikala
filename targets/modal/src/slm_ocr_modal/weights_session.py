@@ -17,6 +17,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Protocol, TextIO, cast
 
@@ -27,6 +28,7 @@ from slm_ocr_modal.budget import (
     CostSummary,
     RefusedError,
     guard_from_environment,
+    modal_rate_table,
     modal_summary,
     weights_resources,
 )
@@ -93,6 +95,7 @@ def main(
     build: Build = weights_download,
     ledger: Path | None = None,
     summary: Callable[[datetime], CostSummary] = modal_summary,
+    rates: Callable[[], Mapping[str, Decimal]] = modal_rate_table,
     clock: Callable[[], datetime] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
@@ -105,10 +108,12 @@ def main(
     say = printer(out)
     try:
         guard = (
-            guard_from_environment(environment, ledger=ledger, summary=summary)
+            guard_from_environment(
+                environment, ledger=ledger, summary=summary, rates=rates
+            )
             if clock is None
             else guard_from_environment(
-                environment, ledger=ledger, summary=summary, clock=clock
+                environment, ledger=ledger, summary=summary, clock=clock, rates=rates
             )
         )
     except RefusedError as error:
