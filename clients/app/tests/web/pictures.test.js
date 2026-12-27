@@ -187,3 +187,62 @@ test("a part cut from a page takes a wider picture of it, held or coming", async
     [1600, 2000],
   );
 });
+
+test("what is on the screen is asked for before what was scrolled past", async () => {
+  let front = 1;
+  const pictures = store({
+    atOnce: 1,
+    limit: 12,
+    rank: (page) => Math.abs(page - front),
+  });
+  const held = [1, 2, 3, 9].map((page) => [page, holder()]);
+  for (const [page, one] of held) pictures.show(one, { page, width: 800 }, one.on);
+
+  front = 9;
+  await pictures.arrive();
+
+  // The first was on its way already.
+  assert.deepEqual(
+    pictures.asked.map((one) => one.page),
+    [1, 9, 3, 2],
+  );
+});
+
+test("thumbnails take one place on the way, so that a page need not wait", () => {
+  const pictures = store({ atOnce: 2, limit: 12 });
+  for (const page of [1, 2, 3]) {
+    const thumb = holder();
+    pictures.show(thumb, { page, width: 200, thumb: true }, thumb.on);
+  }
+  assert.equal(pictures.asked.length, 1);
+
+  const paper = holder();
+  pictures.show(paper, { page: 7, width: 800 }, paper.on);
+
+  assert.deepEqual(
+    pictures.asked.map((one) => one.page),
+    [1, 7],
+  );
+});
+
+test("with no room, a page nearer the screen takes the place of a farther one", async () => {
+  let front = 1;
+  const pictures = store({ limit: 2, rank: (page) => Math.abs(page - front) });
+  const held = new Map([1, 2, 3].map((page) => [page, holder()]));
+  for (const [page, one] of held) pictures.show(one, { page, width: 800 }, one.on);
+  await pictures.arrive();
+  assert.equal(held.get(3).shown.url, undefined);
+
+  front = 3;
+  pictures.reorder();
+  await pictures.arrive();
+
+  assert.equal(held.get(1).shown.url, null);
+  assert.ok(held.get(3).shown.url);
+  assert.equal(pictures.made.size, 2);
+  // And settles: nothing is taken back and forth.
+  const asked = pictures.asked.length;
+  pictures.reorder();
+  await pictures.arrive();
+  assert.equal(pictures.asked.length, asked);
+});

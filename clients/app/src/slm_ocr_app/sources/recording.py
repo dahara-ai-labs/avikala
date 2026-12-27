@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 from slm_ocr_app.shapes import Document, Listed, Page
-from slm_ocr_app.sources import AsRead, Picture
+from slm_ocr_app.sources import AsRead, Picture, Wanted
 
 SAMPLES = Path(__file__).resolve().parents[3] / "samples"
 """The sample recordings of a checkout. An installed package has none."""
@@ -68,7 +68,9 @@ class Recording:
         document = hashlib.sha256(path.read_bytes()).hexdigest()
         return AsRead(f"sha256:{document}", f"sha256:{result.hexdigest()}", pages)
 
-    async def picture(self, number: int, width: int | None) -> Picture | None:
+    async def picture(
+        self, number: int, width: int | None, wanted: Wanted, again: bool
+    ) -> Picture | None:
         """The picture as it was recorded, whatever the width asked for."""
         for suffix, media_type in _PICTURES.items():
             path = self._folder / "pages" / f"{number}{suffix}"

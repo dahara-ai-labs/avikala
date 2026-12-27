@@ -2,7 +2,7 @@
 interface; behind it is a source for each way a document got here: an opened
 result, a recording, and from 14.5 the library that reads here."""
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -15,14 +15,21 @@ class Picture:
     media_type: str
 
 
+type NoPicture = Literal["gone", "changed", "failed", "dropped"]
+
+# Whether whoever asked for a picture still waits for it.
+type Wanted = Callable[[], Awaitable[bool]]
+
+
 class PictureError(Exception):
     """A page whose picture cannot be had: ``gone``, its document's file is no
     longer there; ``changed``, the file is another now; ``failed``, it could not
-    be drawn."""
+    be drawn; ``dropped``, it was not drawn, as nobody waits for it any more or
+    the app is stopping."""
 
-    def __init__(self, reason: Literal["gone", "changed", "failed"]) -> None:
+    def __init__(self, reason: NoPicture) -> None:
         super().__init__(reason)
-        self.reason: Literal["gone", "changed", "failed"] = reason
+        self.reason: NoPicture = reason
 
 
 @dataclass(frozen=True)
@@ -60,7 +67,11 @@ class Source(Protocol):
         read."""
         ...
 
-    async def picture(self, number: int, width: int | None) -> Picture | None:
+    async def picture(
+        self, number: int, width: int | None, wanted: Wanted, again: bool
+    ) -> Picture | None:
         """The picture of a page, about ``width`` pixels wide if given, or ``None``
-        for a page it does not have; ``PictureError``."""
+        for a page it does not have; ``PictureError``. ``wanted`` says, when its
+        turn to be drawn comes, whether it is still to be. ``again`` asks once
+        more for one that could not be drawn."""
         ...

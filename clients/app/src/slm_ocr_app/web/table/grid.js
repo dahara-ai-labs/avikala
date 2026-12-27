@@ -15,7 +15,9 @@
  * @property {boolean} absent
  * @property {"col" | "colgroup" | "row" | "rowgroup"} [scope] Of a header cell.
  *
- * @typedef {{ number: number, head: boolean, places: Place[] }} Row
+ * @typedef {{ number: number, head: boolean, closes: boolean, places: Place[] }} Row
+ *   `head`: of the table's head. `closes`: the last of the header rows of a table
+ *   that is drawn without one.
  * @typedef {{ row: number, column: number }} At A place of the grid.
  */
 
@@ -84,7 +86,19 @@ export function layout(table, most = MOST_PLACES) {
     }
     if (number > 1 && drawn + places.length > most) break;
     drawn += places.length;
-    rows.push({ number, head: number <= table.header_rows, places });
+    rows.push({ number, head: false, closes: false, places });
+  }
+  // A browser ends a span at the end of a table's head, and would then set values
+  // under other columns: a table with a cell that reaches past its header rows has
+  // no head of its own.
+  const headed = rows
+    .slice(0, table.header_rows)
+    .every(({ number, places }) =>
+      places.every((place) => number + place.rowSpan - 1 <= table.header_rows),
+    );
+  for (const row of rows) {
+    row.head = headed && row.number <= table.header_rows;
+    row.closes = !headed && row.number === table.header_rows;
   }
   for (const { places } of rows) {
     for (const place of places)

@@ -6,8 +6,9 @@ outside the repository: its prediction, the result's Markdown as ``slm-ocr
 parse`` writes it (C117), and a record of how it went.
 
 A page's record is **terminal** when the parse succeeded, when the document was
-refused, or when every failed region was cut off by the token limit. It is
-**retried** when a region failed otherwise, or the pipeline itself faulted: the
+refused, or when every failed element was cut off by the token limit or is one
+of which nothing was read (an empty answer, or no region on an inked page). It
+is **retried** when a region failed otherwise, or the pipeline itself faulted: the
 page is parsed again on resuming, and after it has been retried in three runs its
 last outcome is kept, as a failure. A record counts only for the same input and
 the same configuration hash.
@@ -100,8 +101,8 @@ class Record(BaseModel):
     terminal: bool
     outcome: Literal["succeeded", "cut_off", "refused", "failed"]
     kind: str | None
-    """Why a terminal page did not succeed: ``cut_off``, a refusal's error code
-    or ``retries_exhausted``."""
+    """Why a terminal page did not succeed: ``cut_off``, ``nothing_read``, a
+    refusal's error code or ``retries_exhausted``."""
     retried: tuple[str, ...]
     """What each run that retried the page ended in: ``engine`` for a region the
     engine did not read, ``fault`` for a fault of the pipeline."""
@@ -450,6 +451,12 @@ def _attempt(
         elif failures and all(failure.cut_off for failure in failures):
             outcome, kind = "cut_off", "cut_off"
             message = failures[0].message
+        elif failures and all(
+            failure.cut_off or failure.nothing_read for failure in failures
+        ):
+            # Parsed again, the page is expected to give the same.
+            outcome, kind = "failed", "nothing_read"
+            message = next(f.message for f in failures if f.nothing_read)
         else:
             terminal, outcome = False, "failed"
             message = next(

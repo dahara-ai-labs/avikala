@@ -23,6 +23,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import FrameType
 from typing import Any, Literal, Protocol, TextIO, cast
 
@@ -62,7 +63,7 @@ _STOP_SIGNALS = tuple(
     each for each in signal.Signals if each.name in ("SIGTERM", "SIGHUP")
 )
 
-Ending = Literal["limit", "interrupt"]
+Ending = Literal["done", "limit", "interrupt"]
 
 
 class NotStoppedError(Exception):
@@ -151,7 +152,8 @@ def may_be_running(row: AppRow, name: str, app_id: str | None) -> bool:
 
 
 class _StillListedError(Exception):
-    """The app list still shows an app of the session as not stopped."""
+    """The app list is not yet as that of a session that is over. The message
+    says how: something to wait for, not a failure."""
 
 
 @dataclass(frozen=True)
@@ -170,17 +172,28 @@ def confirm_stopped(
     say: Callable[[str], None],
     sleep: Callable[[float], None],
 ) -> Confirmation:
-    """Read the app list until no row of it is ``running``, and print this
-    project's apps as it last had them."""
+    """Read the app list until no row of it is ``running``, and no stopped app of
+    it has a task left, and print this project's apps as it last had them.
+
+    A stopped app starts nothing more, so one whose task is still ending at the
+    last look counts as stopped."""
     rows: Sequence[AppRow] | None = None
 
     def look() -> None:
         nonlocal rows
         rows = listing()
         if any(map(running, rows)):
-            raise _StillListedError
+            raise _StillListedError("the app list still shows it running")
+        if any(row.state == "stopped" and row.tasks != "0" for row in rows):
+            raise _StillListedError("a container of a stopped app is still ending")
 
     stopped = retrying(look, "confirming that no app of this session runs", say, sleep)
+    if not stopped and rows is not None and not any(map(running, rows)):
+        stopped = True
+        say(
+            "a container was still ending at the last look; its app is stopped. "
+            f"Check `{LIST_APPS}`."
+        )
     if rows is None:
         say(f"the app list could not be read: run `{LIST_APPS}`")
     else:
@@ -376,6 +389,9 @@ def retrying(
             sleep(delay)
         try:
             action()
+        except _StillListedError as waiting:
+            say(f"{waiting}: look {attempt} of {len(RETRY_DELAYS)}")
+            continue
         # Whatever it failed with, the next attempt may go through.
         except Exception as error:
             say(
@@ -498,6 +514,14 @@ def _signals_as_interrupts() -> Generator[Callable[[], None]]:
             signal.signal(each, signal.SIG_DFL if handler is None else handler)
 
 
+def _from_home(path: Path) -> str:
+    """``path``, with the home folder, which names the user, as ``~``."""
+    try:
+        return f"~/{path.relative_to(Path.home()).as_posix()}"
+    except ValueError:
+        return str(path)
+
+
 def printer(stream: TextIO) -> Callable[[str], None]:
     """Prints a line to ``stream``. A terminal that has closed must not change how
     an app is left."""
@@ -517,12 +541,17 @@ def launch(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     out: TextIO | None = None,
+    until: Callable[[float], bool] | None = None,
 ) -> Ending:
     """Run ``app`` until ``limit`` has passed since it was asked to start, or
     until Ctrl-C, SIGTERM or SIGHUP, and say which. Raises ``RefusedError``,
     before anything starts, for a session that breaks a rule or does not fit in
     the budget, and ``NotStoppedError`` for one whose app may still be running,
-    which stays open in the ledger."""
+    which stays open in the ledger.
+
+    ``until`` is for an app with work that ends: given a number of seconds, it
+    waits at most that long and says whether the work is done, and the app is
+    then stopped. What it raises stops the app and is raised again."""
     say = printer(out or sys.stdout)
 
     budget = guard.require_budget()
@@ -551,7 +580,7 @@ def launch(
 
             say(
                 f"session {session}: starting {app.name} for at most {limit}, ceiling "
-                f"{money(ceiling)}, recorded in {guard.ledger}"
+                f"{money(ceiling)}, recorded in {_from_home(guard.ledger)}"
             )
             with app.run(Admitted(session, deadline, say, hold)) as urls:
                 # Caught in here, so that the app is left the ordinary way, whatever
@@ -561,7 +590,12 @@ def launch(
                     for url in urls:
                         say(f"  {url}")
                     while (seconds := left()) > 0:
-                        sleep(min(seconds, _TICK_SECONDS))
+                        tick = min(seconds, _TICK_SECONDS)
+                        if until is None:
+                            sleep(tick)
+                        elif until(tick):
+                            say("the work is done: stopping")
+                            return "done"
                 except KeyboardInterrupt:
                     say("interrupted: stopping")
                     return "interrupt"

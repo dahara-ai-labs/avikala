@@ -7,6 +7,7 @@ became anything but text is found wherever it went.
 """
 
 import json
+import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,8 +22,11 @@ from browser.viewer_support import screenshots, shoot
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, running
 
-# The most a case may take to be shown, and the next key press to be answered.
-_SECONDS = 5.0
+# The most a case may take to be shown, and the next key press to be answered. The
+# app is held to 5 s. CI's runners are shared and have a few slower cores: the same
+# case took over twice as long on a busy developer's machine as on an idle one, so
+# there the limit is twice as much.
+_SECONDS = 10.0 if os.environ.get("CI") else 5.0
 
 _RLO = "\u202e"
 
@@ -62,17 +66,32 @@ _REFUSED = [
     '\\char"202E zq7',
     "\\text{zq7 \u202e 321}",
     r"zq7 = 50% of it",
-    "{" * 2000 + "zq7" + "}" * 2000,
-    r"\sqrt{" * 500 + "zq7" + "}" * 500,
-    r"\left(" * 3000 + "zq7",
+    # What would draw over other words, or leave some unseen.
+    r"\smash{\raisebox{2.3em}{\rule{26em}{1.1em}}} zq7",
+    r"\smash[b]{\raisebox{-1.6em}{\kern2em zq7}}",
+    r"\kern-7em\rule{7em}{1.1em} zq7",
+    r"100\mathrlap{\kern-1.5em 9} zq7",
+    r"1\llap{9} zq7",
+    r"\phantom{zq7}y",
+    r"\colorbox{black}{zq7}",
+    r"\rule{1000000em}{1000000em} zq7",
+    r"\hspace{1000000em} zq7",
+]
+
+# Nested about and far past what is drawn, each with what is said of it. The last
+# two are within what reaches Temml: one just drawn, one that it gives up on.
+_DEEP = [
+    ("{" * 2000 + "zq7" + "}" * 2000, "nested too deeply"),
+    (r"\sqrt{" * 500 + "zq7" + "}" * 500, "nested too deeply"),
+    (r"\left(" * 3000 + "zq7", "too long"),
+    (r"\sqrt{" * 39 + "zq7" + "}" * 39, "drawn"),
+    (r"\left(" * 700 + "zq7", "could not be drawn"),
 ]
 _DRAWN = [
     r"\pmb{zq7}",
     r"\text{<img src=x onerror=zq7>}",
     r"\verb|<script>zq7</script>|",
-    r"\color{white}{zq7} \colorbox{black}{zq7}",
-    r"\rule{1000000em}{1000000em} zq7",
-    r"\hspace{1000000em} zq7",
+    r"\color{white}{zq7}",
 ]
 
 _KINDS = [
@@ -128,8 +147,6 @@ def _matrix() -> list[dict[str, Any]]:
             )
         )
     for latex in [*_REFUSED, *_DRAWN]:
-        if len(latex) > 100:
-            continue
         made.append(element(0, type="formula", text=latex, text_format="latex"))
         made.append(element(0, text=f"Inline ${latex}$ math."))
     return _numbered(made)
@@ -146,7 +163,7 @@ def _whole() -> dict[str, Any]:
             f"| zq7 |\n|---|\n| {text} |",
             f"```\n{text}\n```",
         ]
-    parts += [f"$${latex}$$" for latex in [*_REFUSED, *_DRAWN] if len(latex) <= 100]
+    parts += [f"$${latex}$$" for latex in [*_REFUSED, *_DRAWN]]
     return element(
         0,
         2,
@@ -276,15 +293,16 @@ def test_every_hostile_string_is_shown_as_text(
         shoot(tab, screenshots(browser_name, "hostile-matrix"))
 
         for latex in _REFUSED:
-            if len(latex) > 100:
-                continue
-            for part in [
-                first.locator(".part.formula").filter(has_text=_readable(latex)),
-                first.locator(".part.paragraph").filter(has_text=_readable(latex)),
-            ]:
-                expect(part.first.locator(".source").first).to_be_visible()
-                expect(part.first).to_contain_text("This formula could not be drawn.")
-                expect(part.first.locator("math")).to_have_count(0)
+            shown = _readable(latex)
+            formula = first.locator(".part.formula").filter(has_text=shown).first
+            expect(formula.locator(".source").first).to_be_visible()
+            expect(formula).to_contain_text("This formula could not be drawn.")
+            expect(formula.locator("math")).to_have_count(0)
+            # In a line of text it is not drawn either: where it holds words it
+            # is not taken for math at all, and stands as read.
+            line = first.locator(".part.paragraph").filter(has_text=shown).first
+            expect(line).to_be_visible()
+            expect(line.locator("math")).to_have_count(0)
         expect(first.locator(".tex.is-drawn").first).to_be_attached()
         # A formula's own colours do not hide a part of it.
         assert page.evaluate(
@@ -462,3 +480,27 @@ def test_the_matrix_is_what_it_says() -> None:
 
     for text in _TEXTS:
         assert made.count(json.dumps(text)[1:-1]) >= len(_KINDS) + 3
+    # Each formula as a formula, in text and on the page read whole.
+    for latex in [*_REFUSED, *_DRAWN]:
+        assert made.count(json.dumps(latex)[1:-1]) >= 3, latex
+
+
+def test_nesting_past_what_is_drawn_is_said(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    elements = [
+        element(at, type="formula", text=latex, text_format="latex", id=f"d{at}")
+        for at, (latex, _) in enumerate(_DEEP)
+    ]
+    tab = open_tab()
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        page = tab.page
+        _shown_and_answering(page, app, browser_name, "deeply nested formulas")
+        for at, (latex, said) in enumerate(_DEEP):
+            found = page.locator(f'.page[data-page="1"] .part[data-at="{at}"]')
+            if said == "drawn":
+                expect(found.locator(".tex.is-drawn")).to_have_count(1)
+                continue
+            expect(found.locator(".why")).to_contain_text(said)
+            expect(found.locator(".source, pre.formula")).to_have_text(latex)
+        _assert_nothing_came_of_it(tab, app)

@@ -6,8 +6,7 @@ import { sentence } from "./figure/words.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { verdict } from "./state.js";
-import { cutText } from "./text/limits.js";
-import { marked } from "./text/marked.js";
+import { marked, markedUpTo } from "./text/marked.js";
 import { nameOf } from "./text/text.js";
 import { html, nothing } from "./vendor/lit-html/lit-html.js";
 
@@ -64,9 +63,10 @@ function peek([x0, , x1]) {
 function ofElement({ chosen, marked: checked, larger, pictured, showLarger }) {
   const { element, page, cell } = chosen;
   const whole = element.whole_page === true;
-  const zoom = whole
-    ? nothing
-    : html`<button class="button plain" type="button" @click=${showLarger}>
+  const zoom =
+    whole || !pictured
+      ? nothing
+      : html`<button class="button plain" type="button" @click=${showLarger}>
         ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
       </button>`;
   const acts = html`<div class="acts">${zoom}<div class="place" data-place="actions">${place("actions", chosen)}</div></div>`;
@@ -76,7 +76,7 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger }) {
         <h2 class="cut">Not read</h2>
         <span class="quiet">page ${page}</span>
       </div>
-      <p class="reason" dir="auto">This part could not be read: ${marked(cutText(element.error ?? "", 500).text)}</p>
+      <p class="reason" dir="auto">This part could not be read: ${markedUpTo(element.error ?? "", 500)}</p>
       ${pictured && !whole ? peek(element.box) : nothing}
       ${acts}`;
   }

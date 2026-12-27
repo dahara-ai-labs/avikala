@@ -72,7 +72,7 @@
  * @property {number} row
  * @property {number} column
  * @property {string} text
- * @property {boolean} [header]
+ * @property {true} [header]
  * @property {number} [row_span]
  * @property {number} [column_span]
  *

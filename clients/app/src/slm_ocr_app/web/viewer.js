@@ -43,6 +43,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} textFilled
  * @property {boolean} thumbFilled
  * @property {boolean} [undrawn] Its picture could not be drawn.
+ * @property {boolean} [unfetched] Its picture waits for an app that answers.
  */
 
 /**
@@ -54,6 +55,8 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // The pipeline draws no page wider than this.
 const WIDEST = 3500;
 const STILL_OPENING = 500;
+// How often an app that has stopped is looked for.
+const LOOK_AGAIN = 2000;
 
 const PROBLEMS = {
   gone: "The file is no longer where it was, so its pages cannot be shown. What was read is kept, on the right.",
@@ -94,6 +97,15 @@ export function openViewer({ container, id, key, send, noKey }) {
   let hovered = null;
   /** @type {keyof typeof PROBLEMS | null} */
   let problem = null;
+  /** @type {"stopped" | "no_key" | null} Why the app no longer answers. */
+  let lost = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let looking;
+  // How often a call failed while the app answered.
+  let misses = 0;
+  /** @type {Set<number>} Pages whose text could not be had. */
+  const unread = new Set();
+  let reading = false;
   /** @type {"text" | "page"} */
   let side = "text";
   let zoom = 1;
@@ -102,6 +114,9 @@ export function openViewer({ container, id, key, send, noKey }) {
   let turn = 0;
   /** @type {HTMLElement | undefined} The pane the person is scrolling. */
   let leader;
+  /** @type {Frame | undefined} The page last jumped to: its text is held at the
+   *   top while what is around it fills, until the person moves. */
+  let jumped;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   let ribbonAsked = false;
@@ -109,8 +124,14 @@ export function openViewer({ container, id, key, send, noKey }) {
   let watches = [];
   /** @type {ResizeObserver | undefined} */
   let sizes;
+  // The page on the screen, whose picture and whose neighbours' come first.
+  let front = 1;
+  /** @type {Set<number>} Pages asked to be drawn once more, until they are. */
+  const retrying = new Set();
   const pictures = pictureStore({
-    load: (page, width, signal) => fetchPicture(key, send, id, page, width, signal),
+    load: (page, width, signal) =>
+      fetchPicture(key, send, id, page, width, signal, retrying.has(page)),
+    rank: (page) => Math.abs(page - front),
   });
 
   /** @param {string} selector */
@@ -142,6 +163,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     );
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return noKey();
+    // It may come back, with the same key.
+    if (found.kind === "gone") again = setTimeout(load, LOOK_AGAIN);
     if (found.kind !== "ok") {
       cover(
         found.kind === "missing"
@@ -193,11 +216,12 @@ export function openViewer({ container, id, key, send, noKey }) {
       <header class="masthead">
         <a class="button plain icon" href="#" aria-label="Documents" title="Documents">${icon("back")}</a>
         <div class="name">
-          <h1 dir="auto">${marked(cutText(opened.name, 300).text)}</h1>
+          <h1 dir="auto">${marked(opened.name)}</h1>
           <span class="quiet">${about.filter(Boolean).join(", ")}</span>
         </div>
         <div class="place" data-place="remote">${place("remote", opened)}</div>
         <div class="place" data-place="views">${place("views", opened)}</div>
+        ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
         <div class="rest">
           <div class="place" data-place="progress">${place("progress", opened)}</div>
           <div class="place" data-place="found">${place("found", opened)}</div>
@@ -211,18 +235,9 @@ export function openViewer({ container, id, key, send, noKey }) {
         ${tab("text", "Text")} ${tab("page", "Page")}
       </nav>
       <main class="desk">
-        <nav class="strip" aria-label="Pages">
-          ${opened.pages.map(
-            // Each frame is one element with no space in it: there is one of each
-            // for every page of the document (C321).
-            (page) => html`<button class="thumb" type="button" data-page=${page.number}
-              aria-label=${`Page ${page.number}`} @click=${() => goToPage(page.number)}></button>`,
-          )}
-        </nav>
+        <nav class="strip" aria-label="Pages"></nav>
         <div class="pane pagepane">
-          <div class="scroll pages" tabindex="0" role="region" aria-label="The page as it was sent">
-            ${opened.pages.map((page) => html`<div class="paper" data-page=${page.number}></div>`)}
-          </div>
+          <div class="scroll pages" tabindex="0" role="region" aria-label="The page as it was sent"></div>
           <div class="zoom" role="group" aria-label="Size of the page">
             <button class="button plain icon" type="button" aria-label="Smaller"
               ?disabled=${zoom <= ZOOMS[0]} @click=${() => stepZoom(-1)}>${icon("minus")}</button>
@@ -247,12 +262,7 @@ export function openViewer({ container, id, key, send, noKey }) {
           </div>
         </div>
         <div class="pane textpane">
-          <div class="scroll texts read" tabindex="0" role="region" aria-label="What was read">
-            ${opened.pages.map(
-              (page) => html`<section class="page" data-page=${page.number}
-                aria-label=${`Page ${page.number}`}></section>`,
-            )}
-          </div>
+          <div class="scroll texts read" tabindex="0" role="region" aria-label="What was read"></div>
         </div>
         <section class="dock" aria-label="The place you are at"></section>
         <svg class="bands" aria-hidden="true"></svg>
@@ -261,16 +271,100 @@ export function openViewer({ container, id, key, send, noKey }) {
     </div>`;
   }
 
+  /** What is said of an app that no longer answers. @param {DocumentShape} opened */
+  function saidLost(opened) {
+    if (lost === "no_key") {
+      return "The app was started again, and this page's key is from before. Open the address it printed; what you see here is all this page can show.";
+    }
+    const command =
+      opened.source === "opened"
+        ? "slm-ocr app DOCUMENT --result RESULT.json"
+        : "slm-ocr app";
+    return html`The app has stopped; what you see is kept. To go on, start it again in a
+      terminal with <code>${command}</code> and open the address it prints. If it comes
+      back with this page's key, the page carries on by itself.`;
+  }
+
+  // --- When a call fails ---
+
+  /** A call failed: see whether the app is there, at once the first time. */
+  function trouble() {
+    if (looking !== undefined || lost || leaving.signal.aborted) return;
+    looking = setTimeout(look, misses ? Math.min(8000, 1000 * 2 ** misses) : 0);
+  }
+
+  async function look() {
+    const found = await ask(key, send, "/api/state");
+    looking = undefined;
+    if (leaving.signal.aborted) return;
+    if (found.kind === "no_key") return sayLost("no_key");
+    if (found.kind !== "ok") {
+      sayLost("stopped");
+      looking = setTimeout(look, LOOK_AGAIN);
+      return;
+    }
+    if (lost) sayLost(null);
+    // It answers, so what failed was that call: it is asked again, less and less often.
+    else misses += 1;
+    recover();
+  }
+
+  /** @param {typeof lost} why */
+  function sayLost(why) {
+    if (why === lost) return;
+    lost = why;
+    if (!why) {
+      misses = 0;
+      unread.clear();
+    }
+    draw();
+    redraw();
+    drawDock();
+    ribbon();
+  }
+
+  /** Ask again for what the screen lacks. */
+  function recover() {
+    for (const frame of frames) {
+      if (frame.unfetched) {
+        frame.unfetched = false;
+        if (frame.paperFilled) drawPaper(frame);
+        if (frame.textFilled) drawText(frame);
+      } else if (frame.textFilled) drawFigures(frame);
+      if (frame.thumbFilled && frame.thumb.querySelector("img")?.hidden)
+        drawThumb(frame);
+      if (frame.paperFilled || frame.textFilled) ensure(frame.number);
+    }
+    drawDock();
+    readAhead();
+  }
+
   /** Once the desk stands: give every page its place and watch what is near. */
   function begin() {
     if (!shown) return;
-    const papers = container.querySelectorAll(".paper");
-    const texts = container.querySelectorAll(".texts > .page");
-    const thumbs = container.querySelectorAll(".thumb");
-    frames = shown.pages.map(({ number, width, height, unit }, index) => {
-      const paper = /** @type {HTMLElement} */ (papers[index]);
-      const text = /** @type {HTMLElement} */ (texts[index]);
-      const thumb = /** @type {HTMLElement} */ (thumbs[index]);
+    const [strip, pages, texts] = [one(".strip"), one(".pages"), one(".texts")];
+    // Made here and not by the template, which would add comments of its own to
+    // each: there is one of each for every page of the document (C321).
+    const made = (
+      /** @type {string} */ tag,
+      /** @type {string} */ name,
+      /** @type {number} */ number,
+      /** @type {Element} */ parent,
+    ) => {
+      const node = document.createElement(tag);
+      node.className = name;
+      node.dataset.page = String(number);
+      parent.append(node);
+      return node;
+    };
+    frames = shown.pages.map(({ number, width, height, unit }) => {
+      const paper = made("div", "paper", number, pages);
+      const text = made("section", "page", number, texts);
+      text.setAttribute("aria-label", `Page ${number}`);
+      const thumb = made("button", "thumb", number, strip);
+      thumb.setAttribute("type", "button");
+      thumb.setAttribute("aria-label", `Page ${number}`);
+      thumb.addEventListener("click", () => goToPage(number), listen);
       paper.style.setProperty("aspect-ratio", `${width} / ${height}`);
       // The small page is 50 px wide, over its number.
       thumb.style.setProperty(
@@ -301,10 +395,14 @@ export function openViewer({ container, id, key, send, noKey }) {
     ];
     for (const pane of [one(".pages"), one(".texts")]) {
       for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-        pane.addEventListener(type, () => (leader = pane), {
-          ...listen,
-          passive: true,
-        });
+        pane.addEventListener(
+          type,
+          () => {
+            leader = pane;
+            jumped = undefined;
+          },
+          { ...listen, passive: true },
+        );
       }
       pane.addEventListener(
         "scroll",
@@ -349,26 +447,33 @@ export function openViewer({ container, id, key, send, noKey }) {
     return observer;
   }
 
+  // What is filled has one rule (C321): a page's picture with its boxes, and its
+  // text, are there while its place is near its pane, or while it holds what is
+  // chosen. `settle` alone fills and empties them. Whatever scrolls a pane is
+  // told by the observers, and whatever changes the choice tells it here.
+
+  /** @param {Frame} frame */
+  function settle(frame) {
+    const held = chosen?.page === frame.number;
+    const paper = held || frame.paperNear;
+    const text = held || frame.textNear;
+    if (paper && !frame.paperFilled) drawPaper(frame);
+    else if (!paper && frame.paperFilled) emptyPaper(frame);
+    if (text && !frame.textFilled) drawText(frame);
+    else if (!text && frame.textFilled) emptyText(frame);
+    if (paper || text) ensure(frame.number);
+  }
+
   /** @param {Frame} frame @param {boolean} near */
   function paperNear(frame, near) {
     frame.paperNear = near;
-    if (near && !frame.paperFilled) {
-      drawPaper(frame);
-      ensure(frame.number);
-    } else if (!near && frame.paperFilled && chosen?.page !== frame.number) {
-      emptyPaper(frame);
-    }
+    settle(frame);
   }
 
   /** @param {Frame} frame @param {boolean} near */
   function textNear(frame, near) {
     frame.textNear = near;
-    if (near && !frame.textFilled) {
-      drawText(frame);
-      ensure(frame.number);
-    } else if (!near && frame.textFilled && chosen?.page !== frame.number) {
-      emptyText(frame);
-    }
+    settle(frame);
   }
 
   /** @param {Frame} frame @param {boolean} near */
@@ -417,7 +522,13 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (!coming) {
       coming = ask(key, send, `${documentPath(id)}/pages/${number}`).then((answer) => {
         loading.delete(number);
-        if (leaving.signal.aborted || answer.kind !== "ok") return undefined;
+        if (leaving.signal.aborted) return undefined;
+        if (answer.kind !== "ok") {
+          unread.add(number);
+          trouble();
+          return undefined;
+        }
+        unread.delete(number);
         data.set(number, /** @type {PageShape} */ (answer.value));
         arrived(number);
         return data.get(number);
@@ -429,11 +540,17 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   /** Every page's text, in order, so that the strip and the keys know them all. */
   async function readAhead() {
+    if (reading) return;
+    reading = true;
     let next = 1;
     const take = async () => {
-      while (next <= frames.length && !leaving.signal.aborted) await ensure(next++);
+      while (next <= frames.length && !lost && !leaving.signal.aborted) {
+        const number = next++;
+        if (!unread.has(number)) await ensure(number);
+      }
     };
     await Promise.all([take(), take()]);
+    reading = false;
   }
 
   /** @param {number} number */
@@ -462,21 +579,44 @@ export function openViewer({ container, id, key, send, noKey }) {
    * @param {number} wide
    * @param {boolean} [thumb]
    */
-  function want(image, number, wide, thumb = false, atLeast = false) {
-    pictures.show(image, { page: number, width: wide, thumb, atLeast }, (url, why) => {
+  function want(image, number, wide, thumb = false, figure = false) {
+    // A figure is cut from a picture at least as wide, such as the page's own.
+    const asked = { page: number, width: wide, thumb, atLeast: figure };
+    pictures.show(image, asked, (url, why) => {
       if (url) {
         image.src = url;
         image.hidden = false;
-        return;
+      } else {
+        image.removeAttribute("src");
+        image.hidden = true;
       }
-      image.removeAttribute("src");
-      image.hidden = true;
-      if (why) noPicture(number, why);
+      if (why) noPicture(number, why, thumb || figure, Boolean(url));
+      else if (url && !thumb && !figure && retrying.delete(number)) {
+        // Its small picture can be had again too.
+        const frame = frames[number - 1];
+        if (frame.thumbFilled) drawThumb(frame);
+      }
     });
   }
 
-  /** @param {number} number @param {string} why */
-  function noPicture(number, why) {
+  /**
+   * @param {number} number
+   * @param {string} why
+   * @param {boolean} aside Whether what asked was not the page: a small picture,
+   *   or a figure's part of it.
+   * @param {boolean} shown Whether what asked still shows a picture of the page.
+   */
+  function noPicture(number, why, aside, shown) {
+    if (why === "stopped" || why === "no_key") {
+      // Nothing is wrong with the page: it waits for the app.
+      const frame = frames[number - 1];
+      if (!aside && !shown) {
+        frame.unfetched = true;
+        if (frame.paperFilled) drawPaper(frame);
+      }
+      trouble();
+      return;
+    }
     if (why === "gone" || why === "changed") {
       problem = why;
       for (const frame of frames) {
@@ -489,27 +629,58 @@ export function openViewer({ container, id, key, send, noKey }) {
       drawDock();
       return;
     }
+    // A page says for itself that it could not be drawn, not its small picture or
+    // a figure; and what it shows of it already is kept.
+    if (aside || shown) return;
     const frame = frames[number - 1];
+    retrying.delete(number);
     frame.undrawn = true;
     if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
+    ribbon();
+    drawDock();
+  }
+
+  /** @param {Frame} frame */
+  function tryAgain(frame) {
+    frame.undrawn = false;
+    retrying.add(frame.number);
+    drawPaper(frame);
+    // Its figures can be cut from it again.
+    if (frame.textFilled) drawText(frame);
+    drawDock();
+    ribbon();
+  }
+
+  /**
+   * Whether a page's picture cannot be shown, so that nothing is drawn over its
+   * place: a box bounds what is printed (C307). @param {Frame} frame
+   */
+  const unpictured = (frame) => Boolean(problem || frame.undrawn || frame.unfetched);
+
+  /** @param {Frame} frame */
+  function blank(frame) {
+    if (problem) return html`<div class="blank"><p>${PROBLEMS[problem]}</p></div>`;
+    if (frame.unfetched) {
+      const why = lost === "no_key" ? "was started again" : "has stopped";
+      return html`<div class="blank"><p>Not shown: the app ${why}.</p></div>`;
+    }
+    return html`<div class="blank">
+      <p>This page could not be drawn.</p>
+      <button class="button again" type="button" @click=${() => tryAgain(frame)}>Try again</button>
+    </div>`;
   }
 
   /** @param {Frame} frame */
   function drawPaper(frame) {
     const number = frame.number;
-    const read = data.get(number);
-    const blank = problem
-      ? PROBLEMS[problem]
-      : frame.undrawn
-        ? "This page could not be drawn."
-        : "";
+    const read = unpictured(frame) ? undefined : data.get(number);
     const before = frame.paper.querySelector("img");
-    if (before && blank) pictures.release(before);
+    if (before && unpictured(frame)) pictures.release(before);
     render(
       html`${
-        blank
-          ? html`<p class="blank">${blank}</p>`
+        unpictured(frame)
+          ? blank(frame)
           : html`<img alt=${`Page ${number} of the document`} draggable="false" hidden />`
       }
       ${
@@ -537,7 +708,11 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (image) pictures.release(image);
     render(nothing, frame.paper);
     frame.paperFilled = false;
+    const lacked = frame.undrawn || frame.unfetched;
     frame.undrawn = false;
+    frame.unfetched = false;
+    // Its figures, left out while it could not be shown, can be asked for again.
+    if (lacked && frame.textFilled) drawText(frame);
   }
 
   /** Ask for the pictures at the width the screen now needs. */
@@ -554,9 +729,14 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   // --- The text ---
 
+  /** Put the text of a page at the top of its pane. @param {Frame} frame */
+  function toTop(frame) {
+    one(".texts").scrollTop = frame.text.offsetTop - 8;
+  }
+
   /**
    * Change what a section of the text holds without moving what is on the screen,
-   * when the section lies above it.
+   * when the section lies above it, or what was jumped to.
    *
    * @param {HTMLElement} section
    * @param {() => void} change
@@ -564,11 +744,12 @@ export function openViewer({ container, id, key, send, noKey }) {
   function steady(section, change) {
     const pane = one(".texts");
     const before = section.offsetHeight;
-    // A page whose end is at the very top of the view counts as above it: a jump
-    // to the page after it leaves a little of it there.
-    const above = section.offsetTop + before <= pane.scrollTop + 24;
+    const above = section.offsetTop + before <= pane.scrollTop;
     change();
-    if (above) pane.scrollTop += section.offsetHeight - before;
+    // Near the end of the document it could not be at the top until it, or what
+    // is after it, had filled.
+    if (jumped) toTop(jumped);
+    else if (above) pane.scrollTop += section.offsetHeight - before;
   }
 
   /** @param {Frame} frame */
@@ -582,12 +763,13 @@ export function openViewer({ container, id, key, send, noKey }) {
           stop: chosen ? (chosen.page === number ? chosen.at : null) : 0,
           choose: (at) => choose(number, at, "text"),
           hover: (at) => hover(at === null ? null : { page: number, at }),
+          away: lost !== null,
           cell: (at) => (same(chosen, { page: number, at }) && chosen?.cell) || null,
           chooseCell: (at, cell, from) =>
             choose(number, at, from === "key" ? "key" : "text", cell),
           enter: (at) => enterTable(number, at),
           leave: (at) => choose(number, at, "key"),
-          pictured: !problem && !frame.undrawn,
+          pictured: !unpictured(frame),
         }),
         frame.text,
       );
@@ -631,7 +813,11 @@ export function openViewer({ container, id, key, send, noKey }) {
         pictureWidth(crop.clientWidth || 1, box[2] - box[0], devicePixelRatio),
       );
     }
-    for (const image of images) want(image, frame.number, wide, false, true);
+    for (const image of images) {
+      // While the app does not answer, only what is held already can be shown.
+      if (!lost || image.getAttribute("src"))
+        want(image, frame.number, wide, false, true);
+    }
   }
 
   /** @param {Frame} frame */
@@ -685,15 +871,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     const before = chosen?.page;
     chosen = { page: number, at, ...(cell ? { cell } : {}) };
     leader = undefined;
-    const frame = frames[number - 1];
-    if (!frame.textFilled) drawText(frame);
-    if (!frame.paperFilled) drawPaper(frame);
+    jumped = undefined;
+    if (before && before !== number) settle(frames[before - 1]);
+    settle(frames[number - 1]);
     redraw();
-    if (before && before !== number) {
-      const left = frames[before - 1];
-      if (!left.textNear && left.textFilled) emptyText(left);
-      if (!left.paperNear && left.paperFilled) emptyPaper(left);
-    }
     reveal(from);
     drawDock();
     ribbon();
@@ -709,7 +890,9 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   function unchoose() {
     turn += 1;
+    const left = chosen?.page;
     chosen = null;
+    if (left) settle(frames[left - 1]);
     redraw();
     drawDock();
     ribbon();
@@ -754,12 +937,16 @@ export function openViewer({ container, id, key, send, noKey }) {
     const pinned = frame.classList.contains("pinned")
       ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
       : 0;
+    // The column that stays is at the left, or at the right of a table that runs
+    // from right to left.
+    const rtl = frame.getAttribute("dir") === "rtl";
+    const left = view.left + (rtl ? 0 : pinned);
+    const right = view.right - (rtl ? pinned : 0);
     if (cell.classList.contains("first")) frame.scrollLeft = 0;
     // In whole pixels, and past the edge: WebKit would else leave a part of one.
-    else if (found.left < view.left + pinned)
-      frame.scrollLeft += Math.floor(found.left - view.left - pinned);
-    else if (found.right > view.right)
-      frame.scrollLeft += Math.ceil(found.right - view.right) + 1;
+    else if (found.left < left) frame.scrollLeft += Math.floor(found.left - left) - 1;
+    else if (found.right > right)
+      frame.scrollLeft += Math.ceil(found.right - right) + 1;
   }
 
   /** Scroll `node` to `at` of the pane's height, unless it is in sight.
@@ -823,6 +1010,10 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** Mark, among the small pages, the one that is on the screen. */
   function markShown() {
     const number = pageShown();
+    if (number !== front) {
+      front = number;
+      pictures.reorder();
+    }
     for (const frame of frames) {
       if (frame.number === number) frame.thumb.setAttribute("aria-current", "page");
       else frame.thumb.removeAttribute("aria-current");
@@ -837,16 +1028,11 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   /** @param {number} number */
   function goToPage(number) {
-    // The pages around it first, so that nothing above it grows once it is there.
-    for (const near of [number - 1, number, number + 1]) {
-      const frame = frames[near - 1];
-      if (frame && !frame.textFilled) drawText(frame);
-      ensure(near);
-    }
     const frame = frames[number - 1];
     leader = undefined;
+    jumped = frame;
     one(".pages").scrollTop = frame.paper.offsetTop - 20;
-    one(".texts").scrollTop = frame.text.offsetTop - 8;
+    toTop(frame);
     markShown();
     ribbon();
   }
@@ -974,7 +1160,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       // A chosen cell's row, tied to the box of its whole table: the place of a
       // row on the page is not known.
       const node = (found && spot.cell && rowNode(found, spot.cell)) || found;
-      if (!element || !node || !frame.paperFilled) return [];
+      if (!element || !node || !frame.paperFilled || unpictured(frame)) return [];
       const kind = element.status === "failed" ? "failed" : undefined;
       /** @type {[number, number, number, number]} */
       const box = element.whole_page ? [0, 0, 1, 1] : element.box;
@@ -994,7 +1180,7 @@ export function openViewer({ container, id, key, send, noKey }) {
         chosen: chosen && element ? { ...chosen, element } : null,
         marked: Boolean(element && findings.some((one) => one.element === element.id)),
         larger: zoom > 1,
-        pictured: !problem,
+        pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
         showLarger: larger,
         showFirst,
       }),
@@ -1006,7 +1192,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     else delete node.dataset.kind;
     const images = [...node.querySelectorAll("img")];
     for (const old of before) if (!images.includes(old)) pictures.release(old);
-    if (chosen && element) {
+    if (chosen && element && !unpictured(frames[chosen.page - 1])) {
       for (const image of images) {
         placeCrop(image, element.box, frames[chosen.page - 1]);
         want(image, chosen.page, width(frames[chosen.page - 1].paper));
@@ -1017,6 +1203,7 @@ export function openViewer({ container, id, key, send, noKey }) {
   async function showFirst() {
     for (const frame of frames) {
       const read = await ensure(frame.number);
+      if (!read && lost) return;
       const at = read?.elements.findIndex((element) => element.status === "failed");
       if (at === undefined || at < 0) continue;
       // One past what is drawn of a very long page leads to its page.
@@ -1052,6 +1239,7 @@ export function openViewer({ container, id, key, send, noKey }) {
   return () => {
     leaving.abort();
     clearTimeout(again);
+    clearTimeout(looking);
     for (const observer of watches) observer.disconnect();
     sizes?.disconnect();
     pictures.close();
