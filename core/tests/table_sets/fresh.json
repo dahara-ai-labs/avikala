@@ -1,0 +1,2311 @@
+[
+ {
+  "id": "f-001",
+  "fault": null,
+  "category": "nested_subtotals",
+  "html": "<table><tr><th>Concepto</th><th>2026</th></tr><tr><td>Ventas netas</td><td>1.250.000</td></tr><tr><td>Coste de ventas</td><td>(730.000)</td></tr><tr><td>Margen bruto</td><td>520.000</td></tr><tr><td>Gastos de personal</td><td>(260.000)</td></tr><tr><td>Otros gastos</td><td>(95.000)</td></tr><tr><td>Resultado de explotación</td><td>165.000</td></tr><tr><td>Resultado financiero</td><td>(12.000)</td></tr><tr><td>Resultado antes de impuestos</td><td>153.000</td></tr><tr><td>Impuestos</td><td>(38.250)</td></tr><tr><td>Resultado del ejercicio</td><td>114.750</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish income statement with intermediate results."
+ },
+ {
+  "id": "f-002",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><tr><td>Item</td><td>Cost</td></tr><tr><td>Marquee hire</td><td>960.00</td></tr><tr><td>Portable toilets</td><td>415.00</td></tr><tr><td>Stage lighting</td><td>1,280.00</td></tr><tr><td>Subtotal site</td><td>2,655.00</td></tr><tr><td>Band fees</td><td>1,800.00</td></tr></table>",
+  "rows": [
+   6
+  ],
+  "columns": [
+   1,
+   2
+  ],
+  "note": "The table ends early at row 6."
+ },
+ {
+  "id": "f-003",
+  "fault": null,
+  "category": "breakdown_below_total",
+  "html": "<table><thead><tr><th>Capital programme</th><th>£000</th></tr></thead><tbody><tr><th>Bridge repairs</th><td>1,240</td></tr><tr><th>School roof</th><td>675</td></tr><tr><th>Depot vehicles</th><td>385</td></tr><tr><th>Total programme</th><td>2,300</td></tr><tr><th>Financed by:</th></tr><tr><th>Borrowing</th><td>1,500</td></tr><tr><th>Reserves</th><td>800</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A funding analysis of the capital total appears after the total row."
+ },
+ {
+  "id": "f-004",
+  "fault": null,
+  "category": "mixed_units",
+  "html": "<table><thead><tr><th>Ingredient</th><th>Quantity</th><th>Unit</th></tr></thead><tbody><tr><td>Spelt flour</td><td>500</td><td>g</td></tr><tr><td>Buttermilk</td><td>320</td><td>ml</td></tr><tr><td>Eggs</td><td>2</td><td>pcs</td></tr><tr><td>Honey</td><td>1</td><td>tbsp</td></tr><tr><td>Salt</td><td>8</td><td>g</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A recipe mixes grams, millilitres and pieces in one column."
+ },
+ {
+  "id": "f-005",
+  "fault": null,
+  "category": "multi_currency",
+  "html": "<table><thead><tr><th>Plan</th><th>€</th><th>£</th><th>$</th></tr></thead><tbody><tr><th>Solo</th><td>9.00</td><td>8.00</td><td>10.00</td></tr><tr><th>Team</th><td>29.00</td><td>25.00</td><td>32.00</td></tr><tr><th>Site</th><td>99.00</td><td>85.00</td><td>109.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A price list quotes the same items in three currencies with no total."
+ },
+ {
+  "id": "f-006",
+  "fault": null,
+  "category": "mixed_units",
+  "html": "<table><tr><td>Rated power</td><td>1,500 W</td></tr><tr><td>Flow rate</td><td>4.2 m³/h</td></tr><tr><td>Head</td><td>38 m</td></tr><tr><td>Mass</td><td>17.6 kg</td></tr><tr><td>Noise level</td><td>52 dB(A)</td></tr><tr><td>Inlet</td><td>1 1/4 in</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A product data sheet lists unrelated physical quantities."
+ },
+ {
+  "id": "f-007",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><tr><th>Hike</th><th>Distance</th><th>Ascent</th><th>Grade</th></tr><tr><td>Ridge loop</td><td>12.4 km</td><td>540 m</td><td>moderate</td></tr><tr><td>Falls path</td><td>6.8 km</td><td>210 m</td><td>easy</td></tr><tr><td>Summit direct</td><td>9.1 km</td><td>88</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The table ends early at row 4, which is only partly read."
+ },
+ {
+  "id": "f-008",
+  "fault": null,
+  "category": "included_tax",
+  "html": "<table><tr><td>Kaffee</td><td>3,60</td></tr><tr><td>Käsekuchen</td><td>4,80</td></tr><tr><td>Mineralwasser</td><td>2,80</td></tr><tr><td>Summe EUR</td><td>11,20</td></tr><tr><td>enthaltene MwSt. 19 %</td><td>1,79</td></tr><tr><td>Netto</td><td>9,41</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German receipt showing the contained tax below the gross sum."
+ },
+ {
+  "id": "f-009",
+  "fault": null,
+  "category": "plain balance_sheet",
+  "html": "<table><thead><tr><th>Passif</th><th>2026</th><th>2025</th></tr></thead><tbody><tr><th>Capitaux propres</th><td></td><td></td></tr><tr><th>Capital social</th><td>81 689</td><td>29 118</td></tr><tr><th>Réserves</th><td>60 632</td><td>66 606</td></tr><tr><th>Report à nouveau</th><td>94 045</td><td>64 067</td></tr><tr><th>Total capitaux propres</th><td>236 366</td><td>159 791</td></tr><tr><th>Dettes</th><td></td><td></td></tr><tr><th>Emprunts</th><td>94 897</td><td>69 030</td></tr><tr><th>Fournisseurs</th><td>48 078</td><td>60 390</td></tr><tr><th>Dettes fiscales</th><td>4 891</td><td>5 622</td></tr><tr><th>Total dettes</th><td>147 866</td><td>135 042</td></tr><tr><th>Total du passif</th><td>384 232</td><td>294 833</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French liabilities side."
+ },
+ {
+  "id": "f-010",
+  "fault": null,
+  "category": "total_at_top",
+  "html": "<table><tr><td>Ortsteil</td><td>Einwohner</td><td>Haushalte</td></tr><tr><td>Gesamt</td><td>18.452</td><td>8.210</td></tr><tr><td>Mitte</td><td>7.310</td><td>3.605</td></tr><tr><td>Nordfeld</td><td>4.988</td><td>2.114</td></tr><tr><td>Auental</td><td>3.904</td><td>1.532</td></tr><tr><td>Hinterberg</td><td>2.250</td><td>959</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A bold-style total row leads a German population table."
+ },
+ {
+  "id": "f-011",
+  "fault": null,
+  "category": "key_figures",
+  "html": "<table><tr><th>Kennzahl</th><th>2025</th><th>2026</th></tr><tr><td>Umsatz (Mio. €)</td><td>48,2</td><td>51,7</td></tr><tr><td>Mitarbeitende</td><td>214</td><td>231</td></tr><tr><td>Eigenkapitalquote</td><td>38,5 %</td><td>41,0 %</td></tr><tr><td>Standorte</td><td>6</td><td>7</td></tr><tr><td>Krankenstand</td><td>5,1 %</td><td>4,6 %</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A list of unrelated annual key figures."
+ },
+ {
+  "id": "f-012",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><thead><tr><th>Class</th><th>Enrolled</th><th>Passed</th><th>Failed</th></tr></thead><tbody><tr><th>Welding L2</th><td>24</td><td>21</td><td>3</td></tr><tr><th>Joinery L2</th><td>18</td><td>17</td><td>1</td></tr><tr><th>Electrics L3</th><td>37</td><td>26</td><td>5</td></tr><tr><th>Plumbing L2</th><td>22</td><td>19</td><td>3</td></tr><tr><th>Total</th><td>95</td><td>83</td><td>12</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   2
+  ],
+  "note": "Row 4, column 2 reads \"37\" instead of \"31\"."
+ },
+ {
+  "id": "f-013",
+  "fault": null,
+  "category": "budget_vs_actual",
+  "html": "<table><tr><th>Line</th><th>Budget</th><th>Actual</th><th>Variance</th><th>Var %</th></tr><tr><td>Venue</td><td>8,000</td><td>8,450</td><td>450</td><td>5.6</td></tr><tr><td>Speakers</td><td>5,500</td><td>4,900</td><td>(600)</td><td>-10.9</td></tr><tr><td>Print</td><td>1,200</td><td>1,385</td><td>185</td><td>15.4</td></tr><tr><td>Catering</td><td>6,300</td><td>6,300</td><td>0</td><td>0.0</td></tr><tr><td>Total</td><td>21,000</td><td>21,035</td><td>35</td><td>0.2</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Variance column has mixed signs and a percentage."
+ },
+ {
+  "id": "f-014",
+  "fault": null,
+  "category": "total_in_name",
+  "html": "<table><thead><tr><th>Plan</th><th>Customers</th><th>Monthly price</th></tr></thead><tbody><tr><th>Basic Care</th><td>410</td><td>7.00</td></tr><tr><th>Total Care</th><td>265</td><td>15.00</td></tr><tr><th>Total Care Plus</th><td>98</td><td>22.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A product called Total Care is an ordinary line item, not a sum."
+ },
+ {
+  "id": "f-015",
+  "fault": null,
+  "category": "memo_counts",
+  "html": "<table><tr><th>Article</th><th>Pieces on hand</th><th>Unit cost</th><th>Stock value</th></tr><tr><td>Hinge 40 mm</td><td>350</td><td>0.80</td><td>280.00</td></tr><tr><td>Handle, brass</td><td>64</td><td>5.25</td><td>336.00</td></tr><tr><td>Drawer runner</td><td>120</td><td>3.10</td><td>372.00</td></tr><tr><td>Total value</td><td></td><td></td><td>988.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A stock column in pieces stands next to money columns with no total of its own."
+ },
+ {
+  "id": "f-016",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><thead><tr><th>Part</th><th>Qty</th><th>Unit price</th><th>Line</th></tr></thead><tbody><tr><td>Bearing 6204</td><td>40</td><td>3.15</td><td>126.00</td></tr><tr><td>Seal kit</td><td>12</td><td>8.60</td><td>108.20</td></tr><tr><td>V-belt A38</td><td>15</td><td>5.40</td><td>81.00</td></tr><tr><td>Grease cartridge</td><td>24</td><td>2.95</td><td>70.80</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   4
+  ],
+  "note": "Row 3, column 4 reads \"108.20\" instead of \"103.20\"."
+ },
+ {
+  "id": "f-017",
+  "fault": null,
+  "category": "total_in_name",
+  "html": "<table><tr><th>Equipment</th><th>Days</th><th>Charge</th></tr><tr><td>Total station TS-07</td><td>4</td><td>220.00</td></tr><tr><td>Laser level</td><td>2</td><td>36.00</td></tr><tr><td>Tripod</td><td>4</td><td>24.00</td></tr><tr><td>Amount payable</td><td></td><td>280.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Surveying equipment named Total station appears among other rentals."
+ },
+ {
+  "id": "f-018",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><thead><tr><th>Vendedor</th><th>Enero</th><th>Febrero</th><th>Marzo</th></tr></thead><tbody><tr><th>Ana</th><td>8.928,00</td><td>13.706,00</td><td>16.011,00</td></tr><tr><th>Borja</th><td>8.463,00</td><td>2.703,00</td><td>9.954,00</td></tr><tr><th>Celia</th><td>11.119,00</td><td>727,00</td><td>2.390,00</td></tr><tr><th>Diego</th><td>15.888,00</td><td>381,00</td><td>3.783,00</td></tr><tr><th>Elena</th><td>9.321,00</td><td>3.877,00</td><td>10.212,00</td></tr><tr><th>Total</th><td>53.719,00</td><td>21.394,00</td><td>42.350,00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish sales with column totals only."
+ },
+ {
+  "id": "f-019",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><tr><th>Room</th><th>08:00–10:00</th><th>10:00–12:00</th><th>13:00–15:00</th><th>15:00–17:00</th></tr><tr><td>Aurora</td><td>Finance</td><td></td><td>Induction</td><td></td></tr><tr><td>Borealis</td><td></td><td>Design review</td><td></td><td>Yoga</td></tr><tr><td>Cirrus</td><td></td><td>Safety drill</td><td></td><td>Board prep</td></tr><tr><td>Delta</td><td></td><td>Interviews</td><td>Interviews</td><td></td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"Safety drill\" in row 4 moved from column 2 to column 3."
+ },
+ {
+  "id": "f-020",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><tr><th>Datum</th><th>Omschrijving</th><th>Ruimte</th><th>Bedrag</th></tr><tr><td>04.02.</td><td>Tegels</td><td>Badkamer</td><td>604,30</td></tr><tr><td>14.02.</td><td>Kraan</td><td>Badkamer</td><td>1.147,35</td></tr><tr><td>21.02.</td><td>Verf</td><td>Woonkamer</td><td>763,10</td></tr><tr><td>24.02.</td><td>Laminaat</td><td>Zolder</td><td>618,25</td></tr><tr><td>25.02.</td><td>Container</td><td>Afval</td><td>75,55</td></tr><tr><td>Totaal</td><td></td><td></td><td>3.208,55</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dutch household renovation costs."
+ },
+ {
+  "id": "f-021",
+  "fault": null,
+  "category": "numeric_identifiers_years",
+  "html": "<table><tr><td>Item no.</td><td>Year built</td><td>Description</td><td>Insured value</td></tr><tr><td>000123</td><td>1998</td><td>Tractor shed</td><td>45,000</td></tr><tr><td>000124</td><td>2007</td><td>Grain dryer</td><td>120,000</td></tr><tr><td>000131</td><td>2015</td><td>Milking parlour</td><td>310,000</td></tr><tr><td>000140</td><td>2021</td><td>Solar array</td><td>88,000</td></tr><tr><td>Total</td><td></td><td></td><td>563,000</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Year and item number columns are numeric but never summed."
+ },
+ {
+  "id": "f-022",
+  "fault": null,
+  "category": "narrow_note_rows",
+  "html": "<table><thead><tr><td>Onderdeel</td><td>2024</td><td>2025</td><td>2026</td></tr></thead><tbody><tr><td>Huur</td><td>18.400</td><td>18.950</td><td>19.600</td></tr><tr><td>Energie</td><td>6.210</td><td>5.870</td><td>5.480</td></tr><tr><td>Onderhoud</td><td>2.300</td><td>3.100</td><td>1.950</td></tr><tr><td>Totaal</td><td>26.910</td><td>27.920</td><td>27.030</td></tr><tr><td colspan=\"2\">Toelichting: bedragen in euro, exclusief btw.</td></tr><tr><td colspan=\"2\">Onderhoud 2025 bevat de dakreparatie.</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Explanatory notes under the data are narrower than the table."
+ },
+ {
+  "id": "f-023",
+  "fault": null,
+  "category": "included_tax",
+  "html": "<table><tr><th>Description</th><th>Amount</th></tr><tr><td>Annual boiler service</td><td>£144.00</td></tr><tr><td>Replacement valve</td><td>£36.00</td></tr><tr><td>Total (incl. VAT)</td><td>£180.00</td></tr><tr><td>of which VAT at 20 %</td><td>£30.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The VAT line is already contained in the total and must not be added."
+ },
+ {
+  "id": "f-024",
+  "fault": null,
+  "category": "snapshot_not_additive",
+  "html": "<table><thead><tr><th></th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Full year</th></tr></thead><tbody><tr><td>New subscriptions</td><td>320</td><td>280</td><td>305</td><td>410</td><td>1,315</td></tr><tr><td>Cancellations</td><td>140</td><td>155</td><td>120</td><td>180</td><td>595</td></tr><tr><td>Subscribers at period end</td><td>2,180</td><td>2,305</td><td>2,490</td><td>2,720</td><td>2,720</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Quarterly flows add across but the balance column is the last value."
+ },
+ {
+  "id": "f-025",
+  "fault": null,
+  "category": "snapshot_not_additive",
+  "html": "<table><tr><th>Reservoir (Ml)</th><th>Jan</th><th>Feb</th><th>Mar</th><th>At 31 Mar</th></tr><tr><td>Upper Tarn</td><td>820</td><td>905</td><td>960</td><td>960</td></tr><tr><td>Lower Tarn</td><td>410</td><td>455</td><td>438</td><td>438</td></tr><tr><td>Fellside</td><td>150</td><td>162</td><td>171</td><td>171</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Reservoir levels by month with an end-of-period column."
+ },
+ {
+  "id": "f-026",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody><tr><th>Petty cash</th><td>320</td><td></td></tr><tr><th>Bank</th><td>9,875</td><td></td></tr><tr><th>Grants received</th><td></td><td>14,000</td></tr><tr><th>Fees received</th><td></td><td>6,240</td></tr><tr><th>Rent</th><td>5,400</td><td></td></tr><tr><th>Utilities</th><td></td><td>1,185</td></tr><tr><th>Accruals</th><td></td><td>960</td></tr><tr><th>Equipment</th><td>4,420</td><td></td></tr><tr><th>Totals</th><td>21,200</td><td>21,200</td></tr></tbody></table>",
+  "rows": [
+   7
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"1,185\" in row 7 moved from column 2 to column 3."
+ },
+ {
+  "id": "f-027",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><thead><tr><td>Description</td><td>Qty</td><td>Unit price</td><td>Amount</td></tr></thead><tbody><tr><td>Piano tuning</td><td>3</td><td>52.30</td><td>156.90</td></tr><tr><td>Travel charge</td><td>11</td><td>185.80</td><td>2,043.80</td></tr><tr><td>Total</td><td></td><td></td><td>2,200.70</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Short two-line invoice."
+ },
+ {
+  "id": "f-028",
+  "fault": null,
+  "category": "multilevel_header",
+  "html": "<table><tr><td rowspan=\"2\">Site</td><td colspan=\"2\">Morning</td><td colspan=\"2\">Evening</td><td rowspan=\"2\">Day total</td></tr><tr><td>Cars</td><td>Vans</td><td>Cars</td><td>Vans</td></tr><tr><td>North gate</td><td>120</td><td>14</td><td>96</td><td>8</td><td>238</td></tr><tr><td>South gate</td><td>87</td><td>22</td><td>102</td><td>19</td><td>230</td></tr><tr><td>Rear access</td><td>11</td><td>30</td><td>9</td><td>27</td><td>77</td></tr><tr><td>All gates</td><td>218</td><td>66</td><td>207</td><td>54</td><td>545</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A header spans both rows and columns above paired measures."
+ },
+ {
+  "id": "f-029",
+  "fault": null,
+  "category": "breakdown_below_total",
+  "html": "<table><tr><th>Takings</th><th>EUR</th></tr><tr><td>Bar</td><td>2,310.40</td></tr><tr><td>Kitchen</td><td>3,904.10</td></tr><tr><td>Total</td><td>6,214.50</td></tr><tr><td>Paid by card</td><td>4,880.00</td></tr><tr><td>Paid in cash</td><td>1,334.50</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A second breakdown of the same total by payment method follows it."
+ },
+ {
+  "id": "f-030",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><thead><tr><th>Service</th><th>Hours</th><th>Fee</th></tr></thead><tbody><tr><th>Site survey</th><td>6</td><td>540.00</td></tr><tr><th>Planning drawings</th><td>14</td><td>1,260.00</td></tr><tr><th>Building regulations pack</th><td>11</td><td>930.00</td></tr><tr><th>Tender review</th><td>3</td><td>270.00</td></tr><tr><th>Site visits</th><td>8</td><td>720.00</td></tr><tr><th>Total</th><td>42</td><td>3,780.00</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   3
+  ],
+  "note": "Row 4, column 3 reads \"930.00\" instead of \"990.00\"."
+ },
+ {
+  "id": "f-031",
+  "fault": null,
+  "category": "numeric_identifiers_years",
+  "html": "<table><thead><tr><th>Part number</th><th>Drawing rev.</th><th>Stock</th></tr></thead><tbody><tr><td>10.442.100</td><td>3</td><td>24</td></tr><tr><td>10.442.205</td><td>1</td><td>8</td></tr><tr><td>10.450.010</td><td>7</td><td>131</td></tr><tr><td>11.002.900</td><td>2</td><td>0</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Part numbers look like amounts with thousands separators."
+ },
+ {
+  "id": "f-032",
+  "fault": null,
+  "category": "rowspan_groups",
+  "html": "<table><tr><th>Day</th><th>Shift</th><th>Staff</th><th>Lead</th></tr><tr><td rowspan=\"2\">Saturday</td><td>early</td><td>4</td><td>Noor</td></tr><tr><td>late</td><td>6</td><td>Pim</td></tr><tr><td rowspan=\"2\">Sunday</td><td>early</td><td>3</td><td>Sanne</td></tr><tr><td>late</td><td>5</td><td>Joris</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Shift plan with a day cell spanning rows."
+ },
+ {
+  "id": "f-033",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><thead><tr><th>Grant</th><th>2025</th><th>2026</th></tr></thead><tbody><tr><td>Arts council</td><td>18,500</td><td>21,000</td></tr><tr><td>Lottery fund</td><td>32,750</td><td>28,400</td></tr><tr><td>Parish council</td><td>4,200</td><td>4,500</td></tr><tr><td>Business sponsors</td><td>9,860</td><td>11,275</td></tr><tr><td>Total</td><td>65,310</td><td>65,115</td></tr></tbody></table>",
+  "rows": [
+   6
+  ],
+  "columns": [
+   3
+  ],
+  "note": "Row 6, column 3 reads \"65,115\" instead of \"65,175\"."
+ },
+ {
+  "id": "f-034",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><thead><tr><th>Year to 31 March</th><th>£</th></tr></thead><tbody><tr><td>Food sales</td><td>724,295</td></tr><tr><td>Drink sales</td><td>113,526</td></tr><tr><td>Turnover</td><td>837,821</td></tr><tr><td>Ingredients</td><td>(435,667)</td></tr><tr><td>Gross profit</td><td>402,154</td></tr><tr><td>Kitchen wages</td><td>(37,082)</td></tr><tr><td>Utilities</td><td>(38,045)</td></tr><tr><td>Rates</td><td>(42,650)</td></tr><tr><td>Total expenses</td><td>(117,777)</td></tr><tr><td>Operating profit</td><td>284,377</td></tr><tr><td>Bank charges</td><td>(4,529)</td></tr><tr><td>Profit before tax</td><td>279,848</td></tr><tr><td>Corporation tax</td><td>(69,962)</td></tr><tr><td>Profit after tax</td><td>209,886</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Single-year statement."
+ },
+ {
+  "id": "f-035",
+  "fault": null,
+  "category": "plain balance_sheet",
+  "html": "<table><thead><tr><td>Funds</td><td>2024</td><td>2025</td><td>2026</td></tr></thead><tbody><tr><td>Restricted funds</td><td></td><td></td><td></td></tr><tr><td>Building appeal</td><td>74,168</td><td>2,306</td><td>62,885</td></tr><tr><td>Youth programme</td><td>86,403</td><td>69,387</td><td>40,271</td></tr><tr><td>Total restricted</td><td>160,571</td><td>71,693</td><td>103,156</td></tr><tr><td>Unrestricted funds</td><td></td><td></td><td></td></tr><tr><td>General fund</td><td>71,936</td><td>55,924</td><td>93,511</td></tr><tr><td>Designated fund</td><td>31,069</td><td>13,187</td><td>49,911</td></tr><tr><td>Total unrestricted</td><td>103,005</td><td>69,111</td><td>143,422</td></tr><tr><td>Total funds</td><td>263,576</td><td>140,804</td><td>246,578</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Charity fund balances over three years."
+ },
+ {
+  "id": "f-036",
+  "fault": null,
+  "category": "ratio_in_totals",
+  "html": "<table><thead><tr><th>Campaign</th><th>Visits</th><th>Orders</th><th>Conversion</th></tr></thead><tbody><tr><td>Spring mail</td><td>4,000</td><td>120</td><td>3.0 %</td></tr><tr><td>Radio spot</td><td>1,500</td><td>30</td><td>2.0 %</td></tr><tr><td>Window display</td><td>500</td><td>40</td><td>8.0 %</td></tr><tr><td>Total</td><td>6,000</td><td>190</td><td>3.2 %</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The totals row shows an overall conversion rate rather than a sum of rates."
+ },
+ {
+  "id": "f-037",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr><tr><td>01/02/2026</td><td>Referee fees</td><td>Matches</td><td>270.00</td></tr><tr><td>02/02/2026</td><td>New nets</td><td>Equipment</td><td>420.90</td></tr><tr><td>03/02/2026</td><td>Line paint</td><td>Grounds</td><td>274.60</td></tr><tr><td>05/02/2026</td><td>First aid kit</td><td>Safety</td><td>50.70</td></tr><tr><td>07/02/2026</td><td>Trophy engraving</td><td>Events</td><td>432.25</td></tr><tr><td>08/02/2026</td><td>Floodlight repair</td><td>Grounds</td><td>388.00</td></tr><tr><td>10/02/2026</td><td>League entry</td><td>Matches</td><td>307.85</td></tr><tr><td>16/02/2026</td><td>Bibs</td><td>Equipment</td><td>4.60</td></tr><tr><td>23/02/2026</td><td>Printing</td><td>Admin</td><td>448.30</td></tr><tr><td>Total</td><td></td><td></td><td>2,597.20</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Club expense list for a quarter."
+ },
+ {
+  "id": "f-038",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead><tbody><tr><td>A4 paper ream</td><td>8</td><td>231.25</td><td>1,850.00</td></tr><tr><td>Toner cartridge</td><td>8</td><td>187.05</td><td>1,496.40</td></tr><tr><td>Stapler</td><td>9</td><td>79.75</td><td>717.75</td></tr><tr><td>Box files</td><td>3</td><td>211.65</td><td>634.95</td></tr><tr><td>Whiteboard markers</td><td>8</td><td>78.25</td><td>626.00</td></tr><tr><td>Total</td><td></td><td></td><td>£5,325.10</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Stationery invoice with a single total."
+ },
+ {
+  "id": "f-039",
+  "fault": null,
+  "category": "memo_counts",
+  "html": "<table><thead><tr><th>Cost item</th><th>Q1</th><th>Q2</th></tr></thead><tbody><tr><td>Salaries</td><td>214,000</td><td>221,500</td></tr><tr><td>Training</td><td>8,200</td><td>11,900</td></tr><tr><td>Travel</td><td>12,450</td><td>9,780</td></tr><tr><td>Total cost</td><td>234,650</td><td>243,180</td></tr><tr><td>Employees (number)</td><td>17</td><td>18</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A headcount memo line sits below the cost total and is not part of it."
+ },
+ {
+  "id": "f-040",
+  "fault": null,
+  "category": "key_figures",
+  "html": "<table><tr><td>Opened</td><td>1964</td></tr><tr><td>Main span</td><td>212 m</td></tr><tr><td>Total length</td><td>486 m</td></tr><tr><td>Deck width</td><td>14.5 m</td></tr><tr><td>Daily crossings</td><td>18,400</td></tr><tr><td>Last inspection</td><td>2025</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Vital facts about a bridge in two columns."
+ },
+ {
+  "id": "f-041",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><thead><tr><td>Shop</td><td>Jul</td><td>Aug</td><td>Sep</td><td>Total</td></tr></thead><tbody><tr><td>Harbour Street</td><td>83,830</td><td>14,612</td><td>3,298</td><td>101,740</td></tr><tr><td>Old Town</td><td>97,216</td><td>36,068</td><td>32,118</td><td>165,402</td></tr><tr><td>Airport kiosk</td><td>29,276</td><td>18,309</td><td>96,550</td><td>144,135</td></tr><tr><td>Online</td><td>13,454</td><td>88,716</td><td>97,100</td><td>199,270</td></tr><tr><td>Outlet</td><td>71,502</td><td>11,415</td><td>77,417</td><td>160,334</td></tr><tr><td>Pop-up</td><td>55,322</td><td>4,185</td><td>3,925</td><td>63,432</td></tr><tr><td>Total</td><td>350,600</td><td>173,305</td><td>310,408</td><td>834,313</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Monthly revenue by shop."
+ },
+ {
+  "id": "f-042",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><thead><tr><td>EUR</td><td>2026</td><td>2025</td></tr></thead><tbody><tr><td>Fixed assets</td><td></td><td></td></tr><tr><td>Vehicles</td><td>3,360</td><td>26,735</td></tr><tr><td>Fixtures</td><td>30,634</td><td>52,052</td></tr><tr><td>IT equipment</td><td>44,137</td><td>1,683</td></tr><tr><td>Fixed total</td><td>78,131</td><td>80,470</td></tr><tr><td>Liquid assets</td><td></td><td></td></tr><tr><td>Debtors</td><td>2,991</td><td>22,648</td></tr><tr><td>Cash</td><td>14,553</td><td>20,078</td></tr><tr><td>Liquid total</td><td>111,904</td><td>59,924</td></tr><tr><td>Total assets</td><td>190,035</td><td>140,394</td></tr></tbody></table>",
+  "rows": [
+   8
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "The row \"Inventory\" that belongs at row 8 was lost."
+ },
+ {
+  "id": "f-043",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><thead><tr><th>Poste</th><th>Janvier</th><th>Février</th><th>Mars</th></tr></thead><tbody><tr><th>Loyer</th><td>850,00</td><td>850,00</td><td>850,00</td></tr><tr><th>Assurance</th><td></td><td>312,00</td><td></td></tr><tr><th>Électricité</th><td></td><td>164,30</td><td></td></tr><tr><th>Entretien</th><td>45,00</td><td></td><td>128,50</td></tr><tr><th>Fournitures</th><td></td><td>38,90</td><td>22,10</td></tr><tr><th>Total</th><td>1 207,00</td><td>1 053,20</td><td>1 000,60</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"312,00\" in row 3 moved from column 2 to column 3."
+ },
+ {
+  "id": "f-044",
+  "fault": null,
+  "category": "total_at_top",
+  "html": "<table><tr><th>Area</th><th>Parcels handled</th></tr><tr><td>East region</td><td>9,140</td></tr><tr><td>Branch Ashwick</td><td>5,020</td></tr><tr><td>Branch Lorne</td><td>4,120</td></tr><tr><td>West region</td><td>7,385</td></tr><tr><td>Branch Pennet</td><td>2,940</td></tr><tr><td>Branch Oriel</td><td>4,445</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Regional totals precede their branches, repeated for two regions."
+ },
+ {
+  "id": "f-045",
+  "fault": null,
+  "category": "repeated_header",
+  "html": "<table><thead><tr><th>Name</th><th>Km</th><th>Refund</th></tr></thead><tbody><tr><th>Ahrens</th><td>120</td><td>36,00</td></tr><tr><th>Bühler</th><td>310</td><td>93,00</td></tr><tr><th>Czerny</th><td>45</td><td>13,50</td></tr><tr><th>Name</th><td>Km</td><td>Refund</td></tr><tr><th>Dorn</th><td>260</td><td>78,00</td></tr><tr><th>Ebert</th><td>88</td><td>26,40</td></tr><tr><th>Summe</th><td>823</td><td>246,90</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Repeated column titles sit above a second group with a final total."
+ },
+ {
+  "id": "f-046",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><tr><th>Artikel</th><th>Aantal</th><th>Prijs</th><th>Totaal</th></tr><tr><td>Vloertegel 60x60</td><td>12</td><td>182,35</td><td>2.188,20</td></tr><tr><td>Tegellijm</td><td>5</td><td>230,00</td><td>1.150,00</td></tr><tr><td>Voegmiddel</td><td>4</td><td>235,65</td><td>942,60</td></tr><tr><td>Kitspuit</td><td>2</td><td>180,30</td><td>360,60</td></tr><tr><td>Egalisatie</td><td>9</td></tr></table>",
+  "rows": [
+   6
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The table ends early at row 6, which is only partly read."
+ },
+ {
+  "id": "f-047",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><tr><td>£</td><td>2026</td><td>2025</td></tr><tr><td>Course fees</td><td>77,796.30</td><td>63,744.80</td></tr><tr><td>Material sales</td><td>16,811.30</td><td>18,136.90</td></tr><tr><td>Total revenue</td><td>94,607.60</td><td>81,881.70</td></tr><tr><td>Cost of materials</td><td>(49,195.95)</td><td>(40,940.85)</td></tr><tr><td>Gross surplus</td><td>45,411.65</td><td>40,940.85</td></tr><tr><td>Tutor pay</td><td>(3,630.20)</td><td>(4,428.20)</td></tr><tr><td>Room hire</td><td>(3,875.10)</td><td>(5,051.70)</td></tr><tr><td>Insurance</td><td>(2,539.90)</td><td>(5,873.90)</td></tr><tr><td>Total running costs</td><td>(10,045.20)</td><td>(15,353.80)</td></tr><tr><td>Operating surplus</td><td>35,366.45</td><td>25,587.05</td></tr><tr><td>Loan interest</td><td>(679.80)</td><td>(728.50)</td></tr><tr><td>Surplus before tax</td><td>34,686.65</td><td>24,858.55</td></tr><tr><td>Tax charge</td><td>(8,671.66)</td><td>(6,214.64)</td></tr><tr><td>Surplus after tax</td><td>26,014.99</td><td>18,643.91</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Statement with cents and three expense lines."
+ },
+ {
+  "id": "f-048",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody><tr><th>Tyre 205/55 R16</th><td>7</td><td>204.05</td><td>1,428.35</td></tr><tr><th>Wheel balancing Valve cap set</th><td>9 11</td><td>190.00 98.65</td><td>1,710.00 1,085.15</td></tr><tr><th>Alignment check</th><td>11</td><td>106.35</td><td>1,169.85</td></tr><tr><th>Disposal fee</th><td>2</td><td>101.60</td><td>203.20</td></tr><tr><th>Nitrogen fill</th><td>9</td><td>55.70</td><td>501.30</td></tr><tr><th>Total</th><td></td><td></td><td>€ 6,097.85</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 3 and 4 were read as one row."
+ },
+ {
+  "id": "f-049",
+  "fault": null,
+  "category": "spacer_rows",
+  "html": "<table><tr><th>Poste</th><th>Heures</th><th>Coût</th></tr><tr><td>Maçonnerie</td><td>32</td><td>1 440,00</td></tr><tr><td>Électricité</td><td>18</td><td>990,00</td></tr><tr><td>Peinture</td><td>25</td><td>875,00</td></tr><tr><td></td><td></td><td></td></tr><tr><td>Total</td><td>75</td><td>3 305,00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A blank row precedes the total of a short list."
+ },
+ {
+  "id": "f-050",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><thead><tr><th>Fund</th><th>EUR</th></tr></thead><tbody><tr><td>All funds</td><td>96,300.00</td></tr><tr><td>Maintenance reserve</td><td>41,250.00</td></tr><tr><td>Lift replacement</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   2
+  ],
+  "note": "The table ends early at row 4, which is only partly read."
+ },
+ {
+  "id": "f-051",
+  "fault": null,
+  "category": "debit_credit_blank",
+  "html": "<table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody><tr><th>Cash</th><td>8,140</td><td></td></tr><tr><th>Receivables</th><td>12,600</td><td></td></tr><tr><th>Payables</th><td></td><td>7,330</td></tr><tr><th>Capital</th><td></td><td>20,000</td></tr><tr><th>Sales</th><td></td><td>31,410</td></tr><tr><th>Purchases</th><td>22,000</td><td></td></tr><tr><th>Wages</th><td>16,000</td><td></td></tr><tr><th>Totals</th><td>58,740</td><td>58,740</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Trial balance with one value per row in alternating columns."
+ },
+ {
+  "id": "f-052",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><caption>Units shipped, 2026</caption><thead><tr><th>Region</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Total</th></tr></thead><tbody><tr><td>North</td><td>1,580</td><td>1,380</td><td>965</td><td>700</td><td>4,625</td></tr><tr><td>South</td><td>3,714</td><td>3,763</td><td>1,599</td><td>2,387</td><td>11,463</td></tr><tr><td>East</td><td>3,691</td><td>2,846</td><td>1,181</td><td>2,285</td><td>10,003</td></tr><tr><td>West</td><td>1,153</td><td>1,590</td><td>3,509</td><td>3,016</td><td>9,268</td></tr><tr><td>Total</td><td>10,138</td><td>9,579</td><td>7,254</td><td>8,388</td><td>35,359</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Units by region and quarter."
+ },
+ {
+  "id": "f-053",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><tr><th>£</th><th>2026</th><th>2025</th></tr><tr><td>Equity</td><td></td><td></td></tr><tr><td>Share capital</td><td>24,732</td><td>76,135</td></tr><tr><td>Retained earnings</td><td>75,061</td><td>52,025</td></tr><tr><td>Total equity</td><td>99,793</td><td>128,160</td></tr><tr><td>Liabilities</td><td></td><td></td></tr><tr><td>Bank loan</td><td>83,536</td><td>87,763</td></tr><tr><td>Trade creditors Accruals</td><td>37,928 23,504</td><td>68,903 94,663</td></tr><tr><td>Deferred income</td><td>81,629</td><td>22,866</td></tr><tr><td>Total liabilities</td><td>226,597</td><td>274,195</td></tr><tr><td>Equity and liabilities</td><td>326,390</td><td>402,355</td></tr></table>",
+  "rows": [
+   8
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "Rows 8 and 9 were read as one row."
+ },
+ {
+  "id": "f-054",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><tr><th>£</th><th>2026</th><th>2025</th></tr><tr><td>Admissions</td><td>854,805</td><td>382,710</td></tr><tr><td>Shop sales</td><td>147,506</td><td>175,378</td></tr><tr><td>Total income</td><td>1,002,311</td><td>558,088</td></tr><tr><td>Cost of goods</td><td>(471,086)</td><td>(334,853)</td></tr><tr><td>Gross surplus</td><td>531,225</td><td>223,235</td></tr><tr><td>Salaries</td><td>(14,604)</td><td>(44,972)</td></tr><tr><td>Conservation</td><td>(25,544)</td><td>(47,048)</td></tr><tr><td>Premises</td><td>(32,012)</td><td>(56,084)</td></tr><tr><td>Total expenditure</td><td>(71,760)</td><td>(148,104)</td></tr><tr><td>Operating surplus</td><td>459,465</td><td>75,131</td></tr><tr><td>Finance charges</td><td>(6,365)</td><td>(5,525)</td></tr><tr><td>Surplus before tax</td><td>453,100</td><td>69,606</td></tr><tr><td>Tax</td><td>(113,275)</td><td>(17,402)</td></tr><tr><td>Net surplus</td><td>339,825</td><td>52,204</td></tr></table>",
+  "rows": [
+   8
+  ],
+  "columns": [
+   2
+  ],
+  "note": "Row 8, column 2 reads \"(25,544)\" instead of \"(25,144)\"."
+ },
+ {
+  "id": "f-055",
+  "fault": null,
+  "category": "multilevel_header",
+  "html": "<table><thead><tr><th rowspan=\"2\">Commune</th><th colspan=\"2\">Déchets collectés (t)</th><th rowspan=\"2\">Habitants</th></tr><tr><th>Verre</th><th>Papier</th></tr></thead><tbody><tr><th>Saint-Aubrac</th><td>214,6</td><td>388,2</td><td>6 120</td></tr><tr><th>Les Varennes</th><td>98,4</td><td>170,9</td><td>2 940</td></tr><tr><th>Montclar</th><td>55,0</td><td>81,3</td><td>1 385</td></tr><tr><th>Ensemble</th><td>368,0</td><td>640,4</td><td>10 445</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French header with a spanning title row and unit row."
+ },
+ {
+  "id": "f-056",
+  "fault": null,
+  "category": "of_which_subitems",
+  "html": "<table><thead><tr><td>Category</td><td>Spend</td></tr></thead><tbody><tr><td>IT services</td><td>88,000</td></tr><tr><td>– Netgrove Ltd</td><td>51,000</td></tr><tr><td>Cleaning</td><td>36,500</td></tr><tr><td>– Brightpath Co</td><td>30,000</td></tr><tr><td>Security</td><td>27,000</td></tr><tr><td>All categories</td><td>151,500</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Indented items list only the largest suppliers under each category."
+ },
+ {
+  "id": "f-057",
+  "fault": null,
+  "category": "rounded_totals",
+  "html": "<table><tr><td>Source</td><td>GWh</td></tr><tr><td>Wind</td><td>148</td></tr><tr><td>Solar</td><td>63</td></tr><tr><td>Hydro</td><td>27</td></tr><tr><td>Biomass</td><td>12</td></tr><tr><td>Total generation</td><td>251</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Energy shares in whole gigawatt-hours are off by one in the total."
+ },
+ {
+  "id": "f-058",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead><tbody><tr><th>02/12/2026</th><td>Van rental</td><td>Transport</td><td>350.70</td></tr><tr><th>03/12/2026</th><td>Fuel</td><td>Transport</td><td>367.60</td></tr><tr><th>04/12/2026</th><td>Sample bags</td><td>Consumables</td><td>122.25</td></tr><tr><th>05/12/2026</th><td>Ice packs</td><td>Consumables</td><td>44.55</td></tr><tr><th>07/12/2026</th><td>Hostel</td><td>Lodging</td><td>78.55</td></tr><tr><th>10/12/2026</th><td>Ferry tickets</td><td>Transport</td><td>342.40</td></tr><tr><th>12/12/2026</th><td>Lab postage</td><td>Shipping</td><td>65.55</td></tr><tr><th>13/12/2026</th><td>Batteries</td><td>Consumables</td><td>449.35</td></tr><tr><th>15/12/2026</th><td>Field guide</td><td>Books</td><td>240.40</td></tr><tr><th>17/12/2026</th><td>Meals</td><td>Subsistence</td><td>299.80</td></tr><tr><th>19/12/2026</th><td>Permit</td><td>Fees</td><td>358.15</td></tr><tr><th>20/12/2026</th><td>Waders</td><td>Equipment</td><td>464.90</td></tr><tr><th>21/12/2026</th><td>GPS hire</td><td>Equipment</td><td>303.95</td></tr><tr><th>22/12/2026</th><td>Sample freight</td><td>Shipping</td><td>473.45</td></tr><tr><th>24/12/2026</th><td>Notebooks</td><td>Consumables</td><td>31.85</td></tr><tr><th>27/12/2026</th><td>Toll road</td><td>Transport</td><td>435.40</td></tr><tr><th>28/12/2026</th><td>Insurance</td><td>Fees</td><td>178.65</td></tr><tr><th>Total expenditure</th><td></td><td></td><td>4,607.50</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Research field trip costs."
+ },
+ {
+  "id": "f-059",
+  "fault": null,
+  "category": "duplicate_rows_legit",
+  "html": "<table><tr><th>Colour</th><th>Sizes</th><th>Stock</th><th>Price</th></tr><tr><td>Red</td><td>S–XL</td><td>24</td><td>12.50</td></tr><tr><td>Blue</td><td>S–XL</td><td>24</td><td>12.50</td></tr><tr><td>Green</td><td>S–XL</td><td>24</td><td>12.50</td></tr><tr><td>Black</td><td>S–XXL</td><td>60</td><td>13.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Neighbouring products share every figure."
+ },
+ {
+  "id": "f-060",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><thead><tr><td>Description</td><td>Qty</td><td>Unit price</td><td>Amount</td></tr></thead><tbody><tr><td>Copper elbow 15 mm</td><td>8</td><td>112.15</td><td>897.20</td></tr><tr><td>Ball valve</td><td>11</td><td>218.70</td><td>2,405.70</td></tr><tr><td>Radiator 600x1000</td><td>11</td><td>145.25</td><td>1,597.75</td></tr><tr><td>Flux paste</td><td>3</td><td>158.30</td><td>474.90</td></tr><tr><td>Call-out hour</td><td>1</td><td>155.45</td><td>155.45</td></tr><tr><td>Pipe lagging</td><td>8</td><td>114.25</td><td>914.00</td></tr><tr><td>Drain cock</td><td>11</td><td>190.50</td><td>2,095.50</td></tr><tr><td>Subtotal</td><td></td><td></td><td>8,540.50</td></tr><tr><td>VAT 20 %</td><td></td><td></td><td>1,708.10</td></tr><tr><td>Total due</td><td></td><td></td><td>£10,248.60</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Plumbing invoice with subtotal, VAT and total."
+ },
+ {
+  "id": "f-061",
+  "fault": null,
+  "category": "deductions_positive",
+  "html": "<table><thead><tr><th></th><th>2025</th><th>2024</th></tr></thead><tbody><tr><td>Turnover</td><td>860,400</td><td>792,100</td></tr><tr><td>Cost of sales</td><td>512,300</td><td>478,900</td></tr><tr><td>Gross profit</td><td>348,100</td><td>313,200</td></tr><tr><td>Distribution costs</td><td>96,250</td><td>91,400</td></tr><tr><td>Administrative expenses</td><td>143,870</td><td>139,050</td></tr><tr><td>Operating profit</td><td>107,980</td><td>82,750</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Cost of sales and expenses are shown positive in an income summary."
+ },
+ {
+  "id": "f-062",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><tr><td>EUR</td><td>2026</td><td>2025</td></tr><tr><td>Warenumsatz</td><td>889.177,00</td><td>664.175,00</td></tr><tr><td>Dienstleistungen</td><td>56.993,00</td><td>170.191,00</td></tr><tr><td>Umsatzerlöse</td><td>946.170,00</td><td>834.366,00</td></tr><tr><td>Materialaufwand</td><td>−492.008,40</td><td>−417.183,00</td></tr><tr><td>Rohertrag</td><td>454.161,60</td><td>417.183,00</td></tr><tr><td>Personalaufwand</td><td>−66.487,00</td><td>−8.509,00</td></tr><tr><td>Abschreibungen</td><td>−38.457,00</td><td>−25.079,00</td></tr><tr><td>Sonstige Aufwendungen</td><td>−28.308,00</td><td>−49.748,00</td></tr><tr><td>Betriebliche Aufwendungen</td><td>−133.252,00</td><td>−83.336,00</td></tr><tr><td>Betriebsergebnis</td><td>320.909,60</td><td>333.847,00</td></tr><tr><td>Zinsergebnis</td><td>−8.254,00</td><td>−2.306,00</td></tr><tr><td>Ergebnis vor Steuern</td><td>312.655,60</td><td>331.541,00</td></tr><tr><td>Steuern</td><td>−78.163,90</td><td>−82.885,25</td></tr><tr><td>Jahresüberschuss</td><td>234.491,70</td><td>248.655,75</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German profit and loss."
+ },
+ {
+  "id": "f-063",
+  "fault": null,
+  "category": "unit_price_in_totals",
+  "html": "<table><tr><th>Role</th><th>Hours</th><th>Rate</th><th>Fee</th></tr><tr><td>Senior consultant</td><td>10</td><td>140</td><td>1,400</td></tr><tr><td>Analyst</td><td>30</td><td>90</td><td>2,700</td></tr><tr><td>Assistant</td><td>20</td><td>45</td><td>900</td></tr><tr><td>Sum</td><td>60</td><td>83.33</td><td>5,000</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Hourly rates are listed and the total row shows the average rate."
+ },
+ {
+  "id": "f-064",
+  "fault": null,
+  "category": "ends_abruptly_by_design",
+  "html": "<table><thead><tr><th>Member</th><th>Joined</th><th>Fee</th></tr></thead><tbody><tr><td>R. Halloran</td><td>2019</td><td>48</td></tr><tr><td>S. Iqbal</td><td>2022</td><td>48</td></tr><tr><td>T. Villeneuve</td><td>2024</td><td>36</td></tr><tr><td colspan=\"3\">Junior members (continued overleaf)</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The table legitimately ends on a heading for a list continued overleaf."
+ },
+ {
+  "id": "f-065",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><thead><tr><td>Vestiging</td><td>Stadsfiets</td><td>E-bike</td><td>Kinderfiets</td><td>Totaal</td></tr></thead><tbody><tr><td>Utrecht</td><td>283</td><td>164</td><td>70</td><td>517</td></tr><tr><td>Zwolle</td><td>288</td><td>367</td><td>276</td><td>931</td></tr><tr><td>Breda</td><td>157</td><td>409</td><td>261</td><td>827</td></tr><tr><td>Delft</td><td>101</td><td>368</td><td>393</td><td>862</td></tr><tr><td>Assen</td><td>226</td><td>87</td><td>82</td><td>395</td></tr><tr><td>Venlo</td><td>416</td><td>339</td><td>58</td><td>813</td></tr><tr><td>Gouda</td><td>255</td><td>335</td><td>115</td><td>705</td></tr><tr><td>Totaal</td><td>1.726</td><td>2.069</td><td>1.255</td><td>5.050</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dutch bicycle sales by store."
+ },
+ {
+  "id": "f-066",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><thead><tr><td>Tienda</td><td>T1</td><td>T2</td><td>T3</td><td>T4</td><td>Total</td></tr></thead><tbody><tr><td>Lisboa Porto</td><td>568 3.510</td><td>868 3.876</td><td>1.768 1.868</td><td>2.078 247</td><td>5.282 9.501</td></tr><tr><td>Braga</td><td>973</td><td>3.270</td><td>2.758</td><td>2.970</td><td>9.971</td></tr><tr><td>Coimbra</td><td>1.273</td><td>1.022</td><td>2.412</td><td>3.047</td><td>7.754</td></tr><tr><td>Faro</td><td>962</td><td>3.116</td><td>3.619</td><td>227</td><td>7.924</td></tr><tr><td>Total</td><td>7.286</td><td>12.152</td><td>12.425</td><td>8.569</td><td>40.432</td></tr></tbody></table>",
+  "rows": [
+   2
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "note": "Rows 2 and 3 were read as one row."
+ },
+ {
+  "id": "f-067",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><thead><tr><th>Stage</th><th>Deliverable</th><th>Fee</th></tr></thead><tbody><tr><th>Concept</th><td>Sketches</td><td>1,800</td></tr><tr><th>Concept</th><td>Mood board</td><td>650</td></tr><tr><th>Concept total</th><td></td><td>2,450</td></tr><tr><th>Detail Detail</th><td>Drawings Schedules</td><td>4,200 1,100</td></tr><tr><th>Detail total</th><td></td><td>5,300</td></tr><tr><th>Project total</th><td></td><td>7,750</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "Rows 5 and 6 were read as one row."
+ },
+ {
+  "id": "f-068",
+  "fault": null,
+  "category": "multi_currency",
+  "html": "<table><tr><th>Expense</th><th>Currency</th><th>Original</th><th>EUR</th></tr><tr><td>Hotel Oslo</td><td>NOK</td><td>4,600.00</td><td>391.00</td></tr><tr><td>Taxi London</td><td>GBP</td><td>48.00</td><td>57.60</td></tr><tr><td>Dinner Zurich</td><td>CHF</td><td>120.00</td><td>128.40</td></tr><tr><td>Total EUR</td><td></td><td></td><td>577.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Rows in different currencies with a converted column that alone is totalled."
+ },
+ {
+  "id": "f-069",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><thead><tr><th>Floor</th><th>Trade</th><th>Cost</th></tr></thead><tbody><tr><th>Ground</th><td>Joinery</td><td>2,460</td></tr><tr><th>Ground</th><td>Glazing</td><td>1,135</td></tr><tr><th>Ground</th><td>Decorating</td><td>780</td></tr><tr><th>Ground subtotal</th><td></td><td>4,375</td></tr><tr><th>First</th><td>Joinery</td><td>1,920</td></tr><tr><th>First subtotal</th><td></td><td>4,225</td></tr><tr><th>Total</th><td></td><td>8,600</td></tr></tbody></table>",
+  "rows": [
+   7
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "The row \"First\" that belongs at row 7 was lost."
+ },
+ {
+  "id": "f-070",
+  "fault": null,
+  "category": "ends_abruptly_by_design",
+  "html": "<table><thead><tr><td>Month</td><td>Planned</td><td>Actual</td></tr></thead><tbody><tr><td>September</td><td>420</td><td>398</td></tr><tr><td>October</td><td>450</td><td>461</td></tr><tr><td>November</td><td>430</td><td>427</td></tr><tr><td>December</td><td>300</td><td></td></tr><tr><td>January</td><td>380</td><td></td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Forecast rows for future months are deliberately empty."
+ },
+ {
+  "id": "f-071",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><thead><tr><th>En euros</th><th>2026</th><th>2025</th></tr></thead><tbody><tr><th>Ventes</th><td>755 454</td><td>695 767</td></tr><tr><th>Prestations</th><td>115 952</td><td>60 077</td></tr><tr><th>Chiffre d’affaires</th><td>871 406</td><td>755 844</td></tr><tr><th>Achats consommés</th><td>(461 845)</td><td>(385 480)</td></tr><tr><th>Marge brute</th><td>409 561</td><td>370 364</td></tr><tr><th>Salaires</th><td>(39 739)</td><td>(27 056)</td></tr><tr><th>Loyers</th><td>(51 241)</td><td>(12 844)</td></tr><tr><th>Charges d’exploitation</th><td>(90 980)</td><td>(39 900)</td></tr><tr><th>Résultat d’exploitation</th><td>318 581</td><td>330 464</td></tr><tr><th>Résultat financier</th><td>(1 613)</td><td>(7 670)</td></tr><tr><th>Résultat courant</th><td>316 968</td><td>322 794</td></tr><tr><th>Impôts</th><td>(79 242)</td><td>(80 699)</td></tr><tr><th>Résultat net</th><td>237 726</td><td>242 095</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French compte de résultat."
+ },
+ {
+  "id": "f-072",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><thead><tr><th>Department</th><th>Headcount</th></tr></thead><tbody><tr><th>Company</th><td>214</td></tr><tr><th>Operations</th><td>96</td></tr><tr><th>Sales</th><td>41</td></tr><tr><th>Engineering</th><td>52</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   1,
+   2
+  ],
+  "note": "The table ends early at row 5."
+ },
+ {
+  "id": "f-073",
+  "fault": null,
+  "category": "repeated_header",
+  "html": "<table><tr><td>Lot</td><td>Description</td><td>Estimate</td></tr><tr><td>101</td><td>Oak chest</td><td>300</td></tr><tr><td>102</td><td>Brass barometer</td><td>120</td></tr><tr><td>103</td><td>Set of six chairs</td><td>450</td></tr><tr><td>Lot</td><td>Description</td><td>Estimate</td></tr><tr><td>104</td><td>Wall clock</td><td>90</td></tr><tr><td>105</td><td>Writing slope</td><td>140</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The header row repeats mid-table where a page break fell."
+ },
+ {
+  "id": "f-074",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><tr><td>Buchung</td><td>Soll</td><td>Haben</td></tr><tr><td>Wareneingang</td><td>2.780,00</td><td></td></tr><tr><td>Vorsteuer</td><td>528,20</td><td></td></tr><tr><td>Lieferant Ahlers</td><td></td><td>3.308,20</td></tr><tr><td>Büromaterial</td><td></td><td>96,40</td></tr><tr><td>Kasse</td><td></td><td>96,40</td></tr><tr><td>Summe</td><td>3.404,60</td><td>3.404,60</td></tr></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"96,40\" in row 5 moved from column 2 to column 3."
+ },
+ {
+  "id": "f-075",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><thead><tr><td>Euros</td><td>2026</td><td>2025</td></tr></thead><tbody><tr><td>Ventas de productos</td><td>372.319</td><td>873.097</td></tr><tr><td>Ingresos por servicios</td><td>151.945</td><td>166.188</td></tr><tr><td>Ingresos totales</td><td>524.264</td><td>1.039.285</td></tr><tr><td>Aprovisionamientos</td><td>(272.617)</td><td>(613.178)</td></tr><tr><td>Margen bruto</td><td>251.647</td><td>426.107</td></tr><tr><td>Personal</td><td>(59.573)</td><td>(42.247)</td></tr><tr><td>Suministros</td><td>(37.208)</td><td>(16.385)</td></tr><tr><td>Amortización</td><td>(27.270)</td><td>(68.105)</td></tr><tr><td>Gastos de explotación</td><td>(124.051)</td><td>(126.737)</td></tr><tr><td>Resultado de explotación</td><td>127.596</td><td>299.370</td></tr><tr><td>Resultado financiero</td><td>(2.997)</td><td>(7.324)</td></tr><tr><td>Resultado antes de impuestos</td><td>124.599</td><td>292.046</td></tr><tr><td>Impuesto de sociedades</td><td>(31.150)</td><td>(73.012)</td></tr><tr><td>Resultado neto</td><td>93.449</td><td>219.034</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish results account."
+ },
+ {
+  "id": "f-076",
+  "fault": null,
+  "category": "narrow_section_rows",
+  "html": "<table><thead><tr><th>Position</th><th>Menge</th><th>Einzelpreis</th><th>Betrag</th></tr></thead><tbody><tr><th colspan=\"2\">Erdarbeiten</th></tr><tr><th>Aushub Baugrube</th><td>48</td><td>22,50</td><td>1.080,00</td></tr><tr><th>Abfuhr Boden</th><td>48</td><td>14,75</td><td>708,00</td></tr><tr><th colspan=\"2\">Mauerwerk</th></tr><tr><th>Kalksandstein</th><td>320</td><td>3,85</td><td>1.232,00</td></tr><tr><th>Mörtel</th><td>25</td><td>7,40</td><td>185,00</td></tr><tr><th>Summe netto</th><td></td><td></td><td>3.205,00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German section rows span only two of the four columns."
+ },
+ {
+  "id": "f-077",
+  "fault": null,
+  "category": "gaps_in_numbering",
+  "html": "<table><tr><th>§</th><th>Gebührentatbestand</th><th>Gebühr</th></tr><tr><td>1.1</td><td>Auskunft</td><td>12,00</td></tr><tr><td>1.3</td><td>Beglaubigung</td><td>7,50</td></tr><tr><td>2.1</td><td>Ausweisersatz</td><td>28,00</td></tr><tr><td>2.4</td><td>Fundsache</td><td>5,00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Clause table with deleted numbers in a fee schedule."
+ },
+ {
+  "id": "f-078",
+  "fault": null,
+  "category": "footnote_markers",
+  "html": "<table><tr><th>Material</th><th>Density (g/cm³)</th><th>Source</th></tr><tr><td>Aluminium</td><td>2.70 [1]</td><td>handbook</td></tr><tr><td>Brass</td><td>8.50 [2]</td><td>supplier</td></tr><tr><td>Oak, dry</td><td>0.75 [3]</td><td>measured</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Bracketed reference numbers follow the values."
+ },
+ {
+  "id": "f-079",
+  "fault": null,
+  "category": "narrow_section_rows",
+  "html": "<table><tr><td>Entrées</td></tr><tr><td>Velouté de panais</td><td>7,50 €</td></tr><tr><td>Terrine de campagne</td><td>9,00 €</td></tr><tr><td>Plats</td></tr><tr><td>Cabillaud rôti</td><td>19,50 €</td></tr><tr><td>Risotto aux cèpes</td><td>17,00 €</td></tr><tr><td>Desserts</td></tr><tr><td>Poire pochée</td><td>8,00 €</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Menu sections appear as one-cell rows between priced dishes."
+ },
+ {
+  "id": "f-080",
+  "fault": null,
+  "category": "durations",
+  "html": "<table><tr><td>Stage</td><td>Time (m:s)</td><td>Gap</td></tr><tr><td>Swim</td><td>12:48</td><td>+0:00</td></tr><tr><td>Bike</td><td>38:05</td><td>+1:12</td></tr><tr><td>Run</td><td>22:57</td><td>+0:41</td></tr><tr><td>Finish</td><td>73:50</td><td>+1:53</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Lap and stage times with minutes and seconds."
+ },
+ {
+  "id": "f-081",
+  "fault": null,
+  "category": "running_balance",
+  "html": "<table><thead><tr><th>Valuta</th><th>Vorgang</th><th>Umsatz</th><th>Saldo</th></tr></thead><tbody><tr><th>01.12.</th><td>Saldovortrag</td><td></td><td>2.118,40</td></tr><tr><th>02.12.</th><td>Miete</td><td>−940,00</td><td>1.178,40</td></tr><tr><th>05.12.</th><td>Gehalt</td><td>2.350,00</td><td>3.528,40</td></tr><tr><th>09.12.</th><td>Stadtwerke</td><td>−112,30</td><td>3.416,10</td></tr><tr><th>19.12.</th><td>Versicherung</td><td>−64,85</td><td>3.351,25</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German account statement with signed movements and a final balance."
+ },
+ {
+  "id": "f-082",
+  "fault": null,
+  "category": "total_at_top",
+  "html": "<table><tr><th>Source of funds</th><th>Amount (EUR)</th></tr><tr><td>All sources</td><td>412,500</td></tr><tr><td>Membership fees</td><td>188,000</td></tr><tr><td>Municipal grant</td><td>140,000</td></tr><tr><td>Ticket sales</td><td>61,300</td></tr><tr><td>Donations</td><td>23,200</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The grand total is printed in the first data row, above its components."
+ },
+ {
+  "id": "f-083",
+  "fault": null,
+  "category": "sparse",
+  "html": "<table><tr><th>Name</th><th>02.03.</th><th>09.03.</th><th>16.03.</th><th>23.03.</th></tr><tr><td>Aylin K.</td><td>x</td><td>x</td><td></td><td></td></tr><tr><td>Bo Stellmacher</td><td>x</td><td></td><td></td><td></td></tr><tr><td>Carla Vogt</td><td></td><td>x</td><td></td><td></td></tr><tr><td>Dion Ebner</td><td></td><td></td><td>x</td><td></td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Attendance marks with a whole column left blank because the session has not happened."
+ },
+ {
+  "id": "f-084",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr><tr><td>05/12/2026</td><td>Tea and milk</td><td>Welfare</td><td>38.85</td></tr><tr><td>11/12/2026</td><td>Padlock</td><td>Security</td><td>19.75</td></tr><tr><td>18/12/2026</td><td>Gloves</td><td>PPE</td><td>33.25</td></tr><tr><td>25/12/2026</td><td>Skip permit</td><td>Fees</td><td>48.20</td></tr><tr><td>Total spent</td><td></td><td></td><td>140.05</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Site petty cash."
+ },
+ {
+  "id": "f-085",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody><tr><th>Fence panel 6 ft</th><td>10</td><td>81.75</td><td>817.50</td></tr><tr><th>Concrete post</th><td>9</td><td>148.90</td><td>1,340.10</td></tr><tr><th>Post mix bag</th><td>11</td><td>208.20</td><td>2,290.20</td></tr><tr><th>Gate latch</th><td>4</td><td>92.80</td><td>371.20</td></tr><tr><th>Wood preserver</th><td>5</td><td>200.80</td><td>1,004.00</td></tr><tr><th>Total</th><td></td><td></td><td>£5,997.80</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "The row \"Gravel board\" that belongs at row 4 was lost."
+ },
+ {
+  "id": "f-086",
+  "fault": null,
+  "category": "two_values_times",
+  "html": "<table><thead><tr><td>Bib</td><td>Swimmer</td><td>Heats (s)</td><td>Best (s)</td></tr></thead><tbody><tr><td>14</td><td>R. Aubin</td><td>31.42 30.98</td><td>30.98</td></tr><tr><td>22</td><td>M. Castellane</td><td>30.55 31.10</td><td>30.55</td></tr><tr><td>31</td><td>J. Orvik</td><td>32.01 31.77</td><td>31.77</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Race results give two heat times in one cell beside the best time."
+ },
+ {
+  "id": "f-087",
+  "fault": null,
+  "category": "deductions_positive",
+  "html": "<table><tr><th>Lohnart</th><th>Betrag</th></tr><tr><td>Grundgehalt</td><td>3.400,00</td></tr><tr><td>Schichtzulage</td><td>215,00</td></tr><tr><td>Bruttolohn</td><td>3.615,00</td></tr><tr><td>Lohnsteuer</td><td>498,20</td></tr><tr><td>Sozialversicherung</td><td>702,15</td></tr><tr><td>Nettolohn</td><td>2.414,65</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A German pay slip lists withholdings without minus signs."
+ },
+ {
+  "id": "f-088",
+  "fault": null,
+  "category": "durations",
+  "html": "<table><tr><th>Session</th><th>Start</th><th>End</th><th>Duration</th></tr><tr><td>Welcome</td><td>09:00</td><td>09:20</td><td>0:20</td></tr><tr><td>Workshop A</td><td>09:20</td><td>11:05</td><td>1:45</td></tr><tr><td>Break</td><td>11:05</td><td>11:25</td><td>0:20</td></tr><tr><td>Workshop B</td><td>11:25</td><td>12:40</td><td>1:15</td></tr><tr><td>Total</td><td></td><td></td><td>3:40</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Session lengths in hours and minutes add to a stated total."
+ },
+ {
+  "id": "f-089",
+  "fault": null,
+  "category": "was_now_prices",
+  "html": "<table><thead><tr><th>Référence</th><th>Désignation</th><th>Prix</th><th>Remise</th></tr></thead><tbody><tr><th>000318</th><td>Lampe de bureau</td><td>45,00 € 31,50 €</td><td>30 %</td></tr><tr><th>000322</th><td>Étagère murale</td><td>28,00 € 22,40 €</td><td>20 %</td></tr><tr><th>000347</th><td>Tabouret</td><td>39,00 € 19,50 €</td><td>50 %</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French sale list with struck price and discounted price side by side."
+ },
+ {
+  "id": "f-090",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><tr><th>Accession no.</th><th>Object</th><th>Year acquired</th></tr><tr><td>1987.014</td><td>Ship's lantern</td><td>1987</td></tr><tr><td>1987.015</td><td>Sextant</td><td>1987</td></tr><tr><td>1992.003</td><td>Logbook</td><td>1902</td></tr><tr><td>2004.027</td><td>Figurehead fragment</td><td>2004</td></tr><tr><td>2011.008</td><td>Chart of the estuary</td><td>2011</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   3
+  ],
+  "note": "Row 4, column 3 reads \"1902\" instead of \"1992\"."
+ },
+ {
+  "id": "f-091",
+  "fault": null,
+  "category": "budget_vs_actual",
+  "html": "<table><thead><tr><th></th><th>Plan</th><th>Outturn</th><th>Favourable / (adverse)</th></tr></thead><tbody><tr><td>Fees earned</td><td>240,000</td><td>251,500</td><td>11,500</td></tr><tr><td>Staff costs</td><td>150,000</td><td>156,200</td><td>(6,200)</td></tr><tr><td>Overheads</td><td>48,000</td><td>45,100</td><td>2,900</td></tr><tr><td>Surplus</td><td>42,000</td><td>50,200</td><td>8,200</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Favourable variances are positive for both income and cost."
+ },
+ {
+  "id": "f-092",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><thead><tr><th>Run</th><th>Operator</th><th>Good</th><th>Scrap</th></tr></thead><tbody><tr><td>2201</td><td>Ilves</td><td>480</td><td>12</td></tr><tr><td>2202</td><td>Mbeki</td><td>515</td><td>7</td></tr><tr><td>2203</td><td>Ilves</td><td>462</td><td>19</td></tr><tr><td>2204</td><td>Sato</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The table ends early at row 5, which is only partly read."
+ },
+ {
+  "id": "f-093",
+  "fault": null,
+  "category": "debit_credit_blank",
+  "html": "<table><thead><tr><th>Libellé</th><th>Carte</th><th>Espèces</th><th>Virement</th></tr></thead><tbody><tr><td>Péage</td><td>23,40</td><td></td><td></td></tr><tr><td>Parking</td><td></td><td>8,00</td><td></td></tr><tr><td>Hôtel</td><td></td><td></td><td>212,00</td></tr><tr><td>Repas</td><td>36,50</td><td></td><td></td></tr><tr><td>Timbres</td><td></td><td>11,60</td><td></td></tr><tr><td>Total</td><td>59,90</td><td>19,60</td><td>212,00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French expense sheet where each line fills only one payment column."
+ },
+ {
+  "id": "f-094",
+  "fault": null,
+  "category": "budget_vs_actual",
+  "html": "<table><tr><th>Department</th><th>Allocation</th><th>Spent</th><th>Used</th></tr><tr><td>Parks</td><td>310,000</td><td>248,000</td><td>80 %</td></tr><tr><td>Libraries</td><td>145,000</td><td>152,250</td><td>105 %</td></tr><tr><td>Streets</td><td>545,000</td><td>381,500</td><td>70 %</td></tr><tr><td>Total</td><td>1,000,000</td><td>781,750</td><td>78 %</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spending percentage column exceeds 100 for one row and is not summed."
+ },
+ {
+  "id": "f-095",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><thead><tr><th>Claimant</th><th>Travel</th><th>Meals</th><th>Lodging</th><th>Other</th><th>Total</th></tr></thead><tbody><tr><td>P. Aaltonen</td><td>86.40</td><td></td><td></td><td>12.00</td><td>98.40</td></tr><tr><td>R. Baptiste</td><td>34.50</td><td></td><td>220.00</td><td></td><td>254.50</td></tr><tr><td>S. Carvalho</td><td>142.10</td><td>28.00</td><td></td><td></td><td>170.10</td></tr><tr><td>T. Dlamini</td><td></td><td></td><td>185.00</td><td>9.75</td><td>194.75</td></tr><tr><td>U. Eriksen</td><td>63.20</td><td>41.80</td><td></td><td></td><td>105.00</td></tr><tr><td>Total</td><td>291.70</td><td>104.30</td><td>405.00</td><td>21.75</td><td>822.75</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"34.50\" in row 3 moved from column 3 to column 2."
+ },
+ {
+  "id": "f-096",
+  "fault": null,
+  "category": "rowspan_groups",
+  "html": "<table><thead><tr><td>Area</td><td>Task</td><td>Days</td></tr></thead><tbody><tr><td rowspan=\"2\">Survey</td><td>Site visit</td><td>2</td></tr><tr><td>Drawings</td><td>5</td></tr><tr><td colspan=\"2\">Survey total</td><td>7</td></tr><tr><td rowspan=\"3\">Build</td><td>Groundworks</td><td>8</td></tr><tr><td>Frame</td><td>12</td></tr><tr><td>Roof</td><td>6</td></tr><tr><td colspan=\"2\">Build total</td><td>26</td></tr><tr><td colspan=\"2\">Project total</td><td>33</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Category cells span several rows and subtotals close each group."
+ },
+ {
+  "id": "f-097",
+  "fault": null,
+  "category": "multi_currency",
+  "html": "<table><tr><th>Payment</th><th>Amount</th><th>Rate</th><th>In CHF</th></tr><tr><td>USD fee</td><td>1'000.00</td><td>0.8850</td><td>885.00</td></tr><tr><td>EUR fee</td><td>2'000.00</td><td>0.9400</td><td>1'880.00</td></tr><tr><td>SEK fee</td><td>10'000.00</td><td>0.0830</td><td>830.00</td></tr><tr><td>Total</td><td></td><td></td><td>3'595.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Exchange rates column would not add up and is not meant to."
+ },
+ {
+  "id": "f-098",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><thead><tr><th>£</th><th>2026</th><th>2025</th></tr></thead><tbody><tr><th>Current liabilities</th><td></td><td></td></tr><tr><th>Overdraft</th><td>87,079</td><td>14,382</td></tr><tr><th>Payables</th><td>38,370</td><td>71,871</td></tr><tr><th>Tax due</th><td>53,937</td><td>48,788</td></tr><tr><th>Total current</th><td>179,386</td><td>135,041</td></tr><tr><th>Long-term liabilities</th><td></td><td></td></tr><tr><th>Mortgage</th><td>82,681</td></tr></tbody></table>",
+  "rows": [
+   8
+  ],
+  "columns": [
+   3
+  ],
+  "note": "The table ends early at row 8, which is only partly read."
+ },
+ {
+  "id": "f-099",
+  "fault": null,
+  "category": "multiple_answers",
+  "html": "<table><thead><tr><th>Session</th><th>Attendance</th></tr></thead><tbody><tr><td>Soil health</td><td>52</td></tr><tr><td>Pruning</td><td>47</td></tr><tr><td>Composting</td><td>39</td></tr><tr><td>Unique attendees</td><td>81</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Unique attendees are fewer than the sum of session attendances."
+ },
+ {
+  "id": "f-100",
+  "fault": null,
+  "category": "breakdown_below_total",
+  "html": "<table><tr><td>Full time</td><td>72</td></tr><tr><td>Part time</td><td>31</td></tr><tr><td>Total staff</td><td>103</td></tr><tr><td>Based on site</td><td>80</td></tr><tr><td>Remote</td><td>23</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The same headcount is split twice beneath one total."
+ },
+ {
+  "id": "f-101",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><thead><tr><td>Date</td><td>Libellé</td><td>Rubrique</td><td>Montant</td></tr></thead><tbody><tr><td>01/07/2026</td><td>Fournitures</td><td>Bureau</td><td>302,75</td></tr><tr><td>08/07/2026</td><td>Assurance annuelle</td><td>Divers</td><td>56,85</td></tr><tr><td>12/07/2026</td><td>Goûter des enfants</td><td>Animation</td><td>351,40</td></tr><tr><td>17/07/2026</td><td>Cartouches</td><td>Bureau</td><td>254,80</td></tr><tr><td>19/07/2026</td><td>Location de car</td><td>Sortie</td><td>283,45</td></tr><tr><td>25/07/2026</td><td>Billets de musée</td><td>Sortie</td><td>81,40</td></tr><tr><td>Total</td><td></td><td></td><td>1 330,65</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French association spending."
+ },
+ {
+  "id": "f-102",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><tr><td>Billet</td><td>Ven.</td><td>Sam.</td><td>Dim.</td><td>Total</td></tr><tr><td>Plein tarif</td><td>1 693</td><td>2 150</td><td>2 239</td><td>6 082</td></tr><tr><td>Réduit</td><td>497</td><td>743</td><td>1 574</td><td>2 814</td></tr><tr><td>Enfant</td><td>942</td><td>1 206</td><td>139</td><td>2 287</td></tr><tr><td>Total</td><td>3 132</td><td>4 099</td><td>3 952</td><td>11 183</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French ticket sales by day."
+ },
+ {
+  "id": "f-103",
+  "fault": null,
+  "category": "total_in_name",
+  "html": "<table><thead><tr><td>Measure</td><td>Value</td></tr></thead><tbody><tr><td>Active members</td><td>1,840</td></tr><tr><td>Total visits</td><td>22,615</td></tr><tr><td>Total distance run (km)</td><td>48,310</td></tr><tr><td>Events held</td><td>37</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Metric names contain the word total without summing the rows above."
+ },
+ {
+  "id": "f-104",
+  "fault": null,
+  "category": "gaps_in_numbering",
+  "html": "<table><thead><tr><th>Pos</th><th>Article</th><th>Qty</th><th>Total</th></tr></thead><tbody><tr><th>10</th><td>Frame</td><td>1</td><td>380.00</td></tr><tr><th>20</th><td>Door left</td><td>1</td><td>145.00</td></tr><tr><th>50</th><td>Shelf set</td><td>3</td><td>81.00</td></tr><tr><th>70</th><td>Plinth</td><td>1</td><td>29.00</td></tr><tr><th>Net</th><td></td><td></td><td>635.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Position numbers skip because options were not ordered."
+ },
+ {
+  "id": "f-105",
+  "fault": null,
+  "category": "plain balance_sheet",
+  "html": "<table><thead><tr><th>Activo</th><th>2026</th></tr></thead><tbody><tr><td>Activo no corriente</td><td></td></tr><tr><td>Inmovilizado material</td><td>12.641</td></tr><tr><td>Inversiones</td><td>26.522</td></tr><tr><td>Total no corriente</td><td>39.163</td></tr><tr><td>Existencias</td><td></td></tr><tr><td>Mercaderías</td><td>20.457</td></tr><tr><td>Materias primas</td><td>40.473</td></tr><tr><td>Total existencias</td><td>60.930</td></tr><tr><td>Disponible</td><td></td></tr><tr><td>Caja</td><td>11.241</td></tr><tr><td>Bancos</td><td>24.887</td></tr><tr><td>Total disponible</td><td>36.128</td></tr><tr><td>Total activo</td><td>136.221</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish balance with three sections."
+ },
+ {
+  "id": "f-106",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><tr><th>Item</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Week</th></tr><tr><td>Sourdough</td><td>13</td><td>55</td><td>9</td><td>79</td><td>79</td><td>235</td></tr><tr><td>Rye</td><td>33</td><td>85</td><td>70</td><td>23</td><td>78</td><td>289</td></tr><tr><td>Baguette</td><td>72</td><td>8</td><td>7</td><td>12</td><td>44</td><td>143</td></tr><tr><td>Croissant</td><td>84</td><td>10</td><td>7</td><td>21</td><td>74</td><td>196</td></tr><tr><td>Cinnamon bun</td><td>41</td><td>71</td><td>46</td><td>15</td><td>54</td><td>227</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Bakery items by weekday with row totals only."
+ },
+ {
+  "id": "f-107",
+  "fault": null,
+  "category": "deductions_positive",
+  "html": "<table><tbody><tr><th>Catering package</th><td>1,850.00</td></tr><tr><th>Tableware hire</th><td>240.00</td></tr><tr><th>Loyalty discount</th><td>185.00</td></tr><tr><th>Deposit already paid</th><td>500.00</td></tr><tr><th>Amount due</th><td>1,405.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Discount and deposit are positive figures that reduce the total."
+ },
+ {
+  "id": "f-108",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><tr><th>Date</th><th>Entry</th><th>In</th><th>Out</th></tr><tr><td>02/06</td><td>Float</td><td>150.00</td><td></td></tr><tr><td>03/06</td><td>Ice cream sales</td><td>412.80</td><td></td></tr><tr><td>03/06</td><td>Cones and tubs</td><td>88.15</td><td></td></tr><tr><td>05/06</td><td>Ice cream sales</td><td>367.20</td><td></td></tr><tr><td>06/06</td><td>Van fuel</td><td></td><td>64.00</td></tr><tr><td>07/06</td><td>Pitch fee</td><td></td><td>120.00</td></tr><tr><td></td><td>Totals</td><td>930.00</td><td>272.15</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The value \"88.15\" in row 4 moved from column 4 to column 3."
+ },
+ {
+  "id": "f-109",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><thead><tr><th>Descripción</th><th>Cantidad</th><th>Precio</th><th>Importe</th></tr></thead><tbody><tr><th>Tornillos M6</th><td>4</td><td>6,75</td><td>27,00</td></tr><tr><th>Taladro percutor</th><td>9</td><td>16,80</td><td>151,20</td></tr><tr><th>Broca 8 mm</th><td>3</td><td>99,85</td><td>299,55</td></tr><tr><th>Cinta métrica</th><td>1</td><td>24,50</td><td>24,50</td></tr><tr><th>Base imponible</th><td></td><td></td><td>502,25</td></tr><tr><th>IVA 21 %</th><td></td><td></td><td>105,47</td></tr><tr><th>Total factura</th><td></td><td></td><td>607,72 €</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish hardware order with IVA."
+ },
+ {
+  "id": "f-110",
+  "fault": null,
+  "category": "numeric_identifiers_years",
+  "html": "<table><tr><th>Club</th><th>Founded</th><th>2023</th><th>2024</th><th>2025</th></tr><tr><td>Rowing</td><td>1921</td><td>84</td><td>90</td><td>97</td></tr><tr><td>Chess</td><td>1956</td><td>31</td><td>29</td><td>34</td></tr><tr><td>Climbing</td><td>2009</td><td>112</td><td>140</td><td>151</td></tr><tr><td>Total</td><td></td><td>227</td><td>259</td><td>282</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Years run across the header and as values for founding dates."
+ },
+ {
+  "id": "f-111",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><tr><th>Konto</th><th>Soll</th><th>Haben</th></tr><tr><td>Kasse</td><td>1.254,00</td><td></td></tr><tr><td>Bank</td><td>18.730,50</td><td></td></tr><tr><td>Forderungen</td><td>6.402,25</td><td></td></tr><tr><td>Verbindlichkeiten</td><td></td><td>4.118,75</td></tr><tr><td>Erlöse</td><td></td><td>21.905,10</td></tr><tr><td>Miete</td><td>3.600,00</td><td></td></tr><tr><td>Löhne</td><td>11.037,10</td><td></td></tr><tr><td>Summe</td><td>41.023,85</td><td>41.023,85</td></tr></table>",
+  "rows": [
+   6
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "The row \"Eigenkapital\" that belongs at row 6 was lost."
+ },
+ {
+  "id": "f-112",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead><tbody><tr><th>01/11/2026</th><td>Train to Leeds</td><td>Travel</td><td>39.40</td></tr><tr><th>04/11/2026</th><td>Hotel, 2 nights</td><td>Lodging</td><td>117.60</td></tr><tr><th>05/11/2026</th><td>Dinner with client</td><td>Meals</td><td>96.10</td></tr><tr><th>13/11/2026</th><td>Bus fare</td><td>Travel</td><td>442.40</td></tr><tr><th>16/11/2026</th><td>Conference fee</td><td>Training</td><td>193.85</td></tr><tr><th>25/11/2026</th><td>Parking</td><td>Travel</td><td>118.35</td></tr><tr><th>Total claim</th><td></td><td></td><td>1,007.70</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Travel claim in pounds."
+ },
+ {
+  "id": "f-113",
+  "fault": null,
+  "category": "numeric_identifiers_years",
+  "html": "<table><thead><tr><th>Invoice</th><th>Date</th><th>Customer no.</th><th>Open amount</th></tr></thead><tbody><tr><th>2026001873</th><td>03.11.2026</td><td>40012</td><td>1.265,30</td></tr><tr><th>2026001874</th><td>03.11.2026</td><td>40377</td><td>89,90</td></tr><tr><th>2026001902</th><td>17.11.2026</td><td>40012</td><td>2.410,00</td></tr><tr><th>2026002015</th><td>01.12.2026</td><td>41980</td><td>355,45</td></tr><tr><th>Summe</th><td></td><td></td><td>4.120,65</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Invoice numbers and dates sit beside the only summable column."
+ },
+ {
+  "id": "f-114",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><thead><tr><td>Dienst</td><td>Mo</td><td>Di</td><td>Mi</td><td>Do</td><td>Fr</td></tr></thead><tbody><tr><td>Keller</td><td>F</td><td></td><td>S</td><td></td><td></td></tr><tr><td>Lorenz</td><td>F</td><td></td><td></td><td>S</td><td></td></tr><tr><td>Mayr</td><td>N</td><td></td><td></td><td></td><td>F</td></tr><tr><td>Nowak</td><td></td><td></td><td>N</td><td>N</td><td></td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"F\" in row 3 moved from column 3 to column 2."
+ },
+ {
+  "id": "f-115",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><thead><tr><th>Licence</th><th>Jan</th><th>Feb</th><th>Mar</th><th>Apr</th><th>May</th><th>Jun</th><th>H1 total</th></tr></thead><tbody><tr><td>Standard</td><td>380</td><td>84</td><td>460</td><td>586</td><td>484</td><td>604</td><td>2,598</td></tr><tr><td>Premium</td><td>371</td><td>283</td><td>544</td><td>415</td><td>421</td><td>650</td><td>2,684</td></tr><tr><td>Trade</td><td>61</td><td>834</td><td>448</td><td>694</td><td>44</td><td>124</td><td>2,205</td></tr><tr><td>H1 total</td><td>812</td><td>1,201</td><td>1,452</td><td>1,695</td><td>949</td><td>1,378</td><td>7,487</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Wide monthly grid."
+ },
+ {
+  "id": "f-116",
+  "fault": null,
+  "category": "debit_credit_blank",
+  "html": "<table><tr><th>Konto</th><th>Soll</th><th>Haben</th></tr><tr><td>1200 Bank</td><td>4.800,00</td><td></td></tr><tr><td>4400 Erlöse</td><td></td><td>4.033,61</td></tr><tr><td>3806 Umsatzsteuer</td><td></td><td>766,39</td></tr><tr><td>Summe</td><td>4.800,00</td><td>4.800,00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German Soll and Haben columns with empty counterparts."
+ },
+ {
+  "id": "f-117",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><tr><th>Model</th><th>Jan</th><th>Feb</th><th>Mar</th><th>Apr</th><th>Total</th></tr><tr><td>Kestrel</td><td>3,148</td><td></td><td>1,599</td><td>2,661</td><td>7,408</td></tr><tr><td>Lapwing</td><td></td><td>1,697</td><td>1,940</td><td>3,596</td><td>7,233</td></tr><tr><td>Siskin</td><td>831</td><td>822</td><td>2,791</td><td>1,650</td><td>6,094</td></tr><tr><td>Dunlin</td><td></td><td>3,990</td><td>250</td><td>1,772</td><td>6,012</td></tr><tr><td>Wagtail</td><td>1,833</td><td>3,505</td><td>1,868</td><td></td><td>7,206</td></tr><tr><td>Total</td><td>7,752</td><td>10,014</td><td>6,508</td><td>9,679</td><td>33,953</td></tr></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   2,
+   4
+  ],
+  "note": "The value \"1,940\" in row 3 moved from column 2 to column 4."
+ },
+ {
+  "id": "f-118",
+  "fault": null,
+  "category": "running_balance",
+  "html": "<table><thead><tr><th>Month</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Balance</th></tr></thead><tbody><tr><td>0</td><td></td><td></td><td></td><td>10,000.00</td></tr><tr><td>1</td><td>860.66</td><td>50.00</td><td>810.66</td><td>9,189.34</td></tr><tr><td>2</td><td>860.66</td><td>45.95</td><td>814.71</td><td>8,374.63</td></tr><tr><td>3</td><td>860.66</td><td>41.87</td><td>818.79</td><td>7,555.84</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Loan schedule where interest and principal split each payment."
+ },
+ {
+  "id": "f-119",
+  "fault": null,
+  "category": "of_which_subitems",
+  "html": "<table><tr><th>Position</th><th>Anzahl</th></tr><tr><td>Fahrzeuge insgesamt</td><td>148</td></tr><tr><td>davon elektrisch</td><td>37</td></tr><tr><td>davon geleast</td><td>52</td></tr><tr><td>Anhänger</td><td>21</td></tr><tr><td>Summe Einheiten</td><td>169</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German breakdown with \"davon\" lines that are not additive."
+ },
+ {
+  "id": "f-120",
+  "fault": null,
+  "category": "rowspan_groups",
+  "html": "<table><tr><td>Region</td><td>City</td><td>Units</td></tr><tr><td rowspan=\"2\">Norte</td><td>Bilbao</td><td>1.310</td></tr><tr><td>Santander</td><td>640</td></tr><tr><td rowspan=\"3\">Sur</td><td>Sevilla</td><td>2.075</td></tr><tr><td>Málaga</td><td>1.480</td></tr><tr><td>Cádiz</td><td>395</td></tr><tr><td>Total</td><td></td><td>5.900</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Regional sales with spanned region names and one grand total."
+ },
+ {
+  "id": "f-121",
+  "fault": null,
+  "category": "included_tax",
+  "html": "<table><tr><th>Item</th><th>Rate</th><th>Gross</th></tr><tr><td>Field guide</td><td>A</td><td>24.00</td></tr><tr><td>Canvas bag</td><td>B</td><td>12.00</td></tr><tr><td>Postcards</td><td>B</td><td>6.00</td></tr><tr><td>Total paid</td><td></td><td>42.00</td></tr><tr><td>Tax A 7 % included</td><td></td><td>1.57</td></tr><tr><td>Tax B 19 % included</td><td></td><td>2.87</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A tax summary by rate sits under the gross total."
+ },
+ {
+  "id": "f-122",
+  "fault": null,
+  "category": "memo_counts",
+  "html": "<table><tr><td>Poste</td><td>Montant (€)</td></tr><tr><td>Location de salle</td><td>1 450,00</td></tr><tr><td>Sonorisation</td><td>620,00</td></tr><tr><td>Affiches</td><td>185,50</td></tr><tr><td>Total des dépenses</td><td>2 255,50</td></tr><tr><td>Pour mémoire : heures bénévoles</td><td>96</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French memo row for volunteer hours follows the budget total."
+ },
+ {
+  "id": "f-123",
+  "fault": null,
+  "category": "mixed_units",
+  "html": "<table><thead><tr><td>Material</td><td>Menge</td><td>Einheit</td><td>Kosten</td></tr></thead><tbody><tr><td>Kies</td><td>12,5</td><td>t</td><td>412,50</td></tr><tr><td>Beton C25/30</td><td>8,0</td><td>m³</td><td>1.040,00</td></tr><tr><td>Bewehrungsstahl</td><td>640</td><td>kg</td><td>992,00</td></tr><tr><td>Schalbretter</td><td>85</td><td>m²</td><td>510,00</td></tr><tr><td>Summe</td><td></td><td></td><td>2.954,50</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Building materials carry different units and only the money column is totalled."
+ },
+ {
+  "id": "f-124",
+  "fault": null,
+  "category": "of_which_subitems",
+  "html": "<table><thead><tr><th>Expenditure</th><th>2026</th></tr></thead><tbody><tr><th>Personnel</th><td>640,000</td></tr><tr><th>of which overtime</th><td>22,500</td></tr><tr><th>Premises</th><td>180,000</td></tr><tr><th>of which heating</th><td>41,200</td></tr><tr><th>Other</th><td>95,000</td></tr><tr><th>Total</th><td>915,000</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Partial \"of which\" rows list only some of the parent amount."
+ },
+ {
+  "id": "f-125",
+  "fault": null,
+  "category": "narrow_section_rows",
+  "html": "<table><tr><td>Item</td><td>Qty</td><td>Price</td><td>Amount</td></tr><tr><td>Garden</td></tr><tr><td>Hose reel</td><td>1</td><td>34.50</td><td>34.50</td></tr><tr><td>Trowel</td><td>3</td><td>6.20</td><td>18.60</td></tr><tr><td>Kitchen</td></tr><tr><td>Whisk</td><td>2</td><td>4.75</td><td>9.50</td></tr><tr><td>Colander</td><td>1</td><td>12.40</td><td>12.40</td></tr><tr><td>Total</td><td></td><td></td><td>75.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Section heading rows have a single cell narrower than the table."
+ },
+ {
+  "id": "f-126",
+  "fault": null,
+  "category": "carried_forward",
+  "html": "<table><tr><th>Pos.</th><th>Text</th><th>EUR</th></tr><tr><td>1</td><td>Demontage Altanlage</td><td>640,00</td></tr><tr><td>2</td><td>Kupferrohr 22 mm</td><td>318,75</td></tr><tr><td>3</td><td>Pumpengruppe</td><td>489,00</td></tr><tr><td>4</td><td>Ausdehnungsgefäß</td><td>112,25</td></tr><tr><td></td><td>Übertrag</td><td>1.560,00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A first page ends with an amount carried forward."
+ },
+ {
+  "id": "f-127",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><thead><tr><td>Produit</td><td>Lot A</td><td>Lot B</td><td>Total</td></tr></thead><tbody><tr><td>Miel toutes fleurs</td><td>1 240</td><td>865</td><td>2 105</td></tr><tr><td>Miel de châtaignier</td><td>430</td><td>575</td><td>945</td></tr><tr><td>Cire</td><td>96</td><td>88</td><td>184</td></tr><tr><td>Propolis</td><td>27</td><td>31</td><td>58</td></tr><tr><td>Total</td><td>1 793</td><td>1 499</td><td>3 292</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   3
+  ],
+  "note": "Row 3, column 3 reads \"575\" instead of \"515\"."
+ },
+ {
+  "id": "f-128",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><tr><td>Article</td><td>Qté</td><td>P.U.</td><td>Montant</td></tr><tr><td>Parquet chêne (m²)</td><td>12</td><td>198,25</td><td>2 379,00</td></tr><tr><td>Plinthes</td><td>9</td><td>197,00</td><td>1 773,00</td></tr><tr><td>Colle 15 kg</td><td>1</td><td>108,15</td><td>108,15</td></tr><tr><td>Barre de seuil</td><td>2</td><td>78,85</td><td>157,70</td></tr><tr><td>Total HT</td><td></td><td></td><td>4 647,30</td></tr><tr><td>TVA 20 %</td><td></td><td></td><td>929,46</td></tr><tr><td>Total TTC</td><td></td><td></td><td>5 576,76 €</td></tr></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "The row \"Sous-couche\" that belongs at row 3 was lost."
+ },
+ {
+  "id": "f-129",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><tr><th>Código</th><th>Descripción</th><th>Precio</th></tr><tr><td>RM-01</td><td>Remo de madera</td><td>48,00</td></tr><tr><td>RM-02</td><td>Remo de carbono</td><td>162,00</td></tr><tr><td>RM-04</td><td>Bolsa estanca 20 l</td><td>18,75</td></tr><tr><td>RM-05</td><td>Casco</td><td>44,90</td></tr><tr><td>RM-06</td><td>Cubrebañeras</td><td>57,25</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "The row \"RM-03\" that belongs at row 4 was lost."
+ },
+ {
+  "id": "f-130",
+  "fault": null,
+  "category": "ranges",
+  "html": "<table><tr><th>Body weight (kg)</th><th>Drops</th><th>Times per day</th></tr><tr><td>3–5</td><td>4</td><td>2</td></tr><tr><td>6–9</td><td>7</td><td>2</td></tr><tr><td>10–15</td><td>10–12</td><td>3</td></tr><tr><td>16–25</td><td>15–18</td><td>3</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dose bands are ranges, not merged numbers."
+ },
+ {
+  "id": "f-131",
+  "fault": null,
+  "category": "carried_forward",
+  "html": "<table><thead><tr><td>Folio</td><td>Debit</td><td>Credit</td></tr></thead><tbody><tr><td>B/f</td><td>5,410.00</td><td>3,980.00</td></tr><tr><td>221</td><td>260.00</td><td></td></tr><tr><td>222</td><td></td><td>145.00</td></tr><tr><td>223</td><td>1,030.00</td><td></td></tr><tr><td>224</td><td></td><td>610.00</td></tr><tr><td>C/f</td><td>6,700.00</td><td>4,735.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Ledger page with both brought forward and carried forward rows."
+ },
+ {
+  "id": "f-132",
+  "fault": null,
+  "category": "included_tax",
+  "html": "<table><thead><tr><th>Omschrijving</th><th>Bedrag incl. btw</th><th>Waarvan btw</th></tr></thead><tbody><tr><th>Schilderwerk kozijnen</th><td>1.210,00</td><td>210,00</td></tr><tr><th>Materiaal</th><td>423,50</td><td>73,50</td></tr><tr><th>Voorrijkosten</th><td>48,40</td><td>8,40</td></tr><tr><th>Totaal</th><td>1.681,90</td><td>291,90</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dutch invoice with prices including btw and a btw column that is informational."
+ },
+ {
+  "id": "f-133",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><caption>Rechnung 2026-0419</caption><tr><th>Bezeichnung</th><th>Menge</th><th>Einzelpreis</th><th>Gesamt</th></tr><tr><td>Bremsbeläge vorne</td><td>5</td><td>121,05</td><td>605,25</td></tr><tr><td>Ölfilter</td><td>11</td><td>78,05</td><td>858,55</td></tr><tr><td>Motoröl 5W-30 (l)</td><td>11</td><td>96,40</td><td>1.060,40</td></tr><tr><td>Arbeitsstunde</td><td>11</td><td>62,25</td><td>684,75</td></tr><tr><td>Wischerblatt</td><td>4</td><td>78,70</td><td>314,80</td></tr><tr><td>Zündkerze</td><td>3</td><td>31,00</td><td>93,00</td></tr><tr><td>Zwischensumme</td><td></td><td></td><td>3.616,75</td></tr><tr><td>MwSt. 19 %</td><td></td><td></td><td>687,18</td></tr><tr><td>Rechnungsbetrag</td><td></td><td></td><td>4.303,93 €</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German workshop invoice with 19 % tax."
+ },
+ {
+  "id": "f-134",
+  "fault": null,
+  "category": "multiple_answers",
+  "html": "<table><thead><tr><th>How did you hear about us?</th><th>Responses</th></tr></thead><tbody><tr><th>Friend</th><td>64</td></tr><tr><th>Poster</th><td>41</td></tr><tr><th>Social media</th><td>88</td></tr><tr><th>Local paper</th><td>23</td></tr><tr><th>Total respondents</th><td>150</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Respondents could tick several answers, so counts exceed the respondents."
+ },
+ {
+  "id": "f-135",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><tr><th></th><th>2026</th><th>2025</th></tr><tr><td>Product sales</td><td>806,186</td><td>328,497</td></tr><tr><td>Service income</td><td>182,221</td><td>131,367</td></tr><tr><td>Revenue</td><td>988,407</td><td>459,864</td></tr><tr><td>Cost of sales</td><td>(543,624)</td><td>(216,136)</td></tr><tr><td>Gross profit</td><td>444,783</td><td>243,728</td></tr><tr><td>Wages</td><td>(27,223)</td><td>(34,574)</td></tr><tr><td>Rent</td><td>(29,034)</td><td>(38,233)</td></tr><tr><td>Marketing</td><td>(60,689)</td><td>(29,613)</td></tr><tr><td>Operating expenses</td><td>(116,946)</td><td>(102,420)</td></tr><tr><td>Operating profit</td><td>327,837</td><td>141,308</td></tr><tr><td>Net interest</td><td>(6,578)</td><td>(8,880)</td></tr><tr><td>Profit before tax</td><td>321,259</td><td>132,428</td></tr><tr><td>Tax</td><td>(80,315)</td><td>(33,107)</td></tr><tr><td>Profit for the year</td><td>240,944</td><td>99,321</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Income statement with bracketed costs."
+ },
+ {
+  "id": "f-136",
+  "fault": null,
+  "category": "duplicate_rows_legit",
+  "html": "<table><tr><td>Termijn</td><td>Vervaldatum</td><td>Bedrag</td></tr><tr><td>1</td><td>01-01-2027</td><td>€ 250,00</td></tr><tr><td>2</td><td>01-02-2027</td><td>€ 250,00</td></tr><tr><td>3</td><td>01-03-2027</td><td>€ 250,00</td></tr><tr><td>4</td><td>01-04-2027</td><td>€ 250,00</td></tr><tr><td>Totaal</td><td></td><td>€ 1.000,00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dutch payment list with repeated equal instalments."
+ },
+ {
+  "id": "f-137",
+  "fault": null,
+  "category": "footnote_markers",
+  "html": "<table><thead><tr><th>Station</th><th>Rainfall (mm)</th><th>Days with rain</th></tr></thead><tbody><tr><th>Aldmoor</th><td>88.4*</td><td>14</td></tr><tr><th>Brinkley</th><td>102.0</td><td>17**</td></tr><tr><th>Castle Rigg</th><td>131.6</td><td>19</td></tr><tr><th>Total</th><td>322.0</td><td>50</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Some figures carry footnote asterisks attached to the number."
+ },
+ {
+  "id": "f-138",
+  "fault": null,
+  "category": "deductions_positive",
+  "html": "<table><thead><tr><td>Ticket</td><td>Gross kg</td><td>Tare kg</td><td>Net kg</td></tr></thead><tbody><tr><td>000451</td><td>18,240</td><td>7,100</td><td>11,140</td></tr><tr><td>000452</td><td>17,905</td><td>7,060</td><td>10,845</td></tr><tr><td>000453</td><td>19,010</td><td>7,100</td><td>11,910</td></tr><tr><td>Total</td><td>55,155</td><td>21,260</td><td>33,895</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A tare column is subtracted from gross weight on every row."
+ },
+ {
+  "id": "f-139",
+  "fault": null,
+  "category": "ranges",
+  "html": "<table><thead><tr><td>Characteristic</td><td>Limit</td><td>Measured</td></tr></thead><tbody><tr><td>Bore diameter (mm)</td><td>24.98–25.02</td><td>25.01</td></tr><tr><td>Surface roughness (µm)</td><td>0.4–0.8</td><td>0.6</td></tr><tr><td>Hardness (HRC)</td><td>58–62</td><td>60</td></tr><tr><td>Runout (mm)</td><td>≤ 0.015</td><td>0.009</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Tolerance limits are written as ranges next to a measured value."
+ },
+ {
+  "id": "f-140",
+  "fault": null,
+  "category": "total_at_top",
+  "html": "<table><thead><tr><th>Ward</th><th>All patients</th><th>Adults</th><th>Children</th></tr></thead><tbody><tr><th>Hospital total</th><td>264</td><td>201</td><td>63</td></tr><tr><th>Ward 2</th><td>91</td><td>91</td><td>0</td></tr><tr><th>Ward 5</th><td>63</td><td>0</td><td>63</td></tr><tr><th>Ward 7</th><td>110</td><td>110</td><td>0</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Total column sits on the left and the total row on top."
+ },
+ {
+  "id": "f-141",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><tr><th></th><th>2026</th><th>2025</th></tr><tr><td>Productverkoop</td><td>376.118</td><td>739.499</td></tr><tr><td>Onderhoudscontracten</td><td>144.995</td><td>199.284</td></tr><tr><td>Netto-omzet</td><td>521.113</td><td>938.783</td></tr><tr><td>Kostprijs</td><td>−307.457</td><td>−478.779</td></tr><tr><td>Brutowinst</td><td>213.656</td><td>460.004</td></tr><tr><td>Lonen</td><td>−35.216</td><td>−50.192</td></tr><tr><td>Huisvesting</td><td>−25.488</td><td>−10.604</td></tr><tr><td>Verkoopkosten</td><td>−69.923</td><td>−51.607</td></tr><tr><td>Bedrijfskosten</td><td>−130.627</td><td>−112.403</td></tr><tr><td>Bedrijfsresultaat</td><td>83.029</td><td>347.601</td></tr><tr><td>Rente</td><td>−5.785</td><td>−2.348</td></tr><tr><td>Resultaat voor belasting</td><td>77.244</td><td>345.253</td></tr><tr><td>Belasting</td><td>−19.311</td><td>−86.313</td></tr><tr><td>Nettoresultaat</td><td>57.933</td><td>258.940</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dutch profit and loss."
+ },
+ {
+  "id": "f-142",
+  "fault": null,
+  "category": "memo_counts",
+  "html": "<table><tbody><tr><td>Invoices issued (count)</td><td>128</td></tr><tr><td>Domestic sales</td><td>CHF 74'210.00</td></tr><tr><td>Export sales</td><td>CHF 31'904.50</td></tr><tr><td>Total sales</td><td>CHF 106'114.50</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Number of invoices is listed between money rows before the total."
+ },
+ {
+  "id": "f-143",
+  "fault": null,
+  "category": "multilevel_header",
+  "html": "<table><thead><tr><td rowspan=\"2\">Product</td><td colspan=\"2\">2025</td><td colspan=\"2\">2026</td></tr><tr><td>H1</td><td>H2</td><td>H1</td><td>H2</td></tr></thead><tbody><tr><td>Compost</td><td>310</td><td>280</td><td>365</td><td>300</td></tr><tr><td>Bark mulch</td><td>150</td><td>175</td><td>160</td><td>190</td></tr><tr><td>Topsoil</td><td>95</td><td>60</td><td>110</td><td>70</td></tr><tr><td>Total</td><td>555</td><td>515</td><td>635</td><td>560</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Two header rows group quarters under years with spanning cells."
+ },
+ {
+  "id": "f-144",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><tr><th>Artículo</th><th>Uds.</th><th>Precio</th><th>Importe</th></tr><tr><td>Saco de yeso</td><td>3</td><td>62,65</td><td>187,95</td></tr><tr><td>Placa de cartón</td><td>7</td><td>147,50</td><td>1.032,50</td></tr><tr><td>Perfil metálico</td><td>6</td><td>207,35</td><td>1.244,10</td></tr><tr><td>Cinta de juntas Masilla</td><td>5 7</td><td>74,10 125,90</td><td>370,50 881,30</td></tr><tr><td>Tornillería</td><td>12</td><td>177,85</td><td>2.134,20</td></tr><tr><td>Total</td><td></td><td></td><td>5.850,55 €</td></tr></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 5 and 6 were read as one row."
+ },
+ {
+  "id": "f-145",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><tr><th>Kreis</th><th>Stimmen</th><th>Gültig</th></tr><tr><td>Gesamt</td><td>24.180</td><td>23.702</td></tr><tr><td>Bezirk 1</td><td>6.240</td><td>6.118</td></tr><tr><td>Bezirk 2</td><td>5.905</td><td>5.801</td></tr><tr><td>Bezirk 3</td><td>7.1</td></tr></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The table ends early at row 5, which is only partly read."
+ },
+ {
+  "id": "f-146",
+  "fault": null,
+  "category": "spacer_rows",
+  "html": "<table><thead><tr><td>Fund movement</td><td>2026</td></tr></thead><tbody><tr><td>Opening balance</td><td>15,200</td></tr><tr><td></td><td></td></tr><tr><td>Gifts received</td><td>8,450</td></tr><tr><td>Investment income</td><td>610</td></tr><tr><td></td><td></td></tr><tr><td>Grants paid</td><td>(7,000)</td></tr><tr><td></td><td></td></tr><tr><td>Closing balance</td><td>17,260</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Empty spacer rows separate blocks of a statement."
+ },
+ {
+  "id": "f-147",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><thead><tr><td>Class</td><td>Q1</td><td>Q2</td><td>Q3</td><td>Q4</td><td>Year</td></tr></thead><tbody><tr><td>Aster</td><td>25</td><td>45</td><td>20</td><td>53</td><td>143</td></tr><tr><td>Bramble</td><td>25</td><td>58</td><td>26</td><td>41</td><td>150</td></tr><tr><td>Clover</td><td>28</td><td>45</td><td>26</td><td>21</td><td>120</td></tr><tr><td>Dahlia</td><td>50</td><td>25</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   4,
+   5,
+   6
+  ],
+  "note": "The table ends early at row 5, which is only partly read."
+ },
+ {
+  "id": "f-148",
+  "fault": null,
+  "category": "snapshot_not_additive",
+  "html": "<table><thead><tr><th>Team</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Year end</th></tr></thead><tbody><tr><th>Design</th><td>8</td><td>9</td><td>9</td><td>11</td><td>11</td></tr><tr><th>Build</th><td>22</td><td>22</td><td>25</td><td>24</td><td>24</td></tr><tr><th>Support</th><td>5</td><td>6</td><td>6</td><td>6</td><td>6</td></tr><tr><th>Total</th><td>35</td><td>37</td><td>40</td><td>41</td><td>41</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Full-year headcount equals the closing quarter rather than the sum."
+ },
+ {
+  "id": "f-149",
+  "fault": null,
+  "category": "unit_price_in_totals",
+  "html": "<table><thead><tr><th>Producto</th><th>Cajas</th><th>Precio/caja</th><th>Importe</th></tr></thead><tbody><tr><td>Aceite de oliva 1 l</td><td>12</td><td>54,00</td><td>648,00</td></tr><tr><td>Vinagre de Jerez</td><td>5</td><td>31,20</td><td>156,00</td></tr><tr><td>Aceitunas</td><td>8</td><td>24,50</td><td>196,00</td></tr><tr><td>Total pedido</td><td>25</td><td>40,00</td><td>1.000,00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish order where the total row leaves unit prices unsummed with one repeated reference price."
+ },
+ {
+  "id": "f-150",
+  "fault": null,
+  "category": "weighted_scores",
+  "html": "<table><thead><tr><td>Criterion</td><td>Weight</td><td>Score</td><td>Weighted</td></tr></thead><tbody><tr><td>Price</td><td>40 %</td><td>7</td><td>2.80</td></tr><tr><td>Quality</td><td>35 %</td><td>9</td><td>3.15</td></tr><tr><td>Delivery</td><td>15 %</td><td>6</td><td>0.90</td></tr><tr><td>Service</td><td>10 %</td><td>8</td><td>0.80</td></tr><tr><td>Total</td><td>100 %</td><td></td><td>7.65</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Weights total 100 % and only weighted points are added."
+ },
+ {
+  "id": "f-151",
+  "fault": null,
+  "category": "rounded_totals",
+  "html": "<table><thead><tr><td>Division</td><td>Sales (£m)</td></tr></thead><tbody><tr><td>Coatings</td><td>12.4</td></tr><tr><td>Adhesives</td><td>8.4</td></tr><tr><td>Sealants</td><td>5.4</td></tr><tr><td>Group</td><td>26.3</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Figures in millions are rounded so the printed total differs by 0.1."
+ },
+ {
+  "id": "f-152",
+  "fault": null,
+  "category": "ratio_in_totals",
+  "html": "<table><tr><td>Van</td><td>Distance (km)</td><td>Fuel (l)</td><td>l/100 km</td></tr><tr><td>VX-11</td><td>2,340</td><td>189.5</td><td>8.10</td></tr><tr><td>VX-14</td><td>1,875</td><td>172.5</td><td>9.20</td></tr><tr><td>VX-20</td><td>3,010</td><td>225.8</td><td>7.50</td></tr><tr><td>Fleet</td><td>7,225</td><td>587.8</td><td>8.14</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Fuel economy in the totals row is a ratio of the summed columns."
+ },
+ {
+  "id": "f-153",
+  "fault": null,
+  "category": "was_now_prices",
+  "html": "<table><tr><th>Article</th><th>Was / Now</th></tr><tr><td>Rain jacket</td><td>€ 89,00 € 59,00</td></tr><tr><td>Trail shoes</td><td>€ 120,00 € 84,00</td></tr><tr><td>Wool socks</td><td>€ 14,00 € 9,50</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Each price cell shows the old and the new price."
+ },
+ {
+  "id": "f-154",
+  "fault": null,
+  "category": "ranges",
+  "html": "<table><thead><tr><th>Grade</th><th>Salary range</th><th>Posts</th></tr></thead><tbody><tr><td>G4</td><td>28 100 - 31 900</td><td>12</td></tr><tr><td>G5</td><td>32 000 - 36 750</td><td>9</td></tr><tr><td>G6</td><td>36 800 - 43 200</td><td>4</td></tr><tr><td>Total</td><td></td><td>25</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Salary bands with a lower and upper bound in one column."
+ },
+ {
+  "id": "f-155",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><thead><tr><td>Ferry</td><td>Departs</td><td>Arrives</td><td>Deck</td></tr></thead><tbody><tr><td>MV Sula</td><td>06:15</td><td>07:40</td><td>B</td></tr><tr><td>MV Tern</td><td>08:30</td><td>09:55</td><td>A</td></tr><tr><td>MV Sula MV Tern</td><td>11:00 14:45</td><td>12:25 16:10</td><td>B C</td></tr><tr><td>MV Sula</td><td>18:20</td><td>19:45</td><td>A</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 4 and 5 were read as one row."
+ },
+ {
+  "id": "f-156",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><tr><th>Order</th><th>Taxable</th><th>Exempt</th><th>Shipping</th><th>Line total</th></tr><tr><td>SO-7741</td><td>420.00</td><td></td><td>18.00</td><td>438.00</td></tr><tr><td>SO-7742</td><td></td><td>96.50</td><td>7.50</td><td>104.00</td></tr><tr><td>SO-7743</td><td>1,310.00</td><td></td><td></td><td>1,310.00</td></tr><tr><td>SO-7744</td><td>240.00</td><td></td><td>12.00</td><td>252.00</td></tr><tr><td>Total</td><td>1,730.00</td><td>336.50</td><td>37.50</td><td>2,104.00</td></tr></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The value \"240.00\" in row 5 moved from column 3 to column 2."
+ },
+ {
+  "id": "f-157",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><tr><td>Description</td><td>Qty</td><td>Unit price</td><td>Amount</td></tr><tr><td>Flyers A5 (100)</td><td>12</td><td>63.90</td><td>766.80</td></tr><tr><td>Posters A1</td><td>5</td><td>43.55</td><td>217.75</td></tr><tr><td>Roll-up banner</td><td>6</td><td>236.65</td><td>1,419.90</td></tr><tr><td>Business cards (250)</td><td>3</td><td>13.05</td><td>39.15</td></tr><tr><td>Lamination</td><td>7</td><td>168.60</td><td>1,180.20</td></tr><tr><td>Booklet binding</td><td>2</td><td>44.25</td><td>88.50</td></tr><tr><td>Invoice total</td><td></td><td></td><td>€ 3,712.30</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Print shop invoice."
+ },
+ {
+  "id": "f-158",
+  "fault": null,
+  "category": "percent_rounding",
+  "html": "<table><tr><th>Antwort</th><th>Anzahl</th><th>Anteil</th></tr><tr><td>ja</td><td>55</td><td>38 %</td></tr><tr><td>nein</td><td>56</td><td>39 %</td></tr><tr><td>weiß nicht</td><td>27</td><td>19 %</td></tr><tr><td>keine Angabe</td><td>7</td><td>5 %</td></tr><tr><td>Summe</td><td>145</td><td>100 %</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Whole-percent shares sum to 101 and the total is printed as 100."
+ },
+ {
+  "id": "f-159",
+  "fault": null,
+  "category": "sparse",
+  "html": "<table><thead><tr><td>Line</td><td>Scratch</td><td>Dent</td><td>Misprint</td><td>Leak</td><td>Total</td></tr></thead><tbody><tr><td>A1</td><td>3</td><td></td><td></td><td></td><td>3</td></tr><tr><td>A2</td><td></td><td>1</td><td></td><td></td><td>1</td></tr><tr><td>B1</td><td></td><td></td><td></td><td></td><td>0</td></tr><tr><td>B2</td><td>2</td><td></td><td></td><td>1</td><td>3</td></tr><tr><td>C1</td><td></td><td></td><td>4</td><td></td><td>4</td></tr><tr><td>Total</td><td>5</td><td>1</td><td>4</td><td>1</td><td>11</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A sparse grid of defects per line, with column totals over mostly blank cells."
+ },
+ {
+  "id": "f-160",
+  "fault": null,
+  "category": "nested_subtotals",
+  "html": "<table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Line</th></tr></thead><tbody><tr><td>Seed tray</td><td>40</td><td>1.15</td><td>46.00</td></tr><tr><td>Plant labels</td><td>200</td><td>0.06</td><td>12.00</td></tr><tr><td>Potting grit</td><td>6</td><td>7.00</td><td>42.00</td></tr></tbody><tfoot><tr><td>Subtotal</td><td></td><td></td><td>100.00</td></tr><tr><td>Shipping</td><td></td><td></td><td>8.50</td></tr><tr><td>VAT 20 %</td><td></td><td></td><td>21.70</td></tr><tr><td>Total</td><td></td><td></td><td>130.20</td></tr></tfoot></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A tfoot-style tail with subtotal, tax, shipping and total."
+ },
+ {
+  "id": "f-161",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><tr><td>Sample</td><td>pH</td><td>Nitrate (mg/l)</td><td>Phosphate (mg/l)</td><td>Remark</td></tr><tr><td>W-101</td><td>7.2</td><td>12.4</td><td>0.08</td><td></td></tr><tr><td>W-102</td><td>6.9</td><td>31.0</td><td>0.21</td><td>turbid</td></tr><tr><td>W-103</td><td>8.1</td><td></td><td>4.6</td><td></td></tr><tr><td>W-104</td><td>7.4</td><td>18.9</td><td>0.11</td><td></td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The value \"4.6\" in row 4 moved from column 3 to column 4."
+ },
+ {
+  "id": "f-162",
+  "fault": null,
+  "category": "ratio_in_totals",
+  "html": "<table><thead><tr><td>Depot</td><td>Shipments</td><td>Avg. days</td></tr></thead><tbody><tr><td>Kelso Yard</td><td>310</td><td>2.4</td></tr><tr><td>Marram Dock</td><td>145</td><td>3.9</td></tr><tr><td>Vintry Road</td><td>545</td><td>1.8</td></tr><tr><td>All depots</td><td>1,000</td><td>2.3</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The bottom row gives average delivery days beside summed shipments."
+ },
+ {
+  "id": "f-163",
+  "fault": null,
+  "category": "weighted_scores",
+  "html": "<table><tr><th>Teil</th><th>Gewicht</th><th>Punkte</th><th>Anteil</th></tr><tr><td>Klausur</td><td>0,50</td><td>72</td><td>36,0</td></tr><tr><td>Referat</td><td>0,30</td><td>85</td><td>25,5</td></tr><tr><td>Protokoll</td><td>0,20</td><td>90</td><td>18,0</td></tr><tr><td>Endnote</td><td>1,00</td><td></td><td>79,5</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Course grade from weighted parts where marks are not summed."
+ },
+ {
+  "id": "f-164",
+  "fault": null,
+  "category": "narrow_note_rows",
+  "html": "<table><thead><tr><th>Region</th><th>Units</th><th>Revenue</th></tr></thead><tbody><tr><td>North</td><td>1,204</td><td>48,160</td></tr><tr><td>South</td><td>987</td><td>39,480</td></tr><tr><td>West</td><td>1,455</td><td>58,200</td></tr><tr><td>Total</td><td>3,646</td><td>145,840</td></tr><tr><td>Figures exclude returns received after 31 January.</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A final footnote row with one cell follows the total."
+ },
+ {
+  "id": "f-165",
+  "fault": null,
+  "category": "nested_subtotals",
+  "html": "<table><thead><tr><th>Room</th><th>Work</th><th>Cost</th></tr></thead><tbody><tr><th>Bathroom</th><td>Tiling</td><td>1,180</td></tr><tr><th>Bathroom</th><td>Plumbing</td><td>940</td></tr><tr><th>Subtotal bathroom</th><td></td><td>2,120</td></tr><tr><th>Hall</th><td>Painting</td><td>465</td></tr><tr><th>Hall</th><td>Flooring</td><td>1,310</td></tr><tr><th>Subtotal hall</th><td></td><td>1,775</td></tr><tr><th>Total</th><td></td><td>3,895</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Subtotals follow each room and the final line adds only the subtotals."
+ },
+ {
+  "id": "f-166",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><thead><tr><th>Date</th><th>Reference</th><th>Withdrawal</th><th>Deposit</th><th>Balance</th></tr></thead><tbody><tr><td>01/09</td><td></td><td></td><td></td><td>1,480.00</td></tr><tr><td>02/09</td><td>DD 4471</td><td>230.00</td><td></td><td>1,250.00</td></tr><tr><td>06/09</td><td>Salary</td><td></td><td>1,925.00</td><td>3,175.00</td></tr><tr><td>11/09</td><td>Card 8812</td><td></td><td>74.35</td><td>3,100.65</td></tr><tr><td>18/09</td><td>Card 9034</td><td>212.60</td><td></td><td>2,888.05</td></tr><tr><td>25/09</td><td>Refund</td><td></td><td>36.00</td><td>2,924.05</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The value \"74.35\" in row 5 moved from column 3 to column 4."
+ },
+ {
+  "id": "f-167",
+  "fault": null,
+  "category": "outlier_magnitude",
+  "html": "<table><tr><td>Position</td><td>EUR</td></tr><tr><td>Kaufpreis Grundstück</td><td>385.000,00</td></tr><tr><td>Notarkosten</td><td>5.775,00</td></tr><tr><td>Grunderwerbsteuer</td><td>25.025,00</td></tr><tr><td>Rundungsdifferenz</td><td>0,01</td></tr><tr><td>Gesamt</td><td>415.800,01</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A tiny rounding adjustment sits among large sums."
+ },
+ {
+  "id": "f-168",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><tr><th>Material</th><th>kg</th><th>€/kg</th><th>Value</th></tr><tr><td>Copper offcuts</td><td>148</td><td>6.40</td><td>947.20</td></tr><tr><td>Brass swarf</td><td>97</td><td>3.75</td><td>345.00</td></tr><tr><td>Aluminium</td><td>310</td><td>1.20</td><td>372.00</td></tr><tr><td>Stainless</td><td>205</td><td>1.05</td><td>215.25</td></tr><tr><td>Total</td><td>755</td><td></td><td>1,879.45</td></tr></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   2
+  ],
+  "note": "Row 3, column 2 reads \"97\" instead of \"92\"."
+ },
+ {
+  "id": "f-169",
+  "fault": null,
+  "category": "nested_subtotals",
+  "html": "<table><tr><td>Assets</td><td>£</td></tr><tr><td>Land and buildings</td><td>420,000</td></tr><tr><td>Equipment</td><td>86,500</td></tr><tr><td>Fixed assets</td><td>506,500</td></tr><tr><td>Inventory</td><td>44,200</td></tr><tr><td>Receivables</td><td>61,800</td></tr><tr><td>Bank</td><td>27,500</td></tr><tr><td>Current assets</td><td>133,500</td></tr><tr><td>Total assets</td><td>640,000</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Balance sheet style with two subtotals and a grand total."
+ },
+ {
+  "id": "f-170",
+  "fault": null,
+  "category": "rounded_totals",
+  "html": "<table><tr><th>Fonds</th><th>Kapital T€</th><th>Zinsen T€</th><th>Summe T€</th></tr><tr><td>Stiftung A</td><td>1.204</td><td>36</td><td>1.241</td></tr><tr><td>Stiftung B</td><td>873</td><td>27</td><td>900</td></tr><tr><td>Stiftung C</td><td>455</td><td>13</td><td>468</td></tr><tr><td>Summe</td><td>2.533</td><td>76</td><td>2.609</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Thousands table where rows and column each differ by one from rounding."
+ },
+ {
+  "id": "f-171",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><tr><td>Cuenta</td><td>Importe</td></tr><tr><td>Alquiler</td><td>14.400,00</td></tr><tr><td>Suministros</td><td>3.268,75</td></tr><tr><td>Seguros</td><td>1.905,00</td></tr><tr><td>Publicidad</td><td>2.140,50</td></tr><tr><td>Total gastos</td><td>22.314,25</td></tr></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   2
+  ],
+  "note": "Row 5, column 2 reads \"2.140,50\" instead of \"2.740,50\"."
+ },
+ {
+  "id": "f-172",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><thead><tr><td>Datum</td><td>Text</td><td>Zugang</td><td>Abgang</td><td>Bestand</td></tr></thead><tbody><tr><td>01.03.</td><td>Anfangsbestand</td><td></td><td></td><td>1.250</td></tr><tr><td>05.03.</td><td>Lieferung</td><td>600</td><td></td><td>1.850</td></tr><tr><td>11.03.</td><td>Ausgabe Halle 2</td><td></td><td>485</td><td>1.415</td></tr><tr><td>19.03.</td><td>Ausgabe Halle 1</td><td></td><td>280</td><td>1.135</td></tr><tr><td>27.03.</td><td>Lieferung</td><td>500</td><td></td><td>1.635</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   4
+  ],
+  "note": "Row 4, column 4 reads \"485\" instead of \"435\"."
+ },
+ {
+  "id": "f-173",
+  "fault": null,
+  "category": "two_values_times",
+  "html": "<table><tr><th>Stop</th><th>Morning</th><th>Afternoon</th></tr><tr><td>Harbour</td><td>06:40 07:15</td><td>15:10 16:45</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Cells hold two departure times on purpose."
+ },
+ {
+  "id": "f-174",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><thead><tr><td>Capítulo</td><td>Título</td><td>Página</td></tr></thead><tbody><tr><td>1</td><td>Introducción</td><td>7</td></tr><tr><td>2</td><td>Materiales y herramientas</td><td>19</td></tr><tr><td>3</td><td>Preparación del terreno</td><td>34</td></tr><tr><td>4</td><td>Siem</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The table ends early at row 5, which is only partly read."
+ },
+ {
+  "id": "f-175",
+  "fault": null,
+  "category": "running_balance",
+  "html": "<table><tr><td>Date</td><td>Detail</td><td>In</td><td>Out</td><td>Balance</td></tr><tr><td>01/10</td><td>Opening balance</td><td></td><td></td><td>250.00</td></tr><tr><td>03/10</td><td>Raffle</td><td>132.50</td><td></td><td>382.50</td></tr><tr><td>08/10</td><td>Stamps</td><td></td><td>18.40</td><td>364.10</td></tr><tr><td>15/10</td><td>Subscriptions</td><td>420.00</td><td></td><td>784.10</td></tr><tr><td>29/10</td><td>Hall hire</td><td></td><td>150.00</td><td>634.10</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A cash book whose last column is a running balance with no total."
+ },
+ {
+  "id": "f-176",
+  "fault": null,
+  "category": "two_values_times",
+  "html": "<table><thead><tr><th>Tag</th><th>Öffnungszeiten</th></tr></thead><tbody><tr><td>Montag</td><td>08:00–12:00 14:00–18:00</td></tr><tr><td>Dienstag</td><td>08:00–12:00 14:00–18:00</td></tr><tr><td>Mittwoch</td><td>08:00–13:00</td></tr><tr><td>Donnerstag</td><td>10:00–12:00 14:00–20:00</td></tr><tr><td>Freitag</td><td>08:00–14:00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Opening hours with a lunch break give two ranges per cell."
+ },
+ {
+  "id": "f-177",
+  "fault": null,
+  "category": "plain income_statement",
+  "html": "<table><tr><th>USD</th><th>Q1</th><th>Q2</th><th>Q3</th></tr><tr><td>Subscriptions</td><td>787,127</td><td>575,721</td><td>325,085</td></tr><tr><td>Advertising</td><td>196,413</td><td>91,715</td><td>143,695</td></tr><tr><td>Total income</td><td>983,540</td><td>667,436</td><td>468,780</td></tr><tr><td>Direct costs</td><td>−609,795</td><td>−327,044</td><td>−210,951</td></tr><tr><td>Gross margin</td><td>373,745</td><td>340,392</td><td>257,829</td></tr><tr><td>Staff</td><td>−68,294</td><td>−13,230</td><td>−68,794</td></tr><tr><td>Hosting</td><td>−53,014</td><td>−64,448</td><td>−12,183</td></tr><tr><td>Office</td><td>−9,104</td><td>−35,311</td><td>−19,440</td></tr><tr><td>Legal</td><td>−21,337</td><td>−36,838</td><td>−14,908</td></tr><tr><td>Total overheads</td><td>−151,749</td><td>−149,827</td><td>−115,325</td></tr><tr><td>EBIT</td><td>221,996</td><td>190,565</td><td>142,504</td></tr><tr><td>Finance cost</td><td>−8,990</td><td>−2,524</td><td>−5,706</td></tr><tr><td>Pre-tax result</td><td>213,006</td><td>188,041</td><td>136,798</td></tr><tr><td>Income tax</td><td>−53,252</td><td>−47,010</td><td>−34,200</td></tr><tr><td>Net result</td><td>159,754</td><td>141,031</td><td>102,598</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Quarterly statement with minus signs."
+ },
+ {
+  "id": "f-178",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><thead><tr><th>Crop (kg)</th><th>2023</th><th>2024</th><th>2025</th><th>All</th></tr></thead><tbody><tr><td>Apples</td><td>2,945</td><td>1,888</td><td>3,846</td><td>8,679</td></tr><tr><td>Plums</td><td>3,371</td><td>900</td><td>2,842</td><td>7,113</td></tr><tr><td>Quinces</td><td>339</td><td>3,757</td><td>2,488</td><td>6,584</td></tr><tr><td>Damsons</td><td>3,047</td><td>519</td><td>2,700</td><td>6,266</td></tr><tr><td>All</td><td>12,666</td><td>9,936</td><td>14,906</td><td>37,508</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "note": "The row \"Pears\" that belongs at row 3 was lost."
+ },
+ {
+  "id": "f-179",
+  "fault": null,
+  "category": "ratio_in_totals",
+  "html": "<table><tr><th>Klasse</th><th>Schüler</th><th>Durchschnittsnote</th></tr><tr><td>7a</td><td>27</td><td>2,4</td></tr><tr><td>7b</td><td>25</td><td>2,8</td></tr><tr><td>7c</td><td>28</td><td>2,1</td></tr><tr><td>Gesamt</td><td>80</td><td>2,4</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A German class table totals pupils and shows the mean grade."
+ },
+ {
+  "id": "f-180",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><tr><td>USD</td><td>2026</td><td>2025</td></tr><tr><td>Licences</td><td>740,938</td><td>721,741</td></tr><tr><td>Support</td><td>174,806</td><td>137,688</td></tr><tr><td>Revenue</td><td>915,744</td><td>859,429</td></tr><tr><td>Cost of revenue</td><td>(467,029)</td><td>(532,846)</td></tr><tr><td>Gross profit</td><td>448,715</td><td>326,583</td></tr><tr><td>Sales Research</td><td>(26,224) (58,039)</td><td>(10,359) (47,090)</td></tr><tr><td>Administration</td><td>(48,895)</td><td>(69,819)</td></tr><tr><td>Operating expenses</td><td>(133,158)</td><td>(127,268)</td></tr><tr><td>Operating income</td><td>315,557</td><td>199,315</td></tr><tr><td>Financing</td><td>(2,609)</td><td>(5,834)</td></tr><tr><td>Pre-tax income</td><td>312,948</td><td>193,481</td></tr><tr><td>Taxes</td><td>(78,237)</td><td>(48,370)</td></tr><tr><td>Net income</td><td>234,711</td><td>145,111</td></tr></table>",
+  "rows": [
+   7
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "Rows 7 and 8 were read as one row."
+ },
+ {
+  "id": "f-181",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><thead><tr><th>Date</th><th>Vendor / item</th><th>Type</th><th>Amount</th></tr></thead><tbody><tr><td>02/05/2026</td><td>Domain renewal</td><td>Hosting</td><td>468.25</td></tr><tr><td>03/05/2026</td><td>Stock photos</td><td>Design</td><td>426.90</td></tr><tr><td>07/05/2026</td><td>Coworking pass</td><td>Office</td><td>330.25</td></tr><tr><td>08/05/2026 19/05/2026</td><td>Team lunch USB hub</td><td>Meals Equipment</td><td>133.15 339.60</td></tr><tr><td>20/05/2026</td><td>Courier</td><td>Shipping</td><td>391.35</td></tr><tr><td>24/05/2026</td><td>Font licence</td><td>Design</td><td>76.30</td></tr><tr><td>Total</td><td></td><td></td><td>2,165.80</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 5 and 6 were read as one row."
+ },
+ {
+  "id": "f-182",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><tr><th>Agence</th><th>Avril</th><th>Mai</th><th>Juin</th><th>Total</th></tr><tr><td>Rouen</td><td>733</td><td>3 044</td><td>7 547</td><td>11 324</td></tr><tr><td>Amiens</td><td>1 663</td><td>1 645</td><td>6 666</td><td>9 974</td></tr><tr><td>Caen</td><td>4 962</td><td>3 760</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   4,
+   5
+  ],
+  "note": "The table ends early at row 4, which is only partly read."
+ },
+ {
+  "id": "f-183",
+  "fault": "shifted_value",
+  "category": "shifted_value",
+  "html": "<table><thead><tr><td>Ward</td><td>Falls</td><td>Medication</td><td>Pressure</td><td>Other</td><td>All</td></tr></thead><tbody><tr><td>Alder</td><td>2</td><td></td><td>1</td><td></td><td>3</td></tr><tr><td>Beech</td><td></td><td>4</td><td></td><td>1</td><td>5</td></tr><tr><td>Cedar</td><td>1</td><td>1</td><td></td><td></td><td>2</td></tr><tr><td>Damson</td><td></td><td>3</td><td></td><td>2</td><td>5</td></tr><tr><td>Total</td><td>3</td><td>5</td><td>4</td><td>3</td><td>15</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   3,
+   4
+  ],
+  "note": "The value \"3\" in row 5 moved from column 4 to column 3."
+ },
+ {
+  "id": "f-184",
+  "fault": null,
+  "category": "multilevel_header",
+  "html": "<table><tr><th rowspan=\"3\">Linie</th><th colspan=\"4\">Fahrgäste</th></tr><tr><th colspan=\"2\">Werktag</th><th colspan=\"2\">Wochenende</th></tr><tr><th>früh</th><th>spät</th><th>früh</th><th>spät</th></tr><tr><td>12</td><td>1.840</td><td>1.120</td><td>620</td><td>480</td></tr><tr><td>17</td><td>2.310</td><td>1.555</td><td>905</td><td>710</td></tr><tr><td>N3</td><td>0</td><td>395</td><td>0</td><td>820</td></tr><tr><td>Summe</td><td>4.150</td><td>3.070</td><td>1.525</td><td>2.010</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German three-level header over passenger counts."
+ },
+ {
+  "id": "f-185",
+  "fault": null,
+  "category": "of_which_subitems",
+  "html": "<table><thead><tr><th>Concepto</th><th>Hombres</th><th>Mujeres</th><th>Total</th></tr></thead><tbody><tr><td>Inscritos</td><td>214</td><td>239</td><td>453</td></tr><tr><td>de los cuales menores</td><td>61</td><td>58</td><td>119</td></tr><tr><td>Acompañantes</td><td>32</td><td>47</td><td>79</td></tr><tr><td>Total asistentes</td><td>246</td><td>286</td><td>532</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish table where \"de los cuales\" rows are partial counts."
+ },
+ {
+  "id": "f-186",
+  "fault": null,
+  "category": "outlier_magnitude",
+  "html": "<table><tr><th>Customer</th><th>Litres</th></tr><tr><td>Corner café</td><td>310</td></tr><tr><td>School kitchen</td><td>540</td></tr><tr><td>Regional hospital</td><td>48,200</td></tr><tr><td>Bakery</td><td>275</td></tr><tr><td>Total</td><td>49,325</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "One customer is far larger than the rest and the total confirms it."
+ },
+ {
+  "id": "f-187",
+  "fault": null,
+  "category": "plain sales_grid",
+  "html": "<table><tr><th>Warengruppe</th><th>1. HJ</th><th>2. HJ</th><th>Summe</th></tr><tr><td>Gartenmöbel</td><td>2.546</td><td>18.768</td><td>21.314</td></tr><tr><td>Grills</td><td>45.647</td><td>50.003</td><td>95.650</td></tr><tr><td>Sonnenschirme</td><td>9.452</td><td>62.895</td><td>72.347</td></tr><tr><td>Pflanzkübel</td><td>30.332</td><td>24.260</td><td>54.592</td></tr><tr><td>Zubehör</td><td>44.037</td><td>45.792</td><td>89.829</td></tr><tr><td>Summe</td><td>132.014</td><td>201.718</td><td>333.732</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German product sales by half year."
+ },
+ {
+  "id": "f-188",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><tr><th>Parameter</th><th>Value</th><th>Unit</th></tr><tr><td>Supply voltage</td><td>230</td><td>V</td></tr><tr><td>Frequency Current draw</td><td>50 6.3</td><td>Hz A</td></tr><tr><td>Enclosure rating</td><td>IP54</td><td></td></tr><tr><td>Ambient maximum</td><td>40</td><td>°C</td></tr></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "Rows 3 and 4 were read as one row."
+ },
+ {
+  "id": "f-189",
+  "fault": "cut_off",
+  "category": "cut_off",
+  "html": "<table><tr><td>Name</td><td>Instrument</td><td>Desk</td></tr><tr><td>A. Petrova</td><td>Violin I</td><td>1</td></tr><tr><td>B. Quintero</td><td>Violin I</td><td>2</td></tr><tr><td>C. Raman</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   2,
+   3
+  ],
+  "note": "The table ends early at row 4, which is only partly read."
+ },
+ {
+  "id": "f-190",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><thead><tr><th>Datum</th><th>Beschreibung</th><th>Art</th><th>Betrag</th></tr></thead><tbody><tr><td>06.05.</td><td>Fahrkarte Köln</td><td>Reise</td><td>396,35</td></tr><tr><td>08.05.</td><td>Übernachtung</td><td>Hotel</td><td>440,35</td></tr><tr><td>19.05.</td><td>Verpflegung</td><td>Spesen</td><td>436,00</td></tr><tr><td>21.05.</td><td>Taxi</td><td>Reise</td><td>156,75</td></tr><tr><td>27.05.</td><td>Messeeintritt</td><td>Sonstiges</td><td>416,35</td></tr><tr><td>Summe</td><td></td><td></td><td>1.845,80</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German travel expenses."
+ },
+ {
+  "id": "f-191",
+  "fault": null,
+  "category": "percent_rounding",
+  "html": "<table><thead><tr><td>Option</td><td>Votes</td><td>Share</td></tr></thead><tbody><tr><td>Riverside</td><td>200</td><td>33.3 %</td></tr><tr><td>Old Mill</td><td>200</td><td>33.3 %</td></tr><tr><td>Station Square</td><td>200</td><td>33.3 %</td></tr><tr><td>Total</td><td>600</td><td>100.0 %</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Rounded shares add to 99.9 % while the total row says 100.0 %."
+ },
+ {
+  "id": "f-192",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><tr><td>Age (years)</td><td>Dose (ml)</td><td>Max per day</td></tr><tr><td>0–1</td><td>2.5</td><td>3</td></tr><tr><td>2–3</td><td>5</td><td>3</td></tr><tr><td>8–11</td><td>10</td><td>4</td></tr><tr><td>12+</td><td>15</td><td>4</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "The row \"4–7\" that belongs at row 4 was lost."
+ },
+ {
+  "id": "f-193",
+  "fault": null,
+  "category": "plain balance_sheet",
+  "html": "<table><tr><th>£</th><th>2026</th><th>2025</th></tr><tr><td>Non-current assets</td><td></td><td></td></tr><tr><td>Property</td><td>32,718</td><td>66,625</td></tr><tr><td>Plant and machinery</td><td>73,189</td><td>22,025</td></tr><tr><td>Software</td><td>33,054</td><td>31,129</td></tr><tr><td>Total non-current</td><td>138,961</td><td>119,779</td></tr><tr><td>Current assets</td><td></td><td></td></tr><tr><td>Stock</td><td>73,194</td><td>34,333</td></tr><tr><td>Trade debtors</td><td>52,885</td><td>72,665</td></tr><tr><td>Cash at bank</td><td>61,567</td><td>92,018</td></tr><tr><td>Total current</td><td>187,646</td><td>199,016</td></tr><tr><td>Total assets</td><td>326,607</td><td>318,795</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Two-year balance sheet of assets."
+ },
+ {
+  "id": "f-194",
+  "fault": null,
+  "category": "sparse",
+  "html": "<table><thead><tr><th>Volunteer</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th></tr></thead><tbody><tr><td>Ines Verbeke</td><td>early</td><td></td><td></td><td></td><td>late</td><td></td></tr><tr><td>Tobiah Renn</td><td></td><td>early</td><td></td><td></td><td></td><td></td></tr><tr><td>Marisol Quint</td><td></td><td></td><td></td><td>late</td><td></td><td>early</td></tr><tr><td>Ola Fenwright</td><td>late</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>Dacre Holm</td><td></td><td></td><td>early</td><td></td><td></td><td></td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A duty roster where most cells are correctly empty."
+ },
+ {
+  "id": "f-195",
+  "fault": null,
+  "category": "carried_forward",
+  "html": "<table><thead><tr><th>Line</th><th>Description</th><th>Amount</th></tr></thead><tbody><tr><td></td><td>Brought forward</td><td>2,915.40</td></tr><tr><td>18</td><td>Cable tray</td><td>184.00</td></tr><tr><td>19</td><td>Junction boxes</td><td>72.60</td></tr><tr><td>20</td><td>Labour</td><td>528.00</td></tr><tr><td></td><td>Total</td><td>3,700.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A continuation page starts with the amount brought forward."
+ },
+ {
+  "id": "f-196",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><tr><td>Désignation</td><td>Quantité</td><td>Prix unitaire</td><td>Montant</td></tr><tr><td>Farine T65 25 kg</td><td>2</td><td>865,60</td><td>1 731,20</td></tr><tr><td>Levure fraîche</td><td>4</td><td>446,15</td><td>1 784,60</td></tr><tr><td>Sel de Guérande</td><td>12</td><td>421,05</td><td>5 052,60</td></tr><tr><td>Beurre de tourage</td><td>5</td><td>120,95</td><td>604,75</td></tr><tr><td>Sucre glace</td><td>11</td><td>738,85</td><td>8 127,35</td></tr><tr><td>Papier cuisson</td><td>5</td><td>766,50</td><td>3 832,50</td></tr><tr><td>Sacs à pain</td><td>11</td><td>651,90</td><td>7 170,90</td></tr><tr><td>Chocolat noir 5 kg</td><td>7</td><td>195,95</td><td>1 371,65</td></tr><tr><td>Total HT</td><td></td><td></td><td>29 675,55 €</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "French bakery supply invoice with one total."
+ },
+ {
+  "id": "f-197",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead><tbody><tr><td>Laptop 14 in</td><td>9</td><td>1,365.10</td><td>12,285.90</td></tr><tr><td>Docking station</td><td>5</td><td>1,206.05</td><td>6,030.25</td></tr><tr><td>Monitor 27 in</td><td>5</td><td>580.40</td><td>2,902.00</td></tr><tr><td>Keyboard</td><td>12</td><td>1,778.05</td><td>21,336.60</td></tr><tr><td>Webcam</td><td>11</td><td>919.85</td><td>10,118.35</td></tr><tr><td>Headset</td><td>2</td><td>96.25</td><td>192.50</td></tr><tr><td>Network switch</td><td>4</td><td>1,266.85</td><td>5,067.40</td></tr><tr><td>Patch cable 2 m</td><td>12</td><td>1,382.80</td><td>16,593.60</td></tr><tr><td>UPS 1500 VA</td><td>5</td><td>1,651.65</td><td>8,258.25</td></tr><tr><td>Rack shelf</td><td>6</td><td>1,323.90</td><td>7,943.40</td></tr><tr><td>Label printer</td><td>3</td><td>1,814.10</td><td>5,442.30</td></tr><tr><td>SSD 2 TB</td><td>1</td><td>466.35</td><td>466.35</td></tr><tr><td>Graphics tablet</td><td>4</td><td>502.50</td><td>2,010.00</td></tr><tr><td>Surge strip</td><td>12</td><td>1,754.05</td><td>21,048.60</td></tr><tr><td>Laptop stand</td><td>9</td><td>696.15</td><td>6,265.35</td></tr><tr><td>HDMI cable</td><td>6</td><td>1,777.35</td><td>10,664.10</td></tr><tr><td>Mouse</td><td>2</td><td>234.65</td><td>469.30</td></tr><tr><td>Access point</td><td>5</td><td>1,350.40</td><td>6,752.00</td></tr><tr><td>Total</td><td></td><td></td><td>$143,846.25</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Large IT hardware invoice with thousands separators."
+ },
+ {
+  "id": "f-198",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><tr><td>Gemeente</td><td>Inwoners</td><td>Oppervlakte (km²)</td></tr><tr><td>Aarveld</td><td>12.480</td><td>38,2</td></tr><tr><td>Bovenkerk</td><td>7.915</td><td>21,7</td></tr><tr><td>Duinrode</td><td>23.684</td><td>54,9</td></tr><tr><td>Elsmoor</td><td>5.372</td><td>17,3</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   2
+  ],
+  "note": "Row 4, column 2 reads \"23.684\" instead of \"23.604\"."
+ },
+ {
+  "id": "f-199",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><thead><tr><th>Date</th><th>Particulars</th><th>Receipts</th><th>Payments</th><th>Balance</th></tr></thead><tbody><tr><td>1 May</td><td>Balance b/d</td><td></td><td></td><td>612.40</td></tr><tr><td>4 May</td><td>Plant stall</td><td>248.00</td><td></td><td>860.40</td></tr><tr><td>14 May</td><td>Member dues</td><td>180.00</td><td></td><td>944.80</td></tr><tr><td>21 May</td><td>Water rates</td><td></td><td>72.35</td><td>872.45</td></tr><tr><td>28 May</td><td>Tool repair</td><td></td><td>41.00</td><td>831.45</td></tr></tbody></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "note": "The row \"9 May\" that belongs at row 4 was lost."
+ },
+ {
+  "id": "f-200",
+  "fault": null,
+  "category": "budget_vs_actual",
+  "html": "<table><thead><tr><td>Kostenstelle</td><td>Ansatz</td><td>verbraucht</td><td>Rest</td></tr></thead><tbody><tr><td>4100 Werkstatt</td><td>25.000,00</td><td>18.412,35</td><td>6.587,65</td></tr><tr><td>4200 Lager</td><td>12.000,00</td><td>12.903,10</td><td>−903,10</td></tr><tr><td>4300 Fuhrpark</td><td>40.000,00</td><td>31.000,00</td><td>9.000,00</td></tr><tr><td>Gesamt</td><td>77.000,00</td><td>62.315,45</td><td>14.684,55</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German forecast comparison with remaining budget per row."
+ },
+ {
+  "id": "f-201",
+  "fault": null,
+  "category": "percent_rounding",
+  "html": "<table><tr><td>Mode</td><td>Staff</td><td>% staff</td><td>Visitors</td><td>% visitors</td></tr><tr><td>Bicycle</td><td>41</td><td>28.7</td><td>9</td><td>14.3</td></tr><tr><td>Bus</td><td>52</td><td>36.4</td><td>21</td><td>33.3</td></tr><tr><td>Car</td><td>37</td><td>25.9</td><td>30</td><td>47.6</td></tr><tr><td>On foot</td><td>13</td><td>9.1</td><td>3</td><td>4.8</td></tr><tr><td>Total</td><td>143</td><td>100.0</td><td>63</td><td>100.0</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Column percentages in a two-way split do not add exactly because of rounding."
+ },
+ {
+  "id": "f-202",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><tr><th>Omschrijving</th><th>Aantal</th><th>Stukprijs</th><th>Bedrag</th></tr><tr><td>Heg snoeien (uur)</td><td>6</td><td>194,15</td><td>1.164,90</td></tr><tr><td>Gazon verticuteren</td><td>8</td><td>118,70</td><td>949,60</td></tr><tr><td>Potgrond 40 l</td><td>7</td><td>94,80</td><td>663,60</td></tr><tr><td>Afvoer groenafval</td><td>8</td><td>4,35</td><td>34,80</td></tr><tr><td>Bamboestokken</td><td>7</td><td>108,00</td><td>756,00</td></tr><tr><td>Subtotaal</td><td></td><td></td><td>3.568,90</td></tr><tr><td>Btw 21 %</td><td></td><td></td><td>749,47</td></tr><tr><td>Te betalen</td><td></td><td></td><td>4.318,37 €</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Dutch garden services invoice."
+ },
+ {
+  "id": "f-203",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><tr><th>Datum</th><th>Posten</th><th>Bereich</th><th>Euro</th></tr><tr><td>05.10.</td><td>Kopierpapier</td><td>Büro</td><td>153,45</td></tr><tr><td>06.10.</td><td>Porto</td><td>Büro</td><td>318,80</td></tr><tr><td>12.10.</td><td>Blumen</td><td>Empfang</td><td>243,85</td></tr><tr><td>20.10.</td><td>Reinigung</td><td>Haus</td><td>467,85</td></tr><tr><td>22.10.</td><td>Schlüsseldienst</td><td>Haus</td><td>39,40</td></tr><tr><td>27.10.</td><td>Fachzeitschrift</td><td>Büro</td><td>438,25</td></tr><tr><td>Summe</td><td></td><td></td><td>2.017,10</td></tr></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "The row \"18.10.\" that belongs at row 5 was lost."
+ },
+ {
+  "id": "f-204",
+  "fault": null,
+  "category": "running_balance",
+  "html": "<table><tr><th>Ref</th><th>Received</th><th>Issued</th><th>On hand</th></tr><tr><td>b/f</td><td></td><td></td><td>40</td></tr><tr><td>GR-881</td><td>100</td><td></td><td>140</td></tr><tr><td>MI-207</td><td></td><td>65</td><td>75</td></tr><tr><td>MI-219</td><td></td><td>30</td><td>45</td></tr><tr><td>GR-902</td><td>50</td><td></td><td>95</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Stock card with receipts, issues and balance that goes down and up."
+ },
+ {
+  "id": "f-205",
+  "fault": null,
+  "category": "multiple_answers",
+  "html": "<table><tr><th>Genutzte Verkehrsmittel (Mehrfachnennung)</th><th>Anteil</th></tr><tr><td>Auto</td><td>61 %</td></tr><tr><td>Fahrrad</td><td>48 %</td></tr><tr><td>Bus und Bahn</td><td>37 %</td></tr><tr><td>zu Fuß</td><td>55 %</td></tr><tr><td>Befragte insgesamt</td><td>100 %</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German survey percentages exceed one hundred by design."
+ },
+ {
+  "id": "f-206",
+  "fault": null,
+  "category": "was_now_prices",
+  "html": "<table><tr><td>Tier</td><td>Monthly fee (old → new)</td><td>Joining fee</td></tr><tr><td>Basic</td><td>18 → 20</td><td>10</td></tr><tr><td>Plus</td><td>26 → 29</td><td>10</td></tr><tr><td>Family</td><td>41 → 44</td><td>0</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Membership fees show last year and this year in one cell."
+ },
+ {
+  "id": "f-207",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><tr><th></th><th>FY26</th><th>FY25</th></tr><tr><td>Room revenue</td><td>657,594</td><td>599,167</td></tr><tr><td>Restaurant revenue</td><td>67,974</td><td>129,169</td></tr><tr><td>Total revenue</td><td>725,568</td><td>728,336</td></tr><tr><td>Direct costs</td><td>(326,506)</td><td>(356,885)</td></tr><tr><td>Gross profit</td><td>399,062</td><td>371,451</td></tr><tr><td>Payroll</td><td>(28,461)</td><td>(14,553)</td></tr><tr><td>Laundry</td><td>(42,343)</td><td>(51,204)</td></tr><tr><td>Booking fees</td><td>(45,386)</td><td>(31,020)</td></tr><tr><td>Total expenses</td><td>(174,542)</td><td>(130,729)</td></tr><tr><td>Operating result</td><td>224,520</td><td>240,722</td></tr><tr><td>Interest</td><td>(3,641)</td><td>(8,526)</td></tr><tr><td>Result before tax</td><td>220,879</td><td>232,196</td></tr><tr><td>Tax</td><td>(55,220)</td><td>(58,049)</td></tr><tr><td>Net result</td><td>165,659</td><td>174,147</td></tr></table>",
+  "rows": [
+   9
+  ],
+  "columns": [
+   1,
+   2,
+   3
+  ],
+  "note": "The row \"Repairs\" that belongs at row 9 was lost."
+ },
+ {
+  "id": "f-208",
+  "fault": null,
+  "category": "plain balance_sheet",
+  "html": "<table><tr><th>Item</th><th>Amount (USD)</th></tr><tr><td>Assets</td><td></td></tr><tr><td>Cash</td><td>18,819.00</td></tr><tr><td>Receivables</td><td>58,332.00</td></tr><tr><td>Equipment</td><td>73,685.00</td></tr><tr><td>Total operating assets</td><td>150,836.00</td></tr><tr><td>Other holdings</td><td></td></tr><tr><td>Deposits</td><td>39,849.00</td></tr><tr><td>Prepayments</td><td>64,110.00</td></tr><tr><td>Total other</td><td>103,959.00</td></tr><tr><td>Grand total</td><td>254,795.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Single-year balance sheet in dollars."
+ },
+ {
+  "id": "f-209",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><tr><td>Teilenummer</td><td>Benennung</td><td>Lagerplatz</td><td>Bestand</td></tr><tr><td>80-1102</td><td>Flanschlager</td><td>R3-07</td><td>46</td></tr><tr><td>80-1108</td><td>Passfeder</td><td>R3-08</td><td>210</td></tr><tr><td>80-1115 80-1121</td><td>Wellendichtring Sicherungsring</td><td>R4-01 R4-02</td><td>88 540</td></tr><tr><td>80-1130</td><td>Zahnriemen</td><td>R5-05</td><td>17</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 4 and 5 were read as one row."
+ },
+ {
+  "id": "f-210",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><thead><tr><th>Code</th><th>Plant</th><th>Pot</th><th>Price</th></tr></thead><tbody><tr><td>HB-04</td><td>Echinacea</td><td>2 l</td><td>7.95</td></tr><tr><td>HB-07 HB-11</td><td>Salvia Verbena</td><td>2 l 1 l</td><td>6.50 4.75</td></tr><tr><td>HB-15</td><td>Astrantia</td><td>2 l</td><td>8.20</td></tr><tr><td>HB-19</td><td>Geum</td><td>1 l</td><td>5.10</td></tr></tbody></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 3 and 4 were read as one row."
+ },
+ {
+  "id": "f-211",
+  "fault": "wrong_digit",
+  "category": "wrong_digit",
+  "html": "<table><tr><th>Position</th><th>Betrag</th></tr><tr><td>Honorar Planung</td><td>4.850,00</td></tr><tr><td>Honorar Bauleitung</td><td>8.120,00</td></tr><tr><td>Fahrtkosten</td><td>286,40</td></tr><tr><td>Vervielfältigung</td><td>74,15</td></tr><tr><td>Summe</td><td>8.330,55</td></tr></table>",
+  "rows": [
+   3
+  ],
+  "columns": [
+   2
+  ],
+  "note": "Row 3, column 2 reads \"8.120,00\" instead of \"3.120,00\"."
+ },
+ {
+  "id": "f-212",
+  "fault": null,
+  "category": "unit_price_in_totals",
+  "html": "<table><thead><tr><th>Grade</th><th>Tonnes</th><th>Price per tonne</th><th>Value</th></tr></thead><tbody><tr><th>Feed barley</th><td>120</td><td>165.00</td><td>19,800.00</td></tr><tr><th>Milling wheat</th><td>80</td><td>215.00</td><td>17,200.00</td></tr><tr><th>Oats</th><td>50</td><td>180.00</td><td>9,000.00</td></tr><tr><th>Total</th><td>250</td><td>184.00</td><td>46,000.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "The totals row carries a blended unit price that is not a sum of prices."
+ },
+ {
+  "id": "f-213",
+  "fault": null,
+  "category": "multi_currency",
+  "html": "<table><tr><td>Account</td><td>Currency</td><td>Balance</td></tr><tr><td>Operating</td><td>EUR</td><td>12,400.00</td></tr><tr><td>Savings</td><td>EUR</td><td>30,000.00</td></tr><tr><td>Total EUR</td><td></td><td>42,400.00</td></tr><tr><td>Payroll</td><td>USD</td><td>8,250.00</td></tr><tr><td>Reserve</td><td>USD</td><td>1,750.00</td></tr><tr><td>Total USD</td><td></td><td>10,000.00</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Separate totals per currency follow one another."
+ },
+ {
+  "id": "f-214",
+  "fault": "dropped_row",
+  "category": "dropped_row",
+  "html": "<table><thead><tr><td>No.</td><td>Agenda point</td><td>Presenter</td><td>Minutes</td></tr></thead><tbody><tr><td>1</td><td>Welcome</td><td>Chair</td><td>5</td></tr><tr><td>2</td><td>Apologies</td><td>Secretary</td><td>5</td></tr><tr><td>3</td><td>Accounts</td><td>Treasurer</td><td>20</td></tr><tr><td>5</td><td>Summer fair</td><td>L. Haddad</td><td>15</td></tr><tr><td>6</td><td>Any other business</td><td>All</td><td>10</td></tr></tbody></table>",
+  "rows": [
+   5
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "The row \"4\" that belongs at row 5 was lost."
+ },
+ {
+  "id": "f-215",
+  "fault": "merged_rows",
+  "category": "merged_rows",
+  "html": "<table><tr><th>Artikel</th><th>Anzahl</th><th>Preis</th><th>Betrag</th></tr><tr><td>Dachziegel (Stk. 100)</td><td>9</td><td>222,75</td><td>2.004,75</td></tr><tr><td>Dachlatten</td><td>9</td><td>168,70</td><td>1.518,30</td></tr><tr><td>Unterspannbahn Firstklammern</td><td>8 1</td><td>79,40 156,85</td><td>635,20 156,85</td></tr><tr><td>Gerüsttag</td><td>7</td><td>83,05</td><td>581,35</td></tr><tr><td>Netto</td><td></td><td></td><td>4.896,45</td></tr><tr><td>MwSt. 19 %</td><td></td><td></td><td>930,33</td></tr><tr><td>Brutto</td><td></td><td></td><td>5.826,78</td></tr></table>",
+  "rows": [
+   4
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "Rows 4 and 5 were read as one row."
+ },
+ {
+  "id": "f-216",
+  "fault": null,
+  "category": "duplicate_rows_legit",
+  "html": "<table><thead><tr><td>Date</td><td>Service</td><td>Amount</td></tr></thead><tbody><tr><td>04.11.</td><td>Window cleaning</td><td>45.00</td></tr><tr><td>18.11.</td><td>Window cleaning</td><td>45.00</td></tr><tr><td>18.11.</td><td>Window cleaning</td><td>45.00</td></tr><tr><td>02.12.</td><td>Gutter clearing</td><td>60.00</td></tr><tr><td>Total</td><td></td><td>195.00</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Two identical invoice lines are really two separate charges."
+ },
+ {
+  "id": "f-217",
+  "fault": null,
+  "category": "plain balance_sheet",
+  "html": "<table><tr><td>Aktiva (EUR)</td><td>31.12.2026</td><td>31.12.2025</td></tr><tr><td>Anlagevermögen</td><td></td><td></td></tr><tr><td>Grundstücke</td><td>35.968</td><td>7.946</td></tr><tr><td>Maschinen</td><td>95.913</td><td>67.985</td></tr><tr><td>Fuhrpark</td><td>64.220</td><td>49.430</td></tr><tr><td>Summe Anlagevermögen</td><td>196.101</td><td>125.361</td></tr><tr><td>Umlaufvermögen</td><td></td><td></td></tr><tr><td>Vorräte</td><td>54.127</td><td>5.263</td></tr><tr><td>Forderungen</td><td>19.185</td><td>21.659</td></tr><tr><td>Guthaben bei Banken</td><td>54.930</td><td>24.805</td></tr><tr><td>Summe Umlaufvermögen</td><td>128.242</td><td>51.727</td></tr><tr><td>Bilanzsumme</td><td>324.343</td><td>177.088</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German Aktiva with section subtotals."
+ },
+ {
+  "id": "f-218",
+  "fault": null,
+  "category": "plain expense_list",
+  "html": "<table><tr><td>Fecha</td><td>Concepto</td><td>Categoría</td><td>Importe</td></tr><tr><td>01.11.</td><td>Alquiler de andamio</td><td>Equipo</td><td>618,20</td></tr><tr><td>02.11.</td><td>Cemento</td><td>Material</td><td>851,45</td></tr><tr><td>03.11.</td><td>Pintura</td><td>Material</td><td>922,80</td></tr><tr><td>10.11.</td><td>Transporte</td><td>Logística</td><td>2.433,50</td></tr><tr><td>11.11.</td><td>Licencia de obra</td><td>Tasas</td><td>2.177,60</td></tr><tr><td>17.11.</td><td>Electricista</td><td>Mano de obra</td><td>1.456,85</td></tr><tr><td>26.11.</td><td>Fontanero</td><td>Mano de obra</td><td>1.234,40</td></tr><tr><td>Total</td><td></td><td></td><td>9.694,80</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "Spanish project costs."
+ },
+ {
+  "id": "f-219",
+  "fault": null,
+  "category": "total_in_name",
+  "html": "<table><thead><tr><th>Supplier</th><th>Orders</th><th>Value</th></tr></thead><tbody><tr><td>Total Fixings GmbH</td><td>12</td><td>4.310,00</td></tr><tr><td>Nordholz KG</td><td>7</td><td>9.875,50</td></tr><tr><td>Farbenhaus Lenz</td><td>19</td><td>2.114,25</td></tr><tr><td>Zusammen</td><td>38</td><td>16.299,75</td></tr></tbody></table>",
+  "rows": [],
+  "columns": [],
+  "note": "A company with Total in its name is one supplier among several."
+ },
+ {
+  "id": "f-220",
+  "fault": null,
+  "category": "plain invoice",
+  "html": "<table><tr><th>Bezeichnung</th><th>Menge</th><th>Einzelpreis</th><th>Gesamt</th></tr><tr><td>Belegte Brötchen</td><td>11</td><td>19,70</td><td>216,70</td></tr><tr><td>Obstplatte</td><td>9</td><td>51,40</td><td>462,60</td></tr><tr><td>Kaffee (Kanne)</td><td>9</td><td>83,70</td><td>753,30</td></tr><tr><td>Apfelschorle</td><td>7</td><td>144,20</td><td>1.009,40</td></tr><tr><td>Kuchenblech</td><td>9</td><td>120,50</td><td>1.084,50</td></tr><tr><td>Netto</td><td></td><td></td><td>3.526,50</td></tr><tr><td>USt. 7 %</td><td></td><td></td><td>246,86</td></tr><tr><td>Brutto</td><td></td><td></td><td>3.773,36</td></tr></table>",
+  "rows": [],
+  "columns": [],
+  "note": "German catering invoice with 7 % tax."
+ }
+]
