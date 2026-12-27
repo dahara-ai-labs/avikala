@@ -138,7 +138,9 @@ def script(repository: Path, *arguments: str, home: Path) -> str:
         [sys.executable, str(repository / "scripts/modal_target.py"), *arguments],
         capture_output=True,
         text=True,
-        env=os.environ | {"HOME": str(home), "USERPROFILE": str(home)},
+        env=os.environ
+        | {"HOME": str(home), "USERPROFILE": str(home)}
+        | {"SLM_OCR_MODAL_BUDGET": "50"},
     )
     return done.stdout + done.stderr
 

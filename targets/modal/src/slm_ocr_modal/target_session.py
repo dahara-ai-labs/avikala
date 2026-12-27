@@ -24,16 +24,12 @@ fails it prints the type alone, as what Modal answers can name it too.
 """
 
 import argparse
-import json
-import os
 import re
 import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -64,12 +60,17 @@ from slm_ocr_modal.published import UncommittedChangesError, clean_commit
 from slm_ocr_modal.session import (
     DEFAULT_LIMIT,
     LIST_APPS,
+    MODAL_CLI,
     Admitted,
+    AppRow,
     ModalApp,
     NotStoppedError,
     check_limit,
+    confirm_stopped,
     ephemeral_run,
     launch,
+    list_apps,
+    may_be_running,
     not_stopped,
     printer,
     retrying,
@@ -83,8 +84,6 @@ STOP_BEFORE = timedelta(minutes=3)
 
 # The session's Dict of jobs is this followed by the ledger's session ID (C174).
 DICT_PREFIX = f"{apps.APP_NAME}-jobs-"
-# Whose apps the record of `modal app list` holds: this project's alone.
-APP_PREFIX = "slm-ocr-"
 # Said of a target that could not be stopped.
 _STILL_SERVING = (
     "From its deadline it takes no document, but a request can still start a "
@@ -103,16 +102,6 @@ _RELEASE_TAG = re.compile(r"v\d+\.\d+\.\d+")
 # Headers that are a proxy token's or a credential, which the Secret gives.
 _PROXY_HEADERS = frozenset({"authorization", "modal-key", "modal-secret"})
 _HEADER_OPTION = "--engine-header"
-
-
-@dataclass(frozen=True)
-class AppRow:
-    """An app, as ``modal app list`` shows it."""
-
-    app_id: str
-    description: str
-    state: str
-    tasks: str
 
 
 class Stoppable(Protocol):
@@ -149,7 +138,7 @@ class ControlPlane(Protocol):
 class SessionApp(Protocol):
     """The app of one session, as ``session.ModalApp`` is."""
 
-    def run(self, session: Admitted) -> AbstractContextManager[Sequence[str]]: ...
+    def running(self) -> AbstractContextManager[Sequence[str]]: ...
 
     def deploy(self) -> Sequence[str]: ...
 
@@ -165,7 +154,7 @@ Builder = Callable[[apps.Options, images.Files], SessionApp]
 class ModalControlPlane:
     """``ControlPlane`` over Modal's client, in the active profile."""
 
-    def __init__(self, cli: Sequence[str] = (sys.executable, "-m", "modal")) -> None:
+    def __init__(self, cli: Sequence[str] = MODAL_CLI) -> None:
         self._cli = tuple(cli)
 
     def create_dict(self, name: str, *, allow_existing: bool = False) -> None:
@@ -194,33 +183,7 @@ class ModalControlPlane:
         stop_app_by_id(app_id)
 
     def app_list(self) -> list[AppRow]:
-        # Without what makes the client colour its JSON, which then cannot be
-        # read.
-        environment = {
-            name: value
-            for name, value in os.environ.items()
-            if name not in ("FORCE_COLOR", "TTY_COMPATIBLE")
-        }
-        done = subprocess.run(  # noqa: S603 - a fixed command
-            [*self._cli, "app", "list", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-            env=environment | {"TERM": "dumb"},
-            # A Ctrl-C that the launcher drops must not end the child either.
-            start_new_session=True,
-        )
-        return [
-            AppRow(
-                str(row["app_id"]),
-                str(row["description"]),
-                str(row["state"]),
-                str(row["tasks"]),
-            )
-            for row in json.loads(done.stdout)
-            if str(row["description"]).startswith(APP_PREFIX)
-        ]
+        return list_apps(self._cli)
 
 
 def modal_target(options: apps.Options, files: images.Files) -> SessionApp:
@@ -329,10 +292,6 @@ def _not_stopped(app: str) -> NotStoppedError:
     return not_stopped(apps.APP_NAME, app, _STILL_SERVING)
 
 
-class _StillListedError(Exception):
-    """The app list still shows an app of the session as not stopped."""
-
-
 class TargetSession:
     """The Modal target's app as ``session.launch`` runs it, with the session's
     Dict and deadline."""
@@ -388,7 +347,7 @@ class TargetSession:
                 self._deployed(app, session)
                 if self._deploy
                 else ephemeral_run(
-                    app.run(session),
+                    app.running(),
                     self.name,
                     session,
                     app_id=lambda: self._remember(app.app_id),
@@ -433,7 +392,7 @@ class TargetSession:
         except BaseException as error:
             # It may have been published all the same, or still be.
             session.hold_interrupts()
-            self._stop_what_was_deployed(type(error).__name__, session.say)
+            self._stop_what_was_deployed(type(error).__name__, session)
             raise
         self._remember(app.app_id)
         try:
@@ -454,11 +413,12 @@ class TargetSession:
         if not retrying(stop, f"stopping {self.name}", say, self._sleep):
             raise _not_stopped(self.name)
 
-    def _stop_what_was_deployed(self, failure: str, say: Callable[[str], None]) -> None:
+    def _stop_what_was_deployed(self, failure: str, session: Admitted) -> None:
         """Look for what a deploy that did not return may have published, and stop
         it. Unless it is found, nothing is confirmed, as a publish may still be on
         its way. ``failure`` names the type of what the deploy raised, which is
         said here, as the error of an unconfirmed stop takes its place."""
+        say = session.say
         say(
             f"the deploy did not return ({failure}): looking for "
             f"{_DEPLOY_LOOK_SECONDS} s for what it may have published"
@@ -479,11 +439,17 @@ class TargetSession:
             if self._monotonic() >= until:
                 break
             self._sleep(_DEPLOY_LOOK_EVERY_SECONDS)
-        raise not_stopped(
-            self.name,
-            self.name,
-            "Nothing deployed was found, but a publish may still be on its way: "
-            "look again before the session is ended.",
+        # Not `not_stopped`: most often there is nothing to stop.
+        raise NotStoppedError(
+            f"The deploy did not return ({failure}), and nothing it published was "
+            "found. A deploy that fails before it publishes, as on an image build, "
+            "leaves nothing running, but that cannot be told apart from a publish "
+            f"still on its way. Run `{LIST_APPS}` after a few minutes. If every "
+            f"{self.name} row is stopped, or there is none, end the session with "
+            f"`just modal-spend --end-session {session.id}`; otherwise first stop "
+            f"it with `uv run modal app stop {self.name}`, as a deployed app can "
+            "still start a billed container until it is stopped. Until the session "
+            "is ended its ceiling counts against the budget."
         )
 
     def _delete(self, jobs_dict: str, say: Callable[[str], None]) -> None:
@@ -502,47 +468,38 @@ class TargetSession:
         )
 
     def _confirm_stopped(self, say: Callable[[str], None]) -> None:
-        """Read the app list until it shows nothing of this session running, and
-        print this project's apps. Raises ``NotStoppedError`` if an app was asked
-        for and that is not confirmed."""
-        rows: Sequence[AppRow] | None = None
-
-        def look() -> None:
-            nonlocal rows
-            rows = self._control.app_list()
-            if self._started and any(map(self._running, rows)):
-                raise _StillListedError
-
-        confirmed = retrying(
-            look, "confirming that no app of this session runs", say, self._sleep
-        )
-        if rows is None:
-            say(f"the app list could not be read: run `{LIST_APPS}`")
-            self.left_behind = True
-        else:
-            say(f"`{LIST_APPS}`, this project's apps:")
-            for row in rows:
-                say(f"  {row.app_id} {row.description} {row.state}, tasks {row.tasks}")
-            if not rows:
-                say("  none")
-        if self._started and not confirmed:
-            stop = self.name if self._deploying else self._app_id
-            raise _not_stopped(stop or "<the ID in the app list>")
+        """Confirm from the app list that nothing of this session runs. Raises
+        ``NotStoppedError`` if an app was asked for and that is not confirmed."""
+        # As for an engine's app: not stopped unless the list says so.
+        stopped = False
+        try:
+            confirmation = confirm_stopped(
+                self._control.app_list,
+                lambda row: self._started and self._running(row),
+                say,
+                self._sleep,
+            )
+            stopped = confirmation.stopped
+            if not confirmation.read:
+                self.left_behind = True
+        finally:
+            if self._started and not stopped:
+                stop = self.name if self._deploying else self._app_id
+                raise _not_stopped(stop or "<the ID in the app list>")
 
     def _running(self, row: AppRow) -> bool:
         """Whether ``row`` is, or may be, an app of this session that is not
         stopped."""
+        if not self._deploying:
+            return may_be_running(row, self.name, self._app_id)
         if row.description != self.name or row.state == "stopped":
             return False
-        if row.app_id == self._app_id:
-            return True
-        if self._deploying:
-            # One deployed app at a time is this project's: the session's own.
-            return row.state == "deployed" or (
-                self._app_id is None and row.state.startswith("initializing")
-            )
-        # Another's is its own session's concern, once this one's ID is known.
-        return self._app_id is None and row.state != "deployed"
+        # One deployed app at a time is this project's: the session's own.
+        return (
+            row.app_id == self._app_id
+            or row.state == "deployed"
+            or (self._app_id is None and row.state.startswith("initializing"))
+        )
 
 
 def _clean_up_earlier(
@@ -749,6 +706,8 @@ def main(
         return 2
     limit = timedelta(minutes=options.limit)
     try:
+        # Before anything else is looked at or asked of Modal.
+        guard.require_budget()
         check_limit(limit)
         if limit <= STOP_BEFORE:
             raise RefusedError(
@@ -802,8 +761,11 @@ def main(
                 monotonic=monotonic,
             )
             launch(target, guard, limit, sleep=sleep, monotonic=monotonic, out=out)
-    except (RefusedError, SettingsError, NotStoppedError) as error:
+    except (RefusedError, SettingsError) as error:
         say(str(error))
+        return 1
+    # The launcher has said it.
+    except NotStoppedError:
         return 1
     except KeyboardInterrupt:
         say(

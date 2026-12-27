@@ -33,11 +33,12 @@ from slm_ocr_modal.budget import (
 )
 from slm_ocr_modal.session import (
     Admitted,
+    AppRow,
     _signals_as_interrupts,  # pyright: ignore[reportPrivateUsage]
     printer,
 )
 from slm_ocr_modal.target import images
-from slm_ocr_modal.target_session import AppRow, TargetSession
+from slm_ocr_modal.target_session import TargetSession
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 APP = "slm-ocr-target"
@@ -177,7 +178,7 @@ class StandInApp:
         self._modal = modal
 
     @contextmanager
-    def run(self, session: Admitted) -> Generator[list[str]]:
+    def running(self) -> Generator[list[str]]:
         def start() -> None:
             self._modal.running = True
 
@@ -260,7 +261,9 @@ class Sessions:
     directory: Path
     modal: StandInModal
     time: Time = field(default_factory=Time)
-    environment: dict[str, str] = field(default_factory=dict[str, str])
+    environment: dict[str, str] = field(
+        default_factory=lambda: {"SLM_OCR_MODAL_BUDGET": "50"}
+    )
     out: io.StringIO = field(default_factory=io.StringIO)
 
     def run(
@@ -475,7 +478,24 @@ def test_a_deploy_that_did_not_return_and_left_nothing_to_see_stays_open(
 
     assert sessions.run("--deploy") == 1
 
-    assert f"the deploy did not return ({type(failure).__name__})" in sessions.printed
+    name = type(failure).__name__
+    assert f"the deploy did not return ({name})" in sessions.printed
+    # What the operator is to do, and why it is left to them.
+    session = sessions.session().id
+    assert (
+        f"The deploy did not return ({name}), and nothing it published was found. "
+        "A deploy that fails before it publishes, as on an image build, leaves "
+        "nothing running, but that cannot be told apart from a publish still on its "
+        "way."
+    ) in sessions.printed
+    assert (
+        f"Run `{LIST_APPS}` after a few minutes. If every {APP} row is stopped, or "
+        "there is none, end the session with `just modal-spend --end-session "
+        f"{session}`; otherwise first stop it with `{STOP_APP}`, as a deployed app "
+        "can still start a billed container until it is stopped. Until the session "
+        "is ended its ceiling counts against the budget."
+    ) in sessions.printed
+    assert "may still be running" not in sessions.printed
     assert "image build failed" not in sessions.printed
     assert sessions.time.slept == timedelta(seconds=60)
     assert sessions.session().ended is None
@@ -949,7 +969,7 @@ def test_a_session_outside_an_export_is_refused(
     """These tests run from the checkout, which is no export."""
     code = target_session.main(
         ["vllm-glm-ocr", *kind],
-        {},
+        sessions.environment,
         sessions.out,
         control_plane=sessions.modal,
         build=sessions.modal.build,
@@ -1084,6 +1104,20 @@ def test_a_missing_ledger_refuses_before_anything(sessions: Sessions) -> None:
     assert "--create-ledger" in sessions.printed
     assert sessions.modal.events == []
     assert not sessions.ledger.exists()
+
+
+@pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
+def test_without_a_budget_nothing_is_started(
+    sessions: Sessions, kind: tuple[str, ...]
+) -> None:
+    del sessions.environment["SLM_OCR_MODAL_BUDGET"]
+
+    assert sessions.run(*kind) == 1
+
+    assert sessions.modal.events == []
+    sessions.assert_nothing_started()
+    assert "SLM_OCR_MODAL_BUDGET is not set" in sessions.printed
+    assert "export SLM_OCR_MODAL_BUDGET=<dollars>" in sessions.printed
 
 
 def test_a_wrong_setting_is_refused(sessions: Sessions) -> None:
@@ -1328,3 +1362,34 @@ def test_a_first_ctrl_c_as_a_failed_deploy_is_cleaned_up_is_dropped(
     assert sessions.run("--deploy") == 1, sessions.printed
 
     assert not sessions.modal.deployed
+
+
+class Cut(BaseException):
+    """What is no ``Exception``, and so is not tried again."""
+
+
+@pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
+def test_a_confirmation_that_is_cut_short_leaves_the_session_open(
+    sessions: Sessions, kind: tuple[str, ...]
+) -> None:
+    sessions.modal.fail["app_list"] = [Cut()]
+
+    assert sessions.run(*kind) == 1, sessions.printed
+
+    assert sessions.session().ended is None
+
+
+def test_a_list_that_cannot_be_read_is_an_error_with_no_app_started(
+    sessions: Sessions,
+) -> None:
+    """An interrupt while the Dict is made ends the session well, but for what is
+    then unknown."""
+    sessions.modal.during["create_dict"] = interrupt
+    sessions.modal.fail["app_list"] = [ConnectionError("lost")] * 4
+
+    assert sessions.run() == 1, sessions.printed
+
+    assert "start" not in sessions.modal.events
+    assert f"run `{LIST_APPS}`" in sessions.printed
+    # Nothing was started, so nothing keeps the session open.
+    assert sessions.session().ended is not None

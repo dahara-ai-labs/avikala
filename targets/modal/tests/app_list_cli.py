@@ -12,6 +12,7 @@ APPS = [
     ("ap-ours", "slm-ocr-target", api_pb2.APP_STATE_DEPLOYED, 2),
     ("ap-engine", "slm-ocr-vllm-glm-ocr", api_pb2.APP_STATE_STOPPED, 0),
     ("ap-theirs", "someone-s-other-app", api_pb2.APP_STATE_EPHEMERAL, 1),
+    ("ap-running", "slm-ocr-sglang-glm-ocr", api_pb2.APP_STATE_EPHEMERAL, 1),
 ]
 
 
