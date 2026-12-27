@@ -53,6 +53,9 @@ SEEN = 4
 
 UNDRAWN = "text in a font that the PDF does not embed could not be drawn on this page"
 UNCHECKED = "this page holds too much to check for text that could not be drawn"
+DOCUMENT_UNCHECKED = (
+    "no page of this document could be checked for text that could not be drawn"
+)
 
 
 def hindi(
@@ -614,8 +617,7 @@ def encoded(content: str, encoding: str) -> bytes:
     return latin(data.decode("latin-1"), filtering=name)
 
 
-# Text of 200 characters and more, each by another way of giving many for a
-# little content.
+# Text of 200 characters and more, in each way that a page can hold it.
 LONG = {
     "strings": latin(lines(20)),
     "hexadecimal-strings": latin(lines(20, string="<" + "61" * 10 + ">")),
@@ -636,14 +638,8 @@ LONG = {
         "".join(f"/Span /P BDC {line} EMC\n" for line in lines(6).splitlines()),
         replaced="x" * 40,
     ),
-    "marked-text-given-as-a-name": latin(
-        "".join(
-            f"/Span << /ActualText /{'x' * 40} >> BDC {line} EMC\n"
-            for line in lines(6).splitlines()
-        )
-    ),
     "a-key-written-by-its-number": latin(
-        f"/Span << /Actual#54ext %\n ({'x' * 40}) >> BDC {lines(6)} EMC"
+        f"/Span << /Actual#54ext %\n ({'x' * 200}) >> BDC {lines(6)} EMC"
     ),
     **{name: encoded(lines(20), name) for name in ENCODINGS},
 }
@@ -725,6 +721,11 @@ def locked(content: str) -> bytes:
 # Content of less than the limit, in each shape a PDF is likely to take.
 SHORT = {
     "plain": (latin(lines(5)), 50),
+    # PDFium gives the replacement once, for all that one mark covers.
+    "one-replacement-over-many-lines": (
+        latin(f"/Span << /ActualText ({'x' * 40}) >> BDC {lines(5)} EMC"),
+        40,
+    ),
     "a-form-of-no-text-drawn-often": (
         latin(lines(5) + "/Fm Do " * 500, form="0 0 10 10 re f"),
         50,
@@ -759,6 +760,133 @@ def predicted(content: str) -> bytes:
         zlib.compress(rows).decode("latin-1"),
         filtering="/FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>",
     )
+
+
+def words(count: int, *, replaced: tuple[int, int]) -> bytes:
+    """A page of ``count`` short words, those of ``replaced``, from one to
+    before another, marked with 250 characters to be read in their place."""
+    each = [
+        text("L", (10 + 25 * (n % 11), 8 + 4 * (n // 11 % 48)), "(ab)", size=3)
+        for n in range(count)
+    ]
+    first, past = replaced
+    each[first] = f"/Span << /ActualText ({'x' * 250}) >> BDC {each[first]}"
+    each[past - 1] += " EMC\n"
+    return latin("".join(each))
+
+
+def labelled(labels: int, unused: str) -> bytes:
+    """A page that draws a small form, a label, ``labels`` times, and names
+    another, of the content ``unused``, which it never draws."""
+    pdf = Pdf()
+    pdf.latin("L", "Helvetica", "Type1")
+    pdf.stamp("Label", text("L", (0, 0), "(a label)", size=4))
+    pdf.stamp("Unused", unused)
+    return pdf.page(
+        "".join(
+            f"q 1 0 0 1 {10 + 28 * (n % 10)} {10 + 15 * (n // 10)} cm /Label Do Q\n"
+            for n in range(labels)
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        words(2000, replaced=(0, 1)),
+        words(2000, replaced=(0, 2000)),
+        labelled(120, text("L", (10, 10), f"({'u' * 5000})")),
+        labelled(120, text("L", (10, 10), "(unused)") * 700),
+    ],
+    ids=[
+        "many-words-and-one-replacement",
+        "many-words-under-one-replacement",
+        "labels-beside-a-form-of-a-long-string",
+        "labels-beside-a-form-of-many-strings",
+    ],
+)
+def test_a_sound_page_of_many_small_things_is_judged(data: bytes) -> None:
+    document = open_document(data)
+
+    assert document.page_content(1).text_characters is not None
+    found = document.render(1).undrawn
+    assert found is None or found.checked
+
+
+def three_pages(data: bytes) -> bytes:
+    """``data``, a PDF of one page, three times over."""
+    pdf = pdfium.PdfDocument.new()
+    for _ in range(3):
+        pdf.import_pages(pdfium.PdfDocument(data))
+    out = BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def test_a_document_that_cannot_be_measured_is_said_so_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_content, "_MOST_ENTRIES", 3)
+    document = open_document(three_pages(latin(lines(1))))
+
+    assert [document.page_content(n).text_characters for n in (1, 2, 3)] == [None] * 3
+    found = [document.render(n).undrawn for n in (1, 2, 3)]
+
+    assert found[0] is not None
+    assert (found[0].checked, found[0].document) == (False, True)
+    assert found[1:] == [None, None]
+    # The same page says it again if it is rendered again.
+    assert document.render(1).undrawn == found[0]
+
+
+@pytest.mark.anyio
+async def test_the_result_says_once_that_the_document_could_not_be_checked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_content, "_MOST_ENTRIES", 3)
+
+    pipeline = Pipeline(
+        pipeline_config(),
+        layout=StandInLayout({page: [LATIN_REGION] for page in (1, 2, 3)}),
+        recogniser=ScriptedRecogniser(
+            {
+                RegionRef(page, 0): RecognisedText(text="Total: 42", attempts=1)
+                for page in (1, 2, 3)
+            }
+        ),
+    )
+
+    parse = await pipeline.parse(
+        three_pages(latin(text("L", (40, 160), "(Total: 42)")))
+    )
+
+    assert parse.outcome is Outcome.PARTIAL
+    assert parse.result is not None
+    said = [
+        (element.page, element.error.message)
+        for element in parse.result.elements
+        if element.error is not None
+    ]
+    assert [page for page, message in said if message == DOCUMENT_UNCHECKED] == [1]
+    assert UNCHECKED not in [message for _, message in said]
+
+
+def test_a_document_slow_to_write_again_is_measured_all_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = _content._written  # pyright: ignore[reportPrivateUsage]
+
+    def slowly(pdf: pdfium.PdfDocument) -> bytes:
+        time.sleep(0.3)
+        return written(pdf)
+
+    monkeypatch.setattr(_content, "_written", slowly)
+    monkeypatch.setattr(_undrawn, "_MOST_COUNTING_SECONDS", 0.2)
+    monkeypatch.setattr(_undrawn, "_MOST_SECONDS", 0.2)
+    document = open_document(three_pages(latin(lines(1))))
+
+    for number in (1, 2, 3):
+        assert document.page_content(number).text_characters is not None
 
 
 def signed(digits: int) -> bytes:

@@ -47,7 +47,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 from numpy.typing import NDArray
 
-from slm_ocr.pipeline._content import Content
+from slm_ocr.pipeline._content import Content, Counted
 
 # A measure this small, of the size of the text, is none.
 _NONE = 0.01
@@ -64,7 +64,7 @@ _SCALE = 2.0
 # under its text is rendered; and the time it takes, in seconds.
 _MOST_OBJECTS = 500_000
 _MOST_TEXT_OBJECTS = 15_000
-_MOST_CHARACTERS = 500_000
+_MOST_CHARACTERS = 4_000_000
 _MOST_RENDERS = 64
 _MOST_SECONDS = 4.0
 # And of that, for measuring what a page is drawn from. Reading and painting
@@ -165,6 +165,9 @@ class UndrawnText:
     checked: bool = True
     """``False`` if the page was not judged."""
 
+    document: bool = False
+    """That no page of the document could be judged, which one page says."""
+
 
 @dataclass(frozen=True)
 class PageText:
@@ -179,6 +182,9 @@ class PageText:
 
     seconds: float = 0.0
     """What reading took, of the time the page is allowed."""
+
+    document: bool = False
+    """That this page is the one to say the document cannot be measured."""
 
 
 class _TooMuch(Exception):  # noqa: N818 - not an error: the page is not judged
@@ -203,10 +209,24 @@ class _Cell(NamedTuple):
     characters: int
 
 
+class _Walk(NamedTuple):
+    suspects: dict[int, _Object]
+    """The text objects that may be missing from the image, each under its place
+    in the order that ``_objects`` lists."""
+
+    texts: int
+    """How many text objects there are."""
+
+    counted: Counted
+
+
 class _Clock:
     def __init__(self, seconds: float | None = None) -> None:
         seconds = _MOST_SECONDS if seconds is None else seconds
         self._until = time.monotonic() + seconds
+
+    def allow(self, seconds: float) -> None:
+        self._until += seconds
 
     def check(self) -> None:
         if time.monotonic() >= self._until:
@@ -227,19 +247,23 @@ def read_text(page: pdfium.PdfPage, index: int, content: Content) -> PageText:
     started = time.monotonic()
     clock = _Clock()
     try:
-        suspects, texts, drawings = _suspects(page, clock)
+        suspects, texts, counted = _suspects(page, clock)
         if texts > _MOST_TEXT_OBJECTS:
             return PageText(characters=None, cells=None if suspects else ())
         # A page of no text has none to load.
-        if texts and not content.characters_within(
-            page.pdf,
-            index,
-            texts=texts,
-            drawings=drawings,
-            limit=_MOST_CHARACTERS,
-            check=_Clock(_MOST_COUNTING_SECONDS).check,
-        ):
-            return unknown
+        if texts:
+            asked = time.monotonic()
+            read = content.read(page.pdf)
+            # The document is read once, for all its pages.
+            clock.allow(time.monotonic() - asked)
+            started += time.monotonic() - asked
+            if not read:
+                if suspects and content.tells(index):
+                    return PageText(characters=None, cells=None, document=True)
+                return PageText(characters=None, cells=())
+            check = _Clock(_MOST_COUNTING_SECONDS).check
+            if not content.characters_within(index, counted, _MOST_CHARACTERS, check):
+                return unknown
         text = _load(page, suspects, clock)
         return replace(text, seconds=time.monotonic() - started)
     except _TooMuch:
@@ -253,7 +277,12 @@ def undrawn_text(
     says of it. ``scale`` is the largest the page may be painted at. The caller
     holds PDFium's lock. The page is left changed, so it must not be rendered
     after."""
-    unchecked = UndrawnText(box=(0.0, 0.0, 1.0, 1.0), characters=0, checked=False)
+    unchecked = UndrawnText(
+        box=(0.0, 0.0, 1.0, 1.0),
+        characters=0,
+        checked=False,
+        document=text.document,
+    )
     if text.cells is None:
         return unchecked
     if not text.cells:
@@ -278,25 +307,22 @@ def _undrawn(
     return painter.around(lost) if lost else None
 
 
-def _suspects(
-    page: pdfium.PdfPage, clock: _Clock
-) -> tuple[dict[int, _Object], int, int]:
-    """The text objects of ``page`` that may be missing from its image, each
-    under its place in the order that ``_objects`` lists; the number of its
-    text objects; and how many times a form that has any is drawn."""
+def _suspects(page: pdfium.PdfPage, clock: _Clock) -> _Walk:
+    """What a walk of the objects of ``page`` finds."""
     found: dict[int, _Object] = {}
-    seen = texts = drawings = 0
+    seen = texts = drawings = replaced = 0
+    marks: tuple[int | None, ...] = ()
 
     def scan(start: int, count: int, get: Any, forms: tuple[_Handle, ...]) -> int:
         """Look at the ``count`` objects that ``get`` gives, the first of which
         is at ``start``, and at those inside them; how many they are."""
-        nonlocal seen, texts, drawings
+        nonlocal seen, texts, drawings, replaced, marks
         clock.check()
         seen += count
         if seen > _MOST_OBJECTS:
             raise _TooMuch
         inside = 0
-        before, within = texts, 0
+        own = False
         kinds = map(pdfium_raw.FPDFPageObj_GetType, map(get, range(count)))
         for index, kind in enumerate(kinds):
             # An object costs next to nothing here, so not before each.
@@ -304,7 +330,11 @@ def _suspects(
                 clock.check()
             if kind == pdfium_raw.FPDF_PAGEOBJ_TEXT:
                 texts += 1
+                own = True
                 item = _Object(get(index), kind, forms)
+                if texts <= _MOST_TEXT_OBJECTS:
+                    given, marks = _marked(item.handle, marks, clock)
+                    replaced += given
                 if _may_be_missing(item):
                     found[start + index + inside] = item
             elif kind == pdfium_raw.FPDF_PAGEOBJ_FORM:
@@ -312,16 +342,13 @@ def _suspects(
                 if len(forms) >= _DEPTH:
                     raise _TooMuch
                 form = get(index)
-                seen_so_far = texts
                 inside += scan(
                     start + index + inside + 1,
                     pdfium_raw.FPDFFormObj_CountObjects(form),
                     partial(pdfium_raw.FPDFFormObj_GetObject, form),
                     (form, *forms),
                 )
-                within += texts - seen_so_far
-        # A form is counted if it has text of its own.
-        drawings += bool(forms) and texts - before > within
+        drawings += own and bool(forms)
         return count + inside
 
     scan(
@@ -330,7 +357,35 @@ def _suspects(
         partial(pdfium_raw.FPDFPage_GetObject, page),
         (),
     )
-    return found, texts, drawings
+    return _Walk(found, texts, Counted(drawings, replaced))
+
+
+def _marked(
+    handle: _Handle, before: tuple[int | None, ...], clock: _Clock
+) -> tuple[int, tuple[int | None, ...]]:
+    """The characters that marked content gives in place of those of the text
+    object, at most, and what marks it. PDFium gives them once for objects that
+    follow one another under the same marks, those of the last being
+    ``before``."""
+    count = pdfium_raw.FPDFPageObj_CountMarks(handle)
+    if not count:
+        return 0, ()
+    marks = [
+        pdfium_raw.FPDFPageObj_GetMark(handle, index)
+        for index in clock.over(range(count))
+    ]
+    here = tuple(map(_address, marks))
+    if here == before:
+        return 0, here
+    longest = 0
+    for mark in clock.over(marks):
+        length = ctypes.c_ulong()
+        if pdfium_raw.FPDFPageObjMark_GetParamStringValue(
+            mark, b"ActualText", None, 0, length
+        ):
+            # In bytes of UTF-16, with its end.
+            longest = max(longest, length.value // 2)
+    return longest, here
 
 
 def _objects(page: pdfium.PdfPage, clock: _Clock) -> list[_Object]:

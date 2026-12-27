@@ -116,6 +116,18 @@ class Pdf:
             )
         )
 
+    def stamp(self, name: str, content: str) -> None:
+        """A form XObject, ``name``, that the content may draw with ``/name Do``,
+        any number of times or not at all. Give the fonts it names first."""
+        fonts = " ".join(f"/{font} {n} 0 R" for font, n in self._fonts.items())
+        self._images[name] = self._add(
+            _stream(
+                "/Type /XObject /Subtype /Form "
+                f"/BBox [0 0 {WIDTH} {HEIGHT}] /Resources << /Font << {fonts} >> >>",
+                content.encode("latin-1"),
+            )
+        )
+
     def see_through(self, name: str, opacity: float, blend: str = "Normal") -> None:
         """A graphics state, ``name``, under which paint is this opaque and is
         blended this way with what is under it."""

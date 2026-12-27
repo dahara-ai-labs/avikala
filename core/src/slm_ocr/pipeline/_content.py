@@ -7,9 +7,14 @@ table of where each one is. What the page refers to is found there, and its
 streams are decoded and measured.
 
 A character comes from the bytes of a string in the page's content, or in that of
-a form, as often as the form is drawn. A font's map to Unicode can give several
-characters for one code, and marked content can give other text in place of its
-own (``ActualText``); both are counted at the longest the page has.
+a form, as often as the form is drawn. Which form is drawn where is not read
+from the content: each drawing of a form that has text is taken for one of the
+form with the most. A font's map to Unicode can give several characters for one
+code, counted at the longest the page has. What marked content gives in place of
+its own text PDFium says of each object, and the caller counts it.
+
+This is an estimate, to keep a page of very much text from being read, and not a
+second reader of PDFs: PDFium has ways to make more of a page than is seen here.
 """
 
 # pypdfium2 ships no types for much of its helpers.
@@ -63,18 +68,20 @@ _HEX = re.compile(rb"<([0-9A-Fa-f\s]*)")
 # What opens, closes and escapes a literal string, and a whole hexadecimal one,
 # in which PDFium passes over what is no digit, ended or not.
 _TOKENS = re.compile(rb"[()\\]|<[^<>()]*>?")
-# The key ``ActualText``, any letter of which content may write as ``#`` and its
-# number, and its value, after any space and comments.
-_ACTUAL_TEXT = re.compile(
-    b"/"
-    + b"".join(b"(?:%c|#%02X)" % (letter, letter) for letter in b"ActualText")
-    + rb"(?:\s|%[^\r\n]{0,1000}[\r\n])*(\d+ \d+ R|/[^\s()<>\[\]/%]*|(?=[(<]))",
-    re.IGNORECASE,
-)
 
 
 class _Uncountable(Exception):  # noqa: N818 - not an error: the answer is no
     pass
+
+
+class Counted(NamedTuple):
+    """What a walk of a page's objects says of the text they can give."""
+
+    drawings: int
+    """How many times a form that has text of its own is drawn."""
+
+    replaced: int
+    """The characters that marked content puts in place of others, at most."""
 
 
 class _Object(NamedTuple):
@@ -327,12 +334,11 @@ def _run_length(data: bytes, most: int, check: Callable[[], None]) -> bytes:
     return bytes(out)
 
 
-def _strings(data: bytes, check: Callable[[], None], start: int = 0) -> Iterator[int]:
-    """The bytes of each string in ``data`` from ``start``, or a few more: a
-    parenthesis in a comment or in the data of a picture is read as one that
-    opens a string."""
+def _strings(data: bytes, check: Callable[[], None]) -> Iterator[int]:
+    """The bytes of each string in ``data``, or a few more: a parenthesis in a
+    comment or in the data of a picture is read as one that opens a string."""
     depth, opened, escaped = 0, 0, -1
-    for number, match in enumerate(_TOKENS.finditer(data, start)):
+    for number, match in enumerate(_TOKENS.finditer(data)):
         if number % _EVERY == 0:
             check()
         at, token = match.start(), match[0]
@@ -368,28 +374,7 @@ def _longest_mapping(copy: _Copy, heads: list[bytes]) -> int:
     return longest
 
 
-def _longest_replacement(copy: _Copy, heads: list[bytes], streams: list[bytes]) -> int:
-    """The bytes of the longest ``ActualText``."""
-    longest = 0
-    referred: set[int] = set()
-    for text in (*heads, *streams):
-        copy.check()
-        for found in _ACTUAL_TEXT.finditer(text):
-            value = found[1]
-            if value.startswith(b"/"):
-                longest = max(longest, len(value))
-            elif value:
-                referred.add(int(value.split()[0]))
-            else:
-                strings = _strings(text, copy.check, found.end())
-                longest = max(longest, next(strings, 0))
-    for number in referred:
-        strings = _strings(copy.head(number), copy.check)
-        longest = max(longest, max(strings, default=0))
-    return longest
-
-
-def _within(copy: _Copy, index: int, texts: int, drawings: int, limit: int) -> bool:
+def _within(copy: _Copy, index: int, counted: Counted, limit: int) -> bool:
     copy.left = _MOST_BYTES
     page = copy.pages[index]
     reached = copy.reached(page)
@@ -398,15 +383,14 @@ def _within(copy: _Copy, index: int, texts: int, drawings: int, limit: int) -> b
     # Every form the page can reach, whether it draws it or not.
     forms = [copy.decoded(number) for number in reached if copy.is_form(number)]
     mapped = _longest_mapping(copy, heads)
-    replaced = texts * _longest_replacement(copy, heads, [content, *forms])
-    largest = max(map(len, forms), default=0)
+    drawn = counted.drawings * max(map(len, forms), default=0)
     # Most pages have no more bytes than this, and need no closer look.
-    if (len(content) + drawings * largest) * mapped + replaced <= limit:
+    if (len(content) + drawn) * mapped + counted.replaced <= limit:
         return True
-    strings = sum(_strings(content, copy.check)) + drawings * max(
+    strings = sum(_strings(content, copy.check)) + counted.drawings * max(
         (sum(_strings(form, copy.check)) for form in forms), default=0
     )
-    return strings * mapped + replaced <= limit
+    return strings * mapped + counted.replaced <= limit
 
 
 def _written(pdf: pdfium.PdfDocument) -> bytes:
@@ -430,35 +414,42 @@ _UNREADABLE = (
 
 class Content:
     """What the pages of one document are drawn from: the document as PDFium
-    writes it again, made and read once, when first asked for."""
+    writes it again, made and read once, when first asked for. The caller holds
+    PDFium's lock."""
 
     def __init__(self) -> None:
         self._copy: _Copy | None = None
         self._tried = False
+        self._teller: int | None = None
+
+    def read(self, pdf: pdfium.PdfDocument) -> bool:
+        """Whether ``pdf``, the document, can be measured. It is read with no
+        limit on time, as what one page took would be held against them all."""
+        if not self._tried:
+            self._tried = True
+            try:
+                self._copy = _Copy(_written(pdf), len(pdf), lambda: None)
+            except _UNREADABLE:
+                self._copy = None
+        return self._copy is not None
+
+    def tells(self, index: int) -> bool:
+        """Whether the page at ``index`` is the one to say that the document
+        cannot be measured: the first that asks."""
+        if self._teller is None:
+            self._teller = index
+        return self._teller == index
 
     def characters_within(
-        self,
-        pdf: pdfium.PdfDocument,
-        index: int,
-        *,
-        texts: int,
-        drawings: int,
-        limit: int,
-        check: Callable[[], None],
+        self, index: int, counted: Counted, limit: int, check: Callable[[], None]
     ) -> bool:
-        """Whether the text of the page at ``index`` of ``pdf`` runs to no more
-        than ``limit`` characters; ``False`` too if that cannot be told. The
-        page has ``texts`` text objects, and draws a form that has any
-        ``drawings`` times. ``check`` is called as the work goes on, and may
-        stop it. The caller holds PDFium's lock."""
+        """Whether the text of the page at ``index`` runs to no more than
+        ``limit`` characters; ``False`` too if that cannot be told. ``check`` is
+        called as the work goes on, and may stop it. Only after ``read``."""
+        if self._copy is None:
+            return False
+        self._copy.check = check
         try:
-            if not self._tried:
-                # Once, also if it is stopped.
-                self._tried = True
-                self._copy = _Copy(_written(pdf), len(pdf), check)
-            if self._copy is None:
-                return False
-            self._copy.check = check
-            return _within(self._copy, index, texts, drawings, limit)
+            return _within(self._copy, index, counted, limit)
         except _UNREADABLE:
             return False

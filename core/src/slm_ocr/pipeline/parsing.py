@@ -87,6 +87,9 @@ _EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to rea
 _NO_REGION = "layout detection found no region on this page, which has ink on it"
 _UNDRAWN = "text in a font that the PDF does not embed could not be drawn on this page"
 _UNCHECKED = "this page holds too much to check for text that could not be drawn"
+_DOCUMENT_UNCHECKED = (
+    "no page of this document could be checked for text that could not be drawn"
+)
 
 # The labels of pictures that are not of the type `figure`. A picture need hold
 # no lettering, so an empty answer for one is what was read.
@@ -502,7 +505,9 @@ class Pipeline:
             x0, y0, x1, y1 = undrawn.box
             width, height = size
             box = (x0 * width, y0 * height, x1 * width, y1 * height)
-            message = _UNDRAWN if undrawn.checked else _UNCHECKED
+            message = _UNDRAWN
+            if not undrawn.checked:
+                message = _DOCUMENT_UNCHECKED if undrawn.document else _UNCHECKED
             losses.append((box, _lost(message)))
         if self._layout is None:
             # The page is its own crop.

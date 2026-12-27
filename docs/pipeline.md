@@ -232,11 +232,11 @@ A glyph placed on its own, as many PDFs place Chinese and Japanese, has no size 
 The work is bounded. A page is not judged if
 
 - it has more than 500,000 objects, or forms nested 16 deep or more;
-- its text could run to more than 500,000 characters, or that cannot be told, as of a document of more than 400,000 objects. They are measured before the text is read, from the bytes of text in the page's content, so a font of two bytes a character reaches the limit at half as many;
+- its text could run to more than 4 million characters, or that cannot be told. This is estimated before the text is read, from the bytes of text in the page's content. The estimate is meant to err high and is not a guarantee;
 - it has text in a font that is not embedded and more than 15,000 text objects, or needs more than 64 renders to see what covers it;
 - or it takes more than 4 seconds.
 
-It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". The text is read once, at triage or as the page is rendered, and most pages end the check there.
+It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". A document that cannot be measured at all, as one of more than 400,000 objects, is said once, not page by page: the first page with a font that is not embedded gets "no page of this document could be checked for text that could not be drawn", and the others are not marked. The text is read once, at triage or as the page is rendered, and most pages end the check there.
 
 Not noticed:
 
