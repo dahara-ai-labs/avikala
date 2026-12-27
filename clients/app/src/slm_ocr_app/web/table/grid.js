@@ -95,8 +95,9 @@ export function layout(table, most = MOST_PLACES) {
 
 // A number, as a document writes it: with a sign, brackets, a currency, a percent or
 // the mark of a credit or a debit around its digits.
+// A space among the digits parts thousands, and nothing else.
 const FIGURE =
-  /^\(?[+−–-]?\s?(?:(?:[€$£¥₹]|[A-Z]{3})\s?)?[+−-]?\d(?:[\d.,'’\s]*\d)?\)?\s?(?:%|‰|[€$£¥₹]|[A-Z]{3}|CR|DR|Cr|Dr)?$/;
+  /^\(?[+−–-]?\s?(?:(?:[€$£¥₹]|[A-Z]{3})\s?)?[+−-]?\d(?:(?:[\d.,'’]|\s(?=\d{3}(?!\d)))*\d)?\)?\s?(?:%|‰|[€$£¥₹]|[A-Z]{3}|CR|DR|Cr|Dr)?$/;
 
 /** Whether `text` is a figure, to be set to the right. @param {string} text */
 export const isFigure = (text) => text.length <= 40 && FIGURE.test(text);

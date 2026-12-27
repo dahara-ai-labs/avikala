@@ -122,7 +122,9 @@ test("figures are told apart from words", () => {
   ]) {
     assert.ok(isFigure(text), text);
   }
-  for (const text of ["", "2 Mar", "a1", "Week 9", "1.2.x", "3 March 2026 to 4"]) {
+  const not = ["", "2 Mar", "a1", "Week 9", "1.2.x", "3 March 2026 to 4"];
+  // Two figures in one cell: a space in a figure parts thousands only.
+  for (const text of [...not, "61.20 6,953.72", "12 4"]) {
     assert.ok(!isFigure(text), text);
   }
   // A very long run of digits and marks costs no more than a short one.

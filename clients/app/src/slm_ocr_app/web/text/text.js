@@ -112,9 +112,11 @@ function drawBlock(block, number, { element, spent, table }) {
     case "text": {
       const { made, left } = runs(block, spent);
       const note = cutNote(left, "characters are");
-      // A heading of a page read whole says its level itself (C325).
+      // A heading of a page read whole says its level itself (C325). Each is
+      // under the heading of its page, which is there however little of the
+      // document is.
       if (element.type === "title" || block.heading === 1)
-        return html`<h2 class="title" dir="auto">${made}</h2>${note}`;
+        return html`<h3 class="title" dir="auto">${made}</h3>${note}`;
       if (element.type === "section_heading" || block.heading)
         return html`<h3 class="heading" dir="auto">${made}</h3>${note}`;
       return html`<p dir="auto">${made}</p>${note}`;
@@ -273,11 +275,11 @@ function part(page, at, element, choosing, spent) {
  */
 export function pageText(number, total, data, choosing) {
   const unread = data?.elements.filter((element) => element.status === "failed").length;
-  const told = unread ? `${unread} not read` : "";
-  const folio = html`<p class="folio">
+  const unreadWords = unread ? `${unread} not read` : "";
+  const folio = html`<h2 class="folio">
     <strong><span class="away">Page </span>${number}</strong>
-    <span class="quiet">${total > 1 ? `of ${total}${told ? ", " : ""}` : ""}${told}</span>
-  </p>`;
+    <span class="quiet">${total > 1 ? `of ${total}${unreadWords ? ", " : ""}` : ""}${unreadWords}</span>
+  </h2>`;
   if (!data) {
     return html`${folio}
       <div class="unread" role="img" aria-label="Not here yet"></div>`;

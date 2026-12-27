@@ -89,7 +89,10 @@ export function tableView(table, choosing, budget) {
           ? "words long"
           : place.text.length > 14 && !figures.has(place.column)
             ? "words"
-            : "",
+            : // Such as two figures that were read into one cell.
+              !isFigure(place.text) && place.text.includes(" ") && !place.header
+              ? "split"
+              : "",
       place.absent ? "absent" : "",
       place.scope?.startsWith("col") && place.text.length > 12 ? "named" : "",
       place.column === 1 && place.columnSpan === 1 ? "first" : "",
@@ -104,7 +107,8 @@ export function tableView(table, choosing, budget) {
     const colspan = place.columnSpan > 1 ? place.columnSpan : nothing;
     const tab = place === stop ? "0" : "-1";
     const chosen = place === current ? "true" : nothing;
-    return place.header
+    // A header cell with no words names nothing, and is read as any cell.
+    return place.header && place.text
       ? html`<th class=${classes(place)} dir="auto" scope=${place.scope ?? nothing}
           rowspan=${rowspan} colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}>${words(place)}</th>`

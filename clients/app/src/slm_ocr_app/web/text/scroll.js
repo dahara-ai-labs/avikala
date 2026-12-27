@@ -1,9 +1,10 @@
 // A table or formula wider than the text scrolls in its own frame, which a keyboard
 // can then reach; a wide table keeps its first column where that leaves room.
 
-/** @param {Element} node @param {boolean} scrolls @param {string} name */
+/** A frame that holds a stop of the Tab key is reached through it.
+ * @param {Element} node @param {boolean} scrolls @param {string} name */
 function reachable(node, scrolls, name) {
-  if (scrolls) {
+  if (scrolls && !node.querySelector('[tabindex="0"]')) {
     node.setAttribute("tabindex", "0");
     node.setAttribute("role", "region");
     node.setAttribute("aria-label", name);
