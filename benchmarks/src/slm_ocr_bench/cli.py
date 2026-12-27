@@ -248,9 +248,16 @@ def _add_engine(parser: argparse.ArgumentParser) -> None:
         "--model-file",
         type=Path,
         action="append",
-        default=[],
+        required=True,
         metavar="FILE",
-        help="a file of the model, whose checksum is recorded; repeat it for more",
+        help="a file of the model, the one the engine serves among them, whose "
+        "checksum is recorded; repeat it for more, such as a projector",
+    )
+    parser.add_argument(
+        "--engine-args",
+        metavar="TEXT",
+        help="what the engine was started with that /props does not tell, to "
+        "record; written as --engine-args=TEXT where TEXT starts with a dash",
     )
     parser.add_argument(
         "--timeout",
@@ -279,6 +286,11 @@ def _add_frozen(parser: argparse.ArgumentParser) -> None:
         "--again",
         action="store_true",
         help="open a part of the labels that was opened before; the output says so",
+    )
+    parser.add_argument(
+        "--trial",
+        action="store_true",
+        help="run on labels too few to test the decision; the output says so",
     )
 
 
@@ -364,6 +376,7 @@ def _decide(arguments: argparse.Namespace) -> int:
         return decisions.Engine(
             url=cast(str, arguments.engine_url),
             model_files=tuple(cast("list[Path]", arguments.model_file)),
+            args=cast("str | None", arguments.engine_args),
             timeout=cast(float, arguments.timeout),
             answers=cast("Path | None", arguments.answers),
         )
@@ -400,6 +413,7 @@ def _decide(arguments: argparse.Namespace) -> int:
                     engine=engine(),
                     frozen=cast(Path, arguments.frozen),
                     again=cast(bool, arguments.again),
+                    trial=cast(bool, arguments.trial),
                 ),
                 repository=_REPOSITORY,
                 say=say,
@@ -412,6 +426,7 @@ def _decide(arguments: argparse.Namespace) -> int:
                     frozen=cast(Path, arguments.frozen),
                     calibration=cast(Path, arguments.calibration),
                     again=cast(bool, arguments.again),
+                    trial=cast(bool, arguments.trial),
                 ),
                 repository=_REPOSITORY,
                 say=say,

@@ -1,13 +1,18 @@
 """A **decider** that is an **engine**'s typed questions: llama-server's
 ``POST /v1/systemone``.
 
-Only an engine on this machine is asked, so that no evidence leaves it. Anything
-but a probability for each option is an error: no answer, another status, an
-option missing or unknown, a probability outside 0 to 1, a sum off 1 by more
-than 0.01, or no answer in time.
+Only an engine on this machine is asked, so that no evidence leaves it. An item
+the engine refuses with a 4xx or 5xx while it still answers ``/props`` is **no
+answer**, which counts against the model and stops nothing. Anything else that is
+not a probability for each option is an error: no connection or no answer in
+time, a status that says the engine cannot answer now, a redirect, an option
+missing or unknown, a probability outside 0 to 1, or a sum off 1 by more than
+0.01.
 """
 
 import base64
+import hashlib
+import json
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -33,13 +38,25 @@ _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 # A build as llama-server writes it, such as b1234-abc1234. Nothing with a path
 # in it goes into an output file.
 _BUILD = re.compile(r"[\w.+() -]{1,100}")
+# What /props tells of how the engine was set up and what does not change while
+# it runs.
+_SETTINGS = (
+    "modalities",
+    "default_generation_settings",
+    "total_slots",
+    "model_ftype",
+    "chat_template",
+)
+# Statuses that say the engine cannot answer now, and nothing about the item.
+_NOT_NOW = frozenset({429, 503})
 
 
 @dataclass(frozen=True)
 class EngineFacts:
     build: str
-    model_file: str | None
+    model_file: str
     """The name of the file the engine says it serves, without its directory."""
+    settings_sha256: str
 
 
 def _loopback(url: str) -> str:
@@ -94,13 +111,15 @@ class SystemOneDecider:
     ) -> None:
         self._client.close()
 
-    def _ask(self, method: str, path: str, body: object = None) -> object:
+    def _send(self, method: str, path: str, body: object = None) -> httpx.Response:
         try:
-            response = self._client.request(method, path, json=body)
+            return self._client.request(method, path, json=body)
         except httpx.HTTPError as failed:
             raise DeciderError(
                 f"no answer from the engine to {path}: {type(failed).__name__}"
             ) from failed
+
+    def _read(self, response: httpx.Response, path: str) -> object:
         if response.status_code != 200:
             raise DeciderError(
                 f"the engine answered {path} with status {response.status_code}: "
@@ -111,14 +130,27 @@ class SystemOneDecider:
         except ValueError:
             raise DeciderError(f"the engine's answer to {path} is not JSON") from None
 
+    def _refusal(self, response: httpx.Response) -> str | None:
+        """What the engine said, if it refused this item and goes on serving."""
+        status = response.status_code
+        if status < 400 or status in _NOT_NOW:
+            return None
+        if self._send("GET", "/props").status_code != 200:
+            return None
+        return f"status {status}: {response.text[:200]}"
+
     def facts(self) -> EngineFacts:
-        props = self._ask("GET", "/props")
+        props = self._read(self._send("GET", "/props"), "/props")
         build = _member(props, "build_info")
         if not isinstance(build, str) or not _BUILD.fullmatch(build):
             raise DeciderError("the engine does not say its build at /props")
         path = _member(props, "model_path")
         file = re.split(r"[\\/]", path)[-1] if isinstance(path, str) else ""
-        return EngineFacts(build, file or None)
+        if not file:
+            raise DeciderError("the engine does not say at /props which file it serves")
+        settings = {name: _member(props, name) for name in _SETTINGS}
+        written = json.dumps(settings, sort_keys=True).encode()
+        return EngineFacts(build, file, hashlib.sha256(written).hexdigest())
 
     def _data_url(self, evidence: Evidence) -> list[str]:
         urls: list[str] = []
@@ -138,17 +170,24 @@ class SystemOneDecider:
         evidence: Evidence,
     ) -> Answer:
         started = time.perf_counter()
-        asked: dict[str, object] = {"type": "choice"}
-        if (instructions := question.wordings[wording]) is not None:
-            asked["instructions"] = instructions
-        # The engine takes the options in the order of these keys.
-        asked["criteria"] = {name: question.description_of(name) for name in order}
-        body: dict[str, object] = {"state": dict(evidence.state)}
+        asked: dict[str, object] = {
+            "type": "choice",
+            "instructions": question.wordings[wording],
+            # Sent in this order; llama-server sorts them for some models.
+            "criteria": {name: question.description_of(name) for name in order},
+        }
+        state = evidence.state
+        body: dict[str, object] = {
+            "state": state if isinstance(state, str) else dict(state)
+        }
         if files := self._data_url(evidence):
             body["files"] = files
         body["questions"] = {question.name: asked}
-        response = self._ask("POST", "/v1/systemone", body)
+        sent = self._send("POST", "/v1/systemone", body)
         seconds = time.perf_counter() - started
+        if (refusal := self._refusal(sent)) is not None:
+            return Answer(None, None, self.name, seconds, refusal=refusal)
+        response = self._read(sent, "/v1/systemone")
         given = _member(
             _member(_member(response, "answers"), question.name), "probabilities"
         )

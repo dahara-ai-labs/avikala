@@ -8,6 +8,8 @@ item a line::
      "evidence": {"state": {"text": "Results"}, "pictures": ["a-1.png"]},
      "answer": "title", "source": "two readers of the picture"}
 
+``state`` is a text or an object of named fields.
+
 Both stay outside the repository (C357). A picture's path is read from the label
 file's directory.
 
@@ -17,7 +19,11 @@ draw. Units are dealt 20, 30 and 50 in a hundred to the **choose**, **calibrate*
 and **test** parts, within strata so that a rare answer is in every part: a unit
 is in the stratum of the rarest right answer among its items, and a stratum's
 units are dealt in the order of a seeded hash of their names. The split is so
-made from names and right answers alone, and adding labels can move a unit.
+made from names and right answers alone.
+
+The units are dealt **once** and kept beside the labels, in
+``<label file>.parts.json`` (unit to part). A label put right or dropped later
+moves no unit; a unit the file does not have is an error.
 """
 
 import hashlib
@@ -26,9 +32,9 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Annotated
+from typing import Annotated, get_args
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from slm_ocr_bench.decisions.frozen import Frozen, FrozenError
 from slm_ocr_bench.decisions.interface import (
@@ -39,7 +45,7 @@ from slm_ocr_bench.decisions.interface import (
 )
 from slm_ocr_bench.decisions.limits import CALIBRATE_PERCENT, CHOOSE_PERCENT, SEED
 from slm_ocr_bench.decisions.limits import Part as LabelPart
-from slm_ocr_modal.published import Part, optional
+from slm_ocr_modal.published import Part, optional, write_atomically
 
 _Name = Annotated[str, Field(pattern=r"\S")]
 
@@ -49,7 +55,7 @@ class LabelError(DecisionError):
 
 
 class _Evidence(Part):
-    state: dict[str, JsonValue]
+    state: str | dict[str, JsonValue]
     pictures: tuple[_Name, ...] | None = optional()
 
 
@@ -98,6 +104,46 @@ def deal(items: Sequence[tuple[str, str]]) -> dict[str, LabelPart]:
     return dealt
 
 
+_PARTS = TypeAdapter(dict[str, str])
+
+
+def _parts_file(labels: Path) -> Path:
+    return labels.with_name(f"{labels.name}.parts.json")
+
+
+def _kept_parts(
+    path: Path, items: Sequence[Item], *, deal_if_missing: bool
+) -> tuple[dict[str, LabelPart], str]:
+    """The part of each unit, from the file beside the labels, and that file's
+    SHA-256. With ``deal_if_missing``, a file that is not there is made."""
+    file = _parts_file(path)
+    if not file.exists():
+        if not deal_if_missing:
+            raise LabelError(
+                f"{file.name} is not there: `decide choose` deals the units and "
+                "writes it"
+            )
+        dealt = deal([(item.unit, item.answer) for item in items])
+        written = json.dumps(dealt, indent=1, sort_keys=True, ensure_ascii=False)
+        write_atomically(file, written + "\n")
+    data = _read(file)
+    try:
+        kept = _PARTS.validate_json(data, strict=True)
+    except ValidationError as failed:
+        raise LabelError(f"{file.name}: {_first_error(failed)}") from None
+    names: dict[str, LabelPart] = {part: part for part in get_args(LabelPart)}
+    parts: dict[str, LabelPart] = {}
+    for unit in dict.fromkeys(item.unit for item in items):
+        part = names.get(kept.get(unit, ""))
+        if part is None:
+            raise LabelError(
+                f"{file.name}: the unit {unit!r} has no part; add it to the file "
+                'as "choose", "calibrate" or "test"'
+            )
+        parts[unit] = part
+    return parts, hashlib.sha256(data).hexdigest()
+
+
 class Labels:
     """A label file that has been read and checked. Its items are given a part
     at a time: the calibration and the test part only for a frozen decider."""
@@ -107,16 +153,19 @@ class Labels:
         name: str,
         items: tuple[Item, ...],
         *,
+        parts: dict[str, LabelPart],
+        parts_sha256: str,
         sha256: str,
         pictures_sha256: str,
     ) -> None:
         self._name = name
         self._items = items
-        self._parts = deal([(item.unit, item.answer) for item in items])
+        self._parts = parts
+        self.parts_sha256 = parts_sha256
         self.sha256 = sha256
         self.pictures_sha256 = pictures_sha256
         self.labels = len(items)
-        self.units = len(self._parts)
+        self.units = len({item.unit for item in items})
         self.answers = dict(Counter(item.answer for item in items))
         """How many items each right answer has."""
 
@@ -130,13 +179,14 @@ class Labels:
         return found
 
     def _opened_by(self, frozen: Frozen) -> None:
-        if (frozen.labels_sha256, frozen.pictures_sha256) != (
-            self.sha256,
-            self.pictures_sha256,
-        ):
+        if (
+            frozen.labels_sha256,
+            frozen.pictures_sha256,
+            frozen.parts_sha256,
+        ) != (self.sha256, self.pictures_sha256, self.parts_sha256):
             raise FrozenError(
                 f"the decider was frozen on other labels than {self._name}, "
-                "or other pictures"
+                "or other pictures or parts"
             )
 
     def choose(self) -> tuple[Item, ...]:
@@ -220,8 +270,10 @@ def _item(
     return Item(line.id, line.group, evidence, line.answer, line.source)
 
 
-def load(path: Path, question: Question) -> Labels:
-    """Read and check every line of ``path``; an error names the line."""
+def load(path: Path, question: Question, *, deal_if_missing: bool = False) -> Labels:
+    """Read and check every line of ``path``; an error names the line. The
+    parts are those kept beside it; ``deal_if_missing`` deals them the first
+    time."""
     data = _read(path)
     pictures: dict[Path, str] = {}
     items: list[Item] = []
@@ -248,9 +300,12 @@ def load(path: Path, question: Question) -> Labels:
         (path_of.relative_to(path.parent).as_posix(), digest)
         for path_of, digest in pictures.items()
     )
+    parts, parts_sha256 = _kept_parts(path, items, deal_if_missing=deal_if_missing)
     return Labels(
         path.name,
         tuple(items),
+        parts=parts,
+        parts_sha256=parts_sha256,
         sha256=hashlib.sha256(data).hexdigest(),
         pictures_sha256=hashlib.sha256(json.dumps(named).encode()).hexdigest(),
     )

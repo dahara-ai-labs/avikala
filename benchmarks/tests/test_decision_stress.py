@@ -6,7 +6,13 @@ from pathlib import Path
 
 from decision_support import QUESTION
 from slm_ocr_bench.decisions import stress
-from slm_ocr_bench.decisions.interface import Answer, Evidence, Question, decide_over
+from slm_ocr_bench.decisions.interface import (
+    Answer,
+    Evidence,
+    Option,
+    Question,
+    decide_over,
+)
 from slm_ocr_bench.decisions.labels import Item
 
 ORDERS = [("title", "running header")]
@@ -38,7 +44,7 @@ class Made:
     def choose(
         self, wording: str, order: Sequence[str], evidence: Evidence
     ) -> str | None:
-        line = evidence.state.get("line")
+        line = evidence.fields().get("line")
         return str(line) if line else None
 
     def decide(
@@ -61,14 +67,15 @@ def checked(
     orders: Sequence[Sequence[str]] = ORDERS,
     other_wording: str | None = "other",
     given: list[Item] | None = None,
+    question: Question = QUESTION,
 ) -> stress.Report:
     given = items() if given is None else given
     base = [
-        decide_over(decider, QUESTION, "plain", orders, item.evidence) for item in given
+        decide_over(decider, question, "plain", orders, item.evidence) for item in given
     ]
     return stress.run(
         decider,
-        QUESTION,
+        question,
         wording="plain",
         other_wording=other_wording,
         orders=orders,
@@ -77,15 +84,90 @@ def checked(
     )
 
 
-def test_a_decider_that_answers_from_the_evidence_stays_in() -> None:
-    found = checked(Made())
+class SeesTheOrder(Made):
+    """Answers from the evidence, a little surer of an option it is shown
+    second, as a model that reads the order would."""
 
-    assert found.another_wording is not None
-    assert (found.another_wording.changed, found.another_wording.answers) == (0, 40)
-    assert found.another_order.changed == 0
-    assert (found.empty_evidence.stayed, found.empty_evidence.passed) == (0, True)
+    def decide(
+        self,
+        question: Question,
+        wording: str,
+        order: Sequence[str],
+        evidence: Evidence,
+    ) -> Answer:
+        found = super().decide(question, wording, order, evidence)
+        if found.probabilities is None or order[0] == "title":
+            return found
+        nudged = dict(found.probabilities)
+        first, second = order
+        nudged[first] += 0.001
+        nudged[second] -= 0.001
+        return Answer(found.answer, nudged, self.name, 0.0)
+
+
+def test_a_decider_that_answers_from_the_evidence_stays_in() -> None:
+    found = checked(SeesTheOrder())
+
+    assert (found.another_wording.result, found.another_wording.changed) == (
+        "passed",
+        0,
+    )
+    assert (found.another_order.result, found.another_order.changed) == ("passed", 0)
+    assert (found.empty_evidence.stayed, found.empty_evidence.result) == (0, "passed")
     assert found.other_evidence is not None
     assert (found.other_evidence.stayed, found.other_evidence.answers) == (0, 40)
+    assert found.stays_in
+
+
+def test_the_same_probabilities_in_both_orders_are_fixed_by_the_engine() -> None:
+    # As where the engine sorts the options: the order sent changes nothing.
+    found = checked(Made())
+
+    assert found.another_order.result == "fixed by the engine"
+    assert (found.another_order.changed, found.another_order.share) == (None, None)
+    assert found.another_order.note is not None
+    assert "ignores the order" in found.another_order.note
+    # It neither passes nor fails, and does not stand in the way.
+    assert found.stays_in
+
+
+class WrongInOneOfTen(SeesTheOrder):
+    """Reads the evidence, and is wrong on every tenth line, however asked."""
+
+    def choose(
+        self, wording: str, order: Sequence[str], evidence: Evidence
+    ) -> str | None:
+        line = evidence.fields().get("line")
+        if not line:
+            return None
+        other = "running header" if line == "title" else "title"
+        number = int(str(evidence.fields()["number"]))
+        return other if number % 10 < 1 else str(line)
+
+
+def numbered(count: int = 1000) -> list[Item]:
+    truths = ["title", "running header"]
+    return [
+        Item(
+            f"i{n}",
+            f"g{n}",
+            # The number tells the lines apart; which are wrong does not follow
+            # which are titles.
+            Evidence({"line": truths[(n // 10) % 2], "number": str(n)}),
+            truths[(n // 10) % 2],
+            "made up",
+        )
+        for n in range(count)
+    ]
+
+
+def test_another_units_evidence_is_a_figure_and_decides_nothing() -> None:
+    found = checked(WrongInOneOfTen(), given=numbered())
+
+    # A decider that is sure and wrong in 10 % keeps its former answer for some
+    # items with another's evidence, without ignoring any evidence.
+    assert found.other_evidence is not None
+    assert found.other_evidence.share > 0.05
     assert found.stays_in
 
 
@@ -99,7 +181,7 @@ class FollowsTheOrder(Made):
 def test_a_decider_that_follows_the_order_of_the_options_fails() -> None:
     found = checked(FollowsTheOrder())
 
-    assert (found.another_order.share, found.another_order.passed) == (1.0, False)
+    assert (found.another_order.share, found.another_order.result) == (1.0, "failed")
     assert found.another_order.orders == (("running header", "title"),)
     assert not found.stays_in
 
@@ -109,8 +191,52 @@ def test_averaged_over_two_orders_it_is_no_longer_sure_of_either() -> None:
 
     found = checked(FollowsTheOrder(), orders=both)
 
-    assert found.another_order.changed == 0
+    # It does read the order, and averaging takes that out of its answers.
+    assert (found.another_order.result, found.another_order.changed) == ("passed", 0)
     assert found.empty_evidence.stayed == 0
+
+
+THREE = Question(
+    name="kind",
+    options=(Option(name="a"), Option(name="b"), Option(name="c")),
+    wordings={"plain": "Which?", "other": "What kind?"},
+    target=0.05,
+)
+
+
+class TakesTheMiddle:
+    name = "middle"
+
+    def decide(
+        self,
+        question: Question,
+        wording: str,
+        order: Sequence[str],
+        evidence: Evidence,
+    ) -> Answer:
+        probabilities = dict.fromkeys(order, 0.01)
+        probabilities[order[1]] = 0.98
+        return Answer(order[1], probabilities, self.name, 0.0)
+
+
+def test_another_order_moves_every_option_the_middle_one_too() -> None:
+    given = [Item("i", "g", Evidence({"line": "x"}), "b", "made up")]
+    orders = [("a", "b", "c")]
+    decider = TakesTheMiddle()
+    base = [decide_over(decider, THREE, "plain", orders, given[0].evidence)]
+
+    found = stress.run(
+        decider,
+        THREE,
+        wording="plain",
+        other_wording="other",
+        orders=orders,
+        items=given,
+        base=base,
+    )
+
+    assert found.another_order.orders == (("b", "c", "a"),)
+    assert found.another_order.result == "failed"
 
 
 class FollowsTheWording(Made):
@@ -123,10 +249,9 @@ class FollowsTheWording(Made):
 def test_a_decider_that_follows_the_wording_fails() -> None:
     found = checked(FollowsTheWording())
 
-    assert found.another_wording is not None
-    assert (found.another_wording.wording, found.another_wording.passed) == (
+    assert (found.another_wording.wording, found.another_wording.result) == (
         "other",
-        False,
+        "failed",
     )
 
 
@@ -137,26 +262,24 @@ class IgnoresTheEvidence(Made):
         return "title"
 
 
-def test_a_decider_that_is_sure_without_evidence_fails_both_ways() -> None:
+def test_a_decider_that_is_sure_without_evidence_fails() -> None:
     found = checked(IgnoresTheEvidence())
 
-    assert (found.empty_evidence.share, found.empty_evidence.passed) == (1.0, False)
-    # With the evidence of an item whose right answer is another, its answer
-    # stays.
+    assert (found.empty_evidence.share, found.empty_evidence.result) == (1.0, "failed")
+    # And keeps its answer with the evidence of an item whose right answer is
+    # another, which is reported.
     assert found.other_evidence is not None
-    assert (found.other_evidence.share, found.other_evidence.passed) == (1.0, False)
+    assert found.other_evidence.share == 1.0
     assert not found.stays_in
 
 
 def test_unsure_answers_may_stay_without_evidence() -> None:
     found = checked(IgnoresTheEvidence(sure=0.9))
 
-    assert found.empty_evidence.passed
-    assert found.other_evidence is not None
-    assert found.other_evidence.passed
+    assert found.empty_evidence.result == "passed"
 
 
-class SometimesFollowsTheOrder(Made):
+class SometimesFollowsTheOrder(SeesTheOrder):
     """Follows the order for the lines it is told to."""
 
     def __init__(self, lines: int) -> None:
@@ -166,7 +289,7 @@ class SometimesFollowsTheOrder(Made):
     def choose(
         self, wording: str, order: Sequence[str], evidence: Evidence
     ) -> str | None:
-        number = evidence.state.get("number")
+        number = evidence.fields().get("number")
         if isinstance(number, int) and number < self.lines:
             return order[0]
         return super().choose(wording, order, evidence)
@@ -174,22 +297,37 @@ class SometimesFollowsTheOrder(Made):
 
 def test_5_percent_of_answers_may_change_and_no_more() -> None:
     given = [
-        Item(i.id, i.unit, Evidence({**i.evidence.state, "number": n}), i.answer, "")
+        Item(
+            i.id,
+            i.unit,
+            Evidence({"line": i.evidence.fields()["line"], "number": n}),
+            i.answer,
+            "",
+        )
         for n, i in enumerate(items())
     ]
 
     two = checked(SometimesFollowsTheOrder(2), given=given)
     three = checked(SometimesFollowsTheOrder(3), given=given)
 
-    assert (two.another_order.share, two.another_order.passed) == (0.05, True)
-    assert not three.another_order.passed
+    assert (two.another_order.share, two.another_order.result) == (0.05, "passed")
+    assert three.another_order.result == "failed"
 
 
 def test_a_question_with_one_wording_cannot_pass_the_first_check() -> None:
-    found = checked(Made(), other_wording=None)
+    found = checked(SeesTheOrder(), other_wording=None)
 
-    assert found.another_wording is None
+    assert found.another_wording.result == "no other wording"
     assert not found.stays_in
+
+
+def test_a_model_that_takes_no_instructions_is_held_to_the_other_checks() -> None:
+    bare = QUESTION.model_copy(update={"wordings": {"plain": None}})
+
+    found = checked(SeesTheOrder(), other_wording=None, question=bare)
+
+    assert found.another_wording.result == "takes no instructions"
+    assert found.stays_in
 
 
 def test_empty_evidence_keeps_the_fields_and_blanks_the_pictures(
@@ -203,9 +341,8 @@ def test_empty_evidence_keeps_the_fields_and_blanks_the_pictures(
         def choose(
             self, wording: str, order: Sequence[str], evidence: Evidence
         ) -> str | None:
-            seen.append(
-                (dict(evidence.state), [p.read_bytes() for p in evidence.pictures])
-            )
+            pictures = [p.read_bytes() for p in evidence.pictures]
+            seen.append((dict(evidence.fields()), pictures))
             return None
 
     with_picture = Item(
@@ -223,7 +360,89 @@ def test_empty_evidence_keeps_the_fields_and_blanks_the_pictures(
 
 
 def test_with_one_right_answer_among_the_items_none_has_another_s_evidence() -> None:
-    found = checked(Made(), given=items()[::2])
+    found = checked(SeesTheOrder(), given=items()[::2])
 
     assert found.other_evidence is None
+    assert found.stays_in
+
+
+def test_a_string_state_is_emptied_to_an_empty_text() -> None:
+    seen: list[object] = []
+
+    class Looks(Made):
+        def choose(
+            self, wording: str, order: Sequence[str], evidence: Evidence
+        ) -> str | None:
+            seen.append(evidence.state)
+            return None
+
+    checked(Looks(), given=[Item("i", "g", Evidence("a line"), "title", "")])
+
+    assert seen[-1] == ""
+
+
+class Refuses(SeesTheOrder):
+    """Refuses the items whose number it is told, in one order or in both."""
+
+    def __init__(self, refused: int, *, in_order: str | None = None) -> None:
+        super().__init__()
+        self.refused, self.in_order = refused, in_order
+
+    def decide(
+        self,
+        question: Question,
+        wording: str,
+        order: Sequence[str],
+        evidence: Evidence,
+    ) -> Answer:
+        number = evidence.fields().get("number")
+        if number == self.refused and self.in_order in (None, order[0]):
+            return Answer(None, None, self.name, 0.0, refusal="status 400")
+        return Made.decide(self, question, wording, order, evidence)
+
+
+def with_numbers(count: int = 4) -> list[Item]:
+    return [
+        Item(
+            i.id,
+            i.unit,
+            Evidence({"line": i.evidence.fields()["line"], "number": n}),
+            i.answer,
+            "",
+        )
+        for n, i in enumerate(items(count))
+    ]
+
+
+def test_an_item_refused_in_both_orders_says_nothing_of_the_order() -> None:
+    found = checked(Refuses(0), given=with_numbers())
+
+    assert found.another_order.result == "fixed by the engine"
+
+
+def test_an_item_refused_in_one_order_only_is_a_change_of_the_order() -> None:
+    found = checked(Refuses(0, in_order="running header"), given=with_numbers())
+
+    assert (found.another_order.result, found.another_order.changed) == ("failed", 1)
+
+
+def test_empty_evidence_that_is_always_refused_was_not_checked() -> None:
+    class RefusesEmpty(SeesTheOrder):
+        def decide(
+            self,
+            question: Question,
+            wording: str,
+            order: Sequence[str],
+            evidence: Evidence,
+        ) -> Answer:
+            if evidence.fields()["line"] == "":
+                return Answer(None, None, self.name, 0.0, refusal="status 400")
+            return super().decide(question, wording, order, evidence)
+
+    found = checked(RefusesEmpty())
+
+    assert (found.empty_evidence.result, found.empty_evidence.unanswered) == (
+        "not run",
+        40,
+    )
     assert not found.stays_in

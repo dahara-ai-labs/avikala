@@ -27,11 +27,12 @@ class _Kept(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     key: str
-    answer: str
+    answer: str | None
     probabilities: dict[str, float] | None
     score: float | None
     decider: str
     seconds: float
+    refusal: str | None
 
 
 class AnswerStore:
@@ -57,6 +58,7 @@ class AnswerStore:
                 kept.decider,
                 kept.seconds,
                 kept.score,
+                kept.refusal,
             )
         path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -73,6 +75,7 @@ class AnswerStore:
             score=answer.score,
             decider=answer.decider,
             seconds=answer.seconds,
+            refusal=answer.refusal,
         ).model_dump_json()
         with self._path.open("a", encoding="utf-8") as file:
             file.write(line + "\n")

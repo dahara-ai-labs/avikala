@@ -2,9 +2,14 @@
 and ``test`` (C353).
 
 ``choose`` runs a rule and a model over the choosing part, with the stress
-checks. ``freeze`` writes down the pair that was chosen. ``calibrate`` works out
-each one's cut-off on the calibration part. ``test`` compares the two on the
-test part, once. Each step is given its own part of the labels and no other.
+checks, and deals the units if they were not dealt. ``freeze`` writes down the
+pair that was chosen. ``calibrate`` works out each one's cut-off on the
+calibration part. ``test`` compares the two on the test part, once. Each step is
+given its own part of the labels and no other.
+
+An item the engine refuses is **no answer**: it counts as wrong, is never
+confident, stays in every figure and is named. ``calibrate`` and ``test`` need
+labels enough to test the decision (C359), unless it is a trial run.
 
 Each writes a JSON file with everything needed to repeat it. No file holds a
 path of this machine.
@@ -53,9 +58,9 @@ from slm_ocr_bench.decisions.limits import (
     MIN_LABELS,
     MIN_LABELS_PER_ANSWER,
     MIN_UNITS,
-    MIN_UNITS_UNDER_USUAL_TARGET,
+    MIN_UNITS_FOR_STRICT_TARGET,
     SEED,
-    USUAL_TARGET,
+    STRICT_TARGET,
 )
 from slm_ocr_modal.published import (
     Machine,
@@ -82,6 +87,8 @@ class Files:
 class Engine:
     url: str
     model_files: tuple[Path, ...]
+    args: str | None
+    """What the engine was started with that it does not tell."""
     timeout: float
     answers: Path | None
     """Where the answers are kept; by default beside the output file."""
@@ -112,6 +119,7 @@ class CalibrateArguments:
     engine: Engine
     frozen: Path
     again: bool
+    trial: bool
 
 
 @dataclass(frozen=True)
@@ -121,6 +129,7 @@ class CompareArguments:
     frozen: Path
     calibration: Path
     again: bool
+    trial: bool
 
 
 # What a later step reads of an earlier one's output.
@@ -139,6 +148,7 @@ class _Chosen(_Read):
     question_sha256: str
     labels_sha256: str
     pictures_sha256: str
+    parts_sha256: str
     rule: RuleFacts
     model: ModelFacts
     model_revision: str | None
@@ -152,6 +162,7 @@ class _Calibrated(_Read):
     step: Literal["calibrate"]
     frozen_sha256: str
     cut_offs: CutOffs
+    cut_offs_guaranteed: bool
     again: bool
 
 
@@ -228,6 +239,10 @@ class _Deciders:
             ]
             for side in (self.rule, self.model)
         )
+        if all(answer.answer is None for answer in model):
+            # Not one item: the model or the question is not what the engine
+            # can be asked.
+            raise DecisionError(f"the engine refused every item: {model[0].refusal}")
         return rule, model
 
 
@@ -242,11 +257,22 @@ def _deciders(
     rule_side, rule_facts = _load_rule(rule)
     files = _model_files(arguments.model_files)
     told = engine.facts()
+    if told.model_file not in {file.name for file in files}:
+        raise DecisionError(
+            f"the engine serves {told.model_file}, which is not among the "
+            "--model-file files"
+        )
+    machine = Machine(Path.home(), platform.node())
     model_facts = ModelFacts(
         name=model,
         files=files,
         engine_build=told.build,
         engine_model=told.model_file,
+        engine_settings_sha256=told.settings_sha256,
+        # As it is written, so that it is the same when it is read back.
+        engine_args=(
+            None if arguments.args is None else machine.shorten(arguments.args)
+        ),
     )
     store = AnswerStore(arguments.answers or out.with_name(f"{out.name}.answers.jsonl"))
     return _Deciders(
@@ -261,37 +287,68 @@ def _right(items: Sequence[Item], answers: Sequence[Answer]) -> list[bool]:
     return [a.answer == i.answer for i, a in zip(items, answers, strict=True)]
 
 
+def _stated(
+    question: Question, answers: Sequence[Answer]
+) -> tuple[list[float] | None, list[Mapping[str, float]] | None]:
+    """Each answer's confidence and probabilities, or ``None`` where the decider
+    gives none. An item without an answer is given those of a toss among the
+    options, so that it is in every figure and is never confident."""
+    share = 1 / len(question.names)
+    toss = dict.fromkeys(question.names, share)
+    confidences: list[float] = []
+    probabilities: list[Mapping[str, float]] = []
+    for answer in answers:
+        if answer.answer is None:
+            confidences.append(share)
+            probabilities.append(toss)
+            continue
+        if answer.confidence is not None:
+            confidences.append(answer.confidence)
+        if answer.probabilities is not None:
+            probabilities.append(answer.probabilities)
+    return (
+        confidences if len(confidences) == len(answers) else None,
+        probabilities if len(probabilities) == len(answers) else None,
+    )
+
+
 def _figures(
     question: Question,
     items: Sequence[Item],
     answers: Sequence[Answer],
     *,
     cut_off: float | None = None,
+    guaranteed: bool = True,
 ) -> dict[str, JsonValue]:
-    """A decider's figures. Those that need a probability are ``None`` where
-    any answer comes without one."""
+    """A decider's figures. Those that need a probability are ``None`` for one
+    that gives none. ``guaranteed`` says whether its cut-off keeps the promise
+    of C354."""
     truths = [item.answer for item in items]
     units = [item.unit for item in items]
     named = [(item.unit, item.id) for item in items]
     right = _right(items, answers)
-    sure = [a.confidence for a in answers if a.confidence is not None]
-    confidences = sure if len(sure) == len(answers) else None
-    given = [a.probabilities for a in answers if a.probabilities is not None]
+    confidences, probabilities = _stated(question, answers)
     brier = calibration = confident = at_cut_off = None
-    if len(given) == len(answers):
-        brier = asdict(figures.brier(truths, given, units))
+    if probabilities is not None:
+        brier = asdict(figures.brier(truths, probabilities, units))
     if confidences is not None:
         calibration = asdict(figures.calibration_error(right, confidences, units))
         confident = asdict(figures.confidently_wrong(right, confidences, named))
         if cut_off is not None:
             found = figures.above(right, confidences, named, cut_off)
-            at_cut_off = {"cut_off": cut_off, **asdict(found)}
+            at_cut_off = {
+                "cut_off": cut_off,
+                "guaranteed": guaranteed,
+                **asdict(found),
+            }
     by_option = figures.by_option(question.names, truths, right)
+    unanswered = [i.id for i, a in zip(items, answers, strict=True) if a.answer is None]
     return cast(
         "dict[str, JsonValue]",
         {
             "right": asdict(figures.share_right(right, units)),
             "by_option": {name: asdict(count) for name, count in by_option.items()},
+            "unanswered": {"count": len(unanswered), "ids": unanswered},
             "brier": brier,
             "calibration_error": calibration,
             "confidently_wrong": confident,
@@ -299,6 +356,13 @@ def _figures(
             "at_cut_off": at_cut_off,
         },
     )
+
+
+def _say_refused(rule: Sequence[Answer], model: Sequence[Answer], say: Say) -> None:
+    refused = sum(answer.answer is None for answer in (*rule, *model))
+    if refused:
+        items = "item" if refused == 1 else "items"
+        say(f"the engine refused {refused} {items}: each counts as a wrong answer")
 
 
 def _difference(
@@ -344,6 +408,7 @@ def _header(
         "question_sha256": question_sha256,
         "labels_sha256": labels.sha256,
         "pictures_sha256": labels.pictures_sha256,
+        "parts_sha256": labels.parts_sha256,
         "labelled": _labelled(question, labels),
         "items": len(items),
         "units": len({item.unit for item in items}),
@@ -379,7 +444,7 @@ def choose(arguments: ChooseArguments, *, repository: Path, say: Say) -> None:
     files = arguments.files
     commit = pages.clean_commit(repository)
     question, question_sha256 = load_question(files.question)
-    labels = load(files.labels, question)
+    labels = load(files.labels, question, deal_if_missing=True)
     items = labels.choose()
     orders = _orders(question, arguments.orders)
     wording, other = _wordings(question, arguments.wording, arguments.other_wording)
@@ -426,6 +491,9 @@ def choose(arguments: ChooseArguments, *, repository: Path, say: Say) -> None:
         },
     )
     say(_summary(items, rule, model, difference))
+    _say_refused(rule, model, say)
+    if (note := report.another_order.note) is not None:
+        say(f"the order check is {report.another_order.result}: {note}")
     say(
         "the model passed the stress checks"
         if report.stays_in
@@ -458,19 +526,20 @@ def freeze(arguments: FreezeArguments, *, say: Say) -> None:
     name = arguments.chosen.name
     if chosen.question_sha256 != question_sha256:
         raise DecisionError(f"{name} was chosen with another question")
-    if (chosen.labels_sha256, chosen.pictures_sha256) != (
+    if (chosen.labels_sha256, chosen.pictures_sha256, chosen.parts_sha256) != (
         labels.sha256,
         labels.pictures_sha256,
+        labels.parts_sha256,
     ):
-        raise DecisionError(f"{name} was chosen on other labels or pictures")
+        raise DecisionError(f"{name} was chosen on other labels, pictures or parts")
     calibration_units = labels.units_in("calibrate")
     if (
-        question.target < USUAL_TARGET
-        and calibration_units < MIN_UNITS_UNDER_USUAL_TARGET
+        question.target == STRICT_TARGET
+        and calibration_units < MIN_UNITS_FOR_STRICT_TARGET
     ):
         raise DecisionError(
-            f"a target under {USUAL_TARGET} is set only where the calibration part "
-            f"has {MIN_UNITS_UNDER_USUAL_TARGET} units or more; it has "
+            f"a target of {STRICT_TARGET} is set only where the calibration part "
+            f"has {MIN_UNITS_FOR_STRICT_TARGET} units or more; it has "
             f"{calibration_units}"
         )
     if not (chosen.stress.stays_in or arguments.despite_stress):
@@ -483,6 +552,7 @@ def freeze(arguments: FreezeArguments, *, say: Say) -> None:
         question_sha256=question_sha256,
         labels_sha256=labels.sha256,
         pictures_sha256=labels.pictures_sha256,
+        parts_sha256=labels.parts_sha256,
         rule=chosen.rule,
         model=chosen.model,
         model_revision=chosen.model_revision,
@@ -519,6 +589,19 @@ def _reopen(files: Files, frozen_path: Path, repository: Path) -> _Reopened:
     return _Reopened(commit, frozen, frozen_sha256, question, question_sha256, labels)
 
 
+def _enough(opened: _Reopened, *, trial: bool) -> bool:
+    """Whether the labels are enough to test the decision. Refuse to open a part
+    of labels that are not, unless this is a trial run."""
+    enough = cast("bool", _labelled(opened.question, opened.labels)["enough"])
+    if not (enough or trial):
+        raise DecisionError(
+            f"not tested: too few labels. A decision needs {MIN_LABELS} from "
+            f"{MIN_UNITS} units, with {MIN_LABELS_PER_ANSWER} of each answer; "
+            "--trial runs it all the same, and the output says so"
+        )
+    return enough
+
+
 def _same_deciders(
     engine: SystemOneDecider, arguments: Engine, *, out: Path, frozen: Frozen
 ) -> _Deciders:
@@ -540,11 +623,14 @@ def _same_deciders(
 
 
 def _cut_off(
-    items: Sequence[Item], answers: Sequence[Answer], frozen: Frozen
+    question: Question,
+    items: Sequence[Item],
+    answers: Sequence[Answer],
+    frozen: Frozen,
 ) -> tuple[float | None, str | None]:
     """The decider's cut-off on one answer a unit, or why it has none."""
-    sure = [a.confidence for a in answers if a.confidence is not None]
-    if len(sure) < len(answers):
+    sure, _ = _stated(question, answers)
+    if sure is None:
         return None, "no score"
     drawn = cutoffs.one_a_unit([(item.unit, item.id) for item in items])
     right = _right(items, answers)
@@ -560,30 +646,38 @@ def calibrate(arguments: CalibrateArguments, *, repository: Path, say: Say) -> N
     files = arguments.files
     opened = _reopen(files, arguments.frozen, repository)
     frozen, question = opened.frozen, opened.question
+    _enough(opened, trial=arguments.trial)
     items = opened.labels.calibrate(frozen)
+    units = sorted({item.unit for item in items})
+    opening = (question.name, "calibrate", opened.frozen_sha256, units)
     with SystemOneDecider(
         arguments.engine.url, frozen.model.name, timeout=arguments.engine.timeout
     ) as engine:
         deciders = _same_deciders(
             engine, arguments.engine, out=files.out, frozen=frozen
         )
-        check_opening(
-            files.labels,
-            question.name,
-            "calibrate",
-            opened.frozen_sha256,
-            again=arguments.again,
-        )
-        record(files.labels, question.name, "calibrate", opened.frozen_sha256, "opened")
+        found_before = check_opening(files.labels, *opening, again=arguments.again)
+        record(files.labels, *opening, "opened")
         rule, model = deciders.ask(question, frozen.wording, frozen.orders, items)
+    guaranteed = not found_before.by_another
     cut_offs: dict[str, float] = {}
     why: dict[str, str] = {}
     for side, answers in (("rule", rule), ("model", model)):
-        found, reason = _cut_off(items, answers, frozen)
+        found, reason = _cut_off(question, items, answers, frozen)
         if found is not None:
             cut_offs[side] = found
         if reason is not None:
             why[side] = reason
+    sides = {
+        side: _figures(
+            question,
+            items,
+            answers,
+            cut_off=cut_offs.get(side),
+            guaranteed=guaranteed,
+        )
+        for side, answers in (("rule", rule), ("model", model))
+    }
     _write(
         files.out,
         {
@@ -595,23 +689,26 @@ def calibrate(arguments: CalibrateArguments, *, repository: Path, say: Say) -> N
                 opened.labels,
                 items,
             ),
-            "unit_names": sorted({item.unit for item in items}),
+            "unit_names": units,
             "frozen_sha256": opened.frozen_sha256,
             "frozen": frozen.model_dump(mode="json"),
             "again": arguments.again,
-            "cut_offs": dict(cut_offs),
-            "why_no_cut_off": dict(why),
-            "figures": {
-                "rule": _figures(question, items, rule, cut_off=cut_offs.get("rule")),
-                "model": _figures(
-                    question, items, model, cut_off=cut_offs.get("model")
-                ),
-            },
+            "trial": arguments.trial,
+            "cut_offs": cut_offs,
+            "cut_offs_guaranteed": guaranteed,
+            "why_no_cut_off": why,
+            "figures": sides,
         },
     )
-    record(files.labels, question.name, "calibrate", opened.frozen_sha256, "done")
+    record(files.labels, *opening, "done")
+    _say_refused(rule, model, say)
     for side in ("rule", "model"):
         say(f"cut-off of the {side}: {cut_offs.get(side, why.get(side))}")
+    if not guaranteed:
+        say(
+            "these cut-offs are without a guarantee: another pair opened the "
+            "calibration part first"
+        )
 
 
 def compare(arguments: CompareArguments, *, repository: Path, say: Say) -> None:
@@ -624,31 +721,43 @@ def compare(arguments: CompareArguments, *, repository: Path, say: Say) -> None:
         raise DecisionError(
             f"{arguments.calibration.name} is the calibration of another frozen decider"
         )
+    enough = _enough(opened, trial=arguments.trial)
     items = opened.labels.test_part(frozen)
+    units = sorted({item.unit for item in items})
+    opening = (question.name, "test", opened.frozen_sha256, units)
     with SystemOneDecider(
         arguments.engine.url, frozen.model.name, timeout=arguments.engine.timeout
     ) as engine:
         deciders = _same_deciders(
             engine, arguments.engine, out=files.out, frozen=frozen
         )
-        comparisons = check_opening(
-            files.labels,
-            question.name,
-            "test",
-            opened.frozen_sha256,
-            again=arguments.again,
-        )
-        record(files.labels, question.name, "test", opened.frozen_sha256, "opened")
+        found_before = check_opening(files.labels, *opening, again=arguments.again)
+        record(files.labels, *opening, "opened")
         rule, model = deciders.ask(question, frozen.wording, frozen.orders, items)
     difference = _difference(items, rule, model)
-    cut_offs = calibration.cut_offs
-    model_figures = _figures(question, items, model, cut_off=cut_offs.model)
-    confident = cast("dict[str, JsonValue] | None", model_figures["confidently_wrong"])
-    status = "not shown" if confident is None else cast("str", confident["status"])
-    enough = cast("bool", _labelled(question, opened.labels)["enough"])
+    guaranteed = calibration.cut_offs_guaranteed
+    sides = {
+        side: _figures(question, items, answers, cut_off=cut_off, guaranteed=guaranteed)
+        for side, answers, cut_off in (
+            ("rule", rule, calibration.cut_offs.rule),
+            ("model", model, calibration.cut_offs.model),
+        )
+    }
+    confident = cast("dict[str, JsonValue] | None", sides["model"]["confidently_wrong"])
+    claim = "not shown" if confident is None else cast("str", confident["status"])
+    status = (
+        "not tested"
+        if not enough
+        else "exploratory"
+        if found_before.by_another
+        else "compared"
+    )
     more_often = difference.low > 0
+    # Only a first comparison on labels enough decides anything.
     takes_the_place = (
-        more_often and status == "held" and frozen.stress_passed and enough
+        more_often and claim == "held" and frozen.stress_passed
+        if status == "compared"
+        else None
     )
     _write(
         files.out,
@@ -665,26 +774,41 @@ def compare(arguments: CompareArguments, *, repository: Path, say: Say) -> None:
             "frozen": frozen.model_dump(mode="json"),
             "calibration_sha256": calibration_sha256,
             "again": arguments.again,
-            "earlier_comparisons": comparisons,
+            "trial": arguments.trial,
+            "earlier_comparisons": found_before.compared_before,
             "calibrated_again": calibration.again,
+            "cut_offs_guaranteed": guaranteed,
             "despite_stress": frozen.despite_stress,
-            "figures": {
-                "rule": _figures(question, items, rule, cut_off=cut_offs.rule),
-                "model": model_figures,
-            },
+            "figures": sides,
             "difference": asdict(difference),
             "verdict": {
+                "status": status,
                 "right_more_often": more_often,
-                "confidently_wrong": status,
+                "confidently_wrong": claim,
                 "stress_passed": frozen.stress_passed,
                 "labels_enough": enough,
+                "unanswered": {
+                    "rule": sum(a.answer is None for a in rule),
+                    "model": sum(a.answer is None for a in model),
+                },
                 "model_takes_the_rule_s_place": takes_the_place,
             },
         },
     )
-    record(files.labels, question.name, "test", opened.frozen_sha256, "done")
+    record(files.labels, *opening, "done")
     say(_summary(items, rule, model, difference))
-    say("the model takes the rule's place" if takes_the_place else "the rule stays")
+    _say_refused(rule, model, say)
+    if not guaranteed:
+        say("the cut-offs are without a guarantee: another pair was calibrated first")
+    if status == "not tested":
+        say("not tested: too few labels")
+    elif status == "exploratory":
+        say(
+            "exploratory: another pair read these units of the test part first, "
+            "and this comparison decides nothing"
+        )
+    else:
+        say("the model takes the rule's place" if takes_the_place else "the rule stays")
 
 
 # What a step cannot go on from, said in one line.

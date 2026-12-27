@@ -1,14 +1,18 @@
 """The frozen decider that opens the calibration and the test part (C353), and
-the record beside the labels that a part has been opened.
+the record of what has been read.
 
 What was chosen on the choosing part is written to a file before either other
-part is read. The record, ``<label file>.opened.jsonl``, stands beside the
-labels, so that neither another output path nor another frozen file makes a
-second look pass for a first: a cut-off worked out after a look at the
-calibration part has no guarantee, and the test part is compared once.
+part is read. The record, ``opened.jsonl``, stands in the labels' directory and
+holds the names of the units each step read. A later step of the same question
+that would read any of them again opens nothing new, under whatever file name:
+a cut-off worked out after a look at the calibration part by another pair has no
+guarantee, and a second comparison on the test part decides nothing. The record
+cannot know of labels copied to another directory.
 """
 
 import json
+from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -38,10 +42,18 @@ class ModelFile(Part):
 
 
 class ModelFacts(Part):
+    """The model and how it is served: all that its answers depend on, as far as
+    it can be told."""
+
     name: Text
-    files: tuple[ModelFile, ...]
+    files: Annotated[tuple[ModelFile, ...], Field(min_length=1)]
     engine_build: Text
-    engine_model: Text | None = optional()
+    engine_model: Text
+    """The file the engine says it serves, which is one of ``files``."""
+    engine_settings_sha256: Sha256
+    engine_args: Text | None = optional()
+    """What the engine was started with that it does not tell, as it was
+    given."""
 
 
 class CutOffs(Part):
@@ -56,6 +68,7 @@ class Frozen(Part):
     question_sha256: Sha256
     labels_sha256: Sha256
     pictures_sha256: Sha256
+    parts_sha256: Sha256
     rule: RuleFacts
     model: ModelFacts
     model_revision: Text | None = optional()
@@ -74,42 +87,62 @@ class _Opening(Part):
     question: Text
     frozen_sha256: Sha256
     state: Literal["opened", "done"]
+    units: tuple[str, ...]
 
 
-def _record_of(labels: Path) -> Path:
-    return labels.with_name(f"{labels.name}.opened.jsonl")
+RECORD = "opened.jsonl"
+
+
+@dataclass(frozen=True)
+class Opening:
+    compared_before: int
+    """The comparisons of any of these units that were finished before."""
+    by_another: bool
+    """Whether another frozen pair was the first to read any of them."""
 
 
 def check_opening(
-    labels: Path, question: str, part: Opened, frozen_sha256: str, *, again: bool
-) -> int:
-    """How often ``part`` of ``labels`` was read to its end for ``question``
-    before. Raise ``FrozenError`` if it was opened with another frozen decider,
-    or if it is the test part and was compared already, unless ``again``. A run
-    that stopped partway may go on, and a calibration may be worked out again
-    for the same decider, which gives the same cut-offs."""
-    record = _record_of(labels)
+    labels: Path,
+    question: str,
+    part: Opened,
+    frozen_sha256: str,
+    units: Collection[str],
+    *,
+    again: bool,
+) -> Opening:
+    """What has been read before of ``units``, the units of ``part``. Raise
+    ``FrozenError``, unless ``again``, if any was compared already and ``part``
+    is the test part, or if another frozen pair has read any and this one none.
+    A pair that has read them may go on, and may work a calibration out again,
+    which gives the same cut-offs."""
+    record = labels.parent / RECORD
     try:
         lines = record.read_text("utf-8").splitlines() if record.exists() else []
         openings = [_Opening.model_validate_json(line) for line in lines]
     except (OSError, ValidationError) as failed:
         # A record that cannot be read says nothing, and is taken for no leave.
         raise FrozenError(f"{record.name} cannot be read") from failed
-    ours = [o for o in openings if (o.question, o.part) == (question, part)]
-    done = sum(o.state == "done" for o in ours)
+    ours = set(units)
+    before = [
+        o for o in openings if o.question == question and ours.intersection(o.units)
+    ]
+    compared = sum((o.part, o.state) == ("test", "done") for o in before)
     if not again:
-        if part == "test" and done:
+        if part == "test" and compared:
             raise FrozenError(
                 f"the test part of {labels.name} was already compared for "
                 f"{question}; --again compares it once more, and the output says so"
             )
-        if any(o.frozen_sha256 != frozen_sha256 for o in ours):
+        if before and all(o.frozen_sha256 != frozen_sha256 for o in before):
             raise FrozenError(
                 f"the {part} part of {labels.name} was opened for {question} with "
                 "another frozen file; --again opens it with this one, and the "
                 "output says so"
             )
-    return done
+    return Opening(
+        compared_before=compared,
+        by_another=bool(before) and before[0].frozen_sha256 != frozen_sha256,
+    )
 
 
 def record(
@@ -117,6 +150,7 @@ def record(
     question: str,
     part: Opened,
     frozen_sha256: str,
+    units: Collection[str],
     state: Literal["opened", "done"],
 ) -> None:
     line = json.dumps(
@@ -125,7 +159,8 @@ def record(
             "question": question,
             "frozen_sha256": frozen_sha256,
             "state": state,
+            "units": sorted(set(units)),
         }
     )
-    with _record_of(labels).open("a", encoding="utf-8") as file:
+    with (labels.parent / RECORD).open("a", encoding="utf-8") as file:
         file.write(line + "\n")

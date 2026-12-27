@@ -25,7 +25,7 @@ A JSON file, written before the first run:
 }
 ```
 
-`description` may be left out. A wording of `null` is sent without instructions, as some models want. `target` is the error that a cut-off must be shown to keep under; one under 0.05 is accepted only where the calibration part has 300 units or more.
+`description` may be left out, and is then sent as `null`. A wording of `null` is sent as no instructions, as some models want. `target` is the error that a cut-off must be shown to keep under: 0.05, or 0.02 where the calibration part has 300 units or more. No other target is accepted.
 
 ## The labels
 
@@ -36,7 +36,7 @@ JSON Lines, one item a line:
 ```
 
 - `group` names the **unit**: the document, or the page where each page is a document of its own. It is the unit of the split, of every interval and of every draw.
-- `evidence` has `state`, the named fields a decider sees, and may have `pictures`, a list of PNG or JPEG files by their path from the label file's directory.
+- `evidence` has `state`, the text or the object of named fields a decider sees, and may have `pictures`, a list of PNG or JPEG files by their path from the label file's directory. A model such as MiniCPM-OCR Jev takes a text, two pictures, options named `"0"` and `"1"` without descriptions, and no instructions.
 - `source` says where the right answer comes from.
 
 Every line is checked before anything runs, and an error names the line. A small hand-made file of invented text is in [`benchmarks/tests/fixtures/decisions/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/benchmarks/tests/fixtures/decisions).
@@ -53,22 +53,41 @@ A rule that states no probability is left out of the figures that need one, and 
 
 ## The three parts
 
-The units are dealt **choose** 20 %, **calibrate** 30 % and **test** 50 %. A unit is put in the stratum of the rarest right answer among its items (rarest over the whole file), and each stratum's units are dealt in the order of a hash of their names with a fixed seed, so that a rare answer is in every part. The split is made from names and right answers alone. Adding labels can move a unit, so a frozen pair takes only the label file it was chosen on.
+The units are dealt **choose** 20 %, **calibrate** 30 % and **test** 50 %. A unit is put in the stratum of the rarest right answer among its items (rarest over the whole file), and each stratum's units are dealt in the order of a hash of their names with a fixed seed, so that a rare answer is in every part. The split is made from names and right answers alone.
+
+The units are dealt **once** and kept beside the labels. The first `choose` writes `<label file>.parts.json`, such as `labels.jsonl.parts.json`; a file that is already there, one made by hand too, is used as it is:
+
+```json
+{"ferry-guide": "test", "garden-notes": "choose", "recipe-book": "calibrate"}
+```
+
+A label put right or dropped later moves no unit. Every unit of the labels must have a part; to add one, give it a line in the file. The file's checksum is part of what is frozen.
 
 Each step reads its own part and no other.
 
 | Step | Reads | Does | Writes |
 |---|---|---|---|
-| `choose` | choose | runs the rule and the model, and the stress checks | figures of both |
+| `choose` | choose | deals the units if they were not, runs the rule and the model, and the stress checks | figures of both |
 | `freeze` | none | writes down the pair that was chosen | the frozen file |
 | `calibrate` | calibrate | works out each decider's cut-off | the cut-offs, or why there is none |
-| `test` | test | compares the two, once | figures, paired difference, verdict |
+| `test` | test | compares the two | figures, paired difference, verdict |
 
-The record `<label file>.opened.jsonl`, beside the labels, keeps which parts were opened with which frozen file. Calibrating another pair after a look at the calibration part, or comparing again on the test part, is refused unless `--again` is given, and the output then says so. A run that stopped partway goes on with the same frozen file.
+## What was read before
+
+The record `opened.jsonl`, in the labels' directory, keeps the names of the units each `calibrate` and `test` read, with the frozen file. A later step of the same question that would read any of them again, under whatever label file name, opens nothing new:
+
+- A second comparison on the test part is refused. So is a step by **another** frozen pair over units already read. A pair may work its own calibration out again, and a run that stopped partway goes on.
+- With `--again` the step runs. A comparison by another pair than the one that first read those units is **exploratory**: its verdict has no say on who takes the rule's place. Cut-offs that another pair calibrates after the first are **without a guarantee**, and every output and message that shows them says so.
+
+The record cannot know of labels copied to another directory.
+
+## Labels enough
+
+A decision needs at least 600 labels from at least 400 units, with at least 60 for each answer. With fewer it is **not tested**: `calibrate` and `test` refuse before reading their part, unless `--trial` is given. A trial run says in its outputs that it is one, its verdict is "not tested", and what it reads counts as read.
 
 ## Running it
 
-Start `llama-server` with a decision model on this machine; the bench accepts only a loopback address.
+Start `llama-server` with a decision model on this machine; the bench accepts only a loopback address. Every step with an engine needs `--model-file`, and the file the engine serves (`model_path` at `/props`) must be among those given. The files' checksums are recorded, with the engine's build and a checksum of the settings it tells at `/props` (`modalities`, `default_generation_settings`, `total_slots`, `model_ftype`, `chat_template`). Say in `--engine-args` what it does not tell.
 
 ```
 slm-ocr-bench decide choose    --question q.json --labels labels.jsonl --rule MODULE:FUNCTION \
@@ -85,20 +104,26 @@ In this repository, put `uv run --locked` before each. Other options:
 | Option | Steps | Meaning |
 |---|---|---|
 | `--model-revision REVISION` | `choose` | where the model's files were taken from, to record |
+| `--model-file FILE` | with an engine, **required** | a file of the model, recorded by name and SHA-256; repeat it for more, such as a projector |
+| `--engine-args=TEXT` | with an engine | what the engine was started with that `/props` does not tell, recorded |
 | `--wording ID` | `choose` | the wording to use (default: the first) |
 | `--other-wording ID` | `choose` | the wording of the stress check (default: another one) |
 | `--order "a,b"` | `choose` | the order of the options; given twice, the two are averaged and both timed |
-| `--model-file FILE` | with an engine | a file of the model, recorded by name and SHA-256; repeat it for more |
 | `--answers FILE` | with an engine | where answers are kept (default: beside `--out`) |
 | `--timeout SECONDS` | with an engine | the most to wait for one answer |
 | `--despite-stress` | `freeze` | freeze a model that failed a stress check |
-| `--again` | `calibrate`, `test` | open a part that was opened before |
+| `--again` | `calibrate`, `test` | read units that were read before |
+| `--trial` | `calibrate`, `test` | run on labels too few to test the decision |
 
-Each output holds what it takes to run it again: the commit, the package and NumPy versions, the machine's hardware and system (never its name), the seed, the checksums of the question, the labels, the pictures, the rule's file and the model's files, the engine's build, the wording and the order. The outputs of `calibrate` and `test` carry the frozen pair whole.
+Each output holds what it takes to run it again: the commit, the package and NumPy versions, the machine's hardware and system (never its name), the seed, the checksums of the question, the labels, the pictures, the parts file, the rule's file and the model's files, the engine's build and settings, the wording and the order. The outputs of `calibrate` and `test` carry the frozen pair whole.
 
 Answers are written as they come. The same command run again goes on where it stopped, asks the engine nothing twice, and gives the same figures from the answers kept. A rule is asked every time, as it is cheap and may have been changed.
 
-A run is refused if the question, the labels, the pictures, the rule's file, the model's files or the engine's build differ from what was frozen. An answer that is missing, has another status, lacks an option, is outside 0 to 1, sums to more than 0.01 off 1 or comes too late is an error, never an answer.
+A run is refused if the question, the labels, the pictures, the parts, the rule's file, the model's files, the engine's build or settings or `--engine-args` differ from what was frozen.
+
+**An item the engine refuses**, with a 4xx or 5xx while it still answers `/props` (an input too long for it, say), is **no answer**. It counts as wrong and is never confident: in the Brier score and the calibration error it stands as a toss among the options. It is dropped from nothing, and each side's figures name it under `unanswered`. It is kept with the other answers; delete the answers file to ask again. A step whose every item is refused stops.
+
+Everything else that is not an answer stops the step: no connection or no answer in time, status 429 or 503, a redirect, a missing option, a probability outside 0 to 1 or a sum more than 0.01 off 1.
 
 ## The figures
 
@@ -112,17 +137,18 @@ Every interval but the binomial one is a 95 % percentile interval of a bootstrap
 
 ## Cut-offs
 
-A decider acts alone only above its cut-off. It is chosen on the calibration part, for a pair already frozen, by Learn then Test: of the cut-offs 0.60, 0.70, 0.80, 0.90 and 0.95, those above which the error is shown to be under the question's target, by an exact binomial test at a failure chance of 10 %, corrected for the five, on one answer a unit drawn with a fixed seed. The lowest that passes is taken. If none passes there is no cut-off, and the output says whether the labels were too few or the errors too many. Even without an error, a target of 0.05 takes 77 units above the cut-off.
+A decider acts alone only above its cut-off. The error it keeps under is that of **one answer drawn from each unit**: each unit counts once, however many items it has. Where units differ much in size, the error over all answers above the cut-off can be far higher; `at_cut_off.share` in the output is that figure. It is chosen on the calibration part, for a pair already frozen, by Learn then Test: of the cut-offs 0.60, 0.70, 0.80, 0.90 and 0.95, those above which the error is shown to be under the question's target, by an exact binomial test at a failure chance of 10 %, corrected for the five, on one answer a unit drawn with a fixed seed. The lowest that passes is taken. If none passes there is no cut-off, and the output says whether the labels were too few or the errors too many. Even without an error, a target of 0.05 takes 77 units above the cut-off.
 
 ## Stress checks
 
-Run on the choosing part, for the model. It stays in only if each passes.
+Run on the choosing part, for the model. It stays in if none of them fails.
 
-- **Another wording** of the question changes at most 5 % of its answers.
-- **Another order** of the options changes at most 5 %.
-- **Empty evidence** (every field an empty text, every picture white): at most 5 % of answers stay more than 0.90 probable.
-- **Another item's evidence**, from one whose right answer is different: in at most 5 % does the model give its former answer, more than 0.90 probable. A decider that reads the evidence changes its answer.
+- **Another wording** of the question changes at most 5 % of its answers. A model that takes no instructions (a wording of `null`) has no other wording and is held to the other checks. One that takes them and has a single wording cannot be checked, and does not stay in.
+- **Another order** of the options, each moved on by one, changes at most 5 %. Where every item has the same probabilities (to 0.000001) in both orders, the check says **fixed by the engine** and neither passes nor fails: the engine or the model ignores the order sent. llama-server sorts the options by name for some models.
+- **Empty evidence** (every text empty, every picture white): at most 5 % of answers stay more than 0.90 probable.
+
+Reported, deciding nothing: **another unit's evidence**, from an item whose right answer is different, and how often the model still gives its former answer above 0.90.
 
 ## The verdict
 
-The model takes the rule's place only if it is right more often on the test part (the interval of the difference lies above zero), the claim on confidently wrong answers is held, the stress checks passed, and there are labels enough: at least 600 from at least 400 units, with at least 60 for each answer. Otherwise the rule stays.
+A verdict is `compared`, `exploratory` or `not tested`. Only a `compared` one says whether the model takes the rule's place; otherwise that is `null`. It does only if it is right more often on the test part (the interval of the difference lies above zero), the claim on confidently wrong answers is held and the stress checks passed. The verdict also counts the items each side left unanswered.

@@ -11,7 +11,16 @@ from engine_server_support import Answer, Asked, EngineServer, engine_server
 from slm_ocr_bench.decisions.interface import Option, Question
 
 BUILD = "b0000-0000000"
-MODEL_PATH = "/somewhere/models/made-up-decision.gguf"
+MODEL_FILE = "made-up-decision.gguf"
+MODEL_PATH = f"/somewhere/models/{MODEL_FILE}"
+# What a stand-in tells of itself at /props, beside its build.
+SETTINGS: dict[str, Any] = {
+    "model_ftype": "made-up",
+    "total_slots": 1,
+    "modalities": {"vision": True},
+    "chat_template": "",
+    "default_generation_settings": {"n_ctx": 4096},
+}
 
 QUESTION = Question(
     name="title-or-header",
@@ -39,8 +48,9 @@ def answers(model: Model) -> Callable[[int, Asked], Answer]:
     return answer
 
 
-def props(build: str = BUILD) -> Callable[[Asked], Answer]:
-    body = json.dumps({"build_info": build, "model_path": MODEL_PATH})
+def props(build: str = BUILD, **settings: Any) -> Callable[[Asked], Answer]:
+    told = {"build_info": build, "model_path": MODEL_PATH, **SETTINGS, **settings}
+    body = json.dumps(told)
 
     def get(asked: Asked) -> Answer:
         return (200, {}, body) if asked.path == "/props" else (404, {}, "")
@@ -49,6 +59,8 @@ def props(build: str = BUILD) -> Callable[[Asked], Answer]:
 
 
 @contextmanager
-def decision_server(model: Model, *, build: str = BUILD) -> Generator[EngineServer]:
-    with engine_server(answers(model), get=props(build)) as server:
+def decision_server(
+    model: Model, *, build: str = BUILD, **settings: Any
+) -> Generator[EngineServer]:
+    with engine_server(answers(model), get=props(build, **settings)) as server:
         yield server

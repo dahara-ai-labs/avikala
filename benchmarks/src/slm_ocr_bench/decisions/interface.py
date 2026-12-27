@@ -9,13 +9,17 @@ questions (``engine.SystemOneDecider``). A failure is an error, never an answer.
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Protocol, Self, cast
 
 from pydantic import Field, JsonValue, model_validator
 
-from slm_ocr_bench.decisions.limits import SUM_TOLERANCE
+from slm_ocr_bench.decisions.limits import (
+    STRICT_TARGET,
+    SUM_TOLERANCE,
+    USUAL_TARGET,
+)
 from slm_ocr_modal.published import Part, optional
 
 
@@ -36,16 +40,18 @@ class Option(Part):
 class Question(Part):
     """A decision as written down before its first run: what is asked, the
     options, one or more wordings, and the error that a cut-off must be shown to
-    keep under (C354). A wording of ``None`` is sent without instructions, as
-    some decision models want."""
+    keep under (C354), 0.05 or 0.02. A wording of ``None`` is sent as no
+    instructions, as some decision models want."""
 
     name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
     options: Annotated[tuple[Option, ...], Field(min_length=2)]
     wordings: Annotated[dict[str, str | None], Field(min_length=1)]
-    target: Annotated[float, Field(gt=0, lt=1)]
+    target: float
 
     @model_validator(mode="after")
-    def _options_differ(self) -> Self:
+    def _as_the_plan_allows(self) -> Self:
+        if self.target not in (USUAL_TARGET, STRICT_TARGET):
+            raise ValueError(f"the target is {USUAL_TARGET} or {STRICT_TARGET}")
         if len(set(self.names)) < len(self.options):
             raise ValueError("an option is named twice")
         return self
@@ -60,15 +66,23 @@ class Question(Part):
 
 @dataclass(frozen=True)
 class Evidence:
-    """What a decider sees: named fields, and pictures if any."""
+    """What a decider sees: a text or named fields, and pictures if any."""
 
-    state: Mapping[str, JsonValue]
+    state: str | Mapping[str, JsonValue]
     pictures: tuple[Path, ...] = ()
+
+    def fields(self) -> Mapping[str, JsonValue]:
+        """The named fields, of evidence that has them."""
+        if isinstance(self.state, str):
+            raise ValueError("the evidence is a text, without named fields")
+        return self.state
 
 
 @dataclass(frozen=True)
 class Answer:
-    answer: str
+    answer: str | None
+    """``None`` where the engine refused the item: no answer, which counts as
+    wrong and is never confident."""
     probabilities: Mapping[str, float] | None
     """``None`` for a rule that gives none."""
     decider: str
@@ -77,11 +91,14 @@ class Answer:
     """What a rule that gives no probability for each option states for its
     answer."""
 
+    refusal: str | None = None
+    """Why there is no answer, as the engine said it."""
+
     @property
     def confidence(self) -> float | None:
         """The probability of the answer, or ``None``: an answer without one
         is never unsure, and cannot be given a cut-off."""
-        if self.probabilities is None:
+        if self.probabilities is None or self.answer is None:
             return self.score
         return self.probabilities[self.answer]
 
@@ -210,8 +227,11 @@ def decide_over(
     """The decider's answer over one order of the options, or the mean of its
     probabilities over more than one (C355), which takes the time of them
     all. A tie of the means goes to the option the question names first, so
-    that the orders' own order changes nothing."""
+    that the orders' own order changes nothing. No answer in one order is no
+    answer."""
     answers = [decider.decide(question, wording, order, evidence) for order in orders]
+    if refused := [a for a in answers if a.answer is None]:
+        return replace(refused[0], seconds=sum(a.seconds for a in answers))
     given = [a.probabilities for a in answers if a.probabilities is not None]
     if len(answers) == 1 or len(given) < len(answers):
         return answers[0]

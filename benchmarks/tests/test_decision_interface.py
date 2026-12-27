@@ -28,7 +28,7 @@ EVIDENCE = Evidence(state={"text": "Results"})
 
 def test_a_rule_that_answers_with_a_name_gives_no_probabilities() -> None:
     def rule(question: Question, evidence: Evidence) -> str:
-        return "title" if evidence.state["text"] == "Results" else "running header"
+        return "title" if evidence.fields()["text"] == "Results" else "running header"
 
     found = rule_decider("short-lines", rule).decide(QUESTION, "plain", ORDER, EVIDENCE)
 
@@ -84,7 +84,7 @@ def test_a_rule_s_answer_that_is_no_answer_is_an_error(given: object) -> None:
 
 def test_a_rule_that_fails_is_an_error_and_never_an_answer() -> None:
     def rule(question: Question, evidence: Evidence) -> str:
-        return str(evidence.state["missing"])
+        return str(evidence.fields()["missing"])
 
     with pytest.raises(DeciderError, match=r"short-lines.*KeyError"):
         rule_decider("short-lines", rule).decide(QUESTION, "plain", ORDER, EVIDENCE)
@@ -134,6 +134,8 @@ def test_one_order_is_the_decider_s_own_answer() -> None:
         {"wordings": {}},
         {"target": 0.0},
         {"target": 1.0},
+        {"target": 0.1},
+        {"target": 0.6},
     ],
 )
 def test_a_question_that_cannot_be_asked_is_refused(
@@ -143,3 +145,36 @@ def test_a_question_that_cannot_be_asked_is_refused(
 
     with pytest.raises(ValueError, match=r"Question"):
         Question.model_validate(given)
+
+
+@pytest.mark.parametrize("target", [0.05, 0.02])
+def test_the_two_targets_of_the_plan_are_accepted(target: float) -> None:
+    given = {**QUESTION.model_dump(), "target": target}
+
+    assert Question.model_validate(given).target == target
+
+
+def test_no_answer_in_one_order_is_no_answer_of_the_two() -> None:
+    class RefusesOneOrder(Follows):
+        def decide(
+            self,
+            question: Question,
+            wording: str,
+            order: Sequence[str],
+            evidence: Evidence,
+        ) -> Answer:
+            if order[0] == "title":
+                return super().decide(question, wording, order, evidence)
+            return Answer(None, None, self.name, 1.0, refusal="too long")
+
+    found = decide_over(
+        RefusesOneOrder(), QUESTION, "plain", [ORDER, ORDER[::-1]], EVIDENCE
+    )
+
+    assert (found.answer, found.confidence, found.seconds) == (None, None, 1.25)
+    assert found.refusal == "too long"
+
+
+def test_evidence_that_is_a_text_has_no_fields() -> None:
+    with pytest.raises(ValueError, match="without named fields"):
+        Evidence("a line").fields()

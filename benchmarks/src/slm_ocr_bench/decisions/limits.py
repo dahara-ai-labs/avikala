@@ -26,12 +26,15 @@ MIN_CONFIDENT_UNITS = 100
 # Cut-offs (C354).
 CUT_OFFS = (0.60, 0.70, 0.80, 0.90, 0.95)
 FAILURE_CHANCE = 0.10
-# A target under this one is set only where the calibration part has so many
-# units.
+# The only targets: the usual one, and a stricter one that is set only where the
+# calibration part has so many units.
 USUAL_TARGET = 0.05
-MIN_UNITS_UNDER_USUAL_TARGET = 300
+STRICT_TARGET = 0.02
+MIN_UNITS_FOR_STRICT_TARGET = 300
 
 # Stress checks (C355): the share of the answers each may not exceed.
+# Probabilities this close in both orders are the same: the order is not read.
+SAME_PROBABILITY = 1e-6
 MAX_CHANGED_BY_WORDING = 0.05
 MAX_CHANGED_BY_ORDER = 0.05
 MAX_CONFIDENT_WITHOUT_EVIDENCE = 0.05
