@@ -728,7 +728,6 @@ def test_a_table_too_large_to_judge_still_lists_a_raised_total() -> None:
         "FY24<sup>1</sup>",
         "31.12.2024<sup>1</sup>",
         "2023 2024<sup>1</sup>",
-        "USD 10<sup>6</sup>",
         "Note 3<sup>1</sup>",
         "Revenue (GBP)<sup>1</sup>",
     ],
@@ -893,3 +892,62 @@ def test_a_lowered_digit_in_a_label_marks_no_row() -> None:
     )
 
     assert [why for *_, why in answers(html)] == [Why.NO_COLUMNS] * 2
+
+
+def under(first: str, second: str, third: str, total: str) -> str:
+    """A table that marks no header, of a first row, two more and a total."""
+    return table_rows(
+        "|", f"Rent|{first}", f"Heat|{second}", f"Water|{third}", f"Total|{total}"
+    ).replace("<tr><th></th><th></th></tr>", "")
+
+
+@pytest.mark.parametrize(
+    ("first", "others", "total", "found"),
+    [
+        # A figure with a note, or a year with one: nothing in the table says
+        # which, so a total that does not add up without it is left open.
+        ("45", "200 300", "545", UNSUMMED),
+        ("45", "200 300", "600", UNSUMMED),
+        ("45", "200 300", "500", HELD),
+        ("12.5", "200.0 300.0", "512.5", UNSUMMED),
+        ("12.5", "200.0 300.0", "600.0", UNSUMMED),
+        ("2024", "200 300", "500", HELD),
+        ("2024", "200 300", "600", UNSUMMED),
+        ("£45", "£200 £300", "£545", UNSUMMED),
+        ("USD 10", "200 300", "600", UNSUMMED),
+        # With two decimals it is a figure, and the column is not summed.
+        ("45.00", "200.00 300.00", "545.00", UNSUMMED),
+        ("45.00", "200.00 300.00", "600.00", UNSUMMED),
+    ],
+)
+def test_a_first_row_that_may_be_a_figure_makes_no_finding(
+    first: str, others: str, total: str, found: tuple[Answer, Why | None]
+) -> None:
+    second, third = others.split()
+    html = under(f"{first}<sup>1</sup>", second, third, total)
+
+    assert [(answer, why) for _, answer, why in answers(html)] == [found]
+    assert checked(html) == []
+
+
+def test_a_header_that_is_marked_as_one_leaves_no_doubt() -> None:
+    html = under("45<sup>1</sup>", "200", "300", "600").replace(
+        "<tr><td>Rent</td><td>45<sup>1</sup></td></tr>",
+        "<tr><th>Item</th><th>45<sup>1</sup></th></tr>",
+    )
+
+    assert [reason for reason, _ in checked(html)] == [Reason.TOTAL_DOES_NOT_ADD_UP]
+
+
+def test_a_doubtful_first_row_leaves_the_other_columns_judged() -> None:
+    html = (
+        "<table><tr><td>Rent</td><td>45<sup>1</sup></td><td>1.00</td></tr>"
+        "<tr><td>Heat</td><td>200</td><td>2.00</td></tr>"
+        "<tr><td>Water</td><td>300</td><td>3.00</td></tr>"
+        "<tr><td>Total</td><td>545</td><td>9.00</td></tr></table>"
+    )
+
+    assert totals(html) == [
+        (4, 2, Answer.NOT_JUDGED, Why.RAISED_DIGITS),
+        (4, 3, Answer.DOES_NOT_HOLD, None),
+    ]

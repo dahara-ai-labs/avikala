@@ -460,6 +460,20 @@ class _Reading:
         return found
 
     @cached_property
+    def doubtful_columns(self) -> frozenset[int]:
+        """In a table that marks no header, the columns in which a row taken for
+        the heading holds a number with raised digits: it may be a heading, as a
+        year with a note, or a value, as ``45`` with one."""
+        if self.table.header_rows:
+            return frozenset()
+        return frozenset(
+            column
+            for cell in self.table.cells
+            if cell.row < self.first_row_to_add and _raised_amount(cell)
+            for column in range(cell.column, cell.column + cell.column_span)
+        )
+
+    @cached_property
     def heading_rows(self) -> int:
         return heading_rows(self.table)
 
@@ -1167,7 +1181,19 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
         else:
             judged = _not_judged(readings[0][1], Why.TOO_MANY)
         totals.append(judged.total(Sums.ROWS, cell.row, cell.column))
-    return _corroborated(totals, reading.total_rows)
+    # Where a value may be taken for a heading, a sum without it proves nothing.
+    left_open = {
+        "answer": Answer.NOT_JUDGED,
+        "why": Why.RAISED_DIGITS,
+        "why_not": _WHY_NOT[Why.RAISED_DIGITS],
+    }
+    return [
+        total.model_copy(update=left_open)
+        if total.answer is Answer.DOES_NOT_HOLD
+        and total.column - 1 in reading.doubtful_columns
+        else total
+        for total in _corroborated(totals, reading.total_rows)
+    ]
 
 
 def _too_large(reading: _Reading) -> list[TableTotal]:
