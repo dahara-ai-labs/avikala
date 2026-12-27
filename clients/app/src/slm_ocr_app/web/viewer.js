@@ -101,8 +101,11 @@ export function openViewer({ container, id, key, send, noKey }) {
   let sizes;
   // The page on the screen, whose picture and whose neighbours' come first.
   let front = 1;
+  /** @type {Set<number>} Pages asked to be drawn once more, until they are. */
+  const retrying = new Set();
   const pictures = pictureStore({
-    load: (page, width, signal) => fetchPicture(key, send, id, page, width, signal),
+    load: (page, width, signal) =>
+      fetchPicture(key, send, id, page, width, signal, retrying.has(page)),
     rank: (page) => Math.abs(page - front),
   });
 
@@ -471,11 +474,15 @@ export function openViewer({ container, id, key, send, noKey }) {
       if (url) {
         image.src = url;
         image.hidden = false;
+        // Its small picture can be had again too.
+        const frame = frames[number - 1];
+        if (!thumb && retrying.delete(number) && frame.thumbFilled) drawThumb(frame);
         return;
       }
       image.removeAttribute("src");
       image.hidden = true;
-      if (why) noPicture(number, why);
+      // A page says for itself that it could not be drawn, not its small picture.
+      if (why && !(thumb && why === "failed")) noPicture(number, why);
     });
   }
 
@@ -493,25 +500,47 @@ export function openViewer({ container, id, key, send, noKey }) {
       return;
     }
     const frame = frames[number - 1];
+    retrying.delete(number);
     frame.undrawn = true;
     if (frame.paperFilled) drawPaper(frame);
+    ribbon();
+    drawDock();
+  }
+
+  /** @param {Frame} frame */
+  function tryAgain(frame) {
+    frame.undrawn = false;
+    retrying.add(frame.number);
+    drawPaper(frame);
+    drawDock();
+    ribbon();
+  }
+
+  /**
+   * Whether a page's picture cannot be shown, so that nothing is drawn over its
+   * place: a box bounds what is printed (C307). @param {Frame} frame
+   */
+  const unpictured = (frame) => Boolean(problem || frame.undrawn);
+
+  /** @param {Frame} frame */
+  function blank(frame) {
+    if (problem) return html`<div class="blank"><p>${PROBLEMS[problem]}</p></div>`;
+    return html`<div class="blank">
+      <p>This page could not be drawn.</p>
+      <button class="button again" type="button" @click=${() => tryAgain(frame)}>Try again</button>
+    </div>`;
   }
 
   /** @param {Frame} frame */
   function drawPaper(frame) {
     const number = frame.number;
-    const read = data.get(number);
-    const blank = problem
-      ? PROBLEMS[problem]
-      : frame.undrawn
-        ? "This page could not be drawn."
-        : "";
+    const read = unpictured(frame) ? undefined : data.get(number);
     const before = frame.paper.querySelector("img");
-    if (before && blank) pictures.release(before);
+    if (before && unpictured(frame)) pictures.release(before);
     render(
       html`${
-        blank
-          ? html`<p class="blank">${blank}</p>`
+        unpictured(frame)
+          ? blank(frame)
           : html`<img alt=${`Page ${number} of the document`} draggable="false" hidden />`
       }
       ${
@@ -891,7 +920,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       const frame = frames[spot.page - 1];
       const element = elementAt(spot);
       const node = partNode(spot);
-      if (!element || !node || !frame.paperFilled) return [];
+      if (!element || !node || !frame.paperFilled || unpictured(frame)) return [];
       const kind = element.status === "failed" ? "failed" : undefined;
       /** @type {[number, number, number, number]} */
       const box = element.whole_page ? [0, 0, 1, 1] : element.box;
@@ -911,7 +940,7 @@ export function openViewer({ container, id, key, send, noKey }) {
         chosen: chosen && element ? { ...chosen, element } : null,
         marked: Boolean(element && findings.some((one) => one.element === element.id)),
         larger: zoom > 1,
-        pictured: !problem,
+        pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
         showLarger: larger,
         showFirst,
       }),
@@ -923,7 +952,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     else delete node.dataset.kind;
     const images = [...node.querySelectorAll("img")];
     for (const old of before) if (!images.includes(old)) pictures.release(old);
-    if (chosen && element) {
+    if (chosen && element && !unpictured(frames[chosen.page - 1])) {
       for (const image of images) {
         placeCrop(image, element.box, frames[chosen.page - 1]);
         want(image, chosen.page, width(frames[chosen.page - 1].paper));

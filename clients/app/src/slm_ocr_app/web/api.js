@@ -76,10 +76,12 @@ export class PictureFailure extends Error {
  * @param {number} page
  * @param {number} width
  * @param {AbortSignal} [signal]
+ * @param {boolean} [again] Ask once more for a page that could not be drawn.
  * @returns {Promise<Blob>}
  */
-export async function fetchPicture(key, send, id, page, width, signal) {
-  const path = `${documentPath(id)}/pages/${page}/image?width=${width}`;
+export async function fetchPicture(key, send, id, page, width, signal, again = false) {
+  const asked = `width=${width}${again ? "&again=1" : ""}`;
+  const path = `${documentPath(id)}/pages/${page}/image?${asked}`;
   const answer = await send(path, { ...asking(key ?? ""), signal });
   if (!answer.ok) {
     const said = answer.status === 410 ? await answer.json() : {};

@@ -269,7 +269,7 @@ class Opened:
         return await asyncio.to_thread(page_of, number, found.elements[number - 1])
 
     async def picture(
-        self, number: int, width: int | None, wanted: Wanted
+        self, number: int, width: int | None, wanted: Wanted, again: bool
     ) -> Picture | None:
         found = await self._found()
         if not isinstance(found, _Ready) or not 1 <= number <= len(found.elements):
@@ -277,7 +277,12 @@ class Opened:
         if not self._files.document.is_file():
             raise PictureError("gone")
         content = await self._pictures.draw(
-            self._files.document, found.document.sha256, number, width, wanted
+            self._files.document,
+            found.document.sha256,
+            number,
+            width,
+            wanted,
+            again=again,
         )
         return Picture(content, "image/jpeg")
 

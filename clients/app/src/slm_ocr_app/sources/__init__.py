@@ -50,9 +50,10 @@ class Source(Protocol):
         ...
 
     async def picture(
-        self, number: int, width: int | None, wanted: Wanted
+        self, number: int, width: int | None, wanted: Wanted, again: bool
     ) -> Picture | None:
         """The picture of a page, about ``width`` pixels wide if given, or ``None``
         for a page it does not have; ``PictureError``. ``wanted`` says, when its
-        turn to be drawn comes, whether it is still to be."""
+        turn to be drawn comes, whether it is still to be. ``again`` asks once
+        more for one that could not be drawn."""
         ...

@@ -66,8 +66,11 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
         async def wanted() -> bool:
             return not await request.is_disconnected()
 
+        again = request.query_params.get("again") == "1"
         try:
-            found = await source.picture(request.path_params["number"], width, wanted)
+            found = await source.picture(
+                request.path_params["number"], width, wanted, again
+            )
         except PictureError as error:
             status = {"failed": 500, "dropped": 503}.get(error.reason, 410)
             return JSONResponse({"error": error.reason}, status)

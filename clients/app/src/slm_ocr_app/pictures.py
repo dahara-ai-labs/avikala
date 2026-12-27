@@ -15,7 +15,9 @@ and decodes nothing of them.
 Pictures are drawn one at a time, in the order asked for. The browser asks for
 few at once and sends first what is on the screen. One that it has given up, as
 of a page scrolled past, is dropped when its turn comes, as all are once the app
-is stopping.
+is stopping. A page whose drawing timed out or ended the process is remembered for
+that document and refused at once from then on, until it is asked for again, so
+that it cannot hold up the others again and again.
 """
 
 import asyncio
@@ -49,6 +51,10 @@ COMMAND = (sys.executable, "-m", "slm_ocr_app.pictures")
 # The most one request may take: a page is drawn in well under a second, and the
 # largest document is opened in a few.
 _TIME_LIMIT = 30.0
+
+# Why a page's drawing failed that would likely fail so again, at the cost of the
+# process and of the time of whatever waits.
+_COSTLY = frozenset({"timed_out", "crashed", "flooded", "no_memory"})
 
 # Of a JPEG of a page: visibly the same as PNG at 200 %, and several times smaller
 # and faster on a scan.
@@ -89,6 +95,8 @@ class Pictures:
         self._limits = {"max_bytes": max_bytes, "max_pages": max_pages}
         self._stopping = stopping
         self._turn = asyncio.Lock()
+        self._failed: set[tuple[str, int]] = set()
+        """The pages not to be drawn again, by document and number."""
 
     async def _ask(
         self, path: Path, sha256: str, request: Mapping[str, object]
@@ -126,16 +134,29 @@ class Pictures:
         number: int,
         width: int | None,
         wanted: Wanted | None = None,
+        *,
+        again: bool = False,
     ) -> bytes:
         """The JPEG of page ``number`` of the document at ``path``, whose content
-        has the hash ``sha256``, at most ``width`` pixels wide; ``PictureError``."""
+        has the hash ``sha256``, at most ``width`` pixels wide; ``PictureError``.
+        A page that failed the process before is asked for only if ``again``."""
         request = {"do": "picture", "number": number, "width": width}
+        page = (sha256, number)
+        if again:
+            self._failed.discard(page)
+        if page in self._failed:
+            raise PictureError("failed")
         async with self._turn:
             if self._stopping() or (wanted is not None and not await wanted()):
                 raise PictureError("dropped")
+            # It may have failed while this one waited.
+            if page in self._failed:
+                raise PictureError("failed")
             try:
                 answer = await self._ask(path, sha256, request)
-            except DocumentProcessError:
+            except DocumentProcessError as error:
+                if error.reason in _COSTLY:
+                    self._failed.add(page)
                 raise PictureError("failed") from None
         if "refused" in answer.data:
             raise PictureError(answer.data["refused"])

@@ -53,7 +53,7 @@ class Recording:
         return Page.model_validate_json(path.read_bytes(), strict=True)
 
     async def picture(
-        self, number: int, width: int | None, wanted: Wanted
+        self, number: int, width: int | None, wanted: Wanted, again: bool
     ) -> Picture | None:
         """The picture as it was recorded, whatever the width asked for."""
         for suffix, media_type in _PICTURES.items():

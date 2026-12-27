@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from browser.conftest import Open, Tab
@@ -459,11 +459,12 @@ def test_the_mark_is_shown_soon_after_the_key(
 
 
 def test_a_file_that_goes_away_is_said(open_tab: Open, tmp_path: Path) -> None:
-    document, result = files(tmp_path, plain_pages(12), [element(0)])
+    document, result = files(tmp_path, plain_pages(12), [element(0, status="failed")])
     tab = open_tab()
     with running(opened=(document, result)) as app:
         page = open_document(tab, app, "opened")
         expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator(".pin")).to_have_count(1)
         document.unlink()
 
         page.locator('.thumb[data-page="9"]').click()
@@ -473,9 +474,13 @@ def test_a_file_that_goes_away_is_said(open_tab: Open, tmp_path: Path) -> None:
                 "The file is no longer where it was"
             )
         ).to_be_visible()
+        # Nothing is drawn where nothing is printed, and nothing offered of it.
+        expect(page.locator(".boxes, .pin, .bands .tie")).to_have_count(0)
         # What was read is kept.
         page.locator('.thumb[data-page="1"]').click()
-        expect(page.get_by_text("Paragraph 0 of page 1.")).to_be_visible()
+        page.locator(part(page, 1, 0)).click()
+        expect(page.locator(".dock .reason")).to_be_visible()
+        expect(page.get_by_role("button", name="Show larger")).to_have_count(0)
     # The browser's own word of the answers that say it is gone.
     tab.errors.clear()
     assert tab.violations() == []
@@ -596,6 +601,45 @@ def test_a_ribbon_starts_at_its_box(open_tab: Open) -> None:
         page.locator(".pages").evaluate("(pane) => pane.scrollLeft = pane.scrollWidth")
         _assert_ribbon_starts_at_its_box(page, "now")
     _clean(tab)
+
+
+def test_a_page_that_could_not_be_drawn_can_be_tried_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(2), [element(0, status="failed")])
+    tab = open_tab()
+    failing = [True]
+    asked: list[str] = []
+
+    def answer(route: Route) -> None:
+        asked.append(route.request.url)
+        if failing[0]:
+            route.fulfill(status=500, json={"error": "failed"})
+        else:
+            route.continue_()
+
+    with running(opened=opened) as app:
+        tab.context.route("**/pages/1/image?*", answer)
+        page = open_document(tab, app, "opened")
+        paper = page.locator('.paper[data-page="1"]')
+        expect(paper.get_by_text("This page could not be drawn.")).to_be_visible()
+        # Nothing to bound where nothing is printed (C307).
+        expect(paper.locator(".boxes, .pin")).to_have_count(0)
+        page.locator(part(page, 1, 0)).click()
+        expect(page.get_by_role("button", name="Show larger")).to_have_count(0)
+        expect(page.locator(".bands .tie")).to_have_count(0)
+
+        failing[0] = False
+        paper.get_by_role("button", name="Try again").click()
+
+        expect(paper.locator("img")).to_be_visible()
+        expect(paper.locator(".boxes, .pin")).not_to_have_count(0)
+        expect(page.locator('.thumb[data-page="1"] img')).to_be_visible()
+        expect(page.get_by_role("button", name="Show larger")).to_be_visible()
+        assert [url.endswith("&again=1") for url in asked].count(True) == 1
+    # The browser's own word of the answers that failed.
+    tab.errors.clear()
+    assert tab.violations() == []
 
 
 # --- How each state looks, in both themes and at three widths ---
