@@ -429,6 +429,15 @@ The difference runs from the first reading to the moment `cost` is run, and hold
 
 It stands beside the computed figure and never takes its place.
 
+## Tools of the blind page comparison
+
+[`benchmarks/blind/`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/benchmarks/blind/README.md) keeps the method of a blind comparison of document converters' outputs; its results are not published. It adds two tools run only to measure ([ADR 0005](adr/0005-licence-and-terms-constraints.md)), each in its own locked environment.
+
+| Tool | Licence | Notable dependencies and their licences |
+| --- | --- | --- |
+| Docling 2.159.2 (`benchmarks/envs/docling`) | MIT | PyTorch and torchvision (BSD), transformers (Apache-2.0), ONNX Runtime (MIT), RapidOCR (Apache-2.0), opencv-python-headless (Apache-2.0; its wheel carries FFmpeg under the LGPL), Shapely (BSD-3-Clause; its wheel carries GEOS under the LGPL-2.1), certifi and tqdm (MPL-2.0). On Linux the lock also brings NVIDIA's CUDA libraries, under NVIDIA's licences. Its models: `docling-project/docling-layout-heron` (Apache-2.0), `docling-project/docling-models` (CDLA-Permissive-2.0 and Apache-2.0), and the PP-OCR models RapidOCR fetches, by PaddlePaddle (Apache-2.0) |
+| MiniCPM-OCR Jev's weights and render code (`benchmarks/envs/jev`) | Apache-2.0 | llama.cpp (MIT), Playwright (Apache-2.0) with its Chromium (BSD-3-Clause and the licences of its parts), Python-Markdown (BSD-3-Clause), Pillow (MIT-CMU), KaTeX (MIT) |
+
 ## Known advisories in benchmark environments
 
 The environments under `benchmarks/envs/` hold old releases on purpose, so that a measuring tool gives the figures it was released to give. A package with a published advisory is moved to the lowest release that fixes it where that changes no result, with a floor in the environment's `pyproject.toml`. The table lists the advisories that are left. Its counts and severities are those of Dependabot's alerts on these locks as of 2026-12-25, when all of them were open, applied to the versions locked; [how to refresh them](#refreshing-the-advisory-table) is below.
