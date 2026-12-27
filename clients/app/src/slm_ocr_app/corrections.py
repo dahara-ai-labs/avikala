@@ -102,6 +102,9 @@ def _source(element: Element, number: int) -> str | None:
         # A part that was not read can be typed.
         return "" if element.status == "failed" and number == 1 else None
     match _block(element, number):
+        case TableBlock() as block:
+            # As a whole, a table is its caption; its cells have places of their own.
+            return block.table.caption
         case TextBlock() as block:
             return block.written()
         case FormulaBlock() as block:
@@ -174,10 +177,10 @@ def _read_at(document: _Document, place: Place) -> str:
     if element is None:
         raise ValueError("There is no such part in this document.")
     if place.row is None or place.column is None:
-        if isinstance(_block(element, place.block), TableBlock):
-            raise ValueError("A table is corrected cell by cell.")
         read = _source(element, place.block)
         if read is None:
+            if isinstance(_block(element, place.block), TableBlock):
+                raise ValueError("A table is corrected cell by cell.")
             raise ValueError("There is nothing there that was read.")
         return read
     block = _block(element, place.block)
@@ -352,9 +355,15 @@ class Corrections:
             ) from None
         return found
 
-    def save(self, sent: CorrectionsFile, read: AsRead) -> CorrectionsFile:
+    def save(
+        self,
+        sent: CorrectionsFile,
+        read: AsRead,
+        say: Callable[[str], None] = lambda line: None,
+    ) -> CorrectionsFile:
         """Keep ``sent`` in place of the file, and give the file as it is now;
-        ``RefusedError``."""
+        ``RefusedError``, and then the file is as it was. ``say`` is told of a
+        change that is saved and may not survive a power cut."""
         if (sent.document, sent.result) != (read.document, read.result):
             raise RefusedError(
                 409,
@@ -380,7 +389,12 @@ class Corrections:
                     raise RefusedError(
                         413, "The corrections are too large to be kept in one file."
                     )
-                self._keep.write(read.document, read.result, NAME, data)
+                unflushed = self._keep.write(read.document, read.result, NAME, data)
+                if unflushed:
+                    say(
+                        f"slm-ocr app: the change is saved, but {unflushed}, so it "
+                        "may not survive a power cut."
+                    )
         except NotKeptError as error:
             raise RefusedError(507, f"The change was not saved: {error}") from None
         return stored
@@ -451,6 +465,9 @@ def _rewritten(block: Block | None, element: Element, now: str) -> Block:
     """The block with ``now`` as its source; for a part that was not read, one of
     the kind its element calls for."""
     match block:
+        case TableBlock():
+            table = block.table.model_copy(update={"caption": now or None})
+            return block.model_copy(update={"table": table})
         case TextBlock():
             return text_block(now, block.heading)
         case FormulaBlock():
@@ -618,7 +635,7 @@ def routes(
             data = await _body(request)
             async with one_at_a_time:
                 stored = await asyncio.to_thread(
-                    lambda: corrections.save(_sent(data), read)
+                    lambda: corrections.save(_sent(data), read, say)
                 )
         except RefusedError as refused:
             if refused.status >= 500:
