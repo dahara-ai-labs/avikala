@@ -1,0 +1,158 @@
+// The page pictures the web page holds are few, however long the document is (C321):
+// one that nothing shows is released, and no more than the limit are held or on
+// their way at once.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { pictureStore } from "../../src/slm_ocr_app/web/page/pictures.js";
+
+/** A store whose pictures arrive when the test says. */
+function store(options = {}) {
+  const asked = [];
+  const made = new Set();
+  let count = 0;
+  let most = 0;
+  const found = pictureStore({
+    limit: 3,
+    atOnce: 2,
+    ...options,
+    load: (page, width, signal) =>
+      new Promise((done, fail) => {
+        asked.push({ page, width, signal, done, fail });
+      }),
+    make: () => {
+      const url = `blob:${++count}`;
+      made.add(url);
+      most = Math.max(most, made.size);
+      return url;
+    },
+    drop: (url) => assert.ok(made.delete(url), `released twice: ${url}`),
+  });
+  return {
+    ...found,
+    asked,
+    made,
+    most: () => most,
+    /** Let the pictures asked for and not given up on arrive, and all that follow. */
+    async arrive() {
+      for (let at = 0; at < asked.length; at += 1) {
+        const request = asked[at];
+        if (!request.settled && !request.signal.aborted) request.done(new Blob());
+        request.settled = true;
+        await new Promise((next) => setImmediate(next));
+      }
+    },
+  };
+}
+
+/** Something that shows a picture, and what it was last given. */
+function holder() {
+  const shown = { url: undefined, failed: undefined };
+  return {
+    shown,
+    on: (url, failed) => Object.assign(shown, { url, failed }),
+  };
+}
+
+test("a picture is loaded once, shown, and released with its last holder", async () => {
+  const pictures = store();
+  const [first, second] = [holder(), holder()];
+
+  pictures.show(first, { page: 1, width: 800 }, first.on);
+  pictures.show(second, { page: 1, width: 800 }, second.on);
+  await pictures.arrive();
+
+  assert.equal(pictures.asked.length, 1);
+  assert.deepEqual([first.shown.url, second.shown.url], ["blob:1", "blob:1"]);
+  pictures.release(first);
+  assert.equal(pictures.made.size, 1);
+  pictures.release(second);
+  assert.equal(pictures.made.size, 0);
+});
+
+test("a wider picture of the same page serves for a narrower one", async () => {
+  const pictures = store();
+  const [paper, thumb] = [holder(), holder()];
+  pictures.show(paper, { page: 4, width: 1200 }, paper.on);
+  await pictures.arrive();
+
+  pictures.show(thumb, { page: 4, width: 200, thumb: true }, thumb.on);
+
+  assert.equal(thumb.shown.url, paper.shown.url);
+  assert.equal(pictures.asked.length, 1);
+});
+
+test("a picture that nothing waits for any more is given up on", async () => {
+  const pictures = store();
+  const [first, second, third] = [holder(), holder(), holder()];
+  pictures.show(first, { page: 1, width: 200 }, first.on);
+  pictures.show(second, { page: 2, width: 200 }, second.on);
+  pictures.show(third, { page: 3, width: 200 }, third.on);
+  // Two are asked for at once, and the third waits.
+  assert.equal(pictures.asked.length, 2);
+
+  pictures.release(first);
+  pictures.release(third);
+  await pictures.arrive();
+
+  assert.ok(pictures.asked[0].signal.aborted);
+  assert.deepEqual(
+    pictures.asked.map((request) => request.page),
+    [1, 2],
+  );
+  assert.equal(first.shown.url, undefined);
+  assert.equal(pictures.made.size, 1);
+});
+
+test("never more are held than the limit, and pages come before thumbnails", async () => {
+  const pictures = store();
+  const thumbs = [1, 2, 3].map((page) => {
+    const one = holder();
+    pictures.show(one, { page, width: 200, thumb: true }, one.on);
+    return one;
+  });
+  await pictures.arrive();
+
+  const paper = holder();
+  pictures.show(paper, { page: 7, width: 1200 }, paper.on);
+  await pictures.arrive();
+
+  assert.ok(paper.shown.url);
+  assert.equal(pictures.most(), 3);
+  assert.equal(pictures.made.size, 3);
+  assert.equal(thumbs.filter((one) => one.shown.url === null).length, 1);
+
+  // With room again, the thumbnail that gave way is shown again.
+  pictures.release(paper);
+  await pictures.arrive();
+  assert.equal(thumbs.filter((one) => one.shown.url).length, 3);
+});
+
+test("a picture of another width takes the place of the one shown once it is there", async () => {
+  const pictures = store();
+  const paper = holder();
+  pictures.show(paper, { page: 1, width: 600 }, paper.on);
+  await pictures.arrive();
+
+  pictures.show(paper, { page: 1, width: 1200 }, paper.on);
+  assert.equal(paper.shown.url, "blob:1");
+  await pictures.arrive();
+
+  assert.equal(paper.shown.url, "blob:2");
+  assert.deepEqual([...pictures.made], ["blob:2"]);
+});
+
+test("why a picture cannot be had is said, and it can be asked for again", async () => {
+  const pictures = store();
+  const paper = holder();
+  pictures.show(paper, { page: 1, width: 600 }, paper.on);
+
+  pictures.asked[0].settled = true;
+  pictures.asked[0].fail(Object.assign(new Error(), { reason: "gone" }));
+  await new Promise((next) => setImmediate(next));
+  assert.deepEqual(paper.shown, { url: null, failed: "gone" });
+
+  pictures.release(paper);
+  pictures.show(paper, { page: 1, width: 600 }, paper.on);
+  assert.equal(pictures.asked.length, 2);
+});

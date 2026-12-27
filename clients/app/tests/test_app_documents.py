@@ -44,6 +44,15 @@ def test_the_samples_are_listed(app: Running) -> None:
             "does_not_add_up": 2,
             "could_not_be_judged": 1,
         },
+        "checks": [
+            {"id": "reading", "name": "Every part was read", "state": "done"},
+            {
+                "id": "tables",
+                "name": "Shape and stated totals of tables",
+                "state": "done",
+            },
+            {"id": "statement", "name": "Balances of a statement", "state": "done"},
+        ],
     }
 
 

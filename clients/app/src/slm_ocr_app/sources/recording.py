@@ -37,6 +37,7 @@ class Recording:
             read_by=document.read_by,
             pages=len(document.pages),
             findings=document.findings,
+            checks=document.checks,
         )
 
     async def document(self, since: int) -> Document:

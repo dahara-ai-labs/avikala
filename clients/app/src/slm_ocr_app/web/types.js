@@ -59,6 +59,7 @@
  * @property {ReadBy} [read_by]
  * @property {number} pages
  * @property {Counts} findings
+ * @property {Check[]} checks
  *
  * @typedef {{ text: string } | { math: string }} Run
  *

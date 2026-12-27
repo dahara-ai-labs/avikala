@@ -5,7 +5,8 @@
 const KEPT = "slm-ocr-key";
 
 /**
- * The key, from the address or from what the tab kept, or null.
+ * The key, from the address or from what the tab kept, or null. The key is taken
+ * out of the address; what else the fragment says is kept.
  *
  * @param {{ hash: string, pathname: string, search: string }} location
  * @param {Pick<History, "state" | "replaceState">} history
@@ -13,11 +14,78 @@ const KEPT = "slm-ocr-key";
  * @returns {string | null}
  */
 export function takeKey(location, history, storage) {
-  const given = new URLSearchParams(location.hash.slice(1)).get("token");
+  const said = new URLSearchParams(location.hash.slice(1));
+  const given = said.get("token");
   if (!given) return storage.getItem(KEPT);
   storage.setItem(KEPT, given);
-  history.replaceState(history.state, "", location.pathname + location.search);
+  said.delete("token");
+  const rest = said.size ? `#${said}` : "";
+  history.replaceState(history.state, "", location.pathname + location.search + rest);
   return given;
+}
+
+/** @param {string} key @returns {RequestInit} */
+const asking = (key) => ({
+  headers: { Authorization: `Bearer ${key}` },
+  cache: "no-store",
+  referrerPolicy: "no-referrer",
+});
+
+/**
+ * What a call answers, or why there is nothing: no key, nothing there, or an app
+ * that does not answer.
+ *
+ * @template T
+ * @param {string | null} key
+ * @param {typeof fetch} send The page's `fetch`, or a test's.
+ * @param {string} path
+ * @returns {Promise<{ kind: "ok", value: T } | { kind: "no_key" | "missing" | "gone" }>}
+ */
+export async function ask(key, send, path) {
+  if (!key) return { kind: "no_key" };
+  try {
+    const answer = await send(path, asking(key));
+    if (answer.status === 401) return { kind: "no_key" };
+    if (answer.status === 404) return { kind: "missing" };
+    if (!answer.ok) return { kind: "gone" };
+    return { kind: "ok", value: await answer.json() };
+  } catch {
+    return { kind: "gone" };
+  }
+}
+
+/** The path of a document's calls. @param {string} id */
+export const documentPath = (id) => `/api/documents/${encodeURIComponent(id)}`;
+
+/** A page's picture that cannot be had: `gone`, `changed` or `failed`. */
+export class PictureFailure extends Error {
+  /** @param {string} reason */
+  constructor(reason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+/**
+ * The picture of a page, about `width` pixels wide. An image element cannot send the
+ * key, so the picture is fetched and shown from memory (C313).
+ *
+ * @param {string | null} key
+ * @param {typeof fetch} send
+ * @param {string} id
+ * @param {number} page
+ * @param {number} width
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<Blob>}
+ */
+export async function fetchPicture(key, send, id, page, width, signal) {
+  const path = `${documentPath(id)}/pages/${page}/image?width=${width}`;
+  const answer = await send(path, { ...asking(key ?? ""), signal });
+  if (!answer.ok) {
+    const said = answer.status === 410 ? await answer.json() : {};
+    throw new PictureFailure(said.error ?? "failed");
+  }
+  return answer.blob();
 }
 
 /**
@@ -28,17 +96,10 @@ export function takeKey(location, history, storage) {
  * @returns {Promise<import("./state.js").Known>}
  */
 export async function askState(key, send) {
-  if (!key) return { kind: "no_key" };
-  try {
-    const answer = await send("/api/state", {
-      headers: { Authorization: `Bearer ${key}` },
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-    });
-    if (answer.status === 401) return { kind: "no_key" };
-    if (!answer.ok) return { kind: "gone" };
-    return { kind: "state", state: await answer.json() };
-  } catch {
-    return { kind: "gone" };
-  }
+  const found =
+    /** @type {Awaited<ReturnType<typeof ask<import("./state.js").ServerState>>>} */ (
+      await ask(key, send, "/api/state")
+    );
+  if (found.kind === "ok") return { kind: "state", state: found.value };
+  return { kind: found.kind === "no_key" ? "no_key" : "gone" };
 }

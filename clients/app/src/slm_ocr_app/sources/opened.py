@@ -243,6 +243,7 @@ class Opened:
             error=error,
             pages=len(ready.document.pages) if ready else 0,
             findings=_counts(ready),
+            checks=_checks(ready),
         )
 
     async def document(self, since: int) -> Document:
@@ -258,9 +259,7 @@ class Opened:
             changed=[page.number for page in pages] if since < 1 else [],
             pages=pages,
             findings=_counts(ready),
-            checks=[Check(id="reading", name="Every part was read", state="done")]
-            if ready
-            else [],
+            checks=_checks(ready),
         )
 
     async def page(self, number: int) -> Page | None:
@@ -279,6 +278,13 @@ class Opened:
             self._files.document, found.document.sha256, number, width
         )
         return Picture(content, "image/jpeg")
+
+
+def _checks(ready: _Ready | None) -> list[Check]:
+    """What was checked of it: for now, only that each part was read."""
+    if ready is None:
+        return []
+    return [Check(id="reading", name="Every part was read", state="done")]
 
 
 def _counts(ready: _Ready | None) -> Counts:

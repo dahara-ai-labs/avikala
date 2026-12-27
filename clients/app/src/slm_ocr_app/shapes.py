@@ -155,6 +155,9 @@ class Listed(Shape):
     read_by: ReadBy | None = None
     pages: int
     findings: Counts
+    checks: list[Check]
+    """So that the list does not say "no problem found" where a check could not
+    run."""
 
 
 class Documents(Shape):
