@@ -1,0 +1,209 @@
+// What the page says of a document that is being read, or was not read to its end.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  announcement,
+  panel,
+  progressWords,
+  tooLarge,
+} from "../../src/slm_ocr_app/web/reading/words.js";
+import { listedWords } from "../../src/slm_ocr_app/web/state.js";
+
+/**
+ * A document of pages in these states, as the app tells it.
+ *
+ * @param {string} state
+ * @param {string[]} pages
+ * @param {object} [more]
+ */
+const document = (state, pages, more = {}) =>
+  /** @type {any} */ ({
+    name: "statement.pdf",
+    state,
+    pages: pages.map((page, at) => ({ number: at + 1, state: page })),
+    findings: { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 },
+    checks: [],
+    ...more,
+  });
+
+test("while it is read, it says which page, and how many can be looked at", () => {
+  const one = document("reading", ["done", "reading", "waiting"]);
+
+  assert.equal(progressWords(one), "Reading page 2 of 3");
+  assert.deepEqual(panel(one), {
+    head: "Reading page 2 of 3",
+    text: "One page is done and can be looked at.",
+    action: "stop",
+  });
+});
+
+test("before the first page is done, each can be looked at as it appears", () => {
+  const found = panel(document("reading", ["reading", "waiting"]));
+
+  assert.equal(found?.head, "Reading page 1 of 2");
+  assert.equal(found?.text, "You can look at each page as soon as it appears.");
+});
+
+test("a document of one page says that its parts fill as they are read", () => {
+  const one = document("reading", ["reading"]);
+
+  assert.equal(progressWords(one), "Reading");
+  assert.equal(panel(one)?.head, "Reading it");
+  assert.match(panel(one)?.text ?? "", /parts appear on the page/);
+});
+
+test("one that waits says for what, and can be taken out of the queue", () => {
+  const one = document("waiting", ["waiting", "waiting"]);
+
+  assert.equal(progressWords(one), "Waiting");
+  assert.deepEqual(panel(one, "invoice.pdf"), {
+    head: "Waiting for its turn",
+    text: "One document is read at a time. invoice.pdf is being read now.",
+    action: "cancel",
+  });
+  assert.match(panel(one)?.text ?? "", /Another is being read now\./);
+});
+
+test("one that the person stopped says what was read and is kept", () => {
+  const one = document("stopped", ["done", "failed", "failed"], {
+    stopped_by: "person",
+  });
+
+  assert.equal(progressWords(one), "Stopped");
+  assert.deepEqual(panel(one), {
+    head: "You stopped the reading",
+    text: "Page 1 was read and is kept. Pages 2 and 3 were not.",
+    action: "read",
+  });
+});
+
+test("one that stopped with the app says so", () => {
+  const read = panel(
+    document("stopped", ["done", "done", "failed"], { stopped_by: "app" }),
+  );
+  const none = panel(document("stopped", ["failed", "failed"], { stopped_by: "app" }));
+
+  assert.equal(read?.head, "The app was closed while it was read");
+  assert.equal(
+    read?.text,
+    "The reading stopped with it. Pages 1 and 2 were read and are kept. Page 3 was not.",
+  );
+  assert.equal(none?.text, "The reading stopped with it. Nothing of it had been read.");
+});
+
+test("of a long document the pages read are counted, not named", () => {
+  const states = Array.from({ length: 500 }, (_, at) => (at < 40 ? "done" : "failed"));
+
+  const found = panel(document("stopped", states, { stopped_by: "person" }));
+
+  assert.equal(found?.text, "40 of 500 pages were read and are kept.");
+});
+
+test("one that failed says why, and what to run", () => {
+  const error = {
+    code: "no_engine",
+    message:
+      "No engine is running at 127.0.0.1:18080. Start one, then read the document again.",
+    command: "just mac-engine glm-ocr",
+  };
+  const one = document("failed", ["failed"], { error });
+
+  assert.equal(progressWords(one), "Not all read");
+  assert.deepEqual(panel(one), {
+    head: "No engine is running",
+    text: error.message,
+    command: "just mac-engine glm-ocr",
+    action: "read",
+  });
+});
+
+test("each way of failing has a headline of its own", () => {
+  const heads = [
+    "engine_not_answering",
+    "engine_stopped",
+    "engine_wrong_model",
+    "layout_model_missing",
+    "unreadable_document",
+    "processing_failed",
+  ].map(
+    (code) =>
+      panel(document("failed", ["failed"], { error: { code, message: "Why." } }))?.head,
+  );
+
+  assert.deepEqual(heads, [
+    "The engine does not answer",
+    "The engine stopped",
+    "The engine serves another model",
+    "The layout model is not here",
+    "It could not all be read",
+    "The reading stopped",
+  ]);
+});
+
+test("one that was read to its end has no panel of its own", () => {
+  assert.equal(panel(document("finished", ["done"])), null);
+  assert.equal(progressWords(document("finished", ["done"])), "");
+});
+
+test("what is told to a screen reader is little: the start, pages, the end", () => {
+  const start = document("reading", ["reading", "waiting"]);
+  const first = document("reading", ["done", "reading"]);
+  const end = document("finished", ["done", "done"]);
+
+  assert.equal(
+    announcement(document("waiting", ["waiting", "waiting"]), start),
+    "Reading statement.pdf, 2 pages.",
+  );
+  assert.equal(announcement(start, start), null);
+  assert.equal(announcement(start, first), "Page 1 of 2 read.");
+  assert.equal(announcement(first, end), "Read to the end. No problem found.");
+  assert.equal(
+    announcement(
+      first,
+      document("stopped", ["done", "failed"], { stopped_by: "person" }),
+    ),
+    "You stopped the reading.",
+  );
+});
+
+test("of a long document only each quarter is told", () => {
+  const read = (done) =>
+    document(
+      "reading",
+      Array.from({ length: 100 }, (_, at) => (at < done ? "done" : "waiting")),
+    );
+
+  assert.equal(announcement(read(1), read(2)), null);
+  assert.equal(announcement(read(24), read(26)), "26 of 100 pages read.");
+  assert.equal(announcement(read(26), read(49)), null);
+});
+
+test("a document too large is refused in the words the app uses", () => {
+  assert.equal(
+    tooLarge(192_937_984, 104_857_600),
+    "It has 184.0 MiB, and the app takes documents of up to 100 MiB. A copy saved " +
+      "with smaller pictures, or in parts, may fit.",
+  );
+});
+
+test("the list says where each document stands", () => {
+  const listed = (state, more = {}) =>
+    listedWords(
+      /** @type {any} */ ({
+        state,
+        pages: 3,
+        pages_read: 1,
+        findings: { failed: 0, doubtful: 0, does_not_add_up: 0 },
+        checks: [],
+        ...more,
+      }),
+    );
+
+  assert.equal(listed("opening", { pages: 0 }), "Opening");
+  assert.equal(listed("waiting"), "Waiting for its turn");
+  assert.equal(listed("reading"), "Being read, 1 of 3 pages");
+  assert.equal(listed("stopped"), "Stopped, 1 of 3 pages read");
+  assert.equal(listed("failed"), "The reading stopped, 1 of 3 pages read");
+  assert.equal(listed("failed", { pages: 0 }), "Not opened");
+});

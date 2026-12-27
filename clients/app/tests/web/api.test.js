@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  act,
   ask,
   askState,
   documentPath,
   fetchPicture,
   takeKey,
+  upload,
 } from "../../src/slm_ocr_app/web/api.js";
 
 /** The parts of a browser tab that `takeKey` uses. */
@@ -160,4 +162,78 @@ test("a picture that cannot be had says why", async () => {
       { reason },
     );
   }
+});
+
+/** A server that answers `status` with `body`, and keeps what it was sent. */
+function sending(status, body = {}) {
+  const asked = [];
+  return {
+    asked,
+    fetch: async (path, options) => {
+      asked.push({ path, options });
+      return new Response(JSON.stringify(body), { status });
+    },
+  };
+}
+
+test("a document is sent with the key and its name, whatever the name holds", async () => {
+  const server = sending(201, { id: "abc" });
+  const file = new File(["%PDF"], 'a "b" <c>/d\ud800e.pdf');
+
+  const found = await upload("key", server.fetch, file);
+
+  assert.deepEqual(found, { kind: "ok", id: "abc" });
+  const [{ path, options }] = server.asked;
+  assert.equal(path, "/api/documents");
+  assert.equal(options.method, "POST");
+  assert.equal(options.body, file);
+  assert.equal(options.headers.Authorization, "Bearer key");
+  assert.equal(
+    decodeURIComponent(options.headers["X-Document-Name"]),
+    'a "b" <c>/d\ufffde.pdf',
+  );
+});
+
+test("a name longer than a header can hold is cut", async () => {
+  const server = sending(201, { id: "abc" });
+
+  await upload("key", server.fetch, new File(["x"], "é".repeat(5000)));
+
+  const name = server.asked[0].options.headers["X-Document-Name"];
+  assert.equal(decodeURIComponent(name), "é".repeat(500));
+});
+
+test("a document that is not taken says why", async () => {
+  const error = { code: "too_many_pages", message: "It has too many." };
+
+  const found = await upload(
+    "key",
+    sending(422, { error }).fetch,
+    new File(["x"], "a.pdf"),
+  );
+
+  assert.deepEqual(found, { kind: "refused", error });
+  assert.deepEqual(await upload("key", sending(401).fetch, new File([], "a")), {
+    kind: "no_key",
+  });
+});
+
+test("a change is asked for with the key, and says how it went", async () => {
+  for (const [status, kind] of [
+    [204, "ok"],
+    [200, "ok"],
+    [409, "elsewhere"],
+    [404, "missing"],
+    [401, "no_key"],
+    [507, "failed"],
+  ]) {
+    const server = sending(status === 204 ? 200 : status, { error: "why" });
+    const found = await act("key", server.fetch, "DELETE", "/api/documents/x");
+    assert.equal(found.kind, status === 204 ? "ok" : kind, String(status));
+    assert.equal(server.asked[0].options.method, "DELETE");
+  }
+  const gone = async () => {
+    throw new TypeError("not there");
+  };
+  assert.equal((await act("key", gone, "POST", "/x")).kind, "gone");
 });

@@ -1,0 +1,548 @@
+"""A document dropped on the page and watched being read (milestone 14, task 14.5).
+
+The reading process is a stand-in that tells what each document says it should
+(``standin_reading``), so that a reading can be held at any step; the engine is a
+stand-in too, for the app to find ready."""
+
+import base64
+import json
+import sys
+from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Locator, Page, expect
+
+pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
+
+from browser.conftest import Open, Tab
+from browser.viewer_support import (
+    COUNT_PICTURES,
+    NODES,
+    assert_no_finding_of_axe,
+    screenshots,
+    shoot,
+)
+from document_support import (
+    STANDIN_READING,
+    a_page,
+    locked_pdf,
+    scripted,
+    text_pages,
+)
+from engine_support import standin_engine
+from slm_ocr_app.engine import EngineAddress
+from webapp_support import TOKEN, Running, running
+
+SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+STATEMENT = (SAMPLES / "statement/document.pdf").read_bytes()
+
+_COMMAND = [sys.executable, STANDIN_READING]
+# The statement has one part that could not be read; the written scripts, none.
+READ = "One part was not read"
+SOUND = "No problem found"
+
+
+@contextmanager
+def app_with(**options: Any) -> Generator[Running]:
+    """The app with a stand-in engine that is ready and the stand-in reading."""
+    with standin_engine() as engine:
+        address = options.pop("address", None) or EngineAddress(engine.url)
+        options.setdefault("command", _COMMAND)
+        with running(address, **options) as app:
+            yield app
+
+
+def replayed(gate: Path | None = None) -> bytes:
+    """The sample statement, read page by page and part by part, each step held
+    until ``step`` lets it go."""
+    step: dict[str, object] = {"replay": "statement"}
+    if gate is not None:
+        step["gate"] = str(gate)
+    return scripted([step], STATEMENT)
+
+
+def step(gate: Path, *numbers: int) -> None:
+    for number in numbers:
+        Path(f"{gate}.{number}").touch()
+
+
+def steps_of(page_number: int) -> tuple[int, int]:
+    """The steps of the replay that lay out a page and read its last part."""
+    before = 0
+    for number in range(1, page_number + 1):
+        file = SAMPLES / f"statement/pages/{number}.json"
+        parts = len(json.loads(file.read_text())["elements"])
+        if number == page_number:
+            return before + 1, before + 1 + parts
+        before += 1 + parts
+    raise AssertionError(page_number)
+
+
+def home(tab: Tab, app: Running) -> Page:
+    page = tab.page
+    page.goto(f"{app.origin}/#token={TOKEN}")
+    expect(page.get_by_role("heading", name="Drop a document here.")).to_be_visible()
+    return page
+
+
+_FILES = """(given) => {
+  const data = new DataTransfer();
+  for (const [name, content] of given) {
+    const bytes = Uint8Array.from(atob(content), (one) => one.charCodeAt(0));
+    data.items.add(new File([bytes], name));
+  }
+  return data;
+}"""
+
+
+def drag(page: Page, event: str, files: list[tuple[str, bytes]]) -> None:
+    given = [(name, base64.b64encode(content).decode()) for name, content in files]
+    data = page.evaluate_handle(_FILES, given)
+    page.dispatch_event("body", event, {"dataTransfer": data})
+
+
+def drop(page: Page, *files: tuple[str, bytes]) -> None:
+    drag(page, "dragenter", list(files))
+    drag(page, "drop", list(files))
+
+
+def dock_heading(page: Page) -> Locator:
+    return page.locator(".dock h2")
+
+
+def test_a_dropped_document_is_watched_being_read_and_deleted(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement-march.pdf", replayed(gate)))
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+        expect(page.locator(".name h1")).to_have_text("statement-march.pdf")
+        # Opened, and nothing laid out yet: blank sheets.
+        expect(page.locator(".thumb")).to_have_count(3)
+        expect(page.locator(".paper img")).to_have_count(0)
+
+        laid_out, read = steps_of(1)
+        step(gate, laid_out)
+        expect(page.locator('.paper[data-page="1"] g.waiting').first).to_be_attached()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator('.page[data-page="1"] .unread').first).to_be_visible()
+        expect(page.get_by_role("button", name="Page 1, being read")).to_be_visible()
+        expect(page.get_by_role("button", name="Page 2, waiting")).to_be_visible()
+
+        step(gate, *range(laid_out + 1, laid_out + 4))
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        shoot(tab, screenshots(browser_name, "reading-1440-light"))
+
+        step(gate, *range(laid_out + 4, read + 1))
+        second = steps_of(2)[0]
+        step(gate, second)
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        expect(page.locator(".dock")).to_contain_text("One page is done")
+        expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "1")
+        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+
+        gate.touch()
+        expect(dock_heading(page)).to_have_text(READ)
+        expect(page.get_by_role("progressbar")).to_have_count(0)
+        expect(page.locator(".progress")).to_have_count(0)
+        expect(page.locator("[aria-live]")).to_contain_text("Read to the end")
+        assert_no_finding_of_axe(tab)
+        shoot(tab, screenshots(browser_name, "read-1440-light"))
+
+        page.get_by_role("link", name="Documents").click()
+        shelf = page.get_by_role("region", name="Your documents")
+        expect(shelf).to_contain_text("statement-march.pdf")
+        expect(shelf).to_contain_text("until you delete them")
+        expect(shelf.locator("img").first).to_be_visible()
+        shelf.get_by_role("button", name="Delete statement-march.pdf").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("your corrections")
+        expect(dialog.get_by_role("button", name="Keep it")).to_be_focused()
+        shoot(tab, screenshots(browser_name, "delete-1440-light"))
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(shelf).to_contain_text("statement-march.pdf")
+        shelf.get_by_role("button", name="Delete statement-march.pdf").click()
+        dialog.get_by_role("button", name="Delete", exact=True).click()
+        expect(shelf).to_have_count(0)
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+def test_a_reading_is_stopped_and_read_again(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        page.locator("#file").set_input_files(
+            files=[
+                {
+                    "name": "statement.pdf",
+                    "mimeType": "application/pdf",
+                    "buffer": replayed(gate),
+                }
+            ]
+        )
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        page.get_by_role("button", name="Stop").click()
+
+        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        expect(page.locator(".dock")).to_contain_text(
+            "Page 1 was read and is kept. Pages 2 and 3 were not."
+        )
+        # The keyboard is not thrown out of the panel its button was in.
+        expect(dock_heading(page)).to_be_focused()
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        expect(page.get_by_text("No problem found")).to_have_count(0)
+        shoot(tab, screenshots(browser_name, "stopped-1440-light"))
+        assert_no_finding_of_axe(tab)
+        page.get_by_role("button", name="Page 3, not read").click()
+        expect(page.locator('.page[data-page="3"]')).to_contain_text(
+            "This page was not read."
+        )
+
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("region", name="Your documents")).to_contain_text(
+            "Stopped, 1 of 3 pages read"
+        )
+        page.go_back()
+
+        for made in gate.parent.glob("go.*"):
+            made.unlink()
+        page.get_by_role("button", name="Read it again").click()
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+        gate.touch()
+        expect(dock_heading(page)).to_have_text(READ)
+    assert tab.errors == []
+
+
+def test_a_page_loaded_again_in_the_middle_shows_the_same(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        before = page.locator('.page[data-page="1"]').inner_text()
+        page.evaluate("document.fonts.ready")
+
+        page.reload()
+
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        expect(page.locator('.page[data-page="1"]')).to_have_text(
+            before, use_inner_text=True
+        )
+        # The tab is closed: the reading goes on, and a new one finds it.
+        page.close()
+        gate.touch()
+        other = open_tab()
+        again = home(other, app)
+        expect(again.get_by_role("region", name="Your documents")).to_contain_text(
+            "1 place needs a look"
+        )
+
+
+def test_what_is_looked_at_does_not_move_as_text_arrives(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab(height=500)
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        first, second = steps_of(1), steps_of(2)
+        # The first page laid out and unread, and the second read, as pages may
+        # finish in any order.
+        step(gate, first[0])
+        expect(page.locator('.page[data-page="1"] .unread').first).to_be_visible()
+        page.mouse.move(1000, 200)
+        page.mouse.wheel(0, 250)
+        page.wait_for_function("() => document.querySelector('.texts').scrollTop > 100")
+        marked = page.locator('.page[data-page="1"] .part').nth(6)
+        marked.scroll_into_view_if_needed()
+        top = """() => {
+          const pane = document.querySelector('.texts').getBoundingClientRect().top;
+          const found = [...document.querySelectorAll('.texts .part, .texts .folio')]
+            .find((one) => one.getBoundingClientRect().bottom > pane + 1);
+          return [found.getAttribute('data-at'), found.getBoundingClientRect().top];
+        }"""
+        before = page.evaluate(top)
+
+        step(gate, *range(first[0] + 1, first[1] + 1), second[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+
+        after = page.evaluate(top)
+        assert after[0] == before[0]
+        assert abs(after[1] - before[1]) <= 2, (before, after)
+
+
+def test_one_document_waits_for_another_and_says_so(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("first.pdf", replayed(gate)))
+        expect(page.locator(".name h1")).to_have_text("first.pdf")
+        page.get_by_role("link", name="Documents").click()
+        drop(page, ("second.pdf", scripted([{"open": True}], text_pages(2))))
+
+        expect(dock_heading(page)).to_have_text("Waiting for its turn")
+        expect(page.locator(".dock")).to_contain_text("first.pdf is being read now")
+        shoot(tab, screenshots(browser_name, "waiting-1440-light"))
+        page.get_by_role("button", name="Do not read it").click()
+        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        gate.touch()
+
+
+def test_a_file_dropped_while_a_document_is_shown_is_taken(
+    open_tab: Open, browser_name: str
+) -> None:
+    whole = [{"open": True}, *a_page(1), {"finish": True}]
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("one.pdf", scripted(whole)))
+        expect(dock_heading(page)).to_have_text(SOUND)
+
+        drag(page, "dragenter", [("two.pdf", scripted(whole, text_pages(2)))])
+        expect(page.locator(".drop")).to_be_visible()
+        shoot(tab, screenshots(browser_name, "drag-over-a-document-1440-light"))
+        drag(page, "dragleave", [("two.pdf", b"")])
+        expect(page.locator(".drop")).to_be_hidden()
+
+        steps = [{"open": True}, *a_page(1), *a_page(2), {"finish": True}]
+        drop(page, ("two.pdf", scripted(steps, text_pages(2))))
+        expect(page.locator(".name h1")).to_have_text("two.pdf")
+        expect(dock_heading(page)).to_have_text(SOUND)
+    assert tab.errors == []
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "heading", "said"),
+    [
+        (
+            "figures.xlsx",
+            b"PK\x03\x04 not a picture",
+            "figures.xlsx is not a PDF or a picture",
+            "PDF, PNG and JPEG",
+        ),
+        ("payslip.pdf", locked_pdf(), "payslip.pdf cannot be opened", "password"),
+        (
+            "minutes.pdf",
+            text_pages(3),
+            "minutes.pdf has too many pages",
+            "more than 2 pages",
+        ),
+        ("nothing.pdf", b"", "nothing.pdf is not a PDF or a picture", "It is empty"),
+        (
+            '<img src=x onerror="window.__ran=1">.pdf',
+            b"not a document",
+            '<img src=x onerror="window.__ran=1">.pdf is not a PDF or a picture',
+            "PDF, PNG and JPEG",
+        ),
+    ],
+    ids=["another kind", "a password", "too many pages", "empty", "a name of markup"],
+)
+def test_a_refusal_is_said_in_words(
+    open_tab: Open,
+    browser_name: str,
+    name: str,
+    content: bytes,
+    heading: str,
+    said: str,
+) -> None:
+    tab = open_tab()
+    with app_with(flags={"--max-pages": "2"}) as app:
+        page = home(tab, app)
+        drop(page, (name, content))
+
+        alert = page.get_by_role("alert")
+        expect(alert.get_by_role("heading")).to_have_text(heading)
+        expect(alert).to_contain_text(said)
+        expect(page.get_by_role("button", name="Choose another file")).to_be_visible()
+        assert page.evaluate("window.__ran === undefined")
+        assert page.locator(".cover img").count() == 0
+        if name == "payslip.pdf":
+            assert_no_finding_of_axe(tab)
+            shoot(tab, screenshots(browser_name, "refused-1440-light"))
+    # A refused upload is an answer of the app, which the browser notes.
+    assert [one for one in tab.errors if "status of" not in one] == []
+    assert tab.violations() == []
+
+
+def test_a_file_too_large_is_refused_before_it_is_sent(open_tab: Open) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        # One byte more than is taken, made in the page and not sent to it.
+        data = page.evaluate_handle(
+            """(size) => {
+              const data = new DataTransfer();
+              data.items.add(new File([new Uint8Array(size)], 'annual-accounts.pdf'));
+              return data;
+            }""",
+            100 * 1024**2 + 1,
+        )
+        for event in ("dragenter", "drop"):
+            page.dispatch_event("body", event, {"dataTransfer": data})
+
+        alert = page.get_by_role("alert")
+        expect(alert).to_contain_text("annual-accounts.pdf is too large")
+        expect(alert).to_contain_text("up to 100 MiB")
+    assert not any(
+        request.method == "POST" and request.url.endswith("/api/documents")
+        for request in tab.requests
+    )
+
+
+@pytest.mark.parametrize(
+    ("why", "heading", "command"),
+    [
+        ("no_engine", "No engine is running", True),
+        ("engine_stopped", "The engine stopped", True),
+        ("layout_model_missing", "The layout model is not here", True),
+    ],
+)
+def test_a_reading_that_cannot_run_says_what_to_do(
+    open_tab: Open, browser_name: str, why: str, heading: str, command: bool
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("letter.pdf", scripted([{"open": True}, {"fail": why}])))
+
+        expect(dock_heading(page)).to_have_text(heading)
+        if (command and sys.platform == "darwin") or why == "layout_model_missing":
+            expect(page.locator(".dock code")).not_to_be_empty()
+        expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+        expect(page.get_by_role("button", name="Delete")).to_be_visible()
+        shoot(tab, screenshots(browser_name, f"{why}-1440-light"))
+    assert tab.errors == []
+
+
+def test_an_engine_elsewhere_is_named_while_a_document_is_read(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with standin_engine() as engine:
+        port = engine.url.rsplit(":", 1)[1]
+        # Not a loopback address, and yet nothing leaves this computer.
+        address = EngineAddress(f"http://0.0.0.0:{port}", named=True)
+        with running(address, command=_COMMAND) as app:
+            page = home(tab, app)
+            drop(page, ("statement.pdf", replayed(gate)))
+            step(gate, steps_of(1)[0])
+            sent = page.locator(".sent")
+            expect(sent).to_have_text(f"Pictures of its parts go to 0.0.0.0:{port}")
+            expect(sent).to_be_visible()
+            shoot(tab, screenshots(browser_name, "remote-1440-light"))
+            page.set_viewport_size({"width": 390, "height": 844})
+            expect(sent).to_be_visible()
+            gate.touch()
+            expect(dock_heading(page)).to_have_text(READ)
+            expect(sent).to_contain_text("went to")
+
+
+def test_budgets_hold_while_500_pages_arrive(open_tab: Open, tmp_path: Path) -> None:
+    """C321: at most 12 pictures and 8,000 nodes, also while pages keep coming."""
+    gate = tmp_path / "go"
+    steps: list[object] = [{"open": True}]
+    for number in range(1, 501):
+        steps += a_page(number, 3)
+        if number in (1, 250):
+            steps.append({"gate": f"{gate}.{number}"})
+    steps.append({"finish": True})
+    tab = open_tab()
+    tab.context.add_init_script(COUNT_PICTURES)
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("minutes.pdf", scripted(steps, text_pages(500))))
+        expect(page.locator(".thumb")).to_have_count(500, timeout=60_000)
+        expect(page.locator('.page[data-page="1"]')).to_contain_text(
+            "Part 1 of page 1.", timeout=60_000
+        )
+        assert page.evaluate(NODES) <= 8000
+        step(gate, 1)
+        expect(page.get_by_role("progressbar")).to_have_attribute(
+            "aria-valuenow", "250", timeout=60_000
+        )
+        page.locator(".thumb").nth(200).click()
+        expect(page.locator('.page[data-page="201"]')).to_contain_text(
+            "Part 1 of page 201.", timeout=60_000
+        )
+        assert page.evaluate(NODES) <= 8000
+        assert page.evaluate("window.__most") <= 12
+        step(gate, 250)
+        expect(dock_heading(page)).to_have_text(SOUND, timeout=60_000)
+        assert page.evaluate(NODES) <= 8000
+        assert page.evaluate("window.__most") <= 12
+    assert tab.errors == []
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1440, 390])
+def test_each_state_is_drawn(
+    open_tab: Open,
+    browser_name: str,
+    tmp_path: Path,
+    width: int,
+    theme: str,
+) -> None:
+    """The screenshots that are looked at beside the design's."""
+    gate = tmp_path / "go"
+    tab = open_tab(width=width, height=900 if width > 1000 else 844, color_scheme=theme)
+
+    def shot(name: str) -> None:
+        tab.page.evaluate("document.fonts.ready")
+        shoot(tab, screenshots(browser_name, f"{name}-{width}-{theme}"))
+
+    with app_with() as app:
+        page = home(tab, app)
+        shot("home")
+        drag(page, "dragenter", [("a.pdf", b"")])
+        shot("home-drag-over")
+        drag(page, "dragleave", [("a.pdf", b"")])
+
+        drop(page, ("statement-march.pdf", replayed(gate)))
+        expect(page.locator(".thumb")).to_have_count(3)
+        shot("opened")
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, laid_out + 6))
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        shot("reading-midway")
+        if width < 1000:
+            page.get_by_role("button", name="Page", exact=True).click()
+            expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+            shot("reading-the-page")
+            page.get_by_role("button", name="Text", exact=True).click()
+        step(gate, *range(laid_out + 6, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        page.get_by_role("button", name="Stop").click()
+        expect(dock_heading(page)).to_have_text("You stopped the reading")
+        shot("stopped")
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("region", name="Your documents")).to_be_visible()
+        shot("home-with-documents")
+        assert_no_finding_of_axe(tab)
+
+        drop(page, ("payslip.pdf", locked_pdf()))
+        expect(page.get_by_role("alert")).to_be_visible()
+        shot("refused")
+    assert [one for one in tab.errors if "status of" not in one] == []

@@ -1,9 +1,13 @@
 // The frame of the app: which of its views is shown. The home page says what the app
-// knows of the engine and holds the documents; `#doc=` in the address opens one. Text
-// is only ever set as text: lit-html writes every value so (C310).
+// knows of the engine and holds the documents; `#doc=` in the address opens one. A
+// file dropped anywhere is given to the app. Text is only ever set as text: lit-html
+// writes every value so (C310).
 
 import { askState, takeKey } from "./api.js";
 import { openHome } from "./home.js";
+import { intake } from "./reading/intake.js";
+import "./reading/panel.js";
+import { watchDrops } from "./reading/take.js";
 import { askAgainIn, screen } from "./state.js";
 import { applyTheme, darkSystem } from "./theme.js";
 import { openViewer } from "./viewer.js";
@@ -17,10 +21,18 @@ let key = takeKey(location, history, sessionStorage);
 let again;
 // The number of the last time it asked, so that an older answer is let go.
 let asked = 0;
+// The most bytes of one document, once the app has said.
+/** @type {number | undefined} */
+let most;
 
 const container = document.createElement("div");
 container.className = "view";
-document.body.append(container);
+// What a file dragged over the page is told, where nothing else says it.
+const drop = document.createElement("div");
+drop.className = "drop";
+drop.setAttribute("aria-hidden", "true");
+drop.textContent = "Drop it to read it.";
+document.body.append(container, drop);
 const send = fetch.bind(window);
 
 /** @type {ReturnType<typeof openHome> | undefined} */
@@ -30,12 +42,44 @@ let leave;
 
 const wanted = () => new URLSearchParams(location.hash.slice(1)).get("doc");
 
+const taking = intake({
+  key: () => key,
+  send,
+  limit: async () => {
+    if (most === undefined) {
+      const found = await askState(key, send);
+      if (found.kind === "state") most = found.state.limits.document_bytes;
+    }
+    return most;
+  },
+  changed: (state) => home?.taking(state),
+  open: (id) => {
+    location.hash = `doc=${encodeURIComponent(id)}`;
+  },
+  noKey: showNoKey,
+});
+
+/** @param {File[]} files */
+function give(files) {
+  // What is being taken in, and what is not, is said on the home page.
+  if (wanted()) location.hash = "";
+  taking.give(files);
+}
+
+watchDrops(window, {
+  over: (on) => document.documentElement.toggleAttribute("data-over", on && !!key),
+  given: (files) => {
+    if (key) give(files);
+  },
+});
+
 async function refresh() {
   clearTimeout(again);
   const number = ++asked;
   const found = await askState(key, send);
   if (number !== asked) return;
   known = found;
+  if (known.kind === "state") most = known.state.limits.document_bytes;
   home?.show(screen(known));
   const wait = askAgainIn(known);
   if (wait !== null) again = setTimeout(refresh, wait);
@@ -50,15 +94,20 @@ function leaveAll() {
   leave = undefined;
 }
 
+/** @param {string | null} holds The key the page asks with. */
+const openIt = (holds) =>
+  openHome({ container, key: holds, send, give, given: taking.state });
+
 /** Show the view the address names. */
 function route() {
   leaveAll();
   const id = wanted();
   if (id && key) {
+    taking.clear();
     leave = openViewer({ container, id, key, send, noKey: showNoKey });
     return;
   }
-  home = openHome({ container, key, send });
+  home = openIt(key);
   home.show(screen(known));
   refresh();
 }
@@ -66,7 +115,8 @@ function route() {
 function showNoKey() {
   leaveAll();
   known = { kind: "no_key" };
-  home = openHome({ container, key: null, send });
+  taking.clear();
+  home = openIt(null);
   home.show(screen(known));
 }
 

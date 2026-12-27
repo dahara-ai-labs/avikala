@@ -16,6 +16,7 @@
  * @property {string} version
  * @property {{ document_bytes: number, pages: number, result_bytes: number }} limits
  * @property {Engine} engine
+ * @property {"until_deleted" | "until_stopped"} [keeps]
  *
  * @typedef {{ kind: "asking" } | { kind: "no_key" } | { kind: "gone" }
  *   | { kind: "state", state: ServerState }} Known
@@ -26,12 +27,18 @@
  * @property {string} lead
  * @property {string} [command]
  * @property {string} [note]
+ * @property {boolean} [choose] A file can be chosen here.
  *
  * @typedef {object} Screen
  * @property {{ sign: "here" | "none", words: string } | null} status
  * @property {string | null} remote Said all the time where the engine is elsewhere.
  * @property {Cover | null} cover
+ * @property {"until_deleted" | "until_stopped"} [keeps] How long what is taken in
+ *   is kept.
  */
+
+// In a headline, where a phone breaks its line.
+export const BREAK = "|";
 
 /**
  * A headline as one line of words, as a screen reader is given it.
@@ -39,7 +46,9 @@
  * @param {string[][]} title
  */
 export function headline(title) {
-  return title.map((parts) => parts.join("").trim()).join(" ");
+  const line = (/** @type {string[]} */ parts) =>
+    parts.filter((part) => part !== BREAK).join("");
+  return title.map((parts) => line(parts).trim()).join(" ");
 }
 
 /** How long it waits before it asks again for an engine that is not ready. */
@@ -84,8 +93,21 @@ function notAnswering(engine) {
   };
 }
 
-/** @param {Engine} engine @returns {Screen} */
-function withEngine(engine) {
+/** @param {ServerState["limits"]} limits @returns {Cover} */
+function dropHere(limits) {
+  return {
+    title: [
+      ["Dr", "op a"],
+      ["docu", "ment ", BREAK, "here."],
+    ],
+    lead: "",
+    choose: true,
+    note: `PDF, PNG or JPEG, up to ${Math.floor(limits.document_bytes / 1024 ** 2)} MiB and ${limits.pages.toLocaleString("en-US")} pages.`,
+  };
+}
+
+/** @param {ServerState} state @returns {Screen} */
+function withEngine({ engine, limits, keeps }) {
   const elsewhere = engine.on_this_computer
     ? null
     : `Pictures of the regions of a document go to ${engine.host}.`;
@@ -94,6 +116,7 @@ function withEngine(engine) {
       status: { sign: "none", words: "No engine is running." },
       remote: elsewhere,
       cover: noEngine(engine),
+      keeps,
     };
   }
   if (engine.state === "not_answering") {
@@ -101,6 +124,7 @@ function withEngine(engine) {
       status: { sign: "none", words: "The engine does not answer." },
       remote: elsewhere,
       cover: notAnswering(engine),
+      keeps,
     };
   }
   return {
@@ -111,14 +135,8 @@ function withEngine(engine) {
           words: "Everything is read on this computer, and nothing leaves it.",
         },
     remote: elsewhere,
-    cover: {
-      title: [
-        ["Eng", "ine "],
-        ["rea", "dy."],
-      ],
-      lead: "To see a document beside its text, open a sample below, or start the app with a document and its result.",
-      command: "slm-ocr app DOCUMENT --result RESULT.json",
-    },
+    cover: dropHere(limits),
+    keeps,
   };
 }
 
@@ -126,7 +144,7 @@ function withEngine(engine) {
 export function screen(known) {
   switch (known.kind) {
     case "state":
-      return withEngine(known.state.engine);
+      return withEngine(known.state);
     case "no_key":
       return {
         status: null,
@@ -231,11 +249,23 @@ export function verdict({ findings, checks }) {
  * Where a document of the list stands, in a few words.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[] }} listed
+ *   checks: Check[], pages: number, pages_read?: number }} listed
  */
 export function listedWords(listed) {
-  if (listed.state === "failed") return "Not opened";
-  if (listed.state !== "finished") return "Opening";
+  const { pages, pages_read: read = 0 } = listed;
+  const of = `${read} of ${pages} ${pages === 1 ? "page" : "pages"}`;
+  switch (listed.state) {
+    case "failed":
+      return pages ? `The reading stopped, ${of} read` : "Not opened";
+    case "opening":
+      return "Opening";
+    case "waiting":
+      return "Waiting for its turn";
+    case "reading":
+      return `Being read, ${of}`;
+    case "stopped":
+      return `Stopped, ${of} read`;
+  }
   const count = places(listed.findings);
   if (count) return `${count} ${count === 1 ? "place needs" : "places need"} a look`;
   return listed.checks.some((check) => check.state !== "done")
@@ -243,13 +273,18 @@ export function listedWords(listed) {
     : "No problem found";
 }
 
-/** @type {Record<import("./types.js").DocumentError["code"], (name: string) => string>} */
+/** @param {string} name */
+const notOpened = (name) => `${name} could not be opened`;
+
+// The headlines of the ways a document is not opened; one that could not be read
+// is said in the panel of its own (reading/words.js).
+/** @type {Partial<Record<import("./types.js").DocumentError["code"], (name: string) => string>>} */
 const REFUSED = {
   document_too_large: (name) => `${name} is too large`,
   unsupported_document_type: (name) => `${name} is not a PDF or a picture`,
   unreadable_document: (name) => `${name} cannot be opened`,
   too_many_pages: (name) => `${name} has too many pages`,
-  processing_failed: (name) => `${name} could not be opened`,
+  processing_failed: notOpened,
   result_too_large: (name) => `The result of ${name} is too large`,
   result_invalid: (name) => `${name} has no result`,
   result_mismatch: (name) => `The result is not of ${name}`,
@@ -261,5 +296,5 @@ const REFUSED = {
  * @returns {{ title: string, lead: string }}
  */
 export function refusal(name, { code, message }) {
-  return { title: (REFUSED[code] ?? REFUSED.processing_failed)(name), lead: message };
+  return { title: (REFUSED[code] ?? notOpened)(name), lead: message };
 }

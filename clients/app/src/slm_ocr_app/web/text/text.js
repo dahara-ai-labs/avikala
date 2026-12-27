@@ -74,10 +74,13 @@ function drawBlock(block, element) {
   }
 }
 
-/** What an element holds. @param {Element} element */
-function content(element) {
-  if (element.status === "waiting")
-    return html`<div class="unread" role="img" aria-label="Not read yet"></div>`;
+/** What an element holds. @param {Element} element @param {boolean} live */
+function content(element, live) {
+  if (element.status === "waiting") {
+    return live
+      ? html`<div class="unread" role="img" aria-label="Not read yet"></div>`
+      : html`<p class="nothing">${icon("minus")} Not read</p>`;
+  }
   if (element.status === "failed") {
     return html`<div class="part-failed field" data-kind="failed">${sign("failed")}
       <span>This part could not be read. Look at it on the page.</span></div>`;
@@ -98,6 +101,9 @@ function content(element) {
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
  * @property {boolean} away Whether the app is not answering.
+ * @property {"waiting" | "reading" | "done" | "failed"} [state] The page's.
+ * @property {boolean} [live] Whether the document is still being read.
+ * @property {(at: number) => boolean} [fresh] Whether a part was read just now.
  */
 
 /**
@@ -117,6 +123,7 @@ function part(page, at, element, choosing) {
     type,
     choosing.chosen(at) ? "chosen" : "",
     choosing.hovered(at) ? "hover" : "",
+    choosing.fresh?.(at) ? "fresh" : "",
   ].join(" ");
   return html`<div class=${classes} role="group" tabindex=${choosing.stop === at ? "0" : "-1"}
     aria-label=${`${TYPES[type]}, page ${page}${failed ? ", not read" : ""}`}
@@ -129,7 +136,7 @@ function part(page, at, element, choosing) {
       choosing.choose(at);
     }}
     @pointerenter=${() => choosing.hover(at)}
-    @pointerleave=${() => choosing.hover(null)}>${content(element)}</div>`;
+    @pointerleave=${() => choosing.hover(null)}>${content(element, choosing.live ?? false)}</div>`;
 }
 
 /**
@@ -142,11 +149,19 @@ function part(page, at, element, choosing) {
  */
 export function pageText(number, total, data, choosing) {
   const unread = data?.elements.filter((element) => element.status === "failed").length;
-  const told = unread ? `${unread} not read` : "";
+  const state = choosing.state ?? "done";
+  const where = { waiting: "waiting", reading: "being read", failed: "not read" };
+  const told = state === "done" ? (unread ? `${unread} not read` : "") : where[state];
   const folio = html`<p class="folio">
     <strong><span class="away">Page </span>${number}</strong>
     <span class="quiet">${total > 1 ? `of ${total}${told ? ", " : ""}` : ""}${told}</span>
   </p>`;
+  // A page that has not been looked at yet has nothing to show but its number.
+  if (state === "waiting" && data) return folio;
+  if (state === "failed" && data && data.elements.length === 0) {
+    return html`${folio}
+      <p class="nothing">${icon("minus")} This page was not read.</p>`;
+  }
   if (!data) {
     return html`${folio}
       ${

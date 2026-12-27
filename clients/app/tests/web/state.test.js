@@ -16,6 +16,7 @@ function engine(state, more = {}) {
     kind: "state",
     state: {
       engine: { state, host: "127.0.0.1:18080", on_this_computer: true, ...more },
+      limits: { document_bytes: 104_857_600, pages: 500, result_bytes: 67_108_864 },
     },
   };
 }
@@ -39,8 +40,10 @@ test("with an engine here, nothing leaves the computer", () => {
     words: "Everything is read on this computer, and nothing leaves it.",
   });
   assert.equal(remote, null);
-  // No engine has to be started: what is left is to open something.
-  assert.equal(cover.command, "slm-ocr app DOCUMENT --result RESULT.json");
+  // No engine has to be started: what is left is to give it a document.
+  assert.equal(cover.choose, true);
+  assert.equal(cover.command, undefined);
+  assert.equal(cover.note, "PDF, PNG or JPEG, up to 100 MiB and 500 pages.");
 });
 
 for (const state of ["ready", "not_answering"]) {
@@ -149,7 +152,7 @@ test("each headline reads as words, however it is broken into lines", () => {
   ].map((known) => headline(screen(known).cover.title));
 
   assert.deepEqual(headlines, [
-    "Engine ready.",
+    "Drop a document here.",
     "No engine yet.",
     "No answer.",
     "No key here.",

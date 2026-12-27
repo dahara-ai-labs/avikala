@@ -113,3 +113,68 @@ export async function askState(key, send) {
   if (found.kind === "ok") return { kind: "state", state: found.value };
   return { kind: found.kind === "no_key" ? "no_key" : "gone" };
 }
+
+// As much of a name as a header holds; the app shows no more.
+const NAME = 500;
+// Half of a character, which cannot be written into a header.
+const HALF = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+/**
+ * Give a document to the app: its bytes as the request's body, and its name in a
+ * header (the interface of the milestone 14 breakdown).
+ *
+ * @param {string | null} key
+ * @param {typeof fetch} send
+ * @param {File} file
+ * @returns {Promise<{ kind: "ok", id: string }
+ *   | { kind: "refused", error: import("./types.js").DocumentError }
+ *   | { kind: "no_key" | "gone" }>}
+ */
+export async function upload(key, send, file) {
+  if (!key) return { kind: "no_key" };
+  const name = [...file.name.replace(HALF, "\ufffd")].slice(0, NAME).join("");
+  const sent = asking(key);
+  try {
+    const answer = await send("/api/documents", {
+      ...sent,
+      method: "POST",
+      headers: {
+        ...sent.headers,
+        "Content-Type": "application/octet-stream",
+        "X-Document-Name": encodeURIComponent(name),
+      },
+      body: file,
+    });
+    if (answer.status === 401) return { kind: "no_key" };
+    const said = await answer.json();
+    if (answer.ok) return { kind: "ok", id: said.id };
+    return said.error?.code ? { kind: "refused", error: said.error } : { kind: "gone" };
+  } catch {
+    return { kind: "gone" };
+  }
+}
+
+/**
+ * Ask the app to change something: stop a reading, read again, delete.
+ *
+ * @param {string | null} key
+ * @param {typeof fetch} send
+ * @param {"POST" | "DELETE"} method
+ * @param {string} path
+ * @returns {Promise<{ kind: "ok" | "no_key" | "missing" | "elsewhere" | "gone" }
+ *   | { kind: "failed", message: string }>}
+ */
+export async function act(key, send, method, path) {
+  if (!key) return { kind: "no_key" };
+  try {
+    const answer = await send(path, { ...asking(key), method });
+    if (answer.ok) return { kind: "ok" };
+    if (answer.status === 401) return { kind: "no_key" };
+    if (answer.status === 404) return { kind: "missing" };
+    if (answer.status === 409) return { kind: "elsewhere" };
+    const said = await answer.json();
+    return { kind: "failed", message: String(said.error ?? "") };
+  } catch {
+    return { kind: "gone" };
+  }
+}

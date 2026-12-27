@@ -1,0 +1,235 @@
+/* What is about taking a document in and watching it being read (DESIGN.md). */
+
+/* The choice of a file, in the cover's own row. */
+.cover .button.main {
+  min-height: 50px;
+  padding: 0 24px;
+  font-size: 1.125rem;
+}
+
+.narrow {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .narrow {
+    display: inline;
+  }
+}
+
+/* A document over the page brings the words into focus. */
+.cover.takes {
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+
+html[data-over] .cover.takes {
+  background: var(--ink);
+  color: var(--panel);
+
+  h1 span {
+    font-family: var(--display);
+  }
+
+  .button.main {
+    background: var(--panel);
+    color: var(--ink);
+    border-color: var(--panel);
+  }
+}
+
+/* Where the page holds something else, the same words stand over it. */
+.drop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  align-content: center;
+  padding: clamp(16px, 4vw, 56px);
+  background: var(--ink);
+  color: var(--panel);
+  font: clamp(3.25rem, 11vw, 10rem) / 0.9 var(--display);
+  letter-spacing: -0.04em;
+  pointer-events: none;
+}
+
+html[data-over] .drop {
+  display: grid;
+}
+
+html[data-over]:has(.cover.takes) .drop {
+  display: none;
+}
+
+/* The shelf's own things. */
+.issues li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+
+  a {
+    width: 100%;
+  }
+
+  .bin {
+    margin-left: 94px;
+  }
+}
+
+.link {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  font-size: var(--text-s);
+}
+
+.notice {
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.issues .notice {
+  margin: 0 0 12px;
+}
+
+/* The question before something is removed for good. */
+dialog.ask {
+  width: min(32rem, calc(100vw - 32px));
+  padding: 24px;
+  border: 2px solid var(--ink);
+  background: var(--panel);
+  color: var(--ink);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.55);
+  }
+
+  h2 {
+    font: var(--head-s) / 1.15 var(--display);
+    letter-spacing: -0.012em;
+    overflow-wrap: anywhere;
+    margin-bottom: 10px;
+  }
+
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--s2);
+    margin-top: 20px;
+  }
+}
+
+/* How far the reading is: a part of the bar for each page. */
+.dock .bar {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  height: 6px;
+  margin-bottom: 14px;
+  background: transparent;
+
+  /* biome-ignore lint/style/noDescendingSpecificity: another element's. */
+  span {
+    flex: 1;
+    background: var(--line);
+    transition: background var(--quick) var(--ease);
+  }
+
+  [data-state="reading"] {
+    background: var(--line-strong);
+  }
+
+  [data-state="done"] {
+    background: var(--ink);
+  }
+
+  /* One bar for a long document. */
+  &:has(.done) {
+    background: var(--line);
+
+    .done {
+      flex: none;
+      background: var(--ink);
+    }
+  }
+}
+
+.dock .head h2:focus {
+  outline: 0;
+}
+
+.dock .command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 12px;
+  border: 2px solid var(--ink);
+
+  code {
+    min-width: 0;
+    padding: 0 14px;
+    font: var(--text-s) / 34px var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .button {
+    border-width: 0 0 0 2px;
+  }
+}
+
+.progress {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app .sent {
+  padding: 5px 10px;
+  background: var(--ink);
+  color: var(--panel);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* The masthead has no room for them beside the name on a narrow screen. */
+@media (max-width: 899px) {
+  .app .masthead:has(.sent) {
+    flex-wrap: wrap;
+  }
+
+  .app .sent {
+    order: 8;
+    width: 100%;
+    margin-bottom: 6px;
+  }
+
+  .app .masthead .progress {
+    display: none;
+  }
+}
+
+/* Text appears from left to right as it is read: the one thing that moves by
+   itself. Reduced motion takes it away (shell.css). */
+.part.fresh > * {
+  animation: arrive 190ms var(--ease);
+}
+
+@keyframes arrive {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}

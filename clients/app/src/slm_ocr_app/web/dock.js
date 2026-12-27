@@ -18,6 +18,9 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
  * @property {() => void} showFirst
+ * @property {unknown} [reading] The panel of a document that is not read to its end.
+ * @property {unknown} [after] What can be done with a whole document.
+ * @property {boolean} [live] Whether it is still being read.
  */
 
 /** A headline. One that holds a figure is not set in the display face, whose 1 looks
@@ -26,14 +29,17 @@ const headline = (text) =>
   html`<h2 class=${/\d/.test(text) ? "counted" : ""}>${text}</h2>`;
 
 /** @param {Told} told */
-function ofNothing({ document, showFirst }) {
+function ofNothing({ document, showFirst, reading, after }) {
+  // Nothing is said to have been found, or not, of a reading that has not ended.
+  if (reading) return reading;
   const { head, text, first } = verdict(document);
   return html`<div class="head">${headline(head)}</div>
     <p>${marked(text)}</p>
     ${
-      first
+      first || after
         ? html`<div class="acts">
-          <button class="button main" type="button" @click=${showFirst}>Show the first</button>
+          ${first ? html`<button class="button main" type="button" @click=${showFirst}>Show the first</button>` : nothing}
+          ${after ?? nothing}
         </div>`
         : nothing
     }`;
@@ -58,7 +64,7 @@ function peek([x0, , x1]) {
 }
 
 /** @param {Told & { chosen: NonNullable<Told["chosen"]> }} told */
-function ofElement({ chosen, marked: checked, larger, pictured, showLarger }) {
+function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live }) {
   const { element, page } = chosen;
   const whole = element.whole_page === true;
   const zoom =
@@ -80,7 +86,9 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger }) {
   }
   const said =
     element.status === "waiting"
-      ? "Not read yet."
+      ? live
+        ? "Not read yet."
+        : "This part was not read."
       : whole
         ? "This page was read in one go, so where this stands on it is not known."
         : checked

@@ -13,8 +13,11 @@
  * @typedef {object} DocumentError Why a document is failed.
  * @property {"document_too_large" | "unsupported_document_type"
  *   | "unreadable_document" | "too_many_pages" | "processing_failed"
- *   | "result_too_large" | "result_invalid" | "result_mismatch"} code
+ *   | "result_too_large" | "result_invalid" | "result_mismatch"
+ *   | "no_engine" | "engine_not_answering" | "engine_stopped"
+ *   | "engine_wrong_model" | "layout_model_missing"} code
  * @property {string} message
+ * @property {string} [command] What to run in a terminal to put it right.
  *
  * @typedef {object} ReadBy
  * @property {string} recogniser
@@ -42,6 +45,8 @@
  * @property {true} [made_up]
  * @property {DocumentState} state
  * @property {DocumentError} [error]
+ * @property {"person" | "app"} [stopped_by]
+ * @property {string} [sent_to] The host that pictures of its regions go to.
  * @property {number} revision
  * @property {number[]} changed
  * @property {ReadBy} [read_by]
@@ -56,8 +61,10 @@
  * @property {true} [made_up]
  * @property {DocumentState} state
  * @property {DocumentError} [error]
+ * @property {"person" | "app"} [stopped_by]
  * @property {ReadBy} [read_by]
  * @property {number} pages
+ * @property {number} [pages_read] For a document read here.
  * @property {Counts} findings
  * @property {Check[]} checks
  *
