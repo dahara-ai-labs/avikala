@@ -33,7 +33,9 @@ function found(desk) {
     (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
   );
   const shown =
-    kinds.length === 1 ? sign(kinds[0]) : icon(!count && missed ? "none" : "list");
+    kinds.length === 1
+      ? sign(kinds[0])
+      : icon(!count && (missed || findings.could_not_be_judged) ? "none" : "list");
   const all = count && missed ? `${words}. Not everything was checked` : words;
   return html`<button class="button plain status" type="button" aria-label=${all}
     aria-expanded=${String(desk.listing)} @click=${() => desk.list(!desk.listing)}>
