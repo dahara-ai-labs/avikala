@@ -11,6 +11,8 @@ requires-python = "==3.12.*"
 dependencies = [
     # Fetches the benchmarks' datasets.
     "httpx>=0.29.0",
+    # Draws on the pages the blind comparison's reader is given.
+    "pillow>=13.0.0",
     "pydantic>=2.14.4",
     # The pipeline, called as a library.
     "slm-ocr",

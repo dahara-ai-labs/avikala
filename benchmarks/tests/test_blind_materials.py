@@ -1,0 +1,152 @@
+"""What the reader of a blind comparison is given, made from made-up pages."""
+
+import json
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from slm_ocr_bench.blind import materials
+
+_PAGES = [f"made_up/page.{n}.pdf" for n in range(6)]
+
+
+def _pdfs(root: Path) -> None:
+    (root / "made_up").mkdir(parents=True)
+    for page in _PAGES:
+        Image.new("RGB", (200, 300), "white").save(root / page, "PDF")
+
+
+def _outputs(folder: Path, text: str, pages: list[str] = _PAGES) -> Path:
+    (folder / "made_up").mkdir(parents=True)
+    for page in pages:
+        (folder / page.replace(".pdf", ".md")).write_text(text)
+    return folder
+
+
+def test_placeholders_are_made_the_same() -> None:
+    text = (
+        "A &amp; B\\_1\n\n<!-- image -->\n\n\n<!-- formula-not-decoded -->\n"
+        "<!-- element p1-e2 failed -->"
+    )
+
+    assert materials.neutral_markdown(text) == (
+        "A & B_1\n\n[formula not read]\n[a part not read]\n"
+    )
+
+
+def test_each_page_gets_a_hidden_number_and_its_converters_hidden_letters() -> None:
+    key = materials.assign_sides(_PAGES, ["first", "second"], seed=3)
+
+    assert key == materials.assign_sides(_PAGES, ["first", "second"], seed=3)
+    assert sorted(entry["page"] for entry in key.values()) == _PAGES
+    assert list(key) == [f"{n:02}" for n in range(1, 7)]
+    assert all(set(e["outputs"]) == {"X", "Y"} for e in key.values())
+    assert all(
+        sorted(e["outputs"].values()) == ["first", "second"] for e in key.values()
+    )
+    # The letters do not stand for one converter throughout.
+    assert len({entry["outputs"]["X"] for entry in key.values()}) == 2
+
+
+def test_hiding_gives_the_reader_pictures_and_unnamed_outputs(tmp_path: Path) -> None:
+    pdfs, run = tmp_path / "pdfs", tmp_path / "run"
+    _pdfs(pdfs)
+    outputs = {
+        "alpha": _outputs(tmp_path / "alpha", "one <!-- image -->"),
+        "beta": _outputs(tmp_path / "beta", "two", _PAGES[1:]),
+    }
+
+    missing = materials.hide(_PAGES, outputs, pdfs, run, seed=3)
+
+    assert missing == [("beta", _PAGES[0])]
+    given = sorted(path.name for path in (run / "reader").iterdir())
+    assert given == [
+        f"{n:02}{end}" for n in range(1, 7) for end in (".X.md", ".Y.md", ".png")
+    ]
+    key = json.loads((run / "key.json").read_text())
+    for number, entry in key.items():
+        for letter, converter in entry["outputs"].items():
+            text = (run / "reader" / f"{number}.{letter}.md").read_text()
+            if (converter, entry["page"]) == ("beta", _PAGES[0]):
+                assert text == "\n"
+            else:
+                assert text == {"alpha": "one\n", "beta": "two\n"}[converter]
+
+
+def test_a_key_is_not_drawn_again_over_readings(tmp_path: Path) -> None:
+    pdfs, run = tmp_path / "pdfs", tmp_path / "run"
+    _pdfs(pdfs)
+    outputs = {"alpha": _outputs(tmp_path / "alpha", "one")}
+    materials.hide(_PAGES, outputs, pdfs, run, seed=3)
+
+    with pytest.raises(FileExistsError):
+        materials.hide(_PAGES, outputs, pdfs, run, seed=4)
+
+
+def _result(elements: list[dict[str, object]], markdown: str) -> str:
+    return json.dumps(
+        {
+            "schema_version": "1.0.0",
+            "pages": [{"number": 1, "width": 200, "height": 300, "unit": "point"}],
+            "markdown": markdown,
+            "elements": elements,
+        }
+    )
+
+
+def _element(n: int, kind: str, text: str | None) -> dict[str, object]:
+    element: dict[str, object] = {
+        "id": f"e{n}",
+        "type": kind,
+        "page": 1,
+        "bounding_box": [0.1, 0.1 * n, 0.9, 0.1 * n + 0.08],
+        "reading_order": n,
+        "status": "succeeded" if text is not None else "failed",
+    }
+    if text is None:
+        element["error"] = {"message": "made up"}
+    else:
+        element["text"] = text
+    return element
+
+
+def test_regions_are_numbered_cut_out_and_listed(tmp_path: Path) -> None:
+    pdfs, parsed, run = tmp_path / "pdfs", tmp_path / "parsed", tmp_path / "run"
+    _pdfs(pdfs)
+    (parsed / "made_up").mkdir(parents=True)
+    elements = [
+        _element(1, "paragraph", "some words"),
+        _element(2, "page_footer", "a footer"),
+        _element(3, "paragraph", None),
+        _element(4, "paragraph", ""),
+        _element(5, "figure", ""),
+    ]
+    (parsed / "made_up/page.0.result.json").write_text(_result(elements, "x"))
+    (parsed / "made_up/page.1.result.json").write_text(_result([], ""))
+
+    silent = materials.region_materials(_PAGES[:3], parsed, pdfs, run, seed=1)
+
+    regions = json.loads((run / "regions.json").read_text())
+    assert [(r["type"], r["furniture"]) for r in regions] == [
+        ("paragraph", False),
+        ("page_footer", True),
+    ]
+    assert all(Path(r["crop"]).is_file() for r in regions)
+    index = json.loads((run / "index.json").read_text())
+    numbers = {page: n for n, page in index.items()}
+    listing = (run / "boxed" / f"{numbers[_PAGES[0]]}.regions.txt").read_text()
+    assert listing.split("\n\n") == [
+        "[1] (paragraph) some words",
+        "[2] (page_footer) a footer",
+        "[3] (paragraph) NOT READ: the tool reports a failure",
+        "[4] (paragraph) EMPTY TEXT",
+        "[5] (figure) no text written\n",
+    ]
+    assert (run / "boxed" / f"{numbers[_PAGES[0]]}.png").is_file()
+    assert (run / "boxed" / f"{numbers[_PAGES[0]]}_clean.png").is_file()
+    assert sorted((s["page"], s["what"]) for s in silent) == [
+        (_PAGES[0], "region 4 (paragraph) has empty text"),
+        (_PAGES[1], "no element on the page"),
+        (_PAGES[2], "no result"),
+    ]

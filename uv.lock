@@ -1779,6 +1779,7 @@ version = "0.0.0"
 source = { editable = "benchmarks" }
 dependencies = [
     { name = "httpx" },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "slm-ocr" },
     { name = "slm-ocr-modal" },
@@ -1787,6 +1788,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "slm-ocr", editable = "core" },
     { name = "slm-ocr-modal", editable = "targets/modal" },
