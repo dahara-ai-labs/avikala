@@ -192,6 +192,74 @@ A region whose label mapping has `kind = None` is not sent to the recogniser and
 
 `--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed region and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
+## Tables as a grid, and their checks
+
+Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
+
+```python
+from slm_ocr.pipeline.table_check import check_result
+from slm_ocr.pipeline.tables import column_reading, tables_of
+
+report = check_result(result)  # a slm_ocr.result.Result
+
+for found in tables_of(result):
+    if found.table is not None:
+        for number in range(found.table.column_count):
+            column = column_reading(found.table, number)
+```
+
+| Function | Gives |
+|---|---|
+| `tables.tables_of(result)` | An `ElementTable` for each element that is a table or holds one, in reading order: the `element` (its `id`, `page` and `bounding_box`) and its `table`, `None` if it was not read. A table is an element of type `table`, or one of HTML that starts with a table's tag. |
+| `table_grid.read_table(text, text_format)` | The `Table` of an HTML or Markdown text, or `None`. |
+| `tables.column_reading(table, column)` | The `Column`: what one column holds, read as numbers. |
+| `tables.heading_rows(table)` | How many rows at the top head the columns. |
+| `numbers.read_number(text)` | A `Number`, an `Ambiguous` one, or `None`. |
+| `numbers.decimal_mark_of(table, columns)` | `.` or `,` if the numbers of those columns show which is the decimal mark. |
+| `table_check.check_result(result)`, `check_table(table)` | The findings and totals, for a result or one table. |
+
+Rows and columns of a table count from 0, and those of a finding or a total from 1. None of these raises for what a table holds.
+
+### A table
+
+`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
+
+### A number, and a column
+
+A `Number` has its `value` (a `Decimal`, as written: `12 %` is 12), `places`, `percent`, `currency` (the sign or code, or empty) and `marker` (`CR` or `DR`, which does not sign the value). An `Ambiguous` one has the two readings, `grouped` and `decimal`, and its `mark`.
+
+| A column's field | |
+|---|---|
+| `heading` | The texts of the heading rows over it. |
+| `cells` | Each cell that starts in it below the headings: `row`, `text`, `certainty` and `number`. |
+| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
+| `decimal_mark` | `.` or `,` if the column settles it. |
+| `currency` | The sign or code written with the numbers, or else in the heading; empty if none, `None` if several. |
+| `percent` | Whether the numbers are all percentages. |
+| `scale` | What the heading or the caption says to multiply the values by: `1`, `1000`, `1000000` and so on, as for *in thousands*, `€m` or `₹ Cr`; `None` if they say something that is not understood. The values are as written, not multiplied. |
+
+### The report
+
+It holds `tables` (how many were checked), `not_read` (the IDs of the elements that hold a table that was not), `findings` and `totals`. Each entry has its `element_id`, `page` and `bounding_box`.
+
+| A finding's field | |
+|---|---|
+| `reason` | The kind: `total_does_not_add_up`, `row_length`, `header_mismatch`, `cut_off`, `span_overlap` or `two_numbers`. |
+| `rows`, `columns` | Where; `columns` is empty for a finding about a row. |
+| `message` | The sentence. It quotes no words of the document. |
+| `expected`, `found` | What would be right, and what is there. |
+
+| A stated total's field | |
+|---|---|
+| `answer` | `holds`, `does_not_hold` (also a finding) or `not_judged`. |
+| `sums` | `rows` for a total of values above or below it, `columns` for one of values beside it. |
+| `row`, `column` | The cell that states it. |
+| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. |
+| `added` | The rows, or columns, of the values in `sum`. |
+| `why`, `why_not` | Why it was not judged, as a code of `table_check.Why` and as a sentence; `null` otherwise. |
+
+The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
+
 ## What the Markdown is safe against
 
 Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. They are still elements of the result.
