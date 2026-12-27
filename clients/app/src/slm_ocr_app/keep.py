@@ -1,14 +1,15 @@
 """What the app keeps on this computer, in a folder of the user's own that they
 alone can read (C315): ``SLM_OCR_APP_DIR``, or ``~/.local/share/slm-ocr/app``.
 
+    <folder>/<hash of the document>/<file>
     <folder>/<hash of the document>/<hash of the result>/<file>
 
-A document that is read again has another result, so what was kept beside the
-old one stays beside it. Hashes are the only names that come from anywhere: no
-name of a file or string of a document is ever part of a path.
-
-Only what corrections need is here. Task 14.5 takes this module over, and keeps
-the document, its result and its report in the same folders.
+The first holds a document that the app took in: the document itself, what the
+app says of it, and what was read of it while it is not finished. The second holds
+a result and its report, and the corrections of that result. A document that is
+read again has another result, so what was kept beside the old one stays beside
+it. Hashes are the only names that come from anywhere: no name of a file or
+string of a document is ever part of a path.
 
 A file is written whole beside the old one, flushed to the disk, and then put in
 its place, so that at every moment there is either the old file or the new one,
@@ -17,8 +18,10 @@ and what was answered as saved is still there if the app or the computer stops.
 
 import contextlib
 import errno
+import hashlib
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Generator, Mapping
 from pathlib import Path
@@ -31,6 +34,18 @@ except ImportError:  # pragma: no cover - Windows, where the app is not tested
 FOLDER_VARIABLE = "SLM_OCR_APP_DIR"
 
 _HASH = re.compile(r"sha256:([0-9a-f]{64})")
+_HASHED = re.compile(r"[0-9a-f]{64}")
+
+# Where a document that is being taken in is written, and what a folder that is
+# being removed is renamed to; neither is the name of a document.
+_INCOMING = ".incoming"
+_DELETED = ".deleted-"
+
+# What says of a document's folder that the document is there to be listed.
+ABOUT = "about.json"
+
+# What is locked while the app reads a document, or means to.
+_READING = "reading.lock"
 
 # What a filesystem that cannot flush a folder says.
 _CANNOT_FLUSH = (errno.EINVAL, errno.ENOTSUP, errno.EBADF)
@@ -95,6 +110,95 @@ def _private(folder: Path) -> None:
     _flush_folder(folder.parent)
 
 
+class Claim:
+    """A hold on a document, which no other app has at the same time."""
+
+    def __init__(self, opened: int) -> None:
+        self._opened = opened
+
+    def release(self) -> None:
+        if self._opened >= 0:
+            os.close(self._opened)  # Which lets the lock go.
+            self._opened = -1
+
+
+class Journal:
+    """A file that is added to a line at a time. A line that was added is there
+    if the app is killed; ``to_disk`` makes it there if the computer stops."""
+
+    def __init__(self, opened: int, folder: Path) -> None:
+        self._opened = opened
+        self._folder = folder
+
+    def add(self, line: bytes) -> None:
+        """``line``, which holds no newline; ``NotKeptError``."""
+        left = memoryview(line + b"\n")
+        try:
+            while left:
+                left = left[os.write(self._opened, left) :]
+        except OSError as error:
+            raise NotKeptError(_why(error, self._folder)) from None
+
+    def to_disk(self) -> None:
+        try:
+            _flush(self._opened)
+        except OSError as error:
+            raise NotKeptError(_why(error, self._folder)) from None
+
+    def close(self) -> None:
+        if self._opened >= 0:
+            os.close(self._opened)
+            self._opened = -1
+
+
+class Incoming:
+    """A document that is being taken in: written to a file of its own as its
+    bytes come, and hashed. ``keep_as`` puts it where it belongs; a document
+    that is not kept leaves nothing."""
+
+    def __init__(self, keep: "Keep", opened: int, path: Path) -> None:
+        self._keep = keep
+        self._opened = opened
+        self._hash = hashlib.sha256()
+        self.path = path
+        """Where it is until it is kept."""
+        self.size = 0
+
+    @property
+    def sha256(self) -> str:
+        """``sha256:`` and the hash of what has come."""
+        return f"sha256:{self._hash.hexdigest()}"
+
+    def write(self, chunk: bytes) -> None:
+        """``NotKeptError`` if it cannot be written."""
+        left = memoryview(chunk)
+        try:
+            while left:
+                left = left[os.write(self._opened, left) :]
+        except OSError as error:
+            raise NotKeptError(_why(error, self._keep.folder)) from None
+        self._hash.update(chunk)
+        self.size += len(chunk)
+
+    def keep_as(self, name: str) -> None:
+        """Put it in the folder of the document it is, under ``name``."""
+        target = self._keep.file(self.sha256, name)
+        try:
+            _flush(self._opened)
+            self._keep.make_folder(target.parent)
+            self.path.replace(target)
+            _flush_folder(target.parent)
+        except OSError as error:
+            raise NotKeptError(_why(error, self._keep.folder)) from None
+        self.path = target
+
+    def close(self) -> None:
+        if self.path.parent.name == _INCOMING:
+            with contextlib.suppress(OSError):
+                self.path.unlink()
+        os.close(self._opened)
+
+
 class Keep:
     """The files kept under ``folder``, which is made when first written to. A
     folder that is there already keeps its own permissions; every folder and file
@@ -105,19 +209,24 @@ class Keep:
 
     def path(self, document: str, result: str, name: str) -> Path:
         """Where the file ``name`` of this result of this document is."""
-        parts: list[str] = []
-        for hashed in (document, result):
-            found = _HASH.fullmatch(hashed)
-            if found is None:
-                raise ValueError("a document and a result are named by their hashes")
-            parts.append(found[1])
-        return self.folder.joinpath(*parts, name)
+        return self.file(document, _named(result)) / name
+
+    def file(self, document: str, name: str) -> Path:
+        """Where the file ``name`` of this document is."""
+        return self.folder / _named(document) / name
 
     def read(self, document: str, result: str, name: str, limit: int) -> bytes | None:
         """The file's content, ``None`` if there is none, or ``NotKeptError``. At
         most one byte more than ``limit`` is read."""
+        return self._read(self.path(document, result, name), limit)
+
+    def read_file(self, document: str, name: str, limit: int) -> bytes | None:
+        """As ``read``, of a file of the document."""
+        return self._read(self.file(document, name), limit)
+
+    def _read(self, path: Path, limit: int) -> bytes | None:
         try:
-            with self.path(document, result, name).open("rb") as file:
+            with path.open("rb") as file:
                 return file.read(limit + 1)
         except FileNotFoundError:
             return None
@@ -126,8 +235,9 @@ class Keep:
                 f"What is kept in {self.folder} cannot be read: {error.strerror}."
             ) from None
 
-    def _made(self, folder: Path) -> None:
-        """``folder``, under the one the app keeps in, and each above it."""
+    def make_folder(self, folder: Path) -> None:
+        """Make ``folder``, under the one the app keeps in, and each above it, for
+        their user alone."""
         self.folder.parent.mkdir(parents=True, exist_ok=True)
         above = self.folder
         _private(above)
@@ -141,7 +251,7 @@ class Keep:
         process too, for as long as the block runs; ``NotKeptError``."""
         lock = self.path(document, result, ".lock")
         try:
-            self._made(lock.parent)
+            self.make_folder(lock.parent)
             opened = os.open(lock, os.O_WRONLY | os.O_CREAT, 0o600)
         except OSError as error:
             raise NotKeptError(_why(error, self.folder)) from None
@@ -155,11 +265,17 @@ class Keep:
     def write(self, document: str, result: str, name: str, content: bytes) -> None:
         """Put ``content`` in place of the file, on the disk before this returns;
         ``NotKeptError``, and then the old file is as it was."""
-        path = self.path(document, result, name)
+        self._replace(self.path(document, result, name), content)
+
+    def write_file(self, document: str, name: str, content: bytes) -> None:
+        """As ``write``, of a file of the document."""
+        self._replace(self.file(document, name), content)
+
+    def _replace(self, path: Path, content: bytes) -> None:
         try:
-            self._made(path.parent)
+            self.make_folder(path.parent)
             made, named = tempfile.mkstemp(  # Its user's alone.
-                dir=path.parent, prefix=f".{name}.", suffix=".new"
+                dir=path.parent, prefix=f".{path.name}.", suffix=".new"
             )
             temporary = Path(named)
             try:
@@ -175,3 +291,132 @@ class Keep:
             _flush_folder(path.parent)
         except OSError as error:
             raise NotKeptError(_why(error, self.folder)) from None
+
+    @contextlib.contextmanager
+    def incoming(self) -> Generator[Incoming]:
+        """A place for a document that is coming in; ``NotKeptError``."""
+        folder = self.folder / _INCOMING
+        try:
+            self.make_folder(folder)
+            opened, named = tempfile.mkstemp(dir=folder)  # Its user's alone.
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        incoming = Incoming(self, opened, Path(named))
+        try:
+            if fcntl is not None:  # So that `tidy` leaves it, while this runs.
+                fcntl.flock(opened, fcntl.LOCK_EX)
+            yield incoming
+        finally:
+            incoming.close()
+
+    def journal(self, document: str, name: str) -> Journal:
+        """A new journal of the document, in place of one of the same name."""
+        path = self.file(document, name)
+        try:
+            self.make_folder(path.parent)
+            path.unlink(missing_ok=True)
+            opened = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            _flush_folder(path.parent)
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        return Journal(opened, self.folder)
+
+    def lines(self, document: str, name: str) -> list[bytes]:
+        """The whole lines of a journal; none if there is no such journal."""
+        try:
+            content = self.file(document, name).read_bytes()
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            raise NotKeptError(
+                f"What is kept in {self.folder} cannot be read: {error.strerror}."
+            ) from None
+        # What follows the last newline was being written when the app stopped.
+        return content.split(b"\n")[:-1]
+
+    def remove_file(self, document: str, name: str) -> None:
+        with contextlib.suppress(OSError):
+            self.file(document, name).unlink()
+
+    def claim(self, document: str) -> Claim | None:
+        """Hold the document, or ``None`` if somebody does."""
+        path = self.file(document, _READING)
+        try:
+            self.make_folder(path.parent)
+            opened = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        if fcntl is not None:
+            try:
+                fcntl.flock(opened, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(opened)
+                return None
+        return Claim(opened)
+
+    def hashes(self) -> list[str]:
+        """The documents that anything is kept of."""
+        try:
+            entries = list(self.folder.iterdir())
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            raise NotKeptError(
+                f"What is kept in {self.folder} cannot be read: {error.strerror}."
+            ) from None
+        return [
+            f"sha256:{entry.name}"
+            for entry in entries
+            if _HASHED.fullmatch(entry.name)
+            and entry.is_dir()
+            and not entry.is_symlink()
+        ]
+
+    def documents(self) -> list[str]:
+        """The documents that the app took in."""
+        return [one for one in self.hashes() if self.file(one, ABOUT).is_file()]
+
+    def remove(self, document: str) -> None:
+        """Remove everything kept of the document; ``NotKeptError``.
+
+        Its folder is renamed first, so that at every moment the document is
+        there whole or not there."""
+        folder = self.folder / _named(document)
+        try:
+            if not folder.is_dir():
+                return
+            removed = Path(tempfile.mkdtemp(dir=self.folder, prefix=_DELETED))
+            folder.rename(removed)
+            _flush_folder(self.folder)
+            shutil.rmtree(removed)
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+
+    def tidy(self) -> None:
+        """Remove what an app that was killed left of a document it was taking in
+        or removing."""
+        with contextlib.suppress(OSError):
+            for left in self.folder.glob(f"{_DELETED}*"):
+                shutil.rmtree(left, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            for left in (self.folder / _INCOMING).iterdir():
+                self._tidy_incoming(left)
+
+    def _tidy_incoming(self, path: Path) -> None:
+        with contextlib.suppress(OSError):
+            opened = os.open(path, os.O_RDONLY)
+            try:
+                if fcntl is not None:
+                    # Held by the app that is writing it, if one is.
+                    fcntl.flock(opened, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                path.unlink()
+            finally:
+                os.close(opened)
+
+
+def _named(hashed: str) -> str:
+    """The name of the folder of a document or a result, from its hash."""
+    found = _HASH.fullmatch(hashed)
+    if found is None:
+        raise ValueError("a document and a result are named by their hashes")
+    return found[1]

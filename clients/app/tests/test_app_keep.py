@@ -2,6 +2,7 @@
 they alone can read, named by nothing but hashes, written whole or not at all."""
 
 import errno
+import hashlib
 import os
 import stat
 from pathlib import Path
@@ -99,3 +100,164 @@ def test_a_write_that_fails_is_said_and_loses_nothing(
     assert keep.read(DOCUMENT, RESULT, "result.json", 100) == b"the first"
     kept = keep.path(DOCUMENT, RESULT, "result.json").parent
     assert [path.name for path in kept.iterdir()] == ["result.json"]
+
+
+# --- The documents themselves, as task 14.5 keeps them ---
+
+
+def _modes(folder: Path) -> dict[str, int]:
+    return {
+        path.relative_to(folder).as_posix(): stat.S_IMODE(path.stat().st_mode)
+        for path in folder.rglob("*")
+    }
+
+
+def _taken(keep: Keep, content: bytes) -> str:
+    with keep.incoming() as incoming:
+        for start in range(0, len(content), 3):
+            incoming.write(content[start : start + 3])
+        assert incoming.size == len(content)
+        document = incoming.sha256
+        incoming.keep_as("document")
+    return document
+
+
+def test_a_document_is_taken_in_under_the_hash_of_its_content(
+    tmp_path: Path,
+) -> None:
+    keep = Keep(tmp_path / "app")
+
+    before = os.umask(0o000)
+    try:
+        document = _taken(keep, b"%PDF-1.7 and more")
+    finally:
+        os.umask(before)
+
+    assert document == f"sha256:{hashlib.sha256(b'%PDF-1.7 and more').hexdigest()}"
+    assert keep.file(document, "document").read_bytes() == b"%PDF-1.7 and more"
+    hashed = document.removeprefix("sha256:")
+    assert _modes(tmp_path / "app") == {
+        ".incoming": 0o700,
+        hashed: 0o700,
+        f"{hashed}/document": 0o600,
+    }
+
+
+def test_what_is_not_kept_of_a_document_that_came_in_is_gone(tmp_path: Path) -> None:
+    keep = Keep(tmp_path)
+
+    def cut_off() -> None:
+        with keep.incoming() as incoming:
+            incoming.write(b"half of a docu")
+            raise ConnectionResetError
+
+    with pytest.raises(ConnectionResetError):
+        cut_off()
+
+    assert [path.name for path in tmp_path.rglob("*")] == [".incoming"]
+
+
+def test_what_a_stopped_app_left_half_taken_in_is_cleared_away(
+    tmp_path: Path,
+) -> None:
+    keep = Keep(tmp_path)
+    left = tmp_path / ".incoming" / "left-behind"
+    deleted = tmp_path / ".deleted-1234" / "document"
+    for path in (left, deleted):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"of an app that was killed")
+
+    with keep.incoming() as arriving:
+        arriving.write(b"of an app that runs")
+        keep.tidy()
+
+        assert [path.read_bytes() for path in (tmp_path / ".incoming").iterdir()] == [
+            b"of an app that runs"
+        ]
+    assert not deleted.parent.exists()
+
+
+def test_a_journal_keeps_each_line_as_it_is_added(tmp_path: Path) -> None:
+    keep = Keep(tmp_path)
+    document = _taken(keep, b"one")
+
+    journal = keep.journal(document, "journal-1.jsonl")
+    journal.add(b'{"page": 1}')
+    journal.add(b'{"page": 2}')
+
+    # Read while it is still open, as after the app was killed.
+    assert keep.lines(document, "journal-1.jsonl") == [b'{"page": 1}', b'{"page": 2}']
+    journal.to_disk()
+    journal.close()
+    assert stat.S_IMODE(keep.file(document, "journal-1.jsonl").stat().st_mode) == 0o600
+
+
+def test_a_line_that_was_cut_off_is_not_read(tmp_path: Path) -> None:
+    keep = Keep(tmp_path)
+    document = _taken(keep, b"one")
+    keep.file(document, "journal-1.jsonl").write_bytes(b'{"page": 1}\n{"pag')
+
+    assert keep.lines(document, "journal-1.jsonl") == [b'{"page": 1}']
+    assert keep.lines(document, "journal-2.jsonl") == []
+
+
+def test_only_one_holds_a_document_at_a_time(tmp_path: Path) -> None:
+    keep, another = Keep(tmp_path), Keep(tmp_path)
+    document = _taken(keep, b"one")
+
+    claim = keep.claim(document)
+    assert claim is not None
+    assert another.claim(document) is None
+    claim.release()
+    second = another.claim(document)
+    assert second is not None
+    second.release()
+
+
+def test_the_documents_listed_are_those_that_are_described(tmp_path: Path) -> None:
+    keep = Keep(tmp_path / "app")
+    assert keep.documents() == []
+    described, other = _taken(keep, b"one"), _taken(keep, b"two")
+    keep.write_file(described, "about.json", b"{}")
+    keep.write(other, RESULT, "corrections.json", b"{}")
+    (tmp_path / "app" / "a folder of the user's").mkdir()
+    (tmp_path / "app" / ("c" * 64)).symlink_to(tmp_path)
+
+    assert keep.documents() == [described]
+    assert sorted(keep.hashes()) == sorted([described, other])
+
+
+def test_removing_a_document_leaves_nothing_of_it_and_all_else(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "app"
+    keep = Keep(folder)
+    gone, stays = _taken(keep, b"one"), _taken(keep, b"two")
+    keep.write_file(gone, "about.json", b"{}")
+    keep.write(gone, RESULT, "corrections.json", b"{}")
+    (folder / "a file of the user's").write_text("theirs")
+
+    keep.remove(gone)
+    keep.remove(gone)  # What is not there is removed.
+
+    assert {path.name for path in folder.iterdir()} == {
+        ".incoming",
+        "a file of the user's",
+        stays.removeprefix("sha256:"),
+    }
+
+
+def test_a_document_that_cannot_be_taken_in_is_said(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep = Keep(tmp_path)
+
+    def full(*args: object) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    with monkeypatch.context() as broken:
+        broken.setattr("slm_ocr_app.keep.os.write", full)
+        with pytest.raises(NotKeptError, match="no room left"), keep.incoming() as one:
+            one.write(b"content")
+
+    assert [path.name for path in tmp_path.rglob("*")] == [".incoming"]
