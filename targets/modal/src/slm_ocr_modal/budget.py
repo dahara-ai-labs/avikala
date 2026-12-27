@@ -14,6 +14,7 @@ app starts, under a lock that every launcher takes. Nothing but
 ``create_ledger`` creates it.
 """
 
+import hashlib
 import math
 import os
 import tempfile
@@ -32,6 +33,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from slm_ocr_modal import engines
 from slm_ocr_modal.apps import target
+from slm_ocr_modal.apps import weights as weights_app
 
 # A billing read and a write are all that happens under the lock.
 LOCK_TIMEOUT_SECONDS = 120
@@ -42,6 +44,11 @@ _CREATE_HINT = "create it with `just modal-spend --create-ledger`"
 READER_VARIABLE = "SLM_OCR_MODAL_SPEND_READER"
 BUDGET_VARIABLE = "SLM_OCR_MODAL_BUDGET"
 RESERVE_VARIABLE = "SLM_OCR_MODAL_RESERVE"
+# Modal's own: the section of its configuration to use, which can be another
+# workspace.
+PROFILE_VARIABLE = "MODAL_PROFILE"
+# Modal's own credentials, which its client takes over those of a profile.
+TOKEN_VARIABLES = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
 
 # The budget has no default, as a default is what would be used by mistake.
 BUDGET_NOT_SET = (
@@ -93,13 +100,24 @@ class Prices:
     gpu: dict[str, Decimal]
 
 
+# The GPU's price is the pricing page's of 2026-12-23. The core's and the
+# gibibyte's are Modal's rates of 2026-12-27 (0.04730 and 0.00800 an hour) taken
+# up to the next figure a second, as the page's were just under them.
 PRICES = Prices(
-    source="https://modal.com/pricing",
-    checked=date(2026, 12, 23),
-    cpu_core=Decimal("0.0000131"),
-    memory_gib=Decimal("0.00000222"),
+    source="https://modal.com/pricing and `modal billing rates`",
+    checked=date(2026, 12, 27),
+    cpu_core=Decimal("0.00001314"),
+    memory_gib=Decimal("0.000002223"),
     gpu={"L4": Decimal("0.000206")},
 )
+
+# The names Modal gives the rates of what the table prices, in dollars an hour.
+CPU_RATE = "cpu_hour_cost"
+MEMORY_RATE = "mem_gib_hour_cost"
+GPU_RATE = "gpu_hour_cost_"
+"""Followed by the GPU's name in lower case."""
+
+_SECONDS_AN_HOUR = 3600
 
 
 @dataclass(frozen=True)
@@ -115,6 +133,47 @@ class FunctionResources:
     max_containers: int | None
     scaledown_window: int = 60
     """In seconds."""
+
+
+def modal_rate_table() -> Mapping[str, Decimal]:
+    """Modal's rates for the workspace of the active Modal profile, by their
+    names. It starts nothing."""
+    return modal.Workspace.from_context().billing.rates()
+
+
+def compare_rates(
+    functions: Sequence[FunctionResources],
+    rates: Mapping[str, Decimal],
+    prices: Prices = PRICES,
+) -> None:
+    """Refuse a session of ``functions`` if Modal's rate for a resource that its
+    ceiling prices is above the table's, or cannot be read (C53). A rate the
+    ceiling does not use is not looked at."""
+    priced = {CPU_RATE: prices.cpu_core, MEMORY_RATE: prices.memory_gib}
+    for function in functions:
+        if function.gpu in prices.gpu:
+            priced[f"{GPU_RATE}{function.gpu.lower()}"] = prices.gpu[function.gpu]
+    for name, price in priced.items():
+        # The client raises for a name it has deprecated, and a mapping for one
+        # it does not have.
+        try:
+            rate = Decimal(rates[name])
+        except Exception as error:
+            raise RefusedError(
+                f"refused: Modal's rate {name} cannot be read "
+                f"({type(error).__name__}), so the table cannot be compared with it"
+            ) from None
+        if not (rate.is_finite() and rate > 0):
+            raise RefusedError(
+                f"refused: Modal's rate {name} is {rate}, which is no price to "
+                "compare the table with"
+            )
+        if rate > price * _SECONDS_AN_HOUR:
+            raise RefusedError(
+                f"refused: Modal's rate {name} is ${rate} an hour, above the "
+                f"${price * _SECONDS_AN_HOUR} of the price table of {prices.checked}; "
+                "a ceiling would not hold. Correct the table in budget.py."
+            )
 
 
 def container_resources(name: str, container: engines.Container) -> FunctionResources:
@@ -142,6 +201,11 @@ def target_resources(engine: str) -> list[FunctionResources]:
         container_resources(name, container)
         for name, container in target.containers(engine).items()
     ]
+
+
+def weights_resources() -> FunctionResources:
+    """What the function that downloads the weights may use."""
+    return container_resources(weights_app.FUNCTION_NAME, weights_app.CONTAINER)
 
 
 def session_ceiling(
@@ -212,8 +276,15 @@ class LedgerData(BaseModel):
     the owner gave it. Only the ledger reader uses it."""
 
 
-def default_ledger_path() -> Path:
-    return Path.home() / ".config" / "slm-ocr" / "modal-ledger.json"
+def default_ledger_path(environment: Mapping[str, str] | None = None) -> Path:
+    """Where the ledger is kept. A profile that ``MODAL_PROFILE`` names has one of
+    its own, as it can be another workspace, whose spend and budget are its own.
+    The file is named by a digest of the name, so that no output names the
+    workspace."""
+    environment = os.environ if environment is None else environment
+    profile = environment.get(PROFILE_VARIABLE)
+    suffix = f"-{hashlib.sha256(profile.encode()).hexdigest()[:8]}" if profile else ""
+    return Path.home() / ".config" / "slm-ocr" / f"modal-ledger{suffix}.json"
 
 
 def month_of(moment: datetime) -> str:
@@ -445,8 +516,34 @@ class Guard:
 
     clock: Callable[[], datetime] = _now
 
+    rates: Callable[[], Mapping[str, Decimal]] | None = None
+    """Reads Modal's rates, to compare the price table with before a session;
+    ``None`` where the plan offers no billing read."""
+
+    overridden: str | None = None
+    """Why a session could run in another workspace than the ledger's, for which
+    the guard admits nothing; ``None`` where it could not."""
+
+    def check_rates(self, functions: Sequence[FunctionResources]) -> None:
+        """Raise ``RefusedError`` where Modal's rates are above the table's for
+        what ``functions`` use, or cannot be read."""
+        if self.rates is None:
+            return
+        try:
+            rates = self.rates()
+        # The type alone: what a client answers can name the workspace.
+        except Exception as error:
+            raise RefusedError(
+                f"refused: Modal's rates cannot be read ({type(error).__name__}), "
+                "so the price table cannot be compared with them"
+            ) from None
+        compare_rates(functions, rates)
+
     def require_budget(self) -> Budget:
-        """The budget. Raises ``RefusedError`` where none is set."""
+        """The budget. Raises ``RefusedError`` where none is set, or where the
+        ledger may not be the workspace's."""
+        if self.overridden is not None:
+            raise RefusedError(f"refused: {self.overridden}")
         if self.budget is None:
             raise RefusedError(f"refused: {BUDGET_NOT_SET}")
         return self.budget
@@ -515,21 +612,41 @@ class Guard:
         return _checked(spend, "the month's spend")
 
 
+def _overridden(environment: Mapping[str, str]) -> str | None:
+    """A token in the environment beside a named profile: the run, the billing
+    read and the Volume would be the token's workspace, and the ledger the
+    profile's. The names are said, never a value."""
+    tokens = [name for name in TOKEN_VARIABLES if environment.get(name)]
+    if not (environment.get(PROFILE_VARIABLE) and tokens):
+        return None
+    them = "it" if len(tokens) == 1 else "them"
+    return (
+        f"{' and '.join(tokens)} {'is' if len(tokens) == 1 else 'are'} set, which "
+        f"Modal's client takes over the profile that {PROFILE_VARIABLE} names, so "
+        f"a session could run in one workspace and be recorded in another's "
+        f"ledger. Unset {them}."
+    )
+
+
 def guard_from_environment(
     environment: Mapping[str, str],
     *,
     ledger: Path | None = None,
     summary: Callable[[datetime], CostSummary] = modal_summary,
     clock: Callable[[], datetime] = _now,
+    rates: Callable[[], Mapping[str, Decimal]] = modal_rate_table,
 ) -> Guard:
     """The guard as configured: ``SLM_OCR_MODAL_SPEND_READER`` names the reader,
     ``billing`` (the default) or ``ledger``, and ``SLM_OCR_MODAL_BUDGET`` and
     ``SLM_OCR_MODAL_RESERVE`` give the dollars. The budget has no default; the
-    reserve is $5 unless set."""
+    reserve is $5 unless set. With the billing reader, ``rates`` is what the price
+    table is compared with before a session."""
     name = environment.get(READER_VARIABLE) or DEFAULT_READER
     reader: SpendReader
+    compared: Callable[[], Mapping[str, Decimal]] | None = None
     if name == "billing":
         reader = BillingSpendReader(summary)
+        compared = rates
     elif name == "ledger":
         reader = LedgerSpendReader()
     else:
@@ -553,4 +670,11 @@ def guard_from_environment(
     limits = None
     if budget is not None:
         limits = Budget(budget) if reserve is None else Budget(budget, reserve=reserve)
-    return Guard(ledger or default_ledger_path(), reader, limits, clock)
+    return Guard(
+        ledger or default_ledger_path(environment),
+        reader,
+        limits,
+        clock,
+        rates=compared,
+        overridden=_overridden(environment),
+    )
