@@ -11,9 +11,13 @@ requires-python = "==3.12.*"
 dependencies = [
     # Fetches the benchmarks' datasets.
     "httpx>=0.29.0",
-    # Draws on the pages the blind comparison's reader is given.
+    # Reads the Markdown a reader wrote, for the failure set's scorer.
+    "markdown-it-py>=4.4.0",
+    # Draws the failure set's pages and renders its scans, and draws on the pages
+    # the blind comparison's reader is given.
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
+    "pypdfium2>=5.16.0",
     # The pipeline, called as a library.
     "slm-ocr",
     # The price table the budget guard reads, so that the guard and the cost of
