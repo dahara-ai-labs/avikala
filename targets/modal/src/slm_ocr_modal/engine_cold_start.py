@@ -197,22 +197,25 @@ class Recorder:
         """The container that answered, its GPU as ``nvidia-smi`` in it names it,
         and ``None``. Where that cannot be read, asked twice: what the app asked
         for, said so, and why, since the run is paid for."""
-        container, why = "", ""
+        container = ""
+        reasons: list[str] = []
         for again in (False, True):
             if again:
                 self.sleep(_POLL_SECONDS)
             try:
                 running = containers_of(self.cloud, self.spec)
                 if not running:
-                    why = "no running container of the app was listed"
+                    reasons.append("no running container of the app was listed")
                     continue
                 container = running[0].container_id
                 printed = self.cloud.execute(container, GPU_QUERY)
                 return container, printed.strip().splitlines()[0], None
             except CloudError as error:
-                why = str(error)
+                reasons.append(str(error))
             except Exception as error:
-                why = type(error).__name__
+                reasons.append(type(error).__name__)
+        # Both, as the first is often the one that says what went wrong.
+        why = "; then ".join(dict.fromkeys(reasons))
         asked = f"{self.spec.container.gpu} (requested; not read in the container)"
         return container, asked, why
 

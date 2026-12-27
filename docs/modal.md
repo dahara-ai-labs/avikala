@@ -228,7 +228,7 @@ No request was answered with `finish_reason: "abort"`. A stop of the container d
 
 What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
 
-**What it cost.** By `modal billing report -r h`, for this app alone, $0.58 for the three sessions of 2026-12-27 (UTC), of which the first ended at the cold starts on a 401 and the third measured the cold starts alone; read that day, and billing can lag. The task's plan has $0.79, with a ceiling of $2.24 for two sessions; the ceilings of the three add to $2.34.
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.58 for the three sessions of 2026-12-27 (UTC), of which the first ended at the cold starts on a 401 and the third measured the cold starts alone; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24 for two sessions; the ceilings of the three add to $2.34.
 
 ## What vLLM with Qwen 3.5 4B did on Modal
 
@@ -242,13 +242,13 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-op
 | filled | 5.3 | 69.5 | 241.3 | 241.8 |
 | filled | 5.0 | 65.8 | 242.6 | 243.3 |
 
-The third file gives its GPU as `L4 (requested; not read in the container)`: `nvidia-smi` could not be run in it, and why was not kept. All three were asked for from the same image and GPU type, and the other two read `NVIDIA L4`.
+The third file gives its GPU as `L4 (requested; not read in the container)`: the GPU could not be read in its container, and why was not kept. All three were asked for from the same image and GPU type, and the other two read `NVIDIA L4`.
 
 A request that starts a cold engine waits 4 to 5 minutes, close to the client's default overall timeout of 300 s. `parse --wait-ready` waits for the engine before the first request.
 
 **The square page at the cap**, 3,500 px, was recognised in single-stage. The engine counted 11,924 prompt tokens, and 28 for the text prompt alone, so 11,896 for the image, within 0.2 % of the 11,881 expected (C59). With `max_tokens` 8,192 that is 20,116, inside the context of 20,480, so vLLM did not lower it.
 
-**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 330 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 13, so `parse` exited 3. That is one cut-off in 192 regions, none in the fixtures or the square page; the profile is unchanged.
+**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 328 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 13, so `parse` exited 3. That is one cut-off in 192 regions, none in the fixtures or the square page; the profile is unchanged.
 
 No answer of the session began with a thinking block. A request without credentials was answered 401 and started no container, and none ran 75 s after the last request, with the app still served. Each token came with its log probability when asked, and the answer was the same.
 
@@ -259,9 +259,9 @@ No answer of the session began with a thinking block. A request without credenti
 | SIGTERM to vLLM's process | 500, "The server had an error while processing your request.", 8.9 s after | 200, 185 s after the stop, through one 303 |
 | `modal container stop` | the connection closed with no answer, 10.5 s after | no answer and no redirect within the 200 s the command waited |
 
-In the second, the engine's log shows vLLM answering the three with a 500 and Modal cancelling the calls, so the client saw the connection close, which it sends again. With GLM-OCR the same stop gave Modal's own 500; why the two differ is not established. A new engine takes about 4 minutes here, so whether a request sent again would be answered within the 300 s is not established either.
+In the second, the engine's log shows vLLM answering the three with a 500 and Modal cancelling the calls, so the client saw the connection close. By [its code](pipeline.md#configuration), not observed through it, the pipeline's client would send such a request again. With GLM-OCR the same stop gave Modal's own 500; why the two differ is not established. A new engine takes about 4 minutes here, so whether a request sent again would be answered within the 300 s is not established either.
 
-**What it cost.** By `modal billing report -r h`, for this app alone, $0.67 for the session; billing can lag. The task's plan has $0.79, with a ceiling of $2.24.
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.67 for the session; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24.
 
 ## What SGLang with GLM-OCR did on Modal
 
@@ -279,7 +279,7 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.
 | filled | 11.2 | 106.8 | 199.4 | 197.5 |
 | filled | 13.9 | 123.5 | 250.8 | 248.9 |
 
-**The filled cache did not make a start faster, and why is not established.** The engine's logs of the three starts show the same stages, with no line saying that anything was loaded from the cache, and the later starts were slower from stage to stage: capturing the decoder's CUDA graphs took 30, 36 and 45 s, and from listening to the first answer some 22, 39 and 63 s. Whether SGLang reads what it wrote into that directory was not checked.
+**The filled cache did not make a start faster, and why is not established.** The weights were loaded 111.0 s after the request with the cache empty, and 106.8 and 123.5 s after it with the cache filled. From there to the first token took 67, 91 and 125 s. In the engine's log, capturing the decoder's CUDA graphs took 30, 36 and 45 s, and from listening to the first answer some 22, 39 and 63 s.
 
 **The processor's pixel limit** counts two frames here too: 6,096 prompt tokens for the 3,024 × 3,024 image, and 10 for the text alone.
 
@@ -294,7 +294,7 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.
 
 On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
 
-**What it cost.** By `modal billing report -r h`, for this app alone, $0.50 for the session, read that day; billing can lag. The task's plan has $0.79, with a ceiling of $2.24.
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.50 for the session; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24.
 
 ## The Modal target
 

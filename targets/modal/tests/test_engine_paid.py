@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from shutil import which
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import httpx
 import pytest
@@ -35,10 +35,11 @@ from slm_ocr_modal import (
     engine_steps,
 )
 from slm_ocr_modal.budget import create_ledger, read_ledger
-from slm_ocr_modal.engine_cloud import CloudError
+from slm_ocr_modal.engine_cloud import Cloud, CloudError, RunningContainer
 from slm_ocr_modal.engine_probe import Answer, Engine, ProbeError
 from slm_ocr_modal.engine_steps import Context, Report, Step
 from slm_ocr_modal.engines import ENGINES
+from slm_ocr_modal.published import Machine, Secrets
 from slm_ocr_modal.session import AppRow
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -777,3 +778,34 @@ def test_why_a_gpu_was_not_read_is_recorded(
     assert [run["gpu_not_read_because"] for run in runs] == [
         "`modal container exec`: 1"
     ] * 3
+
+
+def test_the_second_ask_for_the_gpu_keeps_why_the_first_failed(tmp_path: Path) -> None:
+    listed = [[RunningContainer("ta-1", "ap-1", f"slm-ocr-{GLM}")], []]
+
+    class Failing:
+        def containers(self) -> list[RunningContainer]:
+            return listed.pop(0)
+
+        def execute(self, container_id: str, command: Sequence[str]) -> str:
+            raise CloudError("`modal container exec`: TimeoutExpired")
+
+    recorder = engine_cold_start.Recorder(
+        spec=ENGINES[GLM],
+        engine=cast("Engine", None),
+        cloud=cast("Cloud", Failing()),
+        repository=tmp_path,
+        results=tmp_path,
+        commit=COMMIT,
+        command="just modal-cold-start",
+        secrets=Secrets(),
+        machine=Machine(tmp_path, "a-machine"),
+        sleep=lambda seconds: None,
+    )
+
+    _, _, why = recorder._gpu()  # pyright: ignore[reportPrivateUsage]
+
+    assert why == (
+        "`modal container exec`: TimeoutExpired; "
+        "then no running container of the app was listed"
+    )
