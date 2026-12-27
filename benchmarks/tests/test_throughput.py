@@ -7,6 +7,7 @@ cost.
 """
 
 import json
+import math
 import re
 import statistics
 import threading
@@ -191,10 +192,19 @@ def test_the_figures_are_those_of_the_per_page_records_of_the_run(
     assert measured["latency_seconds"] == {
         f"p{percent}": nearest_rank(latencies, percent) for percent in (50, 90, 99)
     }
-    # And what the engine's delay allows: no more than 2 pages in 0.15 s, and a
-    # page waits for those before it.
-    assert measured["pages_per_second"] <= 2 / 0.15
-    assert measured["latency_seconds"]["p50"] >= 2 * 0.15
+    # And what the engine's delay allows. A slot ends one request a delay at
+    # most, so the window's pages and the one whose completion opens it are
+    # ceil((pages + 1) / slots) - 1 delays apart at least by the engine's own
+    # times: 52 of them. The times here are the client's, taken after the engine
+    # has ended a request, and the opening one may be taken later than the
+    # closing one, which shortens the window: one delay is left for that. A
+    # window off by a page is within it; what is worked out above is not.
+    slots, delay = admin["max-num-seqs"], 0.15
+    delays = math.ceil((len(inside) + 1) / slots) - 1 - 1
+    assert measured["pages_per_second"] <= len(inside) / (delays * delay)
+    # A page waits for those before it: one delay at least, and then its own. A
+    # time taken late only lengthens it.
+    assert measured["latency_seconds"]["p50"] >= 2 * delay
 
     # The engine's metrics, as the test saw them given: every sample but the
     # read before the first page, and those of the window worked out again.
