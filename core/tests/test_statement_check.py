@@ -461,3 +461,20 @@ def test_long_text_full_of_labels_takes_a_bounded_time() -> None:
 
     assert report.reason == "the document is too large to be judged"
     assert time.perf_counter() - started < 10
+
+
+def test_thousands_parted_in_some_cells_only_are_the_same_amounts() -> None:
+    # A recogniser may drop the comma from one figure and keep it in the next.
+    rows = [
+        ["", "Brought forward", "", "", "4218.36"],
+        day(1, "a", "1200.00", "3,018.36"),
+        day(2, "b", "", "5018.36", "2,000.00"),
+        day(3, "c", "18.36", "5,000.00"),
+        day(4, "d", "", "6,000.00", "1000.00"),
+        day(5, "e", "1,000.00", "5000.00"),
+    ]
+
+    report = check(table([HEADINGS, *rows]))
+
+    assert followed(report) == 4
+    assert whys(report) == [Why.NO_LINE_BEFORE]
