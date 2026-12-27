@@ -37,6 +37,10 @@ Recogniser profiles (core/src/slm_ocr/pipeline/recogniser_profiles/):
     https://huggingface.co/Qwen/Qwen3.5-4B at revision
     851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
 
+  - paddleocr-vl-1.8.toml takes its prompts and its image sizes from the model
+    card and configuration files of PaddleOCR-VL-1.8, and its token limit and
+    the pictures it leaves unread from PaddleX 3.8.0, named below.
+
 The rule that resizes a crop to a recogniser's geometry (CropGeometry.resized
 in core/src/slm_ocr/pipeline/profiles.py) follows the approach of smart_resize
 in the Qwen2-VL image processor of Hugging Face Transformers, Apache License,
@@ -53,6 +57,31 @@ XlsxWriter, copyright John McNamara, BSD 2-Clause License:
 The package slm-ocr's `excel` extra installs it from PyPI (3.3.7 in uv.lock), to
 write the Excel files of `--tables`; it is not included here, and the project's
 images do not carry it. It only writes, and needs no other package.
+
+---
+
+PaddleOCR-VL-1.8, a recogniser, published by PaddlePaddle, not included here:
+
+    https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8
+    at revision 7ce6ff8e4aac449e61f6086641912161b09216ae
+
+Licence statement: the model card's metadata at that revision declares
+"apache-2.0"; a comment in the card asks only how to spell the string,
+"Apache License 2.0" or "apache-2.0"; the card's licence badge links to a
+LICENSE file that the repository does not contain. The owner decided on
+27 December 2026 to treat it as Apache-2.0.
+
+---
+
+PaddleX 3.8.0, by PaddlePaddle, licensed under the Apache License, Version 2.0:
+
+    https://github.com/PaddlePaddle/PaddleX
+
+The settings of the paddleocr-vl-1.8 recogniser profile named above follow its
+PaddleOCR-VL pipeline. core/src/slm_ocr/pipeline/otsl.py reads the OTSL tokens
+and the merged cells as its paddlex/inference/pipelines/paddleocr_vl/utils.py
+does, but refuses what that pads or cuts. It is written anew; no source code is
+copied.
 
 ---
 

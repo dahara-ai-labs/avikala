@@ -1848,6 +1848,7 @@ source = { editable = "benchmarks" }
 dependencies = [
     { name = "httpx" },
     { name = "markdown-it-py" },
+    { name = "numpy" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pypdfium2" },
@@ -1859,6 +1860,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "markdown-it-py", specifier = ">=4.4.0" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pypdfium2", specifier = ">=5.16.0" },

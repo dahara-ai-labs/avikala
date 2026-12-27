@@ -75,14 +75,16 @@ def slm_ocr_parse(
     )
 
 
-def engine_options(base_url: str, shape: str = "two-stage") -> list[str]:
+def engine_options(
+    base_url: str, shape: str = "two-stage", profile: str = "glm-ocr"
+) -> list[str]:
     return [
         "--engine-url",
         base_url,
         "--model",
         MODEL,
         "--profile",
-        "glm-ocr",
+        profile,
         "--shape",
         shape,
         "--max-tokens",
@@ -106,7 +108,9 @@ def images_of(elements: Sequence[Element]) -> list[str]:
     return images
 
 
-def expected_size(element: Element, page: Image.Image) -> tuple[int, int]:
+def expected_size(
+    element: Element, page: Image.Image, profile: str = "glm-ocr"
+) -> tuple[int, int]:
     """The size the region of ``element`` is sent at: cut out of ``page`` and
     resized as the profile says."""
     width, height = page.size
@@ -118,7 +122,7 @@ def expected_size(element: Element, page: Image.Image) -> tuple[int, int]:
         round(x1 * width, 6),
         round(y1 * height, 6),
     )
-    geometry = load_profile("glm-ocr").geometry
+    geometry = load_profile(profile).geometry
     return geometry.resized(*crop_region(page, box).size)
 
 
@@ -161,6 +165,33 @@ def test_a_parse_gives_a_result_in_which_each_element_has_its_own_image(
     assert report["layout_model_revision"] == revision
     assert set(report["seconds"]) >= {"rasterise", "layout", "recognise", "total"}
     assert report["recognition_requests"] == len(elements)
+
+
+# The simulator's echo is no table in OTSL, so the table fails, and the parse is
+# partial.
+def test_a_parse_with_paddleocr_vl_sends_its_prompts_and_reads_a_table_as_otsl(
+    layout_weights: Path, simulator: Simulator
+) -> None:
+    profile = "paddleocr-vl-1.8"
+
+    run = slm_ocr_parse(*engine_options(simulator.url, profile=profile), str(TEXT_PDF))
+
+    assert run.returncode == 3, run.stderr
+    elements = checked(run.stdout).elements
+    [failed] = [e for e in elements if e.status is ElementStatus.FAILED]
+    assert failed.type is ElementType.TABLE
+    assert failed.error is not None
+    assert failed.error.message == (
+        "the recogniser's table cannot be read: it has no table token"
+    )
+    read = [e for e in elements if e is not failed]
+    page = open_document(TEXT_PDF.read_bytes()).render(1).image
+    for element, image in zip(read, images_of(read), strict=True):
+        sent = Image.open(BytesIO(base64.b64decode(image)))
+        assert sent.size == expected_size(element, page, profile), element.id
+        assert element.text is not None
+        kind = "Formula Recognition:" if element.type is ElementType.FORMULA else "OCR:"
+        assert kind in element.text, element.id
 
 
 @pytest.mark.parametrize(

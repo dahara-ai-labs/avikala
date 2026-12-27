@@ -189,6 +189,15 @@ SETTINGS = (
     ),
     _MODELS_DIR,
     Setting(
+        "--read-pictures",
+        "SLM_OCR_READ_PICTURES",
+        _switch,
+        ("recognition", "read_pictures"),
+        "on|off",
+        "send the pictures the recogniser profile does not: reads the lettering in "
+        "charts (default: off)",
+    ),
+    Setting(
         "--max-tokens",
         "SLM_OCR_MAX_TOKENS",
         _integer,

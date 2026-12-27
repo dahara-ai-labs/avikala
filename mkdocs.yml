@@ -39,7 +39,9 @@ nav:
       - api.md
       - worker.md
       - job-store.md
-  - Modal target: modal.md
+  - Modal target:
+      - modal.md
+      - modal-session.md
   - MCP tool: mcp.md
   - App: app.md
   - Without a GPU:
@@ -47,6 +49,7 @@ nav:
       - contract.md
   - Benchmarks: benchmarks.md
   - The failure set: failure-set.md
+  - Testing typed decisions: decisions.md
   - Decisions:
       - deviations.md
       - adr/0001-two-targets-one-contract.md

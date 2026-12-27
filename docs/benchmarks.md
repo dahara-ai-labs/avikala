@@ -404,12 +404,12 @@ The run directory holds the records and predictions of the pages under `pages/`,
 
 **Engine cost per 1,000 pages** is the price of the engine's container alone over the window: its price a second × the window's seconds ÷ the pages in the window × 1,000. It is called engine cost wherever it appears, because the [glossary](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md)'s *cost per 1,000 pages* covers all the compute consumed.
 
-| Price a second | Resources | On an L4, at the prices checked 2026-12-23 |
+| Price a second | Resources | On an L4, at the prices checked 2026-12-27 |
 |---|---|---|
-| At the requests, the figure | GPU + 4 CPU cores + 16 GiB | $0.000206 + 4 × $0.0000131 + 16 × $0.00000222 = $0.00029392 |
-| At the limits, the upper bound | GPU + 4 CPU cores + 24 GiB | $0.00031168 |
+| At the requests, the figure | GPU + 4 CPU cores + 16 GiB | $0.000206 + 4 × $0.00001314 + 16 × $0.000002223 = $0.000294128 |
+| At the limits, the upper bound | GPU + 4 CPU cores + 24 GiB | $0.000311912 |
 
-Both are stated, since CPU and memory are billed on the higher of what is requested and what is used. The CPU and memory are those of the [engine specifications](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py) the engines' apps on Modal are built from, which every engine shares, and the GPU is the one the engine file names. The prices are those of the budget guard's table in [`slm_ocr_modal.budget`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py), from [Modal's pricing page](https://modal.com/pricing), and each result file copies the table's source and date. A run is refused before any page is sent if the engine's GPU has no price there, or if the engine may have more than one container. Only a run on a Modal engine has an engine cost.
+Both are stated, since CPU and memory are billed on the higher of what is requested and what is used. The CPU and memory are those of the [engine specifications](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py) the engines' apps on Modal are built from, which every engine shares, and the GPU is the one the engine file names. The prices are those of the budget guard's table in [`slm_ocr_modal.budget`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py), from [Modal's pricing page](https://modal.com/pricing) and `modal billing rates`, and each result file copies the table's source and date. A run is refused before any page is sent if the engine's GPU has no price there, or if the engine may have more than one container. Only a run on a Modal engine has an engine cost.
 
 It includes the engine's GPU, CPU and memory while warm, before credits. It leaves out layout detection on the client (in seconds beside it, not priced, until the pipeline runs on Modal in milestone 6), the client's other work and the network, and the engine's cold start, idle time and scale-down, which are reported apart.
 
