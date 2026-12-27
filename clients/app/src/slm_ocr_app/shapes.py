@@ -53,6 +53,8 @@ class Engine(Shape):
     on_this_computer: bool
     command: str | None = None
     """What starts an engine that the app would find, where there is one."""
+    command_download_bytes: int | None = None
+    """What the first start of that command downloads."""
 
 
 class State(Shape):

@@ -111,6 +111,7 @@ def create_app(
                 host=engine.host,
                 on_this_computer=engine.on_this_computer,
                 command=engines.command(engine),
+                command_download_bytes=engines.download_bytes(engine),
             ),
         )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))

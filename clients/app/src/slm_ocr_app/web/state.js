@@ -10,6 +10,7 @@
  * @property {string} host
  * @property {boolean} on_this_computer
  * @property {string} [command] What starts an engine that the app would find.
+ * @property {number} [command_download_bytes] What its first start downloads.
  *
  * @typedef {object} ServerState
  * @property {string} version
@@ -44,6 +45,10 @@ export function headline(title) {
 /** How long it waits before it asks again for an engine that is not ready. */
 const AGAIN = 2000;
 
+/** A download's size, as a person reads it. @param {number} bytes */
+export const sized = (bytes) =>
+  bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+
 /** @param {Engine} engine @returns {Cover} */
 function noEngine(engine) {
   const title = [
@@ -61,7 +66,9 @@ function noEngine(engine) {
     title,
     lead: `${reading} Start one in a terminal, and this page will notice.`,
     command: engine.command,
-    note: "The first start downloads about 2.3 GB. The samples need none.",
+    note: engine.command_download_bytes
+      ? `The first start downloads about ${sized(engine.command_download_bytes)}. The samples need none.`
+      : undefined,
   };
 }
 

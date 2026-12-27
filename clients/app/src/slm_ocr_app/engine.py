@@ -10,10 +10,10 @@ from typing import Literal
 import httpx
 from pydantic import SecretStr
 
+from slm_ocr.local import pins
+
 # Where `just mac-engine` listens (docs/pipeline.md, Try it on a Mac).
 DEFAULT_URL = "http://127.0.0.1:18080"
-
-_COMMAND = "just mac-engine glm-ocr"
 
 # How long the engine may take to say that it is ready.
 _TIMEOUT = 2.0
@@ -52,12 +52,29 @@ class EngineAddress:
             return False
 
 
-def command(address: EngineAddress) -> str | None:
-    """What starts an engine at ``address``, where the project has such a thing:
-    the local engine of `just mac-engine`, on a Mac with an Apple chip."""
-    if address.named or (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+def _is_local_engine_s(address: EngineAddress, profile: str) -> bool:
+    """Whether `just mac-engine` starts an engine for ``profile`` that the app
+    would find at ``address``: on a Mac with an Apple chip, where no engine was
+    named."""
+    mac = (platform.system(), platform.machine()) == ("Darwin", "arm64")
+    return mac and not address.named and profile in pins.PINS.recognisers
+
+
+def command(address: EngineAddress, profile: str = pins.DEFAULT_PROFILE) -> str | None:
+    """What starts an engine at ``address``, where the project has such a
+    thing."""
+    if not _is_local_engine_s(address, profile):
         return None
-    return _COMMAND
+    return f"just mac-engine {profile}"
+
+
+def download_bytes(
+    address: EngineAddress, profile: str = pins.DEFAULT_PROFILE
+) -> int | None:
+    """What the first start of ``command`` downloads."""
+    if not _is_local_engine_s(address, profile):
+        return None
+    return pins.download_size(profile)
 
 
 async def probe(address: EngineAddress) -> Literal["ready", "not_answering", "none"]:

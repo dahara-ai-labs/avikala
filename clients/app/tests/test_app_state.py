@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
+from slm_ocr.local import pins
 from slm_ocr_app import engine as engines
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import listening, nothing_listens, running
@@ -45,6 +46,7 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "host": f"127.0.0.1:{engine.port}",
             "on_this_computer": True,
             "command": "just mac-engine glm-ocr",
+            "command_download_bytes": 2_288_081_786,
         },
     }
     assert [path for path, _ in engine.asked] == ["/health"]
@@ -100,6 +102,24 @@ def test_the_engine_is_asked_with_its_headers() -> None:
 
     [(_, sent)] = engine.asked
     assert sent["modal-key"] == "a-secret"
+
+
+@pytest.mark.usefixtures("mac")
+def test_the_command_and_what_it_downloads_are_those_of_the_default_profile() -> None:
+    found = _state(EngineAddress(nothing_listens()))["engine"]
+
+    recogniser = pins.PINS.recognisers[pins.DEFAULT_PROFILE]
+    downloaded = (pins.PINS.engine, recogniser.weights, recogniser.projector)
+    assert found["command"] == f"just mac-engine {pins.DEFAULT_PROFILE}"
+    assert found["command_download_bytes"] == sum(one.size for one in downloaded)
+
+
+@pytest.mark.usefixtures("mac")
+def test_a_profile_that_mac_engine_does_not_know_has_no_command() -> None:
+    address = EngineAddress(nothing_listens())
+
+    assert engines.command(address, "a-profile-with-no-files") is None
+    assert engines.download_bytes(address, "a-profile-with-no-files") is None
 
 
 def test_no_secret_of_the_engine_s_address_is_told() -> None:

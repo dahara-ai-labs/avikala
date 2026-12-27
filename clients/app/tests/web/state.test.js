@@ -56,13 +56,29 @@ for (const state of ["ready", "not_answering"]) {
 }
 
 test("with no engine it shows the command that starts one", () => {
-  const known = engine("none", { command: "just mac-engine glm-ocr" });
+  const known = engine("none", {
+    command: "just mac-engine glm-ocr",
+    command_download_bytes: 2_288_081_786,
+  });
   const { status, cover } = screen(known);
 
   assert.equal(status.words, "No engine is running.");
   assert.equal(cover.command, "just mac-engine glm-ocr");
   assert.match(cover.note, /2\.3 GB/);
   assert.match(cover.lead, /this page will notice/);
+});
+
+test("what the first start downloads is the size the app was told", () => {
+  const of = (bytes) =>
+    screen(
+      engine("none", {
+        command: "just mac-engine another",
+        command_download_bytes: bytes,
+      }),
+    ).cover.note;
+
+  assert.match(of(9_117_963_138), /downloads about 9\.1 GB\./);
+  assert.match(of(640_000_000), /downloads about 640 MB\./);
 });
 
 test("where no command starts one, it says how to name an engine", () => {

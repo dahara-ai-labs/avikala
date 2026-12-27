@@ -8,10 +8,11 @@ A smoke test of the pipeline, never a measurement (C63 to C66 in
 ``plans/milestone-04-inference-on-modal.md``).
 
 Everything is kept under ``~/.cache/slm-ocr/mac-engine/`` and used only with the
-size and SHA-256 written here: a file already there is hashed again, and a
-download is written under a temporary name and renamed once it has been checked.
-What a stopped download left under a temporary name is removed before the file is
-downloaded again. The engine's archive is unpacked afresh on each run.
+size and SHA-256 written in ``slm_ocr.local.pins``: a file already there is hashed
+again, and a download is written under a temporary name and renamed once it has
+been checked. What a stopped download left under a temporary name is removed
+before the file is downloaded again. The engine's archive is unpacked afresh on
+each run.
 """
 
 import argparse
@@ -25,120 +26,20 @@ import shutil
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 
+from slm_ocr.local.pins import PINS, PinnedFile, Pins
 from slm_ocr.pipeline.documents import DocumentConfig
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile
-
-
-@dataclass(frozen=True)
-class PinnedFile:
-    """A file to download, and the size and SHA-256 it must have."""
-
-    name: str
-    url: str
-    size: int
-    sha256: str
-
-
-@dataclass(frozen=True)
-class Recogniser:
-    """The GGUF files of one recogniser, and the name the engine serves it
-    under."""
-
-    served_as: str
-    directory: str
-    revision: str
-    """The commit of the GGUF repository, which both URLs name."""
-
-    weights: PinnedFile
-    projector: PinnedFile
-
-
-@dataclass(frozen=True)
-class Pins:
-    """What a run downloads."""
-
-    engine: PinnedFile
-    server: str
-    """Where ``llama-server`` is in the engine's archive."""
-
-    recognisers: Mapping[str, Recogniser]
-    """By the recogniser profile's name."""
 
 
 class MacEngineError(Exception):
     """Why the engine could not be started, for the person who asked."""
 
-
-ENGINE_BUILD = "b13681"
-
-_GLM_REVISION = "65a42de1148dbed2297e922b5dbc7d9b70c36578"
-_QWEN_REVISION = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
-
-
-def _weight(
-    repository: str, revision: str, name: str, size: int, sha256: str
-) -> PinnedFile:
-    url = f"https://huggingface.co/{repository}/resolve/{revision}/{name}"
-    return PinnedFile(name, url, size, sha256)
-
-
-PINS = Pins(
-    engine=PinnedFile(
-        f"llama-{ENGINE_BUILD}-bin-macos-arm64.tar.gz",
-        "https://github.com/ggml-org/llama.cpp/releases/download/"
-        f"{ENGINE_BUILD}/llama-{ENGINE_BUILD}-bin-macos-arm64.tar.gz",
-        17_906_490,
-        "7394369cf68fb72757fe7308c6a0546b1f764e6f152010f68e0888e8ee02f1fd",
-    ),
-    server=f"llama-{ENGINE_BUILD}/llama-server",
-    recognisers={
-        "glm-ocr": Recogniser(
-            served_as="zai-org/GLM-OCR",
-            directory="GLM-OCR-GGUF",
-            revision=_GLM_REVISION,
-            weights=_weight(
-                "ggml-org/GLM-OCR-GGUF",
-                _GLM_REVISION,
-                "GLM-OCR-f16.gguf",
-                1_785_771_648,
-                "b06675e983db9593db78603b06f097e48c0cf078b37731c0a09612f4a249cf6f",
-            ),
-            projector=_weight(
-                "ggml-org/GLM-OCR-GGUF",
-                _GLM_REVISION,
-                "mmproj-GLM-OCR-Q8_0.gguf",
-                484_403_648,
-                "9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f",
-            ),
-        ),
-        "qwen3.5-4b": Recogniser(
-            served_as="Qwen/Qwen3.5-4B",
-            directory="Qwen3.5-4B-GGUF",
-            revision=_QWEN_REVISION,
-            weights=_weight(
-                "ggml-org/Qwen3.5-4B-GGUF",
-                _QWEN_REVISION,
-                "Qwen3.5-4B-BF16.gguf",
-                8_424_393_664,
-                "23ac53ca9a982b6e5f400a8d0efc97cf70734192e47ecd4babd8e7e0a53ed579",
-            ),
-            projector=_weight(
-                "ggml-org/Qwen3.5-4B-GGUF",
-                _QWEN_REVISION,
-                "mmproj-Qwen3.5-4B-BF16.gguf",
-                675_569_120,
-                "aebc8a348f0be53d0eb7efc28fd2a42aa224c800a6c83fc9d42d5b96c7fa47c0",
-            ),
-        ),
-    },
-)
 
 # The loopback address only; the port the documented commands name.
 _HOST = "127.0.0.1"
