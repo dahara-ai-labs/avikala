@@ -34,6 +34,14 @@ _Avoid_: crop, block, box, zone
 One unit of parsed output: a typed piece of content with its page, bounding box and position in reading order.
 _Avoid_: chunk, segment, result item
 
+**Finding**:
+What a check says about one place in a result that a person should look at: which check, where, and why. It says that something failed, is doubtful, does not add up or could not be judged, never that the rest is correct.
+_Avoid_: error, warning, issue, flag, alert
+
+**Correction**:
+What a person puts in place of something that was read. It is kept apart from the result, with what was read before.
+_Avoid_: edit, fix, override, annotation
+
 ### What the system does
 
 **Pipeline**:
@@ -113,6 +121,14 @@ _Avoid_: mock worker, fake worker, stub
 **Local delivery**:
 A delivery on the Modal target that runs the body of the parse function in the application's own process, in place of a call of a Modal function.
 _Avoid_: stand-in delivery, mock delivery, fake delivery
+
+**App**:
+The web application in which a person sees a document beside what was read of it, goes through its findings and corrects them. What Modal calls an app is always named with it: "an app on Modal".
+_Avoid_: UI, frontend, viewer, dashboard
+
+**Recording**:
+A document that was read beforehand, kept as files with its page images, result and findings, which the app shows without an engine.
+_Avoid_: fixture, demo data, cassette
 
 **Session**:
 One run of an app on Modal by the launcher, from when it is asked to start until it is stopped.
