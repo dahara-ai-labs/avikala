@@ -100,7 +100,7 @@ def _json_object(response: httpx.Response) -> dict[str, object]:
     """The answer's body, if it is a JSON object, or an empty one."""
     try:
         body: object = response.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return cast("dict[str, object]", body) if isinstance(body, dict) else {}
 
@@ -219,7 +219,10 @@ class Call:
             except _NOT_CONNECTED as error:
                 _refuse_certificate(error)
                 problem, asked = "the target could not be reached", None
-            except httpx.HTTPError as error:
+            except Exception as error:
+                # Whatever fails once sending may have begun, also what HTTPX
+                # lets through as it is, such as a TLS error. A cancellation is
+                # no Exception, and passes.
                 raise _outcome_unknown(type(error).__name__) from None
             else:
                 if not answers:
@@ -339,7 +342,7 @@ class Call:
             except httpx.TransportError as error:
                 _refuse_certificate(error)
                 problem = "the target could not be reached"
-            except httpx.HTTPError as error:
+            except Exception as error:
                 raise TargetError(
                     f"A read of job {job_id} failed: {type(error).__name__}."
                 ) from None

@@ -2,9 +2,10 @@
 
 A perimeter refuses a call as soon as its headers are in, and then closes the
 connection, which resets it with the document unread. The HTTP client reads an
-answer only once it has sent the request, and by then the reset can have thrown
-the answer away. So each connection is also read while it is written to, and
-what comes is kept for the client to read.
+answer only once it has sent the request, and a write that fails on a reset
+connection closes it with whatever had not been read. So each connection is also
+read before and while it is written to, what comes is kept for the client, and
+nothing more is written once a refusal is in.
 
 This is done on the stream of each connection, which HTTPX's ``trace`` extension
 gives as the connection is made: the client, its TLS, its proxy and its time
@@ -20,10 +21,16 @@ from typing import Any
 import anyio
 import httpcore
 
-# The start of an answer that ends a request, which a 1xx does not.
-_FINAL = re.compile(rb"HTTP/1\.[01] [2-5]\d\d ")
+# The start of an answer that refuses a request.
+_REFUSAL = re.compile(rb"HTTP/1\.[01] [45]\d\d ")
 # The events of ``trace`` that give a new stream: a connection, and TLS on one.
 _STREAM_MADE = (".connect_tcp.complete", ".start_tls.complete")
+# The most that is kept while writing: far above any refusal.
+_KEPT = 1 << 20
+# What the reader is given before each write, to take what has already come. The
+# pauses are counted, not timed as one: a timer can end at once where the clock
+# is coarse.
+_TURNS, _TURN = 10, 0.001
 
 
 def _read_while_writing(stream: httpcore.AsyncNetworkStream) -> None:
@@ -34,29 +41,36 @@ def _read_while_writing(stream: httpcore.AsyncNetworkStream) -> None:
     async def keep_reading() -> None:
         # A connection that fails, as a reset one does, keeps what came.
         with contextlib.suppress(Exception):
-            while data := await read(65536):
+            # At the bound, the rest stays unread and TCP holds the server back.
+            while len(received) < _KEPT and (data := await read(65536)):
                 received.extend(data)
 
     async def write_and_read(buffer: bytes, timeout: float | None = None) -> None:
         failure: Exception | None = None
+        refused = False
         # The write is never cancelled to stop it early: a TLS stream cut off in
         # a write cannot be read either.
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(keep_reading)
-            try:
-                await write(buffer, timeout)
-            except Exception as error:
-                # Raised outside the group, which would wrap it.
-                failure = error
+            for _ in range(_TURNS):
+                await anyio.sleep(_TURN)
+            refused = _REFUSAL.match(received) is not None
+            if not refused:
+                try:
+                    await write(buffer, timeout)
+                except Exception as error:
+                    # Raised outside the group, which would wrap it.
+                    failure = error
             tasks.cancel_scope.cancel()
+        # A WriteError has the client send no more and read what came.
+        if refused:
+            raise httpcore.WriteError("refused before the whole request was sent")
         if failure is None:
             return
-        if isinstance(failure, httpcore.WriteTimeout) and not _FINAL.match(received):
+        if isinstance(failure, httpcore.WriteTimeout) and not _REFUSAL.match(received):
             raise failure
-        # The client takes this to mean: send no more, and read what came. Every
-        # failed send is told so, also because once the reader has seen the end
-        # of a TLS stream a write fails with an error that httpcore does not
-        # know.
+        # Every other failed send is told so: once the reader has seen the end of
+        # a TLS stream, a write fails with an error that httpcore does not know.
         raise httpcore.WriteError(str(failure)) from failure
 
     async def read_what_came(max_bytes: int, timeout: float | None = None) -> bytes:

@@ -43,7 +43,8 @@ class Rule:
     does for an answer sent before the request is complete, the answer says
     ``Connection: close``. With ``lingers``, it ends only its own side at once,
     and after that time reads the body to its end without using it, as a server
-    may."""
+    may. With ``garbled``, bytes that are not TLS go out on a TLS connection once
+    the headers are in."""
 
     method: str
     suffix: str = ""
@@ -55,6 +56,7 @@ class Rule:
     drip: float = 0.0
     early: float | None = None
     lingers: bool = False
+    garbled: bool = False
     times: int = 1
 
 
@@ -88,6 +90,12 @@ class Perimeter:
         headers = {name.lower(): value for name, value in handler.headers.items()}
         request = Request(handler.command, handler.path, headers)
         rule = self._rule(request)
+        if rule is not None and rule.garbled:
+            # Past the TLS layer, to the socket itself.
+            socket.socket.sendall(handler.connection, b"\x17\x03\x03\x00\x20" * 8)
+            time.sleep(0.2)
+            handler.close_connection = True
+            return
         if rule is not None and rule.early is not None:
             if rule.status is not None:
                 content = json.dumps(rule.body).encode()
