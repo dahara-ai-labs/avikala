@@ -1,0 +1,721 @@
+"""Tests of ``slm-ocr-bench decide``: choose on one part and freeze, work out
+the cut-off on the second, compare on the third, once."""
+
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from decision_support import BUILD, QUESTION, answers, decision_server, props
+from engine_server_support import Answer, Asked, EngineServer, engine_server
+from runner_support import head
+from slm_ocr_bench import cli
+
+FIXTURES = Path(__file__).parent / "fixtures" / "decisions"
+# The documents of the hand-made labels that each part holds: four lines to
+# choose on, six to calibrate on and ten to test on.
+PARTS = {
+    "choose": {"garden-notes", "bicycle-leaflet"},
+    "calibrate": {"lighthouse-story", "allotment-rules", "recipe-book"},
+    "test": {
+        "ferry-guide",
+        "choir-minutes",
+        "chess-club",
+        "teapot-manual",
+        "museum-map",
+    },
+}
+
+
+def by_the_top(request: Any) -> dict[str, object]:
+    """Right on every hand-made label, and unsure of an empty line."""
+    top = request["state"]["from_the_top"]
+    title = 0.5 if top == "" else 0.97 if top >= 0.1 else 0.03
+    return {"title": title, "running header": 1 - title}
+
+
+def follows_the_order(request: Any) -> dict[str, object]:
+    first, second = request["questions"]["title-or-header"]["criteria"]
+    return {first: 0.99, second: 0.01}
+
+
+@pytest.fixture(autouse=True)
+def in_a_committed_tree(monkeypatch: pytest.MonkeyPatch, repository: Path) -> None:
+    monkeypatch.setattr(cli, "_REPOSITORY", repository)
+
+
+class Bench:
+    """One directory of labels, a question and what the commands write."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        for name in ("question.json", "labels.jsonl"):
+            shutil.copy(FIXTURES / name, directory / name)
+
+    def path(self, name: str) -> Path:
+        return self.directory / name
+
+    def run(self, step: str, *options: str) -> int:
+        files = [
+            "--question",
+            str(self.path("question.json")),
+            "--labels",
+            str(self.path("labels.jsonl")),
+        ]
+        return cli.main(["decide", step, *files, *options])
+
+    def choose(self, server: EngineServer, *more: str, out: str = "choose.json") -> int:
+        return self.run(
+            "choose",
+            "--rule",
+            "decision_rules:by_length",
+            "--engine-url",
+            server.base_url,
+            "--model",
+            "made-up",
+            "--out",
+            str(self.path(out)),
+            *more,
+        )
+
+    def freeze(
+        self, *more: str, chosen: str = "choose.json", out: str = "frozen.json"
+    ) -> int:
+        return self.run(
+            "freeze",
+            "--chosen",
+            str(self.path(chosen)),
+            "--out",
+            str(self.path(out)),
+            *more,
+        )
+
+    def calibrate(
+        self,
+        server: EngineServer,
+        *more: str,
+        frozen: str = "frozen.json",
+        out: str = "calibrate.json",
+    ) -> int:
+        return self.run(
+            "calibrate",
+            "--frozen",
+            str(self.path(frozen)),
+            "--engine-url",
+            server.base_url,
+            "--out",
+            str(self.path(out)),
+            *more,
+        )
+
+    def test(
+        self,
+        server: EngineServer,
+        *more: str,
+        frozen: str = "frozen.json",
+        calibration: str = "calibrate.json",
+        out: str = "test.json",
+    ) -> int:
+        return self.run(
+            "test",
+            "--frozen",
+            str(self.path(frozen)),
+            "--calibration",
+            str(self.path(calibration)),
+            "--engine-url",
+            server.base_url,
+            "--out",
+            str(self.path(out)),
+            *more,
+        )
+
+    def up_to_the_test(self, server: EngineServer) -> None:
+        assert self.choose(server) == 0
+        assert self.freeze() == 0
+        assert self.calibrate(server) == 0
+
+    def another_frozen(self, server: EngineServer) -> None:
+        """A second decider, with the options the other way round, frozen as
+        ``second-frozen.json``."""
+        order = ["--order", "running header,title"]
+        assert self.choose(server, *order, out="second.json") == 0
+        assert self.freeze(chosen="second.json", out="second-frozen.json") == 0
+
+    def read(self, name: str) -> Any:
+        return json.loads(self.path(name).read_text())
+
+
+@pytest.fixture
+def bench(tmp_path: Path) -> Bench:
+    directory = tmp_path / "labels"
+    directory.mkdir()
+    return Bench(directory)
+
+
+def lines_asked(requests: list[Asked]) -> set[str]:
+    return {asked.json()["state"]["text"] for asked in requests}
+
+
+def texts_of(part: str) -> set[str]:
+    rows = (FIXTURES / "labels.jsonl").read_text().splitlines()
+    return {
+        row["evidence"]["state"]["text"]
+        for row in map(json.loads, rows)
+        if row["group"] in PARTS[part]
+    }
+
+
+def generated(bench: Bench, count: int, *, answers_in_turn: list[str]) -> None:
+    """``count`` made-up labels, each a unit of its own, that ``by_the_top``
+    gets right."""
+    rows = [
+        {
+            "id": f"i{n}",
+            "group": f"page-{n}",
+            "question": QUESTION.name,
+            "options": list(QUESTION.names),
+            "evidence": {
+                "state": {
+                    "text": f"line {n}",
+                    "from_the_top": 0.5 if answer == "title" else 0.05,
+                }
+            },
+            "answer": answer,
+            "source": "made up",
+        }
+        for n in range(count)
+        for answer in [answers_in_turn[n % len(answers_in_turn)]]
+    ]
+    bench.path("labels.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows)
+    )
+
+
+def test_choose_gives_the_figures_of_the_choosing_part_alone(
+    bench: Bench, repository: Path, tmp_path: Path
+) -> None:
+    weights = tmp_path / "made-up.gguf"
+    weights.write_bytes(b"not a model")
+
+    with decision_server(by_the_top) as server:
+        revision = ["--model-revision", "0123abc"]
+        assert bench.choose(server, "--model-file", str(weights), *revision) == 0
+
+    # Nothing of the other parts is asked, not even as another item's evidence.
+    assert lines_asked(server.completions) == texts_of("choose") | {""}
+    found = bench.read("choose.json")
+    assert (found["step"], found["items"], found["units"]) == ("choose", 4, 2)
+    # Pages chosen on are kept by name (C367).
+    assert found["unit_names"] == ["bicycle-leaflet", "garden-notes"]
+    # The rule is right on one of the four, the model on all.
+    assert found["figures"]["rule"]["right"]["value"] == 0.25
+    assert found["figures"]["model"]["right"]["value"] == 1.0
+    assert found["difference"]["value"] == 0.75
+    assert found["figures"]["model"]["by_option"]["title"] == {
+        "right": 2,
+        "answers": 2,
+    }
+    # The rule gives no probability, so no figure that needs one.
+    rule = found["figures"]["rule"]
+    assert (rule["brier"], rule["calibration_error"], rule["confidently_wrong"]) == (
+        None,
+        None,
+        None,
+    )
+    model = found["figures"]["model"]
+    assert model["brier"]["value"] == pytest.approx(2 * 0.03**2)
+    assert model["calibration_error"]["value"] == pytest.approx(0.03)
+    assert model["confidently_wrong"]["status"] == "not shown"
+    assert model["seconds"]["median"]["value"] > 0
+    assert model["seconds"]["median"]["low"] <= model["seconds"]["median"]["high"]
+    # No cut-off is worked out on the choosing part.
+    assert model["at_cut_off"] is None
+    assert found["stress"]["stays_in"] is True
+    # What it takes to run it again.
+    labels_file = bench.path("labels.jsonl").read_bytes()
+    assert found["labels_sha256"] == hashlib.sha256(labels_file).hexdigest()
+    assert found["labelled"] == {
+        "labels": 20,
+        "units": 10,
+        "answers": {"title": 10, "running header": 10},
+        "enough": False,
+    }
+    assert found["model"] == {
+        "name": "made-up",
+        "files": [
+            {
+                "name": "made-up.gguf",
+                "sha256": hashlib.sha256(b"not a model").hexdigest(),
+            }
+        ],
+        "engine_build": BUILD,
+        "engine_model": "made-up-decision.gguf",
+    }
+    assert found["model_revision"] == "0123abc"
+    assert found["rule"]["name"] == "decision_rules:by_length"
+    assert (found["wording"], found["instructions"]) == (
+        "plain",
+        "Is this line a title or a running header?",
+    )
+    assert found["orders"] == [["title", "running header"]]
+    assert (found["seed"], found["bootstrap_resamples"]) == (20261227, 10_000)
+    assert found["commit"] == head(repository)
+    assert set(found["versions"]) == {"slm-ocr-bench", "numpy"}
+    # The hardware the times were taken on, and never the machine's name (C362).
+    assert {"architecture", "operating_system"} <= set(found["machine"])
+    for written in bench.directory.iterdir():
+        text = written.read_text()
+        assert str(tmp_path) not in text
+        assert str(Path.home()) not in text
+        assert "127.0.0.1" not in text
+
+
+def test_the_same_command_gives_the_same_figures_again(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        first, asked = bench.path("choose.json").read_bytes(), server.served
+        assert bench.choose(server) == 0
+
+    assert bench.path("choose.json").read_bytes() == first
+    # Every answer was kept, so nothing was asked twice.
+    assert server.served == asked
+    # Four items: as they are, in the other wording and in the other order, and
+    # one empty line. Another item's evidence is a request already made.
+    assert asked == 13
+
+
+def test_a_stopped_run_goes_on_where_it_was(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failing = True
+    answer = answers(by_the_top)
+
+    def stops_after_four(number: int, asked: Asked) -> Answer:
+        if failing and number >= 4:
+            return (500, {}, "out of memory")
+        return answer(number, asked)
+
+    with engine_server(stops_after_four, get=props()) as server:
+        assert bench.choose(server) == 1
+        assert "status 500" in capsys.readouterr().err
+        assert not bench.path("choose.json").exists()
+        failing, before = False, server.served
+        assert bench.choose(server) == 0
+
+    # Of the 13, the 4 answered are not asked again.
+    assert server.served - before == 9
+
+
+def test_a_torn_last_answer_is_asked_again(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        kept = bench.path("choose.json.answers.jsonl")
+        kept.write_bytes(kept.read_bytes()[:-20])
+        before = server.served
+        assert bench.choose(server) == 0
+        assert bench.choose(server) == 0
+
+    assert server.served - before == 1
+
+
+def test_an_answers_file_that_is_damaged_is_refused(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.path("kept.jsonl").write_text("{}\n")
+
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server, "--answers", str(bench.path("kept.jsonl"))) == 1
+
+    assert "kept.jsonl line 1" in capsys.readouterr().err
+
+
+def test_calibrate_reads_the_calibration_part_alone(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        assert bench.freeze() == 0
+        before = server.served
+        assert bench.calibrate(server) == 0
+        asked = server.completions[before:]
+
+    assert lines_asked(asked) == texts_of("calibrate")
+    assert len(asked) == 6
+    found = bench.read("calibrate.json")
+    assert (found["step"], found["items"], found["units"]) == ("calibrate", 6, 3)
+    assert found["unit_names"] == sorted(PARTS["calibrate"])
+    frozen = bench.path("frozen.json").read_bytes()
+    assert found["frozen_sha256"] == hashlib.sha256(frozen).hexdigest()
+    # Three pages cannot show an error under 5 %, and the rule states no score.
+    assert found["cut_offs"] == {}
+    assert found["why_no_cut_off"] == {
+        "rule": "no score",
+        "model": "too few labels",
+    }
+    assert found["again"] is False
+
+
+def test_the_frozen_decider_is_compared_on_the_test_part_once(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        before = server.served
+        assert bench.test(server) == 0
+        asked = server.completions[before:]
+        assert bench.test(server, out="again.json") == 1
+        refused = capsys.readouterr().err
+        assert bench.test(server, "--again") == 0
+
+    assert lines_asked(asked) == texts_of("test")
+    assert len(asked) == 10
+    frozen = bench.read("frozen.json")
+    assert (frozen["stress_passed"], frozen["despite_stress"]) == (True, False)
+    found = bench.read("test.json")
+    # What it takes to run it again stands in the output itself.
+    assert found["frozen"] == frozen
+    assert bench.read("calibrate.json")["frozen"] == frozen
+    assert (found["step"], found["items"], found["units"]) == ("test", 10, 5)
+    # The rule is right on 5 of the 10 lines of the test part.
+    assert found["figures"]["rule"]["right"]["value"] == 0.5
+    assert found["difference"]["value"] == 0.5
+    assert found["difference"]["low"] > 0
+    # Right more often, but too few labels to say more.
+    assert found["verdict"] == {
+        "right_more_often": True,
+        "confidently_wrong": "not shown",
+        "stress_passed": True,
+        "labels_enough": False,
+        "model_takes_the_rule_s_place": False,
+    }
+    assert "already compared" in refused
+    assert not bench.path("again.json").exists()
+    # The second look says what it is, from the answers already kept.
+    assert (found["again"], found["earlier_comparisons"]) == (True, 1)
+    assert server.served == before + 10
+
+
+def test_the_first_comparison_says_that_it_is_the_first(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        assert bench.test(server) == 0
+
+    found = bench.read("test.json")
+    assert (found["again"], found["earlier_comparisons"]) == (False, 0)
+
+
+def test_another_decider_does_not_open_a_part_again(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        bench.another_frozen(server)
+        capsys.readouterr()
+        # Choosing again after a look at the calibration part would void the
+        # guarantee of its cut-off.
+        assert bench.calibrate(server, frozen="second-frozen.json", out="b.json") == 1
+        assert "calibrate part" in capsys.readouterr().err
+        assert (
+            bench.calibrate(
+                server, "--again", frozen="second-frozen.json", out="b.json"
+            )
+            == 0
+        )
+        assert bench.test(server) == 0
+        capsys.readouterr()
+        assert (
+            bench.test(
+                server,
+                frozen="second-frozen.json",
+                calibration="b.json",
+                out="c.json",
+            )
+            == 1
+        )
+
+    assert "already compared" in capsys.readouterr().err
+    assert bench.read("b.json")["again"] is True
+
+
+def test_the_same_decider_may_be_calibrated_again(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        first = bench.path("calibrate.json").read_bytes()
+        assert bench.calibrate(server) == 0
+
+    assert bench.path("calibrate.json").read_bytes() == first
+
+
+def test_a_comparison_that_stopped_goes_on_with_the_same_decider_only(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failing = False
+    answer = answers(by_the_top)
+
+    def may_fail(number: int, asked: Asked) -> Answer:
+        return (500, {}, "") if failing else answer(number, asked)
+
+    with engine_server(may_fail, get=props()) as server:
+        bench.up_to_the_test(server)
+        bench.another_frozen(server)
+        assert (
+            bench.calibrate(
+                server, "--again", frozen="second-frozen.json", out="b.json"
+            )
+            == 0
+        )
+        failing = True
+        assert bench.test(server) == 1
+        failing = False
+        capsys.readouterr()
+        assert (
+            bench.test(server, frozen="second-frozen.json", calibration="b.json") == 1
+        )
+        assert "opened" in capsys.readouterr().err
+        assert bench.test(server) == 0
+
+
+def test_a_record_of_openings_that_cannot_be_read_gives_no_leave(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.path("labels.jsonl.opened.jsonl").write_text("torn")
+
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        assert bench.freeze() == 0
+        before = server.served
+        assert bench.calibrate(server) == 1
+
+    assert "cannot be read" in capsys.readouterr().err
+    assert server.served == before
+
+
+def test_the_test_takes_the_calibration_of_the_same_decider(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        bench.another_frozen(server)
+        capsys.readouterr()
+        assert bench.test(server, frozen="second-frozen.json") == 1
+        assert "calibration of another" in capsys.readouterr().err
+        assert bench.test(server, calibration="choose.json") == 1
+
+    assert "choose.json" in capsys.readouterr().err
+
+
+def test_a_model_that_follows_the_order_is_not_frozen_without_saying_so(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(follows_the_order) as server:
+        assert bench.choose(server) == 0
+
+    stress = bench.read("choose.json")["stress"]
+    assert (stress["another_order"]["passed"], stress["stays_in"]) == (False, False)
+    assert bench.freeze() == 1
+    assert "stress" in capsys.readouterr().err
+    assert not bench.path("frozen.json").exists()
+    assert bench.freeze("--despite-stress") == 0
+    frozen = bench.read("frozen.json")
+    assert (frozen["stress_passed"], frozen["despite_stress"]) == (False, True)
+
+
+def test_a_target_under_5_percent_needs_300_units_to_calibrate_on(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = bench.path("question.json")
+    path.write_text(path.read_text().replace("0.05", "0.02"))
+
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+
+    assert bench.freeze() == 1
+    assert "300" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("step", ["calibrate", "test"])
+def test_other_labels_open_no_part(
+    bench: Bench, step: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        path = bench.path("labels.jsonl")
+        path.write_text(path.read_text().replace("Plum jam", "Plum jelly"))
+        before = server.served
+        assert getattr(bench, step)(server) == 1
+
+    assert "other labels" in capsys.readouterr().err
+    assert server.served == before
+    # Freezing again does not take what was chosen on the old labels either.
+    assert bench.freeze() == 1
+    assert "labels" in capsys.readouterr().err
+
+
+def test_another_question_opens_no_part(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        assert bench.freeze() == 0
+        path = bench.path("question.json")
+        path.write_text(path.read_text().replace("0.05", "0.5"))
+        assert bench.calibrate(server) == 1
+
+    assert "question" in capsys.readouterr().err
+    assert bench.freeze() == 1
+
+
+def test_another_engine_build_opens_no_part(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        assert bench.freeze() == 0
+
+    with decision_server(by_the_top, build="b9999-9999999") as server:
+        assert bench.calibrate(server) == 1
+
+    assert "model or engine build" in capsys.readouterr().err
+    assert server.served == 0
+
+
+def test_a_rule_changed_after_the_freeze_opens_no_part(
+    bench: Bench,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rule = tmp_path / "changing_rule.py"
+    rule.write_text("def rule(question, evidence):\n    return 'title'\n")
+    monkeypatch.syspath_prepend(str(tmp_path))  # pyright: ignore[reportUnknownMemberType]
+    monkeypatch.delitem(sys.modules, "changing_rule", raising=False)
+
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server, "--rule", "changing_rule:rule") == 0
+        assert bench.freeze() == 0
+        rule.write_text(rule.read_text() + "# another limit\n")
+        assert bench.calibrate(server) == 1
+
+    assert "rule" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("step", ["choose", "calibrate", "test"])
+def test_a_tree_with_uncommitted_changes_is_refused(
+    bench: Bench, repository: Path, step: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        (repository / "code.py").write_text("changed\n")
+        assert getattr(bench, step)(server) == 1
+
+    assert "uncommitted" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("more", "why"),
+    [
+        (["--rule", "decision_rules"], "module:function"),
+        (["--rule", "no_such_module:rule"], "no_such_module"),
+        (["--rule", "decision_rules:missing"], "missing"),
+        (["--rule", "decision_rules:__doc__"], "not a function"),
+        (["--rule", "math:floor"], "cannot be loaded"),
+        (["--wording", "missing"], "no wording"),
+        (["--other-wording", "plain"], "no wording but"),
+        (["--order", "title"], "every option once"),
+        (["--engine-url", "http://example.test"], "on this machine"),
+        (["--model-file", "missing.gguf"], "missing.gguf"),
+    ],
+)
+def test_a_command_that_cannot_run_says_why(
+    bench: Bench,
+    more: list[str],
+    why: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server, *more) == 1
+
+    said = capsys.readouterr().err
+    assert why in said
+    assert "slm-ocr-bench decide: error:" in said
+    assert server.served == 0
+
+
+def test_a_label_that_is_wrong_is_named(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with bench.path("labels.jsonl").open("a") as file:
+        file.write("{}\n")
+
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 1
+
+    assert "labels.jsonl line 21:" in capsys.readouterr().err
+
+
+def test_the_model_s_revision_is_carried_to_every_later_output(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server, "--model-revision", "0123abc") == 0
+        assert bench.freeze() == 0
+        assert bench.calibrate(server) == 0
+        assert bench.test(server) == 0
+
+    assert bench.read("test.json")["frozen"]["model_revision"] == "0123abc"
+
+
+def test_a_sound_model_on_enough_labels_takes_the_rule_s_place(
+    bench: Bench,
+) -> None:
+    generated(bench, 1200, answers_in_turn=["title", "running header"])
+
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        assert bench.test(server) == 0
+
+    calibrated = bench.read("calibrate.json")
+    assert calibrated["cut_offs"] == {"model": 0.6}
+    assert calibrated["why_no_cut_off"] == {"rule": "no score"}
+    found = bench.read("test.json")
+    assert (found["items"], found["units"]) == (600, 600)
+    held = found["figures"]["model"]["at_cut_off"]
+    assert (held["cut_off"], held["answers"], held["wrong"]) == (0.6, 600, 0)
+    assert held["upper_95"] == pytest.approx(1 - 0.05 ** (1 / 600))
+    assert found["figures"]["rule"]["at_cut_off"] is None
+    assert found["verdict"] == {
+        "right_more_often": True,
+        "confidently_wrong": "held",
+        "stress_passed": True,
+        "labels_enough": True,
+        "model_takes_the_rule_s_place": True,
+    }
+
+
+def test_a_rule_that_states_a_score_gets_a_cut_off_of_its_own(
+    bench: Bench,
+) -> None:
+    generated(bench, 600, answers_in_turn=["title"])
+    rule = ["--rule", "decision_rules:always_a_title"]
+
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server, *rule) == 0
+        # Every item has the same right answer, so none has another's evidence.
+        assert bench.freeze("--despite-stress") == 0
+        assert bench.calibrate(server) == 0
+
+    found = bench.read("calibrate.json")
+    # The lowest cut-off under both the score and the model's probability.
+    assert found["cut_offs"] == {"rule": 0.6, "model": 0.6}
+    assert found["figures"]["rule"]["calibration_error"]["value"] == 0.25
+    # A score is no probability for each option.
+    assert found["figures"]["rule"]["brier"] is None
+
+
+@pytest.mark.parametrize("step", ["choose", "freeze", "calibrate", "test"])
+def test_each_step_has_its_help(step: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["decide", step, "--help"])
+
+    assert stopped.value.code == 0
+    assert "--labels" in capsys.readouterr().out

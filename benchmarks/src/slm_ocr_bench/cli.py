@@ -19,6 +19,8 @@ from slm_ocr_bench import (
     runs,
     throughput,
 )
+from slm_ocr_bench.decisions import bench as decisions
+from slm_ocr_bench.decisions.engine import TIMEOUT_SECONDS
 from slm_ocr_bench.failures import command as failures
 from slm_ocr_bench.results import recorded_command
 
@@ -209,6 +211,215 @@ def _add_formula_metric(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--workers", type=_count, help="OmniDocBench's scorer's worker processes"
     )
+
+
+def _order(value: str) -> tuple[str, ...]:
+    return tuple(value.split(","))
+
+
+def _add_decision_files(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--question",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the decision: its options, wordings and target, as JSON",
+    )
+    parser.add_argument(
+        "--labels",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the labels, as JSON Lines, kept outside the repository",
+    )
+    parser.add_argument(
+        "--out", type=Path, required=True, metavar="FILE", help="what is written"
+    )
+
+
+def _add_engine(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--engine-url",
+        required=True,
+        metavar="URL",
+        help="llama-server on this machine, such as http://127.0.0.1:8080",
+    )
+    parser.add_argument(
+        "--model-file",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="a file of the model, whose checksum is recorded; repeat it for more",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=_seconds,
+        default=TIMEOUT_SECONDS,
+        metavar="SECONDS",
+        help="how long to wait for one answer (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--answers",
+        type=Path,
+        metavar="FILE",
+        help="where answers are kept as they come (default: beside --out)",
+    )
+
+
+def _add_frozen(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--frozen",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="what `decide freeze` wrote",
+    )
+    parser.add_argument(
+        "--again",
+        action="store_true",
+        help="open a part of the labels that was opened before; the output says so",
+    )
+
+
+def _add_decide(parser: argparse.ArgumentParser) -> None:
+    steps = parser.add_subparsers(dest="step", required=True)
+    purpose = "run a rule and a model on the choosing part, with the stress checks"
+    chosen = steps.add_parser("choose", help=purpose, description=purpose)
+    _add_decision_files(chosen)
+    _add_engine(chosen)
+    chosen.add_argument(
+        "--rule",
+        required=True,
+        metavar="MODULE:FUNCTION",
+        help="the rule to beat",
+    )
+    chosen.add_argument("--model", required=True, help="the model's name")
+    chosen.add_argument(
+        "--model-revision",
+        metavar="REVISION",
+        help="where the model's files were taken from, such as their repository "
+        "and commit, to record",
+    )
+    chosen.add_argument(
+        "--wording", help="a wording of the question (default: its first)"
+    )
+    chosen.add_argument(
+        "--other-wording",
+        help="the wording of the stress check (default: another of the question's)",
+    )
+    chosen.add_argument(
+        "--order",
+        type=_order,
+        action="append",
+        default=[],
+        metavar="NAMES",
+        help="the options in the order to put them, separated by commas (default: "
+        "the question's); given twice, the two orders are averaged",
+    )
+    purpose = "write down the rule and the model that were chosen"
+    freezing = steps.add_parser("freeze", help=purpose, description=purpose)
+    _add_decision_files(freezing)
+    freezing.add_argument(
+        "--chosen",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="what `decide choose` wrote for the pair",
+    )
+    freezing.add_argument(
+        "--despite-stress",
+        action="store_true",
+        help="freeze a model that did not pass the stress checks; the outputs say so",
+    )
+    purpose = "work out the frozen pair's cut-offs on the calibration part"
+    calibrating = steps.add_parser("calibrate", help=purpose, description=purpose)
+    _add_decision_files(calibrating)
+    _add_engine(calibrating)
+    _add_frozen(calibrating)
+    purpose = "compare the frozen pair on the test part, once"
+    testing = steps.add_parser("test", help=purpose, description=purpose)
+    _add_decision_files(testing)
+    _add_engine(testing)
+    _add_frozen(testing)
+    testing.add_argument(
+        "--calibration",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="what `decide calibrate` wrote for the frozen pair",
+    )
+
+
+def _decide(arguments: argparse.Namespace) -> int:
+    step = cast(str, arguments.step)
+    say = _say("decide")
+    files = decisions.Files(
+        question=cast(Path, arguments.question),
+        labels=cast(Path, arguments.labels),
+        out=cast(Path, arguments.out),
+    )
+
+    def engine() -> decisions.Engine:
+        return decisions.Engine(
+            url=cast(str, arguments.engine_url),
+            model_files=tuple(cast("list[Path]", arguments.model_file)),
+            timeout=cast(float, arguments.timeout),
+            answers=cast("Path | None", arguments.answers),
+        )
+
+    try:
+        if step == "choose":
+            decisions.choose(
+                decisions.ChooseArguments(
+                    files=files,
+                    engine=engine(),
+                    rule=cast(str, arguments.rule),
+                    model=cast(str, arguments.model),
+                    model_revision=cast("str | None", arguments.model_revision),
+                    wording=cast("str | None", arguments.wording),
+                    other_wording=cast("str | None", arguments.other_wording),
+                    orders=tuple(cast("list[tuple[str, ...]]", arguments.order)),
+                ),
+                repository=_REPOSITORY,
+                say=say,
+            )
+        elif step == "freeze":
+            decisions.freeze(
+                decisions.FreezeArguments(
+                    files=files,
+                    chosen=cast(Path, arguments.chosen),
+                    despite_stress=cast(bool, arguments.despite_stress),
+                ),
+                say=say,
+            )
+        elif step == "calibrate":
+            decisions.calibrate(
+                decisions.CalibrateArguments(
+                    files=files,
+                    engine=engine(),
+                    frozen=cast(Path, arguments.frozen),
+                    again=cast(bool, arguments.again),
+                ),
+                repository=_REPOSITORY,
+                say=say,
+            )
+        else:
+            decisions.compare(
+                decisions.CompareArguments(
+                    files=files,
+                    engine=engine(),
+                    frozen=cast(Path, arguments.frozen),
+                    calibration=cast(Path, arguments.calibration),
+                    again=cast(bool, arguments.again),
+                ),
+                repository=_REPOSITORY,
+                say=say,
+            )
+    except decisions.ERRORS as failed:
+        say(f"error: {failed}")
+        return 1
+    return 0
 
 
 def _recorded(argv: Sequence[str]) -> str:
@@ -474,6 +685,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=Path(),
         help="the repository whose results/ are drawn (default: the current directory)",
     )
+    purpose = "test a typed decision: a plain rule against a decision model"
+    decide = commands.add_parser("decide", help=purpose, description=purpose)
+    _add_decide(decide)
     argv = sys.argv[1:] if argv is None else argv
     arguments = parser.parse_args(argv)
     command = cast(str, arguments.command)
@@ -493,6 +707,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cost(arguments)
     if command == "failures":
         return _failures(arguments)
+    if command == "decide":
+        return _decide(arguments)
     return _draw_charts(cast(Path, arguments.root))
 
 
