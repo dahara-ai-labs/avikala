@@ -400,7 +400,6 @@ def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
         *ROOT.glob("clients/app/src/**/*.py"),
         *ROOT.glob("clients/app/tests/**/*.py"),
         *ROOT.glob("clients/app/scripts/*.py"),
-        *ROOT.glob("clients/app/design/*.py"),
         *(ROOT / path for path in plugins if path),
     ]
     found = _imported_in_turn(roots)

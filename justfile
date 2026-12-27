@@ -115,11 +115,6 @@ bench-chromium:
 test-scorers:
     uv run --locked pytest benchmarks/tests -m scorer --no-cov
 
-# Open the app's clickable design in a browser, on this computer alone; nothing
-# in it is real (plans/milestone-14-app.md, task 14.1)
-app-design *options:
-    @uv run --locked python clients/app/design/serve_design.py {{options}}
-
 # Open the app: a web app over the pipeline, served to this computer alone
 # (docs/app.md)
 app *options:
