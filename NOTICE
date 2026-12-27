@@ -698,3 +698,14 @@ Creative Commons Attribution 4.0 International License
 (check-circle-fill, repo, repo-forked, star and tag), copyright 2025 GitHub
 Inc., MIT License. The build takes the theme's search libraries for languages
 other than English out of the site.
+
+---
+
+benchmarks/envs/jev/driver.py takes from MiniCPM-OCR's llama.cpp backend and
+render driver, by OpenBMB, licensed under the Apache License, Version 2.0: the
+body of the scoring request, the padding of a picture whose aspect ratio is over
+200:1, and the settings the candidate text is drawn with. Its render module,
+example cases and KaTeX (MIT License) are downloaded at run time at pinned
+versions and are not part of this repository.
+
+  https://github.com/OpenBMB/MiniCPM-OCR

@@ -1,0 +1,8 @@
+{
+  "repository": "openbmb/MiniCPM-OCR-Jev-gguf",
+  "revision": "6bd2b4b932bbab92de97cea4cc6a754db96fc848",
+  "files": [
+    {"path": "MiniCPM-OCR-Jev-Q8_0.gguf", "size": 2012021120, "sha256": "7e5227dd810ab20c56076750cb8eeb9bbe3ea52d1b84263975ba64566e30a746"},
+    {"path": "mmproj-model-f16.gguf", "size": 671372416, "sha256": "cad9364b900f79a90c12e371aa07a7cb901966c9f673262379c31b051eeb313a"}
+  ]
+}

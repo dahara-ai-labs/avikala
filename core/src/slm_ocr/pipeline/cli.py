@@ -1,14 +1,17 @@
 """The ``slm-ocr`` command.
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
-(C16), ``models fetch`` downloads the layout model's weights, and ``app`` opens
-the app of ``slm-ocr-app`` where that is installed (C309).
+(C16), ``check`` checks the tables of a result, ``models fetch`` downloads the
+layout model's weights, and ``app`` opens the app of ``slm-ocr-app`` where that
+is installed (C309).
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
 exit codes are 0 for a result with no failed element, 3 for one with some, 1 for
 a failed parse or a command that could not run, and 2 for a wrong command line
-or variable. ``models fetch`` exits with 0, 1 or 2.
+or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
+it could not be made and 2 for a wrong command line. ``models fetch`` exits with
+0, 1 or 2.
 """
 
 import argparse
@@ -23,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
 
 import httpx
+from pydantic import ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.pipeline import models
@@ -38,6 +42,8 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_options,
 )
+from slm_ocr.pipeline.table_check import Answer, Report, check_result
+from slm_ocr.result import Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
 if TYPE_CHECKING:
@@ -114,6 +120,32 @@ def _parser() -> argparse.ArgumentParser:
     _add_parse_arguments(parse)
     parse.set_defaults(run=_parse, parser=parse)
 
+    check = commands.add_parser(
+        "check",
+        help="check the tables of a result",
+        description="Check the shape of each table of a result and the totals it "
+        "states. The findings are written to standard error, and as JSON to "
+        "standard output. A total that could not be judged is counted, and listed "
+        "only with --unjudged.",
+        epilog="Exit status: 0 no finding, 3 at least one, 1 the check could not "
+        "be made, 2 a wrong command line. A total that does not add up can be the "
+        "document's own mistake.",
+        allow_abbrev=False,
+    )
+    check.add_argument("result", type=Path, help="a result, as parse writes it")
+    check.add_argument(
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="write the JSON there, not to standard output",
+    )
+    check.add_argument(
+        "--unjudged",
+        action="store_true",
+        help="also list the stated totals that could not be judged",
+    )
+    check.set_defaults(run=_check)
+
     # For the help alone: `main` hands the command's arguments to the app, which
     # reads them itself.
     commands.add_parser(
@@ -182,6 +214,68 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         return 1
     print(directory)
     return 0
+
+
+def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    try:
+        result = Result.model_validate_json(arguments.result.read_bytes())
+    except OSError as error:
+        _say(f"slm-ocr: the result cannot be read: {error.strerror or 'an error'}")
+        return 1
+    except ValidationError:
+        # Its message would quote the file, which holds a document's text.
+        _say("slm-ocr: the file is not a result of result.v1")
+        return 1
+    report = check_result(result)
+    _say_findings(report, unjudged=arguments.unjudged)
+    listed = report
+    if not arguments.unjudged:
+        judged = (t for t in report.totals if t.answer is not Answer.NOT_JUDGED)
+        listed = report.model_copy(update={"totals": tuple(judged)})
+    written = listed.model_dump_json(indent=2).encode() + b"\n"
+    try:
+        _write_json(written, arguments.output)
+    except OSError as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+    return _EXIT_CODES["partial"] if report.findings else 0
+
+
+def _place(page: int, element_id: str) -> str:
+    # The ID comes from the file, and could hold a terminal's control codes.
+    name = element_id if element_id.isprintable() else repr(element_id)
+    return f"page {page}, element {name}"
+
+
+def _say_findings(report: Report, *, unjudged: bool) -> None:
+    for found in report.findings:
+        _say(f"{_place(found.page, found.element_id)}: {found.message}")
+    answers = [total.answer for total in report.totals]
+    if unjudged:
+        for total in report.totals:
+            if total.answer is Answer.NOT_JUDGED:
+                _say(
+                    f"{_place(total.page, total.element_id)}: the total in row "
+                    f"{total.row}, column {total.column} could not be judged: "
+                    f"{total.why_not}."
+                )
+    _say(
+        f"slm-ocr: tables checked: {report.tables}, not checked: "
+        f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "
+        f"that hold: {answers.count(Answer.HOLDS)}, do not add up: "
+        f"{answers.count(Answer.DOES_NOT_HOLD)}, could not be judged: "
+        f"{answers.count(Answer.NOT_JUDGED)}"
+    )
+
+
+def _write_json(written: bytes, output: Path | None) -> None:
+    """Write ``written`` to ``output``, or to standard output."""
+    if output is not None:
+        output.write_bytes(written)
+    else:
+        # As bytes, so that it is UTF-8 whatever the locale says.
+        sys.stdout.flush()
+        sys.stdout.buffer.write(written)
 
 
 def _options(arguments: argparse.Namespace) -> Options:
@@ -293,12 +387,7 @@ def _write(
     if arguments.markdown is not None:
         arguments.markdown.write_bytes(outcome.result.markdown.encode())
     written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
-    if arguments.output is not None:
-        arguments.output.write_bytes(written)
-    else:
-        # As bytes, so that it is UTF-8 whatever the locale says.
-        sys.stdout.flush()
-        sys.stdout.buffer.write(written)
+    _write_json(written, arguments.output)
 
 
 def _app(arguments: Sequence[str]) -> int:
