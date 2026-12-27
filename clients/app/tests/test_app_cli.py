@@ -381,7 +381,7 @@ def test_the_headers_go_only_to_an_engine_that_was_named(
     monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Secret: canary-header")
 
     with listening(200) as engine:
-        monkeypatch.setattr(cli, "DEFAULT_URL", engine.url)
+        monkeypatch.setattr("slm_ocr_app.engine.DEFAULT_URL", engine.url)
         assert cli.main([]) == 0
 
     assert statuses == [200]

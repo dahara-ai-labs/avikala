@@ -32,18 +32,10 @@ from typing import NoReturn, cast
 
 import uvicorn
 
-from slm_ocr.pipeline.settings import (
-    HEADERS_VARIABLE,
-    SETTINGS,
-    SettingsError,
-    read_header_variable,
-)
+from slm_ocr.pipeline.settings import HEADERS_VARIABLE, SettingsError
 from slm_ocr_app import server
-from slm_ocr_app.engine import DEFAULT_URL, EngineAddress
+from slm_ocr_app.engine import DEFAULT_URL, ENGINE_URL, EngineAddress, choose_address
 from slm_ocr_app.sources.opened import Files
-
-# The pipeline's own setting, so that it means here what it means to `parse`.
-_ENGINE_URL = next(setting for setting in SETTINGS if setting.flag == "--engine-url")
 
 # What ends the app: Ctrl-C, a stop, and the closing of its terminal.
 _ENDINGS = ("SIGINT", "SIGTERM", "SIGHUP")
@@ -93,10 +85,10 @@ def _parser() -> argparse.ArgumentParser:
         "--no-open", action="store_true", help="open no browser; only say where it is"
     )
     parser.add_argument(
-        _ENGINE_URL.flag,
-        metavar=_ENGINE_URL.metavar,
+        ENGINE_URL.flag,
+        metavar=ENGINE_URL.metavar,
         help=f"where the engine is, without /v1 (default: {DEFAULT_URL}, where "
-        f"`just mac-engine` listens) [{_ENGINE_URL.variable}]",
+        f"`just mac-engine` listens) [{ENGINE_URL.variable}]",
     )
     parser.add_argument(
         "--remote-engine",
@@ -105,30 +97,6 @@ def _parser() -> argparse.ArgumentParser:
         "regions of a document are then sent",
     )
     return parser
-
-
-def _engine(flag: str | None) -> EngineAddress:
-    """The engine the flag or the variables name, or the local one. The
-    headers, which can hold a secret, are for an engine that was named: at the
-    default address is whatever happens to listen there."""
-    source = _ENGINE_URL.flag
-    url = flag
-    if url is None:
-        source = _ENGINE_URL.variable
-        url = os.environ.get(source) or None
-    if url is not None:
-        try:
-            _ENGINE_URL.convert(url)
-        except ValueError as error:
-            raise SettingsError(f"{source}: {error}") from None
-    headers = read_header_variable(os.environ, HEADERS_VARIABLE)
-    if url is None and headers:
-        _say(
-            f"slm-ocr app: {HEADERS_VARIABLE} is not sent, as no engine is named "
-            f"with {_ENGINE_URL.flag} or {_ENGINE_URL.variable}"
-        )
-        headers = {}
-    return EngineAddress(url or DEFAULT_URL, headers=headers, named=url is not None)
 
 
 @contextmanager
@@ -251,7 +219,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         names = [a.partition("=")[0] for a in unknown if a.startswith("--")]
         parser.error(f"unrecognized arguments: {' '.join(names) or '(not shown)'}")
     try:
-        engine = _engine(cast("str | None", arguments.engine_url))
+        engine = choose_address(
+            cast("str | None", arguments.engine_url), os.environ, _say
+        )
     except SettingsError as error:
         parser.error(str(error))
     if not (engine.on_this_computer or arguments.remote_engine):

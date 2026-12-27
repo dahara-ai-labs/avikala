@@ -18,6 +18,7 @@ from starlette.types import ASGIApp
 from slm_ocr.pipeline.documents import DocumentConfig
 from slm_ocr_app import documents
 from slm_ocr_app import engine as engines
+from slm_ocr_app.engine import MAX_DOCUMENT_BYTES
 from slm_ocr_app.guards import AnswerHeaders, Guard
 from slm_ocr_app.pictures import Pictures
 from slm_ocr_app.shapes import Engine, Limits, State
@@ -30,9 +31,6 @@ HOST = "127.0.0.1"
 
 WEB = Path(__file__).resolve().parent / "web"
 
-# Of a document that is read here: the contract's 10 MiB is the job store's, and
-# a scanned report is often larger (question 4 of the milestone 14 breakdown).
-MAX_DOCUMENT_BYTES = 100 * 1024**2
 # Of a result that is opened from a file.
 MAX_RESULT_BYTES = 64 * 1024**2
 
