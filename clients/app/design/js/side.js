@@ -4,7 +4,7 @@
 import { announce, h, plural, stillness, svg } from "./dom.js";
 import { drawBoxes, drawCrop, drawPins } from "./paper.js";
 import { drawElement, plainText } from "./read.js";
-import { applyTheme, themeButton } from "./shell.js";
+import { applyTheme, themeButton, viewLinks } from "./shell.js";
 import { icon, KINDS, sign } from "./signs.js";
 import { prepare, runReading } from "./states.js";
 import { money } from "./store.js";
@@ -56,11 +56,13 @@ function start({ store, about }) {
   );
   const finder = h("input", { type: "search", placeholder: "Find", "aria-label": "Find in the document", on: { input: () => find(0), keydown: (event) => event.key === "Enter" && find(event.shiftKey ? -1 : 1) } });
   const findCount = h("span", { class: "found quiet number", role: "status" });
-  const viewSwitch = h(
-    "div",
-    { class: "views", role: "group", "aria-label": "Which side to show" },
-    ["page", "text"].map((side) => h("button", { type: "button", "aria-pressed": String(side === "text"), data: { side }, on: { click: () => setView(side) } }, side === "page" ? "Page" : "Text")),
-  );
+  const sides = ["text", "page"].map((side) => h("button", { type: "button", "aria-pressed": String(side === "text"), data: { side }, on: { click: () => setView(side) } }, side === "page" ? "Page" : "Text"));
+  const viewAddress = (view) => {
+    const at = chosen?.finding && chosen.finding.kind !== "could_not_be_judged" ? `&at=${chosen.finding.id}` : "";
+    return `${view}.html?doc=${store.folder}${at}`;
+  };
+  const viewSwitch = viewLinks("side", viewAddress, sides);
+  if (!about.views) viewSwitch.lastChild.remove();
   const downloads = drawDownloads();
   const keys = drawKeys();
   const desk = h("main", { class: "desk" }, strip, h("div", { class: "pane pagepane" }, pageScroll, zoomBar), gutter, h("div", { class: "pane textpane" }, textScroll), dock, bands, overview);
@@ -70,15 +72,17 @@ function start({ store, about }) {
       { class: "app", data: { view: "text" } },
       h(
         "header",
-        { class: "bar" },
-        h("a", { class: "button plain back", href: "side.html?state=empty", "aria-label": "Documents" }, icon("back"), h("span", null, "Documents")),
+        { class: "masthead" },
+        h("a", { class: "button plain icon back", title: "Documents", href: "side.html?state=empty", "aria-label": "Documents" }, icon("back")),
         h("div", { class: "name" }, h("h1", null, h("bdi", null, store.document.name)), h("span", { class: "quiet" }, about.line ?? plural(pages.length, "page", "pages"))),
         about.remote && h("p", { class: "remote" }, icon("out"), h("span", null, "Pictures of its parts go to ", h("strong", null, about.remote))),
-        h("div", { class: "middle" }, statusButton),
+        about.views && viewLinks("side", viewAddress),
+        h("div", { class: "rest" },
+        statusButton,
         h("div", { class: "find" }, icon("find"), finder, findCount),
         downloads.button,
         h("button", { class: "button plain icon wide-only", type: "button", "aria-label": "Keys", title: "Keys (?)", on: { click: () => keys.showModal() } }, icon("keys")),
-        themeButton(),
+        themeButton()),
       ),
       viewSwitch,
       desk,
@@ -167,7 +171,7 @@ function start({ store, about }) {
     }
     const open = store.open().filter((finding) => finding.page === page.number).length;
     const told = { waiting: "waiting", reading: "being read", failed: "not read" }[page.state] ?? (open ? `${open} to look at` : "");
-    text.replaceChildren(h("p", { class: "folio" }, h("strong", null, `Page ${page.number}`), h("span", { class: "quiet" }, told)));
+    text.replaceChildren(h("p", { class: "folio" }, h("strong", null, h("span", { class: "away" }, "Page "), page.number), h("span", { class: "quiet" }, pages.length > 1 ? `of ${pages.length}` : "", told && `${pages.length > 1 ? ", " : ""}${told}`)));
     if (page.state === "failed") text.append(h("div", { class: "part-failed", data: { kind: "failed" } }, sign("failed"), h("span", null, about.pageError)));
     else if (page.state === "done" && elements.length === 0) text.append(h("p", { class: "nothing" }, icon("minus"), "This page is blank. No text, table or picture was found on it."));
     if (elements.some((element) => element.whole_page)) text.append(h("p", { class: "whole quiet" }, "This page was read in one go, so nothing says where on the page each part stands. Choosing a part shows the whole page."));
@@ -586,6 +590,7 @@ function start({ store, about }) {
         h("div", { class: "acts" }, editable() && h("button", { class: "button", type: "button", on: { click: () => correct() } }, "Correct", h("kbd", null, "E")), zoomButton),
       );
     } else if (about.reading) {
+      dock.classList.remove("field");
       return dock.replaceChildren(...parts, about.reading);
     } else if (about.dock) {
       parts.push(about.dock());
@@ -612,6 +617,10 @@ function start({ store, about }) {
     }
     const small = chosen?.element && !store.element(chosen.element).whole_page && !about.gone && cropFor(chosen);
     dock.replaceChildren(...(small ? [small] : []), ...parts);
+    const tone = editing ? "corrected" : finding ? (store.state(finding) === "open" ? finding.kind : store.state(finding) === "cleared" ? "corrected" : undefined) : undefined;
+    dock.classList.toggle("field", Boolean(tone));
+    if (tone) dock.dataset.kind = tone;
+    else delete dock.dataset.kind;
     drawStatus();
     if (!overview.hidden) drawOverview();
   }
@@ -622,7 +631,7 @@ function start({ store, about }) {
     const page = pages[store.pageOf(place.element) - 1];
     const element = store.element(place.element);
     const table = element.blocks[0]?.table;
-    const crop = h("div", { class: `peek${table ? " tabled" : ""}`, tabindex: 0, role: "region", "aria-label": "This part of the page" }, drawCrop({ ...page, picture: store.picture(page.number) }, element, "This part of the page"));
+    const crop = h("div", { class: `peek${element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`, tabindex: 0, role: "region", "aria-label": "This part of the page" }, drawCrop({ ...page, picture: store.picture(page.number) }, element, "This part of the page"));
     if (table && place.row) requestAnimationFrame(() => {
       crop.scrollTop = ((place.row - 0.5) / table.rows) * crop.scrollHeight - crop.clientHeight / 2;
       crop.scrollLeft = (((place.column ?? 1) - 0.5) / table.columns) * crop.scrollWidth - crop.clientWidth / 2;
@@ -846,7 +855,7 @@ function start({ store, about }) {
 
   function drawStatus() {
     const open = store.open();
-    const [first, words] = about.status ?? (open.length ? [sign(["failed", "does_not_add_up", "doubtful"].find((kind) => open.some((entry) => entry.kind === kind))), `${plural(open.length, "place needs", "places need")} a look`] : store.steps().length ? [icon("check"), "Every mark dealt with"] : [undefined, store.document.checks.every((check) => check.state === "done") ? "No problem found" : "Not everything was checked"]);
+    const [first, words] = about.status ?? (open.length ? [sign(["failed", "does_not_add_up", "doubtful"].find((kind) => open.some((entry) => entry.kind === kind))), `${plural(open.length, "place needs", "places need")} a look`] : store.steps().length ? [icon("check"), "Every mark dealt with"] : [icon("list"), store.document.checks.every((check) => check.state === "done") ? "No problem found" : "Not everything was checked"]);
     statusButton.setAttribute("aria-label", words);
     statusButton.replaceChildren(...[first, h("span", { class: "long" }, words), h("span", { class: "short number", "aria-hidden": "true" }, open.length || ""), icon("down")].filter(Boolean));
   }
@@ -944,7 +953,7 @@ function start({ store, about }) {
       "dialog",
       { class: "keys", "aria-label": "Keys" },
       h("div", { class: "overhead" }, h("h2", null, "Keys"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => dialog.close() } }, icon("close"))),
-      h("ul", null, line("Next mark, mark before", "J", "K"), line("Next part, part before", "↓", "↑"), line("Cell to cell in a table", "←", "→"), line("Next page, page before", "]", "["), line("Correct what is chosen", "E", "Enter"), line("Right as read", "A"), line("Show it larger on the page", "Z"), line("Undo, redo", "U", "⇧U"), line("Everything that was found", "O"), line("Find", "/"), line("This list", "?")),
+      h("ul", null, line("Next mark, mark before", "J", "K"), line("Next part, part before", "↓", "↑"), line("Cell to cell in a table", "←", "→"), line("Next page, page before", "]", "["), line("Correct what is chosen", "E", "Enter"), line("Right as read", "A"), line("Show it larger on the page", "Z"), line("Undo, redo", "U", "⇧U"), line("Everything that was found", "O"), line("Find", "/"), line("Side by side, one at a time", "V"), line("This list", "?")),
       h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: true, on: { change: (event) => { singleKeys = event.currentTarget.checked; } } }), "Use single letters as keys"),
     );
     dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());
@@ -1015,7 +1024,7 @@ function start({ store, about }) {
 
   function setView(side) {
     app.dataset.view = side;
-    for (const button of viewSwitch.children) button.setAttribute("aria-pressed", String(button.dataset.side === side));
+    for (const button of sides) button.setAttribute("aria-pressed", String(button.dataset.side === side));
     if (chosen?.element) reveal("quiet");
     draw();
   }
@@ -1071,7 +1080,7 @@ function start({ store, about }) {
     }[event.key];
     const letter = singleKeys && {
       j: () => move(1), k: () => move(-1), e: correct, a: accept, z: larger, u: undo, U: redo, o: () => toggleOverview(),
-      "]": () => pageBy(1), "[": () => pageBy(-1), "/": () => finder.focus(), "?": () => keys.showModal(),
+      "]": () => pageBy(1), "[": () => pageBy(-1), "/": () => finder.focus(), v: () => { if (about.views) location.href = viewAddress("one"); }, "?": () => keys.showModal(),
     }[event.key];
     const action = run ?? letter;
     if (!action || (run && button && event.key.startsWith("Arrow"))) return;
@@ -1091,6 +1100,7 @@ function start({ store, about }) {
   setZoom(1);
   drawDock();
   if (about.reading) runReading({ store, about, frames, fill, draw, drawDock, drawStatus, setReading: (node) => dock.replaceChildren(node), goToPage });
+  if (query.get("side") === "page") setView("page");
   const open = query.get("at");
   if (open === "first") move(1);
   else if (open) {

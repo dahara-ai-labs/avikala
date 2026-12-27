@@ -6,22 +6,25 @@ import { applyTheme, themeButton } from "./shell.js";
 import { KINDS, sign } from "./signs.js";
 import { STATES } from "./states.js";
 
+// Corrections made on an earlier visit do not belong to this one.
+addEventListener("pageshow", () => sessionStorage.clear());
+sessionStorage.clear();
 applyTheme();
 
-const DIRECTIONS = [
-  ["Side by side", "side.html?doc=statement&at=first", "side.html?doc=statement", "The page on the left, what was read on the right, and a band that ties each part to its other half. Good for reading a whole document and for finding your way.", "Recommended"],
-  ["One at a time", "one.html?at=p2-f1", "one.html", "Only the places that need a look. The page’s own picture above, what was read right below it, at the same size. Good for getting through many marks quickly.", undefined],
+const VIEWS = [
+  ["Side by side", "side.html?doc=statement&at=p1-f1", "The whole document, page beside text. A ribbon ties each part to its other half."],
+  ["One at a time", "one.html?doc=statement&at=p2-f1", "Only the places that need a look, each with the page right above what was read."],
 ];
 
 const preview = (address, theme, title) => h("div", { class: "preview" }, h("iframe", { src: `${address}&theme=${theme}`, title, tabindex: -1, loading: "lazy", scrolling: "no" }));
 
 const QUESTIONS = [
-  ["Which direction?", "Side by side, One at a time, or the first with the second as its close-up view."],
-  ["Colours and signs", "Can you tell the meanings apart at a glance? Is anything too loud or too quiet?"],
+  ["The look", "An editor’s desk: red pencil, highlighter, blue pencil, black-out. Is this the magazine you had in mind?"],
+  ["Two views", "A switch at the top, or V. Your place and your corrections go along. Which should open first?"],
   ["The words", "“Does not add up”, “Doubtful”, “Not read”, “Could not be judged”, “Right as read”. Would you say it so?"],
-  ["Correcting", "Press E, type, Enter: it saves at once and goes on to the next mark. Too fast, or right?"],
-  ["A missing row", "Adding a row that was lost is in this design and not yet in the plan. Should it be?"],
-  ["Typeface", "The computer’s own, or Atkinson Hyperlegible Next, made so that 0 and O, 1 and l look different?"],
+  ["Correcting", "Press E, type, Enter. In the first view it goes straight on to the next mark; in the second it waits for you."],
+  ["A lost row", "It can be added in this design. The plan does not have that yet."],
+  ["The typefaces", "Redaction and Atkinson Hyperlegible Next, both under the SIL Open Font License 1.1, which our licence rules do not name yet."],
   ["Formulas", "Temml or KaTeX, by eye, in the pictures above."],
   ["What is missing?", "Anything you looked for and did not find."],
 ];
@@ -30,18 +33,13 @@ document.body.append(
   h(
     "main",
     { class: "start" },
-    h("header", null, h("h1", null, "The app, as a design to click through"), themeButton(), h("p", null, "Everything works by mouse and by keyboard, on documents we made up. Nothing is really read, saved or downloaded.")),
-    h(
-      "section",
-      { class: "directions", "aria-label": "Two directions" },
-      DIRECTIONS.map(([name, shown, opened, what, tag]) =>
-        h("article", null, h("h2", null, name, tag && h("span", { class: "tag" }, tag)), h("p", null, what), h("p", { class: "open" }, h("a", { class: "button main", href: opened }, `Open ${name}`)), preview(shown, "light", `${name}, light`), preview(shown, "dark", `${name}, dark`)),
-      ),
-    ),
-    h("section", null, h("h2", null, "The meanings"), h("p", null, "Colour is used for these and for nothing else. Each has a sign, an outline and a word of its own as well."), h("ul", { class: "meanings" }, [...Object.entries(KINDS).map(([kind, { word }]) => [kind, word]), ["corrected", "Corrected"], ["chosen", "Chosen"]].map(([kind, word]) => h("li", { data: { kind } }, kind === "chosen" ? undefined : sign(kind), word)))),
-    h("section", null, h("h2", null, "Every state"), h("p", null, "Shown in the first direction, as only the main screen was drawn twice."), h("div", { class: "states" }, STATES.map(([group, states]) => h("div", null, h("h3", null, group), h("ul", null, states.map(([, name, address]) => h("li", null, h("a", { href: address }, name)))))))),
-    h("section", null, h("h2", null, "Formulas"), h("p", null, "The same seven formulas drawn by each library, as pictures."), h("img", { class: "sheet", src: "img/formulas.webp", alt: "Seven formulas drawn by Temml on the left and by KaTeX on the right" })),
-    h("section", null, h("h2", null, "Typeface for what was read"), h("p", null, "The one on the right is free to use under the SIL Open Font License 1.1, which the project’s licence rules do not name yet."), h("img", { class: "sheet", src: "img/typefaces.webp", alt: "The same figures in the system’s typeface and in Atkinson Hyperlegible Next" })),
+    h("header", null, h("h1", null, "One document, two ways to check it"), themeButton()),
+    h("p", { class: "lead" }, "A design to click through, by mouse or by keyboard, on documents we made up. Nothing is really read, saved or downloaded."),
+    h("section", { class: "directions", "aria-label": "The two views" }, VIEWS.map(([name, address, what]) => h("article", null, preview(address, "light", `${name}, light`), h("h2", null, name), h("p", null, what), h("p", { class: "open" }, h("a", { class: "button main", href: address }, `Open ${name}`))))),
+    h("section", { class: "directions dark", "aria-label": "In the dark, and the cover" }, preview("side.html?doc=statement&at=p2-f2", "dark", "Side by side, dark"), preview("side.html?state=empty", "dark", "Nothing opened yet, dark")),
+    h("section", null, h("h2", null, "What the colours mean"), h("p", null, "Colour is used for these and for nothing else. Each has a sign and a word of its own as well."), h("ul", { class: "meanings" }, [...Object.entries(KINDS).map(([kind, { word }]) => [kind, word]), ["corrected", "Corrected"]].map(([kind, word]) => h("li", { class: "field", data: { kind } }, sign(kind), h("span", null, word))))),
+    h("section", null, h("h2", null, "Every state"), h("div", { class: "states" }, STATES.map(([group, states]) => h("div", null, h("h3", null, group), h("ul", null, states.map(([, name, address]) => h("li", null, h("a", { href: address }, name)))))))),
+    h("section", null, h("h2", null, "Formulas"), h("p", null, "The same seven formulas drawn by each library, as pictures."), h("img", { class: "specimen", src: "img/formulas.webp", alt: "Seven formulas drawn by Temml on the left and by KaTeX on the right" })),
     h("section", null, h("h2", null, "What we would like to know"), h("dl", { class: "questions" }, QUESTIONS.map(([name, text]) => h("div", null, h("dt", null, name), h("dd", null, text))))),
   ),
 );

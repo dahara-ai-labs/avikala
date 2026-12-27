@@ -9,7 +9,7 @@ export async function load(folder) {
   const get = async (name) => (await fetch(new URL(name, base))).json();
   const document = await get("document.json");
   const pages = new Map(await Promise.all(document.pages.map(async (page) => [page.number, await get(`pages/${page.number}.json`)])));
-  return { document, pages, picture: (number) => new URL(`pages/${number}.webp`, base).href, saved: () => get("corrections.json") };
+  return { folder, document, pages, picture: (number) => new URL(`pages/${number}.webp`, base).href, saved: () => get("corrections.json") };
 }
 
 const amount = (text) => {
@@ -28,11 +28,23 @@ export class Store {
     Object.assign(this, recording);
   }
 
+  /** What was corrected goes along when the view is switched, which in this design is
+   * another page. The app keeps it in a file of its own (C317). */
+  recall() {
+    this.history = JSON.parse(sessionStorage.getItem(`corrections:${this.folder}`) ?? "[]");
+    return this;
+  }
+
+  keep() {
+    sessionStorage.setItem(`corrections:${this.folder}`, JSON.stringify(this.history));
+  }
+
   get corrections() {
     return this.history.flat();
   }
 
   changed() {
+    this.keep();
     for (const run of this.listeners) run();
   }
 

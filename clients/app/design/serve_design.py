@@ -21,7 +21,7 @@ HOST = "127.0.0.1"
 HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' blob:; "
+        "img-src 'self' blob:; font-src 'self'; "
         # The start page shows the screens in frames of their own.
         "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; "
         "base-uri 'none'; "
@@ -39,6 +39,7 @@ class Handler(SimpleHTTPRequestHandler):
     extensions_map = {  # noqa: RUF012 - as the class it extends has it
         **SimpleHTTPRequestHandler.extensions_map,
         ".js": "text/javascript",
+        ".woff2": "font/woff2",
         ".webp": "image/webp",
     }
 

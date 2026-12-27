@@ -92,6 +92,9 @@ export async function prepare(query) {
   if (state === "reading") about.reading = note("Reading", "");
 
   const store = new Store(recording);
+  if (!query.get("state")) store.recall();
+  // Only a document that was read can be looked at one mark at a time.
+  about.views = !query.get("state") || state === "corrected" || state === "done";
   if (state === "corrected" || state === "done") {
     const saved = await recording.saved();
     store.history = saved.corrections.map((entry) => [entry]);
@@ -105,6 +108,7 @@ export async function prepare(query) {
       [{ place: { element: joined.element, block: 1, row, column: 5 }, read: "", now: "6,953.72" }],
     );
   }
+  if (state === "corrected" || state === "done") store.keep();
   return { store, about };
 }
 

@@ -3,6 +3,12 @@
 import { h } from "./dom.js";
 import { icon } from "./signs.js";
 
+/** The two views of one document. `address(view)` is where each is. */
+export function viewLinks(view, address, extra = []) {
+  const link = (name, words) => h("a", { href: address(name), "aria-current": view === name ? "page" : undefined, title: view === name ? undefined : `${words} (V)`, on: { click: (event) => { event.currentTarget.href = address(name); } } }, words);
+  return h("nav", { class: `switch${extra.length ? " tabs" : ""}`, "aria-label": extra.length ? "What to show" : "View" }, extra.length ? extra : link("side", "Side by side"), link("one", "One at a time"));
+}
+
 export function applyTheme(theme) {
   const kept = theme ?? sessionStorage.getItem("theme");
   if (kept) document.documentElement.dataset.theme = kept;
