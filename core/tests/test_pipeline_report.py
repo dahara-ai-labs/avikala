@@ -32,7 +32,7 @@ from slm_ocr.pipeline.triage import (
     Triage,
     TriageDecision,
 )
-from slm_ocr.result import ElementType
+from slm_ocr.result import ElementType, TextFormat
 
 pytestmark = pytest.mark.anyio
 
@@ -153,6 +153,7 @@ async def test_a_document_that_cannot_be_opened_has_a_report_of_nothing_read() -
     report = outcome.report
     assert (report.pages, report.regions, report.recognition_requests) == (0, 0, 0)
     assert report.triage == ()
+    assert report.tables is None  # There is no result to check.
     assert report.seconds.total > 0
 
 
@@ -176,6 +177,35 @@ async def test_a_page_to_be_read_from_the_file_is_not_recognised_instead() -> No
     with pytest.raises(NotImplementedError, match="milestone 11"):
         await pipeline.parse(TWO_PAGES)
     assert recogniser.calls == []
+
+
+async def test_the_report_counts_what_the_table_checks_found() -> None:
+    table = (
+        "<table><tr><td>a</td><td>1.00</td></tr><tr><td>b</td><td>2.00</td></tr>"
+        "<tr><td>Total</td><td>4.00</td></tr></table>"
+    )
+    pipeline = Pipeline(
+        pipeline_config(),
+        layout=StandInLayout({1: grid_of_regions(1, label="table")}),
+        recogniser=ScriptedRecogniser(
+            {
+                RegionRef(1, 0): RecognisedText(
+                    text=table, text_format=TextFormat.HTML, attempts=1
+                )
+            }
+        ),
+    )
+
+    outcome = await pipeline.parse(small_pdf(["a table"]))
+
+    assert outcome.report.tables is not None
+    assert outcome.report.tables.model_dump(mode="json") == {
+        "tables": 1,
+        "not_read": 0,
+        "findings": {"total_does_not_add_up": 1},
+        "totals": {"does_not_hold": 1},
+    }
+    assert "4.00" not in outcome.report.model_dump_json()
 
 
 def reads_everything(request: httpx.Request) -> httpx.Response:

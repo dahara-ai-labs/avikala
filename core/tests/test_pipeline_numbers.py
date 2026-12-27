@@ -1,0 +1,186 @@
+"""Reading a table's cell as a decimal number, only where that is certain."""
+
+from decimal import Decimal
+
+import pytest
+
+from slm_ocr.pipeline.numbers import (
+    Ambiguous,
+    Number,
+    decimal_mark_of,
+    is_blank,
+    read_number,
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("0", "0"),
+        ("42", "42"),
+        ("2024", "2024"),
+        ("1,265.30", "1265.30"),
+        ("1.265,30", "1265.30"),
+        ("1 265,30", "1265.30"),
+        ("1 265.30", "1265.30"),
+        # Spaces that do not break a line: U+00A0, U+2009 and U+202F.
+        ("1\u00a0265,30", "1265.30"),
+        ("1\u2009265\u202f000", "1265000"),
+        ("1 265 000", "1265000"),
+        ("1'265.30", "1265.30"),
+        ("1,265,000", "1265000"),
+        ("1.265.000", "1265000"),
+        ("1,23,45,678.00", "12345678.00"),
+        ("12,5", "12.5"),
+        ("0,265", "0.265"),
+        ("1265,300", "1265.300"),
+        (".5", "0.5"),
+        ("(120.00)", "-120.00"),
+        ("\u22125", "-5"),
+        ("\u20135", "-5"),
+        ("-5", "-5"),
+        ("+5", "5"),
+        ("5-", "-5"),
+        ("€ 0,05", "0.05"),
+        ("$1,200.50", "1200.50"),
+        ("-$5.00", "-5.00"),
+        ("$-5.00", "-5.00"),
+        ("($5.00)", "-5.00"),
+        ("(5.00) €", "-5.00"),
+        ("USD 12.00", "12.00"),
+        ("12.00 EUR", "12.00"),
+        ("Rs. 40", "40"),
+        ("12 %", "12"),
+        ("1,200.00*", "1200.00"),
+        ("1,200.00 †", "1200.00"),
+        ("1,200.00¹", "1200.00"),
+        ("1,200.00 (1)", "1200.00"),
+        ("1,200.00(a)", "1200.00"),
+        ("1,200.00 [2]", "1200.00"),
+        ("1,200.00 $^{1}$", "1200.00"),
+        ("250.00 CR", "250.00"),
+        ("**1,200.00**", "1200.00"),
+    ],
+)
+def test_a_number_is_read(text: str, value: str) -> None:
+    number = read_number(text)
+
+    assert isinstance(number, Number)
+    assert number.value == Decimal(value)
+    assert str(number.value) == value
+
+
+def test_what_a_number_says_besides_its_value() -> None:
+    assert read_number("12 %") == Number(Decimal("12"), places=0, percent=True)
+    assert read_number("€ 0,05") == Number(Decimal("0.05"), places=2, currency="€")
+    assert read_number("2 Cr") == Number(Decimal("2"), places=0, marker="CR")
+    assert read_number("2.5 DR.") == Number(Decimal("2.5"), places=1, marker="DR")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "-",
+        "Rent",
+        "n/a",
+        "000123",
+        "007",
+        "00.5",
+        "1.2.3",
+        "12.03.2024",
+        "12/03/2024",
+        "12-14",
+        "+44 20 7946",
+        "1,26,5",
+        "12,34.5",
+        "1.265,30,1",
+        "1,265.30.1",
+        "1 26",
+        "1,200.00 340.00",
+        "(5",
+        "5)",
+        "$5€",
+        "-(5)",
+        "--5",
+        "5 %%",
+        "1" * 41,
+        "1e5",
+        "½",
+        "²",
+        "١٢",
+    ],
+)
+def test_what_is_not_certainly_a_number_is_not_read(text: str) -> None:
+    assert read_number(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "grouped", "decimal", "mark"),
+    [
+        ("1,265", "1265", "1.265", ","),
+        ("1.265", "1265", "1.265", "."),
+        ("(12,500)", "-12500", "-12.500", ","),
+        ("$ 1,265", "1265", "1.265", ","),
+    ],
+)
+def test_one_mark_before_three_digits_is_ambiguous(
+    text: str, grouped: str, decimal: str, mark: str
+) -> None:
+    number = read_number(text)
+
+    assert isinstance(number, Ambiguous)
+    assert str(number.grouped.value) == grouped
+    assert str(number.decimal.value) == decimal
+    assert number.mark == mark
+
+
+@pytest.mark.parametrize(
+    ("text", "decimal_mark", "value"),
+    [
+        ("1,265", ".", "1265"),
+        ("1,265", ",", "1.265"),
+        ("1.265", ".", "1.265"),
+        ("1.265", ",", "1265"),
+        # What is certain is read as it is, whatever the table's mark.
+        ("12,5", ".", "12.5"),
+        ("12.50", ",", "12.50"),
+    ],
+)
+def test_the_tables_decimal_mark_settles_an_ambiguous_number(
+    text: str, decimal_mark: str, value: str
+) -> None:
+    number = read_number(text, decimal_mark=decimal_mark)
+
+    assert isinstance(number, Number)
+    assert str(number.value) == value
+
+
+@pytest.mark.parametrize(
+    ("texts", "mark"),
+    [
+        (["1,265", "12.50"], "."),
+        (["1,265", "1,265.00"], "."),
+        (["1,265", "1,000,000"], "."),
+        (["1.265", "12,50"], ","),
+        (["1.265", "1.000.000"], ","),
+        (["1,265", "980", "Item 3", ""], None),
+        (["12.50", "12,50"], None),
+    ],
+)
+def test_the_other_cells_say_what_the_decimal_mark_is(
+    texts: list[str], mark: str | None
+) -> None:
+    assert decimal_mark_of(texts) == mark
+
+
+@pytest.mark.parametrize(
+    "text", ["", " ", "-", "\u2013", "\u2014", "\u2212", "nil", "Nil", "--"]
+)
+def test_a_blank_cell(text: str) -> None:
+    assert is_blank(text)
+
+
+@pytest.mark.parametrize("text", ["0", "n/a", "x"])
+def test_a_cell_that_is_not_blank(text: str) -> None:
+    assert not is_blank(text)

@@ -72,6 +72,7 @@ from slm_ocr.pipeline.report import (
     StageSeconds,
     described,
 )
+from slm_ocr.pipeline.table_check import check_result, summarise
 from slm_ocr.pipeline.triage import PageTriage, RecogniseEveryPage, TriageDecision
 from slm_ocr.result import ElementType, Result
 
@@ -343,9 +344,10 @@ class Pipeline:
         result: Result | None = None,
         error: ParseError | None = None,
     ) -> ParseOutcome:
-        return ParseOutcome(
-            outcome=outcome, result=result, error=error, report=self._report(tally)
-        )
+        # Before the report is made, so that its total takes this in.
+        tables = None if result is None else summarise(check_result(result))
+        report = self._report(tally).model_copy(update={"tables": tables})
+        return ParseOutcome(outcome=outcome, result=result, error=error, report=report)
 
     def _report(self, tally: _Tally) -> ParseReport:
         seconds = {

@@ -10,6 +10,7 @@ import re
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from slm_ocr.pipeline.config import PipelineConfig
+from slm_ocr.pipeline.table_check import TableSummary
 from slm_ocr.pipeline.triage import TriageDecision
 
 
@@ -109,6 +110,9 @@ class ParseReport(_Model):
 
     triage: tuple[PageSignals, ...]
     """One for each page triaged, in page order."""
+
+    tables: TableSummary | None = None
+    """What the table checks found, as counts; ``None`` if there is no result."""
 
 
 def described(config: PipelineConfig) -> dict[str, JsonValue]:

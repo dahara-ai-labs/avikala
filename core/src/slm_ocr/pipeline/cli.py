@@ -1,13 +1,16 @@
 """The ``slm-ocr`` command.
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
-(C16), and ``models fetch`` downloads the layout model's weights.
+(C16), ``check`` checks the tables of a result, and ``models fetch`` downloads
+the layout model's weights.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
 exit codes are 0 for a result with no failed element, 3 for one with some, 1 for
 a failed parse or a command that could not run, and 2 for a wrong command line
-or variable. ``models fetch`` exits with 0, 1 or 2.
+or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
+it could not be made and 2 for a wrong command line. ``models fetch`` exits with
+0, 1 or 2.
 """
 
 import argparse
@@ -21,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
 
 import httpx
+from pydantic import ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.pipeline import models
@@ -36,6 +40,8 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_options,
 )
+from slm_ocr.pipeline.table_check import Answer, Report, check_result, summarise
+from slm_ocr.result import Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
 if TYPE_CHECKING:
@@ -112,6 +118,26 @@ def _parser() -> argparse.ArgumentParser:
     _add_parse_arguments(parse)
     parse.set_defaults(run=_parse, parser=parse)
 
+    check = commands.add_parser(
+        "check",
+        help="check the tables of a result",
+        description="Check the shape of each table of a result and the totals it "
+        "states. The findings are written to standard error, and as JSON to "
+        "standard output.",
+        epilog="Exit status: 0 no finding, 3 at least one, 1 the check could not "
+        "be made, 2 a wrong command line. A total that does not add up can be the "
+        "document's own mistake.",
+        allow_abbrev=False,
+    )
+    check.add_argument("result", type=Path, help="a result, as parse writes it")
+    check.add_argument(
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="write the JSON there, not to standard output",
+    )
+    check.set_defaults(run=_check)
+
     model_commands = commands.add_parser(
         "models", help="manage model weights", allow_abbrev=False
     ).add_subparsers(required=True, metavar="subcommand")
@@ -172,6 +198,55 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         return 1
     print(directory)
     return 0
+
+
+def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    try:
+        result = Result.model_validate_json(arguments.result.read_bytes())
+    except OSError as error:
+        _say(f"slm-ocr: the result cannot be read: {error.strerror or 'an error'}")
+        return 1
+    except ValidationError:
+        # Its message would quote the file, which holds a document's text.
+        _say("slm-ocr: the file is not a result of result.v1")
+        return 1
+    report = check_result(result)
+    written = report.model_dump_json(indent=2).encode() + b"\n"
+    _say_findings(report)
+    try:
+        _write_json(written, arguments.output)
+    except OSError as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+    return _EXIT_CODES["partial"] if report.findings else 0
+
+
+def _say_findings(report: Report) -> None:
+    for found in report.findings:
+        # The ID comes from the file, and could hold a terminal's control codes.
+        name = found.element_id
+        name = name if name.isprintable() else repr(name)
+        _say(f"page {found.page}, element {name}: {found.message}")
+    counts = summarise(report)
+    holds, does_not, not_judged = (
+        counts.totals.get(answer, 0)
+        for answer in (Answer.HOLDS, Answer.DOES_NOT_HOLD, Answer.NOT_JUDGED)
+    )
+    _say(
+        f"slm-ocr: tables checked: {counts.tables}, not checked: {counts.not_read}; "
+        f"findings: {len(report.findings)}; stated totals that hold: {holds}, "
+        f"do not hold: {does_not}, not judged: {not_judged}"
+    )
+
+
+def _write_json(written: bytes, output: Path | None) -> None:
+    """Write ``written`` to ``output``, or to standard output."""
+    if output is not None:
+        output.write_bytes(written)
+    else:
+        # As bytes, so that it is UTF-8 whatever the locale says.
+        sys.stdout.flush()
+        sys.stdout.buffer.write(written)
 
 
 def _options(arguments: argparse.Namespace) -> Options:
@@ -283,12 +358,7 @@ def _write(
     if arguments.markdown is not None:
         arguments.markdown.write_bytes(outcome.result.markdown.encode())
     written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
-    if arguments.output is not None:
-        arguments.output.write_bytes(written)
-    else:
-        # As bytes, so that it is UTF-8 whatever the locale says.
-        sys.stdout.flush()
-        sys.stdout.buffer.write(written)
+    _write_json(written, arguments.output)
 
 
 def main(
