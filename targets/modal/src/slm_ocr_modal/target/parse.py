@@ -123,7 +123,13 @@ def _now() -> datetime:
 
 class ParseBody:
     """What ``parse`` does with a job, given the store, the parser that runs an
-    attempt and the engine."""
+    attempt and the engine.
+
+    Two clocks judge here. Whether the job has expired is the store's to say,
+    whose clock stamped the expiry. The session's deadline, ``stop_at``, and the
+    time of this call are ``clock``'s, the real one unless a test gives another:
+    they limit what a session can spend, whatever its records were stamped
+    with."""
 
     def __init__(
         self,
@@ -149,7 +155,7 @@ class ParseBody:
         record = await asyncio.to_thread(self._store.read, job_id)
         if record is None or record.status.finished:
             return
-        if record.expired(self._clock()):
+        if record.expired(self._store.now()):
             await asyncio.to_thread(self._store.delete, job_id)
             return
         try:
