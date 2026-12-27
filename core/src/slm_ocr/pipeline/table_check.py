@@ -30,7 +30,7 @@ Which elements are tables, and how a column's numbers are read, are in
 
 import logging
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -219,9 +219,9 @@ class TableTotal(_Model):
     column: int
     """Where the total is stated."""
 
-    stated: str
-    """Its value, as a plain decimal number; where the total is not summed for
-    raised digits of its own, the text of its cell."""
+    stated: str | None
+    """Its value, as a plain decimal number; ``None`` where its cell is not read,
+    for raised or lowered digits of its own."""
 
     sum: str | None
     """What the values add up to; ``None`` if nothing was added."""
@@ -233,6 +233,9 @@ class TableTotal(_Model):
     why_not: str | None
     """Why it was not judged, as a code and as a sentence; ``None`` if it
     was."""
+
+    stated_text: str | None = None
+    """The text of the cell that states it, where ``stated`` is ``None``."""
 
 
 class TableChecked(_Model):
@@ -339,7 +342,7 @@ def _does_not_add_up(total: TableTotal) -> TableFinding:
         message=f"The total in row {total.row}, column {total.column} is stated as "
         f"{total.stated}, but {what} add up to {expected}. {_MAY_BE} or be missing.",
         expected=expected,
-        found=total.stated,
+        found=total.stated or "",  # One that is judged is read.
     )
 
 
@@ -442,15 +445,19 @@ class _Reading:
         return next(with_numbers, self.table.row_count)
 
     @cached_property
-    def raised_columns(self) -> frozenset[int]:
-        """The columns in which a cell below the headings has raised or lowered
-        digits."""
-        return frozenset(
-            column
-            for cell in self.table.cells
-            if cell.row >= self.first_row_to_add and raised_digits(cell.parts)
-            for column in range(cell.column, cell.column + cell.column_span)
-        )
+    def raised_rows(self) -> dict[int, list[int]]:
+        """For each column, the rows below the headings whose value in it has
+        raised or lowered digits, from the top."""
+        found: dict[int, list[int]] = defaultdict(list)
+        for cell in self.table.cells:
+            if (
+                cell.row >= self.first_row_to_add
+                and self.covering[cell.row] > 1
+                and raised_digits(cell.parts)
+            ):
+                for column in range(cell.column, cell.column + cell.column_span):
+                    found[column].append(cell.row)
+        return found
 
     @cached_property
     def heading_rows(self) -> int:
@@ -948,8 +955,9 @@ class _RowTotals:
 
     def judged(self, row: int, column: int, stated: Number, mark: str) -> _Judged:
         reading = self.reading
-        if column in reading.raised_columns:
-            return _not_judged(stated, Why.RAISED_DIGITS)
+        raised = [at for at in reading.raised_rows.get(column, ()) if at < row]
+        if raised:
+            return self._below_raised(row, column, stated, mark, raised[-1])
         values = reading.values(column, mark)
         items: list[_Item] = []
         data: list[_Item] = []
@@ -1003,6 +1011,26 @@ class _RowTotals:
         answer = Answer.DOES_NOT_HOLD if why is None else Answer.NOT_JUDGED
         rows = tuple(item.row for item in added)
         return _Judged(answer, stated, rows, total, why)
+
+    def _below_raised(
+        self, row: int, column: int, stated: Number, mark: str, raised: int
+    ) -> _Judged:
+        """A total with raised digits above it, the nearest in row ``raised``:
+        it holds if a total is stated from that row on and the values since add
+        up to it. Else it may add the value that is not read."""
+        reading = self.reading
+        last = max((at for at in self.rows if raised <= at < row), default=None)
+        if last is not None:
+            values = reading.values(column, mark)
+            added = [
+                at
+                for at in range(last + 1, row)
+                if values[at].number and reading.covering[at] > 1
+            ]
+            total = _total(n for at in added if (n := values[at].number))
+            if added and total == stated.value:
+                return _Judged(Answer.HOLDS, stated, tuple(added), total)
+        return _not_judged(stated, Why.RAISED_DIGITS)
 
     def _why_not_these(
         self, row: int, column: int, mark: str, unreadable: bool, labelled: bool
@@ -1063,6 +1091,8 @@ class _RowTotals:
         for under in range(row + 1, self.reading.table.row_count):
             if under in self.rows:
                 break
+            if under in self.reading.raised_rows.get(column, ()):
+                return _not_judged(stated, Why.RAISED_DIGITS)
             number = values[under].number
             if number and self.reading.covering[under] > 1:
                 below.append(under)
@@ -1079,7 +1109,8 @@ def _unsummed(sums: Sums, cell: Cell) -> TableTotal:
         sums=sums,
         row=cell.row + 1,
         column=cell.column + 1,
-        stated=cell.text,
+        stated=None,
+        stated_text=cell.text,
         sum=None,
         added=(),
         why=Why.RAISED_DIGITS,
@@ -1256,6 +1287,18 @@ def _is_a_product(values: Sequence[_Value], column: int, stated: Decimal) -> boo
     )
 
 
+def _raised_beside(reading: _Reading, row: int, columns: Sequence[int]) -> bool:
+    """Whether a cell of ``row`` in ``columns`` has raised or lowered digits; its
+    label only if it states an amount."""
+    label = reading.labels.get(row)
+    return any(
+        (cell := reading.table.at(row, at)) is not None
+        and raised_digits(cell.parts)
+        and (label is None or at != label.column or _raised_amount(cell))
+        for at in columns
+    )
+
+
 def _judged_across(
     reading: _Reading, column: int, total_columns: frozenset[int], mark: str
 ) -> dict[int, _Judged]:
@@ -1272,16 +1315,28 @@ def _judged_across(
 
     best: _Set | None = None
     held, size = 0, 0
-    for candidate in _column_sets(column, table.column_count):
+    candidates = _column_sets(column, table.column_count)
+    for candidate in candidates:
         holding = sum(
             prefixes.added(candidate) == stated.value for _, stated, _, prefixes in rows
         )
         if holding and (holding, candidate.stop - candidate.start) > (held, size):
             best, held, size = candidate, holding, candidate.stop - candidate.start
-    if best is None or held < 2 or held * 2 <= len(rows):
-        return {row: _not_judged(stated, Why.NO_COLUMNS) for row, stated, _, _ in rows}
+    # A row with raised digits where columns would be added has no say in which.
+    anywhere = sorted({at for each in candidates for at in each.columns(total_columns)})
+    columns = () if best is None else best.columns(total_columns)
+    unsaid = sum(_raised_beside(reading, row, columns) for row, *_ in rows)
+    if best is None or held < 2 or held * 2 <= len(rows) - unsaid:
+        return {
+            row: _not_judged(
+                stated,
+                Why.RAISED_DIGITS
+                if _raised_beside(reading, row, anywhere)
+                else Why.NO_COLUMNS,
+            )
+            for row, stated, _, _ in rows
+        }
 
-    columns = best.columns(total_columns)
     headings = reading.heading(columns)
     against_all: Why | None = None
     bare = any(_total_label(text) == "bare" for text in reading.headings[column])
@@ -1294,9 +1349,7 @@ def _judged_across(
     judged: dict[int, _Judged] = {}
     for row, stated, values, prefixes in rows:
         total = prefixes.added(best)
-        if any(
-            (cell := table.at(row, at)) and raised_digits(cell.parts) for at in columns
-        ):
+        if _raised_beside(reading, row, columns):
             judged[row] = _not_judged(stated, Why.RAISED_DIGITS)
             continue
         if total is None:

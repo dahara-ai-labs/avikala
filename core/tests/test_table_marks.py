@@ -387,7 +387,10 @@ def test_a_table_reads_the_same_every_time() -> None:
         "12.50 %<sup>1</sup>",
         "1,200.00 EUR<sup>1</sup>",
         "H<sub>2</sub>O<sup>*</sup>",
-        # Signs and letters that are not notes.
+        # Signs and letters that are not notes: c may be cents.
+        "37.5<sup>c</sup>",
+        "$1<sup>c</sup>",
+        "99<sup>(c)</sup>",
         "100<sup>(n)</sup>",
         "1,200<sup>¶</sup>",
         "Note<sup>1</sup>",
@@ -415,7 +418,7 @@ def test_where_a_mark_may_be_part_of_the_figure_there_is_none(markup: str) -> No
         ("12<sup>(*)</sup>", "12"),
         ("12<sup>#</sup>", "12"),
         ("12<sup>*,†</sup>", "12"),
-        ("12.50<sup>c</sup>", "12.50"),
+        ("12.50<sup>a</sup>", "12.50"),
         ("1.250,50<sup>a</sup>", "1.250,50"),
         ("(1,200.00)<sup>*</sup>", "(1,200.00)"),
         ("-£1,299<sup>†</sup>", "-£1,299"),
@@ -754,3 +757,139 @@ def test_a_footnoted_heading_still_says_its_columns_scale() -> None:
 
     assert table is not None
     assert column_reading(table, 0).scale == 1000
+
+
+def table_rows(head: str, *rows: str) -> str:
+    """A table of ``rows`` under ``head``, the cells of each parted by ``|``."""
+    lines = [f"<tr>{''.join(f'<th>{name}</th>' for name in head.split('|'))}</tr>"]
+    lines += [
+        f"<tr>{''.join(f'<td>{text}</td>' for text in row.split('|'))}</tr>"
+        for row in rows
+    ]
+    return f"<table>{''.join(lines)}</table>"
+
+
+def answers(html: str) -> list[tuple[int, Answer, Why | None]]:
+    return [(row, answer, why) for row, _, answer, why in totals(html)]
+
+
+HELD = (Answer.HOLDS, None)
+WRONG = (Answer.DOES_NOT_HOLD, None)
+UNSUMMED = (Answer.NOT_JUDGED, Why.RAISED_DIGITS)
+
+
+@pytest.mark.parametrize(
+    ("rows", "found"),
+    [
+        # One marked row among wrong and right ones.
+        (
+            ["1.00<sup>1</sup>|2.00|3.00", "1.00|2.00|9.00", "1.00|2.00|3.00",
+             "2.00|2.00|4.00"],
+            [UNSUMMED, WRONG, HELD, HELD],
+        ),
+        # Marked rows as many as the rest: they have no say in what is added.
+        (
+            ["1.00<sup>1</sup>|2.00|3.00", "1.00|2.00<sup>2</sup>|3.00",
+             "1.00|2.00|9.00", "1.00|2.00|3.00", "2.00|2.00|4.00"],
+            [UNSUMMED, UNSUMMED, WRONG, HELD, HELD],
+        ),
+    ],
+)  # fmt: skip
+def test_a_marked_row_keeps_no_other_row_from_being_added_across(
+    rows: list[str], found: list[tuple[Answer, Why | None]]
+) -> None:
+    body = [f"{chr(ord('a') + number)}|{row}" for number, row in enumerate(rows)]
+
+    html = table_rows("Item|Q1|Q2|Total", *body)
+
+    assert [(answer, why) for _, answer, why in answers(html)] == found
+
+
+def test_a_marked_row_is_said_where_no_columns_add_up() -> None:
+    html = table_rows(
+        "Item|Q1|Q2|Total", "a|1.00<sup>1</sup>|2.00|3.00", "b|1.00|2.00|9.00"
+    )
+
+    assert answers(html) == [
+        (2, *UNSUMMED),
+        (3, Answer.NOT_JUDGED, Why.NO_COLUMNS),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rows", "found"),
+    [
+        # A sum above the marked cell does not hold it.
+        (
+            ["a|10.00", "b|20.00", "Subtotal|35.00", "c|5.00<sup>1</sup>",
+             "d|5.00", "Subtotal|10.00"],
+            [(4, *WRONG), (7, *UNSUMMED)],
+        ),
+        (["a|10.00", "b|20.00", "Total|35.00", "Area|m<sup>2</sup>"], [(4, *WRONG)]),
+        # Nor does one that starts below a total that follows it.
+        (
+            ["a|10.00<sup>1</sup>", "b|20.00", "Subtotal|30.00", "c|5.00",
+             "d|5.00", "Subtotal|10.00"],
+            [(4, *UNSUMMED), (7, *HELD)],
+        ),
+        (
+            ["a|10.00", "b|20.00", "Subtotal|30.00<sup>1</sup>", "c|5.00",
+             "d|5.00", "Subtotal|10.00"],
+            [(4, *UNSUMMED), (7, *HELD)],
+        ),
+        # Where those rows do not add up to it, it may be a total of all above.
+        (
+            ["a|10.00<sup>1</sup>", "b|20.00", "Subtotal|30.00", "c|5.00",
+             "d|5.00", "Total|40.00"],
+            [(4, *UNSUMMED), (7, *UNSUMMED)],
+        ),
+        # A total stated before the marked cell lies between nothing.
+        (
+            ["a|10.00", "Subtotal|10.00", "c|5.00<sup>1</sup>", "d|7.00", "e|3.00",
+             "Total|10.00"],
+            [(3, *HELD), (7, *UNSUMMED)],
+        ),
+        # A total at the top adds what is below it.
+        (["Total|9.00", "a|1.00<sup>1</sup>", "b|2.00"], [(2, *UNSUMMED)]),
+    ],
+)  # fmt: skip
+def test_only_a_sum_that_would_hold_a_marked_cell_is_not_made(
+    rows: list[str], found: list[tuple[int, Answer, Why | None]]
+) -> None:
+    assert answers(table_rows("Item|Amount", *rows)) == found
+
+
+def test_a_total_that_is_not_read_has_its_text_and_no_number() -> None:
+    table = read_table(
+        amounts("1,000.00", "200.00", "1,200.00<sup>1</sup>"), TextFormat.HTML
+    )
+    assert table is not None
+
+    [total] = check_table(table).totals
+
+    assert (total.stated, total.stated_text) == (None, "1,200.00^1")
+
+
+def test_a_total_that_is_read_has_no_text_of_its_own() -> None:
+    table = read_table(amounts("1,000.00", "200.00", "1,200.00"), TextFormat.HTML)
+    assert table is not None
+
+    [total] = check_table(table).totals
+
+    assert (total.stated, total.stated_text) == ("1200.00", None)
+
+
+def test_a_line_across_the_table_is_no_value_of_a_column() -> None:
+    html = table_rows("Item|Amount", "a|10.00", "b|20.00", "Total|35.00").replace(
+        "<tr><td>a", '<tr><td colspan="2">Area in m<sup>2</sup></td></tr><tr><td>a'
+    )
+
+    assert answers(html) == [(5, *WRONG)]
+
+
+def test_a_lowered_digit_in_a_label_marks_no_row() -> None:
+    html = table_rows(
+        "Gas|Q1|Q2|Total", "CO<sub>2</sub>|1.00|2.00|9.00", "b|1.00|2.00|8.00"
+    )
+
+    assert [why for *_, why in answers(html)] == [Why.NO_COLUMNS] * 2

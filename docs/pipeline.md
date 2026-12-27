@@ -196,9 +196,9 @@ A table is reduced to its table tags, and what another tag leaves is a space, wi
 
 In the grid that `read_table` gives, which the table checks and the exports read, a cell **says the mark in its text**, `10^6`, `1,200^2`, `H_2O`, `~~850.00~~ 900.00`, and lists its pieces with how each is printed (`Cell.parts`). The same holds for a mark that a recogniser writes as LaTeX (`1,200$^{2}$`, `$10^{6}$`), as `~~` or as a raised or lowered Unicode character; the element's `text` keeps those as written. A formula that is more than marks, as `$1.2 \times 10^{-3}$`, stays as written in both.
 
-No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, what stands before a mark that **can only be a footnote's**, and nothing else. Such a mark is raised and is stars, daggers, `§`, `#`, or one letter `a`, `b` or `c`, alone or in brackets.
+No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, what stands before a mark that **can only be a footnote's**, and nothing else. Such a mark is raised and is stars, daggers, `§`, `#`, or one letter `a` or `b`, alone or in brackets. A raised `c` may be cents, so it gives no figure. **The limit:** a raised `a` or `b` that is in truth a unit, as `b` for billion, is taken for a note; units are usually printed on the line, and these two are the commonest footnote letters.
 
-**No cell with a raised or lowered digit has a figure.** A raised digit may be a note's number, a power, pence or tenths of a penny, and nothing in the cell says which. The cell keeps its text with the mark, `1,200^1`, so nothing is lost, and a total that would need it says that it is **not summed because of raised digits**: in the check's report, on standard error without `--unjudged`, and in an export's findings. Lowered and struck text, any other letter and a formula give no figure either. A heading or a label with a raised mark at its end is read without it, so `£000` with a note still heads its column.
+**No cell with a raised or lowered digit has a figure.** A raised digit may be a note's number, a power, pence or tenths of a penny, and nothing in the cell says which. The cell keeps its text with the mark, `1,200^1`, so nothing is lost, and a total that would add it says that it is **not summed because of raised digits**: in the check's report, on standard error without `--unjudged`, and in an export's findings. Lowered and struck text, any other letter and a formula give no figure either. A heading or a label with a raised mark at its end is read without it, so `£000` with a note still heads its column.
 
 **Money is not a formula.** A closing dollar sign before a digit or a mark, or a space on one side only, makes none; and where a cell holds two amounts, a dollar sign is a printed character. No character of a cell is lost.
 
@@ -300,11 +300,12 @@ It holds `tables` (how many were checked), `not_read` (the IDs of the elements t
 | `answer` | `holds`, `does_not_hold` (also a finding) or `not_judged`. |
 | `sums` | `rows` for a total of values above or below it, `columns` for one of values beside it. |
 | `row`, `column` | The cell that states it. |
-| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. |
+| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. `stated` is `null` where the total's own cell has raised or lowered digits. |
+| `stated_text` | The text of that cell, where `stated` is `null`; else `null`. |
 | `added` | The rows, or columns, of the values in `sum`. |
 | `why`, `why_not` | Why it was not judged, as a code of `table_check.Why` and as a sentence; `null` otherwise. |
 
-The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
+The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given, but for those not summed because of raised digits. None of this is part of `result.v1` or of a target's contract.
 
 The same tables and findings are written to a spreadsheet by [`slm-ocr tables`](export.md).
 

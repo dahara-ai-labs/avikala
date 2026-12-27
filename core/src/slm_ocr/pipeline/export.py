@@ -491,7 +491,7 @@ def _table_findings(source: SheetTable, table: Table) -> list[ExportFinding]:
                 f"judged: {total.why_not}.",
                 rows=(total.row,),
                 columns=(total.column,),
-                found=total.stated,
+                found=total.stated or total.stated_text or "",
             )
             for total in checked.totals
             if total.answer is Answer.NOT_JUDGED

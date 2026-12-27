@@ -288,11 +288,11 @@ def unfootnoted(text: str, parts: Sequence[Part]) -> str:
 
 
 # What can be nothing but a footnote's mark: stars, daggers and other such
-# signs and the first three letters, alone or in brackets. A digit may be a
-# power, pence or tenths, and another letter a unit.
+# signs and the letters a and b, alone or in brackets. A digit may be a power,
+# pence or tenths, c may be cents, and another letter a unit.
 _NOTE_SIGNS = r"[*†‡§#]+(?:\s?,\s?[*†‡§#]+)*"
 _NOTE = re.compile(
-    rf"(?:{_NOTE_SIGNS}|[abc]|\((?:{_NOTE_SIGNS}|[abc])\)|\[(?:{_NOTE_SIGNS}|[abc])\])"
+    rf"(?:{_NOTE_SIGNS}|[ab]|\((?:{_NOTE_SIGNS}|[ab])\)|\[(?:{_NOTE_SIGNS}|[ab])\])"
 )
 _STARS = frozenset("*†‡§")
 # A star or a dagger typed after a figure. A text that starts with a star may be

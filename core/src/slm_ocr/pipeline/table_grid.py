@@ -69,7 +69,7 @@ class Cell:
     def figure(self) -> str | None:
         """What a number may be read from: ``text`` where nothing is marked,
         what stands before a mark that can only be a footnote's (a star, a
-        dagger, ``§``, ``#``, or ``a``, ``b`` or ``c``), and ``None`` else: so
+        dagger, ``§``, ``#``, ``a`` or ``b``), and ``None`` else: so
         for every raised or lowered digit, which may be a power, pence or a
         note's number, and for struck text, so that a strike wrongly seen never
         chooses an amount. A number is never read from ``text`` itself."""

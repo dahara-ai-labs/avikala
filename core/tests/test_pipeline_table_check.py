@@ -244,6 +244,7 @@ def test_a_total_that_adds_up() -> None:
         "added": (1, 2),
         "why": None,
         "why_not": None,
+        "stated_text": None,
     }
     assert checked(html).findings == ()
 

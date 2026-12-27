@@ -1228,3 +1228,15 @@ def test_a_corrected_cell_is_no_longer_marked() -> None:
     sheets = book(of_tables(text), corrections=[fix])
 
     assert sheets["Table 1"].value("A2") == 1250.5
+
+
+def test_a_total_that_is_not_read_is_listed_with_its_text() -> None:
+    text = (
+        "<table><tr><td>a</td><td>1.00</td></tr><tr><td>b</td><td>2.00</td></tr>"
+        "<tr><td>Total</td><td>3.00<sup>1</sup></td></tr></table>"
+    )
+
+    [found] = listed(book(of_tables(text))["Findings"])
+
+    assert "not summed because of raised digits" in str(found["Reason"])
+    assert found["Found"] == "3.00^1"
