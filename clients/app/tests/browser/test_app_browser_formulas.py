@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops
-from playwright.sync_api import Page, expect
+from playwright.sync_api import FloatRect, Page, expect
 
 from browser.conftest import Open, Tab
 from browser.viewer_support import open_document, part
@@ -114,8 +114,8 @@ _BOXES = """() => [...document.querySelectorAll('.tex.is-drawn')].map((tex) => {
 def _differ(one: bytes, other: bytes) -> bool:
     """Whether two pictures differ by more than the smoothing of an edge."""
     first, second = (Image.open(io.BytesIO(data)).convert("L") for data in (one, other))
-    changed = ImageChops.difference(first, second).point(lambda v: 255 if v > 96 else 0)
-    return first.size != second.size or changed.histogram()[255] > 4
+    changed = ImageChops.difference(first, second).histogram()
+    return first.size != second.size or sum(changed[97:]) > 4
 
 
 def _pictures(page: Page) -> list[bytes]:
@@ -210,11 +210,17 @@ def test_a_line_over_or_under_is_drawn_once(open_tab: Open, tmp_path: Path) -> N
             assert box
             # Of the middle of it, across its letters: the rows of pixels that
             # are dark from side to side are lines.
-            around = {**box, "y": box["y"] - 4, "height": box["height"] + 8}
+            around: FloatRect = {
+                "x": box["x"],
+                "y": box["y"] - 4,
+                "width": box["width"],
+                "height": box["height"] + 8,
+            }
             picture = Image.open(io.BytesIO(page.screenshot(clip=around))).convert("L")
+            picture = picture.point([255 * (shade >= 160) for shade in range(256)])
             width, height = picture.size
             lines = [
-                all(picture.getpixel((x, y)) < 160 for x in range(3, width - 3))
+                all(picture.getpixel((x, y)) == 0 for x in range(3, width - 3))
                 for y in range(height)
             ]
             starts = [y for y in range(height) if lines[y] and not (y and lines[y - 1])]
