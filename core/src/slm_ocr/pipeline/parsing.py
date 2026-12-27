@@ -48,7 +48,7 @@ import httpx
 
 from slm_ocr.engine import EngineClient, Timeouts
 from slm_ocr.pipeline import layout_onnx, models
-from slm_ocr.pipeline.assembly import ReadPage, ReadRegion, assemble, element_id
+from slm_ocr.pipeline.assembly import ReadPage, ReadRegion, assembled, element_id
 from slm_ocr.pipeline.config import PipelineConfig, Shape
 from slm_ocr.pipeline.documents import (
     Document,
@@ -62,7 +62,6 @@ from slm_ocr.pipeline.documents import (
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
 from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import LayoutDetector, Region, postprocess
-from slm_ocr.pipeline.markdown import write_markdown
 from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.recognition import (
     RecognisedText,
@@ -340,9 +339,7 @@ class Pipeline:
         except DocumentError as error:
             return self._failed(tally, error.code, str(error))
         with tally.timing("assemble"):
-            result = assemble(pages, self._config.layout.label_mappings)
-            # What writing the result's Markdown did, by the same rule.
-            written = write_markdown(result.elements)
+            result, written = assembled(pages, self._config.layout.label_mappings)
         tally.figure_line_lookalikes = written.figure_line_lookalikes
         failed = [
             element.error for element in result.elements if element.error is not None

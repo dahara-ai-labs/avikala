@@ -66,6 +66,12 @@ _FURNITURE_TYPES = frozenset(
     {ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER, ElementType.PAGE_NUMBER}
 )
 
+NAME_PICTURES_OF_HEADERS_AND_FOOTERS = False
+"""Whether a picture of a page's header or footer (``header_image``,
+``footer_image``: a logo, but also a seal or a signature at a page's foot) has a
+line as a figure has. The other words of headers and footers stay out."""
+_FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
+
 # What matters in text, in the order it has to be read in: a backslash escape
 # hides what follows it, so `\\[` is an escaped backslash and then a bracket.
 _PIECE = re.compile(
@@ -161,7 +167,7 @@ def write_markdown(elements: Iterable[Element]) -> Written:
             continue
         block, changed = defused(_block(element))
         lookalikes += changed
-        if element.type is ElementType.FIGURE:
+        if _is_figure(element):
             block = _figure(element, block)
         if block:
             blocks.append(block)
@@ -174,9 +180,19 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
     return to_markdown(element for element in elements if element.page == page)
 
 
+def _is_figure(element: Element) -> bool:
+    """Whether ``element`` has a figure's line."""
+    return element.type is ElementType.FIGURE or (
+        NAME_PICTURES_OF_HEADERS_AND_FOOTERS
+        and element.layout_label in _FURNITURE_PICTURE_LABELS
+    )
+
+
 def _is_furniture(element: Element) -> bool:
     if element.layout_label == "aside_text":
         return True
+    if _is_figure(element):
+        return False
     if element.type is ElementType.FOOTNOTE:
         return element.layout_label != "vision_footnote"
     return element.type in _FURNITURE_TYPES

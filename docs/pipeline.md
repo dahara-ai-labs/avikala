@@ -247,14 +247,14 @@ Where reading it failed, the line stands with the comment of every failed elemen
 - **Finding them.** This regular expression, with the multiline flag, finds every line and nothing else. It gives the kind, the ID, the page and what the line says:
 
 ```text
-^\[(Figure|Chart|Seal) (p([0-9]+)-[0-9]+) on page \3: (content not read|content not read, the text that follows is its lettering|content not read, reading it failed|end of its lettering)\](?:\([^()\s]*\))?$
+^\[(Figure|Chart|Seal) (p[0-9]+-[0-9]+) on page ([0-9]+): (content not read|content not read, the text that follows is its lettering|content not read, reading it failed|end of its lettering)\](?:\([^()\s]*\))?$
 ```
 
   The optional part in parentheses is not written today. A later version may put a link to a saved picture there: the words stay the same, and a reader that drops links keeps them.
-- **Recognised text is never one.** Where the page's own words could be taken for a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`.
+- **Recognised text is never one.** Where the page's own words would be read as a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. It is judged by what comes out: what a renderer or a conversion to plain text shows, with character references and backslash escapes decoded, marks of emphasis and code gone, and full-width forms, unusual spaces and characters of no width made plain. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`. Not covered: letters of another script that look like these, and what a math renderer draws.
 - **Every figure is named, however small.** A document with many icons gets a line for each.
 
-Page headers and footers are left out of the Markdown, their pictures too. So a logo, a seal or a stamp that the layout model takes for a picture of the header or footer has no line; it is an element with the label `header_image` or `footer_image`. A single-stage pipeline detects no layout, and names no figure.
+Page headers and footers are left out of the Markdown, their pictures too. So a logo, a seal, a signature or a stamp that the layout model takes for a picture of the header or footer has no line; it is an element with the label `header_image` or `footer_image`. A single-stage pipeline detects no layout, and names no figure.
 
 The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `slm_ocr.pipeline.markdown.to_markdown`.
 

@@ -11,7 +11,10 @@ same words. A line holds nothing of the document: its kind is the layout label's
 and its ID and page are the element's. ``docs/pipeline.md`` says what each means.
 """
 
+import html
 import re
+import unicodedata
+from itertools import pairwise
 
 from slm_ocr.result import Element
 
@@ -26,19 +29,37 @@ _OTHER_KIND = "Figure"
 _EVERY_KIND = "|".join((_OTHER_KIND, *_KINDS.values()))
 _STATES = "|".join((NOT_READ, LETTERING_FOLLOWS, READING_FAILED, END_OF_LETTERING))
 
+# No backreference, which RE2 and the engines like it do not have.
 FIGURE_LINE = (
-    rf"^\[({_EVERY_KIND}) (p([0-9]+)-[0-9]+) on page \3: ({_STATES})\]"
+    rf"^\[({_EVERY_KIND}) (p[0-9]+-[0-9]+) on page ([0-9]+): ({_STATES})\]"
     r"(?:\([^()\s]*\))?$"
 )
 """What finds the lines, with ``re.MULTILINE``: the kind, the element's ID, the
 page and what the line says. The part in parentheses is for a link."""
 
-# The bracket that opens what a reader could take for a line, or a character
-# reference for it, anywhere in recognised text.
-_LOOKALIKE = re.compile(
-    r"(\[|&#0*91;|&#[xX]0*5[bB];|&lsqb;|&lbrack;)"
-    rf"(?=(?:{_EVERY_KIND})\s+p[0-9]+-[0-9]+\s+on\s+page\s+[0-9])"
+# How a line opens, as a reader would see it.
+_OPENING = re.compile(rf"\[(?=(?:{_EVERY_KIND}) p[0-9]+-[0-9]+ on page [0-9])")
+
+# The brackets that a reader takes for "[": it, the full-width one and the one
+# for upright text. A character reference can write any of them.
+_MAY_HOLD_ONE = re.compile("[\\[&\ufe47\uff3b]")
+
+# What Markdown source is read as, piece by piece.
+_PIECE = re.compile(
+    r"""
+    # HTML reads a numbered or an old named reference without its semicolon.
+    (?P<reference> & (?: \#[0-9]+ | \#[xX][0-9a-fA-F]+ | [A-Za-z][A-Za-z0-9]* ) ;? )
+    # But not `\&`: in a table kept as HTML the backslash is shown and the
+    # reference after it is still read.
+    | \\ (?P<escaped> [!-%'-/:-@\[-`{-~\n] )
+    | (?P<markup> <!--.*?--> | </?[A-Za-z][^<>]*> )
+    | (?P<character> . )
+    """,
+    re.VERBOSE | re.DOTALL,
 )
+
+# Marks of emphasis, code and struck text, which a reader does not see.
+_MARKS = frozenset("*_`~")
 
 
 def figure_line(element: Element, state: str) -> str:
@@ -49,5 +70,61 @@ def figure_line(element: Element, state: str) -> str:
 
 def defused(markdown: str) -> tuple[str, int]:
     """``markdown`` of recognised text with a space after the bracket of anything
-    that could be taken for a figure line, and how many got one."""
-    return _LOOKALIKE.subn(r"\1 ", markdown)
+    that would be read as a figure line, and how many got one.
+
+    It is judged by what comes out: what a renderer, or a conversion to plain
+    text, shows of it. The space goes into the source.
+    """
+    if not _MAY_HOLD_ONE.search(markdown):
+        return markdown, 0
+    shown, ends = _as_read(markdown)
+    places = [ends[found.start()] for found in _OPENING.finditer(shown)]
+    if not places:
+        return markdown, 0
+    cuts = [0, *places, len(markdown)]
+    parts = (markdown[start:end] for start, end in pairwise(cuts))
+    return " ".join(parts), len(places)
+
+
+def _as_read(markdown: str) -> tuple[str, list[int]]:
+    """The characters that a reader of ``markdown`` sees, made plain, and for
+    each where what wrote it ends.
+
+    Character references and backslash escapes are decoded; marks of emphasis and
+    code, comments, tags and characters of no width are gone; a full-width or
+    other compatibility form is the plain one, a dash is a hyphen, and a run of
+    space is one space. It reads more as seen than any one renderer does, which
+    at worst puts a space where none was needed.
+    """
+    shown: list[str] = []
+    ends: list[int] = []
+    for piece in _PIECE.finditer(markdown):
+        if piece["markup"]:
+            continue
+        if piece["reference"]:
+            written = html.unescape(piece["reference"])
+        else:
+            written = piece["escaped"] or piece["character"]
+        for one in unicodedata.normalize("NFKC", written):
+            if one in _MARKS or _has_no_width(one):
+                continue
+            if one.isspace():
+                if shown and shown[-1] == " ":
+                    continue
+                one = " "
+            elif one == "\u2212" or unicodedata.category(one) == "Pd":
+                one = "-"
+            shown.append(one)
+            ends.append(piece.end())
+    return "".join(shown), ends
+
+
+def _has_no_width(character: str) -> bool:
+    """Whether ``character`` shows as nothing: a format character, a variation
+    selector or the grapheme joiner."""
+    return (
+        unicodedata.category(character) == "Cf"
+        or "\ufe00" <= character <= "\ufe0f"
+        or "\U000e0100" <= character <= "\U000e01ef"
+        or character == "\u034f"
+    )

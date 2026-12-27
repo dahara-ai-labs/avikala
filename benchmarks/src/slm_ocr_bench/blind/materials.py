@@ -154,7 +154,8 @@ def region_materials(
         index[number] = page
         if not result.elements:
             silent.append({"page": page, "what": "no element on the page"})
-        elif not result.markdown.strip():
+        # The lines of pictures are not words of the page.
+        elif not neutral_markdown(result.markdown).strip():
             silent.append({"page": page, "what": "elements and empty Markdown"})
         picture = page_picture(pdfs / page)
         boxed = picture.copy()

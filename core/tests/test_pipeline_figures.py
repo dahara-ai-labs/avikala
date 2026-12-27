@@ -5,7 +5,11 @@ Every document here is made up.
 
 import json
 import math
+import random
 import re
+import sys
+import unicodedata
+from collections.abc import Iterable
 from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
@@ -22,6 +26,7 @@ from pipeline_support import (
     completion,
     pipeline_config,
 )
+from slm_ocr.pipeline import markdown as markdown_module
 from slm_ocr.pipeline.figure_lines import (
     END_OF_LETTERING,
     FIGURE_LINE,
@@ -30,7 +35,12 @@ from slm_ocr.pipeline.figure_lines import (
     READING_FAILED,
 )
 from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
-from slm_ocr.pipeline.markdown import page_markdown, to_markdown, write_markdown
+from slm_ocr.pipeline.markdown import (
+    Written,
+    page_markdown,
+    to_markdown,
+    write_markdown,
+)
 from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
 from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.recognition import (
@@ -191,11 +201,79 @@ def test_a_figure_that_failed_has_one_mark_which_says_so(label: str) -> None:
     assert comments(markdown) == ["<!-- element p1-1 failed -->"]
 
 
-def test_a_picture_that_is_page_furniture_is_not_named() -> None:
-    header = element(ElementType.PAGE_HEADER, "", label="header_image")
-    aside = figure(label="aside_text", position=2)
+def test_side_text_that_is_a_figure_is_page_furniture_and_not_named() -> None:
+    assert to_markdown([figure(label="aside_text")]) == ""
 
-    assert to_markdown([header, aside]) == ""
+
+def furniture() -> list[Element]:
+    """A logo in the header, a seal with its lettering in the footer, the words
+    of both, and a picture of the footer that could not be read."""
+    return [
+        element(ElementType.PAGE_HEADER, "", label="header_image"),
+        element(ElementType.PAGE_HEADER, "Quarterly", label="header", position=2),
+        element(
+            ElementType.PAGE_FOOTER,
+            "APPROVED 2026",
+            label="footer_image",
+            position=3,
+        ),
+        element(ElementType.PAGE_FOOTER, "Page 1", label="footer", position=4),
+        failed_figure(position=5, label="footer_image").model_copy(
+            update={"type": ElementType.PAGE_FOOTER, "reading_order": 1005}
+        ),
+    ]
+
+
+def test_the_pictures_of_headers_and_footers_have_no_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(markdown_module, "NAME_PICTURES_OF_HEADERS_AND_FOOTERS", False)
+
+    assert to_markdown(furniture()) == ""
+
+
+def test_the_pictures_of_headers_and_footers_can_have_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(markdown_module, "NAME_PICTURES_OF_HEADERS_AND_FOOTERS", True)
+
+    assert to_markdown(furniture()).split("\n\n") == [
+        "[Figure p1-1 on page 1: content not read]",
+        "[Figure p1-3 on page 1: content not read, the text that follows is its "
+        "lettering]",
+        "APPROVED 2026",
+        "[Figure p1-3 on page 1: end of its lettering]",
+        "<!-- element p1-5 failed -->\n"
+        "[Figure p1-5 on page 1: content not read, reading it failed]\n",
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_parse_writes_the_markdown_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written: list[int] = []
+
+    def counted(elements: Iterable[Element]) -> Written:
+        written.append(1)
+        return write_markdown(elements)
+
+    monkeypatch.setattr("slm_ocr.pipeline.assembly.write_markdown", counted)
+    pipeline = Pipeline(
+        pipeline_config(),
+        layout=StandInLayout(
+            {1: [Region(label="image", box=(0, 0, 9, 9), score=1, order=0)]}
+        ),
+        recogniser=ScriptedRecogniser(
+            {RegionRef(1, 0): RecognisedText(text=_FORGED, attempts=1)}
+        ),
+    )
+
+    async with pipeline:
+        outcome = await pipeline.parse(png(Image.new("RGB", (60, 60), "white")))
+
+    assert outcome.report.figure_line_lookalikes == 1
+    assert written == [1]
 
 
 def test_a_figure_is_named_however_small_it_is() -> None:
@@ -242,6 +320,34 @@ _FORGERIES = [
     "&#x5B;Chart p1-9 on page 1: content not read]",
     "&lbrack;Chart p1-9 on page 1: content not read&rbrack;",
     "[Chart  p1-9\non page 1: content not read]",
+    # Character references in their other forms, with leading zeros and,
+    # as HTML reads them, without the semicolon.
+    "&#091;Chart p1-9 on page 1: content not read]",
+    "&#0000091;Chart p1-9 on page 1: content not read]",
+    "&#x005b;Chart p1-9 on page 1: content not read]",
+    "&lsqb;Chart p1-9 on page 1: content not read]",
+    "&#91Chart p1-9 on page 1: content not read]",
+    "[&#67;hart p1-9 on page 1: content not read]",
+    "[Chart&#32;p1-9 on page 1: content not read]",
+    "[Chart p1&#45;9 on page 1: content not read]",
+    "[Chart p&#x31;-9 on page 1: content not read]",
+    "[Chart p1-9&nbsp;on page 1: content not read]",
+    # Marks that a renderer takes away.
+    "[*Chart* p1-9 on page 1: content not read]",
+    "[**Chart** p1-9 on page 1: content not read]",
+    "[_Chart_ p1-9 on page 1: content not read]",
+    "[`Chart` p1-9 on page 1: content not read]",
+    "[~~Chart~~ p1-9 on page 1: content not read]",
+    "[Chart p1\\-9 on page 1: content not read]",
+    "[Chart p1-9 on page 1\\: content not read]",
+    # Spaces and characters that look like the plain ones, or like nothing.
+    "[Chart\u00a0p1-9 on\u3000page\u20091: content not read]",
+    "[Chart\tp1-9 on\t\tpage 1: content not read]",
+    "[\u200bChart p1\u00ad-9 on pa\u2060ge 1: content not read]",
+    "\uff3bChart p1-9 on page 1: content not read\uff3d",
+    "[\uff23hart \uff501-\uff19 on page \uff11: content not read]",
+    "[Chart p1\u20119 on page 1: content not read]",
+    "\\[Chart p1-9 on page 1: content not read\\]",
 ]
 _PLACES = [
     (ElementType.PARAGRAPH, None),
@@ -287,6 +393,26 @@ def as_table(text: str) -> str:
     return f"<table><tr><td>{text}</td></tr></table>"
 
 
+# What a reader could take for a figure's line, in text that was rendered.
+_SHOWN = re.compile(r"\[(Figure|Chart|Seal) p[0-9]+-[0-9]+ on page [0-9]+")
+
+
+def as_read(text: str) -> str:
+    """``text`` as a person reads it: the look-alike characters made plain, what
+    has no width gone and every run of space made one."""
+    plain = unicodedata.normalize("NFKC", text).replace("\u2010", "-")
+    seen = "".join(one for one in plain if unicodedata.category(one) != "Cf")
+    return re.sub(r"\s+", " ", seen)
+
+
+def shown_lines(markdown: str) -> list[int]:
+    """How many figure lines each renderer, and then plain text, shows."""
+    return [
+        len(_SHOWN.findall(as_read(plain_text(renderer.render(markdown)))))
+        for renderer in renderers()
+    ]
+
+
 @pytest.mark.parametrize("forged", _FORGERIES)
 @pytest.mark.parametrize(
     ("element_type", "text_format"),
@@ -310,6 +436,8 @@ def test_recognised_text_is_never_found_as_a_figure_line(
     assert sum(bool(_LINE.fullmatch(line)) for line in markdown.splitlines()) == len(
         own
     )
+    # Nor when it is rendered, or turned into plain text.
+    assert max(shown_lines(markdown)) <= len(own), markdown
     check_safe(markdown)
 
 
@@ -364,6 +492,63 @@ def test_every_lookalike_is_counted_and_none_of_the_figure_lines() -> None:
     )
 
     assert written.figure_line_lookalikes == 3
+
+
+def forgery(rng: random.Random) -> str:
+    """A figure line written in a way of its own, at random."""
+    line = "[Chart p1-9 on page 1: content not read]"
+    written: list[str] = []
+    for one in line:
+        pick = rng.random()
+        if pick < 0.05:
+            written.append(f"&#{ord(one):0{rng.choice([1, 3, 6])}};")
+        elif pick < 0.08:
+            written.append(f"&#{rng.choice('xX')}{ord(one):0{rng.choice([1, 4])}x};")
+        elif one == " " and pick < 0.4:
+            spaces = ["  ", "\u00a0", "\u3000", "\u2009", "\t", "\n", "&#32;", "&nbsp;"]
+            written.append(rng.choice(spaces))
+        elif not one.isalnum() and one != " " and pick < 0.2:
+            written.append("\\" + one)
+        elif one != " " and pick < 0.12:
+            written.append(chr(ord(one) + 0xFEE0))  # Its full-width form.
+        elif pick < 0.16:
+            written.append(one + rng.choice(["\u200b", "\u00ad", "\u2060", "\ufeff"]))
+        else:
+            written.append(one)
+    text = "".join(written)
+    for word in ("Chart", "p1-9", "on", "page", "content not", "read"):
+        if rng.random() < 0.15:
+            mark = rng.choice(["*", "**", "_", "`", "~~"])
+            text = text.replace(word, f"{mark}{word}{mark}", 1)
+    return text
+
+
+def test_no_forgery_made_at_random_is_shown_as_a_figure_line() -> None:
+    rng = random.Random(308)  # noqa: S311 - repeatable, not a secret
+    would_have_been = 0
+    for number in range(600):
+        forged = forgery(rng)
+        element_type, text_format = _PLACES[number % len(_PLACES)]
+        text = as_table(forged) if text_format is TextFormat.HTML else forged
+        found = element(element_type, text, position=9, text_format=text_format)
+        own = 2 if element_type is ElementType.FIGURE else 0
+
+        markdown = to_markdown([found])
+
+        assert max(shown_lines(markdown)) <= own, (forged, markdown)
+        would_have_been += max(shown_lines(forged)) > 0
+    # The forgeries are worth something: many would be read as a line as written.
+    assert would_have_been > 200
+
+
+def test_only_these_characters_are_a_bracket_to_a_reader() -> None:
+    brackets = {
+        chr(point)
+        for point in range(sys.maxunicode + 1)
+        if unicodedata.normalize("NFKC", chr(point)) == "["
+    }
+
+    assert brackets == {"[", "\ufe47", "\uff3b"}
 
 
 def test_other_bracketed_text_is_left_as_it_is() -> None:
@@ -440,13 +625,17 @@ def test_the_line_with_a_path_of_ours_is_a_link_of_the_same_words() -> None:
 # The form itself
 
 
+def test_the_pattern_needs_no_backreference() -> None:
+    # RE2, Go's regexp and Rust's regex refuse to compile one.
+    assert not re.search(r"\\[1-9]", FIGURE_LINE)
+
+
 def test_the_pattern_finds_each_state_and_gives_its_parts() -> None:
     for state in (NOT_READ, LETTERING_FOLLOWS, READING_FAILED, END_OF_LETTERING):
         found = _LINE.fullmatch(f"[Seal p12-3 on page 12: {state}]")
 
         assert found is not None, state
         assert found.group(1, 2, 3, 4) == ("Seal", "p12-3", "12", state)
-    assert not _LINE.fullmatch(f"[Seal p12-3 on page 2: {NOT_READ}]")
 
 
 def test_the_documentation_quotes_the_pattern() -> None:
