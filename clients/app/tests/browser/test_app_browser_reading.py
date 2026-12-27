@@ -194,7 +194,9 @@ def test_a_reading_is_stopped_and_read_again(
         laid_out, read = steps_of(1)
         step(gate, *range(laid_out, read + 1), steps_of(2)[0])
         expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
-        page.get_by_role("button", name="Stop").click()
+        # By the keyboard: WebKit gives a button that is clicked no focus.
+        page.get_by_role("button", name="Stop").focus()
+        page.keyboard.press("Enter")
 
         expect(dock_heading(page)).to_have_text("You stopped the reading")
         expect(page.locator(".dock")).to_contain_text(
