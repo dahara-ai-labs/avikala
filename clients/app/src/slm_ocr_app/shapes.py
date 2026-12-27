@@ -1,15 +1,42 @@
-"""What the calls of the app's interface carry, as "The shapes" of the milestone
-14 breakdown set them out. The browser ignores a field it does not know, and a
-field that does not apply is absent, never null: each is written with
-``exclude_none``."""
+"""What the calls of the app's interface carry, and what a recording and a
+corrections file hold, as "The shapes" of the milestone 14 breakdown set them out.
 
-from typing import Literal
+The browser ignores a field it does not know, and a field that does not apply is
+absent, never null: each answer is written with ``exclude_none``, and a file that
+holds a null is refused. The browser's types for the same shapes are in
+``web/types.js``; the sample recordings are held to both.
 
-from pydantic import BaseModel, ConfigDict
+Pages, blocks, rows and columns are counted from 1. A box is ``(x0, y0, x1, y1)``
+in fractions of the page, as in ``result.v1``.
+"""
+
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    model_validator,
+)
+
+Count = Annotated[int, Field(ge=1)]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+Box = Annotated[list[Fraction], Field(min_length=4, max_length=4)]
 
 
 class Shape(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def absent_not_null(cls, value: Any, info: ValidationInfo) -> Any:
+        if info.mode == "json" and isinstance(value, dict) and None in value.values():  # pyright: ignore[reportUnknownMemberType]
+            raise ValueError("a field that does not apply is absent, never null")
+        return value  # pyright: ignore[reportUnknownVariableType]
+
+
+# --- GET /api/state ---
 
 
 class Limits(Shape):
@@ -34,3 +61,274 @@ class State(Shape):
     version: str
     limits: Limits
     engine: Engine
+
+
+# --- A document ---
+
+type SourceName = Literal["library", "opened", "recording"]
+type DocumentState = Literal[
+    "waiting", "opening", "reading", "finished", "stopped", "failed"
+]
+type ErrorCode = Literal[
+    # The contract's codes, for a document.
+    "document_too_large",
+    "unsupported_document_type",
+    "unreadable_document",
+    "too_many_pages",
+    "processing_failed",
+    # The app's own, for a result opened from a file.
+    "result_too_large",
+    "result_invalid",
+    "result_mismatch",
+]
+type FindingKind = Literal[
+    "failed", "doubtful", "does_not_add_up", "could_not_be_judged"
+]
+
+
+class Error(Shape):
+    """Why a document is ``failed``."""
+
+    code: ErrorCode
+    message: str
+
+
+class ReadBy(Shape):
+    recogniser: str
+    shape: Literal["two-stage", "single-stage"]
+
+
+class DocumentPage(Shape):
+    number: Count
+    width: float
+    height: float
+    unit: Literal["point", "pixel"]
+    state: Literal["waiting", "reading", "done", "failed"]
+
+
+class Counts(Shape):
+    """How many findings of each kind a document has."""
+
+    failed: int = 0
+    doubtful: int = 0
+    does_not_add_up: int = 0
+    could_not_be_judged: int = 0
+
+
+class Check(Shape):
+    id: str
+    name: str
+    state: Literal["done", "could_not_run"]
+    why: str | None = None
+
+
+class Document(Shape):
+    """``GET /api/documents/{id}``, and ``document.json`` of a recording."""
+
+    id: str
+    name: str
+    source: SourceName
+    made_up: Literal[True] | None = None
+    """There for a sample written by hand."""
+    state: DocumentState
+    error: Error | None = None
+    revision: Count
+    changed: list[Count]
+    """The pages that changed after the revision asked for."""
+    read_by: ReadBy | None = None
+    """Absent where nothing says what read the document, as for an opened
+    result."""
+    pages: list[DocumentPage]
+    findings: Counts
+    checks: list[Check]
+
+
+class Listed(Shape):
+    """One document of ``GET /api/documents``."""
+
+    id: str
+    name: str
+    source: SourceName
+    made_up: Literal[True] | None = None
+    state: DocumentState
+    error: Error | None = None
+    read_by: ReadBy | None = None
+    pages: int
+    findings: Counts
+
+
+class Documents(Shape):
+    """``GET /api/documents``."""
+
+    documents: list[Listed]
+
+
+# --- A page ---
+
+
+class TextRun(Shape):
+    text: str
+
+
+class MathRun(Shape):
+    math: str
+
+
+class TextBlock(Shape):
+    kind: Literal["text"]
+    heading: Annotated[int, Field(ge=1, le=6)] | None = None
+    runs: list[TextRun | MathRun]
+
+
+class CodeBlock(Shape):
+    kind: Literal["code"]
+    text: str
+
+
+class FormulaBlock(Shape):
+    kind: Literal["formula"]
+    latex: str
+
+
+class SourceBlock(Shape):
+    """Text shown as it was read, with why it is shown so."""
+
+    kind: Literal["source"]
+    text: str
+    why: str
+
+
+class Cell(Shape):
+    row: Count
+    column: Count
+    text: str
+    header: bool | None = None
+    row_span: Annotated[int, Field(ge=2)] | None = None
+    column_span: Annotated[int, Field(ge=2)] | None = None
+
+
+class Table(Shape):
+    rows: Count
+    columns: Count
+    header_rows: Annotated[int, Field(ge=0)]
+    caption: str | None = None
+    cells: list[Cell]
+
+
+class TableBlock(Shape):
+    kind: Literal["table"]
+    table: Table
+
+
+type Block = Annotated[
+    TextBlock | CodeBlock | FormulaBlock | TableBlock | SourceBlock,
+    Field(discriminator="kind"),
+]
+
+type ElementKind = Literal[
+    "title",
+    "section_heading",
+    "paragraph",
+    "list_item",
+    "table",
+    "formula",
+    "figure",
+    "caption",
+    "page_header",
+    "page_footer",
+    "page_number",
+    "footnote",
+    "code",
+    "other",
+]
+
+
+class Element(Shape):
+    id: str
+    type: ElementKind
+    label: str | None = None
+    box: Box
+    status: Literal["waiting", "succeeded", "failed"]
+    error: str | None = None
+    whole_page: Literal[True] | None = None
+    blocks: list[Block]
+
+
+class Finding(Shape):
+    id: str
+    check: str
+    kind: FindingKind
+    page: Count
+    element: str | None = None
+    """Absent for a finding about the page."""
+    block: Count | None = None
+    rows: list[Count] | None = None
+    columns: list[Count] | None = None
+    rows_added: list[str] | None = None
+    reason: str
+    found: str | None = None
+    expected: str | None = None
+
+
+class Page(Shape):
+    """``GET /api/documents/{id}/pages/{n}``, and ``pages/{n}.json`` of a
+    recording."""
+
+    number: Count
+    elements: list[Element]
+    findings: list[Finding]
+
+
+# --- Corrections ---
+
+
+class Place(Shape):
+    element: str
+    block: Count
+    row: Count | None = None
+    column: Count | None = None
+
+    @model_validator(mode="after")
+    def row_and_column_go_together(self) -> Self:
+        if (self.row is None) != (self.column is None):
+            raise ValueError("a row and a column go together")
+        return self
+
+
+class Correction(Shape):
+    place: Place
+    read: str
+    now: str
+    at: str
+
+
+class AddedRow(Shape):
+    id: str
+    element: str
+    block: Count
+    before: Count
+
+
+class RowAdded(Shape):
+    row_added: AddedRow
+    now: list[str]
+    at: str
+
+
+class LookedAt(Shape):
+    finding: str
+    looked_at: Literal[True]
+    at: str
+
+
+Hash = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+
+
+class CorrectionsFile(Shape):
+    """``corrections.json``, and the body of the ``PUT``."""
+
+    schema_version: Literal["1.0.0"]
+    document: Hash
+    result: Hash
+    revision: Count
+    corrections: list[Correction | RowAdded | LookedAt]
