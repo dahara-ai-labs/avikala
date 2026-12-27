@@ -447,26 +447,46 @@ def test_spaces_between_glyphs_set_one_by_one_are_not_counted(tmp_path: Path) ->
     assert found["characters"] == 3
 
 
-def test_a_page_read_and_then_rendered_gives_both(
+def watched(monkeypatch: pytest.MonkeyPatch, owner: type, name: str) -> list[object]:
+    """A list that gains an entry each time ``owner.name`` is called."""
+    calls: list[object] = []
+    real = getattr(owner, name)
+
+    def counted(*args: object, **named: object) -> object:
+        calls.append(args[0])
+        return real(*args, **named)
+
+    monkeypatch.setattr(owner, name, counted)
+    return calls
+
+
+def test_triage_and_the_check_each_load_the_text_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    loaded: list[object] = []
-    load = pdfium.PdfPage.get_textpage
-
-    def counted(page: pdfium.PdfPage) -> pdfium.PdfTextPage:
-        loaded.append(page)
-        return load(page)
-
-    monkeypatch.setattr(pdfium.PdfPage, "get_textpage", counted)
+    loaded = watched(monkeypatch, pdfium.PdfPage, "get_textpage")
+    estimated = watched(monkeypatch, _content.Content, "characters_within")
     document = open_document(hindi(LATIN + word((40, 60))))
 
     content = document.page_content(1)
+    assert len(loaded) == 1
     found = document.render(1).undrawn
 
-    assert len(loaded) == 1
+    assert len(loaded) == 2
+    assert len(estimated) == 1
     assert content.text_characters
     assert found is not None
     assert found.characters == SEEN
+
+
+def test_a_page_with_nothing_to_lose_loads_no_text_to_be_checked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded = watched(monkeypatch, pdfium.PdfPage, "get_textpage")
+    # Invisible text, as of a scanned page, is not to be seen.
+    document = open_document(hindi("BT 3 Tr ET " + word()))
+
+    assert document.render(1).undrawn is None
+    assert loaded == []
 
 
 def words_on_a_page(count: int) -> bytes:

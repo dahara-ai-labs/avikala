@@ -421,6 +421,8 @@ class Content:
         self._copy: _Copy | None = None
         self._tried = False
         self._teller: int | None = None
+        self.known: dict[int, bool] = {}
+        """Whether each page asked about was within the limit, by index."""
 
     def read(self, pdf: pdfium.PdfDocument) -> bool:
         """Whether ``pdf``, the document, can be measured. It is read with no

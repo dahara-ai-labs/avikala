@@ -23,7 +23,7 @@ from pydantic import Field
 
 from slm_ocr.pipeline._content import Content
 from slm_ocr.pipeline._model import ConfigModel
-from slm_ocr.pipeline._undrawn import PageText, UndrawnText, read_text, undrawn_text
+from slm_ocr.pipeline._undrawn import UndrawnText, count_text, undrawn_text
 from slm_ocr.result import PageUnit
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
@@ -203,8 +203,6 @@ class Document:
     _data: bytes = field(repr=False)
     _type: _Type
     _config: DocumentConfig
-    # What reading each page's text gave, by index.
-    _texts: dict[int, PageText] = field(default_factory=dict[int, PageText], repr=False)
     # What the pages of a PDF are drawn from, for the limit on their text.
     _drawn: Content = field(default_factory=Content, repr=False)
 
@@ -224,7 +222,7 @@ class Document:
         undrawn = None
         if self._type is _Type.PDF:
             image, undrawn = _render_pdf_page(
-                self._data, number - 1, self._config, self._texts, self._drawn
+                self._data, number - 1, self._config, self._drawn
             )
         else:
             image = _fit(
@@ -239,7 +237,7 @@ class Document:
         """
         self._check_number(number)
         if self._type is _Type.PDF:
-            return _pdf_page_content(self._data, number - 1, self._texts, self._drawn)
+            return _pdf_page_content(self._data, number - 1, self._drawn)
         return PageContent(text_characters=0, image_coverage=1.0)
 
     def _check_number(self, number: int) -> None:
@@ -316,22 +314,8 @@ def _pdf_pages(data: bytes, config: DocumentConfig) -> tuple[DocumentPage, ...]:
     )
 
 
-def _page_text(
-    page: pdfium.PdfPage, index: int, texts: dict[int, PageText], drawn: Content
-) -> PageText:
-    """What reading the text of ``page``, at ``index``, gives, kept for later.
-    The caller holds PDFium's lock."""
-    if (text := texts.get(index)) is None:
-        text = texts[index] = read_text(page, index, drawn)
-    return text
-
-
 def _render_pdf_page(
-    data: bytes,
-    index: int,
-    config: DocumentConfig,
-    texts: dict[int, PageText],
-    drawn: Content,
+    data: bytes, index: int, config: DocumentConfig, drawn: Content
 ) -> tuple[Image.Image, UndrawnText | None]:
     try:
         with _PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
@@ -347,22 +331,19 @@ def _render_pdf_page(
                     image = bitmap.to_pil().convert("RGB")
                 # After the render, as it changes the page; on the page as
                 # loaded, which for a drawing is most of the work.
-                text = _page_text(page, index, texts, drawn)
-                return image, undrawn_text(page, scale * _SCALE_GUARD, text)
+                return image, undrawn_text(page, index, scale * _SCALE_GUARD, drawn)
     except pdfium.PdfiumError as error:
         raise UnreadableDocumentError("a page of the PDF cannot be rendered") from error
 
 
-def _pdf_page_content(
-    data: bytes, index: int, texts: dict[int, PageText], drawn: Content
-) -> PageContent:
+def _pdf_page_content(data: bytes, index: int, drawn: Content) -> PageContent:
     try:
         with (
             _PDFIUM_LOCK,
             closing(pdfium.PdfDocument(data)) as pdf,
             closing(pdf[index]) as page,
         ):
-            characters = _page_text(page, index, texts, drawn).characters
+            characters = count_text(page, index, drawn)
             boxes = [
                 _box_on_page(item)
                 for item in page.get_objects()

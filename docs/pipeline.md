@@ -236,7 +236,7 @@ The work is bounded. A page is not judged if
 - it has text in a font that is not embedded and more than 15,000 text objects, or needs more than 64 renders to see what covers it;
 - or it takes more than 4 seconds.
 
-It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". A document that cannot be measured at all, as one of more than 400,000 objects, is said once, not page by page: the first page with a font that is not embedded gets "no page of this document could be checked for text that could not be drawn", and the others are not marked. The text is read once, at triage or as the page is rendered, and most pages end the check there.
+It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". A document that cannot be measured at all, as one of more than 400,000 objects, is said once, not page by page: the first page with a font that is not embedded gets "no page of this document could be checked for text that could not be drawn", and the others are not marked. The check is made as the page is rendered, not at triage, which only counts the text layer; most pages end it at the list of their objects.
 
 Not noticed:
 

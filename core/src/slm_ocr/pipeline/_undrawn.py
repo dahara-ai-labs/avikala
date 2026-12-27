@@ -22,10 +22,12 @@ Not noticed: a character that is drawn, but wrongly, from a substitute that
 takes its number for another glyph's; fewer glyphs set on their own, or set
 closer; and missing characters in a line that stands on end and is partly drawn.
 
-A page is read in two steps: ``read_text`` finds the places of the characters
-that may be missing, and ``undrawn_text`` paints to see which of them are. The
-work is bounded: past a limit on the page's objects, characters or renders, or
-on time, the page is not judged, and that is said instead.
+``count_text`` is what triage asks: the characters of the text layer, and no
+more. ``undrawn_text`` is what rendering asks: where characters may be missing,
+and, by painting, which of them are. The text page is loaded for the second only
+where a page has text in a font that is not embedded. The work is bounded: past
+a limit on the page's objects, characters or renders, or on time, the page is not
+judged, and that is said instead.
 """
 
 # pypdfium2 ships no types for its raw bindings, nor for much of its helpers.
@@ -169,24 +171,6 @@ class UndrawnText:
     """That no page of the document could be judged, which one page says."""
 
 
-@dataclass(frozen=True)
-class PageText:
-    """What reading a page's text gives, as Python's own values."""
-
-    characters: int | None
-    """In the text layer, as PDFium counts them; ``None`` where unknown."""
-
-    cells: tuple["_Cell", ...] | None
-    """Where characters that may be missing from the image should be painted;
-    ``None`` if the page could not be checked for any."""
-
-    seconds: float = 0.0
-    """What reading took, of the time the page is allowed."""
-
-    document: bool = False
-    """That this page is the one to say the document cannot be measured."""
-
-
 class _TooMuch(Exception):  # noqa: N818 - not an error: the page is not judged
     pass
 
@@ -226,6 +210,7 @@ class _Clock:
         self._until = time.monotonic() + seconds
 
     def allow(self, seconds: float) -> None:
+        """Give this much more time, for work that is not the page's own."""
         self._until += seconds
 
     def check(self) -> None:
@@ -239,59 +224,80 @@ class _Clock:
             yield item
 
 
-def read_text(page: pdfium.PdfPage, index: int, content: Content) -> PageText:
-    """The text of ``page``, the one at ``index`` of its document, of which
-    ``content`` is: how much there is, and what of it may be missing.
-    The caller holds PDFium's lock. PDFium can raise ``PdfiumError``."""
-    unknown = PageText(characters=None, cells=None)
-    started = time.monotonic()
+def count_text(page: pdfium.PdfPage, index: int, content: Content) -> int | None:
+    """The characters in the text layer of ``page``, the one at ``index`` of its
+    document, of which ``content`` is; ``None`` if the page holds too much for
+    its text to be loaded. The caller holds PDFium's lock. PDFium can raise
+    ``PdfiumError``."""
+    clock = _Clock()
+    try:
+        _, texts, counted = _suspects(page, clock)
+        if texts > _MOST_TEXT_OBJECTS or (
+            texts and not _loadable(page, index, content, counted, clock)
+        ):
+            return None
+        textpage = page.get_textpage()
+        try:
+            return textpage.count_chars()
+        finally:
+            textpage.close()
+    except _TooMuch:
+        return None
+
+
+def undrawn_text(
+    page: pdfium.PdfPage, index: int, scale: float, content: Content
+) -> UndrawnText | None:
+    """The undrawn text of ``page``, or ``None``; ``index`` and ``content`` are
+    as for ``count_text``. ``scale`` is the largest the page may be painted at.
+    The caller holds PDFium's lock. The page is left changed, so it must not be
+    rendered after."""
+    whole = (0.0, 0.0, 1.0, 1.0)
+    unchecked = UndrawnText(box=whole, characters=0, checked=False)
     clock = _Clock()
     try:
         suspects, texts, counted = _suspects(page, clock)
         if texts > _MOST_TEXT_OBJECTS:
-            return PageText(characters=None, cells=None if suspects else ())
-        # A page of no text has none to load.
+            return unchecked if suspects else None
         if texts:
-            asked = time.monotonic()
-            read = content.read(page.pdf)
-            # The document is read once, for all its pages.
-            clock.allow(time.monotonic() - asked)
-            started += time.monotonic() - asked
-            if not read:
-                if suspects and content.tells(index):
-                    return PageText(characters=None, cells=None, document=True)
-                return PageText(characters=None, cells=())
-            check = _Clock(_MOST_COUNTING_SECONDS).check
-            if not content.characters_within(index, counted, _MOST_CHARACTERS, check):
-                return unknown
-        text = _load(page, suspects, clock)
-        return replace(text, seconds=time.monotonic() - started)
+            loadable = _loadable(page, index, content, counted, clock)
+            if loadable is None:  # One page says it for the document.
+                if not suspects or not content.tells(index):
+                    return None
+                return replace(unchecked, document=True)
+            if not loadable:
+                return unchecked
+        if not suspects or not (cells := _cells(page, suspects, clock)):
+            return None
+        return _undrawn(page, list(cells), min(scale, _SCALE), clock)
     except _TooMuch:
-        return unknown
-
-
-def undrawn_text(
-    page: pdfium.PdfPage, scale: float, text: PageText
-) -> UndrawnText | None:
-    """The undrawn text of ``page``, or ``None``; ``text`` is what ``read_text``
-    says of it. ``scale`` is the largest the page may be painted at. The caller
-    holds PDFium's lock. The page is left changed, so it must not be rendered
-    after."""
-    unchecked = UndrawnText(
-        box=(0.0, 0.0, 1.0, 1.0),
-        characters=0,
-        checked=False,
-        document=text.document,
-    )
-    if text.cells is None:
         return unchecked
-    if not text.cells:
+
+
+def _loadable(
+    page: pdfium.PdfPage,
+    index: int,
+    content: Content,
+    counted: Counted,
+    clock: _Clock,
+) -> bool | None:
+    """Whether the text of the page may be loaded, by the estimate of how much
+    it holds, made once for each page; ``None`` if the document cannot be
+    measured."""
+    started = time.monotonic()
+    read = content.read(page.pdf)
+    # The document is read once, for all its pages.
+    clock.allow(time.monotonic() - started)
+    if not read:
         return None
-    try:
-        clock = _Clock(_MOST_SECONDS - text.seconds)
-        return _undrawn(page, list(text.cells), min(scale, _SCALE), clock)
-    except _TooMuch:
-        return unchecked
+    if (within := content.known.get(index)) is None:
+        check = _Clock(_MOST_COUNTING_SECONDS).check
+        try:
+            within = content.characters_within(index, counted, _MOST_CHARACTERS, check)
+        except _TooMuch:
+            within = False
+        content.known[index] = within
+    return within
 
 
 def _undrawn(
@@ -437,10 +443,11 @@ def _colours(handle: _Handle) -> list[tuple[int, int, int, int]]:
     return found
 
 
-def _load(
+def _cells(
     page: pdfium.PdfPage, suspects: dict[int, _Object], clock: _Clock
-) -> PageText:
-    """``read_text`` of a page within the limits."""
+) -> tuple[_Cell, ...]:
+    """Where the characters of ``suspects`` that may be missing from the image
+    should be painted."""
     # An object none of whose glyphs has a shape has no thickness. Its cell is
     # taken from where it stands. PDFium's text page leaves out what has no
     # width, so a line of them that stands on end is laid flat to be read.
@@ -468,26 +475,19 @@ def _load(
         for index, _ in run
     }
     textpage = page.get_textpage()
+    shown: set[int] = set()
+    """Those of ``sizeless`` that show something."""
     try:
-        characters = textpage.count_chars()
-        if not suspects:
-            return PageText(characters=characters, cells=())
-        shown: set[int] = set()
-        """Those of ``sizeless`` that show something."""
-        try:
-            cells = (
-                *_read(textpage, suspects, flat, sizeless.keys(), shown, clock),
-                *_glyphs(runs, shown, suspects),
-            )
-        except _TooMuch:
-            return PageText(characters=characters, cells=None)
+        return (
+            *_read(textpage, suspects, flat, sizeless.keys(), shown, clock),
+            *_glyphs(runs, shown, suspects),
+        )
     finally:
         textpage.close()
         for index, style in sizeless.items():
             _restyle(suspects[index].handle, *style)
         for index, angle in upright.items():
             _turn(suspects[index].handle, angle)
-    return PageText(characters=characters, cells=cells)
 
 
 def _stroke(handle: _Handle) -> tuple[int, float]:
@@ -592,10 +592,14 @@ def _read(
     unshaped: Counter[int] = Counter()
     """The characters of each flat object."""
     left, right, bottom, top = (ctypes.c_double() for _ in range(4))
-    for position in clock.over(range(count)):
-        measured = pdfium_raw.FPDFText_GetCharBox(
-            textpage, position, left, right, bottom, top
-        )
+    # Made once: most characters of most pages end here, at one call each.
+    sides = tuple(ctypes.byref(side) for side in (left, right, bottom, top))
+    box_of, raw = pdfium_raw.FPDFText_GetCharBox, textpage.raw
+    for position in range(count):
+        # A character costs next to nothing, so not before each.
+        if position % _EVERY == 0:
+            clock.check()
+        measured = box_of(raw, position, *sides)
         wide, high = right.value - left.value, top.value - bottom.value
         shaped = measured and wide > _SHAPED and high > _SHAPED
         # With no flat object to count the characters of, most are done here.
