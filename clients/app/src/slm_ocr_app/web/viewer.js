@@ -99,8 +99,11 @@ export function openViewer({ container, id, key, send, noKey }) {
   let watches = [];
   /** @type {ResizeObserver | undefined} */
   let sizes;
+  // The page on the screen, whose picture and whose neighbours' come first.
+  let front = 1;
   const pictures = pictureStore({
     load: (page, width, signal) => fetchPicture(key, send, id, page, width, signal),
+    rank: (page) => Math.abs(page - front),
   });
 
   /** @param {string} selector */
@@ -741,6 +744,10 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** Mark, among the small pages, the one that is on the screen. */
   function markShown() {
     const number = pageShown();
+    if (number !== front) {
+      front = number;
+      pictures.reorder();
+    }
     for (const frame of frames) {
       if (frame.number === number) frame.thumb.setAttribute("aria-current", "page");
       else frame.thumb.removeAttribute("aria-current");

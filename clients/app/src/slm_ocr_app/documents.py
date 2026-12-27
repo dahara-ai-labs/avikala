@@ -62,10 +62,14 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
             width = _count(request.query_params["width"], 1)
             if width is None or width > _MAX_WIDTH:
                 return JSONResponse({"error": "width is a number of pixels"}, 400)
+
+        async def wanted() -> bool:
+            return not await request.is_disconnected()
+
         try:
-            found = await source.picture(request.path_params["number"], width)
+            found = await source.picture(request.path_params["number"], width, wanted)
         except PictureError as error:
-            status = 500 if error.reason == "failed" else 410
+            status = {"failed": 500, "dropped": 503}.get(error.reason, 410)
             return JSONResponse({"error": error.reason}, status)
         if found is None:
             return _missing()

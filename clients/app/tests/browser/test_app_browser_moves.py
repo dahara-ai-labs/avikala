@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, ViewportSize, expect
 
 from browser.conftest import Open
 from browser.viewer_support import COUNT_PICTURES, NODES, open_document
@@ -19,8 +19,8 @@ from webapp_support import running
 
 _PAGES = 120
 _PARTS = 40
-_WIDE_SCREEN = {"width": 1440, "height": 900}
-_PHONE = {"width": 390, "height": 844}
+_WIDE_SCREEN = ViewportSize(width=1440, height=900)
+_PHONE = ViewportSize(width=390, height=844)
 
 # What is wrong on the screen as it stands: nothing, once it has settled.
 _WRONG = (

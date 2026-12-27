@@ -30,7 +30,7 @@ from slm_ocr_app.shapes import (
     Listed,
     Page,
 )
-from slm_ocr_app.sources import Picture, PictureError
+from slm_ocr_app.sources import Picture, PictureError, Wanted
 
 _MIB = 1024**2
 
@@ -268,14 +268,16 @@ class Opened:
             return None
         return await asyncio.to_thread(page_of, number, found.elements[number - 1])
 
-    async def picture(self, number: int, width: int | None) -> Picture | None:
+    async def picture(
+        self, number: int, width: int | None, wanted: Wanted
+    ) -> Picture | None:
         found = await self._found()
         if not isinstance(found, _Ready) or not 1 <= number <= len(found.elements):
             return None
         if not self._files.document.is_file():
             raise PictureError("gone")
         content = await self._pictures.draw(
-            self._files.document, found.document.sha256, number, width
+            self._files.document, found.document.sha256, number, width, wanted
         )
         return Picture(content, "image/jpeg")
 
