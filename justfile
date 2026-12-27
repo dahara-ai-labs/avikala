@@ -61,7 +61,7 @@ test-rust:
 # Run every check in both languages; changes no tracked files
 check: check-python check-rust
 
-# The Python half of check, run by CI's Python job
+# The Python half of check, which CI runs as three shards of test-python
 check-python: lint-python typecheck test-python
 
 # The Rust half of check, run by CI's Rust job

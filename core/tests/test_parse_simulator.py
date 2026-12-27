@@ -197,8 +197,8 @@ def test_a_parse_with_paddleocr_vl_sends_its_prompts_and_reads_a_table_as_otsl(
 @pytest.mark.parametrize(
     ("arguments", "variables"),
     [
-        (["--engine-header", "X-Return-Error: 503"], {}),
-        ([], {"SLM_OCR_ENGINE_HEADERS": "X-Return-Error: 503"}),
+        (["--engine-header", "X-Return-Error: 502"], {}),
+        ([], {"SLM_OCR_ENGINE_HEADERS": "X-Return-Error: 502"}),
     ],
     ids=["header by flag", "header by variable"],
 )
@@ -208,6 +208,8 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
     layout_weights: Path,
     simulator: Simulator,
 ) -> None:
+    # 502 and not 503, which says the engine is draining: the client then holds
+    # the last attempt until 30 s after the first (`RetryPolicy.drain`).
     run = slm_ocr_parse(
         *engine_options(simulator.url),
         *arguments,
@@ -217,7 +219,7 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
 
     assert (run.returncode, run.stdout) == (1, ""), run.stderr
     assert run.stderr.startswith("slm-ocr: processing_failed: ")
-    assert "status 503" in run.stderr
+    assert "status 502" in run.stderr
 
 
 def test_a_parse_with_one_region_refused_exits_3_with_that_element_failed(
