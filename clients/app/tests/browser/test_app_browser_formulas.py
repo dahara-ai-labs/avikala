@@ -89,8 +89,12 @@ def test_what_would_reach_out_or_hide_is_shown_as_its_source(show: Show) -> None
 
     for number, latex in enumerate(_REACHING):
         found = page.locator(part(page, 1, number))
-        expect(found.locator(".tex .why")).to_contain_text("could not be drawn")
-        expect(found.locator(".tex .source")).to_have_text(latex)
+        expect(found).to_contain_text(latex)
+        expect(found.locator("math")).to_have_count(0)
+        # One with a word in it is not taken for math between dollars at all, and
+        # is shown as read.
+        if "secret" not in latex:
+            expect(found.locator(".tex .why")).to_contain_text("could not be drawn")
 
 
 # Formulas with what stands furthest out of a line: accents, limits, roots,

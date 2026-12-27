@@ -293,13 +293,16 @@ def test_every_hostile_string_is_shown_as_text(
         shoot(tab, screenshots(browser_name, "hostile-matrix"))
 
         for latex in _REFUSED:
-            for part in [
-                first.locator(".part.formula").filter(has_text=_readable(latex)),
-                first.locator(".part.paragraph").filter(has_text=_readable(latex)),
-            ]:
-                expect(part.first.locator(".source").first).to_be_visible()
-                expect(part.first).to_contain_text("This formula could not be drawn.")
-                expect(part.first.locator("math")).to_have_count(0)
+            shown = _readable(latex)
+            formula = first.locator(".part.formula").filter(has_text=shown).first
+            expect(formula.locator(".source").first).to_be_visible()
+            expect(formula).to_contain_text("This formula could not be drawn.")
+            expect(formula.locator("math")).to_have_count(0)
+            # In a line of text it is not drawn either: where it holds words it
+            # is not taken for math at all, and stands as read.
+            line = first.locator(".part.paragraph").filter(has_text=shown).first
+            expect(line).to_be_visible()
+            expect(line.locator("math")).to_have_count(0)
         expect(first.locator(".tex.is-drawn").first).to_be_attached()
         # A formula's own colours do not hide a part of it.
         assert page.evaluate(

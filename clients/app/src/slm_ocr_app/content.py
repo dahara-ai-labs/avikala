@@ -61,10 +61,11 @@ _SPANS = re.compile(
 # the dollars and joins the words, so a span is drawn only where it reads as math.
 # Money and prose read as they were written; some math is then left as its source.
 _COMMAND = re.compile(r"\\[a-zA-Z]+")
-# Where words are part of the math: what a command sets as text, and what is
-# written under or over.
+# Where words are part of the math: what a command takes as text or as a name, and
+# what is written under or over.
 _SET_APART = re.compile(
-    r"\\(?:text[a-z]*|mathrm|operatorname|mbox|hbox)\s*\{[^{}]*\}|[_^]\s*\{[^{}]*\}"
+    r"\\(?:text[a-z]*|math[a-z]*|operatorname\*?|mbox|hbox|begin|end|color|textcolor)"
+    r"\s*\{[^{}]*\}|[_^]\s*\{[^{}]*\}"
 )
 _WORD = re.compile(r"[^\W\d_]+")
 # Short words of prose, which math would set as letters run together.

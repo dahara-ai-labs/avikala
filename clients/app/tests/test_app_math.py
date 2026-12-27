@@ -96,6 +96,13 @@ _MATH = [
     ("Then $x = A$ follows.", ["x = A"]),
     ("A step $dx$ along.", ["dx"]),
     ("Where $0 < x < 1$ holds.", ["0 < x < 1"]),
+    (
+        "So $\\begin{pmatrix} a & b \\end{pmatrix}$.",
+        ["\\begin{pmatrix} a & b \\end{pmatrix}"],
+    ),
+    ("A $\\color{red} x$ mark.", ["\\color{red} x"]),
+    ("The $\\mathbf{softmax}(z)$ of it.", ["\\mathbf{softmax}(z)"]),
+    ("Its $\\operatorname*{argmax}_x f$.", ["\\operatorname*{argmax}_x f"]),
 ]
 
 
