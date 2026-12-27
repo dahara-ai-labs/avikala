@@ -256,7 +256,7 @@ def written_page(directory: Path, colour: str) -> Page:
     """A page of ``colour`` with a word on it, so that it has ink to read."""
     image = Image.new("RGB", (64, 64), colour)
     ImageDraw.Draw(image).text(
-        (16, 20), "ab", font=ImageFont.load_default(20), fill="black"
+        (16, 20), "ab", font=ImageFont.load_default(20), fill="white"
     )
     path = directory / f"{colour}.png"
     image.save(path, format="PNG")
