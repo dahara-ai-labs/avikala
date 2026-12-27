@@ -172,6 +172,7 @@ Between the browser and the local server; internal, versioned with the package, 
 | `GET /api/documents/{id}/search?q={text}` | Where a text is in the document |
 | `PUT /api/documents/{id}/corrections` | The corrections; refused if another tab saved in between |
 | `POST /api/documents/{id}/stop`, `DELETE /api/documents/{id}` | Stop reading; delete everything kept of it |
+| `POST /api/documents/{id}/read`, `DELETE /api/documents` | Read it again from the start; delete every document and all that is kept of any |
 | `GET /api/documents/{id}/downloads/{kind}` | `markdown`, `json`, `corrections`, `xlsx` |
 
 ## The shapes
@@ -204,6 +205,9 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 ```
 
 - `source`: `library`, `opened` or `recording`. `state`: `waiting`, `opening`, `reading`, `finished`, `stopped`, `failed`; a failed one has `error`, with the contract's `code` and a `message`. A page's `state`: `waiting`, `reading`, `done`, `failed`.
+- Beside the contract's codes the app has its own: for a result opened with its document (`result_too_large`, `result_invalid`, `result_mismatch`), and for a reading that cannot run on this computer (`no_engine`, `engine_not_answering`, `engine_stopped`, `engine_wrong_model`, `layout_model_missing`). An `error` may also have `command`, what to run in a terminal to put it right.
+- A page is `failed` when it was not read and no reading is going to read it: every page not done once a reading has stopped or failed. No event tells of one page failing, as a page that cannot be drawn fails the parse, and an element that fails has a status of its own.
+- A stopped document has `stopped_by`: `person`, or `app` where the app was ended or killed. One read, or being read, by an engine on another computer has `sent_to`, the host that pictures of its parts go to. In the list, a document read here also has `pages_read`, and `stopped_by`.
 - `changed`: the pages that changed after the revision asked for; all of them when none was given.
 - `made_up` is there and true only for samples written by hand.
 
@@ -315,7 +319,7 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 - The server answers the `PUT` with the new `revision`, and from 14.9 on with the findings of the checks that ran again on the corrected figures. The findings of the result as read are kept as they were.
 - `revision` is the one the browser last saw; the server refuses an older one, so that a second tab cannot overwrite a newer file unseen.
 
-**The server's state**, `GET /api/state`: `version`; `limits` (`document_bytes`, `pages`, `result_bytes`); `engine` (`state`: `ready`, `not_answering` or `none`; `host`; `on_this_computer`; `command`, what starts one).
+**The server's state**, `GET /api/state`: `version`; `limits` (`document_bytes`, `pages`, `result_bytes`); `engine` (`state`: `ready`, `not_answering` or `none`; `host`; `on_this_computer`; `command`, what starts one; `command_download_bytes`, what the first start of that command downloads); `keeps`, how long what is taken in is kept (`until_deleted`, or `until_stopped` with `--forget`).
 
 ## Where each piece lives
 
