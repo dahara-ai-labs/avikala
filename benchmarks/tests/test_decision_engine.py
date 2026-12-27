@@ -130,11 +130,11 @@ def test_the_engine_says_what_build_it_is_and_which_file_it_serves() -> None:
     ],
 )
 def test_the_engine_s_settings_are_in_its_checksum(changed: dict[str, Any]) -> None:
-    assert facts_of().settings_sha256 == facts_of().settings_sha256
     assert facts_of(**changed).settings_sha256 != facts_of().settings_sha256
 
 
 def test_what_else_the_engine_tells_is_not_in_the_checksum() -> None:
+    # Nor does the same engine give another checksum when asked again.
     assert facts_of(is_sleeping=True).settings_sha256 == facts_of().settings_sha256
 
 

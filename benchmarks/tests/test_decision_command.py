@@ -16,6 +16,7 @@ from decision_support import (
     QUESTION,
     answers,
     decision_server,
+    in_process,
     props,
 )
 from engine_server_support import Answer, Asked, EngineServer, engine_server
@@ -508,37 +509,35 @@ def test_another_decider_does_not_open_a_part_again(
 
 
 def test_a_second_comparison_by_another_pair_is_exploratory(
-    bench: Bench, capsys: pytest.CaptureFixture[str]
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    generated(bench, 1200, answers_in_turn=["title", "running header"])
+    generated(bench, 600, answers_in_turn=["title", "running header"])
+    wrong = in_process(monkeypatch, mostly_wrong)
+    bench.up_to_the_test(wrong, trial=False)
+    assert bench.test(wrong, trial=False) == 0
 
-    with decision_server(mostly_wrong) as server:
-        bench.up_to_the_test(server, trial=False)
-        assert bench.test(server, trial=False) == 0
-    with decision_server(by_the_top) as server:
-        bench.another_frozen(server)
-        assert (
-            bench.calibrate(
-                server,
-                "--again",
-                frozen="second-frozen.json",
-                out="b.json",
-                trial=False,
-            )
-            == 0
+    server = in_process(monkeypatch, by_the_top)
+    bench.another_frozen(server)
+    assert (
+        bench.calibrate(
+            server, "--again", frozen="second-frozen.json", out="b.json", trial=False
         )
-        capsys.readouterr()
-        assert (
-            bench.test(
-                server,
-                "--again",
-                frozen="second-frozen.json",
-                calibration="b.json",
-                out="c.json",
-                trial=False,
-            )
-            == 0
+        == 0
+    )
+    capsys.readouterr()
+    assert (
+        bench.test(
+            server,
+            "--again",
+            frozen="second-frozen.json",
+            calibration="b.json",
+            out="c.json",
+            trial=False,
         )
+        == 0
+    )
 
     assert bench.read("test.json")["verdict"]["status"] == "compared"
     found = bench.read("c.json")
@@ -946,29 +945,32 @@ def test_too_few_labels_open_no_part_without_a_trial(
     assert (record.read_bytes() if record.exists() else None) == before
 
 
-def test_a_calibration_takes_one_answer_a_unit(bench: Bench) -> None:
-    # 200 units of five items: the calibration part has 300 answers, enough to
-    # show 5 %, from 60 units, too few to.
-    generated(bench, 1000, answers_in_turn=["title"], a_unit=5)
+def test_a_calibration_takes_one_answer_a_unit(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 150 units of five items: the calibration part has 225 answers, enough to
+    # show 5 %, from 45 units, too few to.
+    generated(bench, 750, answers_in_turn=["title"], a_unit=5)
+    server = in_process(monkeypatch, by_the_top)
 
-    with decision_server(by_the_top) as server:
-        assert bench.choose(server) == 0
-        assert bench.freeze("--despite-stress") == 0
-        assert bench.calibrate(server) == 0
+    assert bench.choose(server) == 0
+    assert bench.freeze("--despite-stress") == 0
+    assert bench.calibrate(server) == 0
 
     found = bench.read("calibrate.json")
-    assert (found["items"], found["units"]) == (300, 60)
+    assert (found["items"], found["units"]) == (225, 45)
     assert found["cut_offs"] == {}
     assert found["why_no_cut_off"]["model"] == "too few labels"
 
 
-def compared(bench: Bench, model: Any, *more: str, trial: bool = False) -> Any:
-    """The verdict on ``model``, through every step."""
-    with decision_server(model) as server:
-        assert bench.choose(server) == 0
-        assert bench.freeze(*more) == 0
-        assert bench.calibrate(server, trial=trial) == 0
-        assert bench.test(server, trial=trial) == 0
+def compared(
+    bench: Bench, server: EngineServer, *more: str, trial: bool = False
+) -> Any:
+    """The verdict on the stand-in's model, through every step."""
+    assert bench.choose(server) == 0
+    assert bench.freeze(*more) == 0
+    assert bench.calibrate(server, trial=trial) == 0
+    assert bench.test(server, trial=trial) == 0
     return bench.read("test.json")["verdict"]
 
 
@@ -976,21 +978,24 @@ def compared(bench: Bench, model: Any, *more: str, trial: bool = False) -> Any:
 
 
 def test_a_model_that_failed_a_stress_check_does_not_take_the_place(
-    bench: Bench,
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    generated(bench, 1200, answers_in_turn=["title", "running header"])
+    generated(bench, 600, answers_in_turn=["title", "running header"])
+    server = in_process(monkeypatch, sure_without_evidence)
 
-    verdict = compared(bench, sure_without_evidence, "--despite-stress")
+    verdict = compared(bench, server, "--despite-stress")
 
     assert (verdict["status"], verdict["stress_passed"]) == ("compared", False)
     assert (verdict["right_more_often"], verdict["confidently_wrong"]) == (True, "held")
     assert verdict["model_takes_the_rule_s_place"] is False
 
 
-def test_a_claim_that_is_not_shown_does_not_take_the_place(bench: Bench) -> None:
-    generated(bench, 1200, answers_in_turn=["title", "running header"])
+def test_a_claim_that_is_not_shown_does_not_take_the_place(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated(bench, 600, answers_in_turn=["title", "running header"])
 
-    verdict = compared(bench, sure_of_nothing)
+    verdict = compared(bench, in_process(monkeypatch, sure_of_nothing))
 
     assert (verdict["status"], verdict["stress_passed"]) == ("compared", True)
     assert verdict["right_more_often"] is True
@@ -999,19 +1004,25 @@ def test_a_claim_that_is_not_shown_does_not_take_the_place(bench: Bench) -> None
 
 
 @pytest.mark.parametrize(
-    "labels",
+    ("count", "answers_in_turn", "a_unit"),
     [
-        # Fewer than 600 labels, from fewer than 400 units, or with fewer than
-        # 60 of an answer.
-        {"count": 599, "answers_in_turn": ["title", "running header"]},
-        {"count": 798, "answers_in_turn": ["title", "running header"], "a_unit": 2},
-        {"count": 1180, "answers_in_turn": ["title"] * 19 + ["running header"]},
+        # Each lacks one minimum: 600 labels, 400 units, or 60 of each answer.
+        (599, ["title", "running header"], 1),
+        (600, ["title", "running header"], 2),
+        (600, ["title"] * 541 + ["running header"] * 59, 1),
     ],
+    ids=["labels", "units", "of-an-answer"],
 )
-def test_too_few_labels_are_not_tested(bench: Bench, labels: dict[str, Any]) -> None:
-    generated(bench, **labels)
+def test_too_few_labels_are_not_tested(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    count: int,
+    answers_in_turn: list[str],
+    a_unit: int,
+) -> None:
+    generated(bench, count, answers_in_turn=answers_in_turn, a_unit=a_unit)
 
-    verdict = compared(bench, by_the_top, trial=True)
+    verdict = compared(bench, in_process(monkeypatch, by_the_top), trial=True)
 
     assert (verdict["status"], verdict["labels_enough"]) == ("not tested", False)
     assert verdict["model_takes_the_rule_s_place"] is None
@@ -1046,23 +1057,24 @@ def test_a_model_without_instructions_is_frozen_without_saying_more(
 
 
 def test_a_sound_model_on_enough_labels_takes_the_rule_s_place(
-    bench: Bench,
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    generated(bench, 1200, answers_in_turn=["title", "running header"])
+    # The fewest labels and units a decision can be tested on.
+    generated(bench, 600, answers_in_turn=["title", "running header"])
+    server = in_process(monkeypatch, by_the_top)
 
-    with decision_server(by_the_top) as server:
-        bench.up_to_the_test(server, trial=False)
-        assert bench.test(server, trial=False) == 0
+    bench.up_to_the_test(server, trial=False)
+    assert bench.test(server, trial=False) == 0
 
     calibrated = bench.read("calibrate.json")
     assert calibrated["cut_offs"] == {"model": 0.6}
     assert calibrated["why_no_cut_off"] == {"rule": "no score"}
     found = bench.read("test.json")
-    assert (found["items"], found["units"]) == (600, 600)
+    assert (found["items"], found["units"]) == (300, 300)
     held = found["figures"]["model"]["at_cut_off"]
-    assert (held["cut_off"], held["answers"], held["wrong"]) == (0.6, 600, 0)
+    assert (held["cut_off"], held["answers"], held["wrong"]) == (0.6, 300, 0)
     assert held["guaranteed"] is True
-    assert held["upper_95"] == pytest.approx(1 - 0.05 ** (1 / 600))
+    assert held["upper_95"] == pytest.approx(1 - 0.05 ** (1 / 300))
     assert found["figures"]["rule"]["at_cut_off"] is None
     assert found["verdict"] == {
         "status": "compared",
@@ -1076,16 +1088,16 @@ def test_a_sound_model_on_enough_labels_takes_the_rule_s_place(
 
 
 def test_a_rule_that_states_a_score_gets_a_cut_off_of_its_own(
-    bench: Bench,
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    generated(bench, 600, answers_in_turn=["title"])
+    generated(bench, 300, answers_in_turn=["title"])
     rule = ["--rule", "decision_rules:always_a_title"]
+    server = in_process(monkeypatch, by_the_top)
 
-    with decision_server(by_the_top) as server:
-        assert bench.choose(server, *rule) == 0
-        # Every item has the same right answer, so none has another's evidence.
-        assert bench.freeze("--despite-stress") == 0
-        assert bench.calibrate(server) == 0
+    assert bench.choose(server, *rule) == 0
+    # Every item has the same right answer, so none has another's evidence.
+    assert bench.freeze("--despite-stress") == 0
+    assert bench.calibrate(server) == 0
 
     found = bench.read("calibrate.json")
     # The lowest cut-off under both the score and the model's probability.

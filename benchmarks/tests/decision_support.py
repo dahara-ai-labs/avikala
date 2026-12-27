@@ -2,10 +2,14 @@
 an engine's typed questions, on this machine. Its build and its answers are made
 up."""
 
+import functools
 import json
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from typing import Any
+
+import httpx
+import pytest
 
 from engine_server_support import Answer, Asked, EngineServer, engine_server
 from slm_ocr_bench.decisions.interface import Option, Question
@@ -64,3 +68,20 @@ def decision_server(
 ) -> Generator[EngineServer]:
     with engine_server(answers(model), get=props(build, **settings)) as server:
         yield server
+
+
+def in_process(monkeypatch: pytest.MonkeyPatch, model: Model) -> EngineServer:
+    """A stand-in that answers within this process, for the tests that ask
+    thousands of questions: over a socket each costs tens of milliseconds on
+    some systems. The adapter itself is tested against ``decision_server``."""
+    answer, get = answers(model), props()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked = Asked(request.method, request.url.path, {}, request.content)
+        status, _, body = get(asked) if request.method == "GET" else answer(0, asked)
+        return httpx.Response(status, text=body)
+
+    client = functools.partial(httpx.Client, transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(httpx, "Client", client)
+    # The adapter asks only an engine on this machine; nothing listens here.
+    return EngineServer(base_url="http://127.0.0.1:1")
