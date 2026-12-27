@@ -40,7 +40,7 @@ in a quote.
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import accumulate
 
@@ -52,7 +52,6 @@ from slm_ocr.pipeline.figure_lines import (
     READING_FAILED,
     defused,
     figure_line,
-    is_decoration,
 )
 from slm_ocr.pipeline.normalisation import (
     SPACED_SPAN,
@@ -143,9 +142,6 @@ class Written:
 
     markdown: str
 
-    figures_not_named: int
-    """The figures left out as decorations."""
-
     figure_line_lookalikes: int
     """The places in recognised text that got a space, so that they cannot be
     taken for a figure's line."""
@@ -158,28 +154,19 @@ def to_markdown(elements: Iterable[Element]) -> str:
 
 def write_markdown(elements: Iterable[Element]) -> Written:
     """``to_markdown`` of ``elements``, with what it did."""
-    shown = [
-        element
-        for element in sorted(elements, key=lambda element: element.reading_order)
-        if not _is_furniture(element)
-    ]
     blocks: list[str] = []
-    not_named = lookalikes = 0
-    for position, element in enumerate(shown):
+    lookalikes = 0
+    for element in sorted(elements, key=lambda element: element.reading_order):
+        if _is_furniture(element):
+            continue
         block, changed = defused(_block(element))
         lookalikes += changed
         if element.type is ElementType.FIGURE:
-            neighbours = shown[max(position - 1, 0) : position + 2]
-            block = _figure(element, block, neighbours)
-            not_named += not block
+            block = _figure(element, block)
         if block:
             blocks.append(block)
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
-    return Written(
-        markdown=markdown,
-        figures_not_named=not_named,
-        figure_line_lookalikes=lookalikes,
-    )
+    return Written(markdown=markdown, figure_line_lookalikes=lookalikes)
 
 
 def page_markdown(elements: Iterable[Element], page: int) -> str:
@@ -195,9 +182,9 @@ def _is_furniture(element: Element) -> bool:
     return element.type in _FURNITURE_TYPES
 
 
-def _figure(element: Element, block: str, neighbours: Sequence[Element]) -> str:
+def _figure(element: Element, block: str) -> str:
     """What the figure ``element`` is in Markdown, ``block`` being what was read
-    of it as ``_block`` writes it; empty if it is a decoration."""
+    of it as ``_block`` writes it."""
     if element.status is ElementStatus.FAILED:
         # One mark: the comment of every failed element, and the line that says
         # the same to a reader who sees no comment.
@@ -210,8 +197,6 @@ def _figure(element: Element, block: str, neighbours: Sequence[Element]) -> str:
                 figure_line(element, END_OF_LETTERING),
             )
         )
-    if is_decoration(element, neighbours):
-        return ""
     return figure_line(element, NOT_READ)
 
 

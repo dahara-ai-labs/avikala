@@ -12,9 +12,8 @@ and its ID and page are the element's. ``docs/pipeline.md`` says what each means
 """
 
 import re
-from collections.abc import Iterable
 
-from slm_ocr.result import Element, ElementType
+from slm_ocr.result import Element
 
 NOT_READ = "content not read"
 LETTERING_FOLLOWS = "content not read, the text that follows is its lettering"
@@ -34,10 +33,6 @@ FIGURE_LINE = (
 """What finds the lines, with ``re.MULTILINE``: the kind, the element's ID, the
 page and what the line says. The part in parentheses is for a link."""
 
-SMALLEST_NAMED_IMAGE = 0.0025
-"""The share of the page under which an ``image`` with no lettering and no caption
-is taken for a decoration and not named."""
-
 # The bracket that opens what a reader could take for a line, or a character
 # reference for it, anywhere in recognised text.
 _LOOKALIKE = re.compile(
@@ -56,26 +51,3 @@ def defused(markdown: str) -> tuple[str, int]:
     """``markdown`` of recognised text with a space after the bracket of anything
     that could be taken for a figure line, and how many got one."""
     return _LOOKALIKE.subn(r"\1 ", markdown)
-
-
-def is_decoration(element: Element, neighbours: Iterable[Element]) -> bool:
-    """Whether a figure with no lettering that was read is left unnamed: a small
-    ``image``, such as a bullet or an icon, with no caption beside it.
-    ``neighbours`` are the elements before and after it in the reading order.
-
-    In doubt it is named: a chart and a seal always are.
-    """
-    x0, y0, x1, y1 = element.bounding_box
-    return (
-        element.layout_label == "image"
-        and (x1 - x0) * (y1 - y0) < SMALLEST_NAMED_IMAGE
-        and not any(
-            other.page == element.page and _is_caption(other) for other in neighbours
-        )
-    )
-
-
-def _is_caption(element: Element) -> bool:
-    return (
-        element.type is ElementType.CAPTION or element.layout_label == "vision_footnote"
-    )

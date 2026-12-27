@@ -3,12 +3,14 @@
 Every document here is made up.
 """
 
+import json
 import math
 import re
 from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
 
+import httpx
 import pytest
 from markdown_it import MarkdownIt
 from PIL import Image, ImageDraw, ImageFont
@@ -17,6 +19,7 @@ from markdown_support import check_safe, comments
 from pipeline_support import (
     ScriptedRecogniser,
     StandInLayout,
+    completion,
     pipeline_config,
 )
 from slm_ocr.pipeline.figure_lines import (
@@ -25,11 +28,11 @@ from slm_ocr.pipeline.figure_lines import (
     LETTERING_FOLLOWS,
     NOT_READ,
     READING_FAILED,
-    SMALLEST_NAMED_IMAGE,
 )
-from slm_ocr.pipeline.layout import Region
+from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
 from slm_ocr.pipeline.markdown import page_markdown, to_markdown, write_markdown
 from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
+from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.recognition import (
     RecognisedText,
     Recognition,
@@ -47,7 +50,7 @@ from slm_ocr.result import (
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# A box that covers a quarter of the page, and one a tenth of the rule's limit.
+# A box that covers a quarter of the page, and one of a bullet's size.
 LARGE = (0.1, 0.1, 0.6, 0.6)
 SPECK = (0.1, 0.1, 0.11, 0.12)
 
@@ -195,6 +198,14 @@ def test_a_picture_that_is_page_furniture_is_not_named() -> None:
     assert to_markdown([header, aside]) == ""
 
 
+def test_a_figure_is_named_however_small_it_is() -> None:
+    # A picture the recogniser was not sent may hold print at any size, and a
+    # result does not say whether it was sent.
+    assert to_markdown([figure(box=SPECK)]) == (
+        "[Figure p1-1 on page 1: content not read]\n"
+    )
+
+
 def test_lettering_that_is_only_space_is_none() -> None:
     assert to_markdown([figure(" \n")]) == "[Figure p1-1 on page 1: content not read]\n"
 
@@ -209,83 +220,6 @@ def test_text_inside_a_picture_that_was_not_read_is_kept() -> None:
     assert to_markdown([figure(), inside]) == (
         "[Figure p1-1 on page 1: content not read]\n\nA sign on the quay.\n"
     )
-
-
-# Small decorations
-
-
-def _square(share: float) -> tuple[float, float, float, float]:
-    side = share**0.5
-    return (0.0, 0.0, side, side)
-
-
-def test_a_small_image_with_no_lettering_is_counted_and_not_named() -> None:
-    written = write_markdown(
-        [
-            figure(box=_square(SMALLEST_NAMED_IMAGE * 0.9)),
-            figure(box=_square(SMALLEST_NAMED_IMAGE * 1.1), position=2),
-        ]
-    )
-
-    assert written.markdown == "[Figure p1-2 on page 1: content not read]\n"
-    assert written.figures_not_named == 1
-
-
-@pytest.mark.parametrize(
-    "found",
-    [
-        figure(label="chart", box=SPECK),
-        figure(label="seal", box=SPECK),
-        figure(label=None, box=SPECK),
-        figure("R", box=SPECK),
-        failed_figure(),
-    ],
-    ids=["chart", "seal", "no-label", "lettering", "failed"],
-)
-def test_what_may_carry_something_is_named_whatever_its_size(found: Element) -> None:
-    written = write_markdown([found])
-
-    assert len(lines(written.markdown)) == (2 if found.text else 1)
-    assert written.figures_not_named == 0
-
-
-@pytest.mark.parametrize(
-    ("caption_type", "label", "before"),
-    [
-        (ElementType.CAPTION, "figure_title", False),
-        (ElementType.CAPTION, "figure_title", True),
-        (ElementType.FOOTNOTE, "vision_footnote", False),
-    ],
-    ids=["caption-after", "caption-before", "note-under-it"],
-)
-def test_a_small_image_with_a_caption_is_named(
-    caption_type: ElementType, label: str, before: bool
-) -> None:
-    first, last = 1, 3
-    caption = element(
-        caption_type,
-        "Mark of the trust.",
-        label=label,
-        position=first if before else last,
-    )
-    picture = figure(position=last if before else first, box=SPECK)
-    # Page furniture between them does not part them.
-    number = element(ElementType.PAGE_NUMBER, "4", position=2)
-
-    written = write_markdown([picture, number, caption])
-
-    assert len(lines(written.markdown)) == 1
-    assert written.figures_not_named == 0
-
-
-def test_a_caption_of_another_page_names_nothing() -> None:
-    picture = figure(box=SPECK)
-    caption = element(ElementType.CAPTION, "Next page.", label="figure_title", page=2)
-
-    written = write_markdown([picture, caption])
-
-    assert lines(written.markdown) == []
-    assert written.figures_not_named == 1
 
 
 # Recognised text cannot be taken for a figure line
@@ -543,7 +477,7 @@ def png(image: Image.Image) -> bytes:
 
 
 @pytest.mark.anyio
-async def test_the_report_counts_the_decorations_and_the_lookalikes() -> None:
+async def test_the_report_counts_the_lookalikes() -> None:
     page = Image.new("RGB", (600, 600), "white")
     regions = [
         Region(label="text", box=(40, 40, 560, 140), score=0.9, order=0),
@@ -565,15 +499,58 @@ async def test_the_report_counts_the_decorations_and_the_lookalikes() -> None:
 
     assert outcome.outcome is Outcome.SUCCEEDED
     assert outcome.result is not None
-    assert outcome.report.figures_not_named == 1
     assert outcome.report.figure_line_lookalikes == 1
     assert lines(outcome.result.markdown) == [
-        "[Figure p1-3 on page 1: content not read]"
+        "[Figure p1-2 on page 1: content not read]",
+        "[Figure p1-3 on page 1: content not read]",
     ]
     # The element holds what was read, without the space.
     assert outcome.result.elements[0].text == _FORGED
     saved = Result.model_validate_json(outcome.result.model_dump_json())
     assert to_markdown(saved.elements).encode() == saved.markdown.encode()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("table_first", [False, True], ids=["after", "before"])
+async def test_a_chart_not_sent_is_named_and_a_table_inside_it_is_not_its_lettering(
+    table_first: bool,
+) -> None:
+    # The table reaches a little past the chart, so that both are kept.
+    boxes = {"chart": (40, 40, 560, 560), "table": (80, 200, 561, 400)}
+    order = ("table", "chart") if table_first else ("chart", "table")
+    regions = [
+        Region(label=label, box=boxes[label], score=0.9, order=place)
+        for place, label in enumerate(order)
+    ]
+    layout = LayoutConfig(
+        label_mappings={
+            "chart": LabelMapping(element_type=ElementType.FIGURE, kind=None)
+        },
+        containment=1.0,
+    )
+    prompts: list[str] = []
+
+    def engine(request: httpx.Request) -> httpx.Response:
+        content = json.loads(request.content)["messages"][0]["content"]
+        prompts.extend(part["text"] for part in content if part["type"] == "text")
+        return httpx.Response(200, json=completion(as_table("1")))
+
+    async with Pipeline(
+        pipeline_config(layout=layout),
+        layout=StandInLayout({1: regions}),
+        transport=httpx.MockTransport(engine),
+    ) as made:
+        outcome = await made.parse(png(Image.new("RGB", (600, 600), "white")))
+
+    assert prompts == [load_profile("glm-ocr").prompts.table]
+    assert outcome.outcome is Outcome.SUCCEEDED
+    assert outcome.result is not None
+    chart = next(
+        found for found in outcome.result.elements if found.type is ElementType.FIGURE
+    )
+    line = f"[Chart {chart.id} on page 1: content not read]"
+    blocks = [as_table("1"), line] if table_first else [line, as_table("1")]
+    assert outcome.result.markdown == "\n\n".join(blocks) + "\n"
 
 
 def _print(draw: ImageDraw.ImageDraw, at: tuple[int, int], words: str) -> None:
@@ -664,71 +641,3 @@ async def test_a_made_page_s_chart_photograph_and_seal_are_each_named_once(
         for kind, found in zip(("Chart", "Figure", "Seal"), figures, strict=True)
         for state in states
     ]
-    assert outcome.report.figures_not_named == 0
-
-
-def page_of_small_things() -> bytes:
-    """A made A4 page at 200 DPI: a divider of three small diamonds, a photograph
-    of 20 by 15 mm and a seal 15 mm across."""
-    page = Image.new("RGB", (1654, 2339), "white")
-    draw = ImageDraw.Draw(page)
-    _print(draw, (150, 120), "Notice to members")
-    for row in range(8):
-        _print(
-            draw,
-            (150, 250 + row * 45),
-            "The harbour trust measures the river each spring and autumn.",
-        )
-    for place in range(3):
-        left = 780 + place * 50
-        draw.polygon(
-            [(left, 720), (left + 20, 700), (left + 40, 720), (left + 20, 740)],
-            fill=(120, 120, 120),
-        )
-    for row in range(8):
-        _print(
-            draw,
-            (150, 820 + row * 45),
-            "The harbour trust measures the river each spring and autumn.",
-        )
-    photograph = Image.new("RGB", (160, 120), (120, 170, 230))
-    scene = ImageDraw.Draw(photograph)
-    hills = [(0, 120), (40, 55), (85, 90), (130, 45), (160, 120)]
-    scene.polygon(hills, fill=(60, 100, 70))
-    scene.ellipse((110, 12, 138, 40), fill=(250, 220, 90))
-    page.paste(photograph, (150, 1350))
-    red = (160, 30, 40)
-    draw.ellipse((1180, 1390, 1300, 1510), outline=red, width=4)
-    draw.ellipse((1199, 1409, 1281, 1491), outline=red, width=2)
-    seal = ImageFont.load_default(size=18)
-    draw.text((1240, 1450), "SEAL", font=seal, fill=red, anchor="mm")
-    # Words under them, so that they do not read as pictures of the footer.
-    for row in range(12):
-        _print(
-            draw,
-            (150, 1600 + row * 45),
-            "The harbour trust measures the river each spring and autumn.",
-        )
-    return png(page)
-
-
-@pytest.mark.anyio
-async def test_a_made_divider_is_left_out_and_a_small_photograph_and_seal_are_not(
-    layout_weights: Path,
-) -> None:
-    async with Pipeline(pipeline_config(), recogniser=_Lettering("")) as made:
-        outcome = await made.parse(page_of_small_things())
-
-    assert outcome.result is not None
-    shares = {
-        found.id: (found.bounding_box[2] - found.bounding_box[0])
-        * (found.bounding_box[3] - found.bounding_box[1])
-        for found in outcome.result.elements
-        if found.type is ElementType.FIGURE and found.layout_label != "footer_image"
-    }
-    print({name: f"{share:.3%}" for name, share in shares.items()})
-    below = [name for name, share in shares.items() if share < SMALLEST_NAMED_IMAGE]
-    assert len(shares) == 3
-    assert len(below) == 1
-    assert len(lines(outcome.result.markdown)) == 2
-    assert outcome.report.figures_not_named == 1

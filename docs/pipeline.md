@@ -252,7 +252,7 @@ Where reading it failed, the line stands with the comment of every failed elemen
 
   The optional part in parentheses is not written today. A later version may put a link to a saved picture there: the words stay the same, and a reader that drops links keeps them.
 - **Recognised text is never one.** Where the page's own words could be taken for a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`.
-- **Small decorations are left out**, so that bullets and icons do not fill the page with lines: an `image` with no lettering that covers less than 0.25 % of its page (on A4, about a square 12.5 mm a side). It is still an element, and the parse report counts it as `figures_not_named`. A chart and a seal are always named, and so is an `image` that has lettering, that failed, or that has a caption or a note under it just before or after it in the reading order.
+- **Every figure is named, however small.** A document with many icons gets a line for each.
 
 Page headers and footers are left out of the Markdown, their pictures too. So a logo, a seal or a stamp that the layout model takes for a picture of the header or footer has no line; it is an element with the label `header_image` or `footer_image`. A single-stage pipeline detects no layout, and names no figure.
 
@@ -260,7 +260,7 @@ The Markdown stays a function of the result's elements alone, so it can be writt
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, the two counts of [the figures' lines](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Tables as a grid, and their checks
 

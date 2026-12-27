@@ -187,7 +187,6 @@ class _Tally:
     triage: dict[int, PageSignals] = field(default_factory=dict[int, PageSignals])
     """By page."""
 
-    figures_not_named: int = 0
     figure_line_lookalikes: int = 0
 
     @contextmanager
@@ -344,7 +343,6 @@ class Pipeline:
             result = assemble(pages, self._config.layout.label_mappings)
             # What writing the result's Markdown did, by the same rule.
             written = write_markdown(result.elements)
-        tally.figures_not_named = written.figures_not_named
         tally.figure_line_lookalikes = written.figure_line_lookalikes
         failed = [
             element.error for element in result.elements if element.error is not None
@@ -410,7 +408,6 @@ class Pipeline:
             recognition_requests=tally.requests,
             retries=tally.retries,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
-            figures_not_named=tally.figures_not_named,
             figure_line_lookalikes=tally.figure_line_lookalikes,
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
