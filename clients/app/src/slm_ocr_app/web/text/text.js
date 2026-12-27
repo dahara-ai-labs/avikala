@@ -244,15 +244,15 @@ function part(page, at, element, choosing, spent) {
     bulleted(element) ? "bulleted" : "",
   ].join(" ");
   const cell = choosing.cell(at);
-  // The first table of the part that Tab reaches takes the Tab stop.
-  const first = element.blocks.findIndex((one) => one.kind === "table") + 1;
   /** @type {Drawing} */
   const drawing = {
     element,
     spent,
     table: (block) => ({
       cell: cell?.block === block ? { row: cell.row, column: cell.column } : null,
-      stop: choosing.stop === at && block === (cell?.block ?? first),
+      // Every table of the part that Tab reaches has a stop of its own: the
+      // arrows do not leave a table.
+      stop: choosing.stop === at,
       choose: (place, from) => choosing.chooseCell(at, { block, ...place }, from),
       leave: () => choosing.leave(at),
     }),
@@ -263,8 +263,10 @@ function part(page, at, element, choosing, spent) {
     data-page=${page} data-at=${at} data-kind=${failed ? "failed" : nothing}
     @click=${() => choosing.choose(at)}
     @keydown=${(/** @type {KeyboardEvent} */ event) => {
-      // Not what a cell or a frame inside the part is pressed with.
+      // Not what a cell or a frame inside the part is pressed with, nor what the
+      // browser's own keys are.
       if (event.target !== event.currentTarget) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const into =
         hasTable(element) &&
         (event.key === "ArrowRight" || (event.key === "Enter" && choosing.chosen(at)));

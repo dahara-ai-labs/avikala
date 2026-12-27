@@ -86,6 +86,8 @@ export function tableView(table, choosing, budget) {
   const left = cut + all.length - rows.length;
   budget.places -= rows.reduce((sum, row) => sum + row.places.length, 0);
   const figures = figureColumns(table);
+  const rtl = runsRight(table);
+  const direction = rtl ? "rtl" : "ltr";
   const current = choosing.cell
     ? covering(rows, choosing.cell.row, choosing.cell.column)
     : undefined;
@@ -130,9 +132,14 @@ export function tableView(table, choosing, budget) {
   };
 
   /** @param {Row} row */
-  const line = (row) =>
-    html`<tr class=${choosing.cell?.row === row.number ? "current-row" : ""}
+  const line = (row) => {
+    const marks = [
+      choosing.cell?.row === row.number ? "current-row" : "",
+      row.closes ? "head-end" : "",
+    ];
+    return html`<tr class=${marks.filter(Boolean).join(" ")}
       data-row=${row.number}>${row.places.map(cell)}</tr>`;
+  };
 
   /** The cell that an event is about, if it is one of this table's.
    * @param {Event} event */
@@ -156,6 +163,10 @@ export function tableView(table, choosing, budget) {
   const keydown = (/** @type {KeyboardEvent} */ event) => {
     const node = aimed(event);
     if (!node || event.altKey) return;
+    // With Control or Command, only Home and End are the table's: the arrows are
+    // the browser's, such as for going back.
+    const whole = event.ctrlKey || event.metaKey;
+    if (whole && event.key !== "Home" && event.key !== "End") return;
     // Where the arrows are in the grid: the chosen place, if this cell covers it,
     // and else where the cell starts.
     const held =
@@ -168,7 +179,14 @@ export function tableView(table, choosing, budget) {
     if (event.key === "Escape") choosing.leave();
     else if (event.key === "Enter" || event.key === " ") choosing.choose(here, "key");
     else {
-      const next = move(rows, here, event.key, event.ctrlKey || event.metaKey);
+      // In a table that runs from right to left, left is further on.
+      const key =
+        rtl && event.key === "ArrowLeft"
+          ? "ArrowRight"
+          : rtl && event.key === "ArrowRight"
+            ? "ArrowLeft"
+            : event.key;
+      const next = move(rows, here, key, whole);
       if (!next) return;
       choosing.choose(next, "key");
     }
@@ -178,8 +196,9 @@ export function tableView(table, choosing, budget) {
 
   const caption = table.caption ? cutText(table.caption, LIMITS.cell).text : "";
   const head = rows.filter((row) => row.head);
-  return html`<div class="frame">
-      <table class="grid" dir=${runsRight(table) ? "rtl" : "ltr"}
+  // The frame runs as its table does, so that it starts at the first column.
+  return html`<div class="frame" dir=${direction}>
+      <table class="grid" dir=${direction}
         aria-label=${caption ? nothing : "Table"} @click=${click} @keydown=${keydown}>
         ${caption ? html`<caption dir="auto">${marked(caption)}</caption>` : nothing}
         ${head.length ? html`<thead>${head.map(line)}</thead>` : nothing}

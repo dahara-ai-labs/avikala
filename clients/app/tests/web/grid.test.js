@@ -58,6 +58,27 @@ test("a header cell is scoped by where it is and what it covers", () => {
   );
 });
 
+test("a table with a cell that reaches past its header rows has no head", () => {
+  const { rows } = layout({
+    rows: 2,
+    columns: 2,
+    header_rows: 1,
+    cells: [
+      cell(1, 1, "Item", { header: true, row_span: 2 }),
+      cell(1, 2, "2025", { header: true }),
+      cell(2, 2, "5.00"),
+    ],
+  });
+
+  assert.deepEqual(
+    rows.map((row) => [row.head, row.closes]),
+    [
+      [false, true],
+      [false, false],
+    ],
+  );
+});
+
 test("a cell that does not fit the table is left out, and none covers another", () => {
   const { rows } = layout({
     rows: 2,

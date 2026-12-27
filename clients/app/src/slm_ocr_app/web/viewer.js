@@ -754,12 +754,16 @@ export function openViewer({ container, id, key, send, noKey }) {
     const pinned = frame.classList.contains("pinned")
       ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
       : 0;
+    // The column that stays is at the left, or at the right of a table that runs
+    // from right to left.
+    const rtl = frame.getAttribute("dir") === "rtl";
+    const left = view.left + (rtl ? 0 : pinned);
+    const right = view.right - (rtl ? pinned : 0);
     if (cell.classList.contains("first")) frame.scrollLeft = 0;
     // In whole pixels, and past the edge: WebKit would else leave a part of one.
-    else if (found.left < view.left + pinned)
-      frame.scrollLeft += Math.floor(found.left - view.left - pinned);
-    else if (found.right > view.right)
-      frame.scrollLeft += Math.ceil(found.right - view.right) + 1;
+    else if (found.left < left) frame.scrollLeft += Math.floor(found.left - left) - 1;
+    else if (found.right > right)
+      frame.scrollLeft += Math.ceil(found.right - right) + 1;
   }
 
   /** Scroll `node` to `at` of the pane's height, unless it is in sight.
