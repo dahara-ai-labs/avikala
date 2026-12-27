@@ -1,0 +1,87 @@
+# The app's design
+
+How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). `just app-design` opens that design. Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
+
+The values are in [`design/css/tokens.css`](design/css/tokens.css). That file is the record of them, and this one says what they are for.
+
+## The idea
+
+Checking a page is what an editor does, so the app is an **editor's desk**: white paper, a red pencil, a highlighter, a blue pencil, and what was blacked out. It speaks with the large, sure voice of a magazine, and only where it has something to say. Everything else is quiet, so that the page is the evidence.
+
+The one thing to remember is the **ribbon**: a mark's colour runs from its part of the page, across the fold, to the very row it is about.
+
+## Colour
+
+The greys have no tint and the paper is white, so that a page keeps its own colours. A colour is there only with a meaning. It is used as a full field, with a sign and a word, so that it can be told without colour.
+
+| Meaning | The desk | Field | Sign | Outline on the page |
+|---|---|---|---|---|
+| Does not add up | red pencil | red, `#cf280f` | crossed equals sign in a diamond | double line |
+| Doubtful | highlighter | yellow, `#ffd60a` | question mark in a circle | dashed |
+| Not read | blacked out | black; white in the dark | cross in a square | solid, hatched |
+| Could not be judged | – | grey | bar in a dotted circle | dotted |
+| Corrected | blue pencil | blue, `#1b3fe0` | pencil | thin line |
+| Chosen, with no mark | – | none | none | thick line |
+
+- Green is not used, as nothing is ever said to be right.
+- A mark that was looked at and left is neutral, with a tick. While something is being corrected, the mark keeps its colour until it is saved.
+- A document with marks of several kinds has a neutral sign for their count.
+- On the page's picture the colours are those of the light theme in both themes, as a page is never dark.
+
+## Type
+
+| Face | For | Never for |
+|---|---|---|
+| **Redaction** | the document's name, headlines, the names of marks, page numbers | a sentence with a figure, or anything that was read: its 1 looks like an I |
+| **Redaction 35, 50, 70** | the name "Doubtful" (35) and "Not read" (70), and the headline of the first screen, which comes into focus as one reads it | anything longer than a few words |
+| **Atkinson Hyperlegible Next** | what was read, the reason for a mark, every control | – |
+
+Atkinson Hyperlegible Next is there for a reason: its 0 and O, and its 1, l and I, cannot be taken for one another. What was read is 17 px, in lines under 70 characters; figures have equal widths, and stand to the right.
+
+Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-licence-and-terms-constraints.md), [`NOTICE`](../../NOTICE)).
+
+## The two views
+
+A switch in the masthead, or the key V, leads from one to the other. The place and the corrections go along. The masthead is the same in both.
+
+- **Side by side**, which opens first. The page left, what was read right, and the ribbon across. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do.
+- **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and what was read right below it, with the columns about where the page has them.
+
+On a phone there are three tabs: the text, the page, and one at a time. The picture beside a mark is then in two halves, the row's name above and its figures below.
+
+## Rules of behaviour
+
+1. **Choosing on either side shows the other at once**, and never opens anything.
+2. **A box is drawn only where the place is known.** A table's place is known as a whole, and not that of its rows, so the ribbon starts at the whole table. The enlarged picture is only scrolled near the row.
+3. **A change is saved with Enter, and the app then waits**, saying whether the figures hold. One more Enter goes to the next mark.
+4. **What was read stays in sight:** struck through beside the new figure.
+5. **A row that was lost can be added**, above the row where the sums show that it is missing.
+6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
+7. **Where a check could not run, that is said first**, and never "No problem found".
+8. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
+9. **Every action works by keyboard**, and the focus is always to be seen. Single letters can be turned off as keys.
+
+## Words
+
+Plain, in sentence case, and about the document: "178.60 was read as paid out, but the balance falls by 118.60 on this row." A row is named by its own words, "9 Mar, Water, Eastmere Supply", and not by a number. The app says "No problem found", with what was checked, and never that something is correct.
+
+## The answers
+
+Given by the owner on 2026-12-27.
+
+| Question | Answer |
+|---|---|
+| Which of the two directions? | Both, in one app, with a switch. Side by side opens first |
+| The look | Not the plain first round: one with more character, like an editorial magazine. The editor's desk was then agreed |
+| Colours and signs | Agreed as above |
+| The wording of the marks | Agreed as above |
+| How correcting feels | It waits after each change, in both views |
+| A row that was lost | It can be added; the plan has it since |
+| The typefaces | Redaction and Atkinson Hyperlegible Next, with the amendment of ADR 0005 |
+| Formulas | Temml |
+
+## Known weaknesses
+
+- Side by side has less of the desk's character than one at a time.
+- On a phone a mark's panel takes about half of the screen.
+- Not yet tried: a screen reader, Safari and Firefox. Tasks 14.2 and 14.10 do so.

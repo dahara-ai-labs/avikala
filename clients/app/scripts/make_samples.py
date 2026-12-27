@@ -295,9 +295,10 @@ def _rgb(colour: Colour) -> str:
 # --- What was read -----------------------------------------------------------
 
 
-def words(*runs: Run) -> Json:
+def words(*runs: Run, heading: int | None = None) -> Json:
     return {
         "kind": "text",
+        **({"heading": heading} if heading else {}),
         "runs": [
             {"math": run.latex} if isinstance(run, Math) else {"text": run}
             for run in runs
@@ -1026,17 +1027,17 @@ def report_whole() -> list[Page]:
     page = report()[0]
     text = REPORT_TEXT
     blocks = [
-        words(REPORT_TITLE),
+        words(REPORT_TITLE, heading=1),
         words("Ines Marchetti-Vale and Tobiah Renn"),
-        words("Why it matters"),
+        words("Why it matters", heading=2),
         words(*text["why"]),
-        words("How we measured"),
+        words("How we measured", heading=2),
         words(*text["how"]),
         formula(FORMULA_ONE),
         words(*text["mean"]),
         formula(FORMULA_TWO),
         words(*text["caption"]),
-        words("What we found"),
+        words("What we found", heading=2),
         words(*text["found"]),
         words(*text["table"]),
         grid(_report_rows()),

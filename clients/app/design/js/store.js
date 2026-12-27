@@ -114,6 +114,11 @@ export class Store {
     return [...this.pages.values()].flatMap((page) => page.findings);
   }
 
+  /** What can be said of a mark that a correction has settled, and no more. */
+  settled(finding) {
+    return { failed: "What you typed is kept. Nothing has checked it.", doubtful: "The row is whole again. Its figures were not added up." }[finding.kind] ?? "The figures here now hold together.";
+  }
+
   /** `open`, `cleared` by a correction or `looked_at` by the person. */
   state(finding) {
     if (this.corrections.some((entry) => entry.finding === finding.id)) return "looked_at";

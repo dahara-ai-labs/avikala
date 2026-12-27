@@ -114,7 +114,7 @@ function drawText(block) {
     if (close) parts.at(-1).append(close);
     parts.push(document.createTextNode(run.text.slice(close.length)));
   }
-  return h("p", { dir: "auto" }, parts);
+  return h(block.heading ? `h${Math.min(6, block.heading + 1)}` : "p", { dir: "auto", class: block.heading ? (block.heading === 1 ? "title" : "section_heading") : undefined }, parts);
 }
 
 /** One block; `context` lets the caller mark a table's rows and cells. */

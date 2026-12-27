@@ -8,9 +8,9 @@
       "status": "succeeded",
       "whole_page": true,
       "blocks": [
-        {"kind": "text", "runs": [{"text": "How much three stoneware bodies shrink"}]},
+        {"kind": "text", "heading": 1, "runs": [{"text": "How much three stoneware bodies shrink"}]},
         {"kind": "text", "runs": [{"text": "Ines Marchetti-Vale and Tobiah Renn"}]},
-        {"kind": "text", "runs": [{"text": "Why it matters"}]},
+        {"kind": "text", "heading": 2, "runs": [{"text": "Why it matters"}]},
         {
           "kind": "text",
           "runs": [
@@ -19,7 +19,7 @@
             }
           ]
         },
-        {"kind": "text", "runs": [{"text": "How we measured"}]},
+        {"kind": "text", "heading": 2, "runs": [{"text": "How we measured"}]},
         {
           "kind": "text",
           "runs": [
@@ -45,7 +45,7 @@
         },
         {"kind": "formula", "latex": "\\bar{S} = \\frac{1}{n} \\sum_{i=1}^{n} S_i"},
         {"kind": "text", "runs": [{"text": "Figure 1. Total shrinkage against the water added."}]},
-        {"kind": "text", "runs": [{"text": "What we found"}]},
+        {"kind": "text", "heading": 2, "runs": [{"text": "What we found"}]},
         {
           "kind": "text",
           "runs": [

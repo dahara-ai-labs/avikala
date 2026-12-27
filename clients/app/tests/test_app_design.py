@@ -85,6 +85,7 @@ class MathRun(Shape):
 
 class TextBlock(Shape):
     kind: Literal["text"]
+    heading: Annotated[int, Field(ge=1, le=6)] | None = None
     runs: list[TextRun | MathRun]
 
 
@@ -288,6 +289,11 @@ def test_a_page_read_whole_has_one_element_and_no_place() -> None:
     assert element.whole_page
     assert element.type == "other"
     assert element.box == [0, 0, 1, 1]
+    assert [b.heading for b in element.blocks if isinstance(b, TextBlock)][:3] == [
+        1,
+        None,
+        2,
+    ]
 
 
 def test_the_corrections_name_what_was_read() -> None:

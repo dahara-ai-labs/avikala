@@ -88,7 +88,7 @@ function draw() {
       "header",
       { class: "field", data: { kind: tone(finding) } },
       h("h2", null, editing ? "Type what the page says" : stateWord(finding)),
-      h("p", { class: "why" }, state === "cleared" && !editing ? "The figures here now hold together." : finding.reason),
+      h("p", { class: "why" }, state === "cleared" && !editing ? store.settled(finding) : finding.reason),
       h("div", { class: "walk" }, h("button", { class: "button icon", type: "button", "aria-label": "Place before", disabled: here === 0, on: { click: () => go(here - 1) } }, icon("back")), h("button", { class: "button icon", type: "button", "aria-label": "Next place", disabled: here === steps.length - 1, on: { click: () => go(here + 1) } }, icon("next"))),
     ),
     h("section", { class: "half page" }, h("div", { class: "label" }, h("h3", null, "On the page"), h("button", { class: "button plain", type: "button", on: { click: () => { whole = !whole; draw(); } } }, icon(whole ? "larger" : "smaller"), whole ? "This part" : "Whole page", h("kbd", null, "Z"))), evidence),
@@ -215,7 +215,8 @@ function save() {
   editing = again ? columns : undefined;
   message = again ? "Now the empty cell of this row." : store.state(finding) === "open" ? "It still does not add up with that figure." : undefined;
   draw();
-  if (!editing) stage.focus();
+  // Then Enter goes on.
+  if (!editing) (store.state(finding) === "open" ? stage : stage.querySelector("footer .main")).focus();
 }
 
 function leave() {

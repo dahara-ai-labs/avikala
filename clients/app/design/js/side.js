@@ -584,8 +584,8 @@ function start({ store, about }) {
       const looked = store.state(finding) === "looked_at";
       parts.push(
         h("div", { class: "head" }, looked ? icon("check") : sign("corrected"), h("h2", null, looked ? "You looked at this" : "Corrected"), h("span", { class: "quiet" }, placeWords(finding)), walk),
-        h("p", { class: "reason" }, looked ? finding.reason : "The figures here now hold together."),
-        h("div", { class: "acts" }, open.length ? h("button", { class: "button main", type: "button", on: { click: () => move(1) } }, "Next mark", h("kbd", null, "J")) : downloadNow(), zoomButton),
+        h("p", { class: "reason" }, `${looked ? finding.reason : store.settled(finding)}${open.length ? "" : " That was the last mark."}`),
+        h("div", { class: "acts" }, open.length ? h("button", { class: "button main", type: "button", on: { click: () => move(1) } }, "Next mark", h("kbd", null, "J")) : downloadNow(), !open.length && h("button", { class: "button", type: "button", on: { click: () => toggleOverview(true) } }, "See them all"), zoomButton),
       );
     } else if (chosen?.element) {
       const element = store.element(chosen.element);
@@ -773,7 +773,7 @@ function start({ store, about }) {
     after(finding);
   }
 
-  /** After a change: on to what is still open here, or to the next mark. */
+  /** After a change: on to what is still open here, else it waits. */
   function after(finding) {
     refresh();
     announce(message.text);
@@ -784,12 +784,12 @@ function start({ store, about }) {
       if (empty) return editNext(finding, empty);
       return targetNode(chosen)?.focus({ preventScroll: true });
     }
-    if (!finding) return targetNode(chosen)?.focus({ preventScroll: true });
-    const said = message;
-    if (store.open().length) move(1);
-    else choose(undefined);
-    message = said;
+    // It stays, so that one sees that the figures hold; Enter then goes on.
+    if (finding) chosen = { ...at(finding), column: chosen.column ?? finding.columns?.[0] };
+    mark();
     drawDock();
+    const next = finding && store.open().length ? dock.querySelector(".button.main") : undefined;
+    (next ?? targetNode(chosen))?.focus({ preventScroll: true });
   }
 
   function editNext(finding, cell) {
@@ -817,7 +817,10 @@ function start({ store, about }) {
     };
     for (const field of fields.slice(1)) field.addEventListener("keydown", (event) => {
       event.stopPropagation();
-      if (event.key === "Enter") run();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        run();
+      }
       else if (event.key === "Escape") cancel();
     });
     begin(fields[0], "row", run);
@@ -1079,14 +1082,15 @@ function start({ store, about }) {
       ArrowUp: () => (inTable && cellBy(-1, 0)) || partBy(-1),
       ArrowRight: () => (inTable ? cellBy(0, 1) : chosen?.element && store.element(chosen.element).blocks[(chosen.block ?? 1) - 1]?.table && choose({ ...chosen, block: chosen.block ?? 1, row: 1, column: 1 }, "key")),
       ArrowLeft: () => inTable && cellBy(0, -1),
-      Enter: () => !button && correct(),
+      Enter: correct,
     }[event.key];
     const letter = singleKeys && {
       j: () => move(1), k: () => move(-1), e: correct, a: accept, z: larger, u: undo, U: redo, o: () => toggleOverview(),
       "]": () => pageBy(1), "[": () => pageBy(-1), "/": () => finder.focus(), v: () => { if (about.views) location.href = viewAddress("one"); }, "?": () => keys.showModal(),
     }[event.key];
     const action = run ?? letter;
-    if (!action || (run && button && event.key.startsWith("Arrow"))) return;
+    // On a button or a link, Enter and the arrows are its own.
+    if (!action || (run && button)) return;
     event.preventDefault();
     action();
   });
