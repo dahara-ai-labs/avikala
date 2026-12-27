@@ -40,6 +40,7 @@ nav:
       - job-store.md
   - Modal target: modal.md
   - MCP tool: mcp.md
+  - App: app.md
   - Without a GPU:
       - simulator.md
       - contract.md
@@ -58,6 +59,7 @@ nav:
       - adr/0009-budget-guard-fails-closed.md
       - adr/0010-how-the-worker-retries-and-gives-up.md
       - adr/0011-the-modal-target-keeps-jobs-in-a-modal-dict.md
+      - adr/0012-the-app-has-a-local-server-of-its-own.md
   - About this site: site.md
 
 theme:

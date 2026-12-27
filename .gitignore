@@ -14,6 +14,10 @@ build/
 # The built docs site (just docs-build)
 site/
 
+# The development tools of the app's browser code, and what its tests write
+node_modules/
+test-results/
+
 # Rust
 target/
 # Not the Modal target's package, which has the same name (C171).
