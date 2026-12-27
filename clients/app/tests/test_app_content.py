@@ -2,6 +2,8 @@
 
 import gc
 import json
+import random
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -303,11 +305,84 @@ def test_a_table_holding_more_than_a_table_is_shown_as_read(text: str) -> None:
 
 def test_the_markup_of_a_cell_s_text_does_not_stop_a_grid() -> None:
     (block,) = _table(
-        '<table border="1"><tr><td align="right"><b>a</b><br>b<sup>1</sup></td>'
+        '<table border="1"><tr><td align="right"><b>a</b><br>b</td>'
         "<td>x &lt; y &amp; z</td></tr></table>"
     )
 
-    assert [cell["text"] for cell in block["table"]["cells"]] == ["a b1", "x < y & z"]
+    assert [cell["text"] for cell in block["table"]["cells"]] == ["a b", "x < y & z"]
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "10<sup>6</sup>",
+        "1,250<SUP>1</SUP>",
+        "H<sub>2</sub>O",
+        "<s>100.00</s> 90.00",
+        "<strike>5</strike>",
+        "<del >5</del>",
+    ],
+)
+def test_a_table_with_raised_lowered_or_struck_text_is_shown_as_read(
+    cell: str,
+) -> None:
+    """A grid's text would run it into what stands beside it: 10 to the sixth would
+    read 106. The same holds of a table on a page read whole."""
+    table = f"<table><tr><th>a</th></tr><tr><td>{cell}</td></tr></table>"
+    why = (
+        "This table has raised, lowered or struck text, which a grid would not show, "
+        "so it is shown as it was read."
+    )
+
+    (block,) = _table(table)
+    assert block == {"kind": "source", "text": table, "why": why}
+
+    (_, whole) = _whole(f"Above.\n\n{table}")
+    assert whole == {"kind": "source", "text": table, "why": why}
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "<b 1,000.00",
+        "<tr 1,000.00",
+        "</x 1,000.00",
+        "<Gross 1,000.00",
+        "<!-- 1,000.00",
+    ],
+)
+def test_what_follows_a_table_is_never_lost(after: str) -> None:
+    """A tag that was begun and not ended is what a parser drops without a word."""
+    text = f"<table><tr><td>a</td></tr></table>\n{after}"
+
+    blocks = _table(text)
+
+    said = " ".join(
+        block.get("text", "")
+        + " ".join(run.get("text", "") for run in block.get("runs", []))
+        for block in blocks
+    )
+    assert "1,000.00" in said, blocks
+
+
+def test_nothing_after_a_table_is_lost_whatever_it_holds() -> None:
+    random_ = random.Random(273)  # noqa: S311, the same texts each run
+    for _ in range(600):
+        after = "".join(random_.choices("<>/!?-ab1 ,.='\"\n", k=random_.randint(1, 14)))
+        text = f"<table><tr><td>z</td></tr></table>\n{after}"
+
+        blocks = _table(text)
+
+        if blocks[0]["kind"] == "source":
+            assert blocks[0]["text"] == text
+            continue
+        said = "".join(
+            block.get("text", "")
+            + "".join(run.get("text", "") for run in block.get("runs", []))
+            for block in blocks[1:]
+        )
+        lost = Counter("".join(after.split())) - Counter("".join(said.split()))
+        assert not lost, (text, blocks)
 
 
 def test_a_table_too_large_for_a_grid_is_shown_as_read() -> None:

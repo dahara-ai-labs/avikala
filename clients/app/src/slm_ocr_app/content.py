@@ -153,6 +153,14 @@ _TOO_LARGE = (
     "This table is too large to be drawn as a grid, so it is shown as it was read."
 )
 _MORE = "This table holds more than its cells, so it is shown as it was read."
+# Raised, lowered and struck text, which a grid's text runs into what stands beside
+# it: 10 to the sixth would read 106. Until a cell keeps such marks (issue #319),
+# the table is shown as it was read.
+_MARKED = re.compile(r"<\s*(?:sup|sub|s|strike|del)(?![^\s/>])", re.IGNORECASE)
+_MARKS = (
+    "This table has raised, lowered or struck text, which a grid would not show, "
+    "so it is shown as it was read."
+)
 
 
 def _money_before(text: str, at: int, math: str) -> bool:
@@ -229,9 +237,6 @@ _TABLE_MARKUP = frozenset(
         "i",
         "em",
         "u",
-        "s",
-        "sup",
-        "sub",
         "p",
         "span",
         "div",
@@ -299,8 +304,10 @@ def _holds_all(html: str, table: Table) -> bool:
     if "<" in left:
         markup = _Markup()
         markup.feed(html)
+        # A tag begun and not ended is dropped on closing, with what it holds.
+        unended = "<" in markup.rawdata
         markup.close()
-        if markup.other:
+        if unended or markup.other:
             return False
         letters = markup.letters
     else:
@@ -352,8 +359,11 @@ def _part(part: Part) -> Block:
             table = read_table(source, text_format)
             if table is None:
                 return _as_read(source, _NO_GRID)
-            if text_format is TextFormat.HTML and not _holds_all(source, table):
-                return _as_read(source, _MORE)
+            if text_format is TextFormat.HTML:
+                if _MARKED.search(source):
+                    return _as_read(source, _MARKS)
+                if not _holds_all(source, table):
+                    return _as_read(source, _MORE)
             return _grid(table)
         case Paragraph(source):
             return text_block(source)
@@ -373,8 +383,11 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
         why = _TOO_LARGE if len(text) > MAX_CHARACTERS else _NO_GRID
         return [_as_read(text, why)]
     grid = _grid(table)
-    if text_format is TextFormat.HTML and _holds_all(text, table):
-        return [grid]
+    if text_format is TextFormat.HTML:
+        if _MARKED.search(text):
+            return [_as_read(text, _MARKS)]
+        if _holds_all(text, table):
+            return [grid]
     parts = split(text)
     at = next(
         (at for at, part in enumerate(parts) if isinstance(part, TableText)), None
