@@ -1,23 +1,44 @@
 """The weights of each **recogniser** on the Volume ``slm-ocr-weights`` (C57):
 which files a revision has, and the marker that says a copy of them was checked.
 
-Task 4.2's download writes every file of a manifest under
+``download`` writes every file of a manifest under
 ``/<repository>/<revision>/``, checking each, and the marker last. An **engine**
 checks only the marker before it starts: hashing every file would cost GPU time
 at each cold start.
 
-The standard library only: it runs inside an engine's container, on the image's
-own Python (C58).
+The standard library only: it is imported inside an engine's container, on the
+image's own Python (C58).
 """
 
+import glob
 import hashlib
 import json
+import re
+import ssl
+import time
+import uuid
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from http.client import HTTPException, HTTPMessage
 from pathlib import Path, PurePosixPath
+from typing import IO
+from urllib import error as urlerror
+from urllib import parse as urlparse
+from urllib import request as urlrequest
 
 VOLUME_NAME = "slm-ocr-weights"
 MARKER = ".manifest-sha256"
 """The name of the marker in a revision's directory."""
+
+HUB = "https://huggingface.co"
+"""Where the files are downloaded from."""
+
+# A commit, and not a branch or a tag, which can move.
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_CHUNK_BYTES = 8 * 1024 * 1024
+# How long one read may wait for the server.
+_TIMEOUT_SECONDS = 60.0
 
 
 class WeightsError(Exception):
@@ -255,3 +276,208 @@ PADDLEOCR_VL_1_8 = Manifest(
         ),
     ),
 )
+
+
+MANIFESTS = (GLM_OCR, QWEN3_5_4B, PADDLEOCR_VL_1_8)
+"""The weights of every recogniser an engine serves, which the download takes in
+turn: adding one is its ``Manifest`` and its place here."""
+
+
+def file_url(manifest: Manifest, name: str, hub: str = HUB) -> str:
+    """Where the file ``name`` is downloaded from: at the manifest's commit, over
+    TLS."""
+    if not _COMMIT.fullmatch(manifest.revision):
+        raise WeightsError(
+            f"the revision {manifest.revision!r} of {manifest.repository} is not a "
+            "commit, so what it names can change"
+        )
+    url = (
+        f"{hub}/{manifest.repository}/resolve/{manifest.revision}/"
+        f"{urlparse.quote(name)}"
+    )
+    if not url.startswith("https://"):
+        raise WeightsError(f"{url} is not https, so it cannot be verified")
+    return url
+
+
+def download(
+    manifest: Manifest,
+    root: Path,
+    *,
+    say: Callable[[str], None],
+    commit: Callable[[], None] = lambda: None,
+    hub: str = HUB,
+    context: ssl.SSLContext | None = None,
+) -> None:
+    """Make the copy of ``manifest`` under ``root`` right, and write its marker.
+
+    A file already there is hashed again, never trusted: it is kept if its size
+    and SHA-256 are the manifest's, and replaced if not. A download is written
+    under a temporary name and renamed once it has been checked. The marker is
+    removed before anything is changed, and written last. ``commit`` is called
+    after each change, so that what was checked stays if a later file fails.
+
+    Raises ``WeightsError``, naming the file, for one that cannot be had as the
+    manifest says. TLS certificates are verified, against the system's
+    authorities unless ``context`` is given.
+    """
+    started = time.monotonic()
+    # Every address first, so that a manifest that is refused changes nothing.
+    urls = [file_url(manifest, file.name, hub) for file in manifest.files]
+    say(f"{manifest.repository} at {manifest.revision}")
+    opener = urlrequest.build_opener(
+        urlrequest.HTTPSHandler(context=context or ssl.create_default_context()),
+        _TlsRedirects(),
+    )
+    directory = root / manifest.directory
+    marker = directory / MARKER
+    fetched = 0
+    # What is being done, for the message of an error of the file system.
+    doing = "make the directory"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        for file, url in zip(manifest.files, urls, strict=True):
+            name = file.name
+            path = directory / name
+            doing = f"make the directory of {name}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            doing = f"read {name}"
+            if _matches(path, file):
+                outcome = "already there and checked, kept"
+            else:
+                # The marker first, so that it never vouches for a copy that is
+                # being changed. Then a wrong file, which does not stay under
+                # the name whatever comes of the download, and what a download
+                # that was stopped left.
+                doing = f"remove the old copy of {name}"
+                left = path.parent.glob(f"{glob.escape(path.name)}.*.partial")
+                stale = [marker, path, *left]
+                if _remove(stale):
+                    commit()
+                doing = f"write {name}"
+                _fetch(opener, url, manifest, file, path)
+                commit()
+                fetched += 1
+                outcome = "downloaded"
+            say(
+                f"{manifest.repository} {name}: {file.size} bytes, sha256 "
+                f"{file.sha256}, {outcome}"
+            )
+        content = manifest.marker.encode()
+        doing = "read the marker"
+        if marker.is_file() and marker.read_bytes() == content:
+            outcome = "already right"
+        else:
+            doing = "write the marker"
+            with _renamed(marker) as partial, partial.open("xb") as stream:
+                stream.write(content)
+            commit()
+            outcome = "written"
+    except OSError as error:
+        raise WeightsError(
+            f"cannot {doing} of {manifest.repository}: {error.strerror or error}"
+        ) from error
+    say(f"{manifest.repository}: marker {manifest.marker.strip()}, {outcome}")
+    total = sum(file.size for file in manifest.files)
+    say(
+        f"{manifest.repository}: {len(manifest.files)} files, {total} bytes, "
+        f"{fetched} downloaded, in {time.monotonic() - started:.1f} s"
+    )
+
+
+class _TlsRedirects(urlrequest.HTTPRedirectHandler):
+    """Follows a redirect, as the Hub's to its storage, only to another https
+    address. The address is not repeated: it can hold a signature."""
+
+    def redirect_request(
+        self,
+        req: urlrequest.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urlrequest.Request | None:
+        if not newurl.startswith("https://"):
+            fp.close()
+            raise urlerror.URLError("redirected to an address that is not https")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _remove(paths: list[Path]) -> bool:
+    """Remove what is there of ``paths``, and say whether anything was."""
+    there = [path for path in paths if path.is_file()]
+    for path in there:
+        path.unlink(missing_ok=True)
+    return bool(there)
+
+
+def _matches(path: Path, file: WeightFile) -> bool:
+    if not path.is_file() or path.stat().st_size != file.size:
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == file.sha256
+
+
+@contextmanager
+def _renamed(path: Path) -> Generator[Path]:
+    """A temporary name beside ``path``, renamed to it if the block ends without
+    an error, and removed if not."""
+    # In the same directory, so that the rename is atomic.
+    partial = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.partial")
+    try:
+        yield partial
+        partial.replace(path)
+    finally:
+        with suppress(OSError):
+            partial.unlink()
+
+
+def _fetch(
+    opener: urlrequest.OpenerDirector,
+    url: str,
+    manifest: Manifest,
+    file: WeightFile,
+    path: Path,
+) -> None:
+    """``url`` at ``path``, if it has the size and SHA-256 of ``file``."""
+    what = f"{file.name} of {manifest.repository}"
+    digest = hashlib.sha256()
+    size = 0
+    with _renamed(path) as partial:
+        with partial.open("xb") as stream:
+            try:
+                response = opener.open(url, timeout=_TIMEOUT_SECONDS)
+            except (OSError, HTTPException) as error:
+                raise _not_downloaded(what, error) from error
+            with response:
+                while True:
+                    try:
+                        chunk: bytes = response.read(_CHUNK_BYTES)
+                    except (OSError, HTTPException) as error:
+                        raise _not_downloaded(what, error) from error
+                    size += len(chunk)
+                    # No more than the file can hold is written to the disk.
+                    if not chunk or size > file.size:
+                        break
+                    digest.update(chunk)
+                    stream.write(chunk)
+        if size != file.size:
+            found = f"more than {file.size}" if size > file.size else str(size)
+            raise WeightsError(f"{what} came as {found} bytes, not {file.size}")
+        if digest.hexdigest() != file.sha256:
+            raise WeightsError(
+                f"{what} came with SHA-256 {digest.hexdigest()}, not {file.sha256}"
+            )
+
+
+def _not_downloaded(what: str, error: Exception) -> WeightsError:
+    if isinstance(error, urlerror.HTTPError):
+        # It holds the response, and its connection.
+        error.close()
+        reason = f"HTTP status {error.code}"
+    elif isinstance(error, urlerror.URLError):
+        reason = str(error.reason)
+    else:
+        reason = type(error).__name__
+    return WeightsError(f"cannot download {what}: {reason}")

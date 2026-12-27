@@ -598,6 +598,28 @@ Version 2.0, as the original does.
 
 ---
 
+The recognisers' weights that `just modal-weights` (targets/modal, docs/modal.md)
+downloads from their publishers onto a Modal Volume, for the engines below. None
+is included in this repository or redistributed by the project; each file's name,
+size and SHA-256 are in targets/modal/src/slm_ocr_modal/weights.py.
+
+  - GLM-OCR, by zai-org, MIT License:
+    https://huggingface.co/zai-org/GLM-OCR at revision
+    2e85a62840ccac27daa451df36c736c4636b8628
+
+    Licence statement: the model card's metadata declares "mit" and its README
+    says "The GLM-OCR model is released under the MIT License"; the repository
+    has no LICENSE file.
+
+  - Qwen3.5-4B, by the Qwen team, Apache License, Version 2.0:
+    https://huggingface.co/Qwen/Qwen3.5-4B at revision
+    851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+
+    Licence statement: the model card's metadata declares "apache-2.0", and the
+    repository has a LICENSE file, the Apache License, Version 2.0.
+
+---
+
 The engines of targets/modal (docs/modal.md) run in their publishers' official
 images, pulled by Modal from Docker Hub at the digests below and used
 unmodified: no package in them is installed, replaced, upgraded, removed or
