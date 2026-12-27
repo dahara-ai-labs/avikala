@@ -43,6 +43,13 @@ READER_VARIABLE = "SLM_OCR_MODAL_SPEND_READER"
 BUDGET_VARIABLE = "SLM_OCR_MODAL_BUDGET"
 RESERVE_VARIABLE = "SLM_OCR_MODAL_RESERVE"
 
+# The budget has no default, as a default is what would be used by mistake.
+BUDGET_NOT_SET = (
+    f"{BUDGET_VARIABLE} is not set, and it has no default. Set it to the "
+    "budget agreed for this month, in dollars: "
+    f"`export {BUDGET_VARIABLE}=<dollars>` (docs/modal.md, Settings)."
+)
+
 # Fixed by the billing read of task 4.1, which the workspace's plan allowed.
 DEFAULT_READER = "billing"
 
@@ -409,7 +416,7 @@ class LedgerSpendReader:
 class Budget:
     """The month's budget, and what is kept back from it (C53, D16)."""
 
-    budget: Decimal = Decimal(50)
+    budget: Decimal
     reserve: Decimal = Decimal(5)
 
     def __post_init__(self) -> None:
@@ -433,15 +440,24 @@ class Guard:
 
     ledger: Path
     reader: SpendReader
-    budget: Budget = Budget()
+    budget: Budget | None
+    """``None`` where no budget is set: the guard then admits nothing."""
+
     clock: Callable[[], datetime] = _now
+
+    def require_budget(self) -> Budget:
+        """The budget. Raises ``RefusedError`` where none is set."""
+        if self.budget is None:
+            raise RefusedError(f"refused: {BUDGET_NOT_SET}")
+        return self.budget
 
     def admit(self, app: str, ceiling: Decimal, limit: timedelta) -> str:
         """Record a session in the ledger and return its ID, if ``ceiling`` fits
         in what is left of the month's budget. Otherwise raise ``RefusedError``."""
+        limits = self.require_budget()
         _checked(ceiling, "the ceiling")
-        budget = money(self.budget.budget)
-        reserve = money(self.budget.reserve)
+        budget = money(limits.budget)
+        reserve = money(limits.reserve)
         spent = ""
         try:
             # Reading and writing under one lock, so that two launchers cannot
@@ -453,7 +469,7 @@ class Guard:
                 check_clock(data, now)
                 spend = self._month_spend(data, now)
                 spent = money(spend)
-                if spend + ceiling <= self.budget.spendable:
+                if spend + ceiling <= limits.spendable:
                     session = Session(
                         id=uuid.uuid4().hex[:8],
                         app=app,
@@ -508,7 +524,8 @@ def guard_from_environment(
 ) -> Guard:
     """The guard as configured: ``SLM_OCR_MODAL_SPEND_READER`` names the reader,
     ``billing`` (the default) or ``ledger``, and ``SLM_OCR_MODAL_BUDGET`` and
-    ``SLM_OCR_MODAL_RESERVE`` give the dollars."""
+    ``SLM_OCR_MODAL_RESERVE`` give the dollars. The budget has no default; the
+    reserve is $5 unless set."""
     name = environment.get(READER_VARIABLE) or DEFAULT_READER
     reader: SpendReader
     if name == "billing":
@@ -518,23 +535,22 @@ def guard_from_environment(
     else:
         raise RefusedError(f"{READER_VARIABLE} is {name!r}; it is billing or ledger")
 
-    def dollars(variable: str, default: Decimal) -> Decimal:
+    def dollars(variable: str) -> Decimal | None:
         value = environment.get(variable)
         if not value:
-            return default
+            return None
         try:
             amount = Decimal(value)
         except InvalidOperation:
             raise RefusedError(f"{variable} is {value!r}, not a number") from None
         return _checked(amount, variable)
 
-    defaults = Budget()
-    budget = dollars(BUDGET_VARIABLE, defaults.budget)
+    budget = dollars(BUDGET_VARIABLE)
     if budget == 0:
         raise RefusedError(f"{BUDGET_VARIABLE} is 0")
-    return Guard(
-        ledger or default_ledger_path(),
-        reader,
-        Budget(budget, dollars(RESERVE_VARIABLE, defaults.reserve)),
-        clock,
-    )
+    reserve = dollars(RESERVE_VARIABLE)
+    # An unset reserve is the default, never 0: that has to be said.
+    limits = None
+    if budget is not None:
+        limits = Budget(budget) if reserve is None else Budget(budget, reserve=reserve)
+    return Guard(ledger or default_ledger_path(), reader, limits, clock)

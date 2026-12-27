@@ -6,10 +6,15 @@ engine's app is *ephemeral*, never deployed. The Modal target's may also be
 deployed for a session (``target_session``).
 
 A **session** is one such run. Its ceiling is in the ledger before the app
-starts, so it counts even if the launcher is killed.
+starts, so it counts even if the launcher is killed. It is recorded as ended
+only once its app is confirmed stopped: one that cannot be stays open, and so
+goes on counting.
 """
 
+import json
+import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -46,6 +51,10 @@ _TICK_SECONDS = 5.0
 RETRY_DELAYS = (0, 2, 5, 15)
 
 LIST_APPS = "uv run modal app list"
+# Modal's command line, as this interpreter has it.
+MODAL_CLI = (sys.executable, "-m", "modal")
+# Whose apps a record of ``modal app list`` holds: this project's alone.
+APP_PREFIX = "slm-ocr-"
 
 # Besides Ctrl-C, what asks a launcher to end: ``kill``, a supervisor or a
 # command's timeout, and a closed terminal (SIGHUP, which Windows lacks).
@@ -91,6 +100,98 @@ class LaunchableApp(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class AppRow:
+    """An app, as ``modal app list`` shows it."""
+
+    app_id: str
+    description: str
+    state: str
+    tasks: str
+
+
+def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
+    """This project's apps, as ``modal app list`` has them."""
+    # Without what makes the client colour its JSON, which then cannot be read.
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("FORCE_COLOR", "TTY_COMPATIBLE")
+    }
+    done = subprocess.run(  # noqa: S603 - a fixed command
+        [*(cli or MODAL_CLI), "app", "list", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+        env=environment | {"TERM": "dumb"},
+        # A Ctrl-C that the launcher drops must not end the child either.
+        start_new_session=True,
+    )
+    return [
+        AppRow(
+            str(row["app_id"]),
+            str(row["description"]),
+            str(row["state"]),
+            str(row["tasks"]),
+        )
+        for row in json.loads(done.stdout)
+        if str(row["description"]).startswith(APP_PREFIX)
+    ]
+
+
+def may_be_running(row: AppRow, name: str, app_id: str | None) -> bool:
+    """Whether ``row`` is, or may be, the ephemeral app ``name`` of ID
+    ``app_id``, not stopped. With no ID, any such app of the name may be it."""
+    if row.description != name or row.state == "stopped":
+        return False
+    if app_id is not None:
+        return row.app_id == app_id
+    return row.state != "deployed"
+
+
+class _StillListedError(Exception):
+    """The app list still shows an app of the session as not stopped."""
+
+
+@dataclass(frozen=True)
+class Confirmation:
+    """What the app list said of a session's app."""
+
+    stopped: bool
+    """It was read, and showed nothing of the session running."""
+
+    read: bool
+
+
+def confirm_stopped(
+    listing: Callable[[], Sequence[AppRow]],
+    running: Callable[[AppRow], bool],
+    say: Callable[[str], None],
+    sleep: Callable[[float], None],
+) -> Confirmation:
+    """Read the app list until no row of it is ``running``, and print this
+    project's apps as it last had them."""
+    rows: Sequence[AppRow] | None = None
+
+    def look() -> None:
+        nonlocal rows
+        rows = listing()
+        if any(map(running, rows)):
+            raise _StillListedError
+
+    stopped = retrying(look, "confirming that no app of this session runs", say, sleep)
+    if rows is None:
+        say(f"the app list could not be read: run `{LIST_APPS}`")
+    else:
+        say(f"`{LIST_APPS}`, this project's apps:")
+        for row in rows:
+            say(f"  {row.app_id} {row.description} {row.state}, tasks {row.tasks}")
+        if not rows:
+            say("  none")
+    return Confirmation(stopped, rows is not None)
+
+
 class _WebFunction(Protocol):
     def get_web_url(self) -> str | None: ...
 
@@ -122,14 +223,35 @@ class ModalApp:
     are to come from one place.
     """
 
-    def __init__(self, app: modal.App, functions: Sequence[FunctionResources]) -> None:
+    def __init__(
+        self,
+        app: modal.App,
+        functions: Sequence[FunctionResources],
+        *,
+        listing: Callable[[], Sequence[AppRow]] | None = None,
+        stop: Callable[[str], object] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """``listing``, ``stop`` (by the app's ID) and ``sleep`` are what ``run``
+        ends a session with: Modal's app list and stop, unless given."""
+        self._listing = listing
+        self._stop_by_id = stop
+        self._sleep = sleep
         self._app = app
         self.name = app.name or "(unnamed)"
         self.functions = tuple(functions)
         self._check()
 
     def _check(self) -> None:
-        """Refuse an app that holds anything ``functions`` does not price."""
+        """Refuse an app that holds anything ``functions`` does not price, or
+        whose end could not be confirmed."""
+        # The app list is read for these names alone, so another app would
+        # always be taken for stopped.
+        if not self.name.startswith(APP_PREFIX):
+            raise RefusedError(
+                f"the app is named {self.name!r}; a session's end is confirmed "
+                f"from the apps whose names start with {APP_PREFIX!r}"
+            )
         registered, classes = _registered(self._app)
         if classes:
             raise RefusedError(
@@ -144,8 +266,53 @@ class ModalApp:
             )
 
     @contextmanager
-    def run(self, session: Admitted) -> Generator[list[str]]:
-        # Again, as the app can have been added to since.
+    def run(self, session: Admitted) -> Generator[Sequence[str]]:
+        """The app for one session, ephemeral. It raises ``NotStoppedError``
+        unless the app is then confirmed stopped."""
+        # Again, as the app can have been added to since. Before anything is asked
+        # of Modal, so that a refusal here starts nothing.
+        self._check()
+        app_id: str | None = None
+
+        def started() -> str | None:
+            nonlocal app_id
+            app_id = self.app_id
+            return app_id
+
+        try:
+            with ephemeral_run(
+                self.running(),
+                self.name,
+                session,
+                app_id=started,
+                sleep=self._sleep,
+                stop=self._stop_by_id or stop_app_by_id,
+            ) as urls:
+                yield urls
+        finally:
+            session.hold_interrupts()
+            # Not stopped unless the list says so: the launcher records the end
+            # for anything but this error, so what cuts the reading short must
+            # not read as stopped.
+            stopped = False
+            try:
+                stopped = confirm_stopped(
+                    self._listing or list_apps,
+                    lambda row: may_be_running(row, self.name, app_id),
+                    session.say,
+                    self._sleep,
+                ).stopped
+            finally:
+                if not stopped:
+                    # Not chained: what Modal answered can name the workspace.
+                    raise not_stopped(
+                        self.name, app_id or "<the ID in the app list>"
+                    ) from None
+
+    @contextmanager
+    def running(self) -> Generator[list[str]]:
+        """Modal's own run of the app, which ``run`` and the target's sessions
+        end in their own ways."""
         self._check()
         # `detach` is left off, so Modal also stops the app if this process dies.
         with self._app.run():
@@ -250,8 +417,8 @@ def ephemeral_run(
     """``running``, the run of the ephemeral app ``name``, entered and left.
 
     If leaving it fails, the app is stopped by its ID, and ``NotStoppedError`` is
-    raised if that cannot be done either. ``app_id`` is asked for while the app
-    runs, as it forgets the ID once it is left.
+    raised if that cannot be done either. ``app_id`` is asked for once the app
+    runs, which is when it has one.
     """
     try:
         urls = running.__enter__()
@@ -358,14 +525,15 @@ def launch(
     which stays open in the ledger."""
     say = printer(out or sys.stdout)
 
+    budget = guard.require_budget()
     _check_limits(app, limit)
     try:
         ceiling = session_ceiling(app.functions, limit)
     except RefusedError as error:
         raise RefusedError(
             f"refused: this session's ceiling is missing ({error}). The month's "
-            f"spend was not read; budget {money(guard.budget.budget)}, reserve "
-            f"{money(guard.budget.reserve)}."
+            f"spend was not read; budget {money(budget.budget)}, reserve "
+            f"{money(budget.reserve)}."
         ) from error
     with _signals_as_interrupts() as hold:
         session = guard.admit(app.name, ceiling, limit)
@@ -404,8 +572,10 @@ def launch(
         except KeyboardInterrupt:
             say("interrupted while the app was starting or stopping")
             return "interrupt"
-        except NotStoppedError:
+        except NotStoppedError as error:
             stopped = False
+            # Said here, so that no command that launches can leave it unsaid.
+            say(str(error))
             raise
         finally:
             hold()

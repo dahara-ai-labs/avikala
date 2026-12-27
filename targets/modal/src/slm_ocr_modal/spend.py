@@ -2,16 +2,18 @@
 
 It starts nothing on Modal and, unless asked to, writes nothing. Asked to, it
 creates the ledger, records this month's spend outside the ledger's sessions, or
-ends a session whose launcher is gone. It exits with 0; 1 if the guard would
-allow no session, not one with a ceiling of a cent, or a change could not be
-made; 2 for a wrong command line or setting.
+ends a session whose launcher is gone. With no budget set it does all of that,
+and says that the guard would refuse every session. It exits with 0; 1 if the
+month's spend cannot be counted, a change could not be made, or, with a budget
+set, the guard would allow no session, not one with a ceiling of a cent; 2 for a
+wrong command line or setting.
 """
 
 import argparse
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from pathlib import Path
 from typing import TextIO
@@ -19,6 +21,7 @@ from typing import TextIO
 import modal
 
 from slm_ocr_modal.budget import (
+    BUDGET_NOT_SET,
     PRICES,
     READER_VARIABLE,
     BillingSpendReader,
@@ -28,6 +31,7 @@ from slm_ocr_modal.budget import (
     Session,
     check_clock,
     create_ledger,
+    default_ledger_path,
     end_session,
     guard_from_environment,
     modal_summary,
@@ -96,6 +100,16 @@ def main(
     def say(line: str) -> None:
         print(line, file=out, flush=True)
 
+    # Before the settings are read: a session that is over has to be ended
+    # however the budget is set.
+    if options.end_session is not None:
+        now = clock() if clock else datetime.now(UTC)
+        try:
+            _end_by_hand(ledger or default_ledger_path(), options.end_session, now, say)
+        except (RefusedError, OSError) as error:
+            say(str(error))
+            return 1
+
     try:
         guard = guard_from_environment(environment, ledger=ledger)
     except RefusedError as error:
@@ -110,20 +124,34 @@ def main(
         if options.outside_spend is not None:
             record_outside_spend(guard.ledger, options.outside_spend, now)
             say(f"recorded the outside spend of {month_of(now)}")
-        if options.end_session is not None:
-
-            def latest_end(session: Session) -> datetime:
-                # It cannot have run past its limit.
-                limit = timedelta(seconds=session.limit_seconds)
-                return min(now, session.started + limit)
-
-            end_session(guard.ledger, options.end_session, latest_end)
-            say(f"ended session {options.end_session}")
     except (RefusedError, OSError) as error:
         say(str(error))
         return 1
 
     return _report(guard, now, say, summary, rates)
+
+
+def _end_by_hand(
+    ledger: Path, session_id: str, now: datetime, say: Callable[[str], None]
+) -> None:
+    """Record that an open session ended now. Not at its limit: a session is left
+    open when its app may have outlived that, and the billing data may not hold
+    its last hours yet, so its ceiling is to count for 24 hours more (C53). The
+    guard errs on the side of refusing."""
+    overran: list[bool] = []
+
+    def end(session: Session) -> datetime:
+        overran.append(now - session.started > timedelta(seconds=session.limit_seconds))
+        return now
+
+    end_session(ledger, session_id, end)
+    say(f"ended session {session_id} as of now: its ceiling counts for 24 hours more")
+    if any(overran):
+        say(
+            "it was open past its limit: check Modal's billing for what its app "
+            "cost, and with the ledger reader add what passed the ceiling to "
+            "--outside-spend"
+        )
 
 
 def _report(
@@ -135,11 +163,13 @@ def _report(
 ) -> int:
     month = month_of(now)
     billing = isinstance(guard.reader, BillingSpendReader)
-    say(
-        f"budget {money(guard.budget.budget)}, reserve "
-        f"{money(guard.budget.reserve)}; reader: "
-        f"{'billing' if billing else 'ledger'} ({READER_VARIABLE})"
+    budget = guard.budget
+    limits = (
+        "budget not set"
+        if budget is None
+        else f"budget {money(budget.budget)}, reserve {money(budget.reserve)}"
     )
+    say(f"{limits}; reader: {'billing' if billing else 'ledger'} ({READER_VARIABLE})")
     say(f"ledger: {guard.ledger}")
 
     read: CostSummary | None = None
@@ -157,8 +187,8 @@ def _report(
                 f"{money(read.metered_cost)}, billed {money(read.billed_cost)}"
             )
 
-    spend: Decimal | None = None
     allowed = Decimal(0)
+    counted = False
     try:
         data = read_ledger(guard.ledger)
         check_clock(data, now)
@@ -178,11 +208,15 @@ def _report(
     except RefusedError as error:
         say(f"the guard would refuse every session: {error}")
     else:
-        left = max(guard.budget.spendable - spend, Decimal(0))
+        counted = True
         say(f"the month's spend, as the guard counts it: {money(spend)}")
-        # Down, so that a session of the figure shown is not refused.
-        allowed = left.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-        say(f"the guard would allow a session with a ceiling of up to ${allowed}")
+        if budget is None:
+            say(f"the guard would refuse every session: {BUDGET_NOT_SET}")
+        else:
+            left = max(budget.spendable - spend, Decimal(0))
+            # Down, so that a session of the figure shown is not refused.
+            allowed = left.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+            say(f"the guard would allow a session with a ceiling of up to ${allowed}")
 
     say(f"prices, checked {PRICES.checked} ({PRICES.source}), a second:")
     gpus = ", ".join(f"{gpu} ${price}" for gpu, price in PRICES.gpu.items())
@@ -192,7 +226,8 @@ def _report(
             say(f"Modal's rates now, to compare the prices with:\n{rates()}")
         except Exception as error:
             say(f"Modal's rates could not be read: {type(error).__name__}")
-    return 0 if allowed else 1
+    # With no budget there is no allowance to be at fault for.
+    return 0 if allowed or (counted and budget is None) else 1
 
 
 def _list(sessions: Sequence[Session], say: Callable[[str], None]) -> None:

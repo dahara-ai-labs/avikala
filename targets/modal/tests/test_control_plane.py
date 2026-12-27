@@ -20,8 +20,9 @@ import pytest
 from app_support import files
 from slm_ocr_modal import target_session
 from slm_ocr_modal.budget import create_ledger, read_ledger, target_resources
+from slm_ocr_modal.session import AppRow
 from slm_ocr_modal.target.settings import JOBS_DICT_VARIABLE, STOP_AT_VARIABLE
-from slm_ocr_modal.target_session import AppRow, ModalControlPlane
+from slm_ocr_modal.target_session import ModalControlPlane
 
 STUB_CLI = Path(__file__).with_name("app_list_cli.py")
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
@@ -153,6 +154,7 @@ def test_the_app_list_of_the_pinned_client_is_read_and_holds_this_project_s_apps
 
     assert control.app_list() == [
         AppRow("ap-ours", "slm-ocr-target", "deployed", "2"),
+        AppRow("ap-running", "slm-ocr-sglang-glm-ocr", "ephemeral", "1"),
         AppRow("ap-engine", "slm-ocr-vllm-glm-ocr", "stopped", "0"),
     ]
 
@@ -173,7 +175,8 @@ def test_the_app_list_is_read_whatever_the_terminal_s_colours(
 
     control = ModalControlPlane(cli=(sys.executable, str(STUB_CLI)))
 
-    assert [row.app_id for row in control.app_list()] == ["ap-ours", "ap-engine"]
+    ids = [row.app_id for row in control.app_list()]
+    assert ids == ["ap-ours", "ap-running", "ap-engine"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no process sessions")
@@ -277,7 +280,7 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
 
     code = target_session.main(
         [engine, *(["--deploy"] if deploy else [])],
-        {},
+        {"SLM_OCR_MODAL_BUDGET": "50"},
         out,
         control_plane=Quiet(),
         files=files,

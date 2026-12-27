@@ -1,6 +1,6 @@
 # The budget guard fails closed
 
-Every command that spends on Modal goes through a launcher that asks a budget guard first. The guard adds the most the session can be billed for, its **ceiling**, to what the month has already cost, and refuses when the sum would pass the budget less a reserve ($50 and $5 by default, D16). Whatever it cannot find out refuses. This is choice C53 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
+Every command that spends on Modal goes through a launcher that asks a budget guard first. The guard adds the most the session can be billed for, its **ceiling**, to what the month has already cost, and refuses when the sum would pass the budget less a reserve ($50 and $5 by default, D16; the budget's default is removed by the amendment below). Whatever it cannot find out refuses. This is choice C53 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
 
 ## What it rests on
 
@@ -22,3 +22,7 @@ Every command that spends on Modal goes through a launcher that asks a budget gu
 - A session that a killed launcher left open counts until the owner ends it with `just modal-spend --end-session`.
 - A raw `modal` command bypasses the guard, and costs outside the functions' containers are in no ceiling. [Running on Modal](../modal.md#what-the-guard-does-not-cover) lists what is not covered.
 - The price table is in the code, with its source and date, and has to be kept current by hand.
+
+## Amendment, 2026-12-27: the budget has no default
+
+The guard refuses until `SLM_OCR_MODAL_BUDGET` is set ([#219](https://github.com/daharalabs/slm-ocr-pipeline/issues/219)). The default of $50 was Modal's own workspace budget (D16, unchanged), while the budget agreed for a month's sessions can be lower: January's is $30 (C126, C184). A forgotten variable would then have allowed $45 where $25 was agreed. A default no higher than the agreed budget was the other choice; it would be wrong as soon as a month's figure changed. The reserve keeps its default of $5, which can only be 0 when it is set to 0. `just modal-spend`, which spends nothing, works without the budget.
