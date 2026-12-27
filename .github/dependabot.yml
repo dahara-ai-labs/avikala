@@ -49,6 +49,15 @@ updates:
     groups:
       docker-compose:
         patterns: ["*"]
+    ignore:
+      # The simulator's v1.2.0 image is a build of v1.0.2, older than v1.1.0:
+      # upstream renumbered its releases and kept the old tag
+      # (llm-d/llm-d-inference-sim#1053). The version is written without the
+      # tag's "v", which a version requirement cannot hold. Remove the rule once
+      # compose.yaml is past 1.2.0, or if upstream takes the tag down or
+      # publishes a real v1.2.0.
+      - dependency-name: llm-d/llm-d-inference-sim
+        versions: ["1.2.0"]
     commit-message:
       prefix: build
       include: scope
