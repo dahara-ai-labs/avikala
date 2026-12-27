@@ -1,0 +1,125 @@
+{
+  "number": 1,
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "page_header",
+      "label": "header",
+      "box": [0.0866, 0.0632, 0.362, 0.1109],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Fennick & Thole, joiners"}]}]
+    },
+    {
+      "id": "p1-2",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.7217, 0.0656, 0.9134, 0.1097],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "text",
+          "runs": [{"text": "The Old Sawmill, Ferry Road, Saltby SB3 1AL. Registered 5520143."}]
+        }
+      ]
+    },
+    {
+      "id": "p1-3",
+      "type": "title",
+      "label": "doc_title",
+      "box": [0.0866, 0.1555, 0.3148, 0.1808],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Invoice 2026-0318"}]}]
+    },
+    {
+      "id": "p1-4",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.0866, 0.193, 0.3355, 0.2252],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "For Aldous Tea Rooms, 31 Quay Parade, Saltby SB1 2RD"}]}]
+    },
+    {
+      "id": "p1-5",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.7098, 0.193, 0.9134, 0.2252],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Date 18 March 2026. To be paid by 17 April 2026."}]}]
+    },
+    {
+      "id": "p1-6",
+      "type": "table",
+      "label": "table",
+      "box": [0.0866, 0.2559, 0.9134, 0.5291],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "rows": 9,
+            "columns": 4,
+            "header_rows": 1,
+            "cells": [
+              {"row": 1, "column": 1, "text": "Item", "header": true},
+              {"row": 1, "column": 2, "text": "Quantity", "header": true},
+              {"row": 1, "column": 3, "text": "Price", "header": true},
+              {"row": 1, "column": 4, "text": "Amount", "header": true},
+              {"row": 2, "column": 1, "text": "Oak counter top, oiled, 2.4 m"},
+              {"row": 2, "column": 2, "text": "1"},
+              {"row": 2, "column": 3, "text": "684.00"},
+              {"row": 2, "column": 4, "text": "684.00"},
+              {"row": 3, "column": 1, "text": "Wall shelf in ash, 1.2 m"},
+              {"row": 3, "column": 2, "text": "6"},
+              {"row": 3, "column": 3, "text": "72.50"},
+              {"row": 3, "column": 4, "text": "435.00"},
+              {"row": 4, "column": 1, "text": "Shelf bracket, steel"},
+              {"row": 4, "column": 2, "text": "12"},
+              {"row": 4, "column": 3, "text": "8.75"},
+              {"row": 4, "column": 4, "text": "105.00"},
+              {"row": 5, "column": 1, "text": "Fitting on site, hours"},
+              {"row": 5, "column": 2, "text": "9"},
+              {"row": 5, "column": 3, "text": "46.00"},
+              {"row": 5, "column": 4, "text": "414.00"},
+              {"row": 6, "column": 1, "text": "Delivery within Saltby"},
+              {"row": 6, "column": 2, "text": "1"},
+              {"row": 6, "column": 3, "text": "35.00"},
+              {"row": 6, "column": 4, "text": "35.00"},
+              {"row": 7, "column": 1, "text": "Net total", "column_span": 3},
+              {"row": 7, "column": 4, "text": "1,673.00"},
+              {"row": 8, "column": 1, "text": "Tax at 20 %", "column_span": 3},
+              {"row": 8, "column": 4, "text": "334.60"},
+              {"row": 9, "column": 1, "text": "To pay", "column_span": 3},
+              {"row": 9, "column": 4, "text": "2,007.60"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1-7",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.0866, 0.5602, 0.6496, 0.6075],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "text",
+          "runs": [
+            {
+              "text": "Please pay into account 00820316, sort code 09-00-41, and give the number of the invoice. Timber stays ours until it is paid for. We mend what we made for ten years, so keep this page."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p1-8",
+      "type": "page_footer",
+      "label": "footer",
+      "box": [0.0866, 0.9209, 0.2773, 0.9393],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Thank you for asking us."}]}]
+    }
+  ],
+  "findings": []
+}
