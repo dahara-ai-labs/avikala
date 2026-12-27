@@ -17,6 +17,7 @@ element, marked ``whole_page``, with a block for each part of its text
 
 import gc
 import re
+import threading
 from collections import Counter
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
@@ -336,18 +337,32 @@ def by_page(result: Result) -> list[list[Read]]:
     return pages
 
 
+class _Pauses:
+    """How many are making objects now, so that the last to be done turns the
+    collector on again, whichever began first."""
+
+    lock = threading.Lock()
+    open = 0
+    was_enabled = False
+
+
 @contextmanager
 def uncollected() -> Generator[None]:
     """Without the collector of reference cycles, while very many objects are made
     that hold none: for a result of a hundred thousand elements it is most of the
     time it takes."""
-    enabled = gc.isenabled()
-    gc.disable()
+    with _Pauses.lock:
+        if not _Pauses.open:
+            _Pauses.was_enabled = gc.isenabled()
+            gc.disable()
+        _Pauses.open += 1
     try:
         yield
     finally:
-        if enabled:
-            gc.enable()
+        with _Pauses.lock:
+            _Pauses.open -= 1
+            if not _Pauses.open and _Pauses.was_enabled:
+                gc.enable()
 
 
 def page_of(number: int, elements: Sequence[Read]) -> Page:

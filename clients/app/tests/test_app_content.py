@@ -1,5 +1,6 @@
 """What was read on a page, as blocks (C310): text as data, never as markup."""
 
+import gc
 import json
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,7 @@ from typing import Any
 import pytest
 
 from slm_ocr.result import Result
-from slm_ocr_app.content import by_page, page_of, runs
+from slm_ocr_app.content import by_page, page_of, runs, uncollected
 from slm_ocr_app.shapes import MathRun, Page, TextRun
 
 GOLDEN = Path(__file__).resolve().parents[3] / "core" / "tests" / "golden"
@@ -504,3 +505,19 @@ def test_every_golden_result_has_its_pages() -> None:
         result = Result.model_validate_json(path.read_bytes())
         for number in range(1, len(result.pages) + 1):
             Page.model_validate(_page(result, number).model_dump())
+
+
+def test_the_collector_is_on_again_only_when_the_last_one_making_objects_is_done() -> (
+    None
+):
+    """Two requests can be answered at once, and end in either order."""
+    first, second = uncollected(), uncollected()
+    assert gc.isenabled()
+
+    first.__enter__()
+    second.__enter__()
+    first.__exit__(None, None, None)
+    assert not gc.isenabled()
+    second.__exit__(None, None, None)
+
+    assert gc.isenabled()
