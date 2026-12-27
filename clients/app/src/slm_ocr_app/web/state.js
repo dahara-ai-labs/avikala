@@ -6,7 +6,7 @@
  * apply is absent.
  *
  * @typedef {object} Engine
- * @property {"ready" | "not_answering" | "none"} state
+ * @property {"ready" | "starting" | "not_answering" | "none"} state
  * @property {string} host
  * @property {boolean} on_this_computer
  * @property {string} [command] What starts an engine that the app would find.
@@ -89,6 +89,20 @@ function noEngine(engine) {
 }
 
 /** @param {Engine} engine @returns {Cover} */
+function starting(engine) {
+  const next = engine.on_this_computer
+    ? "This page goes on by itself once it is ready."
+    : "Load this page again to ask once more.";
+  return {
+    title: [
+      ["The en", "gine ", BREAK, "is"],
+      ["start", "ing."],
+    ],
+    lead: `An engine loads its model before it can read. ${next}`,
+  };
+}
+
+/** @param {Engine} engine @returns {Cover} */
 function notAnswering(engine) {
   const next = engine.on_this_computer
     ? "An engine that is still starting does not answer yet; this page will notice when it does."
@@ -123,6 +137,14 @@ function withEngine({ engine, limits, keeps }) {
       status: { sign: "none", words: "No engine is running." },
       remote: elsewhere,
       cover: noEngine(engine),
+      keeps,
+    };
+  }
+  if (engine.state === "starting") {
+    return {
+      status: { sign: "none", words: "The engine is starting." },
+      remote: elsewhere,
+      cover: starting(engine),
       keeps,
     };
   }

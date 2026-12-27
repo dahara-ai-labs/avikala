@@ -58,6 +58,19 @@ for (const state of ["ready", "not_answering"]) {
   });
 }
 
+test("an engine that is loading its model is said to be starting", () => {
+  const known = engine("starting");
+
+  const { status, cover } = screen(known);
+
+  assert.deepEqual(status, { sign: "none", words: "The engine is starting." });
+  assert.equal(headline(cover.title), "The engine is starting.");
+  assert.match(cover.lead, /goes on by itself/);
+  assert.equal(cover.command, undefined);
+  // It is asked again until it is ready.
+  assert.equal(askAgainIn(known), 2000);
+});
+
 test("with no engine it shows the command that starts one", () => {
   const known = engine("none", {
     command: "just mac-engine glm-ocr",

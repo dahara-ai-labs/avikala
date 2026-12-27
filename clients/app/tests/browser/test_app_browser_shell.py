@@ -98,6 +98,7 @@ def test_the_key_reaches_the_server_in_the_one_header_alone(open_tab: Open) -> N
 _STATES = {
     "ready": "Drop a document here.",
     "no-engine": "No engine yet.",
+    "starting": "The engine is starting.",
     "not-answering": "No answer.",
     "remote": "Drop a document here.",
     "no-key": "No key here.",
@@ -113,7 +114,8 @@ _PANEL = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 27, 27)"}
 def test_a_state_shows_as_designed_in_both_themes(
     open_tab: Open, browser_name: str, state: str
 ) -> None:
-    with listening(503 if state == "not-answering" else 200) as engine:
+    status = {"starting": 503, "not-answering": 500}.get(state, 200)
+    with listening(status) as engine:
         address = EngineAddress(engine.url)
         if state == "no-engine":
             address = EngineAddress(nothing_listens())
@@ -206,6 +208,20 @@ def test_the_page_notices_an_engine_that_starts(open_tab: Open) -> None:
         expect(status).to_have_text("No engine is running.")
         with listening(200, port=port):
             expect(status).to_have_text(HERE)
+
+
+def test_the_page_goes_on_when_an_engine_has_loaded(open_tab: Open) -> None:
+    url = nothing_listens()
+    port = urlsplit(url).port
+    assert port
+    tab = open_tab()
+    heading = tab.page.get_by_role("heading", level=1)
+    with running(EngineAddress(url)) as app:
+        with listening(503, port=port):
+            _open(tab, app)
+            expect(heading).to_have_accessible_name("The engine is starting.")
+        with listening(200, port=port):
+            expect(heading).to_have_accessible_name("Drop a document here.")
 
 
 def test_the_theme_follows_the_system_until_it_is_switched(

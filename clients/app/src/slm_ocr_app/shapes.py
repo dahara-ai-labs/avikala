@@ -48,7 +48,8 @@ class Limits(Shape):
 
 
 class Engine(Shape):
-    state: Literal["ready", "not_answering", "none"]
+    state: Literal["ready", "starting", "not_answering", "none"]
+    """``starting``: it answers that it cannot read yet, as while it loads."""
     host: str
     on_this_computer: bool
     command: str | None = None

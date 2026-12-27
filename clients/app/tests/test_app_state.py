@@ -80,7 +80,15 @@ def test_no_command_is_given_where_the_local_engine_does_not_run(
     assert "command" not in _state(EngineAddress(nothing_listens()))["engine"]
 
 
-@pytest.mark.parametrize("status", [401, 404, 500, 503])
+@pytest.mark.parametrize("named", [False, True])
+def test_an_engine_that_is_loading_is_starting(named: bool) -> None:
+    with listening(503) as engine:
+        state = _state(EngineAddress(engine.url, named=named))
+
+    assert state["engine"]["state"] == "starting"
+
+
+@pytest.mark.parametrize("status", [401, 404, 500])
 @pytest.mark.parametrize("named", [False, True])
 def test_an_engine_that_is_not_ready_does_not_answer(status: int, named: bool) -> None:
     with listening(status) as engine:

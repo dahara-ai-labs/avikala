@@ -187,9 +187,12 @@ def download_bytes(
     return pins.download_size(profile)
 
 
-async def probe(address: EngineAddress) -> Literal["ready", "not_answering", "none"]:
-    """Ask the engine's ``/health``. ``none`` is that no engine was named and
-    nothing listens where the local one would.
+async def probe(
+    address: EngineAddress,
+) -> Literal["ready", "starting", "not_answering", "none"]:
+    """Ask the engine's ``/health``. ``starting`` is that it answers 503, as
+    llama-server does while it loads its model; ``none``, that no engine was named
+    and nothing listens where the local one would.
 
     The request goes to the address and nowhere else: no proxy of the
     environment, and no redirect. What is answered is not read.
@@ -208,6 +211,8 @@ async def probe(address: EngineAddress) -> Literal["ready", "not_answering", "no
             ) as client,
             client.stream("GET", "/health") as answer,
         ):
+            if answer.status_code == 503:
+                return "starting"
             return "ready" if answer.is_success else "not_answering"
     except httpx.ConnectError:
         return "not_answering" if address.named else "none"
