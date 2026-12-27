@@ -56,12 +56,12 @@ class Table:
 
     caption: str
 
-    closed: bool
-    """Whether the text ends what it starts: an HTML table has its end tag, and
-    a Markdown table that ends its rows with ``|`` ends the last one so."""
-
     overhanging: tuple[int, ...]
     """The rows of the cells whose ``rowspan`` ran past the last row."""
+
+    clipped: tuple[int, ...]
+    """The rows of the cells whose ``colspan`` ran into a cell from above. Such
+    a cell ends before it: no two cells cover one place."""
 
     @cached_property
     def _places(self) -> dict[tuple[int, int], Cell]:
@@ -114,7 +114,6 @@ def read_table(text: str, text_format: TextFormat) -> Table | None:
     return None
 
 
-_END_OF_TABLE = re.compile(r"</table\s*>\s*\Z", re.IGNORECASE)
 # The space of HTML, so that a space that does not break a line, as between the
 # thousands of a number, stays as read.
 _SPACE = re.compile(r"[ \t\n\f\r]+")
@@ -200,9 +199,7 @@ def _from_html(html: str) -> Table | None:
     parser.feed(reduce_table_html(html))
     parser.close()
     return _placed(
-        parser.rows,
-        caption=_SPACE.sub(" ", "".join(parser.caption)).strip(),
-        closed=_END_OF_TABLE.search(html) is not None,
+        parser.rows, caption=_SPACE.sub(" ", "".join(parser.caption)).strip()
     )
 
 
@@ -237,18 +234,10 @@ def _from_markdown(markdown: str) -> Table | None:
         [_Written(field, 1, 1, header=number == 0) for field in _fields(line)]
         for number, line in enumerate([lines[at], *body])
     ]
-    closed = not (
-        body
-        and lines[at].endswith("|")
-        and all(line.endswith("|") for line in body[:-1])
-        and not body[-1].endswith("|")
-    )
-    return _placed(rows, caption="", closed=closed)
+    return _placed(rows, caption="")
 
 
-def _placed(
-    rows: Sequence[Sequence[_Written]], *, caption: str, closed: bool
-) -> Table | None:
+def _placed(rows: Sequence[Sequence[_Written]], *, caption: str) -> Table | None:
     """The table of ``rows``, each cell in the first place of its row that no
     cell from above covers."""
     if not any(rows) or len(rows) > MAX_ROWS:
@@ -256,6 +245,7 @@ def _placed(
     covered: set[tuple[int, int]] = set()
     cells: list[Cell] = []
     overhanging: list[int] = []
+    clipped: list[int] = []
     for row, written in enumerate(rows):
         column = 0
         for cell in written:
@@ -264,20 +254,29 @@ def _placed(
             row_span = min(cell.row_span, len(rows) - row)
             if row_span < cell.row_span:
                 overhanging.append(row)
-            if (
-                column + cell.column_span > MAX_COLUMNS
-                or len(covered) + row_span * cell.column_span > MAX_PLACES
+            if column + cell.column_span > MAX_COLUMNS:
+                return None
+            # A cell from above that covers a place of a later row of this cell
+            # covers one of its first row too, so that row alone is looked at.
+            column_span = 1
+            while (
+                column_span < cell.column_span
+                and (row, column + column_span) not in covered
             ):
+                column_span += 1
+            if column_span < cell.column_span:
+                clipped.append(row)
+            if len(covered) + row_span * column_span > MAX_PLACES:
                 return None
             covered.update(
                 (down, across)
                 for down in range(row, row + row_span)
-                for across in range(column, column + cell.column_span)
+                for across in range(column, column + column_span)
             )
             cells.append(
-                Cell(row, column, row_span, cell.column_span, cell.text, cell.header)
+                Cell(row, column, row_span, column_span, cell.text, cell.header)
             )
-            column += cell.column_span
+            column += column_span
     header_rows = 0
     for written in rows:
         if not written or not all(cell.header for cell in written):
@@ -289,6 +288,6 @@ def _placed(
         column_count=max(column for _, column in covered) + 1,
         header_rows=header_rows,
         caption=caption,
-        closed=closed,
         overhanging=tuple(overhanging),
+        clipped=tuple(clipped),
     )

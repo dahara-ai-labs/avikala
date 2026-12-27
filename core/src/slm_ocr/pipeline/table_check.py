@@ -1,28 +1,37 @@
 """Checks of the tables of a result: their shape, and the totals they state.
 
-``check_result`` is the library function; ``check_table`` checks one table. The
-checks read and never change the text. A check that would often be wrong about a
-sound table is not made, and where one cannot tell, it says so:
+``check_result`` is the library function; ``check_table`` checks one table. They
+read and never change the text. A false mark costs more than a missed fault, so a
+rule marks only what the table itself makes plain, and everything else is left
+alone or ``not_judged``.
 
-- **Shape.** A row with another number of columns than most rows, a header that
-  does not fit the body, a table that seems cut off, and two numbers in one cell
-  of a column of single numbers. A row of one cell is a section or note row and
-  is not judged.
-- **Totals.** Only a total that the table states, by a row whose label says so
-  or a column whose heading does. The answer is ``holds``, ``does_not_hold`` or
-  ``not_judged``. A total that does not add up can be the document's own
-  mistake, and the wording says no more than that.
+A **finding** says that something is wrong:
 
-Numbers are read by ``numbers``, and compared as ``Decimal``. No message quotes
-the document's words, only its numbers.
+- a row with another number of columns than most rows, a header that does not fit
+  the body, a table that seems cut off, a span over a cell from above, and a row
+  of which every amount is two amounts;
+- a total that does not add up.
+
+A **total** is checked only where the table states one, by a row whose label says
+so or a column headed by no more than that it is one. It ``holds``, or it
+``does_not_hold`` (which is also a finding), or it is ``not_judged``. It does not
+hold only if it is one plain sum of the values above or beside it and every other
+reading is ruled out: see ``_why_not``. A total that does not add up can be the
+document's own mistake.
+
+No message quotes the document's words, only its numbers. Work is bounded: a
+table past the limits of ``table_grid`` is not read, and past ``_MAX_TOTAL_CELLS``
+a stated total is ``not_judged``.
 """
 
+import logging
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from functools import cached_property
 from itertools import accumulate
 
 from pydantic import BaseModel, ConfigDict
@@ -37,10 +46,15 @@ from slm_ocr.pipeline.numbers import (
 from slm_ocr.pipeline.table_grid import Cell, Table, read_table
 from slm_ocr.result import Element, ElementStatus, ElementType, Result, TextFormat
 
-# Past these, a table's totals are not judged, which bounds the work on a table.
-_MAX_TOTAL_ROWS = 100
+_log = logging.getLogger(__name__)
+
+# The stated totals of a table that are judged, and its total columns. With the
+# limits of the grid, they bound the work on a table.
+_MAX_TOTAL_CELLS = 200
 _MAX_TOTAL_COLUMNS = 8
-_MAX_COLUMNS_WITH_A_TOTAL_COLUMN = 40
+
+# No label, heading or cell of two numbers is longer.
+_MAX_WORDS_CHARACTERS = 100
 
 _TOTAL_WORDS = (
     "total|totals|subtotal|sub-total|sub total|grand total|sum|summe|zwischensumme"
@@ -55,23 +69,37 @@ _NAMED_TOTAL = re.compile(
     r"|.+ (?:total|totals|subtotal|sub-total)"
 )
 
-# What says that values are not to be added: in the heading of their column, in
-# the label of a row among them, and in the label of the total itself.
-_NOT_ADDED_HEADING = re.compile(
-    r"%|percent|price|\brate\b|\bavg\b|average|\bmean\b|median|\byear\b|\bdate\b"
-    r"|\bage\b|ratio|margin|\bper\b|\bid\b|\bcode\b|#|balance|cumulative|index"
-    r"|score|\brank\b|growth|\bmax\b|\bmin\b"
+# Words that say values are not to be added. A list of words cannot be complete,
+# so no rule rests on one alone.
+_RATIO_WORDS = (
+    r"%|percent|prozent|pourcentage|\bshare\b|anteil|\brates?\b|ratio|\bper\b|/"
+    r"|price|preis|prix|precio|prijs|prezzo|average|\bavg\b|\bmean\b|median"
+    r"|durchschnitt|schnitt|moyenne|promedio|gemiddeld|yield|density"
 )
+_NOT_ADDED_HEADING = re.compile(
+    rf"{_RATIO_WORDS}|\byear\b|\bdate\b|\bage\b|margin|\bid\b|\bcode\b|#|balance"
+    r"|cumulative|index|score|\brank\b|growth|\bmax\b|\bmin\b|\btop \d|selected"
+    r"|largest|\bmain\b|\bmajor\b|\brange\b|\bwas\b|\btime\b|duration|\bhh\b"
+)
+_NOT_ADDED_ACROSS = re.compile(r"qty|quantity|menge|hours|units")
+# In the label of a row among those of a total.
 _NOT_ADDED_ROW = re.compile(
-    r"of which|thereof|includ|\bincl\b|\bexcl|\bless\b|minus|deduct|discount"
-    r"|\bnet\b|gross|profit|margin|balance|average|\bmean\b|median|opening"
-    r"|closing|brought|carried|forward|cumulative|\bpaid\b|deposit|refund"
-    r"|\bcredit|\brate\b|\bper\b|ratio|ebit"
+    rf"{_RATIO_WORDS}|of which|thereof|davon|\bdont\b|waarvan|di cui|includ|\bin[ck]l"
+    r"|enthalten|\bexcl|\bless\b|minus|abz[uü]g|deduct|discount|rebate|voucher"
+    r"|coupon|skonto|rabatt|remise|ristourne|descuento|sconto|korting|refund"
+    r"|\bcredit|\bpaid\b|deposit|advance|received|\bdue\b|\btax|withh|\bvat\b"
+    r"|mwst|\bust\b|\btva\b|\biva\b|\bbtw\b|\bgst\b|provision|depreciation"
+    r"|amorti[sz]|impairment|allowance|\bmemo\b|\bnote\b|\bitems?\b|\bcount\b"
+    r"|number of|\bno\. of\b|\bqty\b|quantity|\bhours\b|\bpoints\b|\bnet\b|gross"
+    r"|profit|margin|balance|opening|closing|brought|carried|forward|cumulative"
+    r"|ebit"
 )
 _NOT_ADDED_TOTAL = re.compile(
-    r"%|\bnet\b|average|return|comprehensive|\bper\b|ratio|yield|\brate\b|includ"
-    r"|\bincl\b|\bexcl|of which"
+    rf"{_RATIO_WORDS}|\bnet\b|return|comprehensive|includ|\bin[ck]l|\bexcl|of which"
+    r"|\btop \d"
 )
+# A row whose cells hold two values on purpose.
+_PAIRS = re.compile(r"range|\bmin\b|\bmax\b|\bwas\b|\bnow\b|\bfrom\b|\bto\b|\bbis\b")
 _CURRENCY_CODE = re.compile(r"USD|EUR|GBP|INR|JPY|CHF|CNY|AUD|CAD|SGD")
 
 _MAY_BE = "The document may itself be wrong, or a figure may have been misread"
@@ -81,6 +109,7 @@ class Reason(StrEnum):
     ROW_LENGTH = "row_length"
     HEADER_MISMATCH = "header_mismatch"
     CUT_OFF = "cut_off"
+    SPAN_OVERLAP = "span_overlap"
     TWO_NUMBERS = "two_numbers"
     TOTAL_DOES_NOT_ADD_UP = "total_does_not_add_up"
 
@@ -106,8 +135,8 @@ class _Model(BaseModel):
 
 
 class TableFinding(_Model):
-    """Something of a table that is probably wrong. Rows and columns are
-    counted from 1."""
+    """Something of a table that is wrong. Rows and columns are counted from
+    1."""
 
     reason: Reason
     rows: tuple[int, ...]
@@ -168,52 +197,43 @@ class Report(_Model):
 
     not_read: tuple[str, ...]
     """The elements that hold a table, or are one, that was not checked: failed,
-    empty, too large, or part of a whole page's text."""
+    empty, too large, part of a whole page's text, or one the check failed on."""
 
     findings: tuple[Finding, ...]
     totals: tuple[Total, ...]
 
 
-class TableSummary(_Model):
-    """The counts of a ``Report``, with no text of the document."""
-
-    tables: int
-    not_read: int
-    findings: dict[Reason, int]
-    totals: dict[Answer, int]
-
-
 def check_result(result: Result) -> Report:
-    """Check every table of ``result``."""
+    """Check every table of ``result``. It raises for no table's text."""
     findings: list[Finding] = []
     totals: list[Total] = []
     not_read: list[str] = []
     tables = 0
     for element in sorted(result.elements, key=lambda element: element.reading_order):
-        table = None
-        if _is_table(element):
-            table = read_table(
-                element.text or "", element.text_format or TextFormat.HTML
-            )
-            if table is None:
-                not_read.append(element.id)
-        elif _holds_a_table(element):
+        try:
+            found = _checked_element(element)
+        except _NotReadError:
             not_read.append(element.id)
-        if table is None:
+            continue
+        except Exception as error:
+            # The type alone: a message could quote the document.
+            _log.warning("a table could not be checked: %s", type(error).__name__)
+            not_read.append(element.id)
+            continue
+        if found is None:
             continue
         tables += 1
-        checked = check_table(table)
         place = {
             "element_id": element.id,
             "page": element.page,
             "bounding_box": element.bounding_box,
         }
         findings += (
-            Finding.model_validate(found.model_dump() | place)
-            for found in checked.findings
+            Finding.model_validate(finding.model_dump() | place)
+            for finding in found.findings
         )
         totals += (
-            Total.model_validate(total.model_dump() | place) for total in checked.totals
+            Total.model_validate(total.model_dump() | place) for total in found.totals
         )
     return Report(
         tables=tables,
@@ -223,13 +243,21 @@ def check_result(result: Result) -> Report:
     )
 
 
-def summarise(report: Report) -> TableSummary:
-    return TableSummary(
-        tables=report.tables,
-        not_read=len(report.not_read),
-        findings=dict(Counter(finding.reason for finding in report.findings)),
-        totals=dict(Counter(total.answer for total in report.totals)),
-    )
+def _checked_element(element: Element) -> TableChecked | None:
+    """What was found in the table that ``element`` is; ``None`` if it holds no
+    table. Raises ``_NotReadError`` if it holds one that cannot be read."""
+    if _is_table(element):
+        table = read_table(element.text or "", element.text_format or TextFormat.HTML)
+        if table is None:
+            raise _NotReadError
+        return check_table(table)
+    if _holds_a_table(element):
+        raise _NotReadError
+    return None
+
+
+class _NotReadError(Exception):
+    pass
 
 
 def _is_table(element: Element) -> bool:
@@ -252,14 +280,15 @@ def _holds_a_table(element: Element) -> bool:
 
 def check_table(table: Table) -> TableChecked:
     """Check one table."""
-    totals = [*_row_totals(table), *_column_totals(table)]
-    findings = [*_shape(table), *_two_numbers(table)]
-    findings += (_does_not_add_up(total) for total in totals if _is_wrong(total))
+    reading = _Reading(table)
+    totals = [*_row_totals(reading), *_column_totals(reading)]
+    findings = [*_shape(reading), *_two_numbers(reading)]
+    findings += (
+        _does_not_add_up(total)
+        for total in totals
+        if total.answer is Answer.DOES_NOT_HOLD
+    )
     return TableChecked(findings=tuple(findings), totals=tuple(totals))
-
-
-def _is_wrong(total: TableTotal) -> bool:
-    return total.answer is Answer.DOES_NOT_HOLD
 
 
 def _does_not_add_up(total: TableTotal) -> TableFinding:
@@ -290,160 +319,16 @@ def _named(what: str, numbers: Sequence[int]) -> str:
     return f"{what}s {', '.join(others)} and {last}"
 
 
-# Shape.
-
-
-def _cells_in(table: Table, row: int) -> set[tuple[int, int]]:
-    """The cells that cover places of ``row``, by where each starts."""
-    cells = (table.at(row, column) for column in range(table.column_count))
-    return {(cell.row, cell.column) for cell in cells if cell is not None}
-
-
-def _stops_at_a_label(table: Table) -> bool:
-    """Whether the last row is one cell that says a total and no more."""
-    last = [cell for cell in table.cells if cell.row == table.row_count - 1]
-    return (
-        table.column_count > 1
-        and len(last) == 1
-        and last[0].column_span == 1
-        and _total_label(last[0].text) == "bare"
-    )
-
-
-def _shape(table: Table) -> Iterable[TableFinding]:
-    if not table.closed:
-        yield TableFinding(
-            reason=Reason.CUT_OFF,
-            rows=(table.row_count,),
-            columns=(),
-            message="The table's text stops before its end: rows may be missing.",
-            expected="the end of the table",
-            found="none",
-        )
-    for row in sorted(set(table.overhanging)):
-        yield TableFinding(
-            reason=Reason.CUT_OFF,
-            rows=(row + 1,),
-            columns=(),
-            message=f"A cell in row {row + 1} spans more rows than the table has: "
-            "rows may be missing.",
-            expected="as many rows as the cell spans",
-            found="fewer",
-        )
-    if _stops_at_a_label(table):
-        yield TableFinding(
-            reason=Reason.CUT_OFF,
-            rows=(table.row_count,),
-            columns=(),
-            message="The last row is the label of a total with no value: the table "
-            "may be cut off.",
-            expected="a value",
-            found="none",
-        )
-    widths = table.widths
-    # A row that one cell covers is a section or note row, or an empty one.
-    judged = [row for row in range(table.row_count) if len(_cells_in(table, row)) > 1]
-    if len(judged) < 2:
-        return
-    counts = Counter(widths[row] for row in judged)
-    common = max(counts, key=lambda width: (counts[width], width))
-    odd = [row for row in judged if widths[row] != common]
-    if odd and counts[common] * 2 <= len(judged):
-        yield TableFinding(
-            reason=Reason.ROW_LENGTH,
-            rows=tuple(row + 1 for row in odd),
-            columns=(),
-            message="The rows have no common length: cells may be missing or added.",
-            expected=f"{common} columns",
-            found="rows of several lengths",
-        )
-        return
-    for row in odd:
-        short = widths[row] < common
-        if row < table.header_rows:
-            reason = Reason.HEADER_MISMATCH
-            message = (
-                f"Header row {row + 1} has {widths[row]} columns where most rows "
-                f"have {common}: the headings may not stand over their values."
-            )
-        elif short and row == table.row_count - 1:
-            reason = Reason.CUT_OFF
-            message = (
-                f"The last row has {widths[row]} columns where most rows have "
-                f"{common}: the table may be cut off."
-            )
-        else:
-            reason = Reason.ROW_LENGTH
-            message = (
-                f"Row {row + 1} has {widths[row]} columns where most rows have "
-                f"{common}: a cell may be missing or added, or two read as one."
-            )
-        yield TableFinding(
-            reason=reason,
-            rows=(row + 1,),
-            columns=(),
-            message=message,
-            expected=f"{common} columns",
-            found=f"{widths[row]} columns",
-        )
-
-
-def _strong_form(token: str) -> tuple[int] | None:
-    """The decimal places of ``token``, if it is a number that is written with a
-    mark, as an amount is."""
-    number = read_number(token)
-    if number is None or not ("," in token or "." in token):
-        return None
-    return (3,) if isinstance(number, Ambiguous) else (number.places,)
-
-
-def _are_two_numbers(text: str) -> bool:
-    tokens = text.split()
-    if len(tokens) < 2 or read_number(text) is not None:
-        return False
-    # A number in brackets after one that is not is a comparison, not a second
-    # row.
-    if not tokens[0].startswith("(") and any(
-        token.startswith("(") for token in tokens[1:]
-    ):
-        return False
-    forms = {_strong_form(token) for token in tokens}
-    return len(forms) == 1 and None not in forms
-
-
-def _two_numbers(table: Table) -> Iterable[TableFinding]:
-    columns: dict[int, list[Cell]] = {}
-    for cell in table.cells:
-        if not cell.header and cell.column_span == 1:
-            columns.setdefault(cell.column, []).append(cell)
-    for column, cells in sorted(columns.items()):
-        doubled = [cell for cell in cells if _are_two_numbers(cell.text)]
-        single = sum(read_number(cell.text) is not None for cell in cells)
-        if not doubled or single < 2 or single <= len(doubled):
-            continue
-        for cell in doubled:
-            yield TableFinding(
-                reason=Reason.TWO_NUMBERS,
-                rows=(cell.row + 1,),
-                columns=(column + 1,),
-                message=f"Row {cell.row + 1}, column {column + 1} holds more than one "
-                "number where the rest of the column has one: two rows may have been "
-                "read as one.",
-                expected="one number",
-                found=f"{len(cell.text.split())} numbers",
-            )
-
-
-# Totals.
-
-
 def _words(text: str) -> str:
     """``text`` as a label or heading is compared."""
+    text = text[:_MAX_WORDS_CHARACTERS]
     return " ".join(text.lower().split()).strip(" :*.†‡¹²³")
 
 
 def _total_label(text: str) -> str | None:
     """``bare`` or ``named`` if ``text`` says that it labels a total."""
+    if len(text) > _MAX_WORDS_CHARACTERS:
+        return None
     words = _words(text)
     if _BARE_TOTAL.fullmatch(words):
         return "bare"
@@ -452,73 +337,13 @@ def _total_label(text: str) -> str | None:
     return None
 
 
-@dataclass(frozen=True)
-class _Label:
-    text: str
-    column: int
-
-
-def _labels(table: Table) -> dict[int, _Label]:
-    """For each row, its first cell that states something and is no number."""
-    labels: dict[int, _Label] = {}
-    for cell in table.cells:
-        if (
-            cell.row not in labels
-            and not is_blank(cell.text)
-            and read_number(cell.text) is None
-        ):
-            labels[cell.row] = _Label(cell.text, cell.column)
-    return labels
-
-
 def _is_year(text: str) -> bool:
     return re.fullmatch(r"(?:19|20)[0-9]{2}", text) is not None
 
 
-def _heading_rows(table: Table) -> int:
-    """The header rows, or in a table that marks none, the rows at the top with
-    no number but years."""
-    if table.header_rows:
-        return table.header_rows
-    with_values = (
-        cell.row
-        for cell in table.cells
-        if read_number(cell.text) is not None and not _is_year(cell.text)
-    )
-    return next(with_values, table.row_count)
-
-
-def _first_row_to_add(table: Table) -> int:
-    """The first row after the header rows, or in a table that marks none, after
-    the rows at the top with no number at all."""
-    if table.header_rows:
-        return table.header_rows
-    with_numbers = (
-        cell.row for cell in table.cells if read_number(cell.text) is not None
-    )
-    return next(with_numbers, table.row_count)
-
-
-def _headings(table: Table, column: int) -> list[str]:
-    cells = (table.at(row, column) for row in range(_heading_rows(table)))
-    return [cell.text for cell in cells if cell is not None]
-
-
-def _mixes_currencies(table: Table) -> bool:
-    """Whether a column lists several currencies, so that no sum of the table's
-    other columns can be trusted."""
-    codes: dict[int, set[str]] = {}
-    for cell in table.cells:
-        if _CURRENCY_CODE.fullmatch(cell.text):
-            codes.setdefault(cell.column, set()).add(cell.text)
-    return any(len(found) > 1 for found in codes.values())
-
-
+# What one place holds for a sum: a number, nothing, or what cannot be read.
 @dataclass(frozen=True)
 class _Value:
-    """What one place holds for a sum: a number, nothing, or what cannot be
-    read."""
-
     number: Number | None = None
     unreadable: bool = False
 
@@ -527,47 +352,349 @@ _NOTHING = _Value()
 _UNREADABLE = _Value(unreadable=True)
 
 
-def _value(table: Table, row: int, column: int, mark: str) -> _Value:
-    """What the place adds to a sum. A cell that spans counts once, where it
-    starts."""
-    cell = table.at(row, column)
-    if cell is None or cell.row != row or is_blank(cell.text):
-        return _NOTHING
-    number = read_number(cell.text, decimal_mark=mark)
-    if cell.column != column:
-        # A number over several columns belongs to no one of them for certain.
-        return _NOTHING if number is None else _UNREADABLE
-    if not isinstance(number, Number):
-        return _UNREADABLE
-    return _Value(number)
+@dataclass(frozen=True)
+class _Label:
+    text: str
+    column: int
 
 
-def _marks(table: Table) -> tuple[str, ...]:
-    """The decimal marks to read the table's ambiguous numbers with: the one it
-    shows, or else each, so that no answer rests on a guess."""
-    shown = decimal_mark_of(cell.text for cell in table.cells)
-    if shown:
-        return (shown,)
-    if any(isinstance(read_number(cell.text), Ambiguous) for cell in table.cells):
-        return (".", ",")
-    return (".",)
+class _Reading:
+    """A table with what the checks ask of it more than once."""
+
+    def __init__(self, table: Table) -> None:
+        self.table = table
+        self._marks: dict[int, tuple[str, ...]] = {}
+        self._values: dict[tuple[int, str], list[_Value]] = {}
+
+    @cached_property
+    def rows(self) -> list[list[Cell]]:
+        """The cells that start in each row."""
+        rows: list[list[Cell]] = [[] for _ in range(self.table.row_count)]
+        for cell in self.table.cells:
+            rows[cell.row].append(cell)
+        return rows
+
+    @cached_property
+    def covering(self) -> list[int]:
+        """For each row, the cells that cover a place of it."""
+        covering = [0] * self.table.row_count
+        for cell in self.table.cells:
+            for row in range(cell.row, cell.row + cell.row_span):
+                covering[row] += 1
+        return covering
+
+    @cached_property
+    def labels(self) -> dict[int, _Label]:
+        """For each row, its first cell that states something and is no
+        number."""
+        labels: dict[int, _Label] = {}
+        for cell in self.table.cells:
+            if (
+                cell.row not in labels
+                and not is_blank(cell.text)
+                and read_number(cell.text) is None
+            ):
+                labels[cell.row] = _Label(cell.text, cell.column)
+        return labels
+
+    @cached_property
+    def first_row_to_add(self) -> int:
+        """The first row after the header rows, or in a table that marks none,
+        after the rows at the top with no number at all."""
+        if self.table.header_rows:
+            return self.table.header_rows
+        with_numbers = (
+            cell.row for cell in self.table.cells if read_number(cell.text) is not None
+        )
+        return next(with_numbers, self.table.row_count)
+
+    @cached_property
+    def heading_rows(self) -> int:
+        """The header rows, or in a table that marks none, the rows at the top
+        with no number but years."""
+        if self.table.header_rows:
+            return self.table.header_rows
+        with_values = (
+            cell.row
+            for cell in self.table.cells
+            if read_number(cell.text) is not None and not _is_year(cell.text)
+        )
+        return next(with_values, self.table.row_count)
+
+    @cached_property
+    def headings(self) -> list[list[str]]:
+        """For each column, the texts of the heading rows over it."""
+        headings: list[list[str]] = [[] for _ in range(self.table.column_count)]
+        for cell in self.table.cells:
+            if cell.row < self.heading_rows:
+                for column in range(cell.column, cell.column + cell.column_span):
+                    headings[column].append(cell.text)
+        return headings
+
+    def heading(self, columns: Iterable[int]) -> str:
+        return " ".join(
+            _words(text) for column in columns for text in self.headings[column]
+        )
+
+    @cached_property
+    def mixes_currencies(self) -> bool:
+        """Whether a column lists several currencies, so that no sum of the
+        table's other columns can be trusted."""
+        codes: dict[int, set[str]] = {}
+        for cell in self.table.cells:
+            if _CURRENCY_CODE.fullmatch(cell.text):
+                codes.setdefault(cell.column, set()).add(cell.text)
+        return any(len(found) > 1 for found in codes.values())
+
+    def marks(self, column: int) -> tuple[str, ...]:
+        """The decimal marks to read the ambiguous numbers of ``column`` with:
+        the one the column shows, or else each, so that no answer rests on a
+        guess. One under which the column would be written to different numbers
+        of places, where the other writes it to one, is not a reading of it."""
+        if column not in self._marks:
+            self._marks[column] = self._marks_of(column)
+        return self._marks[column]
+
+    def _marks_of(self, column: int) -> tuple[str, ...]:
+        if shown := decimal_mark_of(self.table, [column]):
+            return (shown,)
+        texts = [
+            cell.text
+            for cell in self.table.cells
+            if cell.column == column and cell.row >= self.table.header_rows
+        ]
+        if not any(isinstance(read_number(text), Ambiguous) for text in texts):
+            return (".",)
+        even = tuple(
+            mark
+            for mark in (".", ",")
+            if len(
+                {
+                    number.places
+                    for text in texts
+                    if isinstance(
+                        number := read_number(text, decimal_mark=mark), Number
+                    )
+                }
+            )
+            == 1
+        )
+        return even or (".", ",")
+
+    def values(self, column: int, mark: str) -> list[_Value]:
+        """What each row adds to a sum of ``column``. A cell that spans counts
+        once, where it starts."""
+        if (column, mark) not in self._values:
+            self._values[column, mark] = [
+                self._value(row, column, mark) for row in range(self.table.row_count)
+            ]
+        return self._values[column, mark]
+
+    def _value(self, row: int, column: int, mark: str) -> _Value:
+        cell = self.table.at(row, column)
+        if cell is None or cell.row != row or is_blank(cell.text):
+            return _NOTHING
+        number = read_number(cell.text, decimal_mark=mark)
+        if cell.column != column:
+            # A number over several columns belongs to no one of them for certain.
+            return _NOTHING if number is None else _UNREADABLE
+        if not isinstance(number, Number):
+            return _UNREADABLE
+        return _Value(number)
 
 
-def _plain(value: Decimal) -> str:
-    return f"{value:f}"
+# Shape.
 
 
-def _total(numbers: Iterable[Number]) -> Decimal:
-    return sum((number.value for number in numbers), Decimal(0))
+def _finding(
+    reason: Reason,
+    row: int,
+    message: str,
+    *,
+    expected: str,
+    found: str,
+    columns: tuple[int, ...] = (),
+) -> TableFinding:
+    return TableFinding(
+        reason=reason,
+        rows=(row + 1,),
+        columns=columns,
+        message=message,
+        expected=expected,
+        found=found,
+    )
 
 
-def _within_rounding(
-    stated: Number, numbers: Sequence[Number], difference: Decimal
-) -> bool:
-    """Whether figures that are each rounded to the places printed can differ by
-    ``difference``."""
-    places = min(number.places for number in (stated, *numbers))
-    return abs(difference) <= Decimal(len(numbers)).scaleb(-places) / 2
+def _shape(reading: _Reading) -> Iterable[TableFinding]:
+    table = reading.table
+    for row in sorted(set(table.clipped)):
+        yield _finding(
+            Reason.SPAN_OVERLAP,
+            row,
+            f"A cell in row {row + 1} spans columns that a cell from above covers: "
+            "the merged cells are wrong.",
+            expected="cells that do not overlap",
+            found="two cells over one place",
+        )
+    for row in sorted(set(table.overhanging)):
+        yield _finding(
+            Reason.CUT_OFF,
+            row,
+            f"A cell in row {row + 1} spans more rows than the table has: rows may "
+            "be missing.",
+            expected="as many rows as the cell spans",
+            found="fewer",
+        )
+    last = reading.rows[-1]
+    if (
+        table.column_count > 1
+        and len(last) == 1
+        and last[0].column_span == 1
+        and _total_label(last[0].text) == "bare"
+    ):
+        yield _finding(
+            Reason.CUT_OFF,
+            table.row_count - 1,
+            "The last row is the label of a total with no value: the table may be "
+            "cut off.",
+            expected="a value",
+            found="none",
+        )
+    yield from _lengths(reading)
+
+
+def _has_values(reading: _Reading, row: int) -> bool:
+    """Whether ``row`` holds a number after its first cell, as a row of a table
+    does and a note does not."""
+    return any(read_number(cell.text) is not None for cell in reading.rows[row][1:])
+
+
+def _lengths(reading: _Reading) -> Iterable[TableFinding]:
+    table = reading.table
+    widths = table.widths
+    # A row that one cell covers is a section or note row, or an empty one.
+    judged = [row for row in range(table.row_count) if reading.covering[row] > 1]
+    if len(judged) < 2:
+        return
+    counts = Counter(widths[row] for row in judged)
+    common = max(counts, key=lambda width: (counts[width], width))
+    odd = [row for row in judged if widths[row] != common]
+    if odd and counts[common] * 2 <= len(judged):
+        if rows := [row + 1 for row in odd if _has_values(reading, row)]:
+            yield TableFinding(
+                reason=Reason.ROW_LENGTH,
+                rows=tuple(rows),
+                columns=(),
+                message="The rows have no common length: cells may be missing or "
+                "added.",
+                expected=f"{common} columns",
+                found="rows of several lengths",
+            )
+        return
+    for row in odd:
+        found = f"{widths[row]} columns"
+        expected = f"{common} columns"
+        if row < table.header_rows:
+            # Only the row of headings directly over the body, one column out: a
+            # title over several columns is no fault of the reading.
+            if row == table.header_rows - 1 and abs(widths[row] - common) == 1:
+                yield _finding(
+                    Reason.HEADER_MISMATCH,
+                    row,
+                    f"Header row {row + 1} has {widths[row]} columns where most rows "
+                    f"have {common}: the headings may not stand over their values.",
+                    expected=expected,
+                    found=found,
+                )
+        elif not _has_values(reading, row):
+            continue
+        elif widths[row] < common and row == table.row_count - 1:
+            yield _finding(
+                Reason.CUT_OFF,
+                row,
+                f"The last row has {widths[row]} columns where most rows have "
+                f"{common}: the table may be cut off.",
+                expected=expected,
+                found=found,
+            )
+        else:
+            yield _finding(
+                Reason.ROW_LENGTH,
+                row,
+                f"Row {row + 1} has {widths[row]} columns where most rows have "
+                f"{common}: a cell may be missing or added, or two read as one.",
+                expected=expected,
+                found=found,
+            )
+
+
+def _two_amounts(text: str) -> bool:
+    """Whether ``text`` is two amounts or more, written alike."""
+    if len(text) > _MAX_WORDS_CHARACTERS or read_number(text) is not None:
+        return False
+    tokens = text.split()
+    # A number in brackets after one that is not is a comparison.
+    if len(tokens) < 2 or (
+        not tokens[0].startswith("(")
+        and any(token.startswith("(") for token in tokens[1:])
+    ):
+        return False
+    forms: set[tuple[int, str]] = set()
+    for token in tokens:
+        number = read_number(token)
+        if number is None or not ("," in token or "." in token):
+            return False
+        if isinstance(number, Ambiguous):
+            forms.add((3, number.grouped.currency))
+        else:
+            forms.add((number.places, number.currency))
+    return len(forms) == 1
+
+
+def _two_numbers(reading: _Reading) -> Iterable[TableFinding]:
+    """Rows read as one. A cell can hold two values on purpose, so a row is
+    marked only if every number of it is two amounts, in two columns at least,
+    and no other row is so: two rows written so are how the table is."""
+    doubled: set[tuple[int, int]] = set()
+    single: Counter[int] = Counter()
+    twice: Counter[int] = Counter()
+    for cell in reading.table.cells:
+        if cell.header or cell.column_span != 1:
+            continue
+        if read_number(cell.text) is not None:
+            single[cell.column] += 1
+        elif _two_amounts(cell.text):
+            doubled.add((cell.row, cell.column))
+            twice[cell.column] += 1
+    marked: list[tuple[int, list[Cell]]] = []
+    for row, cells in enumerate(reading.rows):
+        found = [cell for cell in cells if (row, cell.column) in doubled]
+        label = reading.labels.get(row)
+        if not (
+            len(found) < 2
+            or any(read_number(cell.text) is not None for cell in cells[1:])
+            or (label and _PAIRS.search(_words(label.text)))
+            or any(
+                single[cell.column] < 2 or single[cell.column] <= twice[cell.column]
+                for cell in found
+            )
+        ):
+            marked.append((row, found))
+    if len(marked) == 1:
+        [(row, found)] = marked
+        columns = tuple(cell.column + 1 for cell in found)
+        yield _finding(
+            Reason.TWO_NUMBERS,
+            row,
+            f"Every number in row {row + 1} is two numbers, where its columns have "
+            "one: two rows may have been read as one.",
+            columns=columns,
+            expected="one number a cell",
+            found="two",
+        )
+
+
+# Why a total that differs is not found wrong.
 
 
 def _cannot_add(stated: Number, numbers: Sequence[Number]) -> str | None:
@@ -578,6 +705,40 @@ def _cannot_add(stated: Number, numbers: Sequence[Number]) -> str | None:
         return "the values are in several currencies"
     if any(number.marker for number in every):
         return "the values are marked CR or DR"
+    return None
+
+
+def _explained(numbers: Sequence[Number], difference: Decimal) -> bool:
+    """Whether the sum of ``numbers`` differs from the total by one or two of
+    them left out, or taken away in place of added."""
+    counts = Counter(number.value for number in numbers)
+    for first in counts:
+        for taken in (first, first * 2):  # Left out, or subtracted.
+            rest = difference - taken
+            if not rest:
+                return True
+            for second in (rest, rest / 2):
+                if counts[second] > (second == first):
+                    return True
+    return False
+
+
+def _why_not(stated: Number, numbers: Sequence[Number], total: Decimal) -> str | None:
+    """Why ``total``, the sum of ``numbers``, differing from ``stated`` does not
+    show a fault; ``None`` if it does."""
+    if why := _cannot_add(stated, numbers):
+        return why
+    if any(number.places != stated.places for number in numbers):
+        return "the values are written to different numbers of places"
+    values = [number.value for number in numbers]
+    if min(values) <= stated.value <= max(values):
+        return "it lies among the values, as an average or a rate does"
+    difference = total - stated.value
+    # What figures that are each rounded to the places printed can differ by.
+    if abs(difference) <= Decimal(len(numbers)).scaleb(-stated.places) / 2:
+        return "it differs by no more than rounding can explain"
+    if _explained(numbers, difference):
+        return "one or two of the values may be left out of it or taken from it"
     return None
 
 
@@ -597,8 +758,8 @@ class _Judged:
             sums=sums,
             row=row + 1,
             column=column + 1,
-            stated=_plain(self.stated.value),
-            sum=None if self.sum is None else _plain(self.sum),
+            stated=f"{self.stated.value:f}",
+            sum=None if self.sum is None else f"{self.sum:f}",
             added=tuple(at + 1 for at in self.added),
             why_not=self.why_not,
         )
@@ -614,6 +775,14 @@ def _settled(under_each_mark: Sequence[_Judged]) -> _Judged:
     return under_each_mark[0]
 
 
+def _not_judged(stated: Number, why_not: str) -> _Judged:
+    return _Judged(Answer.NOT_JUDGED, stated, why_not=why_not)
+
+
+def _total(numbers: Iterable[Number]) -> Decimal:
+    return sum((number.value for number in numbers), Decimal(0))
+
+
 # Totals of rows.
 
 
@@ -627,9 +796,7 @@ class _Item:
 def _open_items(items: list[_Item], total: _Item) -> list[_Item]:
     """``items``, what a later total can be made of, after ``total``: it takes
     the place of what it is the total of."""
-    block = len(items)
-    while block and not items[block - 1].is_total:
-        block -= 1
+    block = _block(items)
     running = Decimal(0)
     matched: int | None = None
     for start in range(len(items) - 1, -1, -1):
@@ -639,6 +806,14 @@ def _open_items(items: list[_Item], total: _Item) -> list[_Item]:
     if matched is None:
         matched = block if block < len(items) else 0
     return [*items[:matched], total]
+
+
+def _block(items: Sequence[_Item]) -> int:
+    """Where the items after the last total start."""
+    block = len(items)
+    while block and not items[block - 1].is_total:
+        block -= 1
+    return block
 
 
 def _runs(items: Sequence[_Item]) -> Iterable[tuple[Sequence[_Item], Decimal]]:
@@ -669,167 +844,183 @@ def _unlabelled_subtotals(rows: Sequence[int], values: Sequence[Decimal]) -> set
     }
 
 
-@dataclass(frozen=True)
 class _RowTotals:
-    """What the total rows of a table are judged with."""
+    """Judges the total rows of a table."""
 
-    table: Table
-    labels: dict[int, _Label]
-    rows: dict[int, str]
-    """The total rows, and whether each label is ``bare`` or ``named``."""
+    def __init__(self, reading: _Reading, rows: dict[int, str]) -> None:
+        self.reading = reading
+        self.rows = rows
+        """The total rows, and whether each label is ``bare`` or ``named``."""
 
-    # Rows that are no section or note rows.
-    with_values: frozenset[int]
-    mixed: bool
-
-    def subtotals_above(self, row: int, mark: str) -> set[int]:
-        """The rows above ``row`` that may be subtotals without a label: in each
-        column that ``row`` states a number in, their value is the sum of values
-        next to it."""
-        found: set[int] | None = None
-        for column in range(self.labels[row].column + 1, self.table.column_count):
-            if _value(self.table, row, column, mark).number is None:
-                continue
-            rows: list[int] = []
-            values: list[Decimal] = []
-            for above in range(_first_row_to_add(self.table), row):
-                if above in self.rows or above not in self.with_values:
-                    continue
-                if number := _value(self.table, above, column, mark).number:
-                    rows.append(above)
-                    values.append(number.value)
-            here = _unlabelled_subtotals(rows, values)
-            found = here if found is None else found & here
-        return found or set()
+        self._subtotals: dict[tuple[int, str], set[int]] = {}
 
     def judged(self, row: int, column: int, stated: Number, mark: str) -> _Judged:
-        table = self.table
+        reading = self.reading
+        values = reading.values(column, mark)
         items: list[_Item] = []
         data: list[_Item] = []
-        unreadable = False
-        labelled_not_added = False
-        for above in range(_first_row_to_add(table), row):
-            if above not in self.with_values:
+        unreadable = labelled = False
+        for above in range(reading.first_row_to_add, row):
+            # A row that one cell covers is a section or note row.
+            if reading.covering[above] < 2:
                 continue
-            value = _value(table, above, column, mark)
+            value = values[above]
             if above in self.rows:
                 if value.number is not None:
                     items = _open_items(items, _Item(above, value.number, True))
                 continue
-            label = self.labels.get(above)
-            if label and _NOT_ADDED_ROW.search(_words(label.text)):
-                labelled_not_added = True
             unreadable = unreadable or value.unreadable
-            if value.number is not None:
-                item = _Item(above, value.number)
-                items.append(item)
-                data.append(item)
+            if value.number is None:
+                continue
+            label = reading.labels.get(above)
+            labelled = labelled or bool(
+                label and _NOT_ADDED_ROW.search(_words(label.text))
+            )
+            item = _Item(above, value.number)
+            items.append(item)
+            data.append(item)
 
         without_years = data
         while without_years and _is_year(str(without_years[0].number.value)):
             without_years = without_years[1:]
-        candidates = [
+        everything = _total(item.number for item in data)
+        for added, total in (
             *_runs(items),
-            (data, _total(item.number for item in data)),
+            (data, everything),
             (without_years, _total(item.number for item in without_years)),
-        ]
-        for added, total in candidates:
+        ):
             if added and total == stated.value:
                 rows = tuple(item.row for item in added)
                 return _Judged(Answer.HOLDS, stated, rows, total)
         if not data and not items:
             return self._judged_from_below(row, column, stated, mark)
 
-        block = len(items)
-        while block and not items[block - 1].is_total:
-            block -= 1
-        likely = [
-            (abs(total - stated.value), order, added, total)
-            for order, (added, total) in enumerate(
-                (part, _total(item.number for item in part))
-                for part in (items[block:], items, without_years)
-            )
-            if len(added) > 1
+        parts = [
+            part
+            for part in (items[_block(items) :], items, without_years)
+            if len(part) > 1
         ]
-        if not likely:
-            return _Judged(
-                Answer.NOT_JUDGED, stated, why_not="fewer than two values to add"
+        if not parts:
+            return _not_judged(stated, "fewer than two values to add")
+        sums = [_total(item.number for item in part) for part in parts]
+        nearest = min(range(len(parts)), key=lambda at: abs(sums[at] - stated.value))
+        added, total = parts[nearest], sums[nearest]
+        why_not = _cannot_add(stated, [item.number for item in added])
+        why_not = why_not or self._why_not_these(
+            row, column, mark, unreadable, labelled
+        )
+        for part, part_total in zip(parts, sums, strict=True):
+            why_not = why_not or _why_not(
+                stated, [item.number for item in part], part_total
             )
-        _, _, added, total = min(likely, key=lambda found: found[:2])
-        numbers = [item.number for item in added]
-        heading = " ".join(_headings(table, column))
-        label = _words(self.labels[row].text)
-        why_not = _cannot_add(stated, numbers)
-        if why_not is None:
-            if unreadable:
-                why_not = "a value above could not be read as a number"
-            elif self.mixed:
-                why_not = "the table lists several currencies"
-            elif _NOT_ADDED_HEADING.search(_words(heading)):
-                why_not = "the column's heading says its values are not for adding"
-            elif _NOT_ADDED_TOTAL.search(label):
-                why_not = "the total's label says it is not a plain sum"
-            elif labelled_not_added:
-                why_not = "a label above says its row is not one to add"
-            elif self.subtotals_above(row, mark):
-                why_not = "a row above may be a subtotal without a label"
-            elif _within_rounding(stated, numbers, total - stated.value):
-                why_not = "it differs by no more than rounding can explain"
         answer = Answer.DOES_NOT_HOLD if why_not is None else Answer.NOT_JUDGED
         rows = tuple(item.row for item in added)
         return _Judged(answer, stated, rows, total, why_not)
+
+    def _why_not_these(
+        self, row: int, column: int, mark: str, unreadable: bool, labelled: bool
+    ) -> str | None:
+        """What the table says against adding the values above ``row``."""
+        reading = self.reading
+        if unreadable:
+            return "a value above could not be read as a number"
+        if reading.mixes_currencies:
+            return "the table lists several currencies"
+        if _NOT_ADDED_HEADING.search(reading.heading([column])):
+            return "the column's heading says its values are not for adding"
+        if _NOT_ADDED_TOTAL.search(_words(reading.labels[row].text)):
+            return "the total's label says it is not a plain sum"
+        if labelled:
+            return "a label above says its row is not one to add"
+        if any(above < row for above in self._subtotals_of(row, mark)):
+            return "a row above may be a subtotal without a label"
+        return None
+
+    def _subtotals_of(self, row: int, mark: str) -> set[int]:
+        """The rows that may be subtotals without a label: in each column that
+        ``row`` states a number in, their value is the sum of values next to
+        it."""
+        reading = self.reading
+        found: set[int] | None = None
+        for column in range(reading.labels[row].column + 1, reading.table.column_count):
+            if reading.values(column, mark)[row].number is None:
+                continue
+            if (column, mark) not in self._subtotals:
+                self._subtotals[column, mark] = self._subtotals_in(column, mark)
+            here = self._subtotals[column, mark]
+            found = here if found is None else found & here
+            if not found:
+                break
+        return found or set()
+
+    def _subtotals_in(self, column: int, mark: str) -> set[int]:
+        reading = self.reading
+        values = reading.values(column, mark)
+        rows: list[int] = []
+        numbers: list[Decimal] = []
+        for row in range(reading.first_row_to_add, reading.table.row_count):
+            number = values[row].number
+            if number and row not in self.rows and reading.covering[row] > 1:
+                rows.append(row)
+                numbers.append(number.value)
+        return _unlabelled_subtotals(rows, numbers)
 
     def _judged_from_below(
         self, row: int, column: int, stated: Number, mark: str
     ) -> _Judged:
         """A total with no value above it: it holds if rows below add up to it,
         and else is not judged."""
+        values = self.reading.values(column, mark)
         below: list[int] = []
         running = Decimal(0)
-        for under in range(row + 1, self.table.row_count):
+        for under in range(row + 1, self.reading.table.row_count):
             if under in self.rows:
                 break
-            if under not in self.with_values:
-                continue
-            if number := _value(self.table, under, column, mark).number:
+            number = values[under].number
+            if number and self.reading.covering[under] > 1:
                 below.append(under)
                 running += number.value
                 if running == stated.value:
                     return _Judged(Answer.HOLDS, stated, tuple(below), running)
-        return _Judged(
-            Answer.NOT_JUDGED,
-            stated,
-            why_not="no values above it, and those below do not show what it sums",
+        return _not_judged(
+            stated, "no values above it, and those below do not show what it sums"
         )
 
 
-def _row_totals(table: Table) -> list[TableTotal]:
-    labels = _labels(table)
-    total_rows: dict[int, str] = {}
-    for row, label in labels.items():
-        if row >= table.header_rows and (kind := _total_label(label.text)):
-            total_rows[row] = kind
+def _row_totals(reading: _Reading) -> list[TableTotal]:
+    table = reading.table
+    total_rows = {
+        row: kind
+        for row, label in reading.labels.items()
+        if row >= table.header_rows and (kind := _total_label(label.text))
+    }
+    judge = _RowTotals(reading, total_rows)
     totals: list[TableTotal] = []
-    if not total_rows:
-        return totals
-    with_values = frozenset(
-        row for row in range(table.row_count) if len(_cells_in(table, row)) > 1
-    )
-    judge = _RowTotals(table, labels, total_rows, with_values, _mixes_currencies(table))
-    marks = _marks(table)
-    for row in sorted(total_rows)[:_MAX_TOTAL_ROWS]:
-        for column in range(labels[row].column + 1, table.column_count):
-            cell = table.at(row, column)
-            if cell is None or (cell.row, cell.column) != (row, column):
+    for row in sorted(total_rows):
+        for cell in reading.rows[row]:
+            if cell.column <= reading.labels[row].column:
                 continue
-            readings = [read_number(cell.text, decimal_mark=mark) for mark in marks]
-            judged = [
-                judge.judged(row, column, stated, mark)
-                for mark, stated in zip(marks, readings, strict=True)
-                if isinstance(stated, Number)
+            if read_number(cell.text) is None:
+                continue
+            marks = reading.marks(cell.column)
+            stated = [read_number(cell.text, decimal_mark=mark) for mark in marks]
+            readings = [
+                (mark, number)
+                for mark, number in zip(marks, stated, strict=True)
+                if isinstance(number, Number)
             ]
-            if judged:
-                totals.append(_settled(judged).total(Sums.ROWS, row, column))
+            if len(totals) < _MAX_TOTAL_CELLS:
+                judged = _settled(
+                    [
+                        judge.judged(row, cell.column, number, mark)
+                        for mark, number in readings
+                    ]
+                )
+            else:
+                judged = _not_judged(
+                    readings[0][1], "the table states more totals than are judged"
+                )
+            totals.append(judged.total(Sums.ROWS, row, cell.column))
     return _corroborated(totals, total_rows)
 
 
@@ -838,8 +1029,8 @@ def _corroborated(
 ) -> list[TableTotal]:
     """A total with a name, such as ``Total assets``, may be a figure of its own
     in a list of figures. It is found wrong only in a table where another total
-    adds up, which shows that its rows are for adding."""
-    if any(total.answer is Answer.HOLDS for total in totals):
+    adds up two values or more, which shows that its rows are for adding."""
+    if any(total.answer is Answer.HOLDS and len(total.added) > 1 for total in totals):
         return totals
     unsupported = {
         "answer": Answer.NOT_JUDGED,
@@ -848,7 +1039,7 @@ def _corroborated(
     }
     return [
         total.model_copy(update=unsupported)
-        if _is_wrong(total) and total_rows[total.row - 1] == "named"
+        if total.answer is Answer.DOES_NOT_HOLD and total_rows[total.row - 1] == "named"
         else total
         for total in totals
     ]
@@ -857,111 +1048,162 @@ def _corroborated(
 # Totals of columns.
 
 
-def _column_sets(
-    table: Table, column: int, total_columns: Sequence[int]
-) -> list[tuple[int, ...]]:
-    """The sets of columns that a total in ``column`` may be the total of."""
-    before = range(column)
-    after = range(column + 1, table.column_count)
-    runs = [
-        *(tuple(before[start:]) for start in range(len(before))),
-        *(tuple(after[:stop]) for stop in range(1, len(after) + 1)),
-    ]
-    sets = [*runs, tuple(at for at in before if at in total_columns)]
-    sets += (tuple(at for at in run if at not in total_columns) for run in runs)
-    return list(dict.fromkeys(found for found in sets if len(found) > 1))
-
-
 @dataclass(frozen=True)
-class _Across:
-    """A row of a total column: what is stated, and its values."""
+class _Set:
+    """Columns that a total in one column may be the total of: those from
+    ``start`` to before ``stop``, all of them, or only the other total columns or
+    all but those."""
 
-    row: int
-    stated: Number
-    values: list[_Value]
+    start: int
+    stop: int
+    kind: str  # "all", "parts" or "totals".
 
-    def added(self, columns: Sequence[int]) -> tuple[list[Number], Decimal] | None:
-        """The numbers of ``columns`` and their sum; ``None`` if one of them
-        cannot be read, or fewer than two hold a number."""
-        found = [self.values[column] for column in columns]
-        if any(value.unreadable for value in found):
+    def columns(self, total_columns: frozenset[int]) -> tuple[int, ...]:
+        every = range(self.start, self.stop)
+        if self.kind == "all":
+            return tuple(every)
+        wanted = self.kind == "totals"
+        return tuple(at for at in every if (at in total_columns) is wanted)
+
+
+def _column_sets(column: int, column_count: int) -> list[_Set]:
+    runs = [
+        *((start, column) for start in range(column)),
+        *((column + 1, stop) for stop in range(column + 2, column_count + 1)),
+    ]
+    return [
+        *(_Set(start, stop, "all") for start, stop in runs),
+        _Set(0, column, "totals"),
+        *(_Set(start, stop, "parts") for start, stop in runs),
+    ]
+
+
+class _Prefixes:
+    """The values of a row, summed so that any set of its columns is added in
+    constant time."""
+
+    def __init__(self, values: Sequence[_Value], total_columns: frozenset[int]) -> None:
+        self._sums: dict[str, list[tuple[Decimal, int, int]]] = {}
+        for kind in ("all", "parts", "totals"):
+            # The sum, the numbers and the unreadable values so far.
+            running: tuple[Decimal, int, int] = (Decimal(0), 0, 0)
+            sums: list[tuple[Decimal, int, int]] = [running]
+            for column, value in enumerate(values):
+                if kind == "all" or (column in total_columns) is (kind == "totals"):
+                    total, numbers, unreadable = running
+                    if value.number is not None:
+                        total += value.number.value
+                        numbers += 1
+                    running = (total, numbers, unreadable + value.unreadable)
+                sums.append(running)
+            self._sums[kind] = sums
+
+    def added(self, columns: _Set) -> Decimal | None:
+        """The sum of ``columns``; ``None`` if one of them cannot be read, or
+        fewer than two hold a number."""
+        sums = self._sums[columns.kind]
+        before, stop = sums[columns.start], sums[columns.stop]
+        if stop[2] > before[2] or stop[1] - before[1] < 2:
             return None
-        numbers = [value.number for value in found if value.number is not None]
-        return (numbers, _total(numbers)) if len(numbers) > 1 else None
+        return stop[0] - before[0]
+
+
+def _is_a_product(values: Sequence[_Value], column: int, stated: Decimal) -> bool:
+    """Whether two numbers of the row multiply to ``stated``."""
+    numbers = Counter(
+        value.number.value
+        for at, value in enumerate(values)
+        if at != column and value.number is not None
+    )
+    return any(
+        first and numbers[stated / first] > (stated / first == first) and first != 1
+        for first in numbers
+    )
 
 
 def _judged_across(
-    table: Table, column: int, total_columns: Sequence[int], mark: str
+    reading: _Reading, column: int, total_columns: frozenset[int], mark: str
 ) -> dict[int, _Judged]:
-    """The totals of ``column``, by row. Which columns it sums is what adds up
-    to it in most rows: a column headed ``Total`` can be a price times a
-    quantity, and is then judged in none."""
-    labels = _labels(table)
-    rows: list[_Across] = []
-    for row in range(_heading_rows(table), table.row_count):
-        stated = _value(table, row, column, mark).number
+    """The totals of ``column``, by row. Which columns it sums is what adds up to
+    it in most rows: a column headed ``Total`` can be a price times a quantity,
+    and is then judged in none."""
+    table = reading.table
+    by_column = [reading.values(at, mark) for at in range(table.column_count)]
+    rows: list[tuple[int, Number, list[_Value], _Prefixes]] = []
+    for row in range(reading.heading_rows, table.row_count):
+        stated = by_column[column][row].number
         if stated is not None:
-            values = [_value(table, row, at, mark) for at in range(table.column_count)]
-            rows.append(_Across(row, stated, values))
+            values = [found[row] for found in by_column]
+            rows.append((row, stated, values, _Prefixes(values, total_columns)))
 
-    def holding(columns: tuple[int, ...]) -> int:
-        sums = ((across, across.added(columns)) for across in rows)
-        return sum(
-            found is not None and found[1] == across.stated.value
-            for across, found in sums
+    best: _Set | None = None
+    held, size = 0, 0
+    for candidate in _column_sets(column, table.column_count):
+        holding = sum(
+            prefixes.added(candidate) == stated.value for _, stated, _, prefixes in rows
         )
-
-    sets = _column_sets(table, column, total_columns)
-    held = {columns: holding(columns) for columns in sets}
-    best = max(sets, key=lambda columns: (held[columns], len(columns)), default=())
-    if not rows or not best or held[best] < 2 or held[best] * 2 <= len(rows):
+        if holding and (holding, candidate.stop - candidate.start) > (held, size):
+            best, held, size = candidate, holding, candidate.stop - candidate.start
+    if best is None or held < 2 or held * 2 <= len(rows):
         why_not = "no columns add up to it in most rows"
-        return {
-            across.row: _Judged(Answer.NOT_JUDGED, across.stated, why_not=why_not)
-            for across in rows
-        }
-    headings = _words(" ".join(text for at in best for text in _headings(table, at)))
+        return {row: _not_judged(stated, why_not) for row, stated, _, _ in rows}
+
+    columns = best.columns(total_columns)
+    headings = reading.heading(columns)
+    against_all: str | None = None
+    if not any(_total_label(text) == "bare" for text in reading.headings[column]):
+        against_all = "its heading says more than that it is a total"
+    elif _NOT_ADDED_HEADING.search(headings) or _NOT_ADDED_ACROSS.search(headings):
+        against_all = "the columns' headings say they are not for adding"
     judged: dict[int, _Judged] = {}
-    for across in rows:
-        found = across.added(best)
-        if found is None:
+    for row, stated, values, prefixes in rows:
+        total = prefixes.added(best)
+        if total is None:
             why_not = "fewer than two values beside it could be read"
-            judged[across.row] = _Judged(
-                Answer.NOT_JUDGED, across.stated, why_not=why_not
-            )
+            judged[row] = _not_judged(stated, why_not)
             continue
-        numbers, total = found
-        if total == across.stated.value:
-            judged[across.row] = _Judged(Answer.HOLDS, across.stated, best, total)
+        if total == stated.value:
+            judged[row] = _Judged(Answer.HOLDS, stated, columns, total)
             continue
-        label = labels.get(across.row)
-        why_not = _cannot_add(across.stated, numbers)
-        if why_not is None:
-            if _NOT_ADDED_HEADING.search(headings) or re.search(
-                r"qty|quantity|hours|units", headings
-            ):
-                why_not = "the columns' headings say they are not for adding"
-            elif label and _NOT_ADDED_ROW.search(_words(label.text)):
-                why_not = "the row's label says it is not one to add"
-            elif _within_rounding(across.stated, numbers, total - across.stated.value):
-                why_not = "it differs by no more than rounding can explain"
+        numbers = [
+            number for at in columns if (number := values[at].number) is not None
+        ]
+        label = reading.labels.get(row)
+        why_not = against_all
+        if why_not is None and label and _NOT_ADDED_ROW.search(_words(label.text)):
+            why_not = "the row's label says it is not one to add"
+        if why_not is None and _is_a_product(values, column, stated.value):
+            why_not = "it is one value of the row times another"
+        why_not = why_not or _why_not(stated, numbers, total)
         answer = Answer.DOES_NOT_HOLD if why_not is None else Answer.NOT_JUDGED
-        judged[across.row] = _Judged(answer, across.stated, best, total, why_not)
+        judged[row] = _Judged(answer, stated, columns, total, why_not)
     return judged
 
 
-def _column_totals(table: Table) -> list[TableTotal]:
-    if table.column_count > _MAX_COLUMNS_WITH_A_TOTAL_COLUMN:
-        return []
+def _column_totals(reading: _Reading) -> list[TableTotal]:
     total_columns = [
         column
-        for column in range(table.column_count)
-        if any(_total_label(text) for text in _headings(table, column))
+        for column in range(reading.table.column_count)
+        if any(_total_label(text) for text in reading.headings[column])
     ]
     totals: list[TableTotal] = []
-    marks = _marks(table)
-    for column in total_columns[:_MAX_TOTAL_COLUMNS]:
-        under = [_judged_across(table, column, total_columns, mark) for mark in marks]
+    for position, column in enumerate(total_columns):
+        marks = reading.marks(column)
+        if position < _MAX_TOTAL_COLUMNS:
+            under = [
+                _judged_across(reading, column, frozenset(total_columns), mark)
+                for mark in marks
+            ]
+        else:
+            why_not = "the table states more totals than are judged"
+            values = reading.values(column, marks[0])
+            under = [
+                {
+                    row: _not_judged(number, why_not)
+                    for row in range(reading.heading_rows, reading.table.row_count)
+                    if (number := values[row].number) is not None
+                }
+            ]
         for row in sorted(set[int]().union(*under)):
             judged = [found[row] for found in under if row in found]
             totals.append(_settled(judged).total(Sums.COLUMNS, row, column))

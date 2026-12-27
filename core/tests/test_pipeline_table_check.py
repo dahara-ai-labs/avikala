@@ -1,7 +1,10 @@
 """The checks of a table's shape and of the totals it states."""
 
+import time
+
 import pytest
 
+from slm_ocr.pipeline import table_check
 from slm_ocr.pipeline.table_check import (
     Answer,
     Reason,
@@ -9,7 +12,6 @@ from slm_ocr.pipeline.table_check import (
     TableChecked,
     check_result,
     check_table,
-    summarise,
 )
 from slm_ocr.pipeline.table_grid import read_table
 from slm_ocr.result import Result, TextFormat
@@ -78,8 +80,7 @@ def test_a_short_last_row_is_a_table_cut_off() -> None:
     assert reasons(html) == [(Reason.CUT_OFF, (3,))]
 
 
-def test_a_table_that_does_not_end_or_spans_past_its_end_is_cut_off() -> None:
-    assert reasons("<table><tr><td>a</td><td>1</td></tr>") == [(Reason.CUT_OFF, (1,))]
+def test_a_table_that_spans_past_its_end_is_cut_off() -> None:
     assert reasons(
         '<table><tr><td rowspan="3">a</td><td>1</td></tr><tr><td>2</td></tr></table>'
     ) == [(Reason.CUT_OFF, (1,))]
@@ -108,14 +109,6 @@ def test_awkward_but_sound_shapes(html: str) -> None:
 def test_a_table_that_stops_at_the_label_of_a_total_is_cut_off() -> None:
     assert reasons(table_of("a|1", "b|2", "Total")) == [(Reason.CUT_OFF, (3,))]
     assert reasons(table_of("a|1", "b|2", "Audited")) == []
-
-
-def test_two_numbers_in_brackets_in_one_cell() -> None:
-    cells = ["(1.00)", "(2.00)", "(3.00) (4.00)"]
-
-    assert reasons(table_of(*(f"x|{cell}" for cell in cells))) == [
-        (Reason.TWO_NUMBERS, (3,))
-    ]
 
 
 def test_a_subtotal_without_a_label_is_one_in_every_column_of_the_total() -> None:
@@ -162,38 +155,49 @@ def test_rows_of_text_above_an_unmarked_table_are_its_heading() -> None:
     assert answers(html) == [(4, 2, Answer.DOES_NOT_HOLD)]
 
 
-def test_two_numbers_in_one_cell() -> None:
-    html = table_of("a|10.00", "b|20.00", "c|30.00", "d e|40.00 50.00", head="Item|EUR")
+def rows_of_two(*doubled: str) -> str:
+    return table_of(
+        "a|10.00|1.00", "b|20.00|2.00", "c|30.00|3.00", *doubled, head="x|EUR|VAT"
+    )
 
-    [found] = checked(html).findings
+
+def test_a_row_whose_every_number_is_two_is_two_rows_read_as_one() -> None:
+    [found] = checked(rows_of_two("d e|40.00 50.00|4.00 5.00")).findings
+
     assert (found.reason, found.rows, found.columns) == (
         Reason.TWO_NUMBERS,
         (5,),
-        (2,),
+        (2, 3),
     )
-    assert found.found == "2 numbers"
+
+
+def test_two_amounts_in_brackets_are_two_numbers() -> None:
+    html = rows_of_two("d e|(40.00) (50.00)|(4.00) (5.00)")
+
+    assert reasons(html) == [(Reason.TWO_NUMBERS, (5,))]
 
 
 @pytest.mark.parametrize(
-    "cells",
+    "row",
     [
-        # Most of the column holds two.
-        ["1.00 2.00", "3.00 4.00", "5.00", "6.00", "7.00 8.00"],
+        # One column only, or a single number beside it.
+        "d|40.00 50.00|4.00",
         # A comparison in brackets.
-        ["1.00", "2.00", "3.00", "4.00 (5.00)"],
-        # A footnote's figure, a range, and whole numbers with no mark.
-        ["1.00", "2.00", "3.00", "4.00 1"],
-        ["1.00", "2.00", "3.00", "4.00 - 5.00"],
-        ["1", "2", "3", "4 5"],
-        ["1.00", "2.00", "3.00", "4.0 5.00"],
-        # Too few single numbers to say what the column is like.
-        ["1.00", "3.00 4.00"],
+        "d|40.00 (50.00)|4.00 (5.00)",
+        # A footnote's figure, a range and whole numbers with no mark.
+        "d|40.00 1|4.00 1",
+        "d|40.00 - 50.00|4.00 - 5.00",
+        "d|40 50|4 5",
+        "d|40.0 50.00|4.0 5.00",
+        "was and now|40.00 50.00|4.00 5.00",
     ],
 )
-def test_a_cell_with_two_figures_that_is_not_marked(cells: list[str]) -> None:
-    html = table_of(*(f"x|{cell}" for cell in cells))
+def test_a_row_that_is_not_two_rows_read_as_one(row: str) -> None:
+    assert reasons(rows_of_two(row)) == []
 
-    assert reasons(html) == []
+
+def test_two_amounts_where_most_of_a_column_holds_two_are_not_marked() -> None:
+    assert reasons(rows_of_two("d|1.00 2.00|1.00 2.00", "e|3.00 4.00|3.00 4.00")) == []
 
 
 # Totals of rows.
@@ -360,12 +364,18 @@ def test_a_total_that_adds_up_under_no_decimal_mark_does_not_hold() -> None:
     )
 
 
-def test_the_tables_own_decimal_mark_settles_it() -> None:
-    html = table_of("a|1,265|1,5", "b|2,000|2,0", "Total|3265|3,5")
+def test_the_columns_own_decimal_mark_settles_it() -> None:
+    html = table_of("a|1,265", "b|2,5", "Total|3,765")
 
-    assert [total.column for total in checked(html).totals] == [2, 3]
-    # 1.265 + 2.000 is not 3265, whatever it would be with a grouping mark.
-    assert checked(html).totals[0].answer is Answer.DOES_NOT_HOLD
+    [total] = checked(html).totals
+    assert (total.answer, total.stated) == (Answer.HOLDS, "3.765")
+
+
+def test_a_decimal_mark_that_would_write_a_column_unevenly_is_not_read() -> None:
+    html = table_of("a|1.265", "b|980", "Total|2.345")
+
+    [total] = checked(html).totals
+    assert (total.answer, total.stated) == (Answer.DOES_NOT_HOLD, "2345")
 
 
 def test_only_a_stated_number_is_checked() -> None:
@@ -394,10 +404,14 @@ def test_leading_years_of_an_unmarked_heading_are_not_added() -> None:
     assert [total.answer for total in checked(html).totals] == [Answer.HOLDS] * 2
 
 
-def test_only_the_first_hundred_total_rows_are_judged() -> None:
-    html = table_of(*["a|1", "Total|1"] * 101)
+def test_only_the_first_two_hundred_stated_totals_are_judged() -> None:
+    totals = checked(table_of(*["a|1", "Total|1"] * 201)).totals
 
-    assert len(checked(html).totals) == 100
+    assert [total.answer for total in totals[199:]] == [
+        Answer.HOLDS,
+        Answer.NOT_JUDGED,
+    ]
+    assert totals[200].why_not == "the table states more totals than are judged"
 
 
 # Totals of columns.
@@ -458,7 +472,7 @@ def test_a_total_column_that_no_columns_add_up_to_is_not_judged(
         ("c|6|7|$18", "Item|Q1|Q2|Total", None),
         ("c|6|7|18%", "Item|Q1|Q2|Total", "percentages"),
         ("Average|6|7|18", "Item|Q1|Q2|Total", "not one to add"),
-        ("c|6.4|7.4|14", "Item|Q1|Q2|Total", "rounding"),
+        ("c|6.4|7.5|14.0", "Item|Q1|Q2|Total", "rounding"),
         ("c|6|7|18", "Item|Hours|Extra|Total", "not for adding"),
     ],
 )
@@ -476,11 +490,15 @@ def test_a_row_of_a_total_column_that_cannot_be_judged(
         assert why in total.why_not
 
 
-def test_a_table_too_wide_has_no_total_column_judged() -> None:
-    head = "|".join(["x"] * 40 + ["Total"])
-    html = table_of("|".join(["1"] * 41), head=head)
+def test_only_the_first_eight_total_columns_are_judged() -> None:
+    head = "|".join(["x", "y"] + ["Total"] * 9)
+    html = table_of("|".join(["1"] * 11), head=head)
 
-    assert checked(html).totals == ()
+    totals = checked(html).totals
+    assert [total.why_not for total in totals][-1] == (
+        "the table states more totals than are judged"
+    )
+    assert len(totals) == 9
 
 
 # A result.
@@ -532,12 +550,11 @@ def test_the_tables_of_a_result_are_checked() -> None:
     assert [total.element_id for total in report.totals] == ["p1-1", "p1-2", "p1-3"]
     assert report.findings[0].page == 1
     assert report.findings[0].bounding_box == (0.1, 0.1, 0.9, 0.2)
-    assert summarise(report).model_dump(mode="json") == {
-        "tables": 3,
-        "not_read": 4,
-        "findings": {"total_does_not_add_up": 2},
-        "totals": {"does_not_hold": 2, "holds": 1},
-    }
+    assert [total.answer for total in report.totals] == [
+        Answer.DOES_NOT_HOLD,
+        Answer.HOLDS,
+        Answer.DOES_NOT_HOLD,
+    ]
 
 
 def test_no_message_quotes_the_words_of_the_document() -> None:
@@ -548,3 +565,118 @@ def test_no_message_quotes_the_words_of_the_document() -> None:
     said = check_result(result_of(element(1, text=html))).model_dump_json()
 
     assert "SECRET" not in said
+
+
+# Sound tables that look wrong.
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # A date or a position number beside the column says nothing of its mark.
+        ["1.1|Aushub|1.265", "1.2|Beton|980", "|Summe|2.245"],
+        ["12.03|Miete|1.265", "15.03|Strom|980", "|Summe|2.245"],
+        # Deductions, included tax, counts and memo rows written as positive
+        # figures.
+        ["a|100.00", "b|40.00", "Subtotal|140.00", "Loyalty|14.00", "Total|126.00"],
+        ["a|80.00", "b|10.00", "c|20.00", "Total|70.00"],
+        ["a|3.00", "b|4.00", "c|2", "Total|7.00"],
+        ["a|1,200", "b|8,000", "c|300", "Total|9,200"],
+        # Sub-items under a total.
+        ["a|900", "b|600", "c|100", "Total|1,000"],
+        # An overall ratio, average or unit price.
+        ["a|100|0.50", "b|300|0.20", "Total|400|0.28"],
+        ["a|10|31,0", "b|20|28,0", "c|10|30,0", "Summe|40|29,3"],
+    ],
+)
+def test_a_sound_table_with_an_awkward_total_has_no_finding(rows: list[str]) -> None:
+    assert reasons(table_of(*rows)) == []
+
+
+@pytest.mark.parametrize(
+    ("rows", "head"),
+    [
+        (["a|610|540|1150", "b|40|35|75", "c (%)|65.0|57.5|61.2"], "x|M|F|Total"),
+        (["a|1|2|3", "b|4|5|9", "c|52.0|53.0|52.4"], "x|Q1|Q2|Total"),
+        (["a|2|2.00|4.00", "b|2|2.00|4.00", "c|3|5.00|15.00"], "x|Qty|Price|Total"),
+        (["a|40|45|85", "b|30|35|65", "c|20|25|50"], "x|P1|P2|Total (with bonus)"),
+    ],
+)
+def test_a_sound_table_with_an_awkward_total_column_has_no_finding(
+    rows: list[str], head: str
+) -> None:
+    assert reasons(table_of(*rows, head=head)) == []
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        # A time of two buses, a price that was, and two currencies.
+        ["x|7.15", "x|7.30", "x|7.45 8.15", "x|9.00"],
+        ["x|25.00", "x|30.00", "x|45.00 35.00", "x|20.00"],
+        ["x|$10.00", "x|$20.00", "x|$30.00 £24.00", "x|$40.00"],
+        ["x|1.20|2.00", "x|1.35|2.10", "Range|1.10 1.45|2.00 2.20", "x|1.0|2.05"],
+        ["x|$1.00|$2.00", "x|$1.00|$2.00", "x|$1.00 £2.00|$1.00 £2.00"],
+    ],
+)
+def test_two_values_in_a_cell_on_purpose(cells: list[str]) -> None:
+    assert reasons(table_of(*cells)) == []
+
+
+def test_a_note_row_narrower_than_the_table() -> None:
+    html = table_of("a|1|2|3", "b|3|4|5", "*|restated", head="x|y|z|w")
+
+    assert reasons(html) == []
+
+
+def test_a_span_over_a_cell_from_above_is_a_finding() -> None:
+    html = (
+        "<table><tr><td>x</td><td rowspan='2'>b</td></tr>"
+        "<tr><td colspan='2'>c</td></tr></table>"
+    )
+
+    assert reasons(html) == [(Reason.SPAN_OVERLAP, (2,))]
+
+
+def test_markup_that_does_not_end_is_no_finding() -> None:
+    """A result holds no table whose markup does not end: normalisation closes
+    it (C28)."""
+    assert reasons("<table><tr><td>a</td><td>1</td></tr>") == []
+
+
+def test_a_large_table_within_the_limits_is_judged_quickly() -> None:
+    cells = "<td>1" * 128
+    html = (
+        "<table>"
+        + f"<tr><td>a{cells}" * 2
+        + "<tr><td>b" * 1890
+        + "".join(f"<tr><td>Total{f'<td>{100 + at}' * 128}" for at in range(100))
+        + "</table>"
+    )
+    table = read_table(html, TextFormat.HTML)
+    assert table is not None
+    started = time.process_time()
+
+    check_table(table)
+
+    # Under a second on a developer's machine, and with coverage a few.
+    assert time.process_time() - started < 8
+
+
+def test_a_check_that_fails_leaves_the_table_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(table: object) -> None:
+        raise ValueError("SECRET")
+
+    monkeypatch.setattr(table_check, "check_table", fail)
+
+    report = check_result(result_of(element(1, text=table_of("a|1", "b|2"))))
+
+    assert (report.tables, report.not_read) == (0, ("p1-1",))
+
+
+def test_a_circled_footnote_mark_fails_nothing() -> None:
+    html = table_of("a|1,234.5\u2460", "b|2.00", "Total|3.00")
+
+    assert answers(html) == [(3, 2, Answer.NOT_JUDGED)]

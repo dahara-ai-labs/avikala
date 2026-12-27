@@ -11,6 +11,8 @@ from slm_ocr.pipeline.numbers import (
     is_blank,
     read_number,
 )
+from slm_ocr.pipeline.table_grid import read_table
+from slm_ocr.result import TextFormat
 
 
 @pytest.mark.parametrize(
@@ -55,6 +57,9 @@ from slm_ocr.pipeline.numbers import (
         ("1,200.00 †", "1200.00"),
         ("1,200.00¹", "1200.00"),
         ("1,200.00 (1)", "1200.00"),
+        ("1,200.00¹ $^{2}$", "1200.00"),
+        ("455 [1]", "455"),
+        ("455*", "455"),
         ("1,200.00(a)", "1200.00"),
         ("1,200.00 [2]", "1200.00"),
         ("1,200.00 $^{1}$", "1200.00"),
@@ -108,7 +113,18 @@ def test_what_a_number_says_besides_its_value() -> None:
         "1e5",
         "½",
         "²",
-        "١٢",
+        "\u0661\u0662",  # Arabic-Indic digits, alone and as decimals.
+        "1.265,\u0661\u0662",
+        "1,265.\u0661\u0662",
+        "\uff11\uff12",  # Full-width digits.
+        "1,234.5\u2460",  # A circled footnote mark, a subscript and a digit with
+        "1,234.5\u2082",  # its full stop: digits to `str.isdigit`, not numbers.
+        "1.234,5\u2488",
+        # A footnote's mark after a whole number cannot be told from a power.
+        "10\u00b2",
+        "10\u2076",
+        "10 $^2$",
+        "12 (1)",
     ],
 )
 def test_what_is_not_certainly_a_number_is_not_read(text: str) -> None:
@@ -156,22 +172,42 @@ def test_the_tables_decimal_mark_settles_an_ambiguous_number(
     assert str(number.value) == value
 
 
+def column_of(*texts: str, beside: str = "x") -> str:
+    rows = "".join(f"<tr><td>{beside}</td><td>{text}</td></tr>" for text in texts)
+    return f"<table>{rows}</table>"
+
+
 @pytest.mark.parametrize(
-    ("texts", "mark"),
+    ("html", "mark"),
     [
-        (["1,265", "12.50"], "."),
-        (["1,265", "1,265.00"], "."),
-        (["1,265", "1,000,000"], "."),
-        (["1.265", "12,50"], ","),
-        (["1.265", "1.000.000"], ","),
-        (["1,265", "980", "Item 3", ""], None),
-        (["12.50", "12,50"], None),
+        (column_of("1,265", "12.50"), "."),
+        (column_of("1,265", "1,265.00"), "."),
+        (column_of("1,265", "1,000,000"), "."),
+        (column_of("1.265", "12,50"), ","),
+        (column_of("1.265", "1.000.000"), ","),
+        (column_of("1,265", "980", "Item 3", ""), None),
+        (column_of("12.50", "12,50"), None),
+        # Only the column asked for says: not a date or a position beside it.
+        (column_of("1.265", "980", beside="12.03"), None),
     ],
 )
-def test_the_other_cells_say_what_the_decimal_mark_is(
-    texts: list[str], mark: str | None
+def test_the_other_cells_of_a_column_say_what_its_decimal_mark_is(
+    html: str, mark: str | None
 ) -> None:
-    assert decimal_mark_of(texts) == mark
+    table = read_table(html, TextFormat.HTML)
+    assert table is not None
+
+    assert decimal_mark_of(table, [1]) == mark
+
+
+def test_a_header_does_not_say_what_the_decimal_mark_is() -> None:
+    table = read_table(
+        "<table><tr><th>Version 1.5</th></tr><tr><td>1.265</td></tr></table>",
+        TextFormat.HTML,
+    )
+    assert table is not None
+
+    assert decimal_mark_of(table, [0]) is None
 
 
 @pytest.mark.parametrize(

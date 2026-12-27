@@ -3,16 +3,20 @@
 Numbers are written in many forms: ``1,265.30``, ``1.265,30``, ``1 265,30``,
 ``(120.00)``, ``-5``, ``€ 0,05``, ``12 %``. One form cannot be read alone:
 ``1,265`` and ``1.265`` have one mark before three digits, which can part
-thousands or decimals. Such a number is ``Ambiguous`` unless the table says which
-mark it uses for decimals. A number with a zero in front, such as ``000123``, is
-an identifier and not a number. The text is never changed.
+thousands or decimals. Such a number is ``Ambiguous`` unless the other cells of
+its column say which mark they use for decimals. A number with a zero in front,
+such as ``000123``, is an identifier and not a number. Only the digits 0 to 9 are
+digits: a circled, superscript or subscript one is not. The text is never
+changed.
 """
 
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
+
+from slm_ocr.pipeline.table_grid import Table
 
 # Longer than any amount; a cell past it is not read, which bounds the digits of
 # every number and so the arithmetic on them.
@@ -21,15 +25,27 @@ _MAX_CHARACTERS = 40
 # Among the dashes: U+2013, U+2014 and U+2212, the minus sign.
 _BLANK = frozenset({"", "-", "--", "\u2013", "\u2014", "\u2212", "nil"})
 
-# A footnote's mark after a number, as a recogniser writes it.
+# A footnote's mark after a number, as a recogniser writes it. A star, a dagger
+# or a letter is one after any number. A figure, raised or in brackets, is one
+# only after a number written with a mark, such as an amount: after a whole
+# number it may be a power or a second number.
 _FOOTNOTE = re.compile(
     r"""
     \s* (?:
-        [*†‡§¹²³⁰⁴-⁹]+
-      | \$ \s* \^ \{? [0-9a-z*†‡]{1,3} \}? \s* \$
+        [*†‡§]+
+      | \$ \s* \^ \{? [a-z*†‡]{1,3} \}? \s* \$
       | \[ [0-9a-z]{1,3} \]
       | \( [a-z] \)
-      | (?<=[0-9%]) \s+ \( [1-9] \)
+    ) \s* \Z
+    """,
+    re.VERBOSE,
+)
+_FIGURE_FOOTNOTE = re.compile(
+    r"""
+    \s* (?:
+        [\u00b9\u00b2\u00b3\u2070\u2074-\u2079]+
+      | \$ \s* \^ \{? [0-9]{1,2} \}? \s* \$
+      | (?<=\s) \( [1-9] \)
     ) \s* \Z
     """,
     re.VERBOSE,
@@ -47,6 +63,7 @@ _GROUP_MARKS = "[ \u00a0\u2009\u202f\u2019']"
 _SPACED = re.compile(
     rf"[1-9][0-9]{{0,2}}(?:{_GROUP_MARKS}[0-9]{{3}})+(?:(?P<mark>[.,])[0-9]+)?"
 )
+_DIGITS = re.compile("[0-9]+")
 _PLAIN = re.compile(r"[0-9]*(?:[.,][0-9]+)?")
 _GROUPED = {
     # By the grouping mark: groups of three, or for a comma those of India.
@@ -109,10 +126,21 @@ def read_number(
     return number
 
 
-def decimal_mark_of(texts: Iterable[str]) -> str | None:
-    """The decimal mark that the numbers among ``texts`` show they use: ``None``
-    if none shows one, or they show both."""
-    shown = {found[1] for text in texts if (found := _read(text))} - {None}
+def decimal_mark_of(table: Table, columns: Iterable[int]) -> str | None:
+    """The decimal mark that the numbers of ``columns``, below the header rows,
+    show they use: ``None`` if none shows one, or they show both.
+
+    Only those columns are read, so that a date, a position or a code in another
+    says nothing of an amount.
+    """
+    wanted = set(columns)
+    shown = {
+        found[1]
+        for cell in table.cells
+        if cell.column in wanted
+        and cell.row >= table.header_rows
+        and (found := _read(cell.text))
+    } - {None}
     return shown.pop() if len(shown) == 1 else None
 
 
@@ -127,7 +155,7 @@ def _read_short(text: str) -> tuple[Number | Ambiguous, str | None] | None:
     text = text.strip()
     if len(text) > 4 and text.startswith("**") and text.endswith("**"):
         text = text[2:-2].strip()
-    while mark := _FOOTNOTE.search(text):
+    while mark := _footnote(text):
         text = text[: mark.start()]
     marker = ""
     if found := _MARKER.search(text):
@@ -164,10 +192,22 @@ def _read_short(text: str) -> tuple[Number | Ambiguous, str | None] | None:
         value = -value if negative and value else value
         return Number(value, places, percent, currency, marker)
 
-    if ambiguous_mark is None:
-        return number(digits), shown
-    grouped = number(digits.replace(".", ""))
-    return Ambiguous(grouped, number(digits), ambiguous_mark), None
+    try:
+        if ambiguous_mark is None:
+            return number(digits), shown
+        grouped = number(digits.replace(".", ""))
+        return Ambiguous(grouped, number(digits), ambiguous_mark), None
+    except InvalidOperation:  # What no rule above foresaw is not a number.
+        return None
+
+
+def _footnote(text: str) -> re.Match[str] | None:
+    """The footnote's mark at the end of ``text``."""
+    if mark := _FOOTNOTE.search(text):
+        return mark
+    mark = _FIGURE_FOOTNOTE.search(text)
+    before = text[: mark.start()] if mark else ""
+    return mark if "," in before or "." in before else None
 
 
 def _body(body: str) -> tuple[str, str | None, str | None] | None:
@@ -182,7 +222,7 @@ def _body(body: str) -> tuple[str, str | None, str | None] | None:
         decimal = "," if body.rfind(",") > body.rfind(".") else "."
         group = "." if decimal == "," else ","
         head, _, tail = body.rpartition(decimal)
-        if not tail.isdigit() or not _GROUPED[group].fullmatch(head):
+        if not _DIGITS.fullmatch(tail) or not _GROUPED[group].fullmatch(head):
             return None
         return f"{head.replace(group, '')}.{tail}", None, decimal
     if commas > 1 or points > 1:

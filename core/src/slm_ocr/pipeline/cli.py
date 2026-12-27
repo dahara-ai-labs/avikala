@@ -40,7 +40,7 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_options,
 )
-from slm_ocr.pipeline.table_check import Answer, Report, check_result, summarise
+from slm_ocr.pipeline.table_check import Answer, Report, check_result
 from slm_ocr.result import Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
@@ -123,7 +123,8 @@ def _parser() -> argparse.ArgumentParser:
         help="check the tables of a result",
         description="Check the shape of each table of a result and the totals it "
         "states. The findings are written to standard error, and as JSON to "
-        "standard output.",
+        "standard output. A total that could not be judged is counted, and listed "
+        "only with --unjudged.",
         epilog="Exit status: 0 no finding, 3 at least one, 1 the check could not "
         "be made, 2 a wrong command line. A total that does not add up can be the "
         "document's own mistake.",
@@ -135,6 +136,11 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="write the JSON there, not to standard output",
+    )
+    check.add_argument(
+        "--unjudged",
+        action="store_true",
+        help="also list the stated totals that could not be judged",
     )
     check.set_defaults(run=_check)
 
@@ -211,8 +217,12 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         _say("slm-ocr: the file is not a result of result.v1")
         return 1
     report = check_result(result)
-    written = report.model_dump_json(indent=2).encode() + b"\n"
-    _say_findings(report)
+    _say_findings(report, unjudged=arguments.unjudged)
+    listed = report
+    if not arguments.unjudged:
+        judged = (t for t in report.totals if t.answer is not Answer.NOT_JUDGED)
+        listed = report.model_copy(update={"totals": tuple(judged)})
+    written = listed.model_dump_json(indent=2).encode() + b"\n"
     try:
         _write_json(written, arguments.output)
     except OSError as error:
@@ -221,21 +231,30 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return _EXIT_CODES["partial"] if report.findings else 0
 
 
-def _say_findings(report: Report) -> None:
+def _place(page: int, element_id: str) -> str:
+    # The ID comes from the file, and could hold a terminal's control codes.
+    name = element_id if element_id.isprintable() else repr(element_id)
+    return f"page {page}, element {name}"
+
+
+def _say_findings(report: Report, *, unjudged: bool) -> None:
     for found in report.findings:
-        # The ID comes from the file, and could hold a terminal's control codes.
-        name = found.element_id
-        name = name if name.isprintable() else repr(name)
-        _say(f"page {found.page}, element {name}: {found.message}")
-    counts = summarise(report)
-    holds, does_not, not_judged = (
-        counts.totals.get(answer, 0)
-        for answer in (Answer.HOLDS, Answer.DOES_NOT_HOLD, Answer.NOT_JUDGED)
-    )
+        _say(f"{_place(found.page, found.element_id)}: {found.message}")
+    answers = [total.answer for total in report.totals]
+    if unjudged:
+        for total in report.totals:
+            if total.answer is Answer.NOT_JUDGED:
+                _say(
+                    f"{_place(total.page, total.element_id)}: the total in row "
+                    f"{total.row}, column {total.column} could not be judged: "
+                    f"{total.why_not}."
+                )
     _say(
-        f"slm-ocr: tables checked: {counts.tables}, not checked: {counts.not_read}; "
-        f"findings: {len(report.findings)}; stated totals that hold: {holds}, "
-        f"do not hold: {does_not}, not judged: {not_judged}"
+        f"slm-ocr: tables checked: {report.tables}, not checked: "
+        f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "
+        f"that hold: {answers.count(Answer.HOLDS)}, do not add up: "
+        f"{answers.count(Answer.DOES_NOT_HOLD)}, could not be judged: "
+        f"{answers.count(Answer.NOT_JUDGED)}"
     )
 
 

@@ -53,7 +53,7 @@ def test_findings_are_said_and_written_as_json_and_exit_3(
     assert out.err.splitlines() == [
         f"page 1, element p1-1: {finding['message']}",
         "slm-ocr: tables checked: 1, not checked: 0; findings: 1; stated totals "
-        "that hold: 0, do not hold: 1, not judged: 0",
+        "that hold: 0, do not add up: 1, could not be judged: 0",
     ]
 
 
@@ -71,7 +71,34 @@ def test_no_finding_exits_0_and_the_json_goes_to_the_output_file(
     assert out.out == ""
     assert json.loads(findings.read_text())["findings"] == []
     assert out.err.endswith(
-        "findings: 0; stated totals that hold: 1, do not hold: 0, not judged: 0\n"
+        "findings: 0; stated totals that hold: 1, do not add up: 0, "
+        "could not be judged: 0\n"
+    )
+
+
+def test_a_total_that_could_not_be_judged_is_listed_only_on_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A rebate written as a positive figure.
+    table = (
+        "<table><tr><td>a</td><td>80.00</td></tr><tr><td>b</td><td>10.00</td></tr>"
+        "<tr><td>c</td><td>20.00</td></tr><tr><td>Total</td><td>70.00</td></tr></table>"
+    )
+    path = result_file(tmp_path, table)
+
+    assert cli.main(["check", str(path)]) == 0
+    quiet = capsys.readouterr()
+    assert cli.main(["check", str(path), "--unjudged"]) == 0
+    listed = capsys.readouterr()
+
+    assert json.loads(quiet.out)["totals"] == []
+    assert quiet.err.endswith("could not be judged: 1\n")
+    assert "element p1-1" not in quiet.err
+    [total] = json.loads(listed.out)["totals"]
+    assert total["answer"] == "not_judged"
+    assert listed.err.splitlines()[0] == (
+        "page 1, element p1-1: the total in row 4, column 2 could not be judged: "
+        f"{total['why_not']}."
     )
 
 

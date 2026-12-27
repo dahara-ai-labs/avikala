@@ -1,5 +1,7 @@
 """A table as a grid: rows and cells with their spans resolved."""
 
+import time
+
 import pytest
 
 from slm_ocr.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
@@ -30,7 +32,6 @@ def test_cells_have_their_row_column_text_and_whether_they_are_headers() -> None
     ]
     assert (table.row_count, table.column_count, table.header_rows) == (2, 2, 1)
     assert table.caption == "Costs"
-    assert table.closed
 
 
 def test_spans_are_resolved() -> None:
@@ -74,19 +75,15 @@ def test_a_span_of_zero_is_one() -> None:
     assert (table.row_count, table.column_count) == (1, 1)
 
 
-@pytest.mark.parametrize(
-    "html",
-    [
-        "<table><tr><td>a</td><td>b",
-        "<table><tr><td>a</td><td>b</td></tr>",
-        "<table><tr><td>a</td><td>b</td></tr></tab",
-    ],
-)
-def test_a_table_that_is_not_closed_says_so(html: str) -> None:
-    table = read(html)
+def test_a_span_over_a_cell_from_above_is_clipped_and_noted() -> None:
+    table = read(
+        "<table><tr><td>x</td><td rowspan='2'>b</td></tr>"
+        "<tr><td colspan='2'>c</td></tr></table>"
+    )
 
-    assert not table.closed
-    assert texts(table) == [["a", "b"]]
+    assert texts(table) == [["x", "b"], ["c", "b"]]
+    assert table.clipped == (1,)
+    assert read('<table><tr><td colspan="2">a</td></tr></table>').clipped == ()
 
 
 def test_rows_and_cells_without_their_end_tags_are_still_parted() -> None:
@@ -132,7 +129,6 @@ def test_a_markdown_table() -> None:
     assert texts(table) == [["Item", "EUR"], ["a | b", "1"], ["c", None]]
     assert table.header_rows == 1
     assert [cell.header for cell in table.cells] == [True, True, False, False, False]
-    assert table.closed
 
 
 def test_a_markdown_table_without_outer_pipes() -> None:
@@ -140,17 +136,6 @@ def test_a_markdown_table_without_outer_pipes() -> None:
 
     assert table is not None
     assert texts(table) == [["a", "b"], ["1", "2"]]
-    assert table.closed
-
-
-def test_a_markdown_table_that_stops_inside_its_last_row() -> None:
-    table = read_table("| a | b |\n|---|---|\n| 1 |", TextFormat.MARKDOWN)
-    assert table is not None
-    assert table.closed
-
-    table = read_table("| a | b |\n|---|---|\n| 1 | 2", TextFormat.MARKDOWN)
-    assert table is not None
-    assert not table.closed
 
 
 @pytest.mark.parametrize(
@@ -181,6 +166,17 @@ def test_what_holds_no_table_or_too_large_a_one_gives_none(
     text: str, text_format: TextFormat
 ) -> None:
     assert read_table(text, text_format) is None
+
+
+def test_reading_markup_takes_time_in_proportion_to_its_length() -> None:
+    # An end tag of an element that is not open is looked for among all that
+    # are, which once took seconds.
+    html = "<table><tr><td>" + "<td>" * 25_000 + "</tr>" * 19_000
+    started = time.process_time()
+
+    read_table(html, TextFormat.HTML)
+
+    assert time.process_time() - started < 2
 
 
 @pytest.mark.parametrize(
