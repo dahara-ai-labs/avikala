@@ -486,6 +486,10 @@ def test_a_check_that_could_not_be_run_apart_is_not_registered(
         checks.register(function, identifier=identifier, name="Another")
 
 
+async def _no_pages() -> list[Page]:
+    return []
+
+
 def test_a_result_that_changed_is_not_checked(tmp_path: Path) -> None:
     _, result = files(tmp_path, plain_pages(1), [_table(*_GOODS)])
     said: list[str] = []
@@ -493,7 +497,8 @@ def test_a_result_that_changed_is_not_checked(tmp_path: Path) -> None:
     async def check() -> findings.Marked:
         checker = findings.Checker(findings.checks(), say=said.append)
         try:
-            return await checker.run(result, "0" * 64, result.stat().st_size, [])
+            size = result.stat().st_size
+            return await checker.run(result, "0" * 64, size, _no_pages())
         finally:
             await checker.close()
 
@@ -518,7 +523,7 @@ def test_a_check_run_in_the_server_that_raises_counts_as_not_run(
     async def check() -> findings.Marked:
         checker = findings.Checker(checks, say=said.append)
         try:
-            return await checker.run(result, "0" * 64, 1, [])
+            return await checker.run(result, "0" * 64, 1, _no_pages())
         finally:
             await checker.close()
 
@@ -825,3 +830,19 @@ def test_every_part_that_was_not_read_is_listed_however_many(tmp_path: Path) -> 
     assert document.findings.failed == len(page.findings) == 6_000
     assert [one.state for one in document.checks] == ["done", "done"]
     assert len({one.id for one in page.findings}) == 6_000
+
+
+def test_a_page_read_whole_that_is_one_table_is_not_checked_either(
+    tmp_path: Path,
+) -> None:
+    text = _table(*_GOODS, ("Total", "46.50"))["text"]
+    whole = element(
+        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="html"
+    )
+
+    document, page = _findings(tmp_path, whole)
+
+    assert page.findings == []
+    assert document.checks[-1].why == (
+        "The page was read whole, and this check does not look into such text."
+    )

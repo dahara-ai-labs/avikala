@@ -26,11 +26,11 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from pydantic import TypeAdapter
 
@@ -49,6 +49,7 @@ from slm_ocr.pipeline.table_check import (
 )
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.pipeline.tables import tables_of
+from slm_ocr.result import Element as Read
 from slm_ocr.result import Result
 from slm_ocr_app.content import by_page, page_of, uncollected
 from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
@@ -148,16 +149,65 @@ class Subject:
     """In order, as the app shows them, without findings."""
     tables: Sequence[Grid] = ()
     """The elements that are tables or hold one, in reading order."""
+    may_be_whole: Sequence[int] | None = None
+    """The numbers of the only pages that can be one element, read whole or not
+    at all, where that is known without looking at each."""
+
+
+class _Pages(Sequence[Page]):
+    """The pages of a result as the app shows them, each made when it is first
+    looked at: a check of tables looks at few of a hundred thousand elements."""
+
+    def __init__(self, elements: Sequence[Sequence[Read]]) -> None:
+        self._elements = elements
+        self._made: dict[int, Page] = {}
+
+    def __len__(self) -> int:
+        return len(self._elements)
+
+    @overload
+    def __getitem__(self, index: int) -> Page: ...
+    @overload
+    def __getitem__(self, index: slice) -> list[Page]: ...
+    def __getitem__(self, index: int | slice) -> Page | list[Page]:
+        if isinstance(index, slice):
+            return [self[at] for at in range(len(self))[index]]
+        at = range(len(self))[index]  # ``IndexError`` past the last.
+        if at not in self._made:
+            self._made[at] = page_of(at + 1, self._elements[at])
+        return self._made[at]
 
 
 def subject(result: Result) -> Subject:
     """What the checks look at in ``result``."""
-    pages = [page_of(number, one) for number, one in enumerate(by_page(result), 1)]
+    elements = by_page(result)
+    pages = _Pages(elements)
+    # What a page read whole is made of: ``content`` says which of these is one.
+    may_be_whole = [
+        number
+        for number, of_page in enumerate(elements, 1)
+        if any(
+            one.layout_label is None and one.bounding_box == (0, 0, 1, 1)
+            for one in of_page
+        )
+    ]
+    whole = {
+        element.id
+        for number in may_be_whole
+        for element in pages[number - 1].elements
+        if element.whole_page
+    }
     tables = [
-        Grid(found.element.page, found.element.id, 1, found.table)
+        # A table in the text of a page read whole is not looked into (C325).
+        Grid(
+            found.element.page,
+            found.element.id,
+            1,
+            None if found.element.id in whole else found.table,
+        )
         for found in tables_of(result)
     ]
-    return Subject(pages, tables)
+    return Subject(pages, tables, may_be_whole)
 
 
 @dataclass(frozen=True)
@@ -364,10 +414,16 @@ def _of_totals(grid: Grid, table: Table, checked: TableChecked) -> Iterator[Foun
 
 def _whole_pages(subject: Subject, status: str) -> list[str]:
     """The numbers of the pages that are one element of this status."""
+    numbers = subject.may_be_whole
+    if numbers is None:
+        numbers = range(1, len(subject.pages) + 1)
     return [
-        str(page.number)
-        for page in subject.pages
-        if any(one.whole_page and one.status == status for one in page.elements)
+        str(number)
+        for number in numbers
+        if any(
+            one.whole_page and one.status == status
+            for one in subject.pages[number - 1].elements
+        )
     ]
 
 
@@ -432,15 +488,11 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     """The pipeline's checks of tables (``docs/table-check.md``), their answers as
     findings. A table that was not looked at is never passed over: it is named at
     its place where it has one, and the check counts as not run."""
-    elements = {
-        element.id: element for page in subject.pages for element in page.elements
-    }
+    # Looked up only for a table that was not checked, page by page.
+    pages: dict[int, dict[str, Element]] = {}
     found: list[Found] = []
     unread = among = read = 0
     for grid in subject.tables:
-        element = elements[grid.element]
-        if element.whole_page:
-            continue  # Said for its page.
         checked = None
         if grid.table is not None:
             try:
@@ -449,6 +501,12 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
                 # The type alone: a message could quote the document.
                 _log.warning("a table could not be checked: %s", type(error).__name__)
         if checked is None or grid.table is None:
+            if grid.page not in pages:
+                of_page = subject.pages[grid.page - 1].elements
+                pages[grid.page] = {one.id: one for one in of_page}
+            element = pages[grid.page][grid.element]
+            if element.whole_page:
+                continue  # Said for its page.
             if element.status != "failed" and _among_other_text(element):
                 among += 1
             else:
@@ -559,15 +617,17 @@ def _answered(check: Check, subject: Subject) -> Answer:
     shape the browser takes; whatever it raises."""
     answer = check.run(subject)
     listed = len(answer.findings) if check.here else MAX_FINDINGS
+    count = len(subject.pages)
+    named = {one.page for one in answer.findings[:listed] if 1 <= one.page <= count}
     elements = {
-        (page.number, element.id): element
-        for page in subject.pages
-        for element in page.elements
+        (number, element.id): element
+        for number in named
+        for element in subject.pages[number - 1].elements
     }
     findings: list[Found] = []
     elsewhere = False
     for one in answer.findings[:listed]:
-        placed = _placed(one, len(subject.pages), elements)
+        placed = _placed(one, count, elements)
         if placed is None:
             elsewhere = True
             continue
@@ -616,29 +676,41 @@ class Checker:
         await self._process.close()
 
     async def run(
-        self, result: Path, sha256: str, size: int, pages: Sequence[Page]
+        self,
+        result: Path,
+        sha256: str,
+        size: int,
+        pages: Awaitable[Sequence[Page]],
     ) -> Marked:
         """What the checks say of the result in the file ``result``, whose
         content has ``size`` bytes and the hash ``sha256``, and whose pages the
-        app shows as ``pages``."""
-        here = Subject(pages)
-        order = {
-            (page.number, element.id): at
-            for page in pages
-            for at, element in enumerate(page.elements)
+        app shows as ``pages``. They are awaited while the checks that run apart
+        are at work, so that a large result is not gone through twice over, one
+        after the other."""
+        shown = asyncio.ensure_future(pages)
+        asked = {"result": str(result), "sha256": sha256, "size": size}
+        apart = {
+            check.id: await self._apart(check, asked)
+            for check in self._checks
+            if not check.here
         }
+        here = Subject(await shown)
+        order: dict[int, dict[str, int]] = {}
         made: list[tuple[tuple[int, int, int, int, int], str, Found]] = []
         states: list[CheckShape] = []
         for at, check in enumerate(self._checks):
-            if check.here:
-                answer = await self._here(check, here)
-            else:
-                asked = {"result": str(result), "sha256": sha256, "size": size}
-                answer = await self._apart(check, asked)
+            answer = await self._here(check, here) if check.here else apart[check.id]
             for found in answer.findings:
+                if found.page not in order:
+                    order[found.page] = {
+                        element.id: position
+                        for position, element in enumerate(
+                            here.pages[found.page - 1].elements
+                        )
+                    }
                 place = (
                     found.page,
-                    order.get((found.page, found.element or ""), -1),
+                    order[found.page].get(found.element or "", -1),
                     min(found.rows, default=0),
                     min(found.columns, default=0),
                     at,
