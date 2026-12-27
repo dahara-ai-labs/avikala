@@ -10,9 +10,9 @@ this order:
    order.
 
 What an event holds is what the result will hold, so nothing told is taken back,
-but for one field: the type of a picture that is read as the page is settled by
-its answer, so ``PageLaidOut`` has it as a figure and ``ElementDone`` as what the
-result has.
+but for one field: the type told at layout is provisional, and the one in
+``ElementDone`` holds. So it is for a photographed page, a picture read as the
+page: what it is depends on what was read in it, and it is laid out as a figure.
 ``docs/pipeline.md`` says what an observer may rely on.
 """
 
