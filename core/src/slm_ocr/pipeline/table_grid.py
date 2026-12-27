@@ -8,11 +8,19 @@ not read at all, and nothing here raises for what a text holds.
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from html.parser import HTMLParser
 
 from slm_ocr.pipeline._table_html import keeping_digits_apart, reduce_table_html
+from slm_ocr.pipeline.table_marks import (
+    Part,
+    Position,
+    figure_of,
+    parts_of,
+    unfootnoted,
+    written,
+)
 from slm_ocr.result import TextFormat
 
 MAX_CHARACTERS = 200_000
@@ -38,10 +46,37 @@ class Cell:
 
     text: str
     """As read, without the space around it. A line break between two digits
-    stays one; every other run of spaces and breaks is one space."""
+    stays one; every other run of spaces and breaks is one space. The same
+    table's text always gives the same.
+
+    Where ``parts`` is not empty, their marks are written in it: ``10^6``,
+    ``H_2O``, ``~~850.00~~ 900.00``. A page can print ``^``, ``_`` and ``~~``
+    themselves, so one is a mark only where ``parts`` says so, and none is in a
+    cell with no parts."""
 
     header: bool
     """A ``th`` cell, or one in ``thead``."""
+
+    parts: tuple[Part, ...] = ()
+    """Where some of the cell is raised, lowered or struck out, all of it in
+    pieces, in order, with how each is printed; else empty. Joined, their texts
+    are every character read, the spaces and line breaks among them, without the
+    signs that ``text`` says the marks with. No piece is empty."""
+
+    @property
+    def figure(self) -> str | None:
+        """What a number may be read from: ``text`` where nothing is marked, the
+        figure that a footnote's mark stands after, and ``None`` where there is
+        doubt, as for a power or a lowered or struck figure. It is ``None`` for
+        ``~~850.00~~ 900.00`` too, so that a strike wrongly seen never chooses
+        an amount. A number is never read from ``text`` itself."""
+        return figure_of(self.text, self.parts)
+
+    @property
+    def plain(self) -> str:
+        """``text`` without a mark raised at its end, as a label or a heading is
+        compared."""
+        return unfootnoted(self.text, self.parts)
 
 
 @dataclass(frozen=True)
@@ -107,6 +142,7 @@ class _Written:
     row_span: int
     column_span: int
     header: bool
+    parts: tuple[Part, ...] = ()
 
 
 def read_table(text: str, text_format: TextFormat) -> Table | None:
@@ -131,6 +167,58 @@ def _one_space(gap: re.Match[str]) -> str:
     return kept if kept == "\n" else " "
 
 
+def _read(pieces: Sequence[Part]) -> tuple[str, tuple[Part, ...]]:
+    """The text of the ``pieces`` of a cell or a caption, and its parts if
+    anything in it is marked."""
+    parts = parts_of(pieces)
+    if not parts:
+        joined = "".join(piece.text for piece in pieces).strip(" \t\n\f\r")
+        return _SPACE.sub(_one_space, joined), ()
+    spaced = [replace(part, text=_SPACE.sub(_one_space, part.text)) for part in parts]
+    spaced[0] = replace(spaced[0], text=spaced[0].text.lstrip(" \n"))
+    spaced[-1] = replace(spaced[-1], text=spaced[-1].text.rstrip(" \n"))
+    kept = tuple(part for part in spaced if part.text)
+    return written(kept), kept
+
+
+# A mark's tag, as the reduced table and a Markdown table have it.
+_MARK_TAG = re.compile(r"<(/?)(sup|sub|s|del|strike)(?:\s[^<>]*)?>", re.IGNORECASE)
+_STRUCK = frozenset({"s", "del", "strike"})
+
+
+class _Marks:
+    """The mark tags that are open, and what they make of the text in them."""
+
+    def __init__(self) -> None:
+        self._open: list[str] = []
+
+    def tag(self, name: str, closing: bool) -> None:
+        if not closing:
+            self._open.append(name)
+        elif name in self._open:
+            del self._open[len(self._open) - 1 - self._open[::-1].index(name)]
+
+    def piece(self, text: str) -> Part:
+        position: Position | None = None
+        for name in self._open:
+            if name in ("sup", "sub"):
+                position = "raised" if name == "sup" else "lowered"
+        return Part(text, position, struck=not _STRUCK.isdisjoint(self._open))
+
+
+def _tagged(text: str) -> list[Part]:
+    """The pieces of a field of a Markdown table, whose tags mark them."""
+    marks = _Marks()
+    pieces: list[Part] = []
+    end = 0
+    for found in _MARK_TAG.finditer(text):
+        pieces.append(marks.piece(text[end : found.start()]))
+        marks.tag(found[2].lower(), closing=bool(found[1]))
+        end = found.end()
+    pieces.append(marks.piece(text[end:]))
+    return pieces
+
+
 class _Rows(HTMLParser):
     """The rows of the outermost table of what ``reduce_table_html`` wrote.
 
@@ -140,24 +228,32 @@ class _Rows(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.rows: list[list[_Written]] = []
-        self.caption: list[str] = []
-        self.outside: list[list[str]] = []  # Runs, each up to the next cell.
+        self.caption: list[Part] = []
+        # Runs of lines, each run up to the next cell, each line in its pieces.
+        self.outside: list[list[list[Part]]] = []
         self._run_open = False
+        self._line_open = False
+        self._marks = _Marks()
         self._tables = 0
         self._in_head = False
         self._in_caption = False
         self._row_open = False
         # The cell being read: its attributes and the pieces of its text.
         self._cell: tuple[int, int, bool] | None = None
-        self._pieces: list[str] = []
+        self._pieces: list[Part] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if _MARK_TAG.fullmatch(f"<{tag}>"):
+            self._marks.tag(tag, closing=False)
+            return
+        self._line_open = False
         if tag in ("td", "th", "caption"):
             self._run_open = False
         if tag == "table":
             self._tables += 1
         if self._tables > 1:
-            self._pieces.append("\n")  # A table inside a cell: its cells stay apart.
+            # A table inside a cell: its cells stay apart.
+            self._pieces.append(Part("\n"))
         elif tag == "thead":
             self._in_head = True
         elif tag == "caption":
@@ -179,10 +275,14 @@ class _Rows(HTMLParser):
             )
 
     def handle_endtag(self, tag: str) -> None:
+        if _MARK_TAG.fullmatch(f"<{tag}>"):
+            self._marks.tag(tag, closing=True)
+            return
+        self._line_open = False
         if tag == "table":
             self._tables -= 1
         if self._tables > 1 or (tag == "table" and self._tables == 1):
-            self._pieces.append("\n")
+            self._pieces.append(Part("\n"))
         elif tag == "thead":
             self._in_head = False
         elif tag == "caption":
@@ -194,21 +294,26 @@ class _Rows(HTMLParser):
             self._row_open = False
 
     def handle_data(self, data: str) -> None:
+        piece = self._marks.piece(data)
         if self._in_caption:
-            self.caption.append(data)
+            self.caption.append(piece)
         elif self._cell is not None:
-            self._pieces.append(data)
-        elif text := _SPACE.sub(" ", data).strip():
+            self._pieces.append(piece)
+        elif data.strip():
             if not self._run_open:
                 self.outside.append([])
                 self._run_open = True
-            self.outside[-1].append(text)
+                self._line_open = False
+            if not self._line_open:
+                self.outside[-1].append([])
+                self._line_open = True
+            self.outside[-1][-1].append(piece)
 
     def _end_cell(self) -> None:
         if self._cell is not None:
             row_span, column_span, header = self._cell
-            text = _SPACE.sub(_one_space, "".join(self._pieces).strip(" \t\n\f\r"))
-            self.rows[-1].append(_Written(text, row_span, column_span, header))
+            text, parts = _read(self._pieces)
+            self.rows[-1].append(_Written(text, row_span, column_span, header, parts))
             self._cell = None
         self._pieces = []
 
@@ -221,8 +326,11 @@ def _from_html(html: str) -> Table | None:
     parser.close()
     return _placed(
         parser.rows,
-        caption=_SPACE.sub(" ", "".join(parser.caption)).strip(),
-        left_out=tuple("\n".join(run) for run in parser.outside),
+        caption=_SPACE.sub(" ", _read(parser.caption)[0]).strip(),
+        left_out=tuple(
+            "\n".join(_SPACE.sub(" ", _read(line)[0]).strip() for line in run)
+            for run in parser.outside
+        ),
     )
 
 
@@ -245,6 +353,12 @@ def _runs(lines: Sequence[str]) -> list[str]:
     return [run for run in re.split("\n{2,}", "\n".join(lines).strip("\n")) if run]
 
 
+def _markdown_cell(field: str, *, header: bool) -> _Written:
+    text, parts = _read(_tagged(field))
+    # A field with no mark is as written, its tags among it.
+    return _Written(text if parts else field, 1, 1, header, parts)
+
+
 def _from_markdown(markdown: str) -> Table | None:
     lines = [line.strip() for line in markdown.split("\n")]
     for at in range(len(lines) - 1):
@@ -259,7 +373,7 @@ def _from_markdown(markdown: str) -> Table | None:
             break
         body.append(line)
     rows = [
-        [_Written(field, 1, 1, header=number == 0) for field in _fields(line)]
+        [_markdown_cell(field, header=number == 0) for field in _fields(line)]
         for number, line in enumerate([lines[at], *body])
     ]
     # The line between the header and the body is the table's syntax.
@@ -278,9 +392,9 @@ def _placed(
     cells: list[Cell] = []
     overhanging: list[int] = []
     clipped: list[int] = []
-    for row, written in enumerate(rows):
+    for row, given in enumerate(rows):
         column = 0
-        for cell in written:
+        for cell in given:
             while (row, column) in covered:
                 column += 1
             row_span = min(cell.row_span, len(rows) - row)
@@ -306,12 +420,20 @@ def _placed(
                 for across in range(column, column + column_span)
             )
             cells.append(
-                Cell(row, column, row_span, column_span, cell.text, cell.header)
+                Cell(
+                    row,
+                    column,
+                    row_span,
+                    column_span,
+                    cell.text,
+                    cell.header,
+                    cell.parts,
+                )
             )
             column += column_span
     header_rows = 0
-    for written in rows:
-        if not written or not all(cell.header for cell in written):
+    for given in rows:
+        if not given or not all(cell.header for cell in given):
             break
         header_rows += 1
     return Table(

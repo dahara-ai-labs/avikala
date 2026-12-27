@@ -314,7 +314,6 @@ def test_a_bracketed_amount_shows_that_brackets_mean_minus(amount: str) -> None:
         "<table><tr><td>12</td><td>500</td></tr></table>",
         "12<br>500,00",
         "<table><tr><td>12</td><td>500,00</td></tr></table>",
-        "1,200<sup>1</sup>",
         "12<sup>1</sup>",
         "10<sup>3</sup>",
         "12<sub>2</sub>",

@@ -40,7 +40,8 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 
 | In the table | In the workbook |
 |---|---|
-| Two things in one cell: digits on two lines, as `12` over `500`, a raised or lowered figure, as `1,200¹` in markup, two cells of a table inside a cell, `12/500`, `12-500` | Text. They are never one number. |
+| Two things in one cell: digits on two lines, as `12` over `500`, two cells of a table inside a cell, `12/500`, `12-500` | Text. They are never one number. |
+| Raised, lowered or struck-out text, as `1,200^2`, `H_2O`, `~~850.00~~ 900.00` | Text, with the mark said in it, never a number: a cell of a spreadsheet is its characters, so the mark is written among them and not only drawn. |
 | Digits grouped by a plain space, as `12 500`, with nothing in the column to show that it groups with spaces (`1 265,30`, or a space that does not break a line) | Text: it can be two numbers. |
 | A mark before exactly three digits, as `1.250` or `1,265`, with no number in its column that proves which mark is the decimal one | Text. Whole numbers beside it prove nothing. |
 | A whole number alone in brackets, as `(1)`, with no bracketed amount in the column | Text: it can be a note's mark or a year. |

@@ -155,7 +155,7 @@ def decimal_mark_of(table: Table, columns: Iterable[int]) -> str | None:
         for cell in table.cells
         if cell.column in wanted
         and cell.row >= table.header_rows
-        and (found := _read(cell.text))
+        and (found := _read(cell.figure or ""))
     } - {None}
     return shown.pop() if len(shown) == 1 else None
 

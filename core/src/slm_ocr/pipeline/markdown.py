@@ -14,10 +14,11 @@ HTML or a link to it:
   ``$ … $`` with a space just inside each, on one line;
 - a code block's fence is longer than any run of backticks in the code, and no
   other text can open a code block that runs on past it;
-- the only raw HTML is a table of nothing but table tags, every one of them
-  closed, and the comment that stands for a failed element. Its brackets are
-  written as character references, so that it holds no link where a renderer has
-  raw HTML turned off and reads it as Markdown.
+- the only raw HTML is a table of nothing but table tags and ``sup``, ``sub``,
+  ``s`` and ``del`` (C28), every one of them closed, and the comment that stands
+  for a failed element. Its brackets are written as character references, so
+  that it holds no link where a renderer has raw HTML turned off and reads it
+  as Markdown.
 
 The Markdown of a whole page, from a single-stage recogniser, keeps its headings,
 lists and closed code blocks. A table of it that starts a line and is closed is
@@ -30,7 +31,7 @@ opens no HTML and no link either way.
 Not covered: an element's own ``text``, which is what was recognised; a bare URL
 that a renderer turns into a link by itself; and the commands with which a math
 renderer makes links. Shown as text rather than as recognised: an element's table
-with any other tag or attribute than a table's, ``colspan`` and ``rowspan``, with
+with any other tag or attribute than those, ``colspan`` and ``rowspan``, with
 a ``<`` in a cell or with tags that do not balance; a page's table that is never
 closed or does not start a line; a table with a line that could open a code
 block; and the backslashes in a page's code spans, indented code and code blocks
@@ -104,7 +105,8 @@ _BLANK_LINES = re.compile(r"(\n(?:[ \t]*\n)+)")
 _TABLE_TAG = re.compile(
     r"""
     <(?P<closing>/?)
-    (?P<name> table | caption | colgroup | col | thead | tbody | tfoot | tr | th | td )
+    (?P<name> table | caption | colgroup | col | thead | tbody | tfoot | tr | th | td
+        | sup | sub | s | del )
     (?: [ \t\n]+ (?: colspan | rowspan ) [ \t\n]* = [ \t\n]*
         (?: "[^"<>]*" | '[^'<>]*' | [0-9]+ )
     )*

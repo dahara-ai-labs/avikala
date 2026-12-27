@@ -409,7 +409,7 @@ def _apply(
         numbered.read.pop(place, None)
     else:
         numbered.read[place] = read
-    cells[place] = replace(cells[place], text=correction.now)
+    cells[place] = replace(cells[place], text=correction.now, parts=())
     return APPLIED, read
 
 

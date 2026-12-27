@@ -308,7 +308,6 @@ def test_a_certain_number_is_a_number_shown_as_it_was_printed(
         "(1)",
         "(2024)",
         "1,200.00*",
-        "1,200.00\u00b9",
         "1,200.00 (1)",
         "12.50 [a]",
         "+49 170 123 456",
@@ -1198,13 +1197,34 @@ def test_lone_brackets_are_not_written_as_negative_numbers() -> None:
 
 
 @pytest.mark.parametrize(
-    "markup", ["1,200<sup>2</sup>", "<s>850.00</s> 900.00", "$1,200^{2}$"]
+    ("markup", "shown"),
+    [
+        ("1,200<sup>2</sup>", "1,200^2"),
+        ("<s>850.00</s> 900.00", "~~850.00~~ 900.00"),
+        ("$1,200^{2}$", "1,200^2"),
+        ("10<sup>6</sup>", "10^6"),
+        ("0.83$^{**}$", "0.83^**"),
+        ("1,000.00²", "1,000.00^2"),
+    ],
 )
-def test_a_raised_or_struck_out_figure_never_makes_a_number(markup: str) -> None:
+def test_a_raised_or_struck_out_figure_never_makes_a_number(
+    markup: str, shown: str
+) -> None:
     # As a recogniser writes it, so not escaped as ``html`` does (issue #319).
     text = f"<table><tr><th>Value</th></tr><tr><td>{markup}</td></tr></table>"
 
     sheets = book(of_tables(text))
 
-    assert isinstance(sheets["Table 1"].value("A2"), str)
+    # A spreadsheet's cell is its characters: they say the mark themselves.
+    assert sheets["Table 1"].value("A2") == shown
     assert listed(sheets["As read"]) == []
+
+
+def test_a_corrected_cell_is_no_longer_marked() -> None:
+    text = "<table><tr><th>Value</th></tr><tr><td>1,200$^{2}$</td></tr></table>"
+
+    fix = Correction(element_id="p1-1", row=2, column=1, read="1,200^2", now="1,250.50")
+
+    sheets = book(of_tables(text), corrections=[fix])
+
+    assert sheets["Table 1"].value("A2") == 1250.5

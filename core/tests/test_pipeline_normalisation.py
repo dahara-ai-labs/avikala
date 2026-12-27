@@ -576,12 +576,12 @@ def test_a_printed_tag_takes_no_rows_with_it(name: str, attributes: str) -> None
     [
         ("12<br>500", "12\n500"),
         ("<p>12</p><p>500</p>", " 12\n500 "),
-        ("10<sup>3</sup>", "10\n3"),
-        ("3<sub>10</sub>", "3\n10"),
-        ("1,234.50<sup>1</sup>", "1,234.50\n1"),
+        # A raised or lowered text keeps its tag, which parts it (C28).
+        ("10<sup>3</sup>", "10<sup>3</sup>"),
+        ("3<sub>10</sub>", "3<sub>10</sub>"),
         # Only between two digits.
         ("Room<br>2", "Room 2"),
-        ("m<sup>2</sup>", "m2"),
+        ("m<sup>2</sup>", "m<sup>2</sup>"),
     ],
 )
 def test_a_break_between_digits_stays_in_a_tables_text_and_markdown(

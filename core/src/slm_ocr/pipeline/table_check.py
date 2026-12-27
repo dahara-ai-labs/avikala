@@ -418,9 +418,9 @@ class _Reading:
             if (
                 cell.row not in labels
                 and not is_blank(cell.text)
-                and read_number(cell.text) is None
+                and read_number(cell.figure or "") is None
             ):
-                labels[cell.row] = _Label(cell.text, cell.column)
+                labels[cell.row] = _Label(cell.plain, cell.column)
         return labels
 
     @cached_property
@@ -430,7 +430,9 @@ class _Reading:
         if self.table.header_rows:
             return self.table.header_rows
         with_numbers = (
-            cell.row for cell in self.table.cells if read_number(cell.text) is not None
+            cell.row
+            for cell in self.table.cells
+            if read_number(cell.figure or "") is not None
         )
         return next(with_numbers, self.table.row_count)
 
@@ -464,7 +466,7 @@ class _Reading:
         for cell in self.table.cells:
             if cell.row < self.heading_rows:
                 for column in range(cell.column, cell.column + cell.column_span):
-                    headings[column].append(cell.text)
+                    headings[column].append(cell.plain)
         return headings
 
     def heading(self, columns: Iterable[int]) -> str:
@@ -478,8 +480,8 @@ class _Reading:
         table's other columns can be trusted."""
         codes: dict[int, set[str]] = {}
         for cell in self.table.cells:
-            if _CURRENCY_CODE.fullmatch(cell.text):
-                codes.setdefault(cell.column, set()).add(cell.text)
+            if _CURRENCY_CODE.fullmatch(cell.plain):
+                codes.setdefault(cell.column, set()).add(cell.plain)
         return any(len(found) > 1 for found in codes.values())
 
     def unproven(self, column: int, text: str) -> bool:
@@ -521,11 +523,11 @@ class _Reading:
         cell = self.table.at(row, column)
         if cell is None or cell.row != row or is_blank(cell.text):
             return _NOTHING
-        number = read_number(cell.text, decimal_mark=mark)
+        number = read_number(cell.figure or "", decimal_mark=mark)
         if cell.column != column:
             # A number over several columns belongs to no one of them for certain.
             return _NOTHING if number is None else _UNREADABLE
-        if not isinstance(number, Number) or self.unproven(column, cell.text):
+        if not isinstance(number, Number) or self.unproven(column, cell.figure or ""):
             return _UNREADABLE
         return _Value(number)
 
@@ -577,7 +579,7 @@ def _shape(reading: _Reading) -> Iterable[TableFinding]:
         table.column_count > 1
         and len(last) == 1
         and last[0].column_span == 1
-        and _total_label(last[0].text) == "bare"
+        and _total_label(last[0].plain) == "bare"
     ):
         yield _finding(
             Reason.CUT_OFF,
@@ -593,7 +595,8 @@ def _shape(reading: _Reading) -> Iterable[TableFinding]:
 def _has_values(reading: _Reading, row: int) -> bool:
     """Whether ``row`` holds a number after its first cell, as a row of a table
     does and a note does not."""
-    return any(read_number(cell.text) is not None for cell in reading.rows[row][1:])
+    cells = reading.rows[row][1:]
+    return any(read_number(cell.figure or "") is not None for cell in cells)
 
 
 def _lengths(reading: _Reading) -> Iterable[TableFinding]:
@@ -689,9 +692,9 @@ def _two_numbers(reading: _Reading) -> Iterable[TableFinding]:
     for cell in reading.table.cells:
         if cell.header or cell.column_span != 1:
             continue
-        if read_number(cell.text) is not None:
+        if read_number(cell.figure or "") is not None:
             single[cell.column] += 1
-        elif _two_amounts(cell.text):
+        elif _two_amounts(cell.figure or ""):
             doubled.add((cell.row, cell.column))
             twice[cell.column] += 1
     marked: list[tuple[int, list[Cell]]] = []
@@ -700,7 +703,7 @@ def _two_numbers(reading: _Reading) -> Iterable[TableFinding]:
         label = reading.labels.get(row)
         if not (
             len(found) < 2
-            or any(read_number(cell.text) is not None for cell in cells[1:])
+            or any(read_number(cell.figure or "") is not None for cell in cells[1:])
             or (label and _PAIRS.search(_words(label.text)))
             or any(
                 single[cell.column] < 2 or single[cell.column] <= twice[cell.column]
@@ -729,7 +732,8 @@ def _counted_by_a_total(reading: _Reading, row: int, cell: Cell) -> bool:
     its numbers."""
     for mark in reading.marks(cell.column):
         values = reading.values(cell.column, mark)
-        both = [read_number(token, decimal_mark=mark) for token in cell.text.split()]
+        tokens = (cell.figure or "").split()
+        both = [read_number(token, decimal_mark=mark) for token in tokens]
         running = Decimal(0)
         for at in range(reading.first_row_to_add, reading.table.row_count):
             number = values[at].number
@@ -1058,8 +1062,8 @@ def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
             cell
             for cell in reading.rows[row]
             if cell.column > label.column
-            and read_number(cell.text) is not None
-            and not reading.unproven(cell.column, cell.text)
+            and read_number(cell.figure or "") is not None
+            and not reading.unproven(cell.column, cell.figure or "")
         )
 
 
@@ -1068,7 +1072,8 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
     totals: list[TableTotal] = []
     for cell in _stated_in_rows(reading):
         marks = reading.marks(cell.column)
-        stated = [read_number(cell.text, decimal_mark=mark) for mark in marks]
+        figure = cell.figure or ""
+        stated = [read_number(figure, decimal_mark=mark) for mark in marks]
         readings = [
             (mark, number)
             for mark, number in zip(marks, stated, strict=True)
@@ -1098,7 +1103,7 @@ def _too_large(reading: _Reading) -> list[TableTotal]:
     )
     totals: list[TableTotal] = []
     for sums, cell in stated:
-        number = read_number(cell.text, decimal_mark=".")
+        number = read_number(cell.figure or "", decimal_mark=".")
         if isinstance(number, Number) and len(totals) < _MAX_TOTAL_CELLS:
             judged = _not_judged(number, Why.TOO_LARGE)
             totals.append(judged.total(sums, cell.row, cell.column))

@@ -188,9 +188,19 @@ An element fails when its request to the engine fails, its answer is cut off by 
 
 A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it.
 
-## A table's line breaks
+## A table's marks and line breaks
 
-A table is reduced to its table tags, and what another tag leaves is a space, but for one case: **where a line break, a `<br>` or another tag that starts a new line, or a `<sup>` or `<sub>`, stands between two digits, it is a line break** in the element's `text` and in the Markdown. `12<br>500` is two numbers, not `12 500`, and `10<sup>3</sup>` is no longer `103`. A browser shows a line break as a space, so the two look alike there; after a raised or lowered figure the difference shows, as `10 3`.
+A table is reduced to its table tags, and what another tag leaves is a space, with two exceptions that keep a figure from becoming another.
+
+**Raised, lowered and struck-out text keeps its tag.** Flattened, a power or a footnote's mark is part of the figure beside it: `10<sup>6</sup>` would read `106`, and `1,200<sup>2</sup>` `1,2002`. So a table keeps `<sup>`, `<sub>`, `<s>` and `<del>`, with no attributes, in the element's `text` and in the Markdown (`<strike>` is written `<s>`).
+
+In the grid that `read_table` gives, which the table checks and the exports read, a cell **says the mark in its text**, `10^6`, `1,200^2`, `H_2O`, `~~850.00~~ 900.00`, and lists its pieces with how each is printed (`Cell.parts`). The same holds for a mark that a recogniser writes as LaTeX (`1,200$^{2}$`, `$10^{6}$`), as `~~` or as a raised or lowered Unicode character; the element's `text` keeps those as written. A formula that is more than marks, as `$1.2 \times 10^{-3}$`, stays as written in both.
+
+No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, **the figure that a footnote's mark stands after**, and nothing where there is doubt, as for a power, a lowered or struck figure or a formula. A star, a dagger or a letter is a footnote's mark after any figure; a raised number is one only after a figure with a point or a comma, as `1,200^2`, and after a whole number, as `1200^2`, it may be a power.
+
+Not seen: a mark that the recogniser wrote as a plain character, `1,2002`, and a lone `_{…}` outside a formula, which is taken for printed text.
+
+**A line break between two digits stays one.** Where a `<br>` or another tag that starts a new line stands between two digits, it is a line break in the element's `text` and in the Markdown: `12<br>500` is two numbers, not `12 500`. A browser shows a line break as a space, so the two look alike there.
 
 ## Nothing read is a failure
 

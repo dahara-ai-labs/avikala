@@ -535,16 +535,22 @@ class _Book:
         found: dict[tuple[int, int], tuple[float, str]] = {}
         signed: set[tuple[int, int]] = set()
         texts = {(cell.row, cell.column): cell.text for cell in table.cells}
+        figures = {(c.row, c.column): c.figure or "" for c in table.cells}
+        # A marked cell is written as its text, which says the mark: as a number
+        # it would be the figure without it.
+        marked = {(cell.row, cell.column) for cell in table.cells if cell.parts}
         for column in range(table.column_count):
             cells = column_reading(table, column).cells
-            comma = any(_comma_decimal(texts[cell.row, column]) for cell in cells)
+            comma = any(_comma_decimal(figures[cell.row, column]) for cell in cells)
             for cell in cells:
-                read = read_number(texts[cell.row, column])
+                read = read_number(figures[cell.row, column])
                 if isinstance(read, Ambiguous):
                     read = read.grouped
                 if read is not None and read.marker:
                     signed.add((cell.row, column))
                 if cell.certainty is not Certainty.CERTAIN or cell.number is None:
+                    continue
+                if (cell.row, column) in marked:
                     continue
                 shown = _shown(texts[cell.row, column], cell.number, comma)
                 if shown is None:

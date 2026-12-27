@@ -19,7 +19,7 @@ from slm_ocr.pipeline.numbers import (
     is_blank,
     read_number,
 )
-from slm_ocr.pipeline.table_grid import Table, read_table
+from slm_ocr.pipeline.table_grid import Cell, Table, read_table
 from slm_ocr.result import Element, ElementStatus, ElementType, Result, TextFormat
 
 _log = logging.getLogger(__name__)
@@ -92,7 +92,10 @@ def heading_rows(table: Table) -> int:
         cell.row
         for cell in table.cells
         if _SCALED.search(cell.text)
-        or (read_number(cell.text) is not None and not is_year(cell.text))
+        or (
+            read_number(cell.figure or "") is not None
+            and not is_year(cell.figure or "")
+        )
     )
     return next(with_values, 0)
 
@@ -108,7 +111,7 @@ def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
     if shown := decimal_mark_of(table, [column]):
         return (shown,)
     ambiguous = any(
-        isinstance(read_number(cell.text), Ambiguous)
+        isinstance(read_number(cell.figure or ""), Ambiguous)
         for cell in table.cells
         if cell.column == column and cell.row >= table.header_rows
     )
@@ -137,11 +140,12 @@ def unproven(table: Table, column: int) -> Callable[[str], bool]:
       bracketed amount, which can only be a negative one.
     """
     numbers = [
-        (cell.text, number)
+        (figure, number)
         for cell in table.cells
         if cell.column == column
         and cell.row >= table.header_rows
-        and (number := read_number(cell.text)) is not None
+        and (figure := cell.figure)
+        and (number := read_number(figure)) is not None
     ]
     spaced = any(
         _KEPT_GROUPS.search(text)
@@ -285,7 +289,7 @@ def column_reading(table: Table, column: int) -> Column:
     scale = 1 if not scales else scales.pop() if len(scales) == 1 else None
     is_unproven = unproven(table, column)
     cells = tuple(
-        _column_cell(cell.row, cell.text, marks, scale, is_unproven(cell.text))
+        _column_cell(cell, marks, scale, is_unproven(cell.figure or ""))
         for cell in table.cells
         if cell.column == column and cell.row >= top
     )
@@ -307,11 +311,13 @@ def column_reading(table: Table, column: int) -> Column:
 
 
 def _column_cell(
-    row: int, text: str, marks: tuple[str, ...], scale: int | None, unsure: bool
+    cell: Cell, marks: tuple[str, ...], scale: int | None, unsure: bool
 ) -> ColumnCell:
+    row, text = cell.row, cell.text
     if is_blank(text):
         return ColumnCell(row, text, Certainty.BLANK, None)
-    number = read_number(text, decimal_mark=marks[0] if len(marks) == 1 else None)
+    mark = marks[0] if len(marks) == 1 else None
+    number = read_number(cell.figure or "", decimal_mark=mark)
     if isinstance(number, Number) and scale is not None and not unsure:
         return ColumnCell(row, text, Certainty.CERTAIN, number)
     if number is None and not _SCALED.search(text):

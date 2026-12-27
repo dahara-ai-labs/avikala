@@ -27,14 +27,15 @@ _VOID_SEPARATORS = frozenset({"br", "hr"})
 _SEPARATORS = _VOID_SEPARATORS | frozenset(
     {"p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6"}
 )
-# Dropped tags that raise or lower their text, so that it is not part of the
-# word or number before it.
-_RAISED = frozenset({"sup", "sub"})
+# Tags that are kept inside a table, with no attributes: they raise, lower or
+# strike out their text, which would else be part of the figure beside it (C28).
+_MARKS = {"sup": "sup", "sub": "sub", "s": "s", "del": "del", "strike": "s"}
+_MARK_TAG = re.compile("</?(?:sup|sub|s|del)>")
 
 # Where a dropped tag stood, until it is known what stands on either side. The
-# text of the document is rid of both before.
-_PARTED, _RAISE = "\x00", "\x01"
-_GAP = re.compile("[ \t\n\r\f\x00\x01]+")
+# text of the document is rid of it before.
+_PARTED = "\x00"
+_GAP = re.compile("[ \t\n\r\f\x00]+")
 
 # What follows a tag's name, up to its end.
 _REST_OF_TAG = r"""(?:\s(?:"[^"]*"|'[^']*'|[^<>"'])*)? /?>"""
@@ -60,7 +61,7 @@ _LONE_LESS_THAN = re.compile(
 )
 
 # A caption and its text, in what is written here, where any other `<` is a tag's.
-_CAPTION = re.compile("<caption>[^<]*</caption>")
+_CAPTION = re.compile(f"<caption>(?:[^<]|{_MARK_TAG.pattern})*</caption>")
 # The first of these after a table's own start tag says whether it has a caption.
 _CAPTION_OR_TABLE = re.compile("<caption>|</?table>")
 
@@ -72,6 +73,7 @@ class _Table(HTMLParser):
         self._open: list[str] = []
         # How many of each are in `_open`.
         self._open_count: Counter[str] = Counter()
+        self._marked: list[str] = []  # The mark tags that are open.
         self._dropping = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -81,10 +83,12 @@ class _Table(HTMLParser):
             return
         if tag in _SEPARATORS:
             self.written.append(_PARTED)
-        if tag in _RAISED:
-            self.written.append(_RAISE)
+        if name := _MARKS.get(tag):
+            self._marked.append(name)
+            self.written.append(f"<{name}>")
         if tag not in _TABLE_TAGS:
             return
+        self._end_marks()
         spans = ""
         if tag in ("th", "td"):
             given = dict(attrs)
@@ -104,8 +108,10 @@ class _Table(HTMLParser):
             return
         if tag in _SEPARATORS - _VOID_SEPARATORS:
             self.written.append(_PARTED)
-        if tag in _RAISED:
-            self.written.append(_RAISE)
+        if (name := _MARKS.get(tag)) in self._marked:
+            self._end_marks(name)
+        if tag in _TABLE_TAGS:
+            self._end_marks()
         if self._open_count[tag]:
             while (inner := self._open.pop()) != tag:
                 self._open_count[inner] -= 1
@@ -115,11 +121,21 @@ class _Table(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if not self._dropping:
-            data = data.replace(_PARTED, " ").replace(_RAISE, " ")
+            data = data.replace(_PARTED, " ")
             self.written.append(escape(data, quote=False))
+
+    def _end_marks(self, up_to: str | None = None) -> None:
+        """Close the open mark tags: all of them, or down to ``up_to``. None of
+        them goes on past a cell."""
+        while self._marked:
+            name = self._marked.pop()
+            self.written.append(f"</{name}>")
+            if name == up_to:
+                return
 
     def close(self) -> None:
         super().close()
+        self._end_marks()
         self.written += (f"</{tag}>" for tag in reversed(self._open))
 
 
@@ -127,18 +143,18 @@ def keeping_digits_apart(gap: re.Match[str]) -> str:
     """``gap``, a run of spaces and breaks, as a line break if it breaks a line
     between two digits, so that ``12<br>500`` is not read as ``12500``."""
     found, text = gap[0], gap.string
-    # A raised or lowered text breaks only from what it is written against.
-    broken = any(mark in found for mark in "\n\r\f\x00") or not found.strip("\x01")
+    broken = any(mark in found for mark in "\n\r\f\x00")
     before = text[gap.start() - 1 : gap.start()]
     after = text[gap.end() : gap.end() + 1]
     if broken and before.isdigit() and after.isdigit():
         return "\n"
-    return found.replace(_PARTED, " ").replace(_RAISE, "")
+    return found.replace(_PARTED, " ")
 
 
 def reduce_table_html(html: str) -> str:
     """``html`` as a table of nothing but the allow-listed tags, the ``colspan``
-    and ``rowspan`` of a cell, and text. Empty if it holds neither."""
+    and ``rowspan`` of a cell, the tags that mark text, and text. Empty if it
+    holds no table tag and no text."""
     parser = _Table()
     parser.feed(_LONE_LESS_THAN.sub("&lt;", _TEXT_CONTENT_TAG.sub("", html)))
     parser.close()
@@ -149,10 +165,10 @@ def reduce_table_html(html: str) -> str:
     if not written:
         return ""
     before, opening, rest = written.partition("<table>")
-    if opening and "<" not in _CAPTION.sub("", before):
+    if opening and "<" not in _MARK_TAG.sub("", _CAPTION.sub("", before)):
         return opening + _captioned(rest, before)
     # Text alone, or rows, a nested table's among them, with no table around.
-    if "<" not in written:
+    if "<" not in _MARK_TAG.sub("", written):
         written = f"<tr><td>{written}</td></tr>"
     return f"<table>{written}</table>"
 

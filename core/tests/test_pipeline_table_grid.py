@@ -248,12 +248,12 @@ def test_lines_of_markdown_outside_its_first_table_are_listed(
         ("12<br>500", "12\n500"),
         ("12\n500", "12\n500"),
         ("<p>12</p><p>500</p>", "12\n500"),
-        ("12<sup>1</sup>", "12\n1"),
+        ("12<sup>1</sup>", "12^1"),
         ("<table><tr><td>12</td><td>500</td></tr></table>", "12\n500"),
         # Only between digits does a break keep two things apart here.
         ("Held<br>at 12<br>noon", "Held at 12 noon"),
-        ("m<sup>2</sup>", "m2"),
-        ("CO<sub>2</sub> 5", "CO2 5"),
+        ("m<sup>2</sup>", "m^2"),
+        ("CO<sub>2</sub> 5", "CO_2 5"),
         ("1 265", "1 265"),
     ],
 )
