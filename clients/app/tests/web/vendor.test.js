@@ -65,6 +65,23 @@ test("every kept file is its package's", () => {
   }
 });
 
+test("NOTICE names each package at the version the lock holds", () => {
+  const notice = read(join(APP, "../../NOTICE")).toString().replace(/\s+/g, " ");
+  const version = (name) => LOCK.packages[`node_modules/${name}`].version;
+  const [regular, ...cuts] = REDACTION;
+  // The four cuts of the one typeface are named together, with one version.
+  assert.deepEqual(new Set(cuts.map(version)), new Set([version(regular)]));
+  const named = [
+    `from ${regular}, ${cuts[0]}, ${cuts[1]} and ${cuts[2]}, version ${version(regular)}`,
+    `from ${ATKINSON}, version ${version(ATKINSON)}`,
+    `lit-html ${version("lit-html")}, by`,
+  ];
+  for (const words of named) {
+    const after = notice.split(words)[1];
+    assert.ok(after !== undefined && !/^\.?\d/.test(after), `NOTICE says: ${words}`);
+  }
+});
+
 test("each library and font has its licence beside it", () => {
   const files = new Set(kept());
   assert.ok(files.has("vendor/lit-html/LICENSE"));

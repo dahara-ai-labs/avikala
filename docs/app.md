@@ -22,7 +22,7 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | `--no-open` | | Open no browser; only say where the app is. |
 | `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens. |
 | `--remote-engine` | | Allow an engine on another computer. |
-| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to the engine, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). |
+| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). |
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken or a file it was given is not there, and 2 for a wrong command line or variable.
 
@@ -58,7 +58,7 @@ Measured on an Apple M6 with macOS 27.3.1, Python 3.12.16 and Pillow 13.0.0, the
 
 ## What leaves your computer
 
-The one host the app contacts is the engine. It asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect. The page loads nothing from anywhere but the app: the typefaces and the one library it uses are part of the package. It checks for no update and sends no usage figures.
+The one host the app contacts is the engine. It asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect. The headers of `SLM_OCR_ENGINE_HEADERS`, which can hold a secret, go only to an engine that you named: where you named none, whatever listens at the default address gets no header, and the app says in one line that they are not sent. The page loads nothing from anywhere but the app: the typefaces and the one library it uses are part of the package. It checks for no update and sends no usage figures.
 
 An engine that is not on your computer, by `localhost` or a loopback address, is refused unless you give `--remote-engine`, and then the page names it all the time: pictures of the regions of a document that the app reads go there. A document opened with its result, and a sample, are not read again, and nothing of them goes anywhere. Opening the page asks such an engine once whether it is ready, and the page does not ask again by itself, since each request can start a machine that was stopped to save money.
 
@@ -81,7 +81,7 @@ Every answer carries a content security policy that lets the page load only the 
 
 ## Documents are opened apart
 
-The server never decodes a document. That is done in processes of their own, one of which draws the pictures of the pages. They cap themselves as the [document check](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) do, have a time limit for each request and a bound on each answer, and are ended and replaced when they pass one, crash or are refused memory. A document can fail, but cannot stop the app. macOS refuses the cap on address space, so on a Mac the time limits are what holds.
+The server never decodes a document. That is done in processes of their own, one of which draws the pictures of the pages. They cap themselves as the [document check](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) do, serve one document each, have a time limit for each request and a bound on each answer, and are ended and replaced when they pass one, crash, send what is not an answer or are refused memory. A document can fail, but cannot stop the app. macOS refuses the cap on address space, so on a Mac the time limits are what holds.
 
 ## Changing it
 

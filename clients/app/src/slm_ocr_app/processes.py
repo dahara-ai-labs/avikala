@@ -3,14 +3,25 @@ never decodes one. So a document can fail but cannot stop the app.
 
 ``DocumentProcess`` is the server's end. It starts one process, asks it one thing
 at a time, and ends it when it does not answer within the time limit, crashes,
-sends more than an answer may hold, or is refused memory; the next request is
-asked of a new one. ``serve`` is the process's own loop: it caps itself as the
-checker and the **parse process** do (``process_caps``), and ends with the
-server. macOS refuses the cap on address space, as ``process_caps`` records, so
-there the time limit is what holds.
+sends what is not an answer or more than an answer may hold, or is refused
+memory. A process serves one document only. The next request is asked of a new
+one, as it is where the process has ended on its own.
+
+``serve`` is the process's own loop: it caps itself as the checker and the
+**parse process** do (``process_caps``), and ends with the server. On Linux the
+kernel is asked to end it then, and a thread of its own watches for it too.
+
+Two things do not hold on macOS. It refuses the cap on address space, as
+``process_caps`` records, so there the time limit is what holds. And it has no
+such request of the kernel: the watching thread needs the interpreter's lock, so
+a process whose native code holds that lock outlives a killed server until the
+code returns, or until it has used the CPU time it is capped at.
 
 A request is a JSON object, and an answer a JSON object and bytes. Each is sent
-as two lengths of four bytes, big-endian, and then as much.
+as two lengths of four bytes, big-endian, and then as much. An answer's object
+holds the request's number as ``id``, the CPU seconds the process has used as
+``cpu``, and either an object as ``ok`` or the name of an error's type as
+``error``.
 """
 
 import argparse
@@ -28,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Literal, Self, cast
 
-from slm_ocr.pipeline.process_caps import cap
+from slm_ocr.pipeline.process_caps import cap, prctl
 
 # The most an answer may be, the document process's own bound on itself.
 MAX_ANSWER = 64 * 1024**2
@@ -37,6 +48,9 @@ MAX_ANSWER = 64 * 1024**2
 ADDRESS_SPACE = 6 * 1024**3
 
 _LENGTHS = struct.Struct(">II")
+
+# PR_SET_PDEATHSIG of <linux/prctl.h>.
+_PR_SET_PDEATHSIG = 1
 
 # How long a process that was killed is waited for.
 _END = 5.0
@@ -89,6 +103,44 @@ def _cpus() -> int:
     return os.cpu_count() or 1
 
 
+def _is_answer(data: object, number: int) -> bool:
+    """Whether ``data`` has the shape of the answer to request ``number``."""
+    if not isinstance(data, dict):
+        return False
+    answer = cast("dict[str, object]", data)
+    kind = answer.keys() - {"id", "cpu"}
+    identifier, cpu = answer.get("id"), answer.get("cpu")
+    # ``type``, not ``isinstance``: ``True`` is an ``int`` and equals 1.
+    if type(identifier) is not int or identifier != number:
+        return False
+    if not isinstance(cpu, int | float) or isinstance(cpu, bool):
+        return False
+    if not 0 <= cpu < math.inf:
+        return False
+    if kind == {"ok"}:
+        return isinstance(answer["ok"], dict)
+    error = answer.get("error")
+    return kind == {"error"} and isinstance(error, str) and error.isidentifier()
+
+
+async def _unread(stream: asyncio.StreamReader) -> bytes | None:
+    """What can be read without waiting: a byte, ``b""`` where the pipe has
+    closed, or ``None``."""
+    try:
+        async with asyncio.timeout(0):
+            return await stream.read(1)
+    except TimeoutError:
+        return None
+    except ConnectionError:
+        return b""
+
+
+def _flooded() -> DocumentProcessError:
+    return DocumentProcessError(
+        "flooded", "the document process sent what is not an answer"
+    )
+
+
 class DocumentProcess:
     """Runs ``command``, a program that calls ``serve``, and asks it. Use it from
     one event loop, and ``close`` it."""
@@ -109,6 +161,7 @@ class DocumentProcess:
         self._max_answer = max_answer
         self._cpu_seconds = cpu_seconds or math.ceil(2 * time_limit * _cpus())
         self._process: asyncio.subprocess.Process | None = None
+        self._document: str | None = None
         self._asked = 0
         self._lock = asyncio.Lock()
 
@@ -118,12 +171,25 @@ class DocumentProcess:
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
 
-    async def ask(self, request: Mapping[str, object]) -> Answer:
-        """The process's answer to ``request``, or ``DocumentProcessError``. Cancelling
-        the call ends the process, so that no answer of one request is taken for
-        another's."""
+    async def ask(self, request: Mapping[str, object], *, document: str) -> Answer:
+        """The process's answer to ``request``, or ``DocumentProcessError``.
+
+        ``document`` names the document the request is about: where it is not the
+        one of the request before, that request's process is ended and a new one
+        is asked. ``request`` may hold no key ``id``, which numbers it here.
+
+        Cancelling the call ends the process, so that no answer of one request is
+        taken for another's.
+        """
+        if "id" in request:
+            raise ValueError("a request cannot hold a key 'id', which numbers it")
         async with self._lock:
+            if self._process is not None and (
+                document != self._document or await self._unusable(self._process)
+            ):
+                await self._end()
             process = self._process or await self._start()
+            self._document = document
             self._asked += 1
             heard = False
             try:
@@ -142,8 +208,7 @@ class DocumentProcess:
                     await self._end()
             error = data.get("error")
             # Half of the cap is kept free, so that no request meets it.
-            used = data.get("cpu", 0.0)
-            if error == "MemoryError" or used >= self._cpu_seconds / 2:
+            if error == "MemoryError" or data["cpu"] >= self._cpu_seconds / 2:
                 await self._end()
             if error == "MemoryError":
                 raise DocumentProcessError(
@@ -185,34 +250,39 @@ class DocumentProcess:
             ) from None
         return self._process
 
+    async def _unusable(self, process: asyncio.subprocess.Process) -> bool:
+        """Whether a process has ended since its last answer, or has sent more."""
+        assert process.stdout is not None  # noqa: S101 - made with both pipes
+        return process.returncode is not None or (
+            await _unread(process.stdout) is not None
+        )
+
     async def _exchange(
         self, process: asyncio.subprocess.Process, request: dict[str, object]
     ) -> tuple[dict[str, Any], bytes]:
         assert process.stdin is not None  # noqa: S101 - made with both pipes
         assert process.stdout is not None  # noqa: S101
         message = json.dumps(request).encode()
-        flooded = DocumentProcessError(
-            "flooded", "the document process sent what is not an answer"
-        )
         try:
             process.stdin.write(_LENGTHS.pack(len(message), 0) + message)
             await process.stdin.drain()
             head = await process.stdout.readexactly(_LENGTHS.size)
             size, body_size = _LENGTHS.unpack(head)
             if size + body_size > self._max_answer:
-                raise flooded
+                raise _flooded()
             data = json.loads(await process.stdout.readexactly(size))
             body = await process.stdout.readexactly(body_size)
         except (asyncio.IncompleteReadError, ConnectionError):
             raise await self._ended(process) from None
-        except ValueError:
-            raise flooded from None
-        if not isinstance(data, dict):
-            raise flooded
-        data = cast("dict[str, Any]", data)
-        if data.get("id") != request["id"]:
-            raise flooded
-        return data, body
+        except (ValueError, RecursionError):
+            raise _flooded() from None
+        # More than the answer is in the pipe: nothing from it can be trusted to
+        # be the next one.
+        if not _is_answer(data, cast("int", request["id"])) or await _unread(
+            process.stdout
+        ):
+            raise _flooded()
+        return cast("dict[str, Any]", data), body
 
     async def _ended(self, process: asyncio.subprocess.Process) -> DocumentProcessError:
         """What to say of a process whose pipes closed in mid-request."""
@@ -250,7 +320,13 @@ class DocumentProcess:
 
 def _end_with(server: int) -> None:
     """End this process when the server is gone, also while it works and reads
-    no request."""
+    no request. The module's docstring says what differs between Linux and
+    macOS."""
+    if sys.platform == "linux":
+        prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
+    # A server that ended before the kernel was asked is not noticed by it.
+    if os.getppid() != server:
+        os._exit(1)
 
     def watch() -> None:
         while os.getppid() == server:

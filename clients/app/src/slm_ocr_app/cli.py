@@ -20,7 +20,6 @@ import html
 import os
 import secrets
 import signal
-import socket
 import sys
 import tempfile
 import threading
@@ -47,11 +46,7 @@ from slm_ocr_app.sources.opened import Files
 _ENGINE_URL = next(setting for setting in SETTINGS if setting.flag == "--engine-url")
 
 # What ends the app: Ctrl-C, a stop, and the closing of its terminal.
-_ENDINGS = tuple(
-    getattr(signal, name)
-    for name in ("SIGINT", "SIGTERM", "SIGHUP")
-    if hasattr(signal, name)
-)
+_ENDINGS = ("SIGINT", "SIGTERM", "SIGHUP")
 
 
 class _Parser(argparse.ArgumentParser):
@@ -113,7 +108,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _engine(flag: str | None) -> EngineAddress:
-    """The engine the flag or the variables name, or the local one."""
+    """The engine the flag or the variables name, or the local one. The
+    headers, which can hold a secret, are for an engine that was named: at the
+    default address is whatever happens to listen there."""
     source = _ENGINE_URL.flag
     url = flag
     if url is None:
@@ -124,11 +121,14 @@ def _engine(flag: str | None) -> EngineAddress:
             _ENGINE_URL.convert(url)
         except ValueError as error:
             raise SettingsError(f"{source}: {error}") from None
-    return EngineAddress(
-        url or DEFAULT_URL,
-        headers=read_header_variable(os.environ, HEADERS_VARIABLE),
-        named=url is not None,
-    )
+    headers = read_header_variable(os.environ, HEADERS_VARIABLE)
+    if url is None and headers:
+        _say(
+            f"slm-ocr app: {HEADERS_VARIABLE} is not sent, as no engine is named "
+            f"with {_ENGINE_URL.flag} or {_ENGINE_URL.variable}"
+        )
+        headers = {}
+    return EngineAddress(url or DEFAULT_URL, headers=headers, named=url is not None)
 
 
 @contextmanager
@@ -153,25 +153,24 @@ def _stop(number: int, frame: FrameType | None) -> NoReturn:
     raise KeyboardInterrupt
 
 
-def _run(serving: uvicorn.Server, listening: socket.socket) -> None:
-    """Serve until a signal ends it. The server takes Ctrl-C and a stop itself;
-    the closing of its terminal is asked of it the same way, so that it also
-    closes what it opened, the process for documents among it."""
-
-    def close(number: int, frame: FrameType | None) -> None:
-        serving.should_exit = True
-
-    if hasattr(signal, "SIGHUP"):
-        signal.signal(signal.SIGHUP, close)
-    serving.run(sockets=[listening])
+def _hang_up(number: int, frame: FrameType | None) -> None:
+    """End as for a stop, which the running server takes and closes for: it
+    knows nothing of a hang-up, whose exception would cut its requests off."""
+    signal.raise_signal(signal.SIGTERM)
 
 
 @contextmanager
 def _ending_cleanly() -> Generator[None]:
     """Turn every signal that ends the app into ``KeyboardInterrupt``, so that
-    what it made is removed. The server takes the first two itself while it runs,
-    closes, and raises the signal again."""
-    before = {number: signal.signal(number, _stop) for number in _ENDINGS}
+    what it made is removed. The server takes Ctrl-C and a stop itself while it
+    runs, closes, and raises the signal again. A signal that is ignored stays
+    ignored, as ``nohup`` leaves the hang-up."""
+    before = {
+        number: signal.signal(number, _hang_up if name == "SIGHUP" else _stop)
+        for name in _ENDINGS
+        if (number := getattr(signal, name, None)) is not None
+        and signal.getsignal(number) is not signal.SIG_IGN
+    }
     try:
         yield
     finally:
@@ -229,7 +228,7 @@ def _serve(
                 threading.Thread(
                     target=webbrowser.open, args=(path.as_uri(),), daemon=True
                 ).start()
-            _run(uvicorn.Server(server.config(app)), listening)
+            uvicorn.Server(server.config(app)).run(sockets=[listening])
     return 0
 
 

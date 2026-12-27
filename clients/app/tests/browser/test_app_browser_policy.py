@@ -92,7 +92,9 @@ def test_the_browser_stops_what_the_policy_forbids(
 ) -> None:
     web = tmp_path / "web"
     shutil.copytree(server.WEB, web)
-    with listening(200, pages={"/": ("text/html", "<p>here</p>")}) as other:
+    with listening(
+        200, pages={"/": ("text/html", "<link rel=icon href=data:,><p>here</p>")}
+    ) as other:
         # Another host, as a browser tells hosts apart, served by this computer.
         address = f"http://localhost:{other.port}"
         (web / "policy.html").write_text(_PAGE.format(other=address), "utf-8")

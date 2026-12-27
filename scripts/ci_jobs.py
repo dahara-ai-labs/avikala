@@ -186,6 +186,8 @@ APP_DEPENDENCIES = (
     "targets/modal/pyproject.toml",
     # The app, the tools that check its browser code and its tests.
     "clients/app/",
+    # A test of the app compares the versions it names with the lock.
+    "NOTICE",
     # The pipeline, which the app runs, the plugin that pytest's settings load,
     # and the contract, whose results the app opens.
     "core/",

@@ -7,8 +7,13 @@ that it is the image layout detection saw, with rotation, crop boxes and image
 orientation applied, and a box of a result lies where it was found (C306). It is
 then scaled down to the width the screen needs and sent as JPEG at quality 90
 with full colour resolution (docs/app.md says why not PNG).
+
+A process serves one document, named by the SHA-256 of its content, and opens no
+other content under that name. The server reads the file's bytes to hash them,
+and decodes nothing of them.
 """
 
+import asyncio
 import hashlib
 import io
 import sys
@@ -77,16 +82,21 @@ class Pictures:
         self._process = DocumentProcess(command, time_limit=time_limit)
         self._limits = {"max_bytes": max_bytes, "max_pages": max_pages}
 
-    async def _ask(self, document: Path, request: Mapping[str, object]) -> Answer:
-        """The one place the process is asked, always about one ``document``."""
+    async def _ask(
+        self, path: Path, sha256: str, request: Mapping[str, object]
+    ) -> Answer:
+        """The one place the process is asked, always about one document: the
+        content of ``path`` that has the hash ``sha256``."""
         return await self._process.ask(
-            {**request, "path": str(document), **self._limits}
+            {**request, "path": str(path), "sha256": sha256, **self._limits},
+            document=sha256,
         )
 
     async def open(self, path: Path) -> Opened:
         """What the document at ``path`` is; ``NotOpenedError``."""
+        sha256 = await asyncio.to_thread(_digest, path, self._limits["max_bytes"])
         try:
-            answer = await self._ask(path, {"do": "open"})
+            answer = await self._ask(path, sha256, {"do": "open"})
         except DocumentProcessError:
             raise NotOpenedError(
                 "processing_failed",
@@ -106,9 +116,9 @@ class Pictures:
     ) -> bytes:
         """The JPEG of page ``number`` of the document at ``path``, whose content
         has the hash ``sha256``, at most ``width`` pixels wide; ``PictureError``."""
-        request = {"do": "picture", "sha256": sha256, "number": number}
+        request = {"do": "picture", "number": number, "width": width}
         try:
-            answer = await self._ask(path, {**request, "width": width})
+            answer = await self._ask(path, sha256, request)
         except DocumentProcessError:
             raise PictureError("failed") from None
         if "refused" in answer.data:
@@ -117,6 +127,18 @@ class Pictures:
 
     async def close(self) -> None:
         await self._process.close()
+
+
+def _digest(path: Path, limit: int) -> str:
+    """The SHA-256 of what the file holds, or ``""`` where the process is to say
+    why it cannot be had: it cannot be read, or is over the limit."""
+    try:
+        if path.stat().st_size > limit:
+            return ""
+        with path.open("rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest()
+    except OSError:
+        return ""
 
 
 # --- The process's end ---
@@ -137,23 +159,31 @@ _held: list[_Held] = []
 
 def _load(request: Mapping[str, Any]) -> _Held:
     """The document at the request's path; ``OSError`` or ``DocumentError``. A
-    file over the limit is refused by its size, before it is read."""
+    file over the limit is refused by its size, before it is read, and one whose
+    content is not what the request names before it is opened."""
     path, limit = Path(request["path"]), int(request["max_bytes"])
     stat = path.stat()
     if stat.st_size > limit:
         raise _TooLargeError(stat.st_size)
     key = (str(path), stat.st_mtime_ns, stat.st_size)
-    if _held and _held[0].key == key:
+    if _held and _held[0].key == key and _held[0].sha256 == request["sha256"]:
         return _held[0]
     _held.clear()
     with path.open("rb") as file:
         data = file.read(limit + 1)
     if len(data) > limit:
         raise _TooLargeError(len(data))
+    sha256 = hashlib.sha256(data).hexdigest()
+    if sha256 != request["sha256"]:
+        raise _ChangedError
     config = DocumentConfig(max_document_bytes=limit, max_pages=request["max_pages"])
-    held = _Held(key, open_document(data, config), hashlib.sha256(data).hexdigest())
+    held = _Held(key, open_document(data, config), sha256)
     _held.append(held)
     return held
+
+
+class _ChangedError(Exception):
+    pass
 
 
 class _TooLargeError(Exception):
@@ -188,14 +218,17 @@ def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
                 for page in held.document.pages
             ]
             return {"pages": pages, "sha256": held.sha256}, b""
-        if held.sha256 != request["sha256"]:
-            return {"refused": "changed"}, b""
         return {}, _jpeg(held.document, request["number"], request["width"])
     # A message of the pipeline's holds sizes and counts, and nothing of the
     # document.
     except DocumentError as error:
         code = error.code.value if request["do"] == "open" else "failed"
         return {"refused": code, "message": str(error)}, b""
+    except _ChangedError:
+        if request["do"] == "open":
+            message = "The file changed while it was being opened. Start the app again."
+            return {"refused": "processing_failed", "message": message}, b""
+        return {"refused": "changed"}, b""
     except _TooLargeError as error:
         code = "document_too_large" if request["do"] == "open" else "changed"
         return {"refused": code, "message": "", "size": error.size}, b""

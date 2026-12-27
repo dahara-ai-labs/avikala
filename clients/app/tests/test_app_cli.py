@@ -1,6 +1,7 @@
 """``slm-ocr app``: how it starts, what it says and opens, and how it ends. The
 key of a start is in no log, address bar or process list (C313)."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import signal
 import socket
 import stat
 import subprocess
+import threading
 import time
 import webbrowser
 from collections.abc import Mapping, Sequence
@@ -17,6 +19,11 @@ from urllib.request import url2pathname
 
 import httpx
 import pytest
+
+pytest.importorskip(
+    "termios", reason="the command is run and stopped here by POSIX means"
+)
+
 
 from opened_support import element, files, plain_pages, result_of
 from slm_ocr_app import cli
@@ -144,6 +151,45 @@ def test_it_ends_cleanly(tmp_path: Path, by: int) -> None:
     assert "Traceback" not in written
     assert not file.exists()
     assert not file.parent.exists()
+
+
+@pytest.mark.parametrize("by", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_it_ends_quietly_while_a_request_waits(tmp_path: Path, by: int) -> None:
+    def ask(port: int, token: str) -> None:
+        with contextlib.suppress(httpx.HTTPError):
+            get(port, "/api/state", token)
+
+    with (
+        listening(200, delay=30) as engine,
+        started(tmp_path, "--no-open", "--engine-url", engine.url) as app,
+    ):
+        token = token_in(private_file(app.said))
+        asking = threading.Thread(target=ask, args=(app.port, token))
+        asking.start()
+        until = time.monotonic() + 10
+        while not engine.asked:
+            assert time.monotonic() < until, "the engine was not asked"
+            time.sleep(0.01)
+        status = app.end(by)
+        written = app.rest()
+        asking.join()
+
+    assert status == 0, written
+    assert "Traceback" not in written
+
+
+def test_a_hang_up_that_is_ignored_stays_ignored(tmp_path: Path) -> None:
+    """As under ``nohup``."""
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with started(tmp_path, "--no-open") as app:
+            app.process.send_signal(signal.SIGHUP)
+            time.sleep(0.5)
+
+            assert app.process.poll() is None
+            assert get(app.port, "/").status_code == 200
+    finally:
+        signal.signal(signal.SIGHUP, before)
 
 
 def test_it_listens_at_the_port_given(tmp_path: Path) -> None:
@@ -289,11 +335,10 @@ def test_it_runs_with_onnx_runtime_s_telemetry_off(
 # The same in this process, where coverage is measured.
 
 
-def test_the_command_serves_opens_and_cleans_up(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def _opening(
+    monkeypatch: pytest.MonkeyPatch, opened: list[str], statuses: list[int]
 ) -> None:
-    opened: list[str] = []
-    statuses: list[int] = []
+    """Have ``cli.main`` stop by itself, once the browser it opens has asked."""
 
     def open_(address: str) -> bool:
         """Call the server as the opened browser would, then stop it."""
@@ -306,6 +351,14 @@ def test_the_command_serves_opens_and_cleans_up(
         return True
 
     monkeypatch.setattr(webbrowser, "open", open_)
+
+
+def test_the_command_serves_opens_and_cleans_up(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[str] = []
+    statuses: list[int] = []
+    _opening(monkeypatch, opened, statuses)
     monkeypatch.delenv("SLM_OCR_ENGINE_URL", raising=False)
     monkeypatch.delenv("SLM_OCR_ENGINE_HEADERS", raising=False)
     before = signal.getsignal(signal.SIGINT)
@@ -316,6 +369,33 @@ def test_the_command_serves_opens_and_cleans_up(
     assert not Path(url2pathname(urlsplit(opened[0]).path)).exists()
     assert signal.getsignal(signal.SIGINT) is before
     assert "#token=" not in capsys.readouterr().out
+
+
+def test_the_headers_go_only_to_an_engine_that_was_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """At the default address is whatever happens to listen there."""
+    statuses: list[int] = []
+    _opening(monkeypatch, [], statuses)
+    monkeypatch.delenv("SLM_OCR_ENGINE_URL", raising=False)
+    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Secret: canary-header")
+
+    with listening(200) as engine:
+        monkeypatch.setattr(cli, "DEFAULT_URL", engine.url)
+        assert cli.main([]) == 0
+
+    assert statuses == [200]
+    [(_, headers)] = engine.asked
+    assert "modal-secret" not in headers
+    said = capsys.readouterr()
+    [notice] = [
+        line for line in said.err.splitlines() if "SLM_OCR_ENGINE_HEADERS" in line
+    ]
+    assert "--engine-url" in notice
+    assert "SLM_OCR_ENGINE_URL" in notice
+    everything = (said.out + said.err).lower()
+    assert "canary" not in everything
+    assert "modal-secret" not in everything
 
 
 @pytest.mark.parametrize(
