@@ -100,6 +100,13 @@ svg.icon {
   padding: 0 16px 0 clamp(16px, 4vw, 56px);
   border-bottom: 2px solid var(--ink);
 
+  /* A row of its own height, also with no words in it. */
+  .rest {
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+  }
+
   .engine {
     flex: 1;
     display: flex;
@@ -195,6 +202,7 @@ svg.icon {
 @media (max-width: 899px) {
   .masthead {
     min-height: 56px;
+    padding-inline: 16px 8px;
 
     .engine {
       font-size: var(--text-s);

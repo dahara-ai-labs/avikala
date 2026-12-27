@@ -3,7 +3,7 @@
 // every value so (C310).
 
 import { askState, takeKey } from "./api.js";
-import { askAgainIn, screen } from "./state.js";
+import { askAgainIn, headline, screen } from "./state.js";
 import { html, nothing, render, svg } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./state.js").Known} Known */
@@ -60,24 +60,27 @@ function themeButton() {
 
 /** @param {string} command */
 async function copy(command) {
-  await navigator.clipboard.writeText(command);
+  try {
+    await navigator.clipboard.writeText(command);
+  } catch {
+    return; // A browser that will not copy: the command is there to be selected.
+  }
   copied = true;
   draw();
 }
 
-// The headline comes into focus from left to right, as reading does.
+// The headline comes into focus as it is read, from left to right: its parts are
+// set in cuts of the face that break up less and less, the last one whole.
 const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
 
 /** @param {string[][]} title */
-function headline(title) {
-  const lines = title.map((parts) => parts.join(""));
-  return html`<h1 aria-label=${lines.join(" ")}>${title.map(
+function heading(title) {
+  let left = title.flat().length;
+  const cut = () => CUTS[Math.max(0, CUTS.length - left--)];
+  return html`<h1 aria-label=${headline(title)}>${title.map(
     (parts, at) =>
       html`${at > 0 ? html`<br />` : nothing}${parts.map(
-        (part, step) =>
-          html`<span class=${CUTS[Math.min(3, step + at)]} aria-hidden="true"
-            >${part}</span
-          >`,
+        (part) => html`<span class=${cut()} aria-hidden="true">${part}</span>`,
       )}`,
   )}</h1>`;
 }
@@ -86,7 +89,7 @@ function headline(title) {
 function coverPage(cover) {
   const { command, note } = cover;
   return html`<main class="cover">
-    ${headline(cover.title)}
+    ${heading(cover.title)}
     <p class="lead">${cover.lead}</p>
     ${
       command

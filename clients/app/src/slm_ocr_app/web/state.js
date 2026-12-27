@@ -32,6 +32,15 @@
  * @property {Cover | null} cover
  */
 
+/**
+ * A headline as one line of words, as a screen reader is given it.
+ *
+ * @param {string[][]} title
+ */
+export function headline(title) {
+  return title.map((parts) => parts.join("").trim()).join(" ");
+}
+
 /** How long it waits before it asks again for an engine that is not ready. */
 const AGAIN = 2000;
 
@@ -62,10 +71,7 @@ function notAnswering(engine) {
     ? "An engine that is still starting does not answer yet; this page will notice when it does."
     : "An engine that is still starting does not answer yet; load this page again to ask once more.";
   return {
-    title: [
-      ["No ", "ans"],
-      ["we", "r."],
-    ],
+    title: [["No "], ["ans", "wer."]],
     lead: `Nothing that can read answers at ${engine.host}. ${next}`,
     command: engine.command,
   };
@@ -100,10 +106,10 @@ function withEngine(engine) {
     remote: elsewhere,
     cover: {
       title: [
-        ["Noth", "ing "],
-        ["op", "en."],
+        ["Eng", "ine "],
+        ["rea", "dy."],
       ],
-      lead: "The engine is ready. This version of the app cannot open a document yet.",
+      lead: "This version of the app cannot open a document yet.",
     },
   };
 }

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askAgainIn, screen } from "../../src/slm_ocr_app/web/state.js";
+import { askAgainIn, headline, screen } from "../../src/slm_ocr_app/web/state.js";
 
 function engine(state, more = {}) {
   return {
@@ -113,4 +113,22 @@ test("it asks again only while an engine here is not ready", () => {
   for (const kind of ["asking", "no_key", "gone"]) {
     assert.equal(askAgainIn({ kind }), null);
   }
+});
+
+test("each headline reads as words, however it is broken into lines", () => {
+  const headlines = [
+    engine("ready"),
+    engine("none"),
+    engine("not_answering"),
+    { kind: "no_key" },
+    { kind: "gone" },
+  ].map((known) => headline(screen(known).cover.title));
+
+  assert.deepEqual(headlines, [
+    "Engine ready.",
+    "No engine yet.",
+    "No answer.",
+    "No key here.",
+    "Stopped.",
+  ]);
 });
