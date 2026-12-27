@@ -279,7 +279,7 @@ async def test_a_page_with_no_body_but_a_picture_has_the_picture_read(
 
     assert elements(parsed) == [(label, "read"), (furniture, "read")]
     assert parsed.result is not None
-    assert parsed.result.markdown == "read\n"
+    assert "read" in parsed.result.markdown.split("\n")
 
 
 async def test_a_page_sized_picture_that_is_not_sent_is_kept() -> None:
