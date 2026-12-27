@@ -199,18 +199,18 @@ A blank page is a clean success, as before. Nothing is asked again, and looking 
 
 **What counts as ink** depends on whether layout detection has found something there. Both rules are guards against a silent loss and not detectors of text. Each looks at the page image in grey at about 100 DPI, at dark ink on a light ground and light on a darker one.
 
-**In a region**, something has been found, so little ink is enough: any mark as large as small print, unless it is a ruled line. A lone page number, a bullet, a formula's number or a single letter counts. So do marks that are not print, such as a speck, a punched hole, an empty checkbox or the show-through of a sheet's other side. Those fail an element only where layout detection puts a region on them and the recogniser answers it with nothing.
+**In a region**, something has been found, so little ink is enough: any mark as large as small print, unless it is a ruled line. A lone page number, a bullet, a formula's number or a single letter counts. So do marks that are not print, such as a speck, a punched hole, an empty checkbox, a dotted line to write on, the broken edge of a scan or the show-through of a sheet's other side. Those fail an element only where layout detection puts a region on them and the recogniser answers it with nothing.
 
-**On a page with no region**, nothing says there is anything to read, so it asks for evidence of print: two marks of a letter's size and shape side by side on a line, or a word whose letters have run into one, in ink that stands well out from what is around it. One mark alone never counts, whatever it is. Nor do paper and its grain, a faint background or watermark, show-through, a shadow, specks, spots, punched and binder holes, a staple, empty boxes and fields, ruled, dashed, dotted and perforated lines, empty tables and frames, crop and registration marks, corner ornaments, the dark edge a scanner leaves, or what reaches into a margin of 3% of each side. Where the two pull against each other it prefers not to fail a page with nothing to read, so such a page is told as blank, as before, when all it holds is:
+**On a page with no region**, nothing says there is anything to read, so it asks for evidence of print: two marks of a letter's size and shape side by side on a line, or a word whose letters have run into one, in ink that stands well out from what is around it. One mark alone never counts, whatever it is. Nor do paper and its grain, a faint background or watermark, show-through, a shadow, fine specks, round spots, punched and binder holes, a staple, empty boxes and fields, ruled, dashed, dotted and perforated lines, empty tables and frames, crop and registration marks, corner ornaments, the dark edge a scanner leaves, or what reaches into a margin of 3% of each side. Where the two pull against each other it prefers not to fail a page with nothing to read, so such a page is told as blank, as before, when all it holds is:
 
-- a single character on its own, such as a page number of one figure;
+- a single character on its own, or one character repeated, such as a page number `7` or `11`;
 - pale or light print: grey lighter than about 150 of 255, orange, yellow, light blue, white on light grey, or black on a strong red or blue;
-- print of 5 points and under, at times, or a page number set between dashes;
+- print of 5 points and under, at times, grey print of 3 points, or a page number set between dashes;
 - a short word that is underlined, of up to about five letters;
 - print that reaches into the 3% margin;
 - a photograph or a drawing with no lettering.
 
-The other way, a drawing or a stain in several different pieces can count, and now and then a blot with a soft edge, and such a page is reported as failed.
+The other way, a drawing or a stain in several different pieces can count, as can irregular dirt where there is much of it, a hundred or more specks of a millimetre and over, and now and then a blot with a soft edge. Such a page is reported as failed.
 
 Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground, nor ink that layout detection puts in no region on a page where it finds others.
 
@@ -243,6 +243,74 @@ The code is [`_undrawn.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/
 ## The parse report
 
 `--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+
+## Tables as a grid, and their checks
+
+Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
+
+```python
+from slm_ocr.pipeline.table_check import check_result
+from slm_ocr.pipeline.tables import column_reading, tables_of
+
+report = check_result(result)  # a slm_ocr.result.Result
+
+for found in tables_of(result):
+    if found.table is not None:
+        for number in range(found.table.column_count):
+            column = column_reading(found.table, number)
+```
+
+| Function | Gives |
+|---|---|
+| `tables.tables_of(result)` | An `ElementTable` for each element that is a table or holds one, in reading order: the `element` (its `id`, `page` and `bounding_box`) and its `table`, `None` if it was not read. A table is an element of type `table`, or one of HTML that starts with a table's tag. |
+| `table_grid.read_table(text, text_format)` | The `Table` of an HTML or Markdown text, or `None`. |
+| `tables.column_reading(table, column)` | The `Column`: what one column holds, read as numbers. |
+| `tables.heading_rows(table)` | How many rows at the top head the columns. |
+| `numbers.read_number(text)` | A `Number`, an `Ambiguous` one, or `None`. |
+| `numbers.decimal_mark_of(table, columns)` | `.` or `,` if the numbers of those columns show which is the decimal mark. |
+| `table_check.check_result(result)`, `check_table(table)` | The findings and totals, for a result or one table. |
+
+Rows and columns of a table count from 0, and those of a finding or a total from 1. None of these raises for what a table holds.
+
+### A table
+
+`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
+
+### A number, and a column
+
+A `Number` has its `value` (a `Decimal`, as written: `12 %` is 12), `places`, `percent`, `currency` (the sign or code, or empty) and `marker` (`CR` or `DR`, which does not sign the value). An `Ambiguous` one has the two readings, `grouped` and `decimal`, and its `mark`.
+
+| A column's field | |
+|---|---|
+| `heading` | The texts of the heading rows over it. |
+| `cells` | Each cell that starts in it below the headings: `row`, `text`, `certainty` and `number`. |
+| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
+| `decimal_mark` | `.` or `,` if the column settles it. |
+| `currency` | The sign or code written with the numbers, or else in the heading; empty if none, `None` if several. |
+| `percent` | Whether the numbers are all percentages. |
+| `scale` | What the heading or the caption says to multiply the values by: `1`, `1000`, `1000000` and so on, as for *in thousands*, `€m` or `₹ Cr`; `None` if they say something that is not understood. The values are as written, not multiplied. |
+
+### The report
+
+It holds `tables` (how many were checked), `not_read` (the IDs of the elements that hold a table that was not), `findings` and `totals`. Each entry has its `element_id`, `page` and `bounding_box`.
+
+| A finding's field | |
+|---|---|
+| `reason` | The kind: `total_does_not_add_up`, `row_length`, `header_mismatch`, `cut_off`, `span_overlap` or `two_numbers`. |
+| `rows`, `columns` | Where; `columns` is empty for a finding about a row. |
+| `message` | The sentence. It quotes no words of the document. |
+| `expected`, `found` | What would be right, and what is there. |
+
+| A stated total's field | |
+|---|---|
+| `answer` | `holds`, `does_not_hold` (also a finding) or `not_judged`. |
+| `sums` | `rows` for a total of values above or below it, `columns` for one of values beside it. |
+| `row`, `column` | The cell that states it. |
+| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. |
+| `added` | The rows, or columns, of the values in `sum`. |
+| `why`, `why_not` | Why it was not judged, as a code of `table_check.Why` and as a sentence; `null` otherwise. |
+
+The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
 
 ## What the Markdown is safe against
 

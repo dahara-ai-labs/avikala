@@ -1,0 +1,186 @@
+{
+  "number": 1,
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "figure",
+      "label": "image",
+      "box": [0.0731, 0.0493, 0.1252, 0.0861],
+      "status": "succeeded",
+      "blocks": []
+    },
+    {
+      "id": "p1-2",
+      "type": "page_header",
+      "label": "header",
+      "box": [0.1336, 0.0587, 0.3396, 0.0817],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Quillhaven Bank"}]}]
+    },
+    {
+      "id": "p1-3",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.7376, 0.0541, 0.9269, 0.0823],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Saltby branch, 12 Corn Street, Saltby SB1 4QT"}]}]
+    },
+    {
+      "id": "p1-4",
+      "type": "title",
+      "label": "doc_title",
+      "box": [0.0731, 0.119, 0.4917, 0.1454],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Business account statement"}]}]
+    },
+    {
+      "id": "p1-5",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.0731, 0.1526, 0.4613, 0.2026],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "text",
+          "runs": [
+            {
+              "text": "Brindle Lane Bakery, 4 Brindle Lane, Saltby SB2 7HN. Account 00417752, sort code 09-00-41. 1 to 31 March 2026."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p1-6",
+      "type": "table",
+      "label": "table",
+      "box": [0.0731, 0.2227, 0.9269, 0.6989],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "rows": 18,
+            "columns": 5,
+            "header_rows": 1,
+            "cells": [
+              {"row": 1, "column": 1, "text": "Date", "header": true},
+              {"row": 1, "column": 2, "text": "Details", "header": true},
+              {"row": 1, "column": 3, "text": "Paid out", "header": true},
+              {"row": 1, "column": 4, "text": "Paid in", "header": true},
+              {"row": 1, "column": 5, "text": "Balance", "header": true},
+              {"row": 2, "column": 1, "text": ""},
+              {"row": 2, "column": 2, "text": "Balance brought forward"},
+              {"row": 2, "column": 3, "text": ""},
+              {"row": 2, "column": 4, "text": ""},
+              {"row": 2, "column": 5, "text": "4,218.36"},
+              {"row": 3, "column": 1, "text": "2 Mar"},
+              {"row": 3, "column": 2, "text": "Card takings, 27 to 28 February"},
+              {"row": 3, "column": 3, "text": ""},
+              {"row": 3, "column": 4, "text": "1,284.70"},
+              {"row": 3, "column": 5, "text": "5,503.06"},
+              {"row": 4, "column": 1, "text": "2 Mar"},
+              {"row": 4, "column": 2, "text": "Pellow Flour Mill, invoice 7714"},
+              {"row": 4, "column": 3, "text": "642.18"},
+              {"row": 4, "column": 4, "text": ""},
+              {"row": 4, "column": 5, "text": "4,860.88"},
+              {"row": 5, "column": 1, "text": "3 Mar"},
+              {"row": 5, "column": 2, "text": "Rent, 4 Brindle Lane"},
+              {"row": 5, "column": 3, "text": "1,150.00"},
+              {"row": 5, "column": 4, "text": ""},
+              {"row": 5, "column": 5, "text": "3,710.88"},
+              {"row": 6, "column": 1, "text": "4 Mar"},
+              {"row": 6, "column": 2, "text": "Card takings, 3 March"},
+              {"row": 6, "column": 3, "text": ""},
+              {"row": 6, "column": 4, "text": "518.25"},
+              {"row": 6, "column": 5, "text": "4,229.13"},
+              {"row": 7, "column": 1, "text": "5 Mar"},
+              {"row": 7, "column": 2, "text": "Tarn Valley Dairy"},
+              {"row": 7, "column": 3, "text": "287.64"},
+              {"row": 7, "column": 4, "text": ""},
+              {"row": 7, "column": 5, "text": "3,941.49"},
+              {"row": 8, "column": 1, "text": "6 Mar"},
+              {"row": 8, "column": 2, "text": "Wages, week 9"},
+              {"row": 8, "column": 3, "text": "1,436.52"},
+              {"row": 8, "column": 4, "text": ""},
+              {"row": 8, "column": 5, "text": "2,504.97"},
+              {"row": 9, "column": 1, "text": "6 Mar"},
+              {"row": 9, "column": 2, "text": "Card takings, 4 to 5 March"},
+              {"row": 9, "column": 3, "text": ""},
+              {"row": 9, "column": 4, "text": "1,102.90"},
+              {"row": 9, "column": 5, "text": "3,607.87"},
+              {"row": 10, "column": 1, "text": "9 Mar"},
+              {"row": 10, "column": 2, "text": "Water, Eastmere Supply"},
+              {"row": 10, "column": 3, "text": "178.60"},
+              {"row": 10, "column": 4, "text": ""},
+              {"row": 10, "column": 5, "text": "3,489.27"},
+              {"row": 11, "column": 1, "text": "9 Mar"},
+              {"row": 11, "column": 2, "text": "Card takings, 6 to 7 March"},
+              {"row": 11, "column": 3, "text": ""},
+              {"row": 11, "column": 4, "text": "1,391.15"},
+              {"row": 11, "column": 5, "text": "4,880.42"},
+              {"row": 12, "column": 1, "text": "10 Mar"},
+              {"row": 12, "column": 2, "text": "Kettering Oven Service, call-out"},
+              {"row": 12, "column": 3, "text": "165.00"},
+              {"row": 12, "column": 4, "text": ""},
+              {"row": 12, "column": 5, "text": "4,715.42"},
+              {"row": 13, "column": 1, "text": "11 Mar"},
+              {"row": 13, "column": 2, "text": "Market stall, Saltby Square"},
+              {"row": 13, "column": 3, "text": "48.00"},
+              {"row": 13, "column": 4, "text": ""},
+              {"row": 13, "column": 5, "text": "4,667.42"},
+              {"row": 14, "column": 1, "text": "11 Mar"},
+              {"row": 14, "column": 2, "text": "Cash paid in, Saltby branch"},
+              {"row": 14, "column": 3, "text": ""},
+              {"row": 14, "column": 4, "text": "376.40"},
+              {"row": 14, "column": 5, "text": "5,043.82"},
+              {"row": 15, "column": 1, "text": "12 Mar"},
+              {"row": 15, "column": 2, "text": "Card takings, 9 to 11 March"},
+              {"row": 15, "column": 3, "text": ""},
+              {"row": 15, "column": 4, "text": "1,207.35"},
+              {"row": 15, "column": 5, "text": "6,251.17"},
+              {"row": 16, "column": 1, "text": "13 Mar"},
+              {"row": 16, "column": 2, "text": "Wages, week 10"},
+              {"row": 16, "column": 3, "text": "1,436.52"},
+              {"row": 16, "column": 4, "text": ""},
+              {"row": 16, "column": 5, "text": "4,814.65"},
+              {"row": 17, "column": 1, "text": "13 Mar"},
+              {"row": 17, "column": 2, "text": "Pellow Flour Mill, invoice 7760"},
+              {"row": 17, "column": 3, "text": "598.02"},
+              {"row": 17, "column": 4, "text": ""},
+              {"row": 17, "column": 5, "text": "4,216.63"},
+              {"row": 18, "column": 1, "text": ""},
+              {"row": 18, "column": 2, "text": "Balance carried forward"},
+              {"row": 18, "column": 3, "text": ""},
+              {"row": 18, "column": 4, "text": ""},
+              {"row": 18, "column": 5, "text": "4,216.63"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1-7",
+      "type": "page_footer",
+      "label": "footer",
+      "box": [0.8497, 0.9472, 0.9269, 0.9623],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Page 1 of 3"}]}]
+    }
+  ],
+  "findings": [
+    {
+      "id": "p1-f1",
+      "check": "statement",
+      "kind": "does_not_add_up",
+      "page": 1,
+      "element": "p1-6",
+      "block": 1,
+      "rows": [10],
+      "columns": [3],
+      "reason": "178.60 was read as paid out, but the balance falls by 118.60 on this row.",
+      "found": "178.60",
+      "expected": "118.60"
+    }
+  ]
+}

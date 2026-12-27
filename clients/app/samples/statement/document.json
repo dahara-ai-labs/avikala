@@ -1,0 +1,21 @@
+{
+  "id": "statement",
+  "name": "statement-march.pdf",
+  "source": "recording",
+  "made_up": true,
+  "state": "finished",
+  "revision": 1,
+  "changed": [1, 2, 3],
+  "read_by": {"recogniser": "none: written by hand", "shape": "two-stage"},
+  "pages": [
+    {"number": 1, "width": 595, "height": 842, "unit": "point", "state": "done"},
+    {"number": 2, "width": 595, "height": 842, "unit": "point", "state": "done"},
+    {"number": 3, "width": 595, "height": 842, "unit": "point", "state": "done"}
+  ],
+  "findings": {"failed": 1, "doubtful": 1, "does_not_add_up": 2, "could_not_be_judged": 1},
+  "checks": [
+    {"id": "reading", "name": "Every part was read", "state": "done"},
+    {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"},
+    {"id": "statement", "name": "Balances of a statement", "state": "done"}
+  ]
+}
