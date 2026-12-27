@@ -285,7 +285,7 @@ def test_a_document_too_large_is_refused_before_its_bytes_are_taken_in() -> None
         "C:\\Users\\nobody\\scan.pdf",
         "%2e%2e%2f 100%.pdf",
     ],
-    ids=["markup", "a path", "control characters", "long", "a path", "escapes"],
+    ids=["markup", "a path", "control characters", "long", "a Windows path", "escapes"],
 )
 def test_a_name_is_only_ever_shown(name: str, tmp_path: Path) -> None:
     folder = tmp_path / "kept"
