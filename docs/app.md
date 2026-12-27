@@ -49,7 +49,7 @@ Every answer carries a content security policy that lets the page load only the 
 
 ## Documents are opened apart
 
-The server never decodes a document. That is done in processes of their own, which cap themselves as the [document check](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) do, have a time limit for each request and a bound on each answer, and are ended and replaced when they pass one, crash or are refused memory. A document can fail, but cannot stop the app. macOS refuses the cap on address space, so on a Mac the time limits are what holds. No document is opened yet.
+The server never decodes a document. That is done in processes of their own, which cap themselves as the [document check](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) do, serve one document each, have a time limit for each request and a bound on each answer, and are ended and replaced when they pass one, crash, send what is not an answer or are refused memory. A document can fail, but cannot stop the app. macOS refuses the cap on address space, so on a Mac the time limits are what holds. No document is opened yet.
 
 ## Changing it
 
