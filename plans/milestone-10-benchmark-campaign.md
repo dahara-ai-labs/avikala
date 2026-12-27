@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Version | v2 — 2026-12-27 (after review: timing, set-ups, hosted services, error breakdown, costs). v1 — 2026-12-27 |
+| Version | v3 — 2026-12-27 (after the second review: an earlier schedule, retries, the order of a timed run, averages by page). v2 — 2026-12-27. v1 — 2026-12-27 |
 | State | Draft, not yet agreed by the owner |
 | Goal | The accuracy-versus-cost chart: our **pipeline** with each Tier 1 **recogniser**, and the open-source toolkits on the same GPU, all scored, timed and priced in the same way |
 | Exit evidence | A published benchmark page where every figure links to its **result file**, configuration and command (10.20); licences and terms re-read and recorded before publication (10.1, 10.20); the milestone's release tagged, as the next minor version in the order milestones close (10.21) |
-| Real GPU | Planned about **$41.04** over February, March and April, inside the free monthly credit. At half the assumed speed about $71, over three months with nothing left for milestone 11. Every session at its limit would come to $107.34, which the budget guard would spread over five months. The milestone plan says $40–60. Working in "What it costs" |
+| Real GPU | Planned about **$41.52**: in January and February if the free tasks are merged in time, otherwise from February to April; inside the free monthly credit either way. At half the assumed speed about $72. Every session at its limit would come to $107.34. The milestone plan says $40–60. Working in "What it costs" |
 | Hosted services | Recommended: none (question 4). If the owner wants them, about $4.14, billed by the providers |
 
-This milestone is on track B, after milestones 4, 5 and 6 and before 11. Thirteen of its tasks (10.1–10.11, with 10.7b and 10.7c) spend nothing and need no result from January, so they can start once the owner agrees this file. The runs (10.12–10.16) wait for February.
+This milestone is on track B, after milestones 4, 5 and 6 and before 11. Thirteen of its tasks (10.1–10.11, with 10.7b and 10.7c) spend nothing and need no result from January, so they can start once the owner agrees this file. The runs (10.12–10.16) follow the January runs of milestones 4 to 6.
 
 Decision IDs (D12, …) refer to [`plans/01-decisions.md`](01-decisions.md), defect IDs to [`plans/00-reference-analysis.md`](00-reference-analysis.md), row IDs (V8, …) to [`docs/deviations.md`](../docs/deviations.md), C51–C66 to the [milestone 4 breakdown](milestone-04-inference-on-modal.md), C111–C130 to the [milestone 5 breakdown](milestone-05-evaluation-harness.md) and C171–C190 to the [milestone 6 breakdown](milestone-06-modal-target.md). C231 onward belong to milestone 11's breakdown, written at the same time.
 
@@ -17,18 +17,23 @@ Decision IDs (D12, …) refer to [`plans/01-decisions.md`](01-decisions.md), def
 
 ## Questions for the owner
 
-1. **The money and the months.** Recommended: approve $41.04 as the plan, inside the $25 a month that `SLM_OCR_MODAL_BUDGET=30` less the $5 reserve allows: about $16.82 in February, $21.05 in March and $3.16 in April. Each session is still approved on its day, and a task that would pass its planned figure by half stops and asks. **If a month runs short**, Tier 2 is not run, and olmOCR-bench is then compared on 500 of its pages for every system alike, which saves up to $2.97. Anything beyond that comes back to you. *Going faster:* with the guard at $50, D16's own limit, February could hold everything but SGLang, for about $12 beyond the free credit and at most $15.
-2. **Measure the newer versions of two recognisers?** D12 names PaddleOCR-VL-1.6 and OvisOCR2. PaddleOCR-VL-1.8 came out on 3 December and OvisOCR3 in October, from the same makers, at the same size and under the same licence (Apache-2.0). Recommended: **measure the newer ones in their place**, and change D12 and D14 to say so. A chart published in spring with superseded versions would look out of date, and PaddleOCR's own toolkit now runs 1.8 by default. *What it gives up:* we could not say how much the new versions improved. Measuring all four instead adds about $7.96.
+1. **The money and the months.** Recommended: approve **$41.52** as the plan. *Its bounds:* about $72 if every system runs at half the assumed speed, and $107.34 if every session ran to its limit. Each session is still approved on its day, and a task that would pass its planned figure by half stops and asks.
+   - **Start in January if we can (recommended).** January's own runs are planned at $8.95, and credit left over at the month's end is lost. With the guard's budget at $35 instead of $30 for January and February, the recognisers run in January, the toolkits and SGLang in February, and milestone 11 finishes in March. Planned: $26.94, $27.08 and $13.33 a month, all inside the $30 credit. It needs the free tasks merged and milestones 4 to 6's runs done by about 20 January.
+   - *What it gives up:* the $5 cushion. The guard would let a month reach the whole credit, so a cost it learns of only later, such as building an image, could be charged to you. We expect cents.
+   - **If January is missed,** the budget stays at $30 and the same runs take February, March and April. Nothing else changes.
+   - **If a month runs short,** Tier 2 is not run, and olmOCR-bench is then compared on 500 of its pages for every system alike, which saves up to $2.97. Anything beyond that comes back to you.
+2. **Measure the newer versions of two recognisers?** D12 names PaddleOCR-VL-1.6 and OvisOCR2. PaddleOCR-VL-1.8 came out on 3 December and OvisOCR3 in October, from the same makers, at the same size and under the same licence (Apache-2.0). Recommended: **measure the newer ones in their place**, and change D12 and D14 to say so. A chart published in spring with superseded versions would look out of date, and PaddleOCR's own toolkit now runs 1.8 by default. *What it gives up:* we could not say how much the new versions improved. Measuring all four instead adds about $9.54, with PaddleOCR-VL-1.6 on SGLang too, as D14 has it.
 3. **Leave Marker out?** The licence of the model weights Marker needs forbids any use, for any purpose, by someone who makes available a product or service that competes with its maker's. It makes no exception for research. This project publishes a document parser, so the clause most likely applies, and ADR 0005 allows a measuring tool only where its licence permits the use. The reference analysis missed the clause for Marker. Recommended: **leave it out unless its maker, Datalab, agrees in writing**, for the weights and for what they produce. 10.1 drafts the request for you to send. *What it gives up:* one of D19's six toolkits. Adding it later costs about $3.98.
 4. **Leave hosted services out?** D20 names four. Recommended: **yes, leave them out**, change D20, and cite their list prices with source and date.
    - Our claim is about open pipelines people host themselves (ADR 0004). It does not need them.
-   - Every provider restricts what a project like this one may do. Azure, Google and AWS allow benchmarks to be published, even by a competitor. But Azure forbids using the service to improve a competing product "directly or indirectly", Google forbids using it to develop one, and AWS forbids using it to develop a "substantially similar" AI service. This project builds a document parser, in public, by comparing itself with others. We could promise not to act on the results, but could not show it. Mistral counts "performance information" as confidential and forbids using its name publicly without approval.
+   - Every provider restricts what a project like this one may do. Azure, Google and AWS allow benchmarks to be published, even by a competitor. But Azure forbids using the service to improve a competing product "directly or indirectly", Google forbids using it to develop one, and AWS, the narrowest, forbids using it "to generate Content for the express purpose of" training an AI model or developing a "substantially similar" one. A benchmark may well fall outside AWS's words, but one service is not a comparison. This project builds a document parser, in public, by comparing itself with others. We could promise not to act on the results, but could not show it. Mistral counts "performance information" as confidential and forbids using its name publicly without approval.
    - You ruled for milestone 5 that no page goes to the GLM vendor's cloud and no real vendor key is used. This keeps to the same line.
+   - D20's sample, 500 pages of olmOCR-bench, is not on offer in either case: its licence covers the collection, and nothing we hold allows us to send the documents inside it to a provider. So D20 changes whichever way you answer.
    - *What it gives up:* readers cannot see on our page how a paid service would have scored. *If you want them anyway:* Azure, Google and AWS, on the 120 pages of our own document set (question 6), which are openly licensed, so anyone can repeat the test. That costs about $4.14 and three accounts of yours with a payment card. The sample is small.
 5. **The rules of the comparison.** Recommended, as one set:
    - **Same machine, full cost.** Milestone 5's chart prices the **engine** alone, because layout detection runs on your Mac. That would flatter us beside a toolkit whose container does everything. So every system runs wholly on Modal in the same amount of compute (one L4, 8 cores, 24 GiB), and the chart shows the full cost per 1,000 pages. Our points will look worse than on milestone 5's chart.
    - **Each toolkit as its own documentation sets it up for one GPU in production**, once. What its defaults leave out counts against it, and the page says so: Docling, for example, does not transcribe formulas unless asked.
-   - **Our serving settings will have been tuned for this GPU, and theirs will not.** Milestone 11 tests batching and concurrency before these runs. Recommended: allow it, on pages outside everything we score, freeze the settings before the first run, and say it beside the chart, with our untuned figure in the table. *The alternative* is to plot the untuned figure. It is stricter, but then the chart describes settings nobody would run.
+   - **Our serving settings will have been tuned for this GPU, and theirs will not.** Two things are tuned, by milestone 11, before these runs: how much work the engine takes at once (11.8, with GLM-OCR and with Qwen 3.5 4B) and how many regions our client sends at once (11.9). Both are chosen for speed alone, on about 300 pages that no benchmark and no score here uses, and a setting that changes the text is not taken. PaddleOCR-VL's and OvisOCR's engines are not tuned; only the client's number, which all of ours share, reaches them. Recommended: allow it, freeze the settings before the first run, and say so beside the chart, with GLM-OCR's speed before the tuning in the table. *If you want no tuning,* 11.8 and 11.9 simply run after the campaign.
 6. **Our own document set.** Recommended: 60 documents and 120 pages, only public domain, CC0, CC BY 4.0 or the UK's Open Government Licence, committed to the repository with their sources. One session drafts the tests, a second checks every one against the page, and you spot-check one in ten. **Your time: about two hours**, and at most one more if the first check finds too many mistakes. *A smaller set* of 50 documents saves you about a quarter of an hour.
 7. **May a toolkit run in an image that Modal builds?** ADR 0005 lets a measuring tool with any licence run in an isolated environment, and lets Modal build images whose added packages are all permissive. A toolkit on Modal is both at once: MinerU comes under its own licence, and the GLM-OCR SDK uses a library under the AGPL. Recommended: **a short amendment**: a tool run only to measure may be installed from its locked environment into an image Modal builds, which is never published. Without it no toolkit can run on the GPU.
 8. **Two things earlier milestones left to this one.** *Publishing the raw outputs on olmOCR-bench:* recommended **no**. Its licence covers the collection and gives no rights in the documents inside. What is lost: nobody can check our scores there without running the systems again. Outputs on our own set are published. *More than one GPU container at once:* recommended **no**. It doubles a session's ceiling and leaves the cost per page as it was. What is lost: the project then publishes no figure for how speed grows with more GPUs.
@@ -41,7 +46,7 @@ Decision IDs (D12, …) refer to [`plans/01-decisions.md`](01-decisions.md), def
 | 10.1 The record of terms and versions | — | No | **Now** | Questions 2–4 for what it lists |
 | 10.2 The result format for toolkits and full cost | — | No | **Now** | Question 5 |
 | 10.3 The runner on Modal | — | No | **Now** | 10.2 |
-| 10.4 PaddleOCR-VL and OvisOCR: profiles and engines | — | No | **Now** | Question 2 |
+| 10.4 PaddleOCR-VL and OvisOCR: profiles and engines | — | No | **Now**; merged after 5.11, or earlier with the proof it asks for | Question 2 |
 | 10.5 The toolkit runner, with Docling | — | No | **Now** | 10.2, 10.3, question 7 |
 | 10.6 MinerU | — | No | **Now** | 10.5 |
 | 10.7 olmOCR | — | No | **Now** | 10.5 |
@@ -51,14 +56,14 @@ Decision IDs (D12, …) refer to [`plans/01-decisions.md`](01-decisions.md), def
 | 10.9 Our document set: tests and scoring | — | No | **Now** | 10.8 |
 | 10.10 The error breakdown | — | No | **Now** | 10.2 |
 | 10.11 The chart and page for many systems | — | No | **Now** | 10.2 |
-| 10.12 Start each recogniser on the GPU | — | GPU, about $3.99 (ceiling $11.12) | February | 10.3, 10.4; milestones 4 and 5 |
-| 10.13 Start each toolkit on the GPU | — | GPU, about $4.92 (ceiling $13.75) | March | 10.5–10.7c; milestone 5 |
-| 10.14 The recognisers on vLLM | — | GPU, about $12.83 (ceiling $32.99) | February | 10.9, 10.10, 10.12; milestone 11's 11.6b, 11.8 and 11.9 |
-| 10.15 GLM-OCR and PaddleOCR-VL on SGLang | — | GPU, about $3.16 (ceiling $8.25) | April | 10.14; 4.7 having shown SGLang on this GPU |
-| 10.16 The toolkits | — | GPU, about $16.14 (ceiling $41.24) | March | 10.13, 10.14 |
+| 10.12 Start each recogniser on the GPU | — | GPU, about $3.99 (ceiling $11.12) | January, else February | 10.3, 10.4; milestones 4 and 5 |
+| 10.13 Start each toolkit on the GPU | — | GPU, about $4.92 (ceiling $13.75) | February, else March | 10.5–10.7c; milestone 5 |
+| 10.14 The recognisers on vLLM | — | GPU, about $12.87 (ceiling $32.99) | January, Qwen's olmOCR-bench run in February; else all in February | 10.9, 10.10, 10.12; milestone 11's 11.6b, 11.8 and 11.9 |
+| 10.15 GLM-OCR and PaddleOCR-VL on SGLang | — | GPU, about $3.16 (ceiling $8.25) | February, else April | 10.14; 4.7 having shown SGLang on this GPU |
+| 10.16 The toolkits | — | GPU, about $16.58 (ceiling $41.24) | February, else March | 10.13, 10.14 |
 | 10.17 The hosted services' adapters | — | No | Only if question 4 is answered that way | 10.2, 10.9 |
 | 10.18 The hosted services | — | Providers, about $4.14 (cap $10) | Only if question 4 is answered that way | 10.17, the owner's accounts |
-| 10.19 Tier 2 and a CPU floor (optional) | — | GPU, about $2.56 a recogniser | April, if there is room | 10.16 |
+| 10.19 Tier 2 and a CPU floor (optional) | — | GPU, about $2.56 a recogniser | Last, if a month has room | 10.16 |
 | 10.20 Publish the page | — | No | After the runs | 10.14–10.16, and 10.18 if it runs |
 | 10.21 Close the milestone | — | No | Last | All, and milestones 5 and 6 |
 
@@ -117,7 +122,7 @@ None is recommended (question 4). This is what their terms say.
 | AWS Textract Insights, extraction | $8.50, in two US Regions only. Elsewhere the older API, $15 with tables, whose output we would have to turn into Markdown | **Yes**, on the same two conditions, and the details also go to AWS | Section 50.5: using it "to generate Content for the express purpose of training an AI model or service or developing a substantially similar AI model or service" | **Stored and used to improve AWS's services unless an opt-out policy is set** through AWS Organizations |
 | Mistral OCR 4.1 | $4 | **Not without written approval.** Section 6.1(b) counts "performance information" as confidential, and 14.4 forbids using its name in public statements | — | Used to run and improve the service. Training depends on an account setting |
 
-- **How the two kinds of clause fit together.** The benchmark clauses of Azure and AWS name competitors and allow them, so publishing a comparison is not the difficulty. The difficulty is the other clause, which reaches the service itself and not only what it returns: this project's work is to improve a document parser, and the comparison is one of the tools it does that with.
+- **How the two kinds of clause fit together.** The benchmark clauses of Azure and AWS name competitors and allow them, so publishing a comparison is not the difficulty. The difficulty is the other clause. Azure's and Google's reach the service itself and not only what it returns; AWS's turns on the "express purpose" and is the narrowest. It matters here because this project's work is to improve a document parser, and the comparison is one of the tools it does that with.
 - **Still excluded** by ADR 0005, read again today: LlamaParse (no published benchmark without consent) and Reducto (the same, for a competing product). Datalab's own terms page answered 404, so its hosted service stays excluded on the November reading.
 - These are readings of public terms, not legal advice.
 
@@ -134,11 +139,11 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 | C193 | **SGLang is measured on OmniDocBench only.** The weights are the same as on vLLM, so what can differ is speed and small numerical effects. One full run gives both its score and its cost. If 4.7 shows in January that SGLang does not serve on an L4, 10.15 and SGLang's half of 10.4 fall away and the owner is told. | 10.4, 10.15 |
 | C194 | **As its documentation sets it up.** A toolkit runs at its latest release on the day 10.13 starts, in the set-up its own documentation gives for production on one NVIDIA GPU. Where the documentation has a quick start and a recommended production path, the production path is taken, because that is what its maker would ask for. The table in "What is compared" names the set-up; the page quotes the passage it rests on. The engine's version is the one that passage names, and is part of the toolkit. We may set only what the passage sets, where input, output and weights are, Markdown as the output, and offline mode. A test compares the effective configuration with that and fails on any other difference, as C119 does for the SDK. A toolkit is given a whole set of files in one process, by a folder or, where it cannot take one, a list. No setting of anyone's, ours included, is chosen by looking at a score. One extra run, labelled and never the plotted point, may show an accuracy setting that a toolkit's documentation recommends; Docling's formula option is the first candidate, about $1.58. It is not in the plan. | 10.5–10.7c, 10.13, 10.16 |
 | C195 | **The envelope: the same compute for every system.** One L4, 8 physical cores and 24 GiB requested, limited to 8 cores and 32 GiB, and nothing outside it. A toolkit runs in one container of that size. Our pipeline runs in two that add up to it: the engine's container of C54 (L4, 4 cores, 16 to 24 GiB) and a client with 4 cores and 8 GiB, which does rasterising, layout detection and assembly. So "same GPU" also covers a toolkit that puts five models on the GPU, and one that leaves the GPU idle while its CPU works: it pays for the GPU all the same. | 10.3, 10.12–10.16 |
-| C196 | **Timing that does not look inside a system.** Some toolkits write pages one by one, others in groups of hundreds: olmOCR writes a group of 500 when its last page is done. So no rule may use when a page was finished, and C122's window is not used here. Instead OmniDocBench's 1,651 pages are divided once into **three parts** of 550, 550 and 551, by a fixed seed and in proportion to its ten kinds of source. A system is given each part as one job of its own command, and the clock runs from the command's start to its exit. Before that, the same command is run twice on one fixture page: the first run warms the machine, the second, *T₁*, is the time a command takes to start and stop. The system's time is (part 1 + part 2 + part 3) − 3 × *T₁*. It is taken the same way for every system, whether or not its engine stays up between commands, and it needs nobody to say when a system is "ready". Filling up at the start of a part and running dry at its end stay in, for everyone. The spread of the three parts is published beside the figure, and *T₁* too, as the start-up time that the cost leaves out. | 10.2, 10.3, 10.5, 10.12–10.16 |
+| C196 | **Timing that does not look inside a system.** Some toolkits write pages one by one, others in groups of hundreds: olmOCR writes a group of 500 when its last page is done. So no rule may use when a page was finished, and C122's window is not used here. Instead OmniDocBench's 1,651 pages are divided once into **three parts** of 550, 550 and 551, by a fixed seed and in proportion to its ten kinds of source. A system is given each part as one job of its own command, and the clock runs from the command's start to its exit. **The order in every container:** the same command on one fixture page, twice, of which the first run warms the machine and the second, *T₁*, is the time a command takes to start and stop; then, in the first container only, the 100-page check of C216, less *T₁*; then the parts. A run that needs a second container warms it and takes *T₁* there again, and each part uses the *T₁* of its own container. No part is split between containers. Every command gets an empty workspace, because a tool such as olmOCR skips work it finds done. Our engine and any other that stays up between commands is kept from scaling down between them; if it did start again inside a part, that part is thrown away and run again. The system's time is the three parts, each less its *T₁*. It is taken the same way for every system, whether or not its engine stays up between commands, and it needs nobody to say when a system is "ready". Filling up at the start of a part and running dry at its end stay in, for everyone. The spread of the three parts is published beside the figure, and *T₁* too, as the start-up time that the cost leaves out. | 10.2, 10.3, 10.5, 10.12–10.16 |
 | C196b | **Cost per 1,000 pages, worked out one way.** The price of the whole envelope a second, $0.00036408 at the requests, × the system's time ÷ 1,651 × 1,000. The price at the limits, $0.00038184, is given as the upper bound. The price is the same for every system, so the ratio of two costs is the ratio of two times. It is warm, at list price, before credits. **Engine cost** (C122) stays in the tables for our pipeline, from milestone 5. | 10.2, 10.3, 10.11 |
-| C197 | **Our own settings, and the word tuned.** Our pipeline runs as shipped on the day 10.14 starts. Milestone 11's 11.8 (batching) and 11.9 (concurrency) come first and may change those defaults, for this GPU. No toolkit gets the same, so the page says beside the chart that ours alone was tuned here, on what pages, and by how much. Three limits: the pages used are the ones 10.8 sets aside, which are in no benchmark and not in our set; only speed decides, and the text must stay the same; and the settings are frozen, in a commit, before the first run of 10.14 and hold for all of our recognisers they were tested with. If a default did change, our pipeline with GLM-OCR also runs one part of C196 with the old settings ($0.66), and that figure stands in the table. The engine's saturation and the GPU's use, once a second, are recorded for all. | 10.8, 10.14, 10.20 |
+| C197 | **Our own settings, and the word tuned.** Our pipeline runs as shipped on the day 10.14 starts. Milestone 11's 11.8 (batching, with GLM-OCR and Qwen 3.5 4B) and 11.9 (regions in flight, shared by all of our recognisers) come first and may change those defaults, for this GPU. The engine settings of PaddleOCR-VL and OvisOCR are not tuned. No toolkit gets the same, so the page says beside the chart that ours alone was tuned here, on what pages, and by how much. Three limits: the pages used are the ones 10.8 sets aside, which are in no benchmark and not in our set; only speed decides, and the text must stay the same; and the settings are frozen, in a commit, before the first run of 10.14 and hold for all of our recognisers they were tested with. If a default did change, our pipeline with GLM-OCR also runs one part of C196 with the old settings ($0.66), and that figure stands in the table, as a speed on 550 pages and never as a point. The other recognisers have none, and the page says so. The engine's saturation and the GPU's use, once a second, are recorded for all. | 10.8, 10.14, 10.20 |
 | C198 | **One sample for every check.** The first pages of OmniDocBench are not like the rest: its first 300 hold no newspaper, though the set has 151, and only 9 of its 193 exam papers. So every rate that decides money is taken on the same **100 pages**, drawn by a fixed seed in proportion to the kinds of source, committed before any run and the same for all systems. It is used for the check at the start of a full run (C216) and for the rates of 10.12 and 10.13. No plotted figure comes from it: a point's cost always comes from all 1,651 pages. **Interruptions.** Modal may stop any container early. A part that did not finish is run again from its beginning and its first attempt is thrown away, so nothing resumes inside a timed part. | 10.3, 10.12–10.16 |
-| C199 | **Failed pages and retries, the same for all.** Each system is scored on what it wrote (owner, 2026-12-25). A page that failed still counts as failed, and the count stands beside the score. What a system retries by itself, inside its own command, is part of its time. What our runner retries comes after the three parts, for our pipeline as for a toolkit: the failed pages are given to the same command again, at most twice. That time is reported beside the cost, with the number of pages, and is in nobody's cost. A toolkit that hides its failures is checked for empty and missing output. | 10.3, 10.5–10.7c, 10.13–10.16 |
+| C199 | **Failed pages and retries, the same for all.** Each system is scored on what it wrote (owner, 2026-12-25). A page that failed still counts as failed, and the count stands beside the score. What a system retries by itself, inside its own command, is part of its time. **The plotted score is that of the timed parts alone**, so that a point's score and its cost are those of the same work. What our runner retries comes after the parts, for our pipeline as for a toolkit: the failed pages are given to the same command again, at most twice. The score after these retries stands beside the first in the table, with their time and number of pages, and is never plotted. On olmOCR-bench and our own set, where no cost is measured, the table compares scores after retries, because 5.11's scores were made that way (C118). A toolkit that hides its failures is checked for empty and missing output. | 10.3, 10.5–10.7c, 10.13–10.16 |
 | C200 | **Reading a PDF's own text is allowed, and said.** OmniDocBench's pages are images, so every system reads pixels there. Most of olmOCR-bench's PDFs carry text, and Docling and MinerU can read it. Each system's rows say whether it did. Our pipeline reads pixels only, and the page says so: milestone 11 recommends dropping its digital-page path, because it could not be shown to be safe. | 10.14, 10.16, 10.20 |
 | C201 | **When a difference counts.** Two overall scores on OmniDocBench closer than 1.0 are called level, the margin of C120 and C121: one audit reports label errors in about 12 % of scored blocks (unverified; section 11.4 of the reference analysis). Beside it, a paired bootstrap over pages (1,000 samples, a fixed seed) gives an interval for each difference from our pipeline, from the per-page metrics already in the result files. The page ranks no two systems that are level. | 10.10, 10.11, 10.20 |
 | C202 | **One GPU type and one container** (question 8). No A100 run, though V28 leaves room for one: an A100 80GB costs 3.6 times as much a second, and no part of the scope needs it. `max_containers` stays 1, though C55 and C126 expected this milestone to raise it. | 10.12–10.16 |
@@ -157,7 +162,7 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 
 | ID | Choice | Used by |
 |---|---|---|
-| C208 | **What is recorded on OmniDocBench.** Milestone 11 chooses its techniques from this (D21). The unit is the scorer's own **match row**, because the scorer gives nothing finer: a row pairs one or more annotated blocks with one or more pieces of a prediction. For each row: the page and its attributes; the annotated blocks in it, by their identifiers in the dataset, found through their reading-order positions; the kind of element (text, table, formula) and the blocks' own attributes; the area they cover, as a share of the page and in pixels; for a table, its number of cells and whether it has merged ones; the length of the expected text; the metric; and the points the row costs, by the scorer's own averaging (text by page, tables and formulas by element). One **error class** each: *missed* (matched to nothing); *wrong text*; *wrong table structure* (TEDS-S low) or *wrong cells* (TEDS-S high, TEDS low); *formula misread* or *not renderable*; *cut off*; *repeated*; *failed page*. **Some errors cost no points, and are only counted**: headers, footers, page numbers, captions and footnotes, which the scorer leaves out of the text score, and predicted text or tables that match nothing, which it drops. The reading-order distance is kept by page; it is not in the overall score. | 10.10 |
+| C208 | **What is recorded on OmniDocBench.** Milestone 11 chooses its techniques from this (D21). The unit is the scorer's own **match row**, because the scorer gives nothing finer: a row pairs one or more annotated blocks with one or more pieces of a prediction. For each row: the page and its attributes; the annotated blocks in it, by their identifiers in the dataset, found through their reading-order positions; the kind of element (text, table, formula) and the blocks' own attributes; the area they cover, as a share of the page and in pixels; for a table, its number of cells and whether it has merged ones; the length of the expected text; the metric; and the points the row costs. They follow the scorer's averaging, the same for text, tables and formulas: first within the page (text weighted by length), then over the pages that have that kind of element, a page where none was matched counting 0. One **error class** each: *missed* (matched to nothing); *wrong text*; *wrong table structure* (TEDS-S low) or *wrong cells* (TEDS-S high, TEDS low); *formula misread* or *not renderable*; *cut off*; *repeated*; *failed page*. **Some errors cost no points, and are only counted**: headers, footers, page numbers, captions and footnotes, which the scorer leaves out of the text score, and predicted text or tables that match nothing, which it drops. The reading-order distance is kept by page; it is not in the overall score. | 10.10 |
 | C208b | **On olmOCR-bench and our own set**: each test that failed, with its type, category and page, whether the page has a text layer, and whether its answer was empty, cut off or repeated. | 10.10 |
 | C209 | **Which stage it came from**, for our pipeline's **two-stage** runs only. *Layout* if no detected region covers at least half of an annotated block, if a region of one kind holds a block of another (a table read as text), or if one region covers blocks of different kinds. A region that holds several annotated paragraphs is no error. *Recognition* if the region is right and its text is not. *Assembly* if the text is right in the parsed result and wrong in the Markdown. *Unknown* where the rules do not settle it, with its count given. For each row the region's area and the size of the crop sent are kept as well, since small crops are one thing milestone 11 may act on. This needs each page's parsed result, which 11.1 of milestone 11 keeps in the run directory; 10.10 builds it if that has not merged. OvisOCR reads whole pages, so its rows have no stage. | 10.10, 10.14 |
 | C210 | **What is added up, and for whom.** By class, stage, kind and attribute: how many rows, and how many points. Milestone 11 computes the reach of a class itself (C253), on its own half of the pages; for that the run directory keeps, privately, the scorer's rows with their text and each run's predictions. Two further tables serve particular techniques, and cover **only the three recognisers that read the same regions** (GLM-OCR, PaddleOCR-VL, Qwen 3.5 4B), compared region by region: by kind, the score if the best of the three were always chosen, which bounds what routing could give; and how often two of them agree on a region, and how often they are right when they do, which bounds what a second opinion could find. The engine's token probabilities are not recorded: a technique that needs them needs a run of its own. Committed: names, identifiers, classes and figures. Never committed: recognised or ground-truth text. | 10.10, 10.20 |
@@ -176,7 +181,7 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 
 | ID | Choice | Used by |
 |---|---|---|
-| C216 | **Rules for a run.** Every session goes through the launcher and the guard with the budget set to 30 and the reserve at 5, for at most 90 minutes, one envelope at a time, and is approved by the owner on its day. A full run starts with the 100 pages of C198: if the rate there puts the run over one and a half times its planned cost, the session stops and asks. A new system gets two sessions of at most 60 minutes to start; if it does not, the page says so and it is left out. | 10.12–10.16 |
+| C216 | **Rules for a run.** Every session goes through the launcher and the guard with the budget of question 1 (30, or 35 in January and February) and the reserve at 5, for at most 90 minutes, one envelope at a time, and is approved by the owner on its day. A full run has the 100 pages of C198 before its parts: if the rate there, with the start-up taken off, puts the run over one and a half times its planned cost, the session stops and asks. A new system gets two sessions of at most 60 minutes to start; if it does not, the page says so and it is left out. | 10.12–10.16 |
 | C217 | **What is cut when a month runs short**, alike for every system. First, Tier 2, which is not in the plan. Second, olmOCR-bench goes from 1,403 PDFs to **500**, drawn by a fixed seed in proportion to its categories and committed before any run. Runs already made in full are scored on the same 500 from their predictions, which costs nothing, so the table compares all systems on the same pages; a full score is given beside it where there is one. If the four toolkits run on 500, that saves $2.97. There is no third step: anything more, SGLang included, would change a decision or treat systems differently, and is put to the owner. | 10.14–10.16 |
 
 ## What it costs
@@ -186,7 +191,7 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 - at its requests, which the planned figures use: $0.000206 + 8 × $0.0000131 + 24 × $0.00000222 = **$0.00036408** a second, $1.31 an hour;
 - at its limits, which the ceilings use: $0.000206 + 8 × $0.0000131 + 32 × $0.00000222 = **$0.00038184** a second, so $1.37 for a session of 60 minutes and $2.06 for one of 90.
 
-**A run** takes its pages ÷ its speed, plus 600 s for each session it needs (milestone 5's allowance for start, readiness and scale-down). A timed run on OmniDocBench adds the 100 pages of the check and four more starts of the command (C196): 60 s each, or 300 s where the command starts its own engine, as olmOCR's and MinerU's do. The ceiling is every session at 90 minutes, with the system at half the assumed speed.
+**A run** takes its pages ÷ its speed, plus 600 s for each session it needs (milestone 5's allowance for start, readiness and scale-down). A timed run on OmniDocBench adds the 100 pages of the check and four more starts of the command (C196), and two more for each further container: 60 s each, or 300 s where the command starts its own engine, as olmOCR's and MinerU's do. The ceiling is every session at 90 minutes, with the system at half the assumed speed.
 
 **The speeds are all assumed.** No figure for these versions on an L4 was found. They are set from published figures on larger cards, scaled down by between 2.6 and 6.8 times, which is how an L4 compares with an A100 80GB in arithmetic and in memory bandwidth (from the makers' specifications, not checked again here).
 
@@ -209,7 +214,7 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 | 10.14: PaddleOCR-VL, olmOCR-bench and our set | 1,643 | 0.5 | 3,886 | $1.41 | 2 | $4.12 |
 | 10.14: OvisOCR, OmniDocBench | 1,751 | 0.5 | 4,342 | $1.58 | 2 | $4.12 |
 | 10.14: OvisOCR, olmOCR-bench and our set | 1,643 | 0.5 | 3,886 | $1.41 | 2 | $4.12 |
-| 10.14: Qwen 3.5 4B, OmniDocBench | 1,751 | 0.3 | 7,277 | $2.65 | 3 | $6.19 |
+| 10.14: Qwen 3.5 4B, OmniDocBench | 1,751 | 0.3 | 7,397 | $2.69 | 3 | $6.19 |
 | 10.14: Qwen 3.5 4B, olmOCR-bench and our set | 1,643 | 0.3 | 6,677 | $2.43 | 3 | $6.19 |
 | 10.15: GLM-OCR on SGLang, OmniDocBench | 1,751 | 0.5 | 4,342 | $1.58 | 2 | $4.12 |
 | 10.15: PaddleOCR-VL on SGLang, OmniDocBench | 1,751 | 0.5 | 4,342 | $1.58 | 2 | $4.12 |
@@ -218,43 +223,57 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 | 10.16: PaddleOCR's toolkit, olmOCR-bench and our set | 1,643 | 0.6 | 3,338 | $1.22 | 2 | $4.12 |
 | 10.16: Docling, OmniDocBench | 1,751 | 0.5 | 4,342 | $1.58 | 2 | $4.12 |
 | 10.16: Docling, olmOCR-bench and our set | 1,643 | 0.5 | 3,886 | $1.41 | 2 | $4.12 |
-| 10.16: olmOCR, OmniDocBench | 1,751 | 0.4 | 6,778 | $2.47 | 3 | $6.19 |
+| 10.16: olmOCR, OmniDocBench | 1,751 | 0.4 | 7,378 | $2.69 | 3 | $6.19 |
 | 10.16: olmOCR, olmOCR-bench and our set | 1,643 | 0.4 | 4,708 | $1.71 | 2 | $4.12 |
-| 10.16: MinerU, OmniDocBench | 1,751 | 0.35 | 7,403 | $2.70 | 3 | $6.19 |
+| 10.16: MinerU, OmniDocBench | 1,751 | 0.35 | 8,003 | $2.91 | 3 | $6.19 |
 | 10.16: MinerU, olmOCR-bench and our set | 1,643 | 0.35 | 5,294 | $1.93 | 2 | $4.12 |
-| **Total** | | | 112,544 (31.3 hours) | **$41.04** | 61 | **$107.34** |
+| **Total** | | | 113,864 (31.6 hours) | **$41.52** | 61 | **$107.34** |
 
 - Totals are of the exact amounts, so a column may differ from its sum by a cent or two.
 - On olmOCR-bench, our pipeline with GLM-OCR and the SDK keep 5.11's January scores, shown with the commit and set-up that made them. If January drops the SDK's run (C126), add $1.41 here.
 - Scoring runs on a computer of the owner's and costs nothing. OmniDocBench's formula metric runs there under emulation, for eleven full runs, so it needs planning for time.
-- Not counted: building and pulling the toolkits' images, expected to be cents, but its time comes out of the first session. Storage stays under Modal's free 1 TiB.
+- Not counted: our runner's retries (C199), $0.66 for the old settings if a default changes (C197), and building and pulling the toolkits' images, expected to be cents; the time for that comes out of the first session. Storage stays under Modal's free 1 TiB.
 
 **Outside the plan.** One Tier 2 recogniser on OmniDocBench alone, with its start: $2.56 at 0.5 pages a second. Our pipeline with GLM-OCR timed again on all 1,651 pages: $1.51. Hosted services, if chosen: 120 pages at Azure's $16, Google's $10 and AWS's $8.50 per 1,000 come to $1.92 + $1.20 + $1.02 = **$4.14**, or $4.92 with AWS's older API at $15. A cap of $10 lets every one of them be run a second time.
 
 ### Month by month, with milestone 11
 
-Both milestones draw on the same $25 a month. Milestone 11's figures are those of its own [breakdown](https://github.com/daharalabs/slm-ocr-pipeline/pull/235), which plans $16.90 and recommends dropping its digital-page path.
+Both milestones draw on the same monthly credit of $30. Milestone 11's figures are those of its own [breakdown](https://github.com/daharalabs/slm-ocr-pipeline/pull/235), which plans $16.90 and recommends dropping its digital-page path.
 
-| Month | Before both | Milestone 10 | Milestone 11 | Planned in all |
-|---|---|---|---|---|
-| January | Milestones 4, 5, 6 and 12: $2.43 + $5.18 + $1.18 + $0.16 = $8.95 | — | — | $8.95 |
-| February | 6.8 and 12.7, if January had no room: $1.01 | 10.12 and 10.14: $16.82 | **First:** 11.8, $2.40, and 11.9, $1.16 | $20.38; with January's leftovers $21.39 |
-| March | — | 10.13 and 10.16: $21.05 | — | $21.05 |
-| April | — | 10.15: $3.16; then overruns and Tier 2 | 11.10, $2.54; 11.12, $1.27; a scored run if one of them changes a default, $1.42; 11.11, $1.95; two techniques, $6.15 | $16.49, and $8.51 free |
+**Preferred: start in January.** `SLM_OCR_MODAL_BUDGET=35` in January and February, so that the guard lets $30 through.
 
-- **Will the guard allow it?** It counts a session at its full ceiling until 24 hours after its end. Worked through session by session at the planned costs, February takes two or three days of sessions, March two and April three with the techniques, and no month is refused.
-- **What January leaves.** $16.05 if everything goes to plan; nothing if milestones 4, 5 and 6 run to their ceilings, which come to $28.27 alone and push 6.8 into February. If at least $6 is free once those milestones' sessions are done, 10.12 may use it.
-- **If everything runs at half the assumed speed**, this milestone costs about $71 instead of $41. It then fills February, March and April, and most of milestone 11 moves to May.
+| Month | In this order | Planned |
+|---|---|---|
+| January | Milestones 4, 5, 6 and 12: $2.43 + $5.18 + $1.18 + $0.16 = $8.95. Then 11.8 and 11.9, $3.56; 10.12, $3.99; 10.14 without Qwen 3.5 4B on olmOCR-bench, $10.44 | $26.94 |
+| February | That run of Qwen's, $2.43; 10.13, $4.92; 10.16, $16.58; 10.15, $3.16 | $27.08 |
+| March | Milestone 11: 11.10, $2.54; 11.12, $1.27; a scored run if one of them changes a default, $1.42; 11.11, $1.95; two techniques, $6.15 | $13.33 |
+
+- **What has to be true.** Merged: 10.2, 10.3, 10.4, 10.8, 10.9 and 10.10 here, and 11.1, 11.6 and 11.6b there. Run: milestone 4's and 5's GPU tasks, and 6.7, 6.8 and 12.7 or room kept for them. By about 20 January: the guard needs five separate days of sessions for the month, and results have to be read between them. If only part of this holds, the runs that are ready go ahead in the order of the table and the rest follows the fallback.
+- **Why Qwen's run waits.** With it January would plan $29.38, inside the credit, but the guard counts the next session at its full ceiling of $2.06. With $27.97 or more already metered, the last session would be refused, by between 3 and 23 cents.
+- **Without the higher budget** this does not work: at $25 the guard refuses the later sessions of 10.14 in January.
+
+**Fallback: start in February.** `SLM_OCR_MODAL_BUDGET=30`, so $25 a month.
+
+| Month | In this order | Planned |
+|---|---|---|
+| January | Milestones 4, 5, 6 and 12 | $8.95 |
+| February | 6.8 and 12.7, if January had no room, $1.01; 11.8 and 11.9, $3.56; 10.12 and 10.14, $16.86 | $20.42; with January's leftovers $21.44 |
+| March | 10.13 and 10.16, $21.49 | $21.49 |
+| April | 10.15, $3.16; then milestone 11's $13.33 as above; overruns and Tier 2 | $16.49 |
+
+- **Will the guard allow it?** Before each session it adds up what the month has metered, the full ceiling of every session that is open or ended less than 24 hours ago, and the ceiling of the new one. Both schedules were worked through session by session at the planned costs, on the strict reading that a session of the last 24 hours counts both as metered and at its ceiling. No session is refused. January then takes five days of sessions (six with the $0.66 of C197), February four and March three; in the fallback, no month takes more than four.
+- **If milestones 4 to 6 run to their ceilings,** which come to $28.27, January has no room, 6.8 moves to February and the fallback applies.
+- **If everything runs at half the assumed speed,** this milestone costs about $72. The preferred schedule then ends in March at the earliest, the fallback in May, and milestone 11's later runs follow.
 
 **Clashes with milestone 11, and how they are settled**
 
-- **11.8 (batching) and 11.9 (concurrency) come before 10.14**, so that our figures describe the settings we ship. They delay it by a day or two. They need pages to test with that are not scored anywhere: 10.8 finds those first, about 300 (C197).
-- **11.10 (multi-token prediction) and 11.12 (caches) come after 10.16.** February and March have no safe room for them. If one of them changes a default, our pipeline with GLM-OCR is timed again on all 1,651 pages ($1.51), and the chart takes the new point.
+- **11.8 (batching) and 11.9 (concurrency) come before 10.14**, so that our figures describe the settings we ship. They need pages to test with that are not scored anywhere: 10.8 finds those first, about 300 (C197).
+- **11.10 (multi-token prediction) and 11.12 (caches) come after 10.16.** The months before have no safe room for them. If one of them changes a default, our pipeline with GLM-OCR is timed again on all 1,651 pages ($1.51), and the chart takes the new point.
 - **11.11** needs our pipeline's scored run with GLM-OCR, which 10.14 makes (C204). Its crop-scale setting, 11.6b, spends nothing and is merged after 5.11 and before 10.14, so that both runs come from the same code.
-- **If the owner keeps the digital-page path** (milestone 11's question 1), a free test comes first. Only if it passed would there be a GPU run, last put at $0.68, which February has room for, and a labelled extra row for our pipeline on olmOCR-bench. Nothing else here would change. Milestone 11's scope line in `plans/02-milestones.md` still names the path and changes with that answer.
-- **When a month is short**, this milestone's OmniDocBench runs come first, then 11.8 and 11.9, then the rest; what is cut here follows C217.
+- **If the owner keeps the digital-page path** (milestone 11's question 1), a free test comes first. Only if it passed would there be a GPU run, last put at $0.68, which March has room for (April in the fallback), and a labelled extra row for our pipeline on olmOCR-bench. Nothing else here would change. Milestone 11's scope line in `plans/02-milestones.md` still names the path and changes with that answer.
+- **When a month is short**, 11.8 and 11.9 still come before 10.14, and 10.14's olmOCR-bench runs are the first to move to the next month. If 10.14's OmniDocBench runs would not fit even then, 11.8 and 11.9 are put off until the campaign's runs are over, and 10.14 runs with the settings as shipped. They never change between its runs. What is cut here follows C217.
 
-**Going faster.** The compute costs the same; what changes is how much of it falls outside the free credit. With the guard at 50, which lets $45 through, February would hold 10.12–10.14, 10.16, milestone 11's two February tasks and January's leftovers: $42.45, of which about $12 is beyond the $30 credit. SGLang would wait for March. Above that, D16's $50 would have to change.
+**Going faster still** costs money beyond the credit. If January is missed, the guard at 50, D16's own limit, would let February hold 10.12–10.14, 10.16, 11.8, 11.9 and January's leftovers: $42.93, of which about $13 is beyond the $30 credit. SGLang would wait for March. It is not recommended.
 
 ---
 
@@ -292,7 +311,7 @@ Spends nothing.
 Spends nothing.
 
 **Do**
-- The next version of the result schema and its models: a system may be a toolkit: its version, environment, engine if it has one, effective configuration, and the passage of its documentation the set-up comes from; a run without an engine; the envelope, the times of C196 (*T₁* and the three parts) and the cost per 1,000 pages (C195, C196b); the time and pages of our runner's retries; the GPU's use; whether a PDF's own text was read (C200).
+- The next version of the result schema and its models: a system may be a toolkit: its version, environment, engine if it has one, effective configuration, and the passage of its documentation the set-up comes from; a run without an engine; the envelope, the times of C196 (*T₁* and the three parts) and the cost per 1,000 pages (C195, C196b); the score of the timed parts, the score after our runner's retries, and the time and pages of those retries (C199); the GPU's use; whether a PDF's own text was read (C200).
 - `cost`: the full cost from the containers' resources and the guard's price table, at the requests and the limits.
 - `GLOSSARY.md`: **Toolkit**, **Envelope** and **Error class**.
 
@@ -312,7 +331,7 @@ Spends nothing: built against the **simulator**, as milestone 6 was. Needs 10.2.
 - An app that runs a system over a benchmark's pages wholly on Modal (C195): our pipeline as a client container beside the engine's; a toolkit as one container (used from 10.5, and by the SDK in 10.7c). Its source is an export of the commit, as the Modal target's is.
 - For our pipeline the runner takes the pipeline's settings, `recognition.crop_scale` of milestone 11's 11.6b among them once it exists, and records the full effective configuration in both result files. 11.11 uses this to score one setting against 10.14's run.
 - The committed lists, drawn by seed: the 100-page sample, the three parts (C196, C198) and the 500 PDFs of C217.
-- The timed run: the 100-page check, *T₁*, the three parts, then our runner's retries, untimed (C199). It writes an accuracy file and a throughput file. An unfinished part starts again from its beginning.
+- The timed run in the order of C196: two runs on a fixture page in each container, the 100-page check, the three parts, then our runner's retries, untimed (C199), each command in an empty workspace. It writes an accuracy file and a throughput file. An unfinished part starts again from its beginning.
 - Pages go up and predictions come back through a Volume that the session deletes at its end. No dataset page stays on Modal.
 - A local mode that runs the same code against the simulator, without Modal.
 
@@ -320,7 +339,8 @@ Spends nothing: built against the **simulator**, as milestone 6 was. Needs 10.2.
 - In local mode, a run over the fixtures writes both files, and its cost matches the figure worked out by hand from the commands' start and exit.
 - A stand-in system that writes every page only at its end, and one that writes them one by one at the same speed, get the same cost.
 - Interrupted parts are thrown away whole, and finished ones are kept.
-- Retried pages change the scores and the retry figures, and leave the cost as it was, for our pipeline and for a toolkit.
+- Retried pages change the score after retries and the retry figures, and leave the plotted score and the cost as they were, for our pipeline and for a toolkit.
+- The run that gives *T₁* parsed its page, for a stand-in that skips finished work too. A second container is warmed and gives a *T₁* of its own. An engine that starts again inside a part voids that part.
 - A setting of the pipeline given to the runner reaches the pipeline and is in both files, and two runs that differ in one setting show that difference and no other.
 - The lists come out the same when drawn again, and hold each kind of source in proportion.
 - The guard's ceiling, computed from the built app, is $0.00038184 a second, in a test; an app whose containers do not add up to the envelope is refused.
@@ -329,7 +349,7 @@ Spends nothing: built against the **simulator**, as milestone 6 was. Needs 10.2.
 
 ## 10.4 PaddleOCR-VL and OvisOCR: profiles and engines
 
-Spends nothing. Needs question 2.
+Spends nothing. Needs question 2. It changes `core/`, so it is merged after 5.11 has run. It may be merged earlier only if its tests show that GLM-OCR's requests to the engine and its output over the fixtures are the same, byte for byte, as before.
 
 **Do**
 - Recogniser profiles for both, from their cards at the pinned revisions. PaddleOCR-VL has its own prompts and image limits for each kind of region, and answers a table in a cell-token notation (OTSL) that has to become HTML. Those tokens are special tokens, which an engine drops unless asked not to. OvisOCR reads a whole page, leaves image tags in its Markdown, and its card prescribes a clean-up of repeated endings.
@@ -379,11 +399,12 @@ Spends nothing. Needs 10.5.
 
 **Do**
 - olmOCR 0.4.27 with its FP8 model, named explicitly, through its own command, which starts vLLM 0.11.2 itself.
-- Its groups of 500 pages, 20 workers and retries stay as shipped. After its retries it falls back on the PDF's own text; such pages are counted from its records and stated.
+- Its groups of 500 pages, 20 workers and retries stay as shipped. After its retries it would fall back on the PDF's own text, but it discards a document when more than 0.4 % of its pages did so. Every input here is one page, so such a page gives no output and counts as failed (C199); the tool's log says which they were.
 
 **Accept when**
 - It runs over the fixtures with the simulator in place of its engine, end to end, and its output reaches the scorers.
 - An engine that stops mid-run leaves no page marked done that was not.
+- A page that falls back is reported as failed, with that reason.
 
 ## 10.7b PaddleOCR's toolkit
 
@@ -495,7 +516,7 @@ Spends GPU: planned $3.99; ceiling $11.12. Runs only after the owner approves ea
 Spends GPU: planned $4.92; ceiling $13.75. Runs only after the owner approves each session. Needs 10.5–10.7c.
 
 **Do**
-- Fix each toolkit's version: the latest release that day, with its licence and the passage its set-up rests on read again.
+- Fix each toolkit's version: the latest release that day (its environment is locked again if that is newer than the one of 10.5 to 10.7c), with its licence and the passage its set-up rests on read again.
 - Each in the envelope: start, the fixtures, *T₁*, the 100 pages of C198, 20 PDFs of olmOCR-bench.
 - Check that each uses the GPU for what its documentation says.
 
@@ -506,7 +527,7 @@ Spends GPU: planned $4.92; ceiling $13.75. Runs only after the owner approves ea
 
 ## 10.14 The recognisers on vLLM
 
-Spends GPU: planned $12.83; ceiling $32.99. Runs only after the owner approves each session. Needs 10.9, 10.10 and 10.12, and milestone 11's 11.6b, 11.8 and 11.9 if they are agreed.
+Spends GPU: planned $12.87; ceiling $32.99. Runs only after the owner approves each session. Needs 10.9, 10.10 and 10.12, and milestone 11's 11.6b, 11.8 and 11.9 if they are agreed.
 
 **Do**
 - Freeze our settings in a commit (C197). If 11.8 or 11.9 changed a default, also time one part with the old settings.
@@ -533,7 +554,7 @@ Spends GPU: planned $3.16; ceiling $8.25. Runs only after the owner approves eac
 
 ## 10.16 The toolkits
 
-Spends GPU: planned $16.14; ceiling $41.24. Runs only after the owner approves each session. Needs 10.13 and 10.14.
+Spends GPU: planned $16.58; ceiling $41.24. Runs only after the owner approves each session. Needs 10.13 and 10.14.
 
 **Do**
 - OmniDocBench for all five first: the SDK, with our set; PaddleOCR's toolkit; Docling; olmOCR; MinerU. Then decide with the owner, from what the month has left, whether olmOCR-bench is run on all its PDFs or on the 500 of C217, for all four alike. Then olmOCR-bench with our set.
@@ -551,6 +572,7 @@ Only if the owner chooses hosted services in question 4. Spends nothing. Needs 1
 - One small client for each service agreed, against a local stand-in made from its public documentation: send a page, wait, take its Markdown. Keys come from the environment and reach no file.
 - A result kind of its own: product version, region, list price with source and date, and no compute cost.
 - A cap that stops the run before $10 is passed.
+- The results table of C211 for the page, separate from 10.11's list prices.
 
 **Accept when**
 - Against the stand-ins: success, a refusal, a rate limit, a timeout, and an interruption that resumes without paying twice for a page.
@@ -584,7 +606,7 @@ Spends GPU: about $2.56 for each recogniser on OmniDocBench alone. Only when 10.
 
 ## 10.20 Publish the page
 
-Spends nothing. Needs 10.14–10.16, and 10.18 if it runs. 10.15 may follow in an update of its own if April has no room.
+Spends nothing. Needs 10.14–10.16, and 10.18 if it runs. 10.15 may follow in an update of its own if its month has no room.
 
 **Do**
 - Terms read again within seven days (C212).
@@ -645,7 +667,7 @@ Read on 2026-12-27 at the addresses given, unless a row says otherwise. *Publish
 | PaddleOCR 3.8.0 | The guide calls the all-in-one method "primarily for rapid validation" and recommends "a dedicated VLM inference service" for production; for many files, a folder or a list, though "prediction for directories containing PDF files is not supported" | [guide](https://github.com/PaddlePaddle/PaddleOCR/blob/v3.8.0/docs/version3.x/pipeline_usage/PaddleOCR-VL.en.md) |
 | GLM-OCR SDK 0.1.5 | The README's vLLM command turns multi-token prediction on; the layout model's device is chosen by itself, a GPU if there is one | [README](https://github.com/zai-org/GLM-OCR/blob/v0.1.5/README.md), [`config.yaml`](https://github.com/zai-org/GLM-OCR/blob/v0.1.5/glmocr/config.yaml) |
 | Docling's and MinerU's GPU set-ups | Batch sizes of 64 for text recognition and layout; the `full` extra adds vLLM 0.35 on Linux | [Docling](https://github.com/docling-project/docling/blob/v2.159.2/docs/usage/gpu.md), [MinerU](https://github.com/opendatalab/MinerU/blob/mineru-4.5.6-released/docs/en/quick_start/extension_modules.md) |
-| OmniDocBench's scorer | Samples are match rows that may join several blocks; captions, headers, footers, page numbers and footnotes are filtered from the text score; text is averaged by page | [`end2end_dataset.py`](https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/dataset/end2end_dataset.py), [`cal_metric.py`](https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/metrics/cal_metric.py) |
+| OmniDocBench's scorer | Samples are match rows that may join several blocks; captions, headers, footers, page numbers and footnotes are filtered from the text score; text, tables and formulas are each averaged within a page and then over pages | [`end2end_dataset.py`](https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/dataset/end2end_dataset.py), [`cal_metric.py`](https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/metrics/cal_metric.py), [`metrics.py`](https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/core/metrics.py) |
 | Marker 2.2.1 | Released 2026-12-07. Its README says the weights are free for research, personal use and small companies; the licence file adds the clause on competing products, which has no such exception | [README](https://github.com/datalab-to/marker/blob/v2.2.1/README.md), [Surya 2.5's licence](https://huggingface.co/datalab-to/surya-ocr-2.5/blob/main/LICENSE), [Indra's](https://huggingface.co/datalab-to/indra-ocr/blob/main/LICENSE) |
 | Azure | "Competitive Benchmarking" in the Universal License Terms for Online Services; "Limit on Customer use of service output" under Foundry Tools | [online services](https://www.microsoft.com/licensing/terms/product/ForOnlineServices/all), [Azure](https://www.microsoft.com/licensing/terms/productoffering/MicrosoftAzure/MCA), [data handling](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/document-intelligence/data-privacy-security), [prices](https://prices.azure.com/api/retail/prices) |
 | Google | "Benchmarking" (section 7 of the general terms) and "Use Restrictions for AI/ML Services" (section 17), last modified 2026-12-20 | [service terms](https://cloud.google.com/terms/service-terms), [data handling](https://docs.cloud.google.com/document-ai/docs/security), [versions](https://docs.cloud.google.com/document-ai/docs/layout-parse-chunk), [prices](https://cloud.google.com/document-ai/pricing) |
@@ -671,5 +693,5 @@ Read on 2026-12-27 at the addresses given, unless a row says otherwise. *Publish
 - Which toolkits need more than 24 GB of GPU memory with all their models loaded.
 - How long OmniDocBench's formula metric takes for a full run under emulation. 5.10 will show it.
 - Whether the SDK's layout model and its engine fit on the card together at the README's settings. 10.13 shows it.
-- Whether *T₁* on one page stands for the start-up of a full part, for systems that compile on first use. The spread of the three parts will show it.
+- Whether *T₁* on one page stands for the start-up of a full part, for systems that compile on first use. The three parts cannot show it, since a wrong *T₁* shifts all of them alike. The 100-page check can: the same error weighs over five times as much on it, so a check much slower or faster a page than the parts points to *T₁*. Both rates are recorded.
 - Whether a court or the makers would read the clauses above as this file does.
