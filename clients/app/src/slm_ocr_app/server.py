@@ -83,7 +83,8 @@ def create_app(
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
 
     async def page(request: Request) -> Response:
-        found = files.get(request.url.path)
+        # The path the guard decided on, not one read out of the URL again.
+        found = files.get(request.scope["path"])
         if found is None:
             return JSONResponse({"error": "there is no such thing here"}, 404)
         content, kind = found
