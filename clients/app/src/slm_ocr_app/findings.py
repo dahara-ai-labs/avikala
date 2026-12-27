@@ -259,16 +259,39 @@ def _of_shape(grid: Grid, checked: TableChecked) -> Iterator[Found]:
         )
 
 
+def _numbered(what: str, numbers: Sequence[int]) -> str:
+    """``rows 2 to 4`` or ``columns 2, 5 and 7``."""
+    if len(numbers) == 1:
+        return f"{what} {numbers[0]}"
+    first, last = numbers[0], numbers[-1]
+    if len(numbers) > 2 and last - first == len(numbers) - 1:
+        return f"{what}s {first} to {last}"
+    others = ", ".join(str(number) for number in numbers[:-1])
+    return f"{what}s {others} and {last}"
+
+
+def _summed(table: Table, total: TableTotal) -> str:
+    """Which figures a total is the sum of, in words: named by number unless they
+    are all there is above it, or all up to it in its row."""
+    added = total.added
+    if total.sums is Sums.COLUMNS:
+        if added == tuple(range(added[0], total.column)):
+            return "the figures beside it in its row"
+        return f"the figures in {_numbered('column', added)} of its row"
+    if added == tuple(range(table.header_rows + 1, total.row)):
+        return "the figures above it"
+    return f"the figures in {_numbered('row', added)}"
+
+
 def _wrong_total(grid: Grid, table: Table, total: TableTotal) -> Found:
     cell = table.at(total.row - 1, total.column - 1)
     # A number that is read as one is short.
     read = cell.text if cell else total.stated
-    added = "beside it in its row" if total.sums is Sums.COLUMNS else "above it"
     return Found(
         kind="does_not_add_up",
         rule=f"total:{total.sums}",
-        reason=f"The total here was read as {read}, but the figures {added} add up "
-        f"to {total.sum}. The document may itself be wrong, or a figure may have "
+        reason=f"The total here was read as {read}, but {_summed(table, total)} add "
+        f"up to {total.sum}. The document may itself be wrong, or a figure may have "
         "been misread.",
         page=grid.page,
         element=grid.element,
