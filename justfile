@@ -138,6 +138,12 @@ app-browsers *options="chromium webkit firefox":
 test-app $SLM_OCR_REQUIRE_BROWSERS="1":
     uv run --locked pytest clients/app/tests --no-cov
 
+# The app's journey, with the engine and the browser, in a network namespace that
+# has only a loopback interface; Linux (needs `just app-browsers chromium` and
+# `just fetch-models`)
+test-app-loopback $SLM_OCR_APP_BROWSERS="chromium" $SLM_OCR_REQUIRE_BROWSERS="1" $SLM_OCR_REQUIRE_LAYOUT_MODEL="1" $SLM_OCR_REQUIRE_LOOPBACK_ONLY="1":
+    unshare --user --map-root-user --net sh -c 'ip link set lo up && exec uv run --locked --offline pytest clients/app/tests/browser/test_app_browser_journey.py --no-cov'
+
 # Run a pinned local engine for a recogniser profile on a Mac; not a benchmark
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}

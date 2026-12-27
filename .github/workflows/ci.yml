@@ -277,15 +277,17 @@ jobs:
 
   # The app: the types, format, lint and Node's tests of its browser code, and
   # its tests, the browser's among them, in Chromium on a pull request and in
-  # WebKit and Firefox too on main. No Docker and no model. The screenshots of
-  # each state, in both themes and at three widths, and the browser's traces are
-  # kept with the run, for the reviewer to look at.
+  # WebKit and Firefox too on main. No Docker and no engine but the tests'
+  # stand-in; the layout model reads pages, and the whole journey is run again
+  # where only this computer can be reached. The screenshots of each state, in
+  # both themes and at three widths, and the browser's traces are kept with the
+  # run, for the reviewer to look at.
   app:
     needs: changes
     # Skipped only when `changes` says so: after a failed decision it runs.
     if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       SLM_OCR_APP_BROWSERS: ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium webkit firefox' }}
       # Fail, rather than skip, if a browser is not there.
@@ -317,6 +319,23 @@ jobs:
       - name: just check-app
         run: just check-app
 
+      - name: Name the weights cache after the revision and the checksums
+        id: weights-key
+        run: |
+          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the layout model's weights
+        id: weights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slm-ocr/models
+          key: ${{ steps.weights-key.outputs.key }}
+
+      - name: just fetch-models
+        if: steps.weights.outputs.cache-hit != 'true'
+        run: just fetch-models
+
       # Cached by the lock that fixes Playwright's version, and so the builds,
       # and saved from main only.
       - name: Restore the browsers
@@ -344,7 +363,17 @@ jobs:
         env:
           # List every test, so the log shows what ran, and why any was skipped.
           PYTEST_ADDOPTS: --verbose --durations=10
+          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
         run: just test-app
+
+      # Ubuntu's AppArmor rule refuses a user a namespace of their own unless it
+      # is turned off.
+      - name: just test-app-loopback
+        env:
+          PYTEST_ADDOPTS: --verbose
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          just test-app-loopback
 
       - name: Keep the screenshots and traces
         if: ${{ !cancelled() }}
