@@ -193,7 +193,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       <header class="masthead">
         <a class="button plain icon" href="#" aria-label="Documents" title="Documents">${icon("back")}</a>
         <div class="name">
-          <h1 dir="auto">${marked(cutText(opened.name, 300).text)}</h1>
+          <h1 dir="auto">${marked(opened.name)}</h1>
           <span class="quiet">${about.filter(Boolean).join(", ")}</span>
         </div>
         <div class="place" data-place="remote">${place("remote", opened)}</div>

@@ -92,6 +92,11 @@
     overflow-wrap: anywhere;
   }
 
+  .short {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
   .absent {
     background: var(--ground);
   }

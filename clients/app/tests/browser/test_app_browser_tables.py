@@ -231,3 +231,60 @@ def test_the_browser_s_own_keys_are_left_to_it(show: Show, modifier: str) -> Non
     # With Home it is the table's: to the first cell of it.
     page.keyboard.press(f"{modifier}+Home")
     expect(page.locator('[data-column="1"]')).to_be_focused()
+
+
+def test_what_is_cut_of_a_caption_or_an_error_is_said(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """A file's name is shown whole: no file system takes one of over 255 bytes."""
+    caption = "c" * 2016
+    failed = element(1, status="failed", error={"message": "e" * 616})
+    table = element(
+        0,
+        type="table",
+        text=f"<table><caption>{caption}</caption><tr><td>1</td></tr></table>",
+        text_format="html",
+    )
+    name = "n" * 240 + ".pdf"
+    opened = files(tmp_path, plain_pages(1), [table, failed], name=name)
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator("caption")).to_contain_text("cut: 16 more characters")
+        expect(page.get_by_role("heading", level=1)).to_have_text(name)
+        page.locator(".part").nth(1).click()
+        expect(page.locator(".dock .reason")).to_contain_text(
+            "cut: 116 more characters"
+        )
+    _clean(tab)
+
+
+# How many lines each cell of the first column takes, and whether a table is wider
+# than its frame.
+_FIRST_COLUMN = """() => {
+  const lines = [...document.querySelectorAll(
+    '.page[data-page="1"] table.grid [data-column="1"]')].map((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size;
+  });
+  const frame = document.querySelector('.page[data-page="1"] .frame');
+  return [Math.max(...lines), frame.scrollWidth - frame.clientWidth];
+}"""
+
+
+def test_a_date_of_a_first_column_stays_on_one_line_on_a_phone(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = open_document(tab, app, "statement")
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator("table.grid").first).to_be_visible()
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(300)
+
+        lines, over = page.evaluate(_FIRST_COLUMN)
+        assert lines == 1
+        assert over <= 1
+    _clean(tab)
