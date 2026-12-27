@@ -54,6 +54,9 @@ class Text(_Expectation):
     kind: Literal["text"] = "text"
     text: str = Field(min_length=1)
     times: int = Field(default=1, ge=1)
+    bare: bool = False
+    """The words may have punctuation around them, as the label of a chart does
+    where a reader writes ``January: 312``."""
 
 
 class Absent(_Expectation):
@@ -129,10 +132,27 @@ class _Group(_Model):
 
 
 class Order(_Group):
-    """The passages come in this order."""
+    """The passages come in this order, with none of those in ``apart`` between
+    the first and the last of them, such as a sidebar in the main text."""
 
     kind: Literal["order"] = "order"
     parts: tuple[Passage, ...] = Field(min_length=2)
+    apart: tuple[Passage, ...] = ()
+
+
+class Pairs(_Group):
+    """The passages are pairs of a label and its value, and each value stands
+    with its label, as in a chart."""
+
+    kind: Literal["pairs"] = "pairs"
+    parts: tuple[Passage, ...] = Field(min_length=4)
+    """A label, its value, the next label, its value, and so on."""
+
+    @model_validator(mode="after")
+    def _is_pairs(self) -> Self:
+        if len(self.parts) % 2:
+            raise ValueError("every label has a value")
+        return self
 
 
 class Outline(_Group):
@@ -152,7 +172,7 @@ class Nesting(_Group):
 
 
 type Placed = Text | Absent | Header | Row | Rows | Empty | Unread
-type Grouped = Order | Outline | Nesting
+type Grouped = Order | Outline | Nesting | Pairs
 type Expectation = Annotated[Placed | Grouped, Field(discriminator="kind")]
 
 
@@ -184,8 +204,8 @@ class Answer(_Model):
         loose = [
             part.text
             for one in self.expectations
-            if isinstance(one, Order | Outline | Nesting)
-            for part in one.parts
+            if isinstance(one, Order | Outline | Nesting | Pairs)
+            for part in (*one.parts, *(one.apart if isinstance(one, Order) else ()))
             if (part.page, part.text) not in texts
         ]
         if loose:

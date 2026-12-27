@@ -218,6 +218,9 @@ class Sheet:
                 given = next(waiting)
                 cell = Cell((given,)) if isinstance(given, str) else given
                 top = y + row_height * number
+                # The capitals stand in the middle of a row, so that no rule
+                # runs through a descender.
+                baseline = top + (row_height + 0.7 * size) / 2
                 self.rectangle(
                     lefts[column],
                     top,
@@ -225,7 +228,7 @@ class Sheet:
                     row_height * cell.down,
                 )
                 own += [
-                    self.text(lefts[column] + 4, top + 12 + 11 * line, words, size)
+                    self.text(lefts[column] + 4, baseline + 11 * line, words, size)
                     for line, words in enumerate(cell.lines)
                     if words
                 ]

@@ -207,6 +207,29 @@ def test_no_words_run_into_others_or_off_the_page(name: str) -> None:
             assert not _overlap(a, b), (a, b)
 
 
+def _dark(sheet: Sheet, *, words_drawn: bool) -> set[int]:
+    """The dark pixels of the page with its words alone, or with all but them."""
+    part = Sheet(1)
+    part.operations = [
+        operation
+        for operation in sheet.operations
+        if operation.startswith("BT ") is words_drawn
+    ]
+    with (
+        closing(pdfium.PdfDocument(pdf([part]))) as document,
+        closing(document[0]) as page,
+    ):
+        image = page.render(scale=2).to_pil().convert("L")
+    return {at for at, value in enumerate(image.tobytes()) if value < 150}
+
+
+@pytest.mark.parametrize("name", sorted(set(CASES) - OVERPRINTED))
+def test_no_rule_runs_through_print(name: str) -> None:
+    for sheet in CASES[name].drafted().sheets:
+        through = _dark(sheet, words_drawn=True) & _dark(sheet, words_drawn=False)
+        assert not through
+
+
 def _amount(text: str, *, comma: bool = False) -> Decimal:
     if comma:
         text = text.replace(".", "").replace(",", ".")

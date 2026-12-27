@@ -17,6 +17,7 @@ from slm_ocr_bench.failures.answers import (
     Nesting,
     Order,
     Outline,
+    Pairs,
     Passage,
     Ranked,
     Row,
@@ -55,7 +56,14 @@ class Draft:
     def _name(self, kind: str) -> str:
         return f"{kind}-{len(self.stated) + 1}"
 
-    def say(self, passage: Drawn, *, mark_ok: bool = False, times: int = 1) -> None:
+    def say(
+        self,
+        passage: Drawn,
+        *,
+        mark_ok: bool = False,
+        times: int = 1,
+        bare: bool = False,
+    ) -> None:
         """The passage is read, ``times`` times in all on its page."""
         name = self._name("text")
         self.stated.append(
@@ -66,6 +74,7 @@ class Draft:
                 text=passage.text,
                 times=times,
                 mark_ok=mark_ok,
+                bare=bare,
             )
         )
 
@@ -122,18 +131,22 @@ class Draft:
             )
         )
 
-    def order(self, *passages: Drawn) -> None:
+    def order(self, *passages: Drawn, apart: Sequence[Drawn] = ()) -> None:
         name = self._name("order")
         self.stated.append(
             lambda boxes, moved: Order(
                 id=name,
-                parts=tuple(
-                    Passage(
-                        page=part.page, box=moved(_box(boxes, part)), text=part.text
-                    )
-                    for part in passages
-                ),
+                parts=_passages(boxes, moved, passages),
+                apart=_passages(boxes, moved, apart),
             )
+        )
+
+    def pairs(self, *pairs: tuple[Drawn, Drawn]) -> None:
+        """Each pair is a label and its value."""
+        name = self._name("pairs")
+        passages = [passage for pair in pairs for passage in pair]
+        self.stated.append(
+            lambda boxes, moved: Pairs(id=name, parts=_passages(boxes, moved, passages))
         )
 
     def outline(self, *headings: tuple[int, Drawn]) -> None:
@@ -179,6 +192,15 @@ class Draft:
 
 def _box(boxes: _Boxes, passage: Drawn) -> Box:
     return around([boxes[passage.page - 1][index] for index in passage.objects])
+
+
+def _passages(
+    boxes: _Boxes, moved: Callable[[Box], Box], drawn: Sequence[Drawn]
+) -> tuple[Passage, ...]:
+    return tuple(
+        Passage(page=part.page, box=moved(_box(boxes, part)), text=part.text)
+        for part in drawn
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

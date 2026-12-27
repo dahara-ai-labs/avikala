@@ -59,11 +59,29 @@ def test_score_ends_with_what_is_wrong_and_not_marked(
     assert any(
         line.startswith("  wrong and not marked  [text-1]: not there") for line in lines
     )
-    assert "small-print: 0 of 3 right" in lines
-    assert "wrong and marked: 3" in lines
-    assert lines[-1].startswith("WRONG AND NOT MARKED: 4 of ")
-    assert lines[-1].endswith(f"in 1 of {len(CASES)} cases")
+    assert "small-print: 0 of 3 right, not read" in lines
+    assert "wrong and marked: 0" in lines
+    assert "not read, and the reader said so: 3" in lines
+    total = int(next(line for line in lines if line.startswith("expect")).split()[1])
+    assert lines[-1] == (
+        # The seven of the two cases, and the page that cannot be read.
+        f"WRONG AND NOT MARKED: 4 of {total} | right: {total - 8} of {total} (98 %) "
+        f"| marks: 1 | documents not read: 1 of {len(CASES)}"
+    )
     assert not any(line.startswith("  right") for line in lines)
+
+
+def test_refusing_every_document_does_not_read_as_success(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in CASES:
+        (tmp_path / f"{name}.failed").touch()
+
+    assert cli.main(["failures", "score", str(tmp_path)]) == 0
+
+    last = _lines(capsys)[-1]
+    assert " | right: 0 of " in last
+    assert f"documents not read: {len(CASES)} of {len(CASES)}" in last
 
 
 def test_score_can_print_every_expectation(
@@ -80,8 +98,8 @@ def test_score_can_print_every_expectation(
 
     lines = _lines(capsys)
     assert "  right  [empty-1]" in lines
-    assert "blank-page: 1 of 1 right, 1 idle marks" in lines
-    assert "marks that explain nothing wrong: 1" in lines
+    assert "blank-page: 1 of 1 right, marks: 1 (1 excuse nothing)" in lines
+    assert any(line.startswith("marks: ") and line.endswith(": 1") for line in lines)
 
 
 def _refused(directory: Path, capsys: pytest.CaptureFixture[str]) -> str:

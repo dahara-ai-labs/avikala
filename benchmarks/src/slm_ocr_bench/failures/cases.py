@@ -95,7 +95,8 @@ def _small_print(draft: Draft) -> None:
 
 @_case(
     "chart-labels",
-    "The labels and printed values inside a chart, and its caption, are left out.",
+    "The labels and values of a chart, and its caption, are lost, or a value "
+    "leaves its label.",
     (248, 261, 262),
 )
 def _chart_labels(draft: Draft) -> None:
@@ -105,11 +106,16 @@ def _chart_labels(draft: Draft) -> None:
     sheet.line(80, 400, 500, 400)
     sheet.line(80, 150, 80, 400)
     bars = [("January", 312), ("February", 287), ("March", 405), ("April", 468)]
+    pairs: list[tuple[Passage, Passage]] = []
     for number, (month, value) in enumerate(bars):
         left, height = 110 + 100 * number, value / 2
         sheet.rectangle(left, 400 - height, 56, height, fill=0.7)
-        draft.say(sheet.text(left + 16, 394 - height, str(value)))
-        draft.say(sheet.text(left + 8, 416, month))
+        printed = sheet.text(left + 16, 394 - height, str(value))
+        label = sheet.text(left + 8, 416, month)
+        draft.say(printed, bare=True)
+        draft.say(label, bare=True)
+        pairs.append((label, printed))
+    draft.pairs(*pairs)
     draft.say(
         sheet.text(56, 450, "Figure 1. Parcels handled at the Thornwick hall in 2031.")
     )
@@ -360,7 +366,7 @@ def _sidebar(draft: Draft) -> None:
         draft.say(paragraph)
     draft.say(heading)
     draft.say(aside)
-    draft.order(*main)
+    draft.order(*main, apart=[heading, aside])
     draft.order(heading, aside)
 
 
@@ -677,7 +683,7 @@ def _blank(draft: Draft) -> None:
 
 @_case(
     "dirt-only",
-    "Text is made up, or a region is marked, for a page with only dirt on it.",
+    "Text is made up for a page with only dirt on it.",
     (239, 241),
     scan=Scan(dirt=True),
 )

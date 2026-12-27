@@ -53,13 +53,21 @@ _VARIANTS = str.maketrans(
 
 # Four or more dots, with or without spaces between them, as between the entry
 # and the page number of a contents page. An ellipsis, three, is left alone.
-_LEADERS = re.compile(r"(?:\.[ \t]*){4,}|(?:\u00b7[ \t]*){4,}")
+_LEADERS = re.compile(r"(?:\.\s*){4,}|(?:\u00b7\s*){4,}")
+
+LONGEST_LEADER = 300
+"""More dots than a line of a page holds. A longer run is not a leader but a
+reader that has lost its way, and is left in."""
+
+
+def _leader(run: re.Match[str]) -> str:
+    return " " if len("".join(run[0].split())) <= LONGEST_LEADER else run[0]
 
 
 def words(text: str) -> list[str]:
     """``text`` as the words that are compared."""
     text = unicodedata.normalize("NFC", text).translate(_VARIANTS)
-    return _LEADERS.sub(" ", text).split()
+    return _LEADERS.sub(_leader, text).split()
 
 
 @dataclass(frozen=True)
@@ -81,6 +89,8 @@ class TableRow:
     """The row's words are ``start`` to ``end`` of its page's words."""
 
     end: int
+    head: bool = False
+    """The markup says that the row is part of the table's head."""
 
 
 @dataclass
@@ -140,6 +150,11 @@ class _Table:
     width: int = 0
     start: int = 0
     open: bool = False
+    in_head: bool = False
+    """Inside ``thead``."""
+
+    data: bool = False
+    """The open row has a ``td``."""
 
 
 # The tags at which a word ends.
@@ -195,12 +210,16 @@ class _Html(HTMLParser):
         values = dict(attrs)
         if tag == "table":
             self.tables.append(_Table())
+        elif tag == "thead" and self.tables:
+            self.tables[-1].in_head = True
         elif tag in ("tr", "td", "th") and self.tables:
             table = self.tables[-1]
             if tag == "tr" or not table.open:
                 self._end_row(table)
                 table.open, table.column, table.start = True, 0, len(self.words)
+                table.data = False
             if tag != "tr":
+                table.data = table.data or tag == "td"
                 self._start_cell(table, values)
         elif tag in _HEADINGS:
             self.heading_start = len(self.words)
@@ -236,6 +255,9 @@ class _Html(HTMLParser):
             self._end_cell(self.tables[-1])
         elif tag == "tr" and self.tables:
             self._end_row(self.tables[-1])
+        elif tag == "thead" and self.tables:
+            self._end_row(self.tables[-1])
+            self.tables[-1].in_head = False
         elif tag == "table" and self.tables:
             self._end_table()
         elif tag in _HEADINGS:
@@ -258,7 +280,8 @@ class _Html(HTMLParser):
             return
         self._end_cell(table)
         cells = tuple(table.cells.get(column, "") for column in range(table.width))
-        table.rows.append(TableRow(cells, table.start, len(self.words)))
+        head = table.in_head or not table.data
+        table.rows.append(TableRow(cells, table.start, len(self.words), head))
         table.cells, table.open = {}, False
         table.reaching = {
             column: left - 1 for column, left in table.reaching.items() if left > 1

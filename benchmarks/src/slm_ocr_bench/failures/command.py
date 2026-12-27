@@ -86,18 +86,27 @@ def score_directory(directory: Path) -> list[Scored]:
 
 def report(scores: list[Scored], *, everything: bool = False) -> list[str]:
     """What ``scores`` say, a line at a time: by case, then each expectation that
-    is not right (with ``everything``, the right ones too), then the totals, the
-    headline last."""
+    is not right (with ``everything``, the right ones too), then the totals.
+
+    The last line holds what has to be read together: what is wrong and not
+    marked means little without the share that is right, the number of marks
+    and the documents that were not read.
+    """
     lines: list[str] = []
     totals = dict.fromkeys(Outcome, 0)
     for scored in scores:
-        counts = dict.fromkeys(Outcome, 0)
+        right = sum(judged.outcome is Outcome.RIGHT for judged in scored.judged)
         for judged in scored.judged:
-            counts[judged.outcome] += 1
             totals[judged.outcome] += 1
-        idle = f", {scored.idle_marks} idle marks" if scored.idle_marks else ""
-        right = counts[Outcome.RIGHT]
-        lines.append(f"{scored.case}: {right} of {len(scored.judged)} right{idle}")
+        marks = (
+            f", marks: {scored.marks} ({scored.idle_marks} excuse nothing)"
+            if scored.marks
+            else ""
+        )
+        unread = ", not read" if scored.not_read else ""
+        lines.append(
+            f"{scored.case}: {right} of {len(scored.judged)} right{unread}{marks}"
+        )
         for judged in scored.judged:
             if everything or judged.outcome is not Outcome.RIGHT:
                 why = f": {judged.why}" if judged.why else ""
@@ -105,19 +114,20 @@ def report(scores: list[Scored], *, everything: bool = False) -> list[str]:
                     f"  {judged.outcome.value}  [{judged.expectation.id}]{why}"
                 )
     count = sum(totals.values())
-    silent = [
-        scored.case
-        for scored in scores
-        if any(judged.outcome is Outcome.UNMARKED for judged in scored.judged)
-    ]
+    marks = sum(scored.marks for scored in scores)
     idle = sum(scored.idle_marks for scored in scores)
+    unread = sum(scored.not_read for scored in scores)
+    right = totals[Outcome.RIGHT]
     lines += [
         "",
         f"expectations: {count}",
         *(f"{outcome.value}: {totals[outcome]}" for outcome in Outcome),
-        f"marks that explain nothing wrong: {idle}",
-        f"WRONG AND NOT MARKED: {totals[Outcome.UNMARKED]} of {count} expectations, "
-        f"in {len(silent)} of {len(scores)} cases",
+        f"marks: {marks}, of which excuse nothing: {idle}",
+        f"documents refused or with nothing read: {unread} of {len(scores)}",
+        # Rounded down, so that 100 % means every one.
+        f"WRONG AND NOT MARKED: {totals[Outcome.UNMARKED]} of {count} | "
+        f"right: {right} of {count} ({100 * right // count} %) | marks: {marks} | "
+        f"documents not read: {unread} of {len(scores)}",
     ]
     return lines
 
