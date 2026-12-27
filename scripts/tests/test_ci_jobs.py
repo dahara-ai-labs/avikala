@@ -1,5 +1,5 @@
-"""When CI's jobs on kind and its MCP job on macOS run, and what `ci-ok`
-accepts: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
+"""When CI's jobs on kind, its MCP job on macOS and the app's job run, and what
+`ci-ok` accepts: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
 
 import ast
 import importlib.util
@@ -181,6 +181,87 @@ def test_a_path_that_cannot_affect_the_mcp_job_on_macos(path: str) -> None:
     assert ci_jobs.affecting([path], "mcp") == []
 
 
+def test_a_change_of_the_app_alone_runs_neither_kind_nor_the_mcp_job() -> None:
+    paths = [
+        "clients/app/src/slm_ocr_app/server.py",
+        "clients/app/src/slm_ocr_app/web/shell.js",
+        "clients/app/tests/test_app_guards.py",
+        "clients/app/package.json",
+        "clients/app/package-lock.json",
+    ]
+    assert ci_jobs.affecting(paths, "kind") == []
+    assert ci_jobs.affecting(paths, "mcp") == []
+    assert ci_jobs.affecting(paths, "app") == paths
+
+
+@pytest.mark.parametrize("job", ["kind", "mcp", "app"])
+def test_a_change_of_the_app_s_manifest_runs_every_job(job: str) -> None:
+    manifest = ["clients/app/pyproject.toml"]
+    assert ci_jobs.affecting(manifest, job) == manifest
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/ci.yml",
+        ".python-version",
+        "justfile",
+        "pyproject.toml",
+        "scripts/ci_jobs.py",
+        "uv.lock",
+        # `uv sync --locked` reads every member's manifest.
+        "benchmarks/pyproject.toml",
+        "clients/mcp/pyproject.toml",
+        "contract-suite/pyproject.toml",
+        "services/worker/pyproject.toml",
+        "targets/modal/pyproject.toml",
+        # The pipeline, which the app runs, and pytest's plugin.
+        "core/pyproject.toml",
+        "core/src/slm_ocr/pipeline/parsing.py",
+        "core/tests/onnx_runtime_off.py",
+        "contracts/openapi.yaml",
+        # Listed nowhere, so not known to be unrelated.
+        ".gitattributes",
+        ".github/workflows/new.yml",
+        "clients/other/src/module.py",
+        "new-file",
+    ],
+)
+def test_a_path_that_can_affect_the_app_s_job(path: str) -> None:
+    assert ci_jobs.affecting([path], "app") == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".dockerignore",
+        ".github/dependabot.yml",
+        ".github/workflows/pages.yml",
+        "Cargo.lock",
+        "Cargo.toml",
+        "NOTICE",
+        "README.md",
+        "benchmarks/src/slm_ocr_bench/cli.py",
+        "clients/mcp/src/slm_ocr_mcp/server.py",
+        "compose.yaml",
+        "contract-suite/src/slm_ocr_contract/memory/app.py",
+        "deploy/tests/test_kind_gateway.py",
+        "docker-bake.hcl",
+        "docs/app.md",
+        "plans/02-milestones.md",
+        "rust-toolchain.toml",
+        "scripts/images.py",
+        "scripts/tests/test_pages_gate.py",
+        "services/api/src/main.rs",
+        "services/worker/src/slm_ocr_worker/store.py",
+        "simulator/config.yaml",
+        "targets/modal/src/slm_ocr_modal/spend.py",
+    ],
+)
+def test_a_path_that_cannot_affect_the_app_s_job(path: str) -> None:
+    assert ci_jobs.affecting([path], "app") == []
+
+
 @pytest.mark.parametrize(
     "entry",
     sorted({e for lists in ci_jobs.LISTS.values() for one in lists for e in one}),
@@ -211,7 +292,7 @@ def test_what_the_images_are_built_from_is_a_dependency() -> None:
     assert ci_jobs.affecting(files) == files
 
 
-@pytest.mark.parametrize("job", ["kind", "mcp"])
+@pytest.mark.parametrize("job", ["kind", "mcp", "app"])
 def test_every_workspace_members_manifest_is_a_dependency(job: str) -> None:
     """`uv sync --locked`, which the jobs run, reads each."""
     root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -313,6 +394,25 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
     assert ci_jobs.affecting(sorted(found), "mcp") == sorted(found)
 
 
+def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
+    plugins = [_in_the_repository(name) for name in _pytest_plugins()]
+    roots = [
+        *ROOT.glob("clients/app/src/**/*.py"),
+        *ROOT.glob("clients/app/tests/**/*.py"),
+        *ROOT.glob("clients/app/scripts/*.py"),
+        *ROOT.glob("clients/app/design/*.py"),
+        *(ROOT / path for path in plugins if path),
+    ]
+    found = _imported_in_turn(roots)
+    assert {
+        "clients/app/src/slm_ocr_app/server.py",
+        "clients/app/tests/webapp_support.py",
+        "core/src/slm_ocr/pipeline/process_caps.py",
+        "core/tests/onnx_runtime_off.py",
+    } <= found
+    assert ci_jobs.affecting(sorted(found), "app") == sorted(found)
+
+
 class _Repository:
     """A repository checked out at a merge of a branch into its base, as CI
     checks out a pull request."""
@@ -378,7 +478,7 @@ def _decide(
     return dict(line.split("=", 1) for line in lines)
 
 
-RUN_ALL = {"kind": "true", "mcp": "true"}
+RUN_ALL = {"kind": "true", "mcp": "true", "app": "true"}
 
 
 def _pull_request(path: Path, *changed: str) -> _Repository:
@@ -395,31 +495,32 @@ def _pull_request(path: Path, *changed: str) -> _Repository:
 
 
 @pytest.mark.parametrize(
-    ("event", "changed", "kind", "mcp"),
+    ("event", "changed", "kind", "mcp", "app"),
     [
-        ("pull_request", ["docs/a.md", "README.md"], "false", "false"),
-        ("pull_request", ["docs/a.md", "deploy/a.yaml"], "true", "false"),
-        ("pull_request", ["clients/mcp/a.py"], "true", "true"),
-        ("pull_request", ["contracts/a.json"], "true", "true"),
-        ("pull_request", ["new-file"], "true", "true"),
+        ("pull_request", ["docs/a.md", "README.md"], "false", "false", "false"),
+        ("pull_request", ["docs/a.md", "deploy/a.yaml"], "true", "false", "false"),
+        ("pull_request", ["clients/mcp/a.py"], "true", "true", "false"),
+        ("pull_request", ["clients/app/a.js"], "false", "false", "true"),
+        ("pull_request", ["contracts/a.json"], "true", "true", "true"),
+        ("pull_request", ["new-file"], "true", "true", "true"),
         # A name that git would quote.
-        ("pull_request", ["deploy/é b.yaml"], "true", "false"),
-        ("pull_request", ["clients/mcp/é b.py"], "true", "true"),
-        ("pull_request", ["docs/é b.md"], "false", "false"),
+        ("pull_request", ["deploy/é b.yaml"], "true", "false", "false"),
+        ("pull_request", ["clients/mcp/é b.py"], "true", "true", "false"),
+        ("pull_request", ["docs/é b.md"], "false", "false", "false"),
         # A pull request that changes nothing: nothing is known about it.
-        ("pull_request", [], "true", "true"),
-        ("push", ["docs/a.md"], "true", "true"),
-        ("workflow_dispatch", ["docs/a.md"], "true", "true"),
-        ("", ["docs/a.md"], "true", "true"),
+        ("pull_request", [], "true", "true", "true"),
+        ("push", ["docs/a.md"], "true", "true", "true"),
+        ("workflow_dispatch", ["docs/a.md"], "true", "true", "true"),
+        ("", ["docs/a.md"], "true", "true", "true"),
     ],
 )
 def test_the_decision(
-    tmp_path: Path, event: str, changed: list[str], kind: str, mcp: str
+    tmp_path: Path, event: str, changed: list[str], kind: str, mcp: str, app: str
 ) -> None:
     repository = _pull_request(tmp_path / "repository", *changed)
     output = tmp_path / "output"
     decided = _decide(repository.path, event, output)
-    assert decided == {"kind": kind, "mcp": mcp}
+    assert decided == {"kind": kind, "mcp": mcp, "app": app}
 
 
 @pytest.mark.parametrize("base", ["feat/1-lower-branch", "maintenance", "", None])
@@ -449,7 +550,7 @@ def test_a_file_moved_out_of_a_dependency_counts(
     repository.merge()
     output = tmp_path / "output"
     decided = _decide(repository.path, "pull_request", output)
-    assert decided == {"kind": kind, "mcp": mcp}
+    assert decided == {"kind": kind, "mcp": mcp, "app": "false"}
 
 
 def test_a_checkout_that_is_not_a_merge_runs(tmp_path: Path) -> None:
@@ -473,10 +574,11 @@ def _needs(
     decision: str = "success",
     kubernetes: str = "skipped",
     mcp: str | None = "false",
+    app: str | None = "false",
     **others: str,
 ) -> dict[str, Any]:
     """``toJSON(needs)``, as ``ci-ok`` is given it."""
-    given = {"kind": kind, "mcp": mcp}
+    given = {"kind": kind, "mcp": mcp, "app": app}
     outputs = {name: value for name, value in given.items() if value is not None}
     return {
         "changes": {"result": decision, "outputs": outputs},
@@ -523,6 +625,12 @@ def _needs(
         # What `needs` gives for a job that no runner took, and no result.
         (_needs(**{"mcp-macos": "abandoned"}), False),
         (_needs(**{"mcp-macos": ""}), False),
+        # The app's job, by its own output.
+        ({**_needs(), "app": {"result": "skipped"}}, True),
+        ({**_needs(app="true"), "app": {"result": "success"}}, True),
+        ({**_needs(app="true"), "app": {"result": "skipped"}}, False),
+        ({**_needs(app=None), "app": {"result": "skipped"}}, False),
+        ({**_needs(), "app": {"result": "failure"}}, False),
     ],
 )
 def test_the_gate(needs: dict[str, Any], passes: bool) -> None:
@@ -534,7 +642,7 @@ def test_the_gate(needs: dict[str, Any], passes: bool) -> None:
         env={
             **os.environ,
             "NEEDS": json.dumps(needs),
-            "SKIPPABLE": "kubernetes=kind mcp-macos=mcp",
+            "SKIPPABLE": "kubernetes=kind mcp-macos=mcp app=app",
         },
     )
     assert (result.returncode == 0) is passes, result.stdout + result.stderr
@@ -552,6 +660,7 @@ def test_the_workflow_takes_the_decision_from_the_script() -> None:
     assert job["outputs"] == {
         "kind": "${{ steps.decide.outputs.kind }}",
         "mcp": "${{ steps.decide.outputs.mcp }}",
+        "app": "${{ steps.decide.outputs.app }}",
     }
     checkout, decide = job["steps"]
     # The merge commit and its parents, which the decision compares.
@@ -749,3 +858,32 @@ def test_every_test_on_kind_runs_in_exactly_one_job() -> None:
         for test in _collected("-k", expression)
     )
     assert {test: runs[test] for test in every if runs[test] != 1} == {}
+
+
+def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
+    jobs = _jobs()
+    app = jobs["app"]
+    assert app["needs"] == "changes"
+    assert app["if"] == _skip_condition("app")
+    assert _skippable()["app"] == "app"
+    runs = [step.get("run", "") for step in app["steps"]]
+    assert "just check-app" in runs
+    assert "just test-app" in runs
+    # Chromium on a pull request; WebKit and Firefox on main and by hand too.
+    assert app["env"]["SLM_OCR_APP_BROWSERS"] == (
+        "${{ github.event_name == 'pull_request' && 'chromium'"
+        " || 'chromium webkit firefox' }}"
+    )
+    # A browser that is not there fails the tests rather than skipping them.
+    assert app["env"]["SLM_OCR_REQUIRE_BROWSERS"] == "1"
+    # The screenshots and traces are kept, also when a test fails.
+    [kept] = [s for s in app["steps"] if "upload-artifact" in s.get("uses", "")]
+    assert kept["if"] == "${{ !cancelled() }}"
+    assert kept["with"]["path"] == "clients/app/test-results/"
+
+
+def test_the_python_job_leaves_the_browser_tests_to_the_app_s() -> None:
+    [check] = [
+        s for s in _jobs()["python"]["steps"] if s.get("run") == "just check-python"
+    ]
+    assert "--deselect=clients/app/tests/browser" in check["env"]["PYTEST_ADDOPTS"]
