@@ -286,19 +286,94 @@ def test_no_dirt_is_taken_for_print(seed: int) -> None:
 # Small print that is missed for some of the made pages (``docs/pipeline.md``).
 _SOMETIMES_MISSED = {"line_3pt", "line_4pt", "dashed_number"}
 
+# The made pages with nothing to read whose marks count in a box for the seeds
+# tried here: little ink is enough there. Such a page fails an element only if
+# layout detection puts a region on the marks and the recogniser answers it with
+# nothing.
+_COUNTED_IN_A_BOX = {
+    "speck_small",
+    "speck_1mm",
+    "speck_large",
+    "specks_a_few",
+    "round_spot",
+    "irregular_blot",
+    "staple",
+    "staple_holes",
+    "binder_holes",
+    "punched_holes",
+    "punched_holes_ringed",
+    "ragged_edge",
+    "scan_wedge",
+    "broken_scan_edge",
+    "fold_across",
+    "fold_down",
+    "dashed_line",
+    "perforated_line",
+    "empty_signature_line",
+    "crop_marks",
+    "registration_marks",
+    "corner_ornaments",
+    "one_checkbox",
+    "checkbox_form",
+    "comb_field",
+    "fill_in_lines",
+    "show_through_160",
+    "show_through_175",
+    "show_through_190",
+    "tape",
+    "smudge",
+    "paper_clip",
+}
+
 _SEEDS = range(3)
 
 
 @pytest.mark.parametrize("name", BLANK)
 def test_a_made_page_with_nothing_to_read_has_no_ink(name: str) -> None:
     for seed in _SEEDS:
-        assert judged(name, BLANK[name], seed) == (False, False), seed
+        page, box = judged(name, BLANK[name], seed)
+        assert not page, seed
+        if name not in _COUNTED_IN_A_BOX:
+            assert not box, seed
 
 
-@pytest.mark.parametrize("name", [n for n in PRINT if n not in _SOMETIMES_MISSED])
+@pytest.mark.parametrize("name", PRINT)
 def test_a_made_page_with_print_has_ink(name: str) -> None:
     for seed in _SEEDS:
-        assert judged(name, PRINT[name], seed) == (True, True), seed
+        page, box = judged(name, PRINT[name], seed)
+        assert box, seed
+        assert page or name in _SOMETIMES_MISSED, seed
+
+
+def a_bullet() -> Image.Image:
+    image = sheet()
+    ImageDraw.Draw(image).ellipse((300, 300, 314, 314), fill="black")
+    return image
+
+
+@pytest.mark.parametrize(
+    ("page", "box"),
+    [
+        (a_lone_figure, (800, 2160, 860, 2220)),
+        (a_bold_letter, (790, 990, 850, 1050)),
+        (a_bullet, (290, 290, 325, 325)),
+        (lambda: words(sheet(), "(3)", at=(1400, 900)), (1390, 890, 1460, 950)),
+        (lambda: words(sheet(), "12", at=(1600, 20), size=24), (1590, 10, 1650, 60)),
+        (white_on_grey, (150, 200, 1500, 262)),
+    ],
+    ids=[
+        "a-lone-figure",
+        "a-letter",
+        "a-bullet",
+        "a-formula-number",
+        "in-the-margin",
+        "white-on-light-grey",
+    ],
+)
+def test_little_ink_is_enough_in_a_box(
+    page: Callable[[], Image.Image], box: tuple[int, int, int, int]
+) -> None:
+    assert PageInk.of(page()).in_box(box)
 
 
 @pytest.mark.parametrize("scale", [0.25, 0.5, 1.0, 1.5], ids=str)
