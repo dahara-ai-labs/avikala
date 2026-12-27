@@ -1,0 +1,476 @@
+"""Findings (C316): what the checks say of a document, in the answers about its
+pages and itself."""
+
+import asyncio
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import checks_standin
+from findings_support import opened_document, opened_page
+from opened_support import element, files, plain_pages
+from slm_ocr_app import findings
+from slm_ocr_app.shapes import Document, Page
+from webapp_support import running
+
+
+def test_a_part_that_was_not_read_is_a_finding(tmp_path: Path) -> None:
+    elements = [
+        element(1),
+        element(
+            2,
+            status="failed",
+            error={"message": "the token limit cut off the recogniser's answer"},
+        ),
+    ]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        document = opened_document(app)
+        page = opened_page(app)
+
+    (finding,) = page.findings
+    assert finding.model_dump(exclude_none=True, exclude={"id"}) == {
+        "check": "reading",
+        "kind": "failed",
+        "page": 1,
+        "element": "p1-2",
+        "reason": "This part could not be read: the token limit cut off the "
+        "recogniser's answer.",
+    }
+    assert finding.id.startswith("reading-")
+    assert document.findings.failed == 1
+
+
+def _table(*rows: Sequence[str], **fields: Any) -> dict[str, Any]:
+    """A table element of these rows, the first of them its headings."""
+    head, *body = rows
+    text = "".join(
+        f"<tr>{''.join(f'<td>{cell}</td>' for cell in row)}</tr>" for row in body
+    )
+    heads = "".join(f"<th>{cell}</th>" for cell in head)
+    html = f"<table><thead><tr>{heads}</tr></thead>{text}</table>"
+    return element(1, type="table", text=html, text_format="html", **fields)
+
+
+_GOODS = [("Item", "Amount"), ("Pens", "12.00"), ("Paper", "24.50")]
+
+
+def _findings(tmp_path: Path, *elements: dict[str, Any]) -> tuple[Document, Page]:
+    """The opened document of these elements, and its first page."""
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        return opened_document(app), opened_page(app)
+
+
+def _without_ids(page: Page) -> list[dict[str, Any]]:
+    return [one.model_dump(exclude_none=True, exclude={"id"}) for one in page.findings]
+
+
+def test_a_total_that_does_not_add_up_is_marked_at_its_cell(tmp_path: Path) -> None:
+    document, page = _findings(tmp_path, _table(*_GOODS, ("Total", "46.50")))
+
+    assert _without_ids(page) == [
+        {
+            "check": "tables",
+            "kind": "does_not_add_up",
+            "page": 1,
+            "element": "p1-1",
+            "block": 1,
+            # Counted from 1, the row of headings among them.
+            "rows": [4],
+            "columns": [2],
+            "reason": "The total here was read as 46.50, but the figures above it "
+            "add up to 36.50. The document may itself be wrong, or a figure may "
+            "have been misread.",
+            "found": "46.50",
+            "expected": "36.50",
+        }
+    ]
+    assert document.findings.does_not_add_up == 1
+    assert [check.model_dump(exclude_none=True) for check in document.checks] == [
+        {"id": "reading", "name": "Every part was read", "state": "done"},
+        {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"},
+    ]
+
+
+def test_a_total_that_holds_is_no_finding(tmp_path: Path) -> None:
+    document, page = _findings(tmp_path, _table(*_GOODS, ("Total", "36.50")))
+
+    assert page.findings == []
+    assert document.findings.does_not_add_up == 0
+    assert [check.state for check in document.checks] == ["done", "done"]
+
+
+def test_a_total_over_the_columns_is_marked_at_its_cell(tmp_path: Path) -> None:
+    rows = [
+        ("Item", "North", "South", "Total"),
+        ("Pens", "10", "20", "30"),
+        ("Paper", "11", "21", "32"),
+        ("Ink", "12", "22", "99"),
+    ]
+    _, page = _findings(tmp_path, _table(*rows))
+
+    (finding,) = page.findings
+    assert (finding.kind, finding.rows, finding.columns) == (
+        "does_not_add_up",
+        [4],
+        [4],
+    )
+    assert (finding.found, finding.expected) == ("99", "34")
+    assert finding.reason.startswith(
+        "The total here was read as 99, but the figures beside it in its row add "
+        "up to 34."
+    )
+
+
+def test_a_total_that_cannot_be_judged_says_why(tmp_path: Path) -> None:
+    rows = [
+        ("Item", "Share"),
+        ("Pens", "40 %"),
+        ("Paper", "40 %"),
+        ("Total", "100 %"),
+    ]
+    document, page = _findings(tmp_path, _table(*rows))
+
+    assert _without_ids(page) == [
+        {
+            "check": "tables",
+            "kind": "could_not_be_judged",
+            "page": 1,
+            "element": "p1-1",
+            "block": 1,
+            "rows": [4],
+            "columns": [2],
+            "reason": "This total could not be judged: percentages are not added.",
+        }
+    ]
+    assert document.findings.could_not_be_judged == 1
+    assert [check.state for check in document.checks] == ["done", "done"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "marked", "said"),
+    [
+        (
+            [("Day", "In", "Out"), ("1", "5", "6"), ("2", "7"), ("3", "8", "9")],
+            [3],
+            "Row 3 has 2 columns where most rows have 3",
+        ),
+        (
+            [("Day", "In"), ("1", "5", "6"), ("2", "7", "8"), ("3", "8", "9")],
+            [1],
+            "Header row 1 has 2 columns where most rows have 3",
+        ),
+        (
+            [("Item", "Amount"), ("Pens", "1"), ("Paper", "2"), ("Total", None)],
+            [4],
+            "the table may be cut off",
+        ),
+    ],
+    ids=["a short row", "headings one out", "cut off"],
+)
+def test_a_table_of_the_wrong_shape_is_doubtful(
+    tmp_path: Path, rows: list[Sequence[str | None]], marked: list[int], said: str
+) -> None:
+    written = [[cell for cell in row if cell is not None] for row in rows]
+
+    _, page = _findings(tmp_path, _table(*written))
+
+    (finding,) = page.findings
+    assert (finding.kind, finding.element, finding.block, finding.rows) == (
+        "doubtful",
+        "p1-1",
+        1,
+        marked,
+    )
+    assert said in finding.reason
+    assert finding.reason.endswith(
+        "The document may itself be wrong, or the table may have been misread."
+    )
+
+
+def _with(*extra: Callable[[findings.Subject], findings.Answer]) -> findings.Checks:
+    """The app's own checks and these, each registered by its function."""
+    checks = findings.checks()
+    for one in extra:
+        checks.register(one, identifier=one.__name__, name=f"Check {one.__name__}")
+    return checks
+
+
+def test_a_new_check_is_added_by_registering_one_function(tmp_path: Path) -> None:
+    opened = files(tmp_path, plain_pages(1), [_table(*_GOODS)])
+    with running(opened=opened, checks=_with(checks_standin.long_names)) as app:
+        document = opened_document(app)
+        (finding,) = opened_page(app).findings
+
+    assert (finding.check, finding.element, finding.rows, finding.columns) == (
+        "long_names",
+        "p1-1",
+        [1],
+        [1],
+    )
+    assert document.findings.doubtful == 1
+    assert [check.id for check in document.checks] == [
+        "reading",
+        "tables",
+        "long_names",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("check", "why"),
+    [
+        (checks_standin.raises, "It failed while it ran."),
+        (checks_standin.crashes, "It stopped before it was done."),
+        (checks_standin.hangs, "It took longer than 5 s, and was stopped."),
+        (checks_standin.holds_the_lock, "It took longer than 5 s, and was stopped."),
+        (checks_standin.floods, "It gave back more than the app takes."),
+        (checks_standin.answers_nonsense, "It failed while it ran."),
+    ],
+    ids=["raises", "crashes", "hangs", "holds the lock", "floods", "nonsense"],
+)
+def test_a_check_that_fails_counts_as_not_run(
+    tmp_path: Path,
+    check: Callable[[findings.Subject], findings.Answer],
+    why: str,
+) -> None:
+    elements = [_table(*_GOODS, ("Total", "46.50"))]
+    opened = files(tmp_path, plain_pages(1), elements)
+    checks = _with(check, checks_standin.long_names)
+    with running(opened=opened, checks=checks, check_time_limit=5) as app:
+        document = opened_document(app)
+        page = opened_page(app)
+        picture = app.call("/api/documents/opened/pages/1/image")
+
+    assert document.state == "finished"
+    assert picture.status == 200
+    states = {one.id: (one.state, one.why) for one in document.checks}
+    assert states[check.__name__] == ("could_not_run", why)
+    # The others, before it and after it, ran.
+    assert states["tables"] == ("done", None)
+    assert states["long_names"] == ("done", None)
+    assert [one.check for one in page.findings] == ["long_names", "tables"]
+
+
+def test_a_finding_is_held_to_a_place_that_is_there(tmp_path: Path) -> None:
+    opened = files(
+        tmp_path,
+        plain_pages(1),
+        [element(1), {**_table(*_GOODS), "id": "p1-2", "reading_order": 2000}],
+    )
+    with running(opened=opened, checks=_with(checks_standin.everywhere)) as app:
+        document = opened_document(app)
+        page = opened_page(app)
+
+    placed = {
+        one.reason: (one.element, one.block, one.rows, one.columns, one.rows_added)
+        for one in page.findings
+    }
+    nowhere = (None, None, None)
+    assert placed == {
+        "At page.": (None, None, *nowhere),
+        "At element.": ("p1-1", None, *nowhere),
+        "At cell.": ("p1-2", 1, [2], [1], None),
+        "At no element.": (None, None, *nowhere),
+        "At no block.": ("p1-2", None, *nowhere),
+        "At no row.": ("p1-2", 1, *nowhere),
+        "At no column.": ("p1-2", 1, *nowhere),
+        "At no added row.": ("p1-2", 1, *nowhere),
+    }
+    # In the order of the page: what is about the page first.
+    assert [one.element for one in page.findings] == [
+        None,
+        None,
+        "p1-1",
+        "p1-2",
+        "p1-2",
+        "p1-2",
+        "p1-2",
+        "p1-2",
+    ]
+    (check,) = [one for one in document.checks if one.id == "everywhere"]
+    assert (check.state, check.why) == (
+        "could_not_run",
+        "It named a page that the document does not have.",
+    )
+    assert document.findings.doubtful == 8
+
+
+def test_more_findings_than_are_listed_are_said_to_be(tmp_path: Path) -> None:
+    opened = files(tmp_path, plain_pages(1), [element(1)])
+    with running(opened=opened, checks=_with(checks_standin.too_many)) as app:
+        document = opened_document(app)
+
+    assert document.findings.doubtful == 5_000
+    assert document.checks[-1].why == (
+        "It gave more than 5,000 findings, and only the first 5,000 are listed."
+    )
+
+
+def test_a_page_read_whole_that_failed_is_a_finding_for_the_page(
+    tmp_path: Path,
+) -> None:
+    whole = element(
+        1,
+        status="failed",
+        type="other",
+        bounding_box=[0, 0, 1, 1],
+        error={"message": "the engine did not answer in time."},
+    )
+
+    document, page = _findings(tmp_path, whole)
+
+    assert page.elements[0].whole_page
+    (finding,) = page.findings
+    assert finding.element == "p1-1"
+    assert finding.reason == (
+        "This page could not be read: the engine did not answer in time."
+    )
+    assert document.findings.failed == 1
+
+
+def test_tables_in_a_page_read_whole_are_said_not_to_be_checked(
+    tmp_path: Path,
+) -> None:
+    text = "# March\n\n| Item | Amount |\n|---|---|\n| Pens | 1 |\n| Total | 9 |"
+    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text=text)
+
+    document, page = _findings(tmp_path, whole)
+
+    assert page.findings == []
+    (tables,) = [one for one in document.checks if one.id == "tables"]
+    assert (tables.state, tables.why) == (
+        "could_not_run",
+        "The page was read whole, and this check does not look into such text.",
+    )
+
+
+def test_pages_read_whole_are_named(tmp_path: Path) -> None:
+    elements = [element(1)] + [
+        element(1, number, type="other", bounding_box=[0, 0, 1, 1]) for number in (2, 3)
+    ]
+    with running(opened=files(tmp_path, plain_pages(3), elements)) as app:
+        document = opened_document(app)
+
+    assert document.checks[-1].why == (
+        "Pages 2 and 3 were read whole, and this check does not look into such text."
+    )
+
+
+def test_a_table_that_cannot_be_read_is_named_at_its_place(tmp_path: Path) -> None:
+    unreadable = element(1, type="table", text="<table></table>", text_format="html")
+    sound = {**_table(*_GOODS, ("Total", "46.50")), "id": "p1-2", "reading_order": 2000}
+
+    document, page = _findings(tmp_path, unreadable, sound)
+
+    assert [(one.kind, one.element) for one in page.findings] == [
+        ("could_not_be_judged", "p1-1"),
+        ("does_not_add_up", "p1-2"),
+    ]
+    assert page.findings[0].reason == (
+        "This table was not checked: it could not be read as rows and columns."
+    )
+    (tables,) = [one for one in document.checks if one.id == "tables"]
+    assert (tables.state, tables.why) == (
+        "could_not_run",
+        "1 table could not be read, so it was not checked. The other tables were "
+        "checked.",
+    )
+
+
+def test_a_failed_table_is_one_finding_and_is_not_checked(tmp_path: Path) -> None:
+    failed = element(1, type="table", status="failed")
+
+    document, page = _findings(tmp_path, failed)
+
+    assert [(one.check, one.kind) for one in page.findings] == [("reading", "failed")]
+    assert document.checks[-1].why == (
+        "1 table could not be read, so it was not checked."
+    )
+
+
+def test_the_totals_of_a_column_that_cannot_be_judged_are_one_finding(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        ("Item", "Quantity", "Price", "Total"),
+        ("Pens", "2", "3.10", "6.20"),
+        ("Paper", "3", "4.10", "12.30"),
+        ("Ink", "4", "5.10", "20.40"),
+    ]
+
+    document, page = _findings(tmp_path, _table(*rows))
+
+    (finding,) = page.findings
+    assert (finding.kind, finding.rows, finding.columns) == (
+        "could_not_be_judged",
+        [2, 3, 4],
+        [4],
+    )
+    assert finding.reason == (
+        "The totals in this column could not be judged: no columns add up to it in "
+        "most rows."
+    )
+    assert document.findings.could_not_be_judged == 1
+
+
+def test_a_finding_keeps_its_id_when_it_is_found_again(tmp_path: Path) -> None:
+    elements = [_table(*_GOODS, ("Total", "46.50")), element(2, status="failed")]
+    opened = files(tmp_path, plain_pages(1), elements)
+    with running(opened=opened) as app:
+        opened_document(app)
+        first = [one.id for one in opened_page(app).findings]
+    with running(opened=opened) as app:
+        opened_document(app)
+        again = [one.id for one in opened_page(app).findings]
+
+    assert first == again
+    assert len(set(first)) == 2
+    assert [one.split("-")[0] for one in first] == ["tables", "reading"]
+
+    # Another figure is another thing found.
+    changed = [_table(*_GOODS, ("Total", "47.50")), element(2, status="failed")]
+    with running(opened=files(tmp_path, plain_pages(1), changed)) as app:
+        opened_document(app)
+        now = [one.id for one in opened_page(app).findings]
+    assert now[0] != first[0]
+    assert now[1] == first[1]
+
+
+@pytest.mark.parametrize(
+    ("identifier", "function"),
+    [
+        ("Sums", checks_standin.long_names),
+        ("tables", checks_standin.long_names),
+        ("inner", checks_standin.made()),
+    ],
+    ids=["an ID of other letters", "an ID twice", "a function that is not at the top"],
+)
+def test_a_check_that_could_not_be_run_apart_is_not_registered(
+    identifier: str, function: Callable[[findings.Subject], findings.Answer]
+) -> None:
+    checks = findings.checks()
+
+    with pytest.raises(ValueError, match="check"):
+        checks.register(function, identifier=identifier, name="Another")
+
+
+def test_a_result_that_changed_is_not_checked(tmp_path: Path) -> None:
+    _, result = files(tmp_path, plain_pages(1), [_table(*_GOODS)])
+    said: list[str] = []
+
+    async def check() -> findings.Marked:
+        checker = findings.Checker(findings.checks(), say=said.append)
+        try:
+            return await checker.run(result, "0" * 64, result.stat().st_size, [])
+        finally:
+            await checker.close()
+
+    marked = asyncio.run(check())
+
+    assert [(one.id, one.state, one.why) for one in marked.checks][-1] == (
+        "tables",
+        "could_not_run",
+        "The result file changed while it was being checked.",
+    )
+    assert said

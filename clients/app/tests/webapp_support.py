@@ -22,7 +22,7 @@ import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr_app import server
+from slm_ocr_app import findings, server
 from slm_ocr_app.engine import EngineAddress
 from slm_ocr_app.sources.opened import Files
 
@@ -94,6 +94,8 @@ def running(
     *,
     web: Path = server.WEB,
     opened: tuple[Path, Path] | None = None,
+    checks: findings.Checks | None = None,
+    check_time_limit: float = findings.TIME_LIMIT,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port."""
     listening = server.listen(0)
@@ -104,6 +106,8 @@ def running(
         engine=engine or EngineAddress(nothing_listens()),
         web=web,
         opened=None if opened is None else Files(*opened),
+        checks=checks,
+        check_time_limit=check_time_limit,
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []

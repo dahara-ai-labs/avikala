@@ -16,7 +16,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 
 from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr_app import documents
+from slm_ocr_app import documents, findings
 from slm_ocr_app import engine as engines
 from slm_ocr_app.guards import AnswerHeaders, Guard
 from slm_ocr_app.pictures import Pictures
@@ -70,13 +70,19 @@ def create_app(
     samples: Path = SAMPLES,
     opened: Files | None = None,
     say: Callable[[str], None] = lambda line: None,
+    checks: findings.Checks | None = None,
+    check_time_limit: float = findings.TIME_LIMIT,
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``,
     holding the samples and the document and result of ``opened``, if given.
-    ``say`` is told why a document was not opened."""
+    ``say`` is told why a document was not opened, and why a check did not run.
+    ``checks`` are the app's own unless given."""
     files = page_files(web)
     pictures = Pictures(
         max_bytes=MAX_DOCUMENT_BYTES, max_pages=DocumentConfig().max_pages
+    )
+    checker = findings.Checker(
+        checks or findings.checks(), time_limit=check_time_limit, say=say
     )
     sources: dict[str, Source] = {}
     given: Opened | None = None
@@ -84,6 +90,7 @@ def create_app(
         given = Opened(
             opened,
             pictures,
+            checker,
             max_document_bytes=MAX_DOCUMENT_BYTES,
             max_pages=DocumentConfig().max_pages,
             max_result_bytes=MAX_RESULT_BYTES,
@@ -137,6 +144,7 @@ def create_app(
                 with contextlib.suppress(asyncio.CancelledError):
                     await opening
             await pictures.close()
+            await checker.close()
 
     made = Starlette(routes=routes, lifespan=lifespan)
     return AnswerHeaders(Guard(made, port=port, token=token, public=files))
