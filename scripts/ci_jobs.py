@@ -1,16 +1,16 @@
 """Which of CI's jobs a change has to run, and whether the run passed.
 
-    python3 scripts/ci_jobs.py decide   writes `kind=...`, `mcp=...` and `install=...`
+    python3 scripts/ci_jobs.py decide   writes `kind`, `mcp`, `install` and `app`
     python3 scripts/ci_jobs.py gate     fails unless every job ended as it should
 
 ``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
 ``false``, whether the jobs on kind (``kind``), the MCP tool's job on macOS
-(``mcp``) and the job that installs ``slm-ocr`` on macOS (``install``) have
-anything to test. On ``main``, by hand, on anything but a pull
-request and on a pull request into another branch than ``main`` (``BASE``) they
-do. On a pull request into ``main`` each does unless every path it changes is
-known to be unrelated to it, so a path its lists do not name runs it, as does a
-comparison that fails.
+(``mcp``), the job that installs ``slm-ocr`` on macOS (``install``) and the app's
+job in a browser (``app``) have anything to test. On ``main``, by hand, on
+anything but a pull request and on a pull request into another branch than
+``main`` (``BASE``) they do. On a pull request into ``main`` each does unless
+every path it changes is known to be unrelated to it, so a path its lists do not
+name runs it, as does a comparison that fails.
 
 ``gate`` is ``ci-ok``: it reads ``NEEDS``, the workflow's ``toJSON(needs)``, and
 passes if every job succeeded. ``SKIPPABLE`` holds ``job=output`` pairs: such a
@@ -46,6 +46,7 @@ KIND_DEPENDENCIES = (
     "pyproject.toml",
     "uv.lock",
     "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
     "targets/modal/pyproject.toml",
     # The MCP tool, its manifest among it, which milestone 12's exit evidence
     # starts against the cluster: as a process, which no test need import.
@@ -109,6 +110,7 @@ KIND_UNRELATED = (
     *_OTHER_SETTINGS,
     # Packages that are in no image and that no test on kind imports.
     "benchmarks/",
+    "clients/app/",
     "targets/",
 )
 
@@ -126,6 +128,7 @@ MCP_DEPENDENCIES = (
     "pyproject.toml",
     "uv.lock",
     "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
     "contract-suite/pyproject.toml",
     "core/pyproject.toml",
     "services/worker/pyproject.toml",
@@ -147,6 +150,7 @@ MCP_UNRELATED = (
     # The pipeline, the services and the targets, which the tool does not import,
     # and the scripts, which its recipe does not run.
     "benchmarks/",
+    "clients/app/",
     "core/",
     "services/",
     "targets/",
@@ -175,6 +179,7 @@ INSTALL_DEPENDENCIES = (
     # uv reads the workspace to build a package of it: each member's manifest.
     "pyproject.toml",
     "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "contract-suite/pyproject.toml",
     "services/worker/pyproject.toml",
@@ -206,11 +211,63 @@ INSTALL_UNRELATED = (
     ".python-version",
 )
 
+# What the app's job reads or runs: `uv sync --locked`, `just check-app` and
+# `just test-app`, with Node and a browser, but no Docker, model or Rust. Each of
+# these runs it, though a directory of APP_UNRELATED holds it.
+APP_DEPENDENCIES = (
+    # The job itself, and this decision.
+    ".github/workflows/ci.yml",
+    "scripts/ci_jobs.py",
+    # The recipes, and the environment: the manifest of every workspace member,
+    # and the lock. The root manifest also holds pytest's settings.
+    "justfile",
+    ".python-version",
+    "pyproject.toml",
+    "uv.lock",
+    "benchmarks/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "contract-suite/pyproject.toml",
+    "services/worker/pyproject.toml",
+    "targets/modal/pyproject.toml",
+    # The app, the tools that check its browser code and its tests.
+    "clients/app/",
+    # A test of the app compares the versions it names with the lock.
+    "NOTICE",
+    # The pipeline, which the app runs, the plugin that pytest's settings load,
+    # and the contract, whose results the app opens.
+    "core/",
+    "contracts/",
+)
+
+# What the app's job cannot depend on. A path in neither list runs it.
+APP_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    # Packages that the app does not import, and the scripts, which its recipes
+    # do not run.
+    "benchmarks/",
+    "clients/mcp/",
+    "contract-suite/",
+    "services/",
+    "targets/",
+    "scripts/",
+    # Rust, images, the cluster and the servers the other tests start.
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "deploy/",
+    "compose.yaml",
+    "simulator/",
+)
+
 # The decisions, each by the name of its output.
 LISTS = {
     "kind": (KIND_DEPENDENCIES, KIND_UNRELATED),
     "mcp": (MCP_DEPENDENCIES, MCP_UNRELATED),
     "install": (INSTALL_DEPENDENCIES, INSTALL_UNRELATED),
+    "app": (APP_DEPENDENCIES, APP_UNRELATED),
 }
 
 

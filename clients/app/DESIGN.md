@@ -2,7 +2,7 @@
 
 How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). `just app-design` opens that design. Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
-The values are in [`design/css/tokens.css`](design/css/tokens.css). That file is the record of them, and this one says what they are for.
+The values are in [`src/slm_ocr_app/web/tokens.css`](src/slm_ocr_app/web/tokens.css), which the app and the design both use. That file is the record of them, and this one says what they are for.
 
 ## The idea
 
@@ -88,4 +88,4 @@ Given by the owner on 2026-12-27.
 
 - Side by side has less of the desk's character than one at a time.
 - On a phone a mark's panel takes about half of the screen.
-- Not yet tried: a screen reader, Safari and Firefox. Tasks 14.2 and 14.10 do so.
+- Not yet tried: a screen reader; task 14.10 does so. The app's frame runs in the WebKit and Firefox that its tests drive (14.2); the design's screens were not tried in either, and Safari itself not at all.
