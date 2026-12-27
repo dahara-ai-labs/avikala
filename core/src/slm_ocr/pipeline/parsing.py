@@ -176,6 +176,17 @@ class _Cut:
         return self.ink.in_box(self.region.box)
 
 
+def _without_blank_growth(region: Region, ink: PageInk) -> Region:
+    """``region`` without what it has taken that would grow its crop by no print
+    but what another region reads."""
+    taken = tuple(
+        box
+        for box in region.taken
+        if ink.unread_share(box, read=[region.box, *region.apart]) > 0
+    )
+    return region if taken == region.taken else replace(region, taken=taken)
+
+
 class _Backlog:
     """The crops of one parse that wait for recognition or are in it."""
 
@@ -591,6 +602,7 @@ class Pipeline:
             mapping = mappings[region.label]
             if index in pages:
                 region = self._grown(index, regions, given_way, unsent)
+            region = _without_blank_growth(region, ink)
             reading = None
             if mapping.kind is not None and index not in unsent:
                 # The crop is not named, so that it is gone once it is prepared.
