@@ -4,6 +4,7 @@
 import { figureView } from "../figure/figure.js";
 import { kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
+import { MOST_LATEX } from "../formula/rules.js";
 import { icon, sign } from "../signs.js";
 import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -65,23 +66,32 @@ function taken(text, spent) {
   return cut;
 }
 
-/** Whether a formula of this length is drawn, within the page's budget.
- * @param {string} latex @param {Budget} spent */
-function drawable(latex, spent) {
-  if (spent.formulas < 1 || latex.length > spent.latex) return false;
-  spent.formulas -= 1;
-  spent.latex -= latex.length;
-  return true;
-}
-
-/** @param {string} latex @param {boolean} display @param {Budget} spent */
+/**
+ * A formula, drawn if it is not too long and the page has not drawn very many
+ * already; else its source.
+ *
+ * @param {string} latex
+ * @param {boolean} display
+ * @param {Budget} spent
+ */
 function formula(latex, display, spent) {
   const { text, left } = taken(latex, spent);
-  if (!left && drawable(latex, spent)) return formulaView(latex, display);
-  const why = html`<span class="why">This formula is not drawn, as the page holds very many.</span>`;
+  const long = latex.length > MOST_LATEX;
+  if (!long && !left && spent.formulas > 0 && latex.length <= spent.latex) {
+    spent.formulas -= 1;
+    spent.latex -= latex.length;
+    return formulaView(latex, display);
+  }
+  // One that is too long says so here; the page counts the others, at its end.
+  if (!long) spent.undrawn += 1;
+  const why = long
+    ? html`<span class="why">This formula could not be drawn. It is too long to
+        draw.</span>`
+    : nothing;
+  const cut = cutNote(left, "characters are");
   return display
-    ? html`<pre class="formula" dir="ltr">${marked(text)}</pre><p>${why}</p>${cutNote(left, "characters are")}`
-    : html`<code class="math">${marked(text)}</code>`;
+    ? html`<pre class="formula" dir="ltr">${marked(text)}</pre><p>${why}</p>${cut}`
+    : html`<code class="math">${marked(text)}</code> ${why}${cut}`;
 }
 
 /** @param {import("../types.js").TextBlock} block @param {Budget} spent */
@@ -305,5 +315,11 @@ export function pageText(number, total, data, choosing) {
     ${data.elements
       .slice(0, LIMITS.parts)
       .map((element, at) => part(number, at, element, choosing, spent))}
+    ${
+      spent.undrawn
+        ? html`<p class="cut-note">${told(spent.undrawn)} formulas of this page are
+            shown as their source, as it holds very many.</p>`
+        : nothing
+    }
     ${cutNote(data.elements.length - LIMITS.parts, "parts of this page are")}`;
 }

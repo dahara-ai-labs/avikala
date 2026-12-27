@@ -714,3 +714,32 @@ def test_a_jump_stays_on_its_page_as_the_page_above_fills(
         page.wait_for_timeout(300)
         expect(first).to_be_in_viewport()
     _clean(tab)
+
+
+def test_a_formula_that_is_not_drawn_for_its_size_says_why(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """One that is too long says that; past what a page draws, the page says how
+    many are shown as their source."""
+    many = " ".join(["$x$"] * 210)
+    opened = files(
+        tmp_path,
+        plain_pages(1),
+        [
+            element(0, type="formula", text="x+" * 4000, text_format="latex"),
+            element(1, text=many),
+        ],
+    )
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        long = page.locator(part(page, 1, 0))
+        expect(long).to_contain_text(
+            "This formula could not be drawn. It is too long to draw."
+        )
+        expect(long).not_to_contain_text("very many")
+        expect(page.locator(".tex.is-drawn")).to_have_count(200)
+        expect(page.locator(".page[data-page='1'] > .cut-note")).to_have_text(
+            "10 formulas of this page are shown as their source, as it holds very many."
+        )
+    _clean(tab)

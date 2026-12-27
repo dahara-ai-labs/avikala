@@ -27,7 +27,7 @@ export const LIMITS = {
  * part to its last, so that each drawing of it cuts the same.
  *
  * @typedef {{ characters: number, runs: number, places: number, formulas: number,
- *   latex: number }} Budget
+ *   latex: number, undrawn: number }} Budget
  */
 
 /** @returns {Budget} */
@@ -37,6 +37,8 @@ export const budget = () => ({
   places: LIMITS.places,
   formulas: LIMITS.formulas,
   latex: LIMITS.latex,
+  // Not of the budget: the formulas that it left as their source.
+  undrawn: 0,
 });
 
 /**
