@@ -20,6 +20,7 @@ import re
 from collections import Counter
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from html import unescape
 from html.parser import HTMLParser
 
 from slm_ocr.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
@@ -38,6 +39,7 @@ from slm_ocr_app.shapes import (
     TableBlock,
     TextBlock,
     TextRun,
+    written,
 )
 from slm_ocr_app.shapes import Table as Grid
 from slm_ocr_app.split import Code, Formula, Heading, Paragraph, Part, TableText, split
@@ -81,6 +83,13 @@ def runs(text: str) -> list[TextRun | MathRun]:
     if written < len(text):
         made.append(TextRun(text=text[written:]))
     return made
+
+
+def text_block(text: str, heading: int | None = None) -> TextBlock:
+    """``text`` as a block, with its source where its runs are not it."""
+    parts = runs(text)
+    source = None if written(parts) == text else text
+    return TextBlock(kind="text", heading=heading, runs=parts, source=source)
 
 
 # The tags and attributes of a table and of the text in its cells. A grid shows the
@@ -128,6 +137,15 @@ _TABLE_ATTRIBUTES = frozenset(
 )
 
 
+# A tag as the pipeline writes a table's, and as most others do: of that markup, a
+# table's text is what is left, which is found far faster than by parsing it.
+_PLAIN_TAG = re.compile(
+    rf"""</?(?:{"|".join(sorted(_TABLE_MARKUP))})
+    (?:\ (?:{"|".join(sorted(_TABLE_ATTRIBUTES))})="[^"<>]*")*/?>""",
+    re.VERBOSE,
+)
+
+
 class _Markup(HTMLParser):
     """The text of a table's HTML, and whether it holds anything but a table."""
 
@@ -161,13 +179,20 @@ class _Markup(HTMLParser):
 def _holds_all(html: str, table: Table) -> bool:
     """Whether the grid shows all of the text of ``html``, which holds nothing
     but a table."""
-    markup = _Markup()
-    markup.feed(html)
-    markup.close()
-    shown = Counter("".join(table.caption.split()))
-    for cell in table.cells:
-        shown.update("".join(cell.text.split()))
-    return not markup.other and not markup.letters - shown
+    left = _PLAIN_TAG.sub(" ", html)
+    if "<" in left:
+        markup = _Markup()
+        markup.feed(html)
+        markup.close()
+        if markup.other:
+            return False
+        letters = markup.letters
+    else:
+        letters = Counter("".join(unescape(left).split()))
+    shown = Counter(
+        "".join("".join([table.caption, *(cell.text for cell in table.cells)]).split())
+    )
+    return not letters - shown
 
 
 def _grid(table: Table) -> TableBlock:
@@ -202,7 +227,7 @@ def _part(part: Part) -> Block:
     """One part of a text that was split, as a block."""
     match part:
         case Heading(level=level, text=text):
-            return TextBlock(kind="text", heading=level, runs=runs(text))
+            return text_block(text, level)
         case Code(text=text):
             return CodeBlock(kind="code", text=text)
         case Formula(latex=latex):
@@ -215,7 +240,7 @@ def _part(part: Part) -> Block:
                 return _as_read(source, _MORE)
             return _grid(table)
         case Paragraph(source):
-            return TextBlock(kind="text", runs=runs(source))
+            return text_block(source)
 
 
 def _parts(text: str) -> list[Block]:
@@ -223,7 +248,10 @@ def _parts(text: str) -> list[Block]:
 
 
 def _table(text: str, text_format: TextFormat) -> list[Block]:
-    """A table element's text: its grid, and what stands around the table."""
+    """A table element's text: its grid, and what stands after the table. The grid
+    is the first block, as a check and a correction take it to be, so text ahead of
+    the table is put in its caption, as the pipeline does with that of an HTML
+    table."""
     table = read_table(text, text_format)
     if table is None:
         why = _TOO_LARGE if len(text) > MAX_CHARACTERS else _NO_GRID
@@ -231,12 +259,26 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
     grid = _grid(table)
     if text_format is TextFormat.HTML and _holds_all(text, table):
         return [grid]
-    blocks = _parts(text)
-    # The table that was read stands whole among them, or nothing is cut up.
-    tables = [block for block in blocks if isinstance(block, TableBlock)]
-    if tables and tables[0] == grid:
-        return blocks
-    return [_as_read(text, _MORE)]
+    parts = split(text)
+    at = next(
+        (at for at, part in enumerate(parts) if isinstance(part, TableText)), None
+    )
+    # The table that was read stands whole among them, after nothing but lines of
+    # text, or nothing is cut up.
+    ahead = [] if at is None else parts[:at]
+    if (
+        at is None
+        or _part(parts[at]) != grid
+        or not all(isinstance(part, Paragraph) for part in ahead)
+    ):
+        return [_as_read(text, _MORE)]
+    if ahead:
+        said = " ".join(" ".join(part.source.split()) for part in ahead)
+        caption = f"{said} {table.caption}".strip()
+        grid = grid.model_copy(
+            update={"table": grid.table.model_copy(update={"caption": caption})}
+        )
+    return [grid, *(_part(part) for part in parts[at + 1 :])]
 
 
 def _whole_page(element: Read) -> bool:
@@ -266,7 +308,7 @@ def _blocks(element: Read, whole: bool) -> list[Block]:
     if element.text_format is TextFormat.MARKDOWN:
         # Of no known type: its text can hold what a page's can.
         return _parts(text)
-    return [TextBlock(kind="text", runs=runs(text))]
+    return [text_block(text)]
 
 
 def _element(element: Read) -> Element:

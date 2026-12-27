@@ -246,11 +246,34 @@ def test_text_after_a_table_is_kept_after_it() -> None:
 
 
 def test_text_around_a_markdown_table_is_kept() -> None:
-    blocks = _table("In pounds:\n| a |\n|---|\n| 1 |\n\nAfter it.", "markdown")
+    blocks = _table(
+        "In pounds:\nas billed\n| a |\n|---|\n| 1 |\n\nAfter it.", "markdown"
+    )
 
-    assert [block["kind"] for block in blocks] == ["text", "table", "text"]
-    assert blocks[0]["runs"] == [{"text": "In pounds:"}]
-    assert blocks[2]["runs"] == [{"text": "After it."}]
+    # The table is the element's first block, where a check and a correction look
+    # for it: what stands ahead of it is its caption, as in an HTML table.
+    assert [block["kind"] for block in blocks] == ["table", "text"]
+    assert blocks[0]["table"]["caption"] == "In pounds: as billed"
+    assert blocks[1]["runs"] == [{"text": "After it."}]
+
+
+def test_a_heading_ahead_of_a_table_is_not_made_its_caption() -> None:
+    text = "# Prices\n| a |\n|---|\n| 1 |"
+
+    (block,) = _table(text, "markdown")
+
+    assert block["kind"] == "source"
+    assert block["text"] == text
+
+
+def test_a_text_whose_math_is_not_written_with_dollars_keeps_its_source() -> None:
+    (heading, text, plain) = _whole("## Of \\(x\\)\n\nSo \\[y\\] is.\n\nThen $z$.")
+
+    assert heading["source"] == "Of \\(x\\)"
+    assert text["source"] == "So \\[y\\] is."
+    assert "source" not in plain
+    (element,) = _shown(_element(0, text="Some \\(x\\)."))
+    assert element["blocks"][0]["source"] == "Some \\(x\\)."
 
 
 @pytest.mark.parametrize(
@@ -377,13 +400,11 @@ def _written(blocks: list[dict[str, Any]]) -> str:
         match block["kind"]:
             case "text":
                 marks = "#" * block["heading"] + " " if "heading" in block else ""
-                parts.append(
-                    marks
-                    + "".join(
-                        run["text"] if "text" in run else f"${run['math']}$"
-                        for run in block["runs"]
-                    )
+                joined = "".join(
+                    run["text"] if "text" in run else f"${run['math']}$"
+                    for run in block["runs"]
                 )
+                parts.append(marks + block.get("source", joined))
             case "code":
                 text = block["text"]
                 fenced = text.startswith(("```", "~~~"))
