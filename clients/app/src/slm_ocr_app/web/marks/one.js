@@ -163,7 +163,7 @@ function reading(told) {
       spent: budget(),
       marks: [],
       current: null,
-      flag: () => {},
+      open: () => {},
       table: () => ({ cell: null, stop: false, choose: () => {}, leave: () => {} }),
     },
     desk.current?.page ?? 1,

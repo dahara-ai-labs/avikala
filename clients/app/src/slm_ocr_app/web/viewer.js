@@ -144,6 +144,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let redrawAsked = false;
   /** @type {Set<HTMLImageElement>} The pictures of "One at a time". */
   let shownOne = new Set();
+  // What they were last put in place for, so that where a person has scrolled them
+  // to is kept while nothing that places them has changed.
+  let arranged = "";
   /** @type {WeakMap<PageShape, ReturnType<typeof marksOf>>} */
   const marksKept = new WeakMap();
   let zoom = 1;
@@ -550,12 +553,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const given = open ? oneTold() : undefined;
     render(given ? oneView(given) : nothing, root);
     shownOne = new Set(root.querySelectorAll("img"));
+    const same =
+      shownOne.size === before.size && [...shownOne].every((one) => before.has(one));
     for (const old of before) if (!shownOne.has(old)) pictures.release(old);
     if (!given || !current) return;
     const number = current.page;
-    arrangeOne(root, given, frames[number - 1], (image, wide) =>
-      want(image, number, rounded(wide)),
-    );
+    const size = [root.querySelector(".evidence")?.clientWidth, innerHeight];
+    const key = [current.id, whole, ...size].join(" ");
+    if (!same || key !== arranged) {
+      arranged = key;
+      arrangeOne(root, given, frames[number - 1], (image, wide) =>
+        want(image, number, rounded(wide)),
+      );
+    }
     drawFormulas(root)?.then(() => {
       if (!leaving.signal.aborted && view === "one") drawFormulas(root);
     });
@@ -929,7 +939,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           marks: (at) => marksOn(number)?.parts.get(at) ?? [],
           pageMarks: marksOn(number)?.page ?? [],
           current: current?.id ?? null,
-          flag: (finding) => goTo(finding, "text"),
+          open: (finding) => goTo(finding, "text"),
         }),
         frame.text,
       );
@@ -1205,7 +1215,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   }
 
   /** What stands in the text for the mark at hand, or for what is chosen: its
-   * cell, row, block, part, or its flag under the page's number. */
+   * cell, row, block, part, or its name under the page's number. */
   function textNode() {
     const target = currentTarget();
     const part = chosen && partNode(chosen);
@@ -1218,7 +1228,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (part) return part;
     if (!current || target?.level !== "page") return null;
     return /** @type {HTMLElement | null} */ (
-      frames[current.page - 1].text.querySelector('.page-flags [aria-current="true"]')
+      frames[current.page - 1].text.querySelector('.page-marks [aria-current="true"]')
     );
   }
 

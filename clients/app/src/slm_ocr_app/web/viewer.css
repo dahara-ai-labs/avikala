@@ -329,9 +329,12 @@
   }
 }
 
-@media (max-height: 699px) and (min-width: 900px) {
+/* The text needs the room, in a low window and a page at 200 %; "Show larger" has
+   the picture there. */
+@media (max-height: 699px) {
   .dock .peek {
-    display: none;
+    /* biome-ignore lint/complexity/noImportantStyles: over the phone's two halves. */
+    display: none !important;
   }
 }
 

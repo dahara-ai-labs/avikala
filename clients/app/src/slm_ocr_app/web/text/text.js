@@ -119,33 +119,33 @@ function runs(block, spent) {
  * @property {Element} element
  * @property {Budget} spent
  * @property {Mark[]} marks Those of the element.
- * @property {(finding: Finding) => void} flag A mark's flag is pressed.
+ * @property {(finding: Finding) => void} open A mark's name is pressed.
  * @property {string | null} current The mark that is at hand, by its ID.
  * @property {(block: number) => import("../table/table.js").Choosing} table
  */
 
-// More flags than this at one place are only counted; all are listed.
-const MOST_FLAGS = 5;
+// More names than this at one place are only counted; all are listed.
+const MOST_NAMED = 5;
 
 /**
- * The flags of the marks that stand at one place, each a sign and a word; the one at
+ * The names of the marks that stand at one place, each a sign and a word; the one at
  * hand is always among them.
  *
  * @param {Mark[]} marks
  * @param {Drawing} drawing
  */
-function flags(marks, { flag, current }) {
+function markNames(marks, { open, current }) {
   if (!marks.length) return nothing;
-  const shown = marks.slice(0, MOST_FLAGS);
-  const held = marks.slice(MOST_FLAGS).find((one) => one.finding.id === current);
-  if (held) shown[MOST_FLAGS - 1] = held;
-  return html`<div class="flags">${shown.map(({ finding }) => {
+  const shown = marks.slice(0, MOST_NAMED);
+  const held = marks.slice(MOST_NAMED).find((one) => one.finding.id === current);
+  if (held) shown[MOST_NAMED - 1] = held;
+  return html`<div class="mark-names">${shown.map(({ finding }) => {
     const kind = kindOf(finding);
-    return html`<p class="flag" data-kind=${kind}
+    return html`<p class="mark-name" data-kind=${kind}
       aria-current=${finding.id === current ? "true" : nothing}
       @click=${(/** @type {Event} */ event) => {
         event.stopPropagation();
-        flag(finding);
+        open(finding);
       }}>${sign(kind)}<strong>${WORDS[kind]}</strong></p>`;
   })}${
     marks.length > shown.length
@@ -234,17 +234,14 @@ function blocks(drawing, only) {
   return [
     shown.map((block, index) => {
       const number = only ?? index + 1;
-      return html`<div class="block" data-block=${number} tabindex=${own.has(number) ? "-1" : nothing}>${flags(
-        own.get(number) ?? [],
-        drawing,
-      )}${drawBlock(block, number, drawing)}</div>`;
+      return html`<div class="block" data-block=${number} tabindex=${own.has(number) ? "-1" : nothing}>${markNames(own.get(number) ?? [], drawing)}${drawBlock(block, number, drawing)}</div>`;
     }),
     only === undefined ? cutNote(all.length - LIMITS.blocks, "blocks are") : nothing,
   ];
 }
 
 /**
- * What an element holds, under the flags of the marks on the whole of it.
+ * What an element holds, under the names of the marks on the whole of it.
  *
  * @param {Drawing} drawing
  * @param {number} page
@@ -258,7 +255,7 @@ export function content(drawing, page, pictured, only) {
       mark.target.level === "part" &&
       !(drawing.element.status === "failed" && kindOf(mark.finding) === "failed"),
   );
-  return [flags(whole, drawing), held(drawing, page, pictured, only)];
+  return [markNames(whole, drawing), held(drawing, page, pictured, only)];
 }
 
 /**
@@ -317,7 +314,7 @@ function bulleted(element) {
  * @property {(at: number) => Mark[]} marks What the checks say of a part.
  * @property {Mark[]} pageMarks What they say of the page, or of what is not on it.
  * @property {string | null} current The mark at hand, by its ID.
- * @property {(finding: Finding) => void} flag A mark is pressed.
+ * @property {(finding: Finding) => void} open A mark is pressed.
  */
 
 /**
@@ -356,7 +353,7 @@ function part(page, at, element, choosing, spent) {
     spent,
     marks,
     current: choosing.current,
-    flag: choosing.flag,
+    open: choosing.open,
     table: (block) => ({
       marks: tableMarks(marks, block),
       cell: cell?.block === block ? { row: cell.row, column: cell.column } : null,
@@ -387,19 +384,19 @@ function part(page, at, element, choosing, spent) {
 
 /** The marks on no part of the page, each as a button: the page as a whole, and
  * what names a part that is not there. @param {Choosing} choosing */
-function pageFlags({ pageMarks, current, flag }) {
+function pageNames({ pageMarks, current, open }) {
   if (!pageMarks.length) return nothing;
-  const shown = pageMarks.slice(0, MOST_FLAGS).map((mark, at) => ({ mark, at }));
+  const shown = pageMarks.slice(0, MOST_NAMED).map((mark, at) => ({ mark, at }));
   const held = pageMarks.findIndex((one) => one.finding.id === current);
-  if (held >= MOST_FLAGS) shown[MOST_FLAGS - 1] = { mark: pageMarks[held], at: held };
+  if (held >= MOST_NAMED) shown[MOST_NAMED - 1] = { mark: pageMarks[held], at: held };
   const more = pageMarks.length - shown.length;
-  return html`<div class="page-flags">
+  return html`<div class="page-marks">
     ${shown.map(({ mark: { finding } }) => {
       const kind = kindOf(finding);
-      return html`<button class="flag" type="button" data-kind=${kind}
+      return html`<button class="mark-name" type="button" data-kind=${kind}
         data-current=${finding.id === current ? "yes" : nothing}
         aria-current=${finding.id === current ? "true" : nothing}
-        @click=${() => flag(finding)}>${sign(kind)}<strong>${WORDS[kind]}</strong>
+        @click=${() => open(finding)}>${sign(kind)}<strong>${WORDS[kind]}</strong>
         <span dir="auto">${marked(cutText(finding.reason, 120).text)}</span></button>`;
     })}
     ${
@@ -433,7 +430,7 @@ export function pageText(number, total, data, choosing) {
   const whole = data.elements.some((element) => element.whole_page);
   const spent = budget();
   return html`${folio}
-    ${pageFlags(choosing)}
+    ${pageNames(choosing)}
     ${
       data.elements.length === 0
         ? html`<p class="nothing">${icon("minus")} Nothing was found on this page: no

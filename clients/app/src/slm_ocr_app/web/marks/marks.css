@@ -137,18 +137,18 @@ kbd {
 
 /* --- In the text --- */
 
-.flags {
+.mark-names {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
 }
 
-.flags + * {
+.mark-names + * {
   margin-top: 6px;
 }
 
-.flag {
+.mark-name {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -178,13 +178,13 @@ kbd {
   }
 }
 
-.page-flags {
+.page-marks {
   display: grid;
   justify-items: start;
   gap: 8px;
   margin: 0 12px 14px;
 
-  .flag {
+  .mark-name {
     font: inherit;
     font-size: var(--text-m);
     text-align: start;
@@ -602,7 +602,7 @@ kbd {
 }
 
 @media (forced-colors: active) {
-  .flag,
+  .mark-name,
   .read table.grid th[data-kind],
   .read table.grid td[data-kind] {
     outline: 2px solid;

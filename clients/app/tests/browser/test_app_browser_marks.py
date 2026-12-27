@@ -540,7 +540,7 @@ def test_each_kind_of_place_is_shown_sensibly(open_tab: Open, tmp_path: Path) ->
             # Nothing is drawn as the place of what has none.
             if name in ("page", "gone"):
                 expect(page.locator(".boxes g.chosen")).to_have_count(0)
-                expect(focused).to_have_class(re.compile(r"\bflag\b"))
+                expect(focused).to_have_class(re.compile(r"\bmark-name\b"))
                 expect(focused).to_contain_text(f"The reason of {name}.")
             if name == "inwhole":
                 expect(page.locator('.paper[data-page="2"] .boxes g')).to_have_count(0)
@@ -626,7 +626,7 @@ def test_thousands_of_marks_stay_quick_and_say_what_is_not_listed(
         expect(page.locator(".dock h2")).to_have_text("3000 places need a look")
         page.keyboard.press("j")
         expect(page.locator(".dock .walk .at")).to_have_text("1 of 3,000")
-        expect(page.locator(".part[data-page='1'] .flags").first).to_contain_text(
+        expect(page.locator(".part[data-page='1'] .mark-names").first).to_contain_text(
             "10 more here."
         )
         page.keyboard.press("k")
@@ -865,4 +865,31 @@ def test_a_state_of_the_marks_shows_as_designed(
         )
         words.append(page.title())
         assert not _CORRECT.search(" ".join(words))
+    _clean(tab)
+
+
+def test_on_a_phone_the_third_tab_is_one_at_a_time_and_the_page_keeps_its_side(
+    open_tab: Open,
+) -> None:
+    tab = open_tab(width=390, height=844)
+    with running() as app:
+        page = _open(tab, app, "statement")
+        expect(page.locator(".part").first).to_be_visible()
+        page.get_by_role("button", name="Page", exact=True).click()
+        page.keyboard.press("j")
+        # The page stays on the screen, and the focus is on the mark's panel.
+        expect(page.locator(".textpane")).to_be_hidden()
+        expect(page.locator(".dock h2")).to_be_focused()
+        expect(page.locator(".boxes g.chosen")).to_have_count(1)
+
+        page.locator(".switch.tabs").get_by_role("link", name="One at a time").click()
+        expect(page.locator(".stage h2")).to_have_text("Does not add up")
+        expect(page.locator(".stage h2")).to_be_focused()
+        page.get_by_role("button", name="Next mark").first.click()
+        expect(page.locator(".stage .walk .at")).to_have_text("2 of 4")
+
+        page.get_by_role("button", name="Text", exact=True).click()
+        expect(page.locator(".textpane")).to_be_visible()
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
     _clean(tab)

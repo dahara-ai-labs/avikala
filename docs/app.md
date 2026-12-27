@@ -2,7 +2,7 @@
 
 `slm-ocr app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/app/) (`slm_ocr_app`) and is being built in [milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
-**What it does today:** it shows a **document** beside what was read on it, tables, formulas and pictures among it: one you give it with its result, or a sample. Its server checks an opened result and reports what it finds, but the page does not yet draw those **findings** on the document; it says how many places need a look. Its server also keeps corrections, which the page cannot yet make. The app does not read a document itself yet, and does not yet download anything. Those follow, task by task.
+**What it does today:** it shows a **document** beside what was read on it, tables, formulas and pictures among it: one you give it with its result, or a sample. It checks an opened result, draws each **finding** on the page and in the text, and takes you through them. Its server also keeps corrections, which the page cannot yet make. The app does not read a document itself yet, and does not yet download anything. Those follow, task by task.
 
 ## Running it
 
@@ -54,6 +54,31 @@ Every string of a document and of its result is shown as text. None becomes mark
 - **A page read whole** by a single-stage recogniser is shown as its headings, paragraphs, tables, code and formulas. Nothing says where on the page each stands.
 
 What is very large is cut for its size, so that the page keeps answering, and says so: at most 500 parts of a page and 50,000 characters of one text, 200,000 of a page, 5,000 places of its tables and 200 formulas. The result file is never changed and holds all of it.
+
+## Going through the marks
+
+A finding is drawn as a **mark**: on the page an outline and a sign around its part, in the text a sign and a word on the cell, row or part it is about, and on the small page in the strip a sign. Each of the four kinds has a colour, a sign and an outline of its own, so that they are told apart without colour. A box stands only where a place is known: a table has one as a whole, and not its rows. A finding about a page as a whole, or about a part that is not on it, stands under the page's number.
+
+**Side by side**, choosing a mark brings its page, part and row into view, ties the row to the part of the page with a ribbon, and shows below the text its kind, the row by its own words, the reason, what was read and expected, and that part of the page enlarged. The enlarged picture is scrolled near the row by the row's share of the table's height, as where a row stands on the page is not known. **One at a time** lists the places that need a look and shows one at a time: the kind as a headline, the page's picture, and what was read below it. The switch in the masthead, or V, changes between the two and keeps the place.
+
+The button in the masthead counts the places and opens the list of all that was found: by page and kind, with a filter by kind, the pages to look at first, what could not be judged, and what was and was not checked. What could not be judged is stepped through only if you ask for it there. Where a check could not run, or did not look at all it should, both views say so first.
+
+| Key | What it does |
+| --- | --- |
+| J, K | The next mark, the mark before |
+| ], [ | The next page, the page before |
+| Z | Show larger on the page, or the whole page |
+| O | Everything that was found |
+| V | Side by side, or one at a time |
+| ? | The list of the keys |
+| Arrows | From part to part, and in a table from cell to cell |
+| Enter, Escape | Choose; close or let go |
+
+The keys of a single letter or sign can be turned off, in the list of the keys, for both views; the arrows, Enter and Escape work either way. A screen reader is told each mark once as it is reached: its kind, its place, its reason and what was expected.
+
+What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 150 places at a time and says how many more there are, and a mark on a part or row that is not drawn is still counted, listed and explained.
+
+The browser knows the four kinds and nothing of any check, so a new check is added on the server alone. One thing is read from a check's name, until the findings have a field that says it: a finding of the sample's check of a statement's balances that names a row and no cell is drawn with a dashed line above the row, where a row may be missing.
 
 ## What is checked
 
