@@ -64,7 +64,7 @@ from kind_support import (
     without_restarts,
 )
 from mcp_calls import texts
-from slm_kube import ROOT, kind_secrets
+from slm_kube import ROOT, api_keys, kind_secrets
 
 pytestmark = pytest.mark.kubernetes
 
@@ -445,4 +445,33 @@ def test_over_its_limit_with_no_time_left_the_tool_names_the_rate_limit(
     ]
     assert set(submitted) == {429}, submitted
     assert read == []
+    assert unfinished() == (0, 0)
+
+
+def test_with_a_key_the_gateway_does_not_take_the_tool_names_the_key(
+    tmp_path: Path,
+) -> None:
+    """The gateway refuses a key it does not know before the API, and the tool
+    says which setting to look at."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    # Small, so that it is all sent before the gateway's answer (issue #217).
+    (workspace / "page.pdf").write_bytes(second_page())
+    wrong = api_keys.new_key()
+    key_file = tmp_path / "wrong-key"
+    key_file.write_text(wrong, encoding="utf-8")
+    with _forwarded_for_the_tool() as gate:
+        environment = _environment(workspace, gate.url, "contract")
+        environment["SLM_OCR_MCP_API_KEY_FILE"] = str(key_file)
+        heard = _agent(environment, tmp_path / "log", "page.pdf")
+
+    [result] = heard.results
+    assert result.is_error
+    assert texts(result) == [
+        "The target's perimeter refused the credentials (401). Check "
+        "SLM_OCR_MCP_AUTH and the credential it sends. No job was made."
+    ]
+    # Not compared in the assert itself, which would print the log.
+    written = wrong.removeprefix(api_keys.PREFIX) in heard.log
+    assert not written, "the key is in the tool's standard error"
     assert unfinished() == (0, 0)
