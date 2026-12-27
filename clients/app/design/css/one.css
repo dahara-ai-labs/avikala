@@ -1,0 +1,70 @@
+/* Direction two, "One at a time": larger, darker at the side, and one thing to do. */
+
+body { overflow: hidden; }
+.one { height: 100dvh; display: grid; grid-template-columns: 296px minmax(0, 1fr); }
+
+.rail {
+  --ink: #f2f2f2; --ink-2: #b4b4b4; --panel: #1a1a1a; --hover: #333333; --line: #454545; --line-strong: #8a8a8a;
+  --failed: #ff8f85; --doubtful: #f0b94f; --sums: #e39cf4; --corrected: #8cb9ff; --knock: #1a1a1a;
+  display: flex; flex-direction: column; min-height: 0; padding: 14px 14px 16px; background: var(--panel); color: var(--ink);
+}
+.rail .back { align-self: flex-start; margin-left: -8px; padding: 0 10px 0 6px; font-weight: 400; color: var(--ink-2); }
+.rail h1 { margin: 20px 4px 0; font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.rail .count { margin: 2px 4px 12px; color: var(--ink-2); }
+.meter { display: flex; gap: 4px; margin: 0 4px 6px; }
+.meter span { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+.meter span:not([data-state="open"]) { background: var(--ink); }
+.queue { flex: 1; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+.queue .group { margin: 18px 4px 4px; font-size: var(--text-s); color: var(--ink-2); }
+.queue button { display: flex; gap: 11px; width: 100%; padding: 10px; text-align: left; border: 0; border-radius: 8px; background: none; cursor: pointer; line-height: 1.35; }
+.queue button:hover { background: var(--hover); }
+.queue button[aria-current] { background: #f2f2f2; color: #171717; --ink-2: #555; --failed: #b42318; --doubtful: #8a5200; --sums: #8b1fa3; --corrected: #0a56c2; --knock: #f2f2f2; }
+.queue button:not([data-state="open"]):not([aria-current]) strong { font-weight: 400; color: var(--ink-2); }
+.queue strong { display: block; font-weight: 600; }
+.queue .short { color: var(--ink-2); font-size: var(--text-s); }
+.foot { display: flex; justify-content: space-between; padding-top: 12px; }
+
+.stage { --knock: var(--panel); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); outline: 0; overflow-y: auto; }
+.stage > * { flex: none; padding-inline: clamp(16px, 5vw, 72px); }
+.stage header { display: flex; justify-content: space-between; gap: 24px; padding-block: 26px 18px; }
+.stage header h2 { display: flex; gap: 12px; align-items: center; font-size: 1.75rem; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; }
+.stage header h2 .sign svg { width: 26px; height: 26px; }
+.stage .why { margin-top: 8px; font-size: 1.0625rem; line-height: 1.45; max-width: 66ch; text-wrap: pretty; }
+.walk { display: flex; gap: 6px; align-items: flex-start; }
+.half { min-height: 0; display: flex; flex-direction: column; }
+.half.page { flex: 0 1 auto; min-height: 130px; background: var(--ground); padding-block: 10px 18px; }
+.label { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+.label h3 { font-weight: 600; }
+.said { color: var(--corrected); font-weight: 600; }
+.evidence { flex: 0 1 auto; min-height: 0; overflow: auto; background: #fff; box-shadow: var(--paper); scrollbar-width: thin; scrollbar-color: #868686 #fff; }
+.evidence .sheet { display: block; width: 100%; }
+.half.text { padding-block: 8px 0; }
+.reading table { font-size: 1.0625rem; }
+.reading th, .reading td { padding-block: 9px; }
+.reading td.editing input { padding-block: 9px; }
+.reading .voice { font-family: var(--serif); font-size: 1.1875rem; color: var(--ink-2); padding: 16px 0; }
+.reading textarea { font-family: var(--serif); font-size: 1.1875rem; }
+.stage footer { display: flex; gap: 10px; padding-block: 18px 24px; }
+.stage footer .button { min-height: 42px; padding: 0 18px; font-size: var(--text-l); }
+.end { align-self: center; padding-block: 60px; }
+.end h2 { font-size: 1.75rem; font-weight: 650; }
+.end p { margin-top: 8px; font-size: var(--text-l); max-width: 60ch; }
+
+.crop { position: relative; width: 100%; overflow: hidden; background: #fff; }
+.crop img { position: absolute; max-width: none; display: block; }
+
+@media (max-width: 899px) {
+  .one { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .rail { padding: 8px 12px; display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .rail .back, .queue { display: none; }
+  .rail h1 { margin: 0; font-size: var(--text-m); }
+  .rail .count { margin: 0; grid-row: 2; font-size: var(--text-s); }
+  .rail .foot { grid-area: 1 / 2 / 3 / 3; padding: 0; }
+  .meter { grid-column: 1 / -1; margin: 8px 0 2px; }
+  .stage header { padding-block: 16px 12px; }
+  .stage header h2 { font-size: 1.25rem; }
+  .stage .why { font-size: var(--text-l); }
+  .evidence .crop { width: 185%; }
+  .half.page { min-height: 190px; }
+  .stage footer { flex-wrap: wrap; position: sticky; bottom: 0; background: var(--panel); padding-block: 12px; border-top: 1px solid var(--line); }
+}

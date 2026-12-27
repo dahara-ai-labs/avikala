@@ -1,0 +1,16 @@
+{
+  "id": "delivery",
+  "name": "delivery-note-4471.pdf",
+  "source": "recording",
+  "made_up": true,
+  "state": "finished",
+  "revision": 1,
+  "changed": [1],
+  "read_by": {"recogniser": "none: written by hand", "shape": "two-stage"},
+  "pages": [{"number": 1, "width": 842, "height": 595, "unit": "point", "state": "done"}],
+  "findings": {"failed": 1, "doubtful": 0, "does_not_add_up": 0, "could_not_be_judged": 0},
+  "checks": [
+    {"id": "reading", "name": "Every part was read", "state": "done"},
+    {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"}
+  ]
+}

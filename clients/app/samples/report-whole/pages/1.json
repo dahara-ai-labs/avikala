@@ -1,0 +1,202 @@
+{
+  "number": 1,
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "other",
+      "box": [0, 0, 1, 1],
+      "status": "succeeded",
+      "whole_page": true,
+      "blocks": [
+        {"kind": "text", "runs": [{"text": "How much three stoneware bodies shrink"}]},
+        {"kind": "text", "runs": [{"text": "Ines Marchetti-Vale and Tobiah Renn"}]},
+        {"kind": "text", "runs": [{"text": "Why it matters"}]},
+        {
+          "kind": "text",
+          "runs": [
+            {
+              "text": "A lid that fitted when it was thrown may not fit when it is fired. Every body shrinks twice, first as the water leaves it and again as it melts together, and potters who change their clay have to change their sizes with it. We measured three bodies sold for the wheel, each with three amounts of water."
+            }
+          ]
+        },
+        {"kind": "text", "runs": [{"text": "How we measured"}]},
+        {
+          "kind": "text",
+          "runs": [
+            {
+              "text": "Bars of 100 mm were cut from one block for each mix, marked with a steel gauge, and measured wet ("
+            },
+            {"math": "L_0"},
+            {"text": ") and dry ("},
+            {"math": "L_1"},
+            {"text": "). The shrinkage "},
+            {"math": "S"},
+            {"text": " of a bar is"}
+          ]
+        },
+        {"kind": "formula", "latex": "S = \\frac{L_0 - L_1}{L_0} \\times 100\\,\\%"},
+        {
+          "kind": "text",
+          "runs": [
+            {"text": "and the figure given for a mix is the mean of "},
+            {"math": "S"},
+            {"text": " over its bars, leaving out any that cracked:"}
+          ]
+        },
+        {"kind": "formula", "latex": "\\bar{S} = \\frac{1}{n} \\sum_{i=1}^{n} S_i"},
+        {"kind": "text", "runs": [{"text": "Figure 1. Total shrinkage against the water added."}]},
+        {"kind": "text", "runs": [{"text": "What we found"}]},
+        {
+          "kind": "text",
+          "runs": [
+            {
+              "text": "All three shrink more the wetter they are mixed. Fell shrinks most, 16.5 % at its wettest, and takes up the least water after firing. Corrie moves least and is the safest choice for lids and boxes. The longer soak made little difference by itself ("
+            },
+            {"math": "r < 0.3"},
+            {"text": ")."}
+          ]
+        },
+        {"kind": "text", "runs": [{"text": "Table 1. Mean of all bars of each mix.*"}]},
+        {
+          "kind": "table",
+          "table": {
+            "rows": 10,
+            "columns": 12,
+            "header_rows": 1,
+            "cells": [
+              {"row": 1, "column": 1, "text": "Body", "header": true},
+              {"row": 1, "column": 2, "text": "Water, %", "header": true},
+              {"row": 1, "column": 3, "text": "Wet, mm", "header": true},
+              {"row": 1, "column": 4, "text": "Dry, mm", "header": true},
+              {"row": 1, "column": 5, "text": "Fired, mm", "header": true},
+              {"row": 1, "column": 6, "text": "S dry, %", "header": true},
+              {"row": 1, "column": 7, "text": "S fired, %", "header": true},
+              {"row": 1, "column": 8, "text": "S total, %", "header": true},
+              {"row": 1, "column": 9, "text": "Soak, min", "header": true},
+              {"row": 1, "column": 10, "text": "Peak, °C", "header": true},
+              {"row": 1, "column": 11, "text": "Absorbs, %", "header": true},
+              {"row": 1, "column": 12, "text": "Bars", "header": true},
+              {"row": 2, "column": 1, "text": "Ashdown"},
+              {"row": 2, "column": 2, "text": "19.2"},
+              {"row": 2, "column": 3, "text": "100.0"},
+              {"row": 2, "column": 4, "text": "93.6"},
+              {"row": 2, "column": 5, "text": "87.9"},
+              {"row": 2, "column": 6, "text": "6.4"},
+              {"row": 2, "column": 7, "text": "6.1"},
+              {"row": 2, "column": 8, "text": "12.1"},
+              {"row": 2, "column": 9, "text": "20"},
+              {"row": 2, "column": 10, "text": "1220"},
+              {"row": 2, "column": 11, "text": "3.1"},
+              {"row": 2, "column": 12, "text": "12"},
+              {"row": 3, "column": 1, "text": "Ashdown"},
+              {"row": 3, "column": 2, "text": "21.5"},
+              {"row": 3, "column": 3, "text": "100.0"},
+              {"row": 3, "column": 4, "text": "92.8"},
+              {"row": 3, "column": 5, "text": "87.1"},
+              {"row": 3, "column": 6, "text": "7.2"},
+              {"row": 3, "column": 7, "text": "6.1"},
+              {"row": 3, "column": 8, "text": "12.9"},
+              {"row": 3, "column": 9, "text": "20"},
+              {"row": 3, "column": 10, "text": "1240"},
+              {"row": 3, "column": 11, "text": "2.4"},
+              {"row": 3, "column": 12, "text": "12"},
+              {"row": 4, "column": 1, "text": "Ashdown"},
+              {"row": 4, "column": 2, "text": "23.8"},
+              {"row": 4, "column": 3, "text": "100.0"},
+              {"row": 4, "column": 4, "text": "91.7"},
+              {"row": 4, "column": 5, "text": "85.8"},
+              {"row": 4, "column": 6, "text": "8.3"},
+              {"row": 4, "column": 7, "text": "6.4"},
+              {"row": 4, "column": 8, "text": "14.2"},
+              {"row": 4, "column": 9, "text": "40"},
+              {"row": 4, "column": 10, "text": "1240"},
+              {"row": 4, "column": 11, "text": "1.9"},
+              {"row": 4, "column": 12, "text": "11"},
+              {"row": 5, "column": 1, "text": "Corrie"},
+              {"row": 5, "column": 2, "text": "18.7"},
+              {"row": 5, "column": 3, "text": "100.0"},
+              {"row": 5, "column": 4, "text": "94.4"},
+              {"row": 5, "column": 5, "text": "89.6"},
+              {"row": 5, "column": 6, "text": "5.6"},
+              {"row": 5, "column": 7, "text": "5.1"},
+              {"row": 5, "column": 8, "text": "10.4"},
+              {"row": 5, "column": 9, "text": "20"},
+              {"row": 5, "column": 10, "text": "1220"},
+              {"row": 5, "column": 11, "text": "4.6"},
+              {"row": 5, "column": 12, "text": "12"},
+              {"row": 6, "column": 1, "text": "Corrie"},
+              {"row": 6, "column": 2, "text": "20.9"},
+              {"row": 6, "column": 3, "text": "100.0"},
+              {"row": 6, "column": 4, "text": "93.9"},
+              {"row": 6, "column": 5, "text": "88.7"},
+              {"row": 6, "column": 6, "text": "6.1"},
+              {"row": 6, "column": 7, "text": "5.5"},
+              {"row": 6, "column": 8, "text": "11.3"},
+              {"row": 6, "column": 9, "text": "20"},
+              {"row": 6, "column": 10, "text": "1240"},
+              {"row": 6, "column": 11, "text": "3.8"},
+              {"row": 6, "column": 12, "text": "12"},
+              {"row": 7, "column": 1, "text": "Corrie"},
+              {"row": 7, "column": 2, "text": "22.6"},
+              {"row": 7, "column": 3, "text": "100.0"},
+              {"row": 7, "column": 4, "text": "93.1"},
+              {"row": 7, "column": 5, "text": "87.8"},
+              {"row": 7, "column": 6, "text": "6.9"},
+              {"row": 7, "column": 7, "text": "5.7"},
+              {"row": 7, "column": 8, "text": "12.2"},
+              {"row": 7, "column": 9, "text": "40"},
+              {"row": 7, "column": 10, "text": "1240"},
+              {"row": 7, "column": 11, "text": "3.0"},
+              {"row": 7, "column": 12, "text": "12"},
+              {"row": 8, "column": 1, "text": "Fell"},
+              {"row": 8, "column": 2, "text": "20.1"},
+              {"row": 8, "column": 3, "text": "100.0"},
+              {"row": 8, "column": 4, "text": "92.9"},
+              {"row": 8, "column": 5, "text": "86.2"},
+              {"row": 8, "column": 6, "text": "7.1"},
+              {"row": 8, "column": 7, "text": "7.2"},
+              {"row": 8, "column": 8, "text": "13.8"},
+              {"row": 8, "column": 9, "text": "20"},
+              {"row": 8, "column": 10, "text": "1220"},
+              {"row": 8, "column": 11, "text": "2.2"},
+              {"row": 8, "column": 12, "text": "10"},
+              {"row": 9, "column": 1, "text": "Fell"},
+              {"row": 9, "column": 2, "text": "22.3"},
+              {"row": 9, "column": 3, "text": "100.0"},
+              {"row": 9, "column": 4, "text": "92.0"},
+              {"row": 9, "column": 5, "text": "85.0"},
+              {"row": 9, "column": 6, "text": "8.0"},
+              {"row": 9, "column": 7, "text": "7.6"},
+              {"row": 9, "column": 8, "text": "15.0"},
+              {"row": 9, "column": 9, "text": "20"},
+              {"row": 9, "column": 10, "text": "1240"},
+              {"row": 9, "column": 11, "text": "1.6"},
+              {"row": 9, "column": 12, "text": "12"},
+              {"row": 10, "column": 1, "text": "Fell"},
+              {"row": 10, "column": 2, "text": "24.4"},
+              {"row": 10, "column": 3, "text": "100.0"},
+              {"row": 10, "column": 4, "text": "90.8"},
+              {"row": 10, "column": 5, "text": "83.5"},
+              {"row": 10, "column": 6, "text": "9.2"},
+              {"row": 10, "column": 7, "text": "8.0"},
+              {"row": 10, "column": 8, "text": "16.5"},
+              {"row": 10, "column": 9, "text": "40"},
+              {"row": 10, "column": 10, "text": "1240"},
+              {"row": 10, "column": 11, "text": "0.9"},
+              {"row": 10, "column": 12, "text": "12"}
+            ]
+          }
+        },
+        {
+          "kind": "text",
+          "runs": [
+            {
+              "text": "* One bar of Ashdown and two of Fell cracked in drying and were not measured. The bodies and their makers are invented."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": []
+}

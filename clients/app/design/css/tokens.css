@@ -1,0 +1,110 @@
+/* The app's tokens. Greys have no tint, so that the page is the only thing on the
+   screen with a colour of its own; every colour here means something. */
+
+:root {
+  color-scheme: light;
+
+  --ground: #e3e3e3;
+  --panel: #ffffff;
+  --bar: #f7f7f7;
+  --raised: #ffffff;
+  --hover: #ededed;
+  --line: #d2d2d2;
+  --line-strong: #868686;
+  --ink: #171717;
+  --ink-2: #555555;
+  --on-ink: #ffffff;
+
+  --failed: #b42318;
+  --doubtful: #8a5200;
+  --sums: #8b1fa3;
+  --unjudged: #595959;
+  --corrected: #0a56c2;
+  --selected: #171717;
+  --tint: 10%;
+
+  /* On the page's picture, which is never dark, whatever the theme. */
+  --page-failed: #b42318;
+  --page-doubtful: #8a5200;
+  --page-sums: #8b1fa3;
+  --page-unjudged: #595959;
+  --page-corrected: #0a56c2;
+  --page-selected: #111111;
+
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --serif: ui-serif, "New York", Cambria, "Noto Serif", serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --text-s: 0.8125rem;
+  --text-m: 0.875rem;
+  --text-l: 1rem;
+  --text-xl: 1.1875rem;
+  --text-2xl: 1.5rem;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 40px;
+  --radius: 6px;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.16), 0 10px 28px rgb(0 0 0 / 0.14);
+  --paper: 0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.08);
+
+  --quick: 160ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #171717;
+    --panel: #232323;
+    --bar: #1e1e1e;
+    --raised: #2d2d2d;
+    --hover: #343434;
+    --line: #3d3d3d;
+    --line-strong: #8a8a8a;
+    --ink: #ededed;
+    --ink-2: #b0b0b0;
+    --on-ink: #171717;
+    --failed: #ff8f85;
+    --doubtful: #f0b94f;
+    --sums: #e39cf4;
+    --unjudged: #b8b8b8;
+    --corrected: #8cb9ff;
+    --selected: #f4f4f4;
+    --tint: 16%;
+    --lift: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.5);
+    --paper: 0 1px 2px rgb(0 0 0 / 0.6), 0 6px 20px rgb(0 0 0 / 0.35);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #171717;
+  --panel: #232323;
+  --bar: #1e1e1e;
+  --raised: #2d2d2d;
+  --hover: #343434;
+  --line: #3d3d3d;
+  --line-strong: #8a8a8a;
+  --ink: #ededed;
+  --ink-2: #b0b0b0;
+  --on-ink: #171717;
+  --failed: #ff8f85;
+  --doubtful: #f0b94f;
+  --sums: #e39cf4;
+  --unjudged: #b8b8b8;
+  --corrected: #8cb9ff;
+  --selected: #f4f4f4;
+  --tint: 16%;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.5);
+  --paper: 0 1px 2px rgb(0 0 0 / 0.6), 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+[data-kind="failed"] { --kind: var(--failed); --page-kind: var(--page-failed); }
+[data-kind="doubtful"] { --kind: var(--doubtful); --page-kind: var(--page-doubtful); }
+[data-kind="does_not_add_up"] { --kind: var(--sums); --page-kind: var(--page-sums); }
+[data-kind="could_not_be_judged"] { --kind: var(--unjudged); --page-kind: var(--page-unjudged); }
+[data-kind="corrected"] { --kind: var(--corrected); --page-kind: var(--page-corrected); }

@@ -110,6 +110,11 @@ bench-chromium:
 test-scorers:
     uv run --locked pytest benchmarks/tests -m scorer --no-cov
 
+# Open the app's clickable design in a browser, on this computer alone; nothing
+# in it is real (plans/milestone-14-app.md, task 14.1)
+app-design *options:
+    @uv run --locked python clients/app/design/serve_design.py {{options}}
+
 # Run a pinned local engine for a recogniser profile on a Mac; not a benchmark
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}
