@@ -7,7 +7,6 @@ from slm_ocr.pipeline.financial import (
     Fits,
     Rule,
     StatementReport,
-    Why,
     summary_lines,
 )
 from statement_support import (
@@ -38,9 +37,8 @@ def test_a_sound_statement_holds_on_every_line() -> None:
     assert report.findings == ()
     assert answers(report, Rule.RUNNING_BALANCE) == [Answer.HOLDS] * 8
     assert answers(report, Rule.CLOSING_BALANCE) == [Answer.HOLDS]
-    assert answers(report, Rule.WHOLE_STATEMENT) == [Answer.HOLDS]
     assert report.lines == 8
-    assert report.accounts == 1
+    assert len(report.accounts) == 1
 
 
 def test_a_wrong_digit_names_its_line() -> None:
@@ -74,8 +72,8 @@ def test_a_lost_line_names_the_line_after_the_gap() -> None:
     finding = one_finding(check(*british(lines)))
 
     assert finding.rows == (5,)
-    assert finding.fits is Fits.LINE_MISSING
-    assert "950.00" in finding.message
+    assert finding.fits is None
+    assert "The difference is 950.00" in finding.message
 
 
 def test_a_line_read_twice_is_said_to_be_so() -> None:
@@ -231,15 +229,17 @@ def test_indian_with_cr_and_dr_after_the_balance() -> None:
                         "Deposit Amt.",
                         "Closing Balance",
                     ],
+                    ["28/02/2031", "Opening balance", "", "", "₹1,00,000.00 Cr"],
                     ["01/03/2031", "UPI/Kirana", "1,250.00", "", "₹98,750.00 Cr"],
                     ["02/03/2031", "NEFT salary", "", "1,23,456.00", balance],
                     ["04/03/2031", "EMI", "2,50,000.00", "", "₹27,794.00 Dr"],
+                    ["05/03/2031", "UPI/Deposit", "", "10,000.00", "₹17,794.00 Dr"],
                 ]
             ),
         )
 
     assert indian("₹2,22,206.00 Cr").findings == ()
-    assert one_finding(indian("₹2,22,260.00 Cr")).rows == (3,)
+    assert one_finding(indian("₹2,22,260.00 Cr")).rows == (4,)
 
 
 def test_one_signed_column_with_brackets_and_an_overdraft() -> None:
@@ -310,7 +310,7 @@ def test_two_accounts_are_checked_apart() -> None:
     report = check(*british(), text("Savings account 00991-0001"), table(second))
 
     assert report.findings == ()
-    assert report.accounts == 2
+    assert len(report.accounts) == 2
 
 
 def test_two_accounts_with_no_numbers_are_told_by_their_opening_balances() -> None:
@@ -328,21 +328,27 @@ def test_two_accounts_with_no_numbers_are_told_by_their_opening_balances() -> No
 
 def test_a_stated_total_that_the_lines_do_not_give() -> None:
     rows = [HEADINGS, *LINES, ["", "Totals", "3,059.65", "2,260.60", ""]]
+    rows[4] = [*rows[4][:4], "2,451.75"]
 
-    finding = one_finding(check(text("Statement"), table(rows)))
+    report = check(text("Statement"), table(rows))
 
-    assert finding.rule is Rule.TOTAL_IN
-    assert (finding.rows, finding.columns) == ((11,), (4,))
-    assert (finding.expected, finding.found) == ("2266.60", "2260.60")
+    [wrong, total] = report.findings
+    assert wrong.rule is Rule.RUNNING_BALANCE
+    assert total.rule is Rule.TOTAL_IN
+    assert (total.rows, total.columns) == ((11,), (4,))
+    assert (total.expected, total.found) == ("2266.60", "2260.60")
 
 
 def test_totals_stated_apart_from_the_table() -> None:
     sound = check(*british(), text("Total paid out: 3,059.65"))
     assert answers(sound, Rule.TOTAL_OUT) == [Answer.HOLDS]
 
-    finding = one_finding(check(*british(), text("Total paid in: 2,266.00")))
-    assert finding.rule is Rule.TOTAL_IN
-    assert finding.rows == ()
+    report = check(*british(edited(6, 3, "275.35")), text("Total paid in: 2,266.00"))
+    assert [found.rule for found in report.findings] == [
+        Rule.RUNNING_BALANCE,
+        Rule.TOTAL_IN,
+    ]
+    assert report.findings[1].rows == ()
 
 
 def test_an_amount_that_cannot_be_read_leaves_its_line_unjudged() -> None:
@@ -408,7 +414,6 @@ def test_the_summary_is_short_and_says_what_sums_cannot_find() -> None:
     assert said[1:] == [
         "statement: 1 account, 8 transaction lines",
         "running balances: 7 hold, 1 does not add up, 0 could not be judged",
-        "opening + money in - money out = closing: does not add up",
         "closing balance: 1 holds",
         "Sums do not find two faults that cancel out, nor a wrong date or "
         "description. This is not accounting advice.",
@@ -418,7 +423,7 @@ def test_the_summary_is_short_and_says_what_sums_cannot_find() -> None:
 def test_the_summary_says_why_something_could_not_be_judged() -> None:
     said = summary_lines(check(*british(edited(6, 3, "27?.35"))))
 
-    assert "could not be judged: an amount could not be read (2)" in said
+    assert "could not be judged: an amount could not be read (1)" in said
 
 
 def test_the_summary_of_what_is_not_a_statement() -> None:
@@ -427,56 +432,16 @@ def test_the_summary_of_what_is_not_a_statement() -> None:
     assert said == ["not judged as a statement: no table of transactions was found"]
 
 
-def whole_numbers(*lines: list[str]) -> StatementReport:
-    """A statement written with no cents, so that nothing in its amounts shows
-    whether ``1.250`` is a thousand and more or a little over one."""
+def test_a_mark_that_no_amount_shows_leaves_the_statement_unjudged() -> None:
+    # With no cents, 1.250 may be a thousand and more or a little over one.
     opening = ["01 Mar", "Opening balance", "", "", "10.000"]
-    return check(text("Statement of account"), table([HEADINGS, opening, *lines]))
+    rent = ["02 Mar", "Rent", "1.250", "", "8.750"]
 
+    report = check(text("Statement of account"), table([HEADINGS, opening, rent]))
 
-def test_a_mark_that_the_balances_prove_is_used_and_said() -> None:
-    sound = whole_numbers(
-        ["02 Mar", "Rent", "1.250", "", "8.750"],
-        ["03 Mar", "Fee", "2", "", "8.748"],
-        ["04 Mar", "Takings", "", "500", "9.248"],
-    )
-
-    assert sound.findings == ()
-    assert answers(sound, Rule.RUNNING_BALANCE) == [Answer.HOLDS] * 3
-    assert sound.note is not None
-    assert "parts thousands" in sound.note
-    assert sound.note in summary_lines(sound)
-
-    finding = one_finding(
-        whole_numbers(
-            ["02 Mar", "Rent", "1.250", "", "8.750"],
-            ["03 Mar", "Fee", "2", "", "8.748"],
-            ["04 Mar", "Takings", "", "600", "9.248"],
-            ["05 Mar", "Fee", "8", "", "9.240"],
-        )
-    )
-    assert finding.rows == (5,)
-    assert "parts thousands" in finding.message
-
-
-def test_a_mark_that_nothing_proves_leaves_the_statement_unjudged() -> None:
-    report = whole_numbers(
-        ["02 Mar", "Rent", "1.250", "", "8.750"],
-        ["03 Mar", "Wages", "2.000", "", "6.750"],
-        ["04 Mar", "Takings", "", "1.500", "9.999"],
-    )
-
-    assert report.statement
-    assert report.findings == ()
-    assert {made.answer for made in report.checks} == {Answer.NOT_JUDGED}
-    assert {made.why for made in report.checks} == {Why.MARK_UNPROVEN}
-    assert all(made.stated is None for made in report.checks)
-
-
-def test_one_line_that_holds_is_no_proof() -> None:
-    report = whole_numbers(["02 Mar", "Fee", "2", "", "9.998"])
-
-    assert {made.answer for made in report.checks} == {Answer.NOT_JUDGED}
+    assert not report.statement
+    assert report.checks == ()
+    assert "parts thousands or decimals" in report.reason
 
 
 @pytest.mark.parametrize("shown", ["2.00", "1.234.567,0"])
@@ -497,7 +462,7 @@ def test_cents_anywhere_in_the_amounts_show_the_mark(shown: str) -> None:
         ),
     )
 
-    assert report.note is None
+    assert report.statement
     assert answers(report, Rule.RUNNING_BALANCE)[0] is Answer.HOLDS
 
 
@@ -582,7 +547,7 @@ def test_balances_on_a_date_that_do_not_follow_are_of_another_account() -> None:
     )
 
     assert report.findings == ()
-    assert report.accounts == 2
+    assert len(report.accounts) == 2
 
 
 def test_dates_without_a_year_and_balances_with_their_mark_in_brackets() -> None:

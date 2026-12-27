@@ -26,9 +26,6 @@ class Rule(StrEnum):
     CLOSING_BALANCE = "closing_balance"
     """A stated closing balance against the lines before it."""
 
-    WHOLE_STATEMENT = "whole_statement"
-    """Opening balance, plus money in, less money out, is the closing one."""
-
     TOTAL_IN = "total_in"
     TOTAL_OUT = "total_out"
 
@@ -43,10 +40,13 @@ class Why(StrEnum):
     NOT_ALL_READ = "table_not_read"
     CHARGES = "charges_stated_apart"
     ANOTHER_CLOSING = "another_closing_balance"
-    MARK_UNPROVEN = "decimal_mark_not_shown"
     DIRECTION = "direction_not_shown"
     OTHER_FIGURE = "figure_in_an_unknown_column"
-    LAYOUT = "most_balances_do_not_add_up"
+    UNPROVEN = "too_few_balances_hold"
+    AMBIGUOUS = "more_than_one_reading"
+    TOTAL_ROW = "row_that_may_be_a_total"
+    ANOTHER_ACCOUNT = "perhaps_another_account"
+    BALANCES_HOLD = "total_differs_while_balances_hold"
 
 
 WHY_NOT = {
@@ -58,11 +58,14 @@ WHY_NOT = {
     Why.CHARGES: "charges stated apart may account for the difference",
     Why.ANOTHER_CLOSING: "another closing balance is stated too, which may be of "
     "another account",
-    Why.MARK_UNPROVEN: "nothing shows whether a mark parts thousands or decimals",
     Why.DIRECTION: "nothing shows which amounts are money in and which money out",
-    Why.OTHER_FIGURE: "a figure stands in a column that is not understood",
-    Why.LAYOUT: "most balances do not add up, so the table is probably not read as "
-    "it is written",
+    Why.OTHER_FIGURE: "{column} has figures that are not understood",
+    Why.UNPROVEN: "too few balances add up for its columns to be understood",
+    Why.AMBIGUOUS: "the balances add up under more than one reading of its columns",
+    Why.TOTAL_ROW: "a row that may be a total stands between",
+    Why.ANOTHER_ACCOUNT: "what follows may be of another account",
+    Why.BALANCES_HOLD: "it differs while the balances add up, so it may be the total "
+    "of something else",
 }
 
 
@@ -73,7 +76,6 @@ class Fits(StrEnum):
     WRONG_DIGIT = "wrong_digit"
     SIGN = "sign_or_column"
     LINE_TWICE = "line_read_twice"
-    LINE_MISSING = "line_missing"
 
 
 class _Model(BaseModel):
@@ -112,6 +114,22 @@ class StatementFinding(_Placed):
     fits: Fits | None
 
 
+class AccountFigures(_Model):
+    """One account's figures, as far as they are known."""
+
+    lines: int
+    """Transaction lines."""
+
+    opening: str | None
+    closing: str | None
+    """The balances as written."""
+
+    money_in: str | None
+    money_out: str | None
+    """What the lines add and take away, if they were all read and the reading of
+    them is proven."""
+
+
 class StatementReport(_Model):
     statement: bool
     """Whether it was judged to be a statement; if not, nothing was checked."""
@@ -119,10 +137,7 @@ class StatementReport(_Model):
     reason: str
     """Why it was or was not."""
 
-    note: str | None
-    """What a reader of the report has to know of how the figures were read."""
-
-    accounts: int
+    accounts: tuple[AccountFigures, ...]
     lines: int
     """Transaction lines."""
 
@@ -180,11 +195,9 @@ def summary_lines(report: StatementReport) -> list[str]:
         return [f"not judged as a statement: {report.reason}"]
     said = [f"{_place(found)}: {found.message}" for found in report.findings]
     said.append(
-        f"statement: {_count(report.accounts, 'account', 'accounts')}, "
+        f"statement: {_count(len(report.accounts), 'account', 'accounts')}, "
         f"{_count(report.lines, 'transaction line', 'transaction lines')}"
     )
-    if report.note:
-        said.append(report.note)
     by_rule: dict[Rule, list[StatementCheck]] = {}
     for made in report.checks:
         by_rule.setdefault(made.rule, []).append(made)
@@ -199,13 +212,6 @@ def summary_lines(report: StatementReport) -> list[str]:
         )
     else:
         said.append("running balances: none printed")
-    for made in by_rule.pop(Rule.WHOLE_STATEMENT, ()):
-        answer = {
-            Answer.HOLDS: "holds",
-            Answer.DOES_NOT_HOLD: "does not add up",
-            Answer.NOT_JUDGED: "could not be judged",
-        }[made.answer]
-        said.append(f"opening + money in - money out = closing: {answer}")
     said += (
         f"{name}: {_counted(by_rule[rule])}"
         for rule, name in _NAMES.items()

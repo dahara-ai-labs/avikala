@@ -192,7 +192,7 @@ def test_a_page_header_that_names_the_first_account_goes_on_with_it() -> None:
     )
 
     assert report.findings == ()
-    assert report.accounts == 2
+    assert len(report.accounts) == 2
 
 
 def test_a_row_that_names_an_account_starts_it() -> None:
@@ -206,7 +206,7 @@ def test_a_row_that_names_an_account_starts_it() -> None:
     )
 
     assert report.findings == ()
-    assert report.accounts == 2
+    assert len(report.accounts) == 2
 
 
 @pytest.mark.parametrize(
@@ -246,7 +246,7 @@ def test_a_failure_inside_the_check_is_said_and_not_raised(
     def fail(_: object) -> None:
         raise RuntimeError("secret figures")
 
-    monkeypatch.setattr(statement_check, "readings", fail)
+    monkeypatch.setattr(statement_check, "reading_of", fail)
     report = check_statement([])
 
     assert report.reason == "it could not be checked"
@@ -377,22 +377,30 @@ def test_of_two_amount_columns_the_one_filled_on_every_line_is_read() -> None:
 
 
 def test_a_figure_in_a_column_not_understood_is_no_fault_of_the_balance() -> None:
-    def fees(balance: str) -> StatementReport:
+    def fees(balance: str, *after: str) -> StatementReport:
         return check(
             table(
                 [
                     ["Date", "Details", "Amount", "Surcharge", "Balance"],
                     ["01 Mar", "Opening balance", "", "", "100.00"],
                     ["02 Mar", "Cash", "-10.00", "1.50", balance],
-                    ["03 Mar", "Pay", "5.00", "", "93.50"],
+                    ["03 Mar", "Pay", "5.00", "", after[0]],
+                    ["04 Mar", "Pay", "1.00", "", after[1]],
                 ]
             )
         )
 
-    unsure = fees("88.50")
+    unsure = fees("80.00", "85.00", "86.00")
     assert unsure.findings == ()
     assert whys(unsure) == {Why.OTHER_FIGURE}
-    assert answers(unsure, Rule.RUNNING_BALANCE) == [Answer.NOT_JUDGED, Answer.HOLDS]
+    assert answers(unsure, Rule.RUNNING_BALANCE) == [
+        Answer.NOT_JUDGED,
+        Answer.HOLDS,
+        Answer.HOLDS,
+    ]
+    # A surcharge that the balances do take off is proved by them.
+    proved = fees("88.50", "93.50", "94.50")
+    assert answers(proved, Rule.RUNNING_BALANCE) == [Answer.HOLDS] * 3
 
 
 def test_charges_stated_apart_are_no_fault_of_the_closing_balance() -> None:
@@ -435,40 +443,6 @@ def test_purchases_alone_with_no_sign_are_not_judged_when_they_do_not_add_up() -
     assert whys(unsure) == {Why.DIRECTION}
 
 
-def test_amounts_with_no_sign_go_the_way_the_balances_show() -> None:
-    def statement(last: str, *more: str) -> StatementReport:
-        return check(
-            signed(
-                ["02 Mar", "Fee", "1.00", "99.00"],
-                ["03 Mar", "Pay", "10.00", "109.00"],
-                ["04 Mar", "Fee", "2.00", ""],
-                ["05 Mar", "Pay", "4.00", last],
-            ),
-            *map(text, more),
-        )
-
-    assert statement("111.00").findings == ()
-    several = statement("100.00", "Total paid in: 14.00")
-    assert several.findings == ()
-    assert whys(several) == {Why.DIRECTION}
-    assert answers(several, Rule.TOTAL_IN) == [Answer.NOT_JUDGED]
-
-
-def test_most_balances_not_adding_up_puts_the_reading_in_doubt() -> None:
-    report = check(
-        signed(
-            ["02 Mar", "a", "-1.00", "5.00"],
-            ["03 Mar", "b", "-1.00", "17.00"],
-            ["04 Mar", "c", "-1.00", "3.00"],
-            ["05 Mar", "d", "-1.00", "64.00"],
-        )
-    )
-
-    assert report.statement
-    assert report.findings == ()
-    assert whys(report) == {Why.LAYOUT}
-
-
 def test_a_line_read_twice_among_lines_with_no_balance_between() -> None:
     report = check(
         signed(
@@ -505,7 +479,6 @@ def test_a_total_over_lines_that_were_not_all_read() -> None:
     )
 
     assert answers(report, Rule.TOTAL_OUT) == [Answer.NOT_JUDGED]
-    assert answers(report, Rule.WHOLE_STATEMENT) == []
     said = summary_lines(report)
     assert "tables that were not read: 1" in said
     assert "stated total of money out: 1 could not be judged" in said
@@ -617,8 +590,10 @@ def test_two_accounts_told_apart_only_by_where_their_balances_start() -> None:
     )
 
     assert report.findings == ()
-    assert answers(report, Rule.CLOSING_BALANCE) == [Answer.HOLDS] * 2
-    assert answers(report, Rule.WHOLE_STATEMENT) == []
+    assert answers(report, Rule.CLOSING_BALANCE) == [
+        Answer.HOLDS,
+        Answer.NOT_JUDGED,
+    ]
 
 
 def test_an_opening_balance_after_a_closing_one_in_the_table() -> None:
@@ -632,7 +607,7 @@ def test_an_opening_balance_after_a_closing_one_in_the_table() -> None:
     )
 
     assert report.findings == ()
-    assert report.accounts == 2
+    assert len(report.accounts) == 2
 
 
 def test_the_first_line_s_balance_has_nothing_to_confirm_it() -> None:
@@ -643,6 +618,7 @@ def test_the_first_line_s_balance_has_nothing_to_confirm_it() -> None:
                 ["02 Mar", "Fee", "-1.00", "99.50"],
                 ["03 Mar", "Fee", "-2.00", "97.00"],
                 ["04 Mar", "Fee", "-3.00", "94.00"],
+                ["05 Mar", "Fee", "-4.00", "90.00"],
             ]
         )
     )
@@ -704,24 +680,6 @@ def test_a_word_in_a_cell_that_spans_is_no_unreadable_amount() -> None:
     assert report.lines == 1
 
 
-def test_whole_and_totals_say_why_they_were_not_judged() -> None:
-    report = check(
-        text("Opening balance: 100.00\nClosing balance: 98.00"),
-        table(
-            [
-                SIGNED,
-                ["02 Mar", "Fee", "-1.00", "99.00"],
-                ["03 Mar", "Fee", "-1?00", "98.00"],
-            ]
-        ),
-        text("Total paid out: 2.00"),
-    )
-
-    assert answers(report, Rule.WHOLE_STATEMENT) == [Answer.NOT_JUDGED]
-    assert answers(report, Rule.TOTAL_OUT) == [Answer.NOT_JUDGED]
-    assert whys(report) == {Why.AMOUNT_UNREAD}
-
-
 def test_lines_of_two_tables_between_two_balances() -> None:
     report = check(
         signed(["02 Mar", "Fee", "-1.00", ""]),
@@ -730,19 +688,6 @@ def test_lines_of_two_tables_between_two_balances() -> None:
 
     [finding] = report.findings
     assert "the 2 lines before it give 98.00" in finding.message
-
-
-def test_a_break_that_two_kinds_of_fault_fit_names_neither() -> None:
-    report = check(
-        signed(
-            ["02 Mar", "Refund", "5.00", "105.00"],
-            ["02 Mar", "Refund", "-5.00", "105.00"],
-            ["02 Mar", "Refund", "5.00", "105.00"],
-            ["03 Mar", "Fee", "-1.00", "104.00"],
-        )
-    )
-
-    assert report.findings[0].rows == (4,)
 
 
 def test_a_table_aside_twice_is_listed_once() -> None:
@@ -788,12 +733,30 @@ def test_a_second_account_with_no_closing_balance_of_the_first() -> None:
     header = ["Date", "Details", "Amount", "Balance"]
     report = check(
         text("Opening balance: 100.00\nOpening balance: 500.00"),
-        table([header, ["02 Mar", "Fee", "-1.00", "99.00"]]),
-        table([header, ["02 Mar", "Fee", "-2.00", "498.00"]]),
+        table(
+            [
+                header,
+                ["02 Mar", "Fee", "-1.00", "99.00"],
+                ["03 Mar", "Fee", "-1.00", "98.00"],
+            ]
+        ),
+        table(
+            [
+                header,
+                ["02 Mar", "Fee", "-2.00", "498.00"],
+                ["03 Mar", "Fee", "-1.00", "497.00"],
+            ]
+        ),
     )
 
     assert report.findings == ()
-    assert answers(report, Rule.RUNNING_BALANCE) == [Answer.HOLDS] * 2
+    assert answers(report, Rule.RUNNING_BALANCE) == [
+        Answer.HOLDS,
+        Answer.HOLDS,
+        Answer.NOT_JUDGED,
+        Answer.HOLDS,
+    ]
+    assert whys(report) == {Why.ANOTHER_ACCOUNT}
 
 
 def test_balances_marked_as_credit_leave_the_others_owed() -> None:
@@ -832,39 +795,6 @@ def test_the_first_line_s_balance_and_a_line_of_the_next_table() -> None:
     assert "Nothing before" in finding.message
 
 
-@pytest.mark.parametrize(
-    "blocks",
-    [
-        # Nothing says what the statement started with.
-        [signed(["02 Mar", "Fee", "-1.00", "99.00"], opening="")],
-        # Its amounts carry no sign, so their sum is not known.
-        [signed(["02 Mar", "Fee", "1.00", "99.00"], ["03 Mar", "Pay", "2.00", "101"])],
-    ],
-)
-def test_no_whole_statement_without_its_ends_and_signs(blocks: list[Block]) -> None:
-    report = check(*blocks, text("Closing balance: 101.00"))
-
-    assert answers(report, Rule.WHOLE_STATEMENT) == []
-
-
-def test_no_whole_statement_over_lines_that_were_not_read() -> None:
-    report = check(
-        text("Opening balance: 100.00\nClosing balance: 90.00"),
-        signed(["02 Mar", "Fee", "-1.00", "99.00"]),
-        ("table", "", 1),
-        table(
-            [
-                SIGNED,
-                ["05 Mar", "Fee", "-1.00", "91.00"],
-                ["06 Mar", "Fee", "-1.00", "90.00"],
-            ]
-        ),
-    )
-
-    assert report.findings == ()
-    assert answers(report, Rule.WHOLE_STATEMENT) == [Answer.NOT_JUDGED]
-
-
 def test_many_account_numbers_in_one_text_are_too_many() -> None:
     numbers = "\n".join(f"Account number {10_000 + n}" for n in range(300))
 
@@ -893,20 +823,6 @@ def test_a_second_closing_balance_that_differs_is_not_judged() -> None:
 
     assert report.findings == ()
     assert whys(report) == {Why.ANOTHER_CLOSING}
-
-
-def test_charges_stated_apart_and_a_whole_statement() -> None:
-    report = check(
-        text("Opening balance: 100.00\nClosing balance: 95.50\nFees charged: 2.50"),
-        signed(
-            ["02 Mar", "Fee", "-1.00", "99.00"],
-            ["03 Mar", "Fee", "-1.00", "98.00"],
-        ),
-    )
-
-    assert report.findings == ()
-    assert whys(report) == {Why.CHARGES}
-    assert answers(report, Rule.WHOLE_STATEMENT) == [Answer.NOT_JUDGED]
 
 
 def test_amounts_with_no_balance_anywhere_are_not_judged() -> None:
@@ -970,11 +886,12 @@ def test_one_balance_on_a_date_before_or_after_every_line(
                     ["Datum", "Verwendungszweck", "Betrag", "Saldo"],
                     ["01.03.", "Miete", "-1,00", "99,00"],
                     ["02.03.", "Miete", "-1,00", "98,00"],
+                    ["02.03.", "Miete", "-1,00", "97,00"],
                 ]
             ),
         )
 
-    right = "100,00" if placed is Rule.RUNNING_BALANCE else "98,00"
+    right = "100,00" if placed is Rule.RUNNING_BALANCE else "97,00"
     assert statement(right).findings == ()
     assert [found.rule for found in statement("5,00").findings] == [placed]
 
@@ -1021,7 +938,7 @@ def test_a_card_s_number_under_a_line_is_no_other_account() -> None:
         ),
     )
 
-    assert report.accounts == 1
+    assert len(report.accounts) == 1
     assert answers(report, Rule.RUNNING_BALANCE) == [Answer.HOLDS] * 2
 
 

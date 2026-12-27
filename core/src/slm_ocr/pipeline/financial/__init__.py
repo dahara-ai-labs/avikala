@@ -16,6 +16,7 @@ from slm_ocr.pipeline.financial.content import (
     content_of,
 )
 from slm_ocr.pipeline.financial.report import (
+    AccountFigures,
     Answer,
     Fits,
     Rule,
@@ -31,6 +32,7 @@ from slm_ocr.pipeline.financial.statement_check import (
 )
 
 __all__ = [
+    "AccountFigures",
     "Answer",
     "Content",
     "Fits",

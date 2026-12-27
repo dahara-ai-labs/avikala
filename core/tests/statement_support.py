@@ -8,6 +8,9 @@ from slm_ocr.result import Result
 Block = tuple[str, str, int]
 """A block's element type, its text and its page."""
 
+Written = Block | tuple[str, str, int, str]
+"""A block, and ``md`` for a table written in Markdown."""
+
 
 def table(rows: Sequence[Sequence[str]], *, page: int = 1) -> Block:
     """A table as a recogniser writes one, its first row the headings."""
@@ -21,10 +24,10 @@ def text(words: str, *, page: int = 1) -> Block:
     return ("paragraph", words, page)
 
 
-def result(*blocks: Block) -> Result:
-    pages = max((page for _, _, page in blocks), default=1)
+def result(*blocks: Written) -> Result:
+    pages = max((block[2] for block in blocks), default=1)
     elements: list[dict[str, object]] = []
-    for order, (kind, words, page) in enumerate(blocks):
+    for order, (kind, words, page, *markdown) in enumerate(blocks):
         element: dict[str, object] = {
             "id": f"p{page}-{order + 1}",
             "type": kind,
@@ -35,7 +38,7 @@ def result(*blocks: Block) -> Result:
             "text": words,
         }
         if kind == "table":
-            element["text_format"] = "html"
+            element["text_format"] = "markdown" if markdown else "html"
         elements.append(element)
     return Result.model_validate(
         {

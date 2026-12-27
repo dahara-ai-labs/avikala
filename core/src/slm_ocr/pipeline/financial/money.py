@@ -45,12 +45,18 @@ class Amount:
     """``CR`` for a credit, ``DR`` for a debit or an overdrawn balance, and
     empty if none is written. It does not sign the value."""
 
+    currency: str = ""
+    """The sign or code written with it."""
+
 
 def _without_mark(text: str) -> tuple[str, str]:
     """``text`` as a number to read, and the mark taken off its end."""
     body = text.strip()
     if len(body) > 4 and body.startswith("**") and body.endswith("**"):
         body = body[2:-2].strip()
+    # A plus sign after the amount, as some statements write money in.
+    if len(body) > 1 and body[-1] == "+" and body[-2].isdigit():
+        body = body[:-1]
     if found := _MARK.search(body) or _LETTER_MARK.search(body):
         written = found["mark"].upper()
         return body[: found.end("before")], "CR" if written in _CREDIT else "DR"
@@ -74,7 +80,7 @@ def read_amount(text: str, decimal_mark: str | None) -> Amount | None:
         return None
     if len(number.value.as_tuple().digits) > _MAX_DIGITS:
         return None
-    return Amount(number.value, mark)
+    return Amount(number.value, mark, number.currency)
 
 
 def is_ambiguous(text: str) -> bool:

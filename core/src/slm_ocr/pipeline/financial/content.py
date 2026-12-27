@@ -5,7 +5,9 @@ from dataclasses import dataclass
 
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.pipeline.tables import tables_of
-from slm_ocr.result import ElementStatus, Result
+from slm_ocr.result import ElementStatus, ElementType, Result
+
+_HEADINGS = frozenset({ElementType.TITLE, ElementType.SECTION_HEADING})
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,9 @@ class Place:
 class TextBlock:
     place: Place
     text: str
+
+    heading: bool = False
+    """A title or a section's heading."""
 
 
 @dataclass(frozen=True)
@@ -40,5 +45,7 @@ def content_of(result: Result) -> list[Content]:
         if element.id in tables:
             content.append(TableBlock(place, tables[element.id]))
         elif element.status is ElementStatus.SUCCEEDED and element.text:
-            content.append(TextBlock(place, element.text))
+            content.append(
+                TextBlock(place, element.text, heading=element.type in _HEADINGS)
+            )
     return content

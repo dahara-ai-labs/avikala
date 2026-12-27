@@ -24,6 +24,7 @@ from slm_ocr.pipeline.financial.money import (
 from slm_ocr.pipeline.financial.statement_columns import (
     HEADING_SEARCH,
     Columns,
+    Heading,
     NotAStatementTableError,
     columns_of,
     heading_roles,
@@ -42,12 +43,24 @@ MAX_LINES = 20_000
 _MAX_TEXT_LINE = 200
 # Accounts in a document, and figures stated apart from the lines of one.
 _MAX_STATED = 100
+# Figures of rows of totals in an account.
+_MAX_TOTALS = 500
 # Labels in the text of a document; a longer search would take seconds.
 _MAX_LABELS = 2_000
 
 
 # What a column that says which side an amount is on may hold.
-_SIDES = {"CR": "CR", "C": "CR", "H": "CR", "DR": "DR", "D": "DR", "S": "DR"}
+_SIDES = {
+    "CR": "CR",
+    "C": "CR",
+    "H": "CR",
+    "BIJ": "CR",
+    "DR": "DR",
+    "D": "DR",
+    "S": "DR",
+    "AF": "DR",
+}
+_SIGNS = {"CR": 1, "DR": -1}
 
 
 class Kind(StrEnum):
@@ -59,6 +72,9 @@ class Kind(StrEnum):
 
     GAP = "gap"
     """Where transactions may be that were not read."""
+
+    BOUNDARY = "boundary"
+    """A heading between two tables: what follows may be of another account."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +98,19 @@ class Balance:
 
 
 @dataclass(frozen=True)
+class Figure:
+    """An amount of a line, in one column."""
+
+    column: int
+    value: Decimal
+    """As written."""
+
+    side: int = 0
+    """1 if marked ``CR``, -1 if ``DR``: what it then adds is not a matter of the
+    column or of the statement's convention."""
+
+
+@dataclass(frozen=True)
 class Entry:
     """A row of a table of transactions, or a balance stated in the text."""
 
@@ -93,24 +122,17 @@ class Entry:
     row: int | None = None
     """1 for the table's first row; ``None`` in text."""
 
-    paid_in: Decimal = Decimal(0)
-    paid_out: Decimal = Decimal(0)
-    unsigned: Decimal = Decimal(0)
-    """From a single column of amounts, with no ``CR`` or ``DR``: which way it
-    moves the balance is the statement's convention."""
-
-    side: int = 0
-    """In a single column of amounts, 1 if marked ``CR``, -1 if ``DR``."""
-
-    other_figures: bool = False
-    """It has a figure of money in a column that is not understood."""
+    figures: tuple[Figure, ...] = ()
+    """Its amounts that are not zero."""
 
     unreadable: bool = False
     """An amount of it could not be read."""
 
+    doubtful: bool = False
+    """It may be a row of totals and no transaction."""
+
     balance: Balance | None = None
     balance_unreadable: bool = False
-    amount_columns: tuple[int, ...] = ()
     balance_column: int | None = None
     label: str = ""
     """The words of the row, and its date."""
@@ -122,10 +144,6 @@ class Entry:
     closing: bool = False
     on_date: bool = False
     """A balance on a date, by its words neither brought nor carried."""
-
-    def movement(self, sign: int) -> Decimal:
-        """What the line adds to what the account's holder has."""
-        return self.paid_in - self.paid_out + sign * self.unsigned
 
 
 class Stated(StrEnum):
@@ -146,12 +164,15 @@ class StatedBalance:
 
 @dataclass(frozen=True)
 class StatedTotal:
-    money_in: bool
+    money_in: bool | None
+    """``None`` for a figure of a row of totals, whose column says which way."""
+
     value: Decimal
     place: Place
     table: int | None = None
     row: int | None = None
     column: int | None = None
+    """From 0."""
 
 
 @dataclass
@@ -163,6 +184,12 @@ class Account:
     charges: list[Decimal] = field(default_factory=list[Decimal])
     ended: bool = False
     """A closing balance has followed its lines."""
+
+    headings: dict[int, Heading] = field(default_factory=dict[int, Heading])
+    """What the headings say of each column of figures."""
+
+    currency: str = ""
+    """The one sign or code of its figures, where they show one."""
 
     def balances(self, which: Stated) -> list[StatedBalance]:
         return [stated for stated in self.stated if stated.which is which]
@@ -191,6 +218,10 @@ class Reading:
 
     too_large: bool = False
 
+    unproven_mark: bool = False
+    """No amount shows whether a mark parts thousands or decimals, and for one
+    of them it matters."""
+
     figures: list[str] = field(default_factory=list[str])
     """The amounts and balances as written."""
 
@@ -198,12 +229,6 @@ class Reading:
 def _speaks_of_a_balance(label: str) -> bool:
     name = words.normalised(label)
     return bool(words.BALANCE_WORD.search(name)) and "transfer" not in name
-
-
-def _is_money(text: str, mark: str | None) -> bool:
-    """Whether ``text`` is an amount written with its cents."""
-    amount = read_amount(text, mark)
-    return amount is not None and amount.value.as_tuple().exponent == -2
 
 
 def _balance_of(amount: Amount) -> Balance:
@@ -256,7 +281,7 @@ _AMOUNT = re.compile(
     (?: [0-9]{{1,3}} (?: [.,'\u2019 \u00a0\u2009\u202f] [0-9]{{2,3}} )* | [0-9]+ )
     [.,] [0-9]{{2}} (?![0-9]|[.,][0-9])
     \)? (?: \s? (?:EUR|€|GBP|£|USD|INR|CHF) )? \)?
-    (?: \s? (?: CR | DR | Cr | Dr | OD | H | S ) (?![A-Za-z]) )? -?
+    (?: \s? \(? (?: CR | DR | Cr | Dr | OD | H | S ) (?![A-Za-z]) \)? )? -?
     """,
     re.VERBOSE,
 )
@@ -353,6 +378,14 @@ class _Reader:
         self.entries = 0
         self.labels = 0
         self.dated: list[_Dated] = []
+        self.headings: set[str] = set()
+        self.boundary = False
+        self.pending = False
+        """The last heading was over transactions still to come."""
+
+        # Of each column, what its lines add up to and how many there are, since
+        # the table's start or its last total.
+        self.sums: dict[int, tuple[Decimal, int]] = {}
 
     def number(self, number: str) -> None:
         """Turn to the account of ``number``."""
@@ -369,7 +402,8 @@ class _Reader:
         self.new_account(number)
 
     def new_account(self, number: str | None) -> None:
-        self.account = Account(number)
+        # A new account within a table keeps that table's columns.
+        self.account = Account(number, headings=dict(self.account.headings))
         self.reading.accounts.append(self.account)
         self.reading.too_large |= len(self.reading.accounts) > _MAX_STATED
         self.columns = None
@@ -392,8 +426,21 @@ class _Reader:
         if words.CARD.search(text):
             self.reading.card = True
 
-    def text(self, place: Place, text: str) -> None:
+    def heading(self, text: str) -> None:
+        """A heading that may name another account: one not met before, as a
+        page's repeated one is, and over no kind of transaction."""
+        self.pending = bool(words.PENDING.search(text[:_MAX_TEXT_LINE]))
+        if self.pending or words.SECTION.search(text[:_MAX_TEXT_LINE]):
+            return
+        name = words.normalised(text[:_MAX_TEXT_LINE])
+        if name and name not in self.headings and len(self.headings) < _MAX_STATED:
+            self.headings.add(name)
+            self.boundary = True
+
+    def text(self, place: Place, text: str, *, heading: bool) -> None:
         self.note(text)
+        if heading:
+            self.heading(text)
         for line in text.split("\n"):
             if len(line) <= _MAX_TEXT_LINE and (
                 found := words.ACCOUNT_NUMBER.search(line)
@@ -535,6 +582,8 @@ class _Reader:
             for cell in row:
                 self.note(cell.text)
         self.tables += 1
+        if self.pending or words.PENDING.search(table.caption[:_MAX_TEXT_LINE]):
+            return
         try:
             columns = columns_of(table, rows, self.columns, self.mark)
         except NotAStatementTableError as other:
@@ -547,37 +596,44 @@ class _Reader:
             else:
                 self.summary(place, table, rows)
             return
+        self._belongs(columns, rows)
         self.columns = columns
-        self._lines(place, columns, rows[columns.header_rows :])
-
-    def _lines(self, place: Place, columns: Columns, rows: list[list[Cell]]) -> None:
-        # A column of money out that is written with a minus sign says by its
-        # sign what it says by its place.
-        absolute = {
-            column
-            for column in (*columns.out, *columns.into)
-            if _mostly_below_zero(rows, column, self.mark)
-        }
-        for number, row in enumerate(rows):
+        self.account.headings.update(columns.money)
+        self.sums = {}
+        for row in rows[columns.header_rows :]:
             # Headings repeated part-way down, as over a page break.
             if row and len(set(heading_roles(row, self.mark).values())) < 2:
-                edge = number in (0, len(rows) - 1)
-                self._row(place, columns, row, absolute, edge=edge)
+                self._row(place, columns, row, edge=row in (rows[-1], rows[0]))
+
+    def _belongs(self, columns: Columns, rows: list[list[Cell]]) -> None:
+        """Turn to another account for a table in another currency, and note a
+        heading since the account's last lines."""
+        wanted = {column for column, _ in columns.money} | {columns.balance}
+        currencies = {
+            amount.currency
+            for row in rows
+            for cell in row
+            if cell.column in wanted
+            and (amount := read_amount(cell.text, self.mark))
+            and amount.currency
+        }
+        if len(currencies) == 1:
+            [currency] = currencies
+            if self.account.currency not in ("", currency) and self.account.lines:
+                self.new_account(None)
+            self.account.currency = currency
+        if self.boundary and self.account.lines:
+            self.add(Entry(Kind.BOUNDARY))
+        self.boundary = False
 
     def _row(
-        self,
-        place: Place,
-        columns: Columns,
-        row: list[Cell],
-        absolute: set[int],
-        *,
-        edge: bool,
+        self, place: Place, columns: Columns, row: list[Cell], *, edge: bool
     ) -> None:
         amounts: dict[int, Amount] = {}
         unreadable: set[int] = set()
         labels: list[str] = []
-        other = False
         date = ""
+        wanted = {column for column, _ in columns.money} | {columns.balance}
         for cell in row:
             if is_blank(cell.text):
                 continue
@@ -585,7 +641,7 @@ class _Reader:
                 date = cell.text
             elif cell.column in (columns.mark, columns.balance_mark):
                 continue
-            elif cell.column in columns.money:
+            elif cell.column in wanted:
                 if amount := read_amount(cell.text, self.mark):
                     amounts[cell.column] = amount
                     self.reading.figures.append(cell.text)
@@ -595,13 +651,13 @@ class _Reader:
                     labels.append(cell.text)
             else:
                 labels.append(cell.text)
-                other |= not is_day(cell.text) and _is_money(cell.text, self.mark)
         label = " ".join(labels)
-        moving = set(columns.amounts) & {*amounts, *unreadable}
-        balance = amounts.get(columns.balance) if columns.balance is not None else None
+        balance = None
+        if columns.balance is not None:
+            balance = amounts.pop(columns.balance, None)
         balance_unreadable = columns.balance in unreadable
         number = row[0].row + 1
-        if not moving and balance is None and not balance_unreadable:
+        if not amounts and balance is None and not unreadable:
             # A heading stands alone in its row, unlike more of a description.
             if not date and sum(not is_blank(cell.text) for cell in row) == 1:
                 self._heading(label)
@@ -621,7 +677,6 @@ class _Reader:
             date=date,
         )
         kind = _label_of(label) if label else None
-        both = bool(moving & set(columns.out) and moving & set(columns.into))
         # At the head or foot of a table, a row with no date that speaks of a
         # balance is one that is carried, whatever its other words.
         if kind is None and edge and not date and _speaks_of_a_balance(label):
@@ -629,60 +684,105 @@ class _Reader:
         on_date = bool(_WHOLE_LABEL[_Label.DATED].fullmatch(words.normalised(label)))
         if on_date:
             kind = _Label.CARRY
-        if kind in (_Label.OPENING, _Label.CARRY, _Label.CLOSING):
-            if balance is None and not balance_unreadable:
-                # With no column of balances it stands among the amounts.
-                column = min(moving, default=None)
-                if column is None or column not in amounts:
-                    return
-                found = replace(
-                    found,
-                    balance=_balance_of(amounts[column]),
-                    balance_column=column + 1,
-                )
-            if on_date and self._starts_anew(found.balance):
-                self.new_account(None)
-                self.columns = columns
-            if kind is _Label.OPENING and found.balance is not None:
-                self.opening(found.balance)
-            self.add(
-                replace(
-                    found,
-                    carried=kind is _Label.CARRY,
-                    closing=kind is _Label.CLOSING,
-                    on_date=on_date,
-                )
-            )
-        elif not date and (
+        if kind is not None and kind in (_Label.OPENING, _Label.CARRY, _Label.CLOSING):
+            self._balance_row(found, kind, amounts, on_date=on_date)
+            return
+        headings = dict(columns.money)
+        sides = {
+            headings.get(column) for column, amount in amounts.items() if amount.value
+        }
+        total = bool(words.NAMES_A_TOTAL.search(label[:_MAX_TEXT_LINE])) or bool(
             words.TOTAL_ROW.fullmatch(words.normalised(label))
-            # No transaction is money both ways.
-            or both
-        ):
-            self._totals(found, columns, amounts)
-            if balance is not None:
+        )
+        both = {Heading.OUT, Heading.IN} <= sides
+        if not date and (total or both):
+            self._totals(found, headings, amounts)
+            if found.balance is not None:
                 self.add(replace(found, closing=True))
-        elif not moving:
-            self.add(found)
-        else:
-            paid_in, paid_out, unsigned, side = _moved(columns, row, amounts, absolute)
-            self.add(
-                replace(
-                    found,
-                    kind=Kind.LINE,
-                    paid_in=paid_in,
-                    paid_out=paid_out,
-                    unsigned=unsigned,
-                    side=side,
-                    other_figures=other,
-                    unreadable=bool(moving & unreadable),
-                    amount_columns=tuple(column + 1 for column in sorted(moving)),
-                )
+            return
+        side = _side_in(row, columns.mark)
+        figures = tuple(
+            Figure(column, amount.value, _SIGNS.get(side or amount.mark, 0))
+            for column, amount in sorted(amounts.items())
+            if amount.value
+        )
+        moving = set(headings) & unreadable
+        if not figures and not moving:
+            if found.balance is not None or balance_unreadable:
+                self.add(found)
+            return
+        doubtful = (
+            total
+            or both
+            # Figures with no date and no words are no transaction of their own.
+            or not (date or label)
+            or self._sums_the_rows_above(figures)
+        )
+        self.add(
+            replace(
+                found,
+                kind=Kind.LINE,
+                figures=figures,
+                unreadable=bool(moving),
+                doubtful=doubtful,
             )
+        )
+
+    def _sums_the_rows_above(self, figures: tuple[Figure, ...]) -> bool:
+        """Whether a figure is the sum of those above it, as a total is; and if
+        it is not, count it with them."""
+        for figure in figures:
+            added, count = self.sums.get(figure.column, (Decimal(0), 0))
+            if count >= 2 and added == figure.value:
+                return True
+        for figure in figures:
+            added, count = self.sums.get(figure.column, (Decimal(0), 0))
+            self.sums[figure.column] = (added + figure.value, count + 1)
+        return False
+
+    def _balance_row(
+        self,
+        found: Entry,
+        kind: _Label,
+        amounts: dict[int, Amount],
+        *,
+        on_date: bool,
+    ) -> None:
+        """A row that its label says states a balance."""
+        if found.balance is None and not found.balance_unreadable:
+            # With no column of balances it stands among the amounts.
+            if len(amounts) != 1:
+                return
+            [(column, amount)] = amounts.items()
+            found = replace(
+                found, balance=_balance_of(amount), balance_column=column + 1
+            )
+        if on_date and self._starts_anew(found.balance):
+            columns = self.columns
+            self.new_account(None)
+            self.columns = columns
+        if kind is _Label.OPENING and found.balance is not None:
+            self.opening(found.balance)
+        self.add(
+            replace(
+                found,
+                carried=kind is _Label.CARRY,
+                closing=kind is _Label.CLOSING,
+                on_date=on_date,
+            )
+        )
 
     def _starts_anew(self, balance: Balance | None) -> bool:
         """No page takes up another balance on a date than the one the page
         before it ended with: such a one is of another account."""
-        last = self.account.entries[-1] if self.account.entries else None
+        last = next(
+            (
+                entry
+                for entry in reversed(self.account.entries[-2:])
+                if entry.kind is not Kind.BOUNDARY
+            ),
+            None,
+        )
         return (
             last is not None
             and last.on_date
@@ -691,21 +791,28 @@ class _Reader:
             and last.balance != balance
         )
 
-    def _totals(self, row: Entry, columns: Columns, amounts: dict[int, Amount]) -> None:
-        """What a row of totals states under the columns of money in and out."""
+    def _totals(
+        self, row: Entry, headings: dict[int, Heading], amounts: dict[int, Amount]
+    ) -> None:
+        """What a row of totals states under the columns of money."""
+        self.sums = {}
         for column, amount in sorted(amounts.items()):
-            if column in columns.out or column in columns.into:
-                assert row.place is not None  # noqa: S101
-                self.account.totals.append(
-                    StatedTotal(
-                        column in columns.into,
-                        abs(amount.value),
-                        row.place,
-                        row.table,
-                        row.row,
-                        column + 1,
-                    )
+            if headings.get(column) is Heading.AMOUNT or not amount.value:
+                continue
+            assert row.place is not None  # noqa: S101
+            if len(self.account.totals) >= _MAX_TOTALS:
+                self.reading.too_large = True
+                return
+            self.account.totals.append(
+                StatedTotal(
+                    None,
+                    abs(amount.value),
+                    row.place,
+                    row.table,
+                    row.row,
+                    column,
                 )
+            )
 
     def _heading(self, label: str) -> None:
         """A row with no figure: a section's heading, or more of a description."""
@@ -713,37 +820,6 @@ class _Reader:
         # A card's number under a line says which card paid, not which account.
         if found and not found[0].lower().startswith("card"):
             self.number(found["number"])
-
-
-def _moved(
-    columns: Columns,
-    row: list[Cell],
-    amounts: dict[int, Amount],
-    absolute: set[int],
-) -> tuple[Decimal, Decimal, Decimal, int]:
-    """What a line's amounts say was paid in, paid out and either, and the side
-    that a single amount is marked with."""
-    paid_in = paid_out = unsigned = Decimal(0)
-    marked = 0
-    for column, amount in amounts.items():
-        value = abs(amount.value) if column in absolute else amount.value
-        if column in columns.out:
-            paid_out += value
-        elif column in columns.into:
-            paid_in += value
-        elif columns.unnamed and column in columns.unnamed:
-            unsigned += value if column == columns.unnamed[1] else -value
-        elif column == columns.amount:
-            side = _side_in(row, columns.mark) or amount.mark
-            if side == "CR":
-                marked = 1
-                paid_in += abs(amount.value)
-            elif side == "DR":
-                marked = -1
-                paid_out += abs(amount.value)
-            else:
-                unsigned += amount.value
-    return paid_in, paid_out, unsigned, marked
 
 
 def _side_in(row: list[Cell], column: int | None) -> str:
@@ -754,18 +830,6 @@ def _side_in(row: list[Cell], column: int | None) -> str:
     return _SIDES.get(written, "")
 
 
-def _mostly_below_zero(rows: list[list[Cell]], column: int, mark: str | None) -> bool:
-    values = [
-        amount.value
-        for row in rows
-        for cell in row
-        if cell.column == column
-        and (amount := read_amount(cell.text, mark))
-        and amount.value
-    ]
-    return 2 * sum(value < 0 for value in values) > len(values)
-
-
 def read_statement(content: Sequence[Content], mark: str | None) -> Reading:
     """What ``content`` holds of a statement, account by account, its amounts
     read with ``mark`` as the decimal mark."""
@@ -774,7 +838,7 @@ def read_statement(content: Sequence[Content], mark: str | None) -> Reading:
         if reader.reading.too_large:
             break
         if not isinstance(block, TableBlock):
-            reader.text(block.place, block.text)
+            reader.text(block.place, block.text, heading=block.heading)
         elif block.table is None:
             reader.reading.not_read.append(block.place.element_id)
             reader.add(Entry(Kind.GAP, block.place))
@@ -804,12 +868,10 @@ def _set_aside(account: Account, not_read: list[str]) -> None:
     account.entries = kept
 
 
-def readings(content: Sequence[Content]) -> list[Reading]:
-    """``content`` read with the decimal mark that its amounts show; where they
-    show none and a figure could be read either way, read both ways."""
+def reading_of(content: Sequence[Content]) -> Reading:
+    """``content`` read with the decimal mark that its amounts show."""
     first = read_statement(content, None)
     if mark := decimal_mark_in(first.figures):
-        return [read_statement(content, mark)]
-    if not any(map(is_ambiguous, first.figures)):
-        return [first]
-    return [read_statement(content, ","), read_statement(content, ".")]
+        return read_statement(content, mark)
+    first.unproven_mark = any(map(is_ambiguous, first.figures))
+    return first

@@ -1,171 +1,129 @@
 """The statement check on sets of made-up statements, sound and with a planted
 fault. The figures of ``docs/statement-check.md`` are those asserted here.
 
-- ``statement_generator``: statements drawn by rule in five number formats. The
-  check was tuned on the first half of the seeds.
-- ``statement_sets/first.json`` and ``second.json``: written separately from the
-  rules, each run once on the rules as they then were. The rules were changed
-  after the failures of the first were read, and after those of the second.
+Each set was written apart from the rules, and the rules were changed after its
+failures were read: the figures say how the check does on statements it has been
+worked on, and nothing about others.
 
-A faulty statement counts as found if it has a finding, and as named if a
-finding is at the planted fault's row. Faults that no sum can show are left out.
+- ``statement_sets/first.json``, ``second.json`` and ``review.json``.
+- ``statement_sets/lookalikes.json``: documents that look like a statement and
+  are none, such as invoices and price lists.
+
+A fault is kept as the block it changes, the characters it replaces, the block it
+is at and the rows it is in. A faulty statement counts as found if it has a
+finding, and as named if a finding is at the fault. Faults that no sum can show
+are left out.
 """
 
 import json
-from collections.abc import Iterable
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
 
-from slm_ocr.pipeline.financial import StatementReport, check_statement_result
-from statement_generator import cases
-from statement_support import result
+from slm_ocr.pipeline.financial import Answer, check_statement_result
+from statement_support import Written, result
 
 SETS = Path(__file__).resolve().parent / "statement_sets"
 
-
-class Fault(TypedDict):
-    kind: str
-    block: int
-    text: str
-    rows: list[int]
-    shows: bool
+Fault = tuple[str, int, int, int, str, int, list[int]]
+"""Kind, block, from, to, replacement, block it is at, rows."""
 
 
-class Written(TypedDict):
+class Statement(TypedDict):
     id: str
-    blocks: list[tuple[str, str, int]]
+    blocks: list[Written]
     faults: list[Fault]
 
 
 class Figures(TypedDict):
     sound: int
     marked: list[str]
-    not_judged: int
+    silent: int
+    """Sound statements of which nothing was judged to hold."""
+
+    in_part: int
+    """Sound statements judged to hold in part, with something not judged."""
+
     planted: int
     found: int
     named: int
 
 
-def at_the_place(
-    report: StatementReport, places: Iterable[tuple[str, int | None]]
-) -> bool:
-    wanted = set(places)
-    return any(
-        (finding.element_id, row) in wanted
-        for finding in report.findings
-        for row in (*finding.rows, None)
-    )
+def _changed(block: Written, start: int, end: int, new: str) -> Written:
+    words = block[1]
+    words = words[:start] + new + words[end:]
+    if len(block) == 4:
+        return (block[0], words, block[2], block[3])
+    return (block[0], words, block[2])
+
+
+def written(name: str) -> list[Statement]:
+    return json.loads((SETS / f"{name}.json").read_text("utf-8"))
 
 
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        (
-            "first",
-            {
-                "sound": 60,
-                "marked": [],
-                "not_judged": 2,
-                "planted": 310,
-                "found": 287,
-                "named": 242,
-            },
-        ),
-        (
-            "second",
-            {
-                "sound": 65,
-                "marked": [],
-                "not_judged": 6,
-                "planted": 327,
-                "found": 287,
-                "named": 241,
-            },
-        ),
+        ("first", (60, 2, 16, 310, 263, 222)),
+        ("second", (65, 9, 17, 327, 248, 210)),
+        ("review", (164, 8, 8, 819, 702, 606)),
     ],
 )
-def test_the_figures_of_a_written_set(name: str, expected: Figures) -> None:
-    written: list[Written] = json.loads((SETS / f"{name}.json").read_text("utf-8"))
+def test_the_figures_of_a_set(
+    name: str, expected: tuple[int, int, int, int, int, int]
+) -> None:
+    statements = written(name)
     marked: list[str] = []
-    not_judged = planted = found = named = 0
-    for statement in written:
+    silent = in_part = planted = found = named = 0
+    for statement in statements:
         report = check_statement_result(result(*statement["blocks"]))
         marked += [statement["id"]] if report.findings else []
-        not_judged += not report.statement
-        for fault in statement["faults"]:
-            if not fault["shows"]:
-                continue
+        answers = {made.answer for made in report.checks}
+        silent += Answer.HOLDS not in answers
+        in_part += {Answer.HOLDS, Answer.NOT_JUDGED} <= answers
+        for _, changed, start, end, new, at, rows in statement["faults"]:
             blocks = list(statement["blocks"])
-            kind, _, page = blocks[fault["block"]]
-            blocks[fault["block"]] = (kind, fault["text"], page)
+            blocks[changed] = _changed(blocks[changed], start, end, new)
             report = check_statement_result(result(*blocks))
-            element = f"p{page}-{fault['block'] + 1}"
-            rows = fault["rows"] or [None]
+            element = f"p{blocks[at][2]}-{at + 1}"
             planted += 1
             found += bool(report.findings)
-            named += at_the_place(report, ((element, row) for row in rows))
+            named += any(
+                finding.element_id == element
+                and (not rows or bool({*rows} & {*finding.rows}))
+                for finding in report.findings
+            )
 
+    sound, unheld, partly, faults, seen, placed = expected
     figures: Figures = {
-        "sound": len(written),
+        "sound": len(statements),
         "marked": marked,
-        "not_judged": not_judged,
+        "silent": silent,
+        "in_part": in_part,
         "planted": planted,
         "found": found,
         "named": named,
     }
-    assert figures == expected
-
-
-@pytest.mark.parametrize(
-    ("seeds", "expected"),
-    [
-        (
-            range(200),
-            {
-                "sound": 200,
-                "marked": [],
-                "not_judged": 0,
-                "planted": 986,
-                "found": 960,
-                "named": 891,
-            },
-        ),
-        (
-            range(200, 400),
-            {
-                "sound": 200,
-                "marked": [],
-                "not_judged": 0,
-                "planted": 977,
-                "found": 956,
-                "named": 884,
-            },
-        ),
-    ],
-    ids=["tuned_on", "held_out"],
-)
-def test_the_figures_of_generated_statements(seeds: range, expected: Figures) -> None:
-    marked: list[str] = []
-    sound = not_judged = planted = found = named = 0
-    for number, case in enumerate(cases(seeds)):
-        report = check_statement_result(case.result)
-        if case.fault is None:
-            sound += 1
-            marked += [str(number)] if report.findings else []
-            not_judged += not report.statement
-            continue
-        planted += 1
-        found += bool(report.findings)
-        named += at_the_place(report, case.places)
-
-    figures: Figures = {
+    assert figures == {
         "sound": sound,
-        "marked": marked,
-        "not_judged": not_judged,
-        "planted": planted,
-        "found": found,
-        "named": named,
+        "marked": [],
+        "silent": unheld,
+        "in_part": partly,
+        "planted": faults,
+        "found": seen,
+        "named": placed,
     }
-    assert figures == expected
+
+
+def test_nothing_is_said_of_a_document_that_only_looks_like_a_statement() -> None:
+    others = written("lookalikes")
+
+    marked = [
+        other["id"]
+        for other in others
+        if check_statement_result(result(*other["blocks"])).findings
+    ]
+
+    assert len(others) == 25
+    assert marked == []

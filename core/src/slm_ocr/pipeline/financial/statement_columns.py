@@ -1,9 +1,16 @@
-"""Which columns of a table are a statement's: by their headings, and in a table
-with none, by what they hold."""
+"""Which columns of a table are a statement's.
+
+The date, the balance and a column that says which side an amount is on are
+found by their headings or by what they hold. Every other column with figures of
+money in it is one that may move the balance. A heading suggests how, and the
+running balances prove it (``statement_check``), in whatever words the table is
+headed.
+"""
 
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from enum import IntEnum
 
 from slm_ocr.pipeline.financial import words
 from slm_ocr.pipeline.financial.money import read_amount
@@ -13,34 +20,27 @@ from slm_ocr.pipeline.table_grid import Cell, Table
 HEADING_SEARCH = 6
 
 
-_MONEY_ROLES = frozenset({"amount", "out", "in", "balance"})
+class Heading(IntEnum):
+    """What a heading says of a column of money."""
+
+    OUT = -1
+    UNKNOWN = 0
+    IN = 1
+    AMOUNT = 2
+    """Both ways, as the sign or mark of each figure says."""
 
 
 @dataclass(frozen=True)
 class Columns:
     header_rows: int
     count: int
-    date: int | None
+    date: int
     balance: int | None
-    out: tuple[int, ...]
-    into: tuple[int, ...]
-    amount: int | None
-    mark: int | None
+    money: tuple[tuple[int, Heading], ...]
+    """Each column of figures that may move the balance."""
+
+    mark: int | None = None
     balance_mark: int | None = None
-    unnamed: tuple[int, int] | None = None
-    """Money out and in of a table with no headings, as they most often are."""
-
-    @property
-    def amounts(self) -> tuple[int, ...]:
-        single = () if self.amount is None else (self.amount,)
-        return tuple(sorted({*self.out, *self.into, *single, *(self.unnamed or ())}))
-
-    @property
-    def money(self) -> frozenset[int]:
-        balance = () if self.balance is None else (self.balance,)
-        marks = (self.mark, self.balance_mark)
-        mark = (column for column in marks if column is not None)
-        return frozenset({*self.amounts, *balance, *mark})
 
 
 class NotAStatementTableError(Exception):
@@ -49,8 +49,13 @@ class NotAStatementTableError(Exception):
         self.schedule = schedule
 
 
+_ROLES = {"out": Heading.OUT, "in": Heading.IN, "amount": Heading.AMOUNT}
+_SIDE = re.compile(r"(?:S|H|D|C|CR|DR|AF|BIJ)\.?", re.IGNORECASE)
+
+
 def _role(heading: str) -> str | None:
-    """What a column headed ``heading`` holds."""
+    """What a column headed ``heading`` holds; ``reference`` for one that numbers
+    or names."""
     name = words.normalised(heading)
     if words.BALANCE_MARK_COLUMN.search(name):
         return "balance_mark"
@@ -64,7 +69,7 @@ def _role(heading: str) -> str | None:
         return "amount"
     amount = words.AMOUNT_COLUMN.search(name)
     if words.REFERENCE_COLUMN.search(name) and not amount:
-        return None
+        return "reference"
     if words.DATE_COLUMN.search(name):
         return "date"
     for role, pattern in (("out", words.OUT_COLUMN), ("in", words.IN_COLUMN)):
@@ -85,12 +90,22 @@ def is_date(text: str) -> bool:
     return found is not None and found.end() >= len(text.strip().rstrip("."))
 
 
-# A day and a month with no year, which only a column headed as dates makes one.
+# A day and a month with no year, which only a column of dates makes one.
 _DAY_AND_MONTH = re.compile(r"[0-3]?[0-9][./-][0-3]?[0-9]\.?")
 
 
 def is_day(text: str) -> bool:
     return is_date(text) or _DAY_AND_MONTH.fullmatch(text.strip()) is not None
+
+
+def is_money(text: str, mark: str | None) -> bool:
+    """Whether ``text`` is a figure of money: written with its cents, or with its
+    thousands parted, or in a document that writes no cents any amount."""
+    if is_date(text) or (amount := read_amount(text, mark)) is None:
+        return False
+    cents = amount.value.as_tuple().exponent == -2
+    grouped = re.search(r"[0-9][.,'\u00a0\u2009\u202f ][0-9]{3}(?![0-9])", text)
+    return mark is None or cents or grouped is not None
 
 
 def heading_roles(row: Sequence[Cell], mark: str | None) -> dict[int, str]:
@@ -107,6 +122,24 @@ def heading_roles(row: Sequence[Cell], mark: str | None) -> dict[int, str]:
     }
 
 
+def _headings(rows: list[list[Cell]], mark: str | None) -> tuple[dict[int, str], int]:
+    """The role of each column that a heading names, and the rows of headings."""
+    roles: dict[int, str] = {}
+    header_rows = 0
+    for number, row in enumerate(rows[:HEADING_SEARCH]):
+        found = heading_roles(row, mark)
+        named = {role for role in found.values() if role != "reference"}
+        # One column of money under a heading is enough where the dates show
+        # themselves.
+        alone = number == 0 and bool(named & {*_ROLES, "balance"})
+        if len(named) >= 2 or alone or (roles and found):
+            roles |= found
+            header_rows = number + 1
+        elif roles:
+            break
+    return roles, header_rows
+
+
 def columns_of(
     table: Table,
     rows: list[list[Cell]],
@@ -114,67 +147,102 @@ def columns_of(
     mark: str | None,
 ) -> Columns | None:
     """The columns of a table of transactions; ``None`` if it is not one."""
-    roles: dict[int, str] = {}
-    header_rows = 0
-    for number, row in enumerate(rows[:HEADING_SEARCH]):
-        found = heading_roles(row, mark)
-        # One column of money under a heading is enough where the dates show
-        # themselves.
-        alone = number == 0 and bool(_MONEY_ROLES & set(found.values()))
-        if len(set(found.values())) >= 2 or alone or (roles and found):
-            roles |= found
-            header_rows = number + 1
-        elif roles:
-            break
-    if not roles:
-        if before is not None and before.count == table.column_count:
-            return replace(before, header_rows=0)
-        return _from_content(table, rows, mark)
+    roles, header_rows = _headings(rows, mark)
+    if not roles and before is not None and before.count == table.column_count:
+        return _continued(before, rows, mark)
     headings = " ".join(cell.text.lower() for row in rows[:header_rows] for cell in row)
     if "interest" in headings and ("principal" in headings or "capital" in headings):
         raise NotAStatementTableError(schedule=True)
     if words.NOT_A_STATEMENT.search(headings):
         raise NotAStatementTableError(schedule=False)
 
-    def of(role: str) -> tuple[int, ...]:
-        return tuple(sorted(column for column, held in roles.items() if held == role))
+    def of(role: str) -> list[int]:
+        return sorted(column for column, held in roles.items() if held == role)
 
-    out, into = of("out"), of("in")
-    # Of two columns of amounts, the account's own is the one filled in on every
-    # line; another holds what some lines were before conversion.
-    amounts = () if out and into else of("amount")
-    amounts = tuple(
-        sorted(amounts, key=lambda column: _filled(rows[header_rows:], column))
-    )
-    balances, marks = of("balance"), of("mark")
-    date = of("date")[0] if of("date") else _date_column(table, rows[header_rows:])
-    if date is None or not (out or into or amounts):
+    body = rows[header_rows:]
+    filled, money, side = _contents(table.column_count, body, mark)
+    date = of("date")[0] if of("date") else _date_column(table.column_count, body)
+    if date is None:
+        return None
+    marks = of("mark") or [
+        column
+        for column in range(table.column_count)
+        if filled[column] >= 2 and side[column] == filled[column]
+    ]
+    balance_marks = of("balance_mark")
+    taken = {date, *of("date"), *of("reference"), *marks, *balance_marks}
+    columns = [
+        column
+        for column in range(table.column_count)
+        if column not in taken
+        and (roles.get(column) in _ROLES or money[column])
+        and not _is_column_of_days(body, column)
+    ]
+    balance = of("balance")[-1] if of("balance") else None
+    headed = {roles.get(column) for column in columns} & {*_ROLES}
+    if balance is None and len(columns) >= 2 and not headed:
+        # Headed in words that are not known: the last column of figures, if it
+        # goes down the table as a balance does.
+        dated = sum(any(cell.column == date for cell in row) for row in body)
+        if 2 * money[columns[-1]] > dated:
+            balance = columns[-1]
+    columns = [column for column in columns if column != balance]
+    named = bool(of("balance") or headed)
+    if balance is not None and not columns:
+        # A list of balances, as of each day's end, with no transaction of its
+        # own.
+        raise NotAStatementTableError(schedule=False)
+    if not columns or not (named or balance is not None):
         return None
     return Columns(
         header_rows=header_rows,
         count=table.column_count,
         date=date,
-        balance=balances[-1] if balances else None,
-        out=out,
-        into=into,
-        amount=amounts[-1] if amounts else None,
+        balance=balance,
+        money=tuple(
+            (column, _ROLES.get(roles.get(column, ""), Heading.UNKNOWN))
+            for column in columns
+        ),
         mark=marks[0] if marks else None,
-        balance_mark=of("balance_mark")[0] if of("balance_mark") else None,
+        balance_mark=balance_marks[0] if balance_marks else None,
     )
 
 
-def _filled(rows: list[list[Cell]], column: int) -> int:
-    return sum(
-        cell.column == column and not is_blank(cell.text)
-        for row in rows
-        for cell in row
+def _continued(before: Columns, rows: list[list[Cell]], mark: str | None) -> Columns:
+    """The columns of the table before, for one that goes on with it: and any
+    that has its first figures here."""
+    known = {before.date, before.balance, before.mark, before.balance_mark}
+    known.update(column for column, _ in before.money)
+    _, money, _ = _contents(before.count, rows, mark)
+    added = (
+        (column, Heading.UNKNOWN)
+        for column in range(before.count)
+        if column not in known
+        and money[column]
+        and not _is_column_of_days(rows, column)
     )
+    return replace(before, header_rows=0, money=tuple(sorted((*before.money, *added))))
 
 
-def _date_column(table: Table, body: list[list[Cell]]) -> int | None:
+def _contents(
+    width: int, rows: list[list[Cell]], mark: str | None
+) -> tuple[list[int], list[int], list[int]]:
+    """For each column, its cells that are filled, that hold money and that say
+    a side."""
+    filled, money, side = [0] * width, [0] * width, [0] * width
+    for row in rows:
+        for cell in row:
+            if is_blank(cell.text):
+                continue
+            filled[cell.column] += 1
+            money[cell.column] += is_money(cell.text, mark)
+            side[cell.column] += _SIDE.fullmatch(cell.text.strip()) is not None
+    return filled, money, side
+
+
+def _date_column(width: int, body: list[list[Cell]]) -> int | None:
     """The first column most of whose cells are dates."""
-    dates = [0] * table.column_count
-    filled = [0] * table.column_count
+    dates, filled = [0] * width, [0] * width
     for row in body:
         for cell in row:
             if not is_blank(cell.text):
@@ -190,39 +258,19 @@ def _date_column(table: Table, body: list[list[Cell]]) -> int | None:
     )
 
 
-def _from_content(
-    table: Table, rows: list[list[Cell]], mark: str | None
-) -> Columns | None:
-    """The columns of a table with no headings: a date, one or two of amounts and
-    a balance, which is taken to be the last."""
-    date = _date_column(table, rows)
-    if date is None or len(rows) < 3:
-        return None
-    amounts = [0] * table.column_count
-    filled = [0] * table.column_count
-    for row in rows:
-        for cell in row:
-            if cell.column != date and not is_blank(cell.text):
-                filled[cell.column] += 1
-                amounts[cell.column] += read_amount(cell.text, mark) is not None
-    numeric = [
-        column
-        for column, count in enumerate(amounts)
-        if count and 2 * count > filled[column]
+def _is_column_of_days(body: list[list[Cell]], column: int) -> bool:
+    """Whether every cell of a column is a day and a month, as a value date is
+    written: no amount of money starts with a zero."""
+    texts = [
+        cell.text.strip()
+        for row in body
+        for cell in row
+        if cell.column == column and not is_blank(cell.text)
     ]
-    if len(numeric) not in (2, 3):
-        return None
-    *moving, balance = numeric
-    return Columns(
-        header_rows=0,
-        count=table.column_count,
-        date=date,
-        balance=balance,
-        out=(),
-        into=(),
-        amount=moving[0] if len(moving) == 1 else None,
-        mark=None,
-        unnamed=(moving[0], moving[1]) if len(moving) == 2 else None,
+    return (
+        bool(texts)
+        and all(_DAY_AND_MONTH.fullmatch(text) for text in texts)
+        and any(text.startswith("0") and text[1:2].isdigit() for text in texts)
     )
 
 

@@ -14,7 +14,8 @@ DATE_COLUMN = re.compile(
     r"|posted)\b|\bvalue dt\b"
 )
 MARK_COLUMN = re.compile(
-    r"\b(?:dr ?/ ?cr|cr ?/ ?dr|d ?/ ?c|s ?/ ?h|dr or cr)\b|\Asens\Z"
+    r"\b(?:dr ?/ ?cr|cr ?/ ?dr|d ?/ ?c|s ?/ ?h|dr or cr|af ?/ ?bij|bij ?/ ?af)\b"
+    r"|\Asens\Z"
 )
 # The column that says which side each balance is on.
 BALANCE_MARK_COLUMN = re.compile(
@@ -45,6 +46,26 @@ BALANCE_WORD = re.compile(
     r"\b(?:balance|[a-zäöü]*saldo|solde|report|übertrag|kontostand|forward"
     r"|[bc] ?/ ?f)\b"
 )
+# A label that names a total, so that its row may be one and not a transaction.
+NAMES_A_TOTAL = re.compile(
+    r"\b(?:sub[ -]?|sous[ -]?)?totals?\b|\btotaux\b|\btotale?s?\b|summe|total\b"
+    r"|\bsum\b",
+    re.IGNORECASE,
+)
+# A heading over transactions that no balance includes yet.
+PENDING = re.compile(
+    r"\bpending\b|not yet (?:billed|posted|charged)|\bupcoming\b|\bscheduled\b"
+    r"|vorgemerkt|vormerk|noch nicht gebucht|en attente|\bà venir\b|pendientes?\b"
+    r"|\bpróxim",
+    re.IGNORECASE,
+)
+# A heading over a kind of transaction, which starts no other account.
+SECTION = re.compile(
+    r"\b(?:payments?|purchases?|credits?|debits?|deposits?|withdrawals?|fees?"
+    r"|interest|charges?|checks?|transactions?|activity|history|details?"
+    r"|continued|suite|umsätze|zahlungen|entgelte|opérations|paiements|achats)\b",
+    re.IGNORECASE,
+)
 # A balance that is not the account's, so that its column is left alone.
 NOT_THE_BALANCE = re.compile(r"\b(?:available|average|minimum|disponible|verfügbar)\b")
 # Headings of tables whose balances do not follow from one amount a line.
@@ -58,7 +79,6 @@ _DATE_WORDS = (
     r"|fév|mars|avr|juin|juil|août|ene|abr|ago|dic|gen|mag|giu|lug|set|ott|mrt|mei)"
     r"[a-zéûä]*\.?"
 )
-MONTH = re.compile(rf"\b{_DATE_WORDS}", re.IGNORECASE)
 _DAY = r"(?<![0-9.,])(?:0?[1-9]|[12][0-9]|3[01])"
 _MONTH_NUMBER = r"(?:0?[1-9]|1[0-2])"
 DATES = re.compile(
@@ -86,7 +106,8 @@ OPENING = (
     r"|from (?:your )?(?:last|previous) statement)"
     r"|(?:(?:dein|ihr) )?(?:alter|anfangs) ?(?:konto)?(?:stand|saldo)"
     r"|(?:kontostand|saldo) alt"
-    r"|saldo der letzten abrechnung|montant dû au relevé précédent"
+    r"|saldo (?:der )?letzten? abrechnung|montant dû au relevé précédent"
+    r"|anfangsbestand"
     r"|vortrag aus (?:dem )?vormonat"
     r"|solde (?:précédent|initial|d'ouverture)"
     r"|ancien solde(?: (?:créditeur|débiteur))?"
@@ -109,7 +130,7 @@ CLOSING = (
     r"|(?:kontostand|saldo) neu"
     r"|nouveau solde(?: (?:créditeur|débiteur))?|solde (?:final|de clôture)"
     r"|nouveau montant dû|new balance to pay|zu zahlender betrag"
-    r"|solde (?:en|à la) fin de (?:la )?période"
+    r"|solde (?:en|à la) fin de (?:la )?période|endbestand"
     r"|saldo (?:final|finale)|(?:nieuw|eind) ?saldo"
 )
 
@@ -160,7 +181,7 @@ FILLER = re.compile(
 )
 
 CARD = re.compile(
-    r"\b(?:credit card|card statement|card ending|card number|credit limit"
+    r"\b(?:credit card|charge card|card statement|card ending|card number|credit limit"
     r"|minimum payment|kreditkarte[a-zäöü]*|carte de crédit|tarjeta"
     r"|carta di credito)\b",
     re.IGNORECASE,
