@@ -13,6 +13,7 @@ from filelock import FileLock
 from slm_ocr_modal import budget
 from slm_ocr_modal.budget import (
     BillingSpendReader,
+    Budget,
     Guard,
     LedgerSpendReader,
     RefusedError,
@@ -117,7 +118,9 @@ def test_a_failed_billing_read_refuses_and_reads_nothing_else(ledger: Path) -> N
     def failing(cycle: datetime) -> Summary:
         raise ConnectionError("cannot reach someone's workspace")
 
-    stand_in = Guard(ledger, BillingSpendReader(failing), clock=Clock())
+    stand_in = Guard(
+        ledger, BillingSpendReader(failing), budget=Budget(Decimal(50)), clock=Clock()
+    )
 
     with pytest.raises(RefusedError, match="ConnectionError") as refused:
         stand_in.admit("engine", Decimal(1), LIMIT)
@@ -126,7 +129,9 @@ def test_a_failed_billing_read_refuses_and_reads_nothing_else(ledger: Path) -> N
 
 def test_the_billing_reader_refuses_a_missing_ledger(tmp_path: Path) -> None:
     billing = Billing()
-    stand_in = Guard(tmp_path / "none.json", BillingSpendReader(billing))
+    stand_in = Guard(
+        tmp_path / "none.json", BillingSpendReader(billing), budget=Budget(Decimal(50))
+    )
 
     with pytest.raises(RefusedError, match="--create-ledger"):
         stand_in.admit("engine", Decimal(1), LIMIT)
@@ -137,7 +142,9 @@ def test_the_ledger_reader_refuses_without_an_outside_spend_figure(
 ) -> None:
     # Last month's figure does not stand for this month's.
     record_outside_spend(ledger, Decimal(0), NOW - 30 * DAY)
-    stand_in = Guard(ledger, LedgerSpendReader(), clock=Clock())
+    stand_in = Guard(
+        ledger, LedgerSpendReader(), budget=Budget(Decimal(50)), clock=Clock()
+    )
 
     with pytest.raises(RefusedError) as refused:
         stand_in.admit("engine", Decimal(1), LIMIT)
@@ -149,7 +156,12 @@ def test_the_ledger_reader_refuses_without_an_outside_spend_figure(
 
 
 def test_the_ledger_reader_refuses_a_missing_ledger(tmp_path: Path) -> None:
-    stand_in = Guard(tmp_path / "none.json", LedgerSpendReader(), clock=Clock())
+    stand_in = Guard(
+        tmp_path / "none.json",
+        LedgerSpendReader(),
+        budget=Budget(Decimal(50)),
+        clock=Clock(),
+    )
 
     with pytest.raises(RefusedError, match="--create-ledger"):
         stand_in.admit("engine", Decimal(1), LIMIT)
@@ -158,7 +170,9 @@ def test_the_ledger_reader_refuses_a_missing_ledger(tmp_path: Path) -> None:
 def test_the_ledger_sums_the_launches_and_the_outside_spend(ledger: Path) -> None:
     record_outside_spend(ledger, Decimal("40"), NOW)
     clock = Clock()
-    stand_in = Guard(ledger, LedgerSpendReader(), clock=clock)
+    stand_in = Guard(
+        ledger, LedgerSpendReader(), budget=Budget(Decimal(50)), clock=clock
+    )
 
     stand_in.end(stand_in.admit("engine", Decimal(2), LIMIT))
     stand_in.admit("engine", Decimal(2), LIMIT)
@@ -172,7 +186,9 @@ def test_the_ledger_sums_the_launches_and_the_outside_spend(ledger: Path) -> Non
 def test_a_new_month_starts_the_ledger_afresh(ledger: Path) -> None:
     clock = Clock()
     record_outside_spend(ledger, Decimal("40"), NOW)
-    stand_in = Guard(ledger, LedgerSpendReader(), clock=clock)
+    stand_in = Guard(
+        ledger, LedgerSpendReader(), budget=Budget(Decimal(50)), clock=clock
+    )
     stand_in.end(stand_in.admit("engine", Decimal(4), LIMIT))
     with pytest.raises(RefusedError):
         stand_in.admit("engine", Decimal(4), LIMIT)
@@ -214,7 +230,9 @@ def test_a_lock_that_stays_held_refuses(
     ledger: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(budget, "LOCK_TIMEOUT_SECONDS", 0.1)
-    stand_in = Guard(ledger, BillingSpendReader(Billing()), clock=Clock())
+    stand_in = Guard(
+        ledger, BillingSpendReader(Billing()), budget=Budget(Decimal(50)), clock=Clock()
+    )
 
     with (
         FileLock(f"{ledger}.lock"),
@@ -236,4 +254,6 @@ def test_an_unreadable_ledger_refuses_with_either_reader(
     ledger.write_text("not a ledger")
 
     with pytest.raises(RefusedError, match="cannot be read"):
-        Guard(ledger, reader, clock=Clock()).admit("engine", Decimal(1), LIMIT)
+        Guard(ledger, reader, budget=Budget(Decimal(50)), clock=Clock()).admit(
+            "engine", Decimal(1), LIMIT
+        )
