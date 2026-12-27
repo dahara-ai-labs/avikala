@@ -88,4 +88,4 @@ Given by the owner on 2026-12-27.
 
 - Side by side has less of the desk's character than one at a time.
 - On a phone a mark's panel takes about half of the screen.
-- Not yet tried: a screen reader, Safari and Firefox. Tasks 14.2 and 14.10 do so.
+- Not yet tried: a screen reader; task 14.10 does so. The app's frame runs in the WebKit and Firefox that its tests drive (14.2); the design's screens were not tried in either, and Safari itself not at all.

@@ -656,9 +656,10 @@ and not for commercial use:
 
 ---
 
-The app's design in clients/app/design/fonts/ includes two typefaces, unmodified,
-in the Latin subset of the npm packages named here, each with its licence beside
-it, the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+The app (clients/app/) ships two typefaces, unmodified, in the latin and
+latin-ext files of the npm packages named here, each with its licence beside it,
+the SIL Open Font License, Version 1.1 (https://openfontlicense.org). Its
+clickable design uses the same files. A test compares each with its package.
 
 Redaction, in its regular cut and the cuts 35, 50 and 70:
 
@@ -666,14 +667,22 @@ Redaction, in its regular cut and the cuts 35, 50 and 70:
     (https://github.com/jeremymickel/Redaction)
     from @fontsource/redaction, @fontsource/redaction-35,
     @fontsource/redaction-50 and @fontsource/redaction-70, version 6.0.0
-    clients/app/design/fonts/LICENSE-Redaction.txt
+    clients/app/src/slm_ocr_app/web/fonts/LICENSE-Redaction.txt
 
 Atkinson Hyperlegible Next, in the weights 400, 500 and 600:
 
     Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
     (https://github.com/googlefonts/atkinson-hyperlegible-next)
     from @fontsource/atkinson-hyperlegible-next, version 6.0.0
-    clients/app/design/fonts/LICENSE-Atkinson-Hyperlegible-Next.txt
+    clients/app/src/slm_ocr_app/web/fonts/LICENSE-Atkinson-Hyperlegible-Next.txt
+
+---
+
+lit-html 3.3.3, by Google LLC, BSD 3-Clause License, in the app: the file
+lit-html.js of the npm package, byte for byte, with its licence beside it, in
+clients/app/src/slm_ocr_app/web/vendor/lit-html/:
+
+    https://github.com/lit/lit
 
 ---
 
