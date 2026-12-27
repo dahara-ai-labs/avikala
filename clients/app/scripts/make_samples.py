@@ -1405,9 +1405,12 @@ def documents(sample: Sample) -> dict[str, Json]:
 
 
 def corrections(document: bytes, files: dict[str, Json]) -> Json:
-    """What a person might have put right in the statement."""
+    """What a person might have put right in the statement. The result it names
+    is its pages' files as they are written, as the app takes it."""
     pages = [
-        to_json(value) for name, value in files.items() if name.startswith("pages/")
+        to_json(value) + "\n"
+        for name, value in files.items()
+        if name.startswith("pages/")
     ]
     digit = files["pages/1.json"]["findings"][0]
     lost = files["pages/2.json"]["findings"][0]

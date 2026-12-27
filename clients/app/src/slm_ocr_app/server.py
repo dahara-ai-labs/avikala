@@ -16,9 +16,10 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 
 from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr_app import documents, findings
+from slm_ocr_app import corrections, documents, findings
 from slm_ocr_app import engine as engines
 from slm_ocr_app.guards import AnswerHeaders, Guard
+from slm_ocr_app.keep import Keep
 from slm_ocr_app.pictures import Pictures
 from slm_ocr_app.shapes import Engine, Limits, State
 from slm_ocr_app.sources import Source
@@ -66,6 +67,7 @@ def create_app(
     port: int,
     token: str,
     engine: engines.EngineAddress,
+    folder: Path,
     web: Path = WEB,
     samples: Path = SAMPLES,
     opened: Files | None = None,
@@ -74,7 +76,8 @@ def create_app(
     check_time_limit: float = findings.TIME_LIMIT,
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``,
-    holding the samples and the document and result of ``opened``, if given.
+    holding the samples and the document and result of ``opened``, if given,
+    and keeping what a person puts in under ``folder``.
     ``say`` is told why a document was not opened, and why a check did not run.
     ``checks`` are the app's own unless given."""
     files = page_files(web)
@@ -129,6 +132,7 @@ def create_app(
     routes = [
         Route("/api/state", state),
         *documents.routes(sources),
+        *corrections.routes(sources, corrections.Corrections(Keep(folder)), say=say),
         Route("/{path:path}", page),
     ]
 

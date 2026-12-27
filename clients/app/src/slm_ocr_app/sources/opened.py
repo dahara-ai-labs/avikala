@@ -27,9 +27,11 @@ from slm_ocr_app.shapes import (
     Error,
     ErrorCode,
     Listed,
+    MathRun,
     Page,
+    TextBlock,
 )
-from slm_ocr_app.sources import Picture, PictureError
+from slm_ocr_app.sources import AsRead, Picture, PictureError
 
 _MIB = 1024**2
 
@@ -62,6 +64,10 @@ class _Ready:
     pages: list[Page]
     """What was read on each, without its findings."""
     marked: findings.Marked
+    result: str
+    """``sha256:`` and the hash of the result."""
+    sources: dict[tuple[str, int], str]
+    """See ``AsRead``."""
 
 
 def _mib(size: int) -> str:
@@ -164,6 +170,21 @@ def _read_pages(result: Result) -> list[Page]:
     return [page_of(number, one) for number, one in enumerate(by_page(result), 1)]
 
 
+def _sources(result: Result, pages: list[Page]) -> dict[tuple[str, int], str]:
+    """The text of each element whose block of runs does not give it: one with
+    math, whose delimiters the runs leave out."""
+    texts = {element.id: element.text for element in result.elements}
+    return {
+        (element.id, number): text
+        for page in pages
+        for element in page.elements
+        for number, block in enumerate(element.blocks, 1)
+        if isinstance(block, TextBlock)
+        and any(isinstance(run, MathRun) for run in block.runs)
+        and (text := texts[element.id]) is not None
+    }
+
+
 def _pages(count: int) -> str:
     return f"{count} page" if count == 1 else f"{count} pages"
 
@@ -221,7 +242,9 @@ class Opened:
             self._say(f"slm-ocr app: not opened: {said}")
             return refused.error
         marked = await self._checker.run(self._files.result, sha256, size, pages)
-        return _Ready(document, pages, marked)
+        return _Ready(
+            document, pages, marked, f"sha256:{sha256}", _sources(result, pages)
+        )
 
     async def _found(self, patience: float | None = None) -> _Ready | Error | None:
         """What opening it came to, or ``None`` if it has not yet."""
@@ -274,6 +297,18 @@ class Opened:
             return None
         marked = found.marked.of_page(number)
         return found.pages[number - 1].model_copy(update={"findings": marked})
+
+    async def as_read(self) -> AsRead | None:
+        found = await self._found()
+        if not isinstance(found, _Ready):
+            return None
+        pages = [
+            page.model_copy(update={"findings": found.marked.of_page(page.number)})
+            for page in found.pages
+        ]
+        return AsRead(
+            f"sha256:{found.document.sha256}", found.result, pages, found.sources
+        )
 
     async def picture(self, number: int, width: int | None) -> Picture | None:
         found = await self._found()

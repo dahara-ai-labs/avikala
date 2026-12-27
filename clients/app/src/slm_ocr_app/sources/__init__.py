@@ -2,7 +2,8 @@
 interface; behind it is a source for each way a document got here: an opened
 result, a recording, and from 14.5 the library that reads here."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from slm_ocr_app.shapes import Document, Listed, Page
@@ -24,6 +25,23 @@ class PictureError(Exception):
         self.reason: Literal["gone", "changed", "failed"] = reason
 
 
+@dataclass(frozen=True)
+class AsRead:
+    """A document as it was read, which is what corrections are of."""
+
+    document: str
+    """``sha256:`` and the hash of the document."""
+    result: str
+    """``sha256:`` and the hash of its result: another reading has another."""
+    pages: Sequence[Page]
+    """In order, with their elements and findings."""
+    sources: Mapping[tuple[str, int], str] = field(
+        default_factory=dict[tuple[str, int], str]
+    )
+    """By element ID and block, the source form of a block of text whose runs do
+    not give it, as of one with math in it."""
+
+
 class Source(Protocol):
     """One document. Pages are counted from 1."""
 
@@ -39,6 +57,11 @@ class Source(Protocol):
 
     async def page(self, number: int) -> Page | None:
         """What was read on a page, or ``None`` for a page it does not have."""
+        ...
+
+    async def as_read(self) -> AsRead | None:
+        """What was read, once it is, or ``None`` if the document is not
+        read."""
         ...
 
     async def picture(self, number: int, width: int | None) -> Picture | None:

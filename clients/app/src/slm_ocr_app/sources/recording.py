@@ -2,10 +2,11 @@
 and the demo. ``document.json``, then ``pages/{n}.json`` with each page's picture
 beside it."""
 
+import hashlib
 from pathlib import Path
 
 from slm_ocr_app.shapes import Document, Listed, Page
-from slm_ocr_app.sources import Picture
+from slm_ocr_app.sources import AsRead, Picture
 
 SAMPLES = Path(__file__).resolve().parents[3] / "samples"
 """The sample recordings of a checkout. An installed package has none."""
@@ -51,6 +52,21 @@ class Recording:
         if not path.is_file():
             return None
         return Page.model_validate_json(path.read_bytes(), strict=True)
+
+    async def as_read(self) -> AsRead | None:
+        """Its own answers, whose files stand for a result's: the hash of the
+        result is that of its pages' files, in order."""
+        pages: list[Page] = []
+        result = hashlib.sha256()
+        for one in self._document().pages:
+            data = (self._folder / "pages" / f"{one.number}.json").read_bytes()
+            result.update(data)
+            pages.append(Page.model_validate_json(data, strict=True))
+        path = self._folder / "document.pdf"
+        if not path.is_file():
+            path = self._folder / "document.json"
+        document = hashlib.sha256(path.read_bytes()).hexdigest()
+        return AsRead(f"sha256:{document}", f"sha256:{result.hexdigest()}", pages)
 
     async def picture(self, number: int, width: int | None) -> Picture | None:
         """The picture as it was recorded, whatever the width asked for."""
