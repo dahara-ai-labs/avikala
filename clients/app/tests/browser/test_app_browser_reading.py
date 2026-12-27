@@ -464,6 +464,34 @@ def test_a_refusal_is_said_in_words(
     assert tab.violations() == []
 
 
+def test_back_leads_home_from_a_refusal(open_tab: Open) -> None:
+    whole = [{"open": True}, *a_page(1), {"finish": True}]
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        here = page.get_by_role("heading", name="Drop a document here.")
+        refused = page.get_by_role("alert")
+
+        # Two refusals, one after the other, are one step back from home.
+        for name in ("figures.xlsx", "letters.docx"):
+            drop(page, (name, b"not a document"))
+            expect(refused).to_contain_text(name)
+        page.go_back()
+        expect(here).to_be_visible()
+        expect(refused).to_have_count(0)
+        assert page.url == f"{app.origin}/"
+
+        # Dropped over a document: home too, not the document left behind.
+        drop(page, ("one.pdf", scripted(whole)))
+        expect(dock_heading(page)).to_have_text(SOUND)
+        drop(page, ("figures.xlsx", b"not a document"))
+        expect(refused).to_contain_text("figures.xlsx")
+        page.go_back()
+        expect(here).to_be_visible()
+        expect(refused).to_have_count(0)
+    assert [one for one in tab.errors if "status of" not in one] == []
+
+
 def test_a_file_too_large_is_refused_before_it_is_sent(
     open_tab: Open, browser_name: str
 ) -> None:

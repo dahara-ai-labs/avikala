@@ -52,7 +52,12 @@ const taking = intake({
     }
     return most;
   },
-  changed: (state) => home?.taking(state),
+  changed: (state) => {
+    // A refusal has a place of its own in the history, so that Back leads home.
+    if (state.refused.length && !wanted() && !history.state?.refused)
+      history.pushState({ refused: true }, "");
+    home?.taking(state);
+  },
   open: (id) => {
     location.hash = `doc=${encodeURIComponent(id)}`;
   },
@@ -120,6 +125,10 @@ function showNoKey() {
   home.show(screen(known));
 }
 
+// Back from a refusal: the page takes a document again.
+addEventListener("popstate", () => {
+  if (!history.state?.refused) taking.clear();
+});
 applyTheme();
 darkSystem.addEventListener("change", () => home?.show(screen(known)));
 // The address of another start, opened in this tab, changes only the fragment.
