@@ -169,6 +169,9 @@ export function openViewer({ container, id, key, send, noKey }) {
     draw: () => drawDock(),
   });
 
+  /** Whether no reading of the document is under way. */
+  const ended = () => Boolean(shown && !live(shown.state));
+
   /** A page whose picture is not asked for: it has not been looked at yet.
    * @param {number} number */
   const waits = (number) =>
@@ -212,7 +215,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     const failed = data
       .get(frame.number)
       ?.elements.some((element) => element.status === "failed");
-    const words = state === "done" && failed ? ", not all read" : PAGE_WORDS[state];
+    let words = state === "done" && failed ? ", not all read" : PAGE_WORDS[state];
+    if (shown?.pages[frame.number - 1]?.in_part) words = ", partly read";
     frame.thumb.setAttribute("aria-label", `Page ${frame.number}${words}`);
   }
 
@@ -806,10 +810,11 @@ export function openViewer({ container, id, key, send, noKey }) {
               hovered: (at) => same(hovered, { page: number, at }),
               choose: (at) => choose(number, at, "page"),
               hover: (at) => hover(at === null ? null : { page: number, at }),
+              ended: ended(),
             })
           : nothing
       }
-      ${read ? pins(read.elements, (at) => choose(number, at, "page")) : nothing}`,
+      ${read ? pins(read.elements, (at) => choose(number, at, "page"), ended()) : nothing}`,
       frame.paper,
     );
     frame.paperFilled = true;
@@ -882,6 +887,7 @@ export function openViewer({ container, id, key, send, noKey }) {
           away: lost !== null,
           state: shown?.pages[number - 1]?.state,
           live: Boolean(shown && live(shown.state)),
+          inPart: shown?.pages[number - 1]?.in_part,
           fresh: (at) => fresh.has(`${number}:${at}`),
         }),
         frame.text,

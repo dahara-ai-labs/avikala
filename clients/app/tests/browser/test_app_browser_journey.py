@@ -54,6 +54,10 @@ def test_a_document_is_read_watched_stopped_and_deleted(
 
         page.get_by_role("button", name="Stop").click()
         expect(dock_heading(page)).to_have_text("You stopped the reading")
+        # What was found stays where it stands, on both sides, read or not.
+        boxes = page.locator('.paper[data-page="1"] g[data-at]').count()
+        expect(page.locator('.page[data-page="1"] .part')).to_have_count(boxes)
+        expect(page.locator(".dock")).to_contain_text("found w")
         sent = len(engine.completions())
 
         page.get_by_role("button", name="Read it again").click()

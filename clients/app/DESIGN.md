@@ -24,6 +24,7 @@ The greys have no tint and the paper is white, so that a page keeps its own colo
 | Chosen, with no mark | – | none | none | thick line |
 
 - Green is not used, as nothing is ever said to be right.
+- What was found and not read because the reading ended is not a part that failed: it is grey and dashed, on both sides, with a minus and the words why.
 - A mark that was looked at and left is neutral, with a tick. While something is being corrected, the mark keeps its colour until it is saved.
 - A document with marks of several kinds has a neutral sign for their count.
 - On the page's picture the colours are those of the light theme in both themes, as a page is never dark.

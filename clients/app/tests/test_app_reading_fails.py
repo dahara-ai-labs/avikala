@@ -106,6 +106,51 @@ def test_what_is_read_is_shown_as_it_comes(tmp_path: Path) -> None:
     assert changed == [1, 2]
 
 
+def test_what_was_found_and_not_read_is_counted_apart_from_what_failed() -> None:
+    steps = [
+        {"open": True},
+        {"lay": 1, "parts": 4},
+        {"read": 1, "part": 1, "failed": True},
+        {"read": 1, "part": 2},
+        {"crash": True},
+    ]
+
+    with running(command=_COMMAND, limits=_QUICK) as app:
+        id_ = taken(app, scripted(steps, text_pages(2)))
+        found = read(app, id_)
+        parts = page(app, id_, 1)["elements"]
+
+    first, second = found["pages"]
+    assert (first["state"], first.get("in_part")) == ("failed", True)
+    assert (second["state"], second.get("in_part")) == ("failed", None)
+    assert found["parts_not_read"] == 2
+    assert found["findings"]["failed"] == 1
+    assert [one["status"] for one in parts] == [
+        "failed",
+        "succeeded",
+        "waiting",
+        "waiting",
+    ]
+
+
+def test_a_page_whose_parts_were_all_read_is_not_said_to_be_read_in_part() -> None:
+    """The reading ended between its last part and the page's end."""
+    steps = [
+        {"open": True},
+        {"lay": 1, "parts": 2},
+        {"read": 1, "part": 1},
+        {"read": 1, "part": 2},
+        {"crash": True},
+    ]
+
+    with running(command=_COMMAND, limits=_QUICK) as app:
+        id_ = taken(app, scripted(steps, text_pages(2)))
+        found = read(app, id_)
+
+    assert page_states(found) == ["done", "failed"]
+    assert "parts_not_read" not in found
+
+
 def test_an_element_ends_as_the_type_it_was_done_with(tmp_path: Path) -> None:
     """What layout calls a part is not yet what it is: a photographed page is laid
     out as a picture and done as text, as its answer says."""

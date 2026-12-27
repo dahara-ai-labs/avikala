@@ -233,3 +233,20 @@ dialog.ask {
     clip-path: inset(0 0 0 0);
   }
 }
+
+/* Found, and never read, as the reading ended first: grey and dashed, as on the
+   page, and apart from the black of a part that failed. */
+.part .ended {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border: 1.5px dashed var(--line-strong);
+  color: var(--ink-2);
+  font-size: var(--text-m);
+  white-space: normal;
+
+  svg.icon {
+    margin-top: 3px;
+  }
+}

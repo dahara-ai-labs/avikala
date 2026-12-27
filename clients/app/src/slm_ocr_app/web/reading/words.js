@@ -12,6 +12,7 @@ import { inWords, limitWords, verdict } from "../state.js";
  * @property {string} text
  * @property {"stop" | "cancel" | "read"} action What can be done: stop the
  *   reading, take it out of the queue, or read it again.
+ * @property {string} [also] What is kept, and what was found and not read.
  * @property {string} [command] What to run in a terminal first.
  */
 
@@ -50,27 +51,76 @@ export function progressWords(document) {
   }
 }
 
-/** Which pages were read, as a sentence. @param {DocumentShape} document */
-function kept(document) {
-  const read = document.pages.filter((page) => page.state === "done");
-  const total = document.pages.length;
-  if (read.length === 0) return "Nothing of it had been read.";
-  if (total === 1) return "Its page was read and is kept.";
-  // Pages finish in any order: they are named by number where they are few.
-  const few = (/** @type {number[]} */ numbers) =>
-    numbers.length === 1
-      ? `Page ${numbers[0]}`
-      : `Pages ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
-  const rest = document.pages
-    .filter((page) => page.state !== "done")
-    .map((page) => page.number);
-  if (total <= 4 && rest.length) {
-    const names = few(read.map((page) => page.number));
-    const were = (/** @type {number} */ count) => (count === 1 ? "was" : "were");
-    return `${names} ${were(read.length)} read and ${read.length === 1 ? "is" : "are"} kept. ${few(rest)} ${were(rest.length)} not.`;
+/** Pages by number, after "page". @param {number[]} numbers */
+const numbered = (numbers) =>
+  numbers.length === 1
+    ? `page ${numbers[0]}`
+    : `pages ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
+
+/** @param {string} text */
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Which pages were read whole, which in part and which not, as sentences.
+ * Pages finish in any order: they are named by number where they are few.
+ * @param {number[]} whole @param {number[]} part @param {number[]} rest */
+function pagesRead(whole, part, rest) {
+  const total = whole.length + part.length + rest.length;
+  if (!whole.length && !part.length) return "Nothing of it had been read.";
+  if (total === 1) {
+    return part.length
+      ? "Part of page 1 was read and is kept. The rest was not."
+      : "Its page was read and is kept.";
   }
-  return `${read.length} of ${total} pages were read and are kept.`;
+  if (total <= 4 && (part.length || rest.length)) {
+    const said = [];
+    if (whole.length) {
+      const one = whole.length === 1;
+      said.push(
+        `${capital(numbered(whole))} ${one ? "was read and is" : "were read and are"} kept.`,
+      );
+    }
+    if (part.length) {
+      const one = part.length === 1;
+      said.push(
+        `${one ? "Part" : "Parts"} of ${numbered(part)} ${one ? "was read and is" : "were read and are"} kept.`,
+      );
+    }
+    if (rest.length) {
+      said.push(
+        `${capital(numbered(rest))} ${rest.length === 1 ? "was" : "were"} not.`,
+      );
+    }
+    return said.join(" ");
+  }
+  if (whole.length) {
+    const more = part.length ? `, and part of ${part.length} more` : "";
+    return `${whole.length} of ${total} pages were read and are kept${more}.`;
+  }
+  return part.length === 1
+    ? `Part of 1 of ${total} pages was read and is kept.`
+    : `Parts of ${part.length} of ${total} pages were read and are kept.`;
 }
+
+/** What is kept of a reading that did not finish, and how much of what was found
+ * was not read. @param {DocumentShape} document */
+function kept({ pages, parts_not_read: parts = 0 }) {
+  const numbers = (
+    /** @type {(page: DocumentShape["pages"][number]) => boolean} */ is,
+  ) => pages.filter(is).map((page) => page.number);
+  const said = pagesRead(
+    numbers((page) => page.state === "done"),
+    numbers((page) => page.in_part === true),
+    numbers((page) => page.state !== "done" && !page.in_part),
+  );
+  if (!parts) return said;
+  const were = parts === 1 ? "part that was found was" : "parts that were found were";
+  return `${said} ${inWords(parts)} ${were} not read.`;
+}
+
+/** Whether anything of a document was found before its reading ended.
+ * @param {DocumentShape} document */
+const found = ({ pages, parts_not_read: parts = 0 }) =>
+  parts > 0 || pages.some((page) => page.state === "done" || page.in_part);
 
 /** @type {Record<string, string>} */
 const FAILED = {
@@ -128,6 +178,7 @@ export function panel(document, now) {
       return {
         head: FAILED[error?.code ?? ""] ?? "The reading stopped",
         text: error?.message ?? "",
+        ...(found(document) ? { also: kept(document) } : {}),
         ...(error?.command ? { command: error.command } : {}),
         action: "read",
       };

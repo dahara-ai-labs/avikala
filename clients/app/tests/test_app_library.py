@@ -378,6 +378,51 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
     assert "stopped_by" not in again
 
 
+def _elements(app: Running, id_: str, pages: int) -> list[dict[str, Any]]:
+    return [
+        element
+        for number in range(1, pages + 1)
+        for element in page(app, id_, number)["elements"]
+    ]
+
+
+def test_stopping_in_the_middle_of_a_page_says_what_was_read(tmp_path: Path) -> None:
+    folder = tmp_path / "kept"
+    with standin_engine("--gate", "--nothing-cut-off") as engine:
+        with running(_engine(engine), folder=folder, flags=_IN_TURN) as app:
+            id_ = taken(app, TEXT_PAGE.read_bytes())
+            engine.release(6)
+            until(
+                app,
+                id_,
+                lambda _: (
+                    [one["status"] for one in _elements(app, id_, 1)].count("succeeded")
+                    == 6
+                ),
+            )
+            assert post(app, f"/api/documents/{id_}/stop").status == 200
+            stopped = document(app, id_)
+            parts = _elements(app, id_, 1)
+            [entry] = listed(app)
+        # What is kept says the same at the next start.
+        with running(_engine(engine), folder=folder) as app:
+            again = document(app, id_)
+            [entry_again] = listed(app)
+
+    waiting = [one for one in parts if one["status"] == "waiting"]
+    assert len(waiting) == len(parts) - 6 > 0
+    for found, listing in ((stopped, entry), (again, entry_again)):
+        assert found["pages"][0]["state"] == "failed"
+        assert found["pages"][0]["in_part"] is True
+        assert found["parts_not_read"] == len(waiting)
+        assert found["findings"]["failed"] == 0
+        assert (listing["pages_read"], listing["pages_in_part"]) == (0, 1)
+        [check] = found["checks"]
+        assert check["why"] == (
+            "The reading did not finish: 0 of 1 page was read whole, and 1 in part."
+        )
+
+
 def test_a_document_that_waits_can_be_taken_out_of_the_queue() -> None:
     with (
         standin_engine("--gate") as engine,
@@ -518,7 +563,7 @@ def test_with_no_engine_it_says_what_starts_one_and_is_read_later() -> None:
 def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
     # Each page has 14 parts: two pages are read, and some of the third.
     with (
-        standin_engine("--die-after", "30") as engine,
+        standin_engine("--die-after", "30", "--nothing-cut-off") as engine,
         running(_engine(engine), flags=_IN_TURN) as app,
     ):
         id_ = taken(app, text_pages(3))
@@ -531,6 +576,12 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
     assert sorted(set(page_states(found))) == ["done", "failed"]
     assert sum(bool(element["blocks"]) for part in pages for element in part) >= 29
     assert [check["state"] for check in found["checks"]] == ["could_not_run"]
+    # What was on its way did not fail of its own: it was not read.
+    parts = [element for part in pages for element in part]
+    assert {element["status"] for element in parts} == {"succeeded", "waiting"}
+    assert found["findings"]["failed"] == 0
+    waiting = sum(element["status"] == "waiting" for element in parts)
+    assert found["parts_not_read"] == waiting > 0
 
 
 def test_another_model_and_missing_weights_are_said(tmp_path: Path) -> None:

@@ -115,6 +115,8 @@ class _About(BaseModel):
     result: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")] | None = None
     failed: int = 0
     pages_read: int = 0
+    pages_in_part: int = 0
+    parts_not_read: int = 0
 
 
 def _name_of(path: Path) -> str:
@@ -191,13 +193,35 @@ class Kept:
         where it told nothing, as what was there before is what is there."""
         if self.account is None or not self.account.found:
             return {}
-        return {"failed": self.account.failed, "pages_read": len(self.account.done)}
+        return {
+            "failed": self.account.failed,
+            "pages_read": self.account.pages_whole,
+            "pages_in_part": len(self.account.pages_in_part),
+            "parts_not_read": self.account.parts_not_read,
+        }
 
     def counts(self) -> tuple[int, int]:
         """The elements that failed, and the pages that have been read."""
         if self.account is None:
             return self.about.failed, self.about.pages_read
-        return self.account.failed, len(self.account.done)
+        return self.account.failed, self.account.pages_whole
+
+    def _ended(self) -> "reading.Account | None":
+        """What was told of a reading that ended without a result."""
+        return None if self.state in _LIVE else self.account
+
+    def _pages(self) -> list[DocumentPage]:
+        ended = self._ended()
+        in_part = set[int]() if ended is None else ended.pages_in_part
+        return [
+            page.model_copy(
+                update={
+                    "state": self._page_state(page.number),
+                    "in_part": True if page.number in in_part else None,
+                }
+            )
+            for page in self.about.pages
+        ]
 
     def _page_state(
         self, number: int
@@ -205,7 +229,8 @@ class Kept:
         if self.account is None or number in self.account.done:
             return "done"
         if self.state not in _LIVE:
-            return "failed"  # It was not read, and no reading is going to.
+            # It was not read, and no reading is going to.
+            return "done" if self.account.read_whole(number) else "failed"
         return "reading" if number in self.account.found else "waiting"
 
     def _checks(self) -> list[Check]:
@@ -216,7 +241,10 @@ class Kept:
         total = len(self.about.pages)
         pages = "page" if total == 1 else "pages"
         read = self.counts()[1]
-        why = f"The reading did not finish: {read} of {total} {pages} were read."
+        was = "was" if total == 1 or read == 1 else "were"
+        in_part = len(self.account.pages_in_part) if self.account else 0
+        how = f"read whole, and {in_part} in part" if in_part else "read"
+        why = f"The reading did not finish: {read} of {total} {pages} {was} {how}."
         state = "could_not_run"
         return [Check(id="reading", name="Every part was read", state=state, why=why)]
 
@@ -233,6 +261,9 @@ class Kept:
             read_by=self.about.read_by,
             pages=len(self.about.pages),
             pages_read=pages_read,
+            pages_in_part=len(ended.pages_in_part)
+            if (ended := self._ended()) and ended.pages_in_part
+            else None,
             findings=Counts(failed=failed),
             checks=self._checks(),
         )
@@ -254,10 +285,10 @@ class Kept:
                 if changed > since
             ],
             read_by=self.about.read_by,
-            pages=[
-                page.model_copy(update={"state": self._page_state(page.number)})
-                for page in self.about.pages
-            ],
+            parts_not_read=(ended.parts_not_read or None)
+            if (ended := self._ended())
+            else None,
+            pages=self._pages(),
             findings=Counts(failed=self.counts()[0]),
             checks=self._checks(),
         )
@@ -888,7 +919,15 @@ class Library:
         before = document.about.journal
         name = f"journal-{self.revised()}.jsonl"
         journal = self.keep.journal(document.key, name)
-        self._update(document, journal=name, result=None, failed=0, pages_read=0)
+        self._update(
+            document,
+            journal=name,
+            result=None,
+            failed=0,
+            pages_read=0,
+            pages_in_part=0,
+            parts_not_read=0,
+        )
         if before is not None:
             self.keep.remove_file(document.key, before)
         return journal

@@ -206,6 +206,33 @@ class Account:
             len(self.read[page]) < len(found) for page, found in self.found.items()
         )
 
+    def read_whole(self, page: int) -> bool:
+        """Whether everything found on the page was read."""
+        return page in self.done or (
+            page in self.found and len(self.read[page]) == len(self.found[page])
+        )
+
+    @property
+    def pages_whole(self) -> int:
+        return sum(self.read_whole(page) for page in self.found)
+
+    @property
+    def pages_in_part(self) -> set[int]:
+        """The pages of which something was read, but not everything found."""
+        return {
+            page
+            for page, elements in self.read.items()
+            if not self.read_whole(page)
+            and any(one.status is not ElementStatus.FAILED for one in elements.values())
+        }
+
+    @property
+    def parts_not_read(self) -> int:
+        """The elements found and not read."""
+        return sum(
+            len(found) - len(self.read[page]) for page, found in self.found.items()
+        )
+
     @property
     def failed(self) -> int:
         """How many of the elements read were not read."""
@@ -396,21 +423,51 @@ async def _ready(config: PipelineConfig, request: Asked) -> None:
 @dataclass
 class _Watch:
     """The parse's observer: it tells each event on, and where a part fails has
-    the engine asked whether it is still there. What it does returns at once."""
+    the engine asked whether it is still there. What it does returns at once.
+
+    A part that fails is held until the engine has answered: where it has stopped,
+    the parts that were on their way did not fail of their own, and are told as
+    never read, as is the end of a page that holds one."""
 
     say: Say
 
     def __post_init__(self) -> None:
         self.look = asyncio.Event()
+        self._held: list[ElementRead | PageRead] = []
 
     def __call__(self, event: "ParseEvent") -> None:
         told = _told(event)
-        self.say(told.model_dump_json().encode())
         if (
             isinstance(told, ElementRead)
             and told.element.status is ElementStatus.FAILED
         ):
+            self._held.append(told)
             self.look.set()
+        elif isinstance(told, PageRead) and self._holds(told.page):
+            self._held.append(told)
+        else:
+            self._say(told)
+
+    def _holds(self, page: int) -> bool:
+        return any(
+            isinstance(one, ElementRead) and one.element.page == page
+            for one in self._held
+        )
+
+    def _say(self, told: "Told") -> None:
+        self.say(told.model_dump_json().encode())
+
+    def release(self, count: int | None = None) -> None:
+        """Tell the first ``count`` of what is held, or all of it, and the ends of
+        pages that then wait for nothing."""
+        count = len(self._held) if count is None else count
+        going, self._held = self._held[:count], self._held[count:]
+        while self._held and isinstance(first := self._held[0], PageRead):
+            if self._holds(first.page):
+                break
+            going.append(self._held.pop(0))
+        for told in going:
+            self._say(told)
 
     async def engine_gone(self, client: EngineClient) -> None:
         """Return once a part has failed and the engine does not answer. Without
@@ -418,8 +475,10 @@ class _Watch:
         while True:
             await self.look.wait()
             self.look.clear()
+            asked_about = len(self._held)
             if not await _answers(client):
                 return
+            self.release(asked_about)
 
 
 def _told(event: "ParseEvent") -> "Opened | LaidOut | ElementRead | PageRead":
@@ -484,6 +543,7 @@ async def _parsed(
             # The engine may have stopped with too little left to notice.
             if outcome.report.failures and not await _answers(client):
                 return None
+            watch.release()
             return outcome
         finally:
             for task in (parse, gone):

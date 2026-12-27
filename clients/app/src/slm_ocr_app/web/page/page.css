@@ -166,6 +166,17 @@
     stroke-dasharray: 3 3;
   }
 
+  /* Found, and never read: in grey and dashed, on the page's own white. */
+  g[data-kind="unread"] .edge {
+    stroke: var(--page-unjudged);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+
+  g[data-kind="unread"] .halo {
+    stroke-width: 4;
+  }
+
   g[data-kind="failed"] .halo {
     stroke-width: 5;
   }
@@ -215,6 +226,11 @@
   --failed: var(--page-failed);
   cursor: pointer;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+.pin[data-kind="unread"] {
+  border: 2px solid var(--page-unjudged);
+  color: var(--page-unjudged);
 }
 
 .zoom {

@@ -119,6 +119,8 @@ class DocumentPage(Shape):
     height: float
     unit: Literal["point", "pixel"]
     state: Literal["waiting", "reading", "done", "failed"]
+    in_part: Literal[True] | None = None
+    """There for a ``failed`` page of which some was read."""
 
 
 class Counts(Shape):
@@ -158,6 +160,8 @@ class Document(Shape):
     read_by: ReadBy | None = None
     """Absent where nothing says what read the document, as for an opened
     result."""
+    parts_not_read: int | None = None
+    """How many parts were found and not read because the reading ended."""
     pages: list[DocumentPage]
     findings: Counts
     checks: list[Check]
@@ -177,6 +181,8 @@ class Listed(Shape):
     pages: int
     pages_read: int | None = None
     """For a document read here, how many of its pages have been."""
+    pages_in_part: int | None = None
+    """Of those not read, how many were read in part."""
     findings: Counts
     checks: list[Check]
     """So that the list does not say "no problem found" where a check could not

@@ -12,7 +12,8 @@ import {
 import { listedWords } from "../../src/slm_ocr_app/web/state.js";
 
 /**
- * A document of pages in these states, as the app tells it.
+ * A document of pages in these states, as the app tells it. A page "in part" is
+ * one that was not read to its end, though some of it was.
  *
  * @param {string} state
  * @param {string[]} pages
@@ -22,7 +23,11 @@ const document = (state, pages, more = {}) =>
   /** @type {any} */ ({
     name: "statement.pdf",
     state,
-    pages: pages.map((page, at) => ({ number: at + 1, state: page })),
+    pages: pages.map((page, at) =>
+      page === "in part"
+        ? { number: at + 1, state: "failed", in_part: true }
+        : { number: at + 1, state: page },
+    ),
     findings: { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 },
     checks: [],
     ...more,
@@ -99,6 +104,70 @@ test("of a long document the pages read are counted, not named", () => {
   const found = panel(document("stopped", states, { stopped_by: "person" }));
 
   assert.equal(found?.text, "40 of 500 pages were read and are kept.");
+});
+
+/** What the panel says of one that the person stopped. */
+const stopped = (pages, parts) =>
+  panel(document("stopped", pages, { stopped_by: "person", parts_not_read: parts }))
+    ?.text;
+
+test("one stopped in the middle of a page says that part of it was read", () => {
+  assert.equal(
+    stopped(["in part"], 8),
+    "Part of page 1 was read and is kept. The rest was not. Eight parts that were found were not read.",
+  );
+});
+
+test("with more pages: those read, the one read in part, those not read", () => {
+  assert.equal(
+    stopped(["done", "in part", "failed"], 1),
+    "Page 1 was read and is kept. Part of page 2 was read and is kept. Page 3 was not. One part that was found was not read.",
+  );
+  assert.equal(
+    stopped(["in part", "in part", "done"]),
+    "Page 3 was read and is kept. Parts of pages 1 and 2 were read and are kept.",
+  );
+  assert.equal(
+    stopped(["failed", "in part"]),
+    "Part of page 2 was read and is kept. Page 1 was not.",
+  );
+});
+
+test("of a long document those read in part are counted too", () => {
+  const states = (whole, part) =>
+    Array.from({ length: 500 }, (_, at) =>
+      at < whole ? "done" : at < whole + part ? "in part" : "failed",
+    );
+
+  assert.equal(
+    stopped(states(40, 2)),
+    "40 of 500 pages were read and are kept, and part of 2 more.",
+  );
+  assert.equal(
+    stopped(states(0, 2)),
+    "Parts of 2 of 500 pages were read and are kept.",
+  );
+});
+
+test("parts that were found and not read are counted where nothing was read", () => {
+  assert.equal(
+    stopped(["failed"], 14),
+    "Nothing of it had been read. 14 parts that were found were not read.",
+  );
+});
+
+test("an engine that stops part-way says why, and what was and was not read", () => {
+  const error = { code: "engine_stopped", message: "The engine stopped." };
+
+  const found = panel(document("failed", ["in part"], { error, parts_not_read: 6 }));
+  const none = panel(document("failed", ["failed"], { error }));
+
+  assert.equal(found?.text, "The engine stopped.");
+  assert.equal(
+    found?.also,
+    "Part of page 1 was read and is kept. The rest was not. Six parts that were found were not read.",
+  );
+  assert.equal(none?.also, undefined);
 });
 
 test("one that failed says why, and what to run", () => {
@@ -233,4 +302,11 @@ test("the list says where each document stands", () => {
   assert.equal(listed("stopped"), "Stopped, 1 of 3 pages read");
   assert.equal(listed("failed"), "The reading stopped, 1 of 3 pages read");
   assert.equal(listed("failed", { pages: 0 }), "Not opened");
+  const one = { pages: 1, pages_read: 0, pages_in_part: 1 };
+  assert.equal(listed("stopped", one), "Stopped, part of 1 page read");
+  assert.equal(listed("failed", one), "The reading stopped, part of 1 page read");
+  assert.equal(
+    listed("stopped", { pages_in_part: 1 }),
+    "Stopped, 1 of 3 pages read, 1 in part",
+  );
 });

@@ -5,6 +5,7 @@ The reading process is a stand-in that tells what each document says it should
 stand-in too, for the app to find ready."""
 
 import base64
+import hashlib
 import json
 import sys
 from collections.abc import Generator
@@ -358,6 +359,88 @@ def test_a_part_that_is_waiting_is_not_said_to_be_anything(
         expect(part).to_contain_text("Part 1 of page 1.")
         expect(dock_heading(page)).to_have_text("Other text")
     assert tab.errors == []
+
+
+@pytest.mark.parametrize("ended", ["stopped", "engine_stopped", "crashed", "app"])
+def test_what_was_found_and_not_read_is_said_where_it_stands(
+    open_tab: Open, browser_name: str, tmp_path: Path, ended: str
+) -> None:
+    """A reading that ends in the middle of a page keeps what was read, and names
+    the rest as not read for that reason, on both sides, apart from what failed."""
+    go, folder = tmp_path / "go", tmp_path / "kept"
+    last: object = {
+        "stopped": {"hang": True},
+        "engine_stopped": {"fail": "engine_stopped"},
+        "crashed": {"crash": True},
+        "app": {"hang": True},
+    }[ended]
+    steps = [
+        {"open": True},
+        {"lay": 1, "parts": 4},
+        {"read": 1, "part": 1},
+        {"read": 1, "part": 2},
+        {"gate": str(go)},
+        last,
+    ]
+    content = scripted(steps)
+    tab = open_tab()
+    with app_with(folder=folder) as app:
+        page = home(tab, app)
+        drop(page, ("letter.pdf", content))
+        expect(page.locator(".page[data-page='1']")).to_contain_text("Part 2 of")
+        go.touch()
+        if ended == "stopped":
+            page.get_by_role("button", name="Stop").click()
+        if ended != "app":
+            expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+            _assert_said_as_not_read(page, ended)
+            shoot(tab, screenshots(browser_name, f"part-read-{ended}-1440-light"))
+            assert_no_finding_of_axe(tab)
+            page.get_by_role("link", name="Documents").click()
+            expect(page.get_by_role("region", name="Your documents")).to_contain_text(
+                "part of 1 page read"
+            )
+        document = hashlib.sha256(content).hexdigest()
+    if ended == "app":
+        tab.errors.clear()
+        with app_with(folder=folder) as app:
+            again = open_tab()
+            page = again.page
+            page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
+            expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+            _assert_said_as_not_read(page, ended)
+            assert again.errors == []
+
+
+def _assert_said_as_not_read(page: Page, ended: str) -> None:
+    dock = page.locator(".dock")
+    expect(dock).to_contain_text(
+        "Part of page 1 was read and is kept. The rest was not. "
+        "Two parts that were found were not read."
+    )
+    expect(dock).not_to_contain_text("Nothing of it had been read")
+    text = page.locator(".page[data-page='1']")
+    expect(text.locator(".folio")).to_contain_text("partly read, 2 parts not read")
+    # On the text's side, each where it stands.
+    expect(text.locator(".part")).to_have_count(4)
+    unread = text.get_by_role("group", name="Part, page 1, not read: the reading ended")
+    expect(unread).to_have_count(2)
+    expect(unread.first).to_contain_text(
+        "Not read: the reading ended before this part."
+    )
+    # Not the grey bar that stands for what is still coming.
+    expect(text.locator(".unread")).to_have_count(0)
+    expect(text.locator(".part-failed")).to_have_count(0)
+    # On the page's side, marked apart from a part that failed.
+    paper = page.locator(".paper[data-page='1']")
+    expect(paper.locator('g[data-kind="unread"]')).to_have_count(2)
+    expect(paper.locator('g[data-kind="failed"]')).to_have_count(0)
+    pins = paper.get_by_title("Not read: the reading ended")
+    expect(pins).to_have_count(2)
+    pins.first.click()
+    expect(dock.locator("h2")).to_have_text("Part")
+    expect(dock).to_contain_text("The reading ended before this part was read.")
+    page.keyboard.press("Escape")
 
 
 def test_one_document_waits_for_another_and_says_so(

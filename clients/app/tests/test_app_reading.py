@@ -178,6 +178,15 @@ def test_an_engine_that_stops_part_way_ends_the_reading(
     # What was read before is told.
     read = [one for one in told if isinstance(one, reading.ElementRead)]
     assert any(one.element.status is ElementStatus.SUCCEEDED for one in read)
+    # What was on its way as the engine stopped did not fail of its own, and is
+    # not told as if it had. (The stand-in cuts one answer off before that.)
+    failures = [
+        one.element.error.message
+        for one in read
+        if one.element.status is ElementStatus.FAILED and one.element.error
+    ]
+    assert len(failures) <= 1
+    assert all("token limit" in why or "length" in why for why in failures), failures
 
 
 def test_a_document_that_is_not_the_one_taken_in_is_not_read(tmp_path: Path) -> None:

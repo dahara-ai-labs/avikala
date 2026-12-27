@@ -47,9 +47,9 @@ Drop a file anywhere on the page, or choose one. A file that is too large, has t
 
 The pages appear in the strip as soon as the document is opened, as blank sheets. A page shows its picture and the outlines of its parts once layout detection has found them, and the text fills in part by part. Pages finish in any order, each in its own place, and what you are looking at does not move as text arrives. A reading says which page it is at and has a button to stop it.
 
-One document is read at a time. Another waits its turn and says which is being read. Closing the tab does not stop a reading; reloading the page shows it where it is. Stopping the app does stop it: the next start shows it as stopped, with what had been read. A reading that was stopped, or that failed, keeps every page already read, says that it is not finished, and can be read again from the start. Reading again takes the place of what was read before once it has something to show.
+One document is read at a time. Another waits its turn and says which is being read. Closing the tab does not stop a reading; reloading the page shows it where it is. Stopping the app does stop it: the next start shows it as stopped, with what had been read. A reading that was stopped, or that failed, keeps every page and part already read, says that it is not finished, and can be read again from the start. What had been found and was not read stays where it stands, marked as not read because the reading ended, which is not the same as a part that failed. Reading again takes the place of what was read before once it has something to show.
 
-A reading that cannot run says why and what to do: no engine is running, the engine does not answer or stopped part-way, it serves another model than the profile names, or the layout model's weights are not there.
+While an engine loads its model the page says that it is starting, and goes on by itself. A reading that cannot run says why and what to do: no engine is running, the engine does not answer or stopped part-way, it serves another model than the profile names, or the layout model's weights are not there.
 
 ## What is kept
 

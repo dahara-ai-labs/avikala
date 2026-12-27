@@ -47,7 +47,7 @@ function bar(document) {
 export function readingPanel({ document, now, notice, copied, acts }) {
   const said = panel(document, now);
   if (!said) return null;
-  const { head, text, action, command } = said;
+  const { head, text, also, action, command } = said;
   const deletable = html`<button class="button plain" type="button"
     @click=${acts.remove}>Delete</button>`;
   return html`${live(document.state) ? bar(document) : nothing}
@@ -55,6 +55,7 @@ export function readingPanel({ document, now, notice, copied, acts }) {
       <h2 class=${/\d/.test(head) ? "counted" : ""} tabindex="-1">${head}</h2>
     </div>
     <p dir="auto">${marked(text)}</p>
+    ${also ? html`<p>${also}</p>` : nothing}
     ${
       command
         ? html`<div class="command"><code>${command}</code>

@@ -79,7 +79,8 @@ function content(element, live) {
   if (element.status === "waiting") {
     return live
       ? html`<div class="unread" role="img" aria-label="Not read yet"></div>`
-      : html`<p class="nothing">${icon("minus")} Not read</p>`;
+      : html`<p class="ended">${icon("minus")} Not read: the reading ended before
+          this part.</p>`;
   }
   if (element.status === "failed") {
     return html`<div class="part-failed field" data-kind="failed">${sign("failed")}
@@ -103,6 +104,7 @@ function content(element, live) {
  * @property {boolean} away Whether the app is not answering.
  * @property {"waiting" | "reading" | "done" | "failed"} [state] The page's.
  * @property {boolean} [live] Whether the document is still being read.
+ * @property {boolean} [inPart] Whether some of a page not read to its end was.
  * @property {(at: number) => boolean} [fresh] Whether a part was read just now.
  */
 
@@ -121,11 +123,13 @@ function part(page, at, element, choosing) {
   const type = waiting ? undefined : kindOfType(element);
   const failed = element.status === "failed";
   let name = `${type ? TYPES[type] : "Part"}, page ${page}`;
-  if (waiting) name += choosing.live ? ", not read yet" : ", not read";
+  if (waiting)
+    name += choosing.live ? ", not read yet" : ", not read: the reading ended";
   else if (failed) name += ", not read";
   const classes = [
     "part",
     type ?? "",
+    waiting && !choosing.live ? "not-reached" : "",
     choosing.chosen(at) ? "chosen" : "",
     choosing.hovered(at) ? "hover" : "",
     choosing.fresh?.(at) ? "fresh" : "",
@@ -145,6 +149,30 @@ function part(page, at, element, choosing) {
 }
 
 /**
+ * What is said of a page beside its number: what of it is not read, and why.
+ *
+ * @param {NonNullable<Choosing["state"]>} state The page's.
+ * @param {PageShape | undefined} data
+ * @param {boolean} inPart
+ */
+function readOf(state, data, inPart) {
+  const count = (/** @type {Element["status"]} */ status) =>
+    data?.elements.filter((element) => element.status === status).length ?? 0;
+  const failed = count("failed");
+  if (state === "waiting") return "waiting";
+  if (state === "reading") return "being read";
+  if (state === "done") return failed ? `${failed} not read` : "";
+  // The reading ended before the page was read to its end.
+  const found = count("waiting");
+  let told = inPart ? "partly read" : "not read";
+  if (found) {
+    const parts = found === 1 ? "part" : "parts";
+    told += `, ${found} ${parts} ${inPart ? "not read" : "found"}`;
+  }
+  return failed ? `${told}, ${failed} could not be read` : told;
+}
+
+/**
  * The reading side of one page.
  *
  * @param {number} number
@@ -153,10 +181,8 @@ function part(page, at, element, choosing) {
  * @param {Choosing} choosing
  */
 export function pageText(number, total, data, choosing) {
-  const unread = data?.elements.filter((element) => element.status === "failed").length;
   const state = choosing.state ?? "done";
-  const where = { waiting: "waiting", reading: "being read", failed: "not read" };
-  const told = state === "done" ? (unread ? `${unread} not read` : "") : where[state];
+  const told = readOf(state, data, choosing.inPart ?? false);
   const folio = html`<p class="folio">
     <strong><span class="away">Page </span>${number}</strong>
     <span class="quiet">${total > 1 ? `of ${total}${told ? ", " : ""}` : ""}${told}</span>

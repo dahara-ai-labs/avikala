@@ -88,7 +88,7 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live
     element.status === "waiting"
       ? live
         ? "Not read yet."
-        : "This part was not read."
+        : "The reading ended before this part was read."
       : whole
         ? "This page was read in one go, so where this stands on it is not known."
         : checked
@@ -98,11 +98,13 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live
             : "No problem found here.";
   // What a part is, is known once it is read.
   const kind = element.status === "waiting" ? "Part" : TYPES[kindOfType(element)];
+  const unread = element.status === "waiting" && !live;
   return html`<div class="head">
       <h2>${whole ? "Page" : kind}</h2>
       <span class="quiet">page ${page}</span>
     </div>
     <p class="quiet">${said}</p>
+    ${unread && pictured && !whole ? peek(element.box) : nothing}
     ${acts}`;
 }
 

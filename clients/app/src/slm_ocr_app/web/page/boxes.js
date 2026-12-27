@@ -2,7 +2,7 @@
 // fractions of the result, with outlines that keep their width at every zoom. No box
 // is computed in pixels, so none can drift.
 
-import { sign } from "../signs.js";
+import { icon, sign } from "../signs.js";
 import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
 
 /** @typedef {import("../types.js").Element} Part */
@@ -13,6 +13,7 @@ import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
  * @property {(at: number) => boolean} hovered
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
+ * @property {boolean} [ended] Whether the reading of the document has ended.
  */
 
 /** @param {[number, number, number, number]} box */
@@ -40,14 +41,17 @@ export function boxes(number, ratio, elements, marking) {
       if (element.whole_page) return nothing;
       const { x, y, width, height } = rect(element.box);
       const failed = element.status === "failed";
+      // Found, and never read: marked apart from what was read and failed.
+      const unread = element.status === "waiting" && marking.ended;
       const state = [
         marking.chosen(at) ? "chosen" : "",
         marking.hovered(at) ? "hover" : "",
-        element.status === "waiting" ? "waiting" : "",
+        element.status === "waiting" && !unread ? "waiting" : "",
       ].join(" ");
       const outline = (/** @type {string} */ name) =>
         svg`<rect class=${name} x=${x} y=${y} width=${width} height=${height} />`;
-      return svg`<g class=${state} data-at=${at} data-kind=${failed ? "failed" : nothing}>
+      const kind = failed ? "failed" : unread ? "unread" : nothing;
+      return svg`<g class=${state} data-at=${at} data-kind=${kind}>
         ${outline("ring-halo")}
         ${
           failed
@@ -57,7 +61,9 @@ export function boxes(number, ratio, elements, marking) {
                 svg`<rect class="fill" x=${x} y=${y} width=${width} height=${height}
                   fill=${`url(#${hatch})`} />`,
               ]
-            : outline("edge plain")
+            : unread
+              ? [outline("halo"), outline("edge")]
+              : outline("edge plain")
         }
         ${outline("ring")}
         <rect class="hit" x=${x} y=${y} width=${width} height=${height}
@@ -70,22 +76,26 @@ export function boxes(number, ratio, elements, marking) {
 }
 
 /**
- * The signs at the corners of the parts that were not read: for the pointer, as the
- * text side is what a keyboard and a screen reader go through. Each is put where its
- * box starts by `placePins`, as the policy allows no style in markup.
+ * The signs at the corners of the parts that were not read, those that failed and
+ * those the reading ended before: for the pointer, as the text side is what a
+ * keyboard and a screen reader go through. Each is put where its box starts by
+ * `placePins`, as the policy allows no style in markup.
  *
  * @param {Part[]} elements
  * @param {(at: number) => void} choose
+ * @param {boolean} [ended] Whether the reading of the document has ended.
  */
-export function pins(elements, choose) {
-  return elements.map((element, at) =>
-    element.status === "failed" && !element.whole_page
-      ? html`<button class="pin" type="button" tabindex="-1" aria-hidden="true"
-          title="Not read" data-kind="failed" data-left=${element.box[0]}
-          data-top=${element.box[1]}
-          @click=${() => choose(at)}>${sign("failed")}</button>`
-      : nothing,
-  );
+export function pins(elements, choose, ended = false) {
+  return elements.map((element, at) => {
+    const failed = element.status === "failed";
+    const unread = element.status === "waiting" && ended;
+    if ((!failed && !unread) || element.whole_page) return nothing;
+    return html`<button class="pin" type="button" tabindex="-1" aria-hidden="true"
+      title=${failed ? "Not read" : "Not read: the reading ended"}
+      data-kind=${failed ? "failed" : "unread"} data-left=${element.box[0]}
+      data-top=${element.box[1]}
+      @click=${() => choose(at)}>${failed ? sign("failed") : icon("minus")}</button>`;
+  });
 }
 
 /** @param {Element} paper */

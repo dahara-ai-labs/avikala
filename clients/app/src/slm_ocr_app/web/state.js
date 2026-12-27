@@ -278,22 +278,27 @@ export function verdict({ findings, checks }) {
  * Where a document of the list stands, in a few words.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[], pages: number, pages_read?: number }} listed
+ *   checks: Check[], pages: number, pages_read?: number,
+ *   pages_in_part?: number }} listed
  */
 export function listedWords(listed) {
-  const { pages, pages_read: read = 0 } = listed;
-  const of = `${read} of ${pages} ${pages === 1 ? "page" : "pages"}`;
+  const { pages, pages_read: read = 0, pages_in_part: part = 0 } = listed;
+  const noun = pages === 1 ? "page" : "pages";
+  let of = `${read} of ${pages} ${noun} read`;
+  if (part) {
+    of = pages === 1 ? "part of 1 page read" : `${of}, ${part} in part`;
+  }
   switch (listed.state) {
     case "failed":
-      return pages ? `The reading stopped, ${of} read` : "Not opened";
+      return pages ? `The reading stopped, ${of}` : "Not opened";
     case "opening":
       return "Opening";
     case "waiting":
       return "Waiting for its turn";
     case "reading":
-      return `Being read, ${of}`;
+      return `Being read, ${read} of ${pages} ${noun}`;
     case "stopped":
-      return `Stopped, ${of} read`;
+      return `Stopped, ${of}`;
   }
   const count = places(listed.findings);
   if (count) return `${count} ${count === 1 ? "place needs" : "places need"} a look`;

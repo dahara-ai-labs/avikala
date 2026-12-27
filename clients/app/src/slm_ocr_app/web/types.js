@@ -29,6 +29,7 @@
  * @property {number} height
  * @property {"point" | "pixel"} unit
  * @property {"waiting" | "reading" | "done" | "failed"} state
+ * @property {true} [in_part] Of a `failed` page: some of it was read.
  *
  * @typedef {Record<FindingKind, number>} Counts
  *
@@ -50,6 +51,8 @@
  * @property {number} revision
  * @property {number[]} changed
  * @property {ReadBy} [read_by]
+ * @property {number} [parts_not_read] Parts found and not read, as the reading
+ *   ended.
  * @property {DocumentPage[]} pages
  * @property {Counts} findings
  * @property {Check[]} checks
@@ -65,6 +68,7 @@
  * @property {ReadBy} [read_by]
  * @property {number} pages
  * @property {number} [pages_read] For a document read here.
+ * @property {number} [pages_in_part] Of those not read, the ones read in part.
  * @property {Counts} findings
  * @property {Check[]} checks
  *
