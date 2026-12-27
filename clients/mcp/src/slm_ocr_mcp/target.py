@@ -6,6 +6,7 @@ repeated on anything that may pass. Both give up at the call's deadline.
 """
 
 import email.utils
+import logging
 import re
 import ssl
 from collections.abc import Awaitable, Callable, Iterator, Sequence
@@ -80,6 +81,26 @@ _NOT_CONNECTED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 # A read answered so may succeed later.
 _PASSING = (429, 502, 503, 504)
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]+")
+_log = logging.getLogger("slm_ocr_mcp")
+
+
+def _note_where_raised(error: Exception) -> None:
+    """Log where an error that is not HTTPX's own was raised, which may be a
+    fault of this program: its type, the module and the line. Never its message
+    or a traceback, which can hold a part of the request."""
+    if isinstance(error, httpx.HTTPError):
+        return
+    kind = type(error)
+    name = kind.__qualname__
+    if kind.__module__ != "builtins":
+        name = f"{kind.__module__}.{name}"
+    module, line = "an unknown module", 0
+    traceback = error.__traceback__
+    while traceback is not None:
+        module = traceback.tb_frame.f_globals.get("__name__", module)
+        line = traceback.tb_lineno
+        traceback = traceback.tb_next
+    _log.error("%s raised in %s, line %d", name, module, line)
 
 
 def _refuse_certificate(error: BaseException) -> None:
@@ -99,7 +120,7 @@ def _json_object(response: httpx.Response) -> dict[str, object]:
     """The answer's body, if it is a JSON object, or an empty one."""
     try:
         body: object = response.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return cast("dict[str, object]", body) if isinstance(body, dict) else {}
 
@@ -112,7 +133,7 @@ def _retry_after(response: httpx.Response) -> float | None:
     try:
         at = email.utils.parsedate_to_datetime(value)
         return max(0.0, (at - datetime.now(UTC)).total_seconds())
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
 
 
@@ -216,7 +237,11 @@ class Call:
             except _NOT_CONNECTED as error:
                 _refuse_certificate(error)
                 problem, asked = "the target could not be reached", None
-            except httpx.HTTPError as error:
+            except Exception as error:
+                # Whatever fails once sending may have begun, also what HTTPX
+                # lets through as it is, such as a TLS error. A cancellation is
+                # no Exception, and passes.
+                _note_where_raised(error)
                 raise _outcome_unknown(type(error).__name__) from None
             else:
                 if not answers:
@@ -336,7 +361,8 @@ class Call:
             except httpx.TransportError as error:
                 _refuse_certificate(error)
                 problem = "the target could not be reached"
-            except httpx.HTTPError as error:
+            except Exception as error:
+                _note_where_raised(error)
                 raise TargetError(
                     f"A read of job {job_id} failed: {type(error).__name__}."
                 ) from None
