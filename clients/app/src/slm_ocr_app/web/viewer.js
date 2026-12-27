@@ -377,8 +377,11 @@ export function openViewer({ container, id, key, send, noKey }) {
     const sheet = /** @type {HTMLElement} */ (frame.thumb.querySelector(".sheet"));
     sheet.style.setProperty("aspect-ratio", `${frame.width} / ${frame.height}`);
     const image = /** @type {HTMLImageElement} */ (sheet.firstElementChild);
-    if (problem) pictures.release(image);
-    else want(image, frame.number, width(sheet), true);
+    if (problem) {
+      pictures.release(image);
+      image.removeAttribute("src");
+      image.hidden = true;
+    } else want(image, frame.number, width(sheet), true);
   }
 
   /** @param {Frame} frame */
@@ -463,7 +466,9 @@ export function openViewer({ container, id, key, send, noKey }) {
       problem = why;
       for (const frame of frames) {
         if (frame.paperFilled) drawPaper(frame);
-        if (frame.thumbFilled) emptyThumb(frame);
+        // Drawn again, not emptied: a press on it must still find what it
+        // pressed, and the strip keeps its numbers.
+        if (frame.thumbFilled) drawThumb(frame);
       }
       drawDock();
       return;

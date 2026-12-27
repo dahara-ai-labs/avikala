@@ -426,6 +426,33 @@ def test_a_file_that_goes_away_is_said(open_tab: Open, tmp_path: Path) -> None:
     assert tab.violations() == []
 
 
+def test_the_strip_still_works_as_the_file_goes_away(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """A press on a page of the strip, released after the file was found to be
+    gone, still takes you there, and the pages keep their numbers."""
+    document, result = files(tmp_path, plain_pages(12), [element(0)])
+    tab = open_tab()
+    with running(opened=(document, result)) as app:
+        page = open_document(tab, app, "opened")
+        third = page.locator('.thumb[data-page="3"]')
+        expect(third.locator("img")).to_be_visible()
+        third.locator("img").hover()
+        page.mouse.down()
+
+        document.unlink()
+        # A wider picture is asked for, and the strip stays where it is.
+        page.get_by_role("button", name="Larger").dispatch_event("click")
+        expect(page.get_by_text("The file is no longer").first).to_be_visible()
+        page.mouse.up()
+
+        expect(third).to_have_attribute("aria-current", "page")
+        expect(third).to_have_text("3")
+        expect(third.locator("img")).to_be_hidden()
+    tab.errors.clear()
+    assert tab.violations() == []
+
+
 # --- How each state looks, in both themes and at three widths ---
 
 _SIZES = {1440: 900, 1024: 768, 390: 844}
