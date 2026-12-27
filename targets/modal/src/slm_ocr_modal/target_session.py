@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime, timedelta
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from shutil import which
@@ -52,6 +53,7 @@ from slm_ocr_modal.budget import (
     RefusedError,
     Session,
     guard_from_environment,
+    modal_rate_table,
     modal_summary,
     read_ledger,
     target_resources,
@@ -678,6 +680,7 @@ def main(
     files: Callable[[Path], images.Files] = images.local_files,
     ledger: Path | None = None,
     summary: Callable[[datetime], CostSummary] = modal_summary,
+    rates: Callable[[], Mapping[str, Decimal]] = modal_rate_table,
     clock: Callable[[], datetime] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
@@ -695,10 +698,12 @@ def main(
     control = control_plane or ModalControlPlane()
     try:
         guard = (
-            guard_from_environment(environment, ledger=ledger, summary=summary)
+            guard_from_environment(
+                environment, ledger=ledger, summary=summary, rates=rates
+            )
             if clock is None
             else guard_from_environment(
-                environment, ledger=ledger, summary=summary, clock=clock
+                environment, ledger=ledger, summary=summary, clock=clock, rates=rates
             )
         )
     except RefusedError as error:

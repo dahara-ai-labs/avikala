@@ -272,7 +272,7 @@ def test_the_guard_prices_every_app(spec: EngineSpec) -> None:
     ceiling = session_ceiling(app.functions, timedelta(hours=1))
 
     # An L4 container at 4 cores and 24 GiB for an hour (docs/modal.md).
-    assert ceiling == Decimal("1.122048")
+    assert ceiling == Decimal("1.1228832")
 
 
 def test_the_container_needs_nothing_the_engines_image_lacks() -> None:

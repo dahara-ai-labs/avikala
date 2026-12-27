@@ -38,7 +38,9 @@ nav:
       - api.md
       - worker.md
       - job-store.md
-  - Modal target: modal.md
+  - Modal target:
+      - modal.md
+      - modal-session.md
   - MCP tool: mcp.md
   - App: app.md
   - Without a GPU:
