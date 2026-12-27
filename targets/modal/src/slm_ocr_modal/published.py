@@ -113,9 +113,10 @@ class UncommittedChangesError(Exception):
 
 
 # A file under results/ that a run has written and that is not committed yet, as
-# git names it. It changes nothing of what runs, and committing it would change the
-# commit, and with it the hash, under which a run being resumed counts.
-_NEW_RESULT = re.compile(r'\?\? "?results/[^/]+/.+\.json"?')
+# git names it: a JSON file, or the Markdown of a smoke parse. It changes nothing
+# of what runs, and committing it would change the commit, and with it the hash,
+# under which a run being resumed counts.
+_NEW_RESULT = re.compile(r'\?\? "?results/([^/]+/.+\.json|smoke/.+\.md)"?')
 
 
 def clean_commit(repository: Path) -> str:

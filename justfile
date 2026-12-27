@@ -147,6 +147,21 @@ mac-engine profile:
 modal-target engine *options:
     @uv run --locked python scripts/modal_target.py {{engine}} {{options}}
 
+# Serve one engine for one session, such as `vllm-glm-ocr`, and stop it at its
+# limit or on Ctrl-C; it spends (docs/modal-session.md)
+modal-engine engine *options:
+    @uv run --locked python scripts/modal_engine.py serve {{engine}} {{options}}
+
+# The whole paid session of one engine: checks, cold starts, parses and
+# observations, then the stop. It spends, but with --dry-run (docs/modal-session.md)
+modal-session engine *options:
+    @uv run --locked python scripts/modal_engine.py session {{engine}} {{options}}
+
+# Record one cold start of an engine that `just modal-engine` serves, starting
+# only if no container of its app runs; the run itself is paid for
+modal-cold-start engine *options:
+    @uv run --locked python -m slm_ocr_modal.engine_cold_start {{engine}} {{options}}
+
 # Download every recogniser's weights onto the Modal Volume and check them, in
 # one session of at most 15 minutes; it spends (docs/modal.md, The weights)
 modal-weights:
