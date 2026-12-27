@@ -31,6 +31,12 @@ const SIGNS = {
   corrected: () => [solid("M10.9 1.6a1.6 1.6 0 0 1 2.26 0l1.24 1.24a1.6 1.6 0 0 1 0 2.26l-8.3 8.3-4.3.8a.3.3 0 0 1-.35-.35l.8-4.3z"), knock("M9.4 4l2.6 2.6", 1.2)],
 };
 
+/** The sign for several marks: theirs if they are of one kind, else a neutral one. */
+export function signOf(findings) {
+  const kinds = new Set(findings.map((finding) => finding.kind));
+  return kinds.size === 1 ? sign([...kinds][0]) : icon("list");
+}
+
 export function sign(kind) {
   const node = document.createElement("span");
   node.className = "sign";

@@ -6,7 +6,6 @@
 @font-face { font-family: "Redaction 35"; src: url("../fonts/redaction-35.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Redaction 50"; src: url("../fonts/redaction-50.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Redaction 70"; src: url("../fonts/redaction-70.woff2") format("woff2"); font-display: swap; }
-@font-face { font-family: "Redaction 100"; src: url("../fonts/redaction-100.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Atkinson Next"; font-weight: 400; src: url("../fonts/atkinson-next-400.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Atkinson Next"; font-weight: 500; src: url("../fonts/atkinson-next-500.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Atkinson Next"; font-weight: 600 700; src: url("../fonts/atkinson-next-600.woff2") format("woff2"); font-display: swap; }
@@ -46,8 +45,9 @@
   --page-corrected: #1b3fe0;
   --page-selected: #111111;
 
-  /* The voice of the app: headlines, and what it says of a mark. Its cuts 35 to 100
-     break up like a bad copy; only a short name is ever set in one of them. */
+  /* The voice of the app, for names and headlines. Its 1 looks like an I, so no
+     sentence with a figure is set in it, and nothing that was read. Its cuts 35 to 70
+     break up like a bad copy; only a few words are ever set in one of them. */
   --display: "Redaction", "Times New Roman", serif;
   /* What was read, and every control: letters and figures that cannot be mistaken. */
   --sans: "Atkinson Next", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -98,6 +98,7 @@
 [data-kind="does_not_add_up"] { --kind: var(--sums); --page-kind: var(--page-sums); --field: #cf280f; --on-field: #ffffff; --cut: var(--display); }
 [data-kind="could_not_be_judged"] { --kind: var(--unjudged); --page-kind: var(--page-unjudged); --field: var(--field-unjudged); --on-field: #111111; --cut: var(--display); }
 [data-kind="corrected"] { --kind: var(--corrected); --page-kind: var(--page-corrected); --field: #1b3fe0; --on-field: #ffffff; --cut: var(--display); }
+[data-kind="settled"] { --kind: var(--ink); --field: light-dark(#ededed, #303030); --on-field: light-dark(#111111, #f3f3f3); --cut: var(--display); }
 
 /* A field of a meaning's colour. All that stands in it takes its colours from it. */
 .field[data-kind] {

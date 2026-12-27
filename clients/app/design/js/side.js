@@ -2,10 +2,10 @@
 // and a band across the gap that ties each part to its other half.
 
 import { announce, h, plural, stillness, svg } from "./dom.js";
-import { drawBoxes, drawCrop, drawPins } from "./paper.js";
+import { drawBoxes, drawPins, drawStrips } from "./paper.js";
 import { drawElement, plainText } from "./read.js";
 import { applyTheme, themeButton, viewLinks } from "./shell.js";
-import { icon, KINDS, sign } from "./signs.js";
+import { icon, KINDS, sign, signOf } from "./signs.js";
 import { prepare, runReading } from "./states.js";
 import { money } from "./store.js";
 import { drawHome } from "./home.js";
@@ -232,7 +232,7 @@ function start({ store, about }) {
     if (corrected) {
       cell.dataset.kind = "corrected";
       cell.classList.remove("absent");
-      cell.replaceChildren(sign("corrected"), h("bdi", null, corrected.now), h("span", { class: "away" }, `, corrected, read as ${corrected.read || "nothing"}`));
+      cell.replaceChildren(sign("corrected"), corrected.read && corrected.read.length < 16 && h("s", { "aria-hidden": "true" }, corrected.read), h("bdi", null, corrected.now), h("span", { class: "away" }, `, corrected, read as ${corrected.read || "nothing"}`));
       cell.title = `Read as ${corrected.read || "nothing"}`;
     } else if (finding) {
       cell.dataset.kind = finding.kind;
@@ -331,6 +331,12 @@ function start({ store, about }) {
   function mark() {
     addRows();
     for (const node of document.querySelectorAll(".chosen, .current")) node.classList.remove("chosen", "current");
+    // A table can have marks of several kinds. While one is looked at, its box is of that kind.
+    for (const group of document.querySelectorAll("g[data-element]")) {
+      const now = group.dataset.element === chosen?.element && chosen.finding && store.state(chosen.finding) === "open";
+      const kind = now ? chosen.finding.kind : kindOf(store.element(group.dataset.element));
+      if (kind) group.dataset.kind = kind;
+    }
     if (!chosen?.element) return;
     paperOf(chosen.element)?.querySelector(`g[data-element="${CSS.escape(chosen.element)}"]`)?.classList.add("chosen");
     const part = partNode(chosen.element);
@@ -492,7 +498,7 @@ function start({ store, about }) {
     const ties = [];
     for (const finding of store.findings) {
       if (finding.kind === "could_not_be_judged" || store.state(finding) !== "open" || !finding.element) continue;
-      if (chosen?.finding?.id !== finding.id) ties.push({ place: at(finding), kind: finding.kind });
+      if (!chosen?.finding) ties.push({ place: at(finding), kind: finding.kind });
     }
     if (hovered && hovered.element !== chosen?.element) ties.push({ place: hovered, hover: true });
     if (chosen?.element) ties.push({ place: chosen, kind: chosen.finding && store.state(chosen.finding) === "open" ? chosen.finding.kind : chosen.row && store.at(chosen) ? "corrected" : undefined, now: true });
@@ -509,7 +515,7 @@ function start({ store, about }) {
       const to = [target.top, target.bottom];
       const seenLeft = from[1] > left.top && from[0] < left.bottom;
       const seenRight = to[1] > right.top && to[0] < right.bottom;
-      if (!seenLeft && !seenRight) continue;
+      if (tie.now ? !seenLeft && !seenRight : !seenLeft || !seenRight) continue;
       const clamp = (value, view) => Math.min(view.bottom, Math.max(view.top, value)) - frame.top;
       const [a0, a1] = from.map((value) => clamp(value, left));
       const [b0, b1] = to.map((value) => clamp(value, right));
@@ -569,7 +575,7 @@ function start({ store, about }) {
         h(
           "div",
           { class: "acts" },
-          judged && h("button", { class: "button main", type: "button", on: { click: () => correct() } }, row ? "Add the missing row" : finding.kind === "failed" ? "Type what it says" : "Correct", h("kbd", null, "E")),
+          judged && h("button", { class: "button main", type: "button", on: { click: () => correct() } }, row ? "Add the missing row" : finding.kind === "failed" ? "Type what it says" : "Change it", h("kbd", null, "E")),
           judged && h("button", { class: "button", type: "button", on: { click: accept } }, finding.kind === "failed" ? "Leave it unread" : "Right as read", h("kbd", null, "A")),
           zoomButton,
         ),
@@ -587,7 +593,7 @@ function start({ store, about }) {
       parts.push(
         h("div", { class: "head" }, h("h2", null, TYPES[element.type]), h("span", { class: "quiet" }, [`page ${store.pageOf(element.id)}`, place].filter(Boolean).join(", ")), walk),
         h("p", { class: "quiet" }, element.status === "waiting" ? "Not read yet." : store.at({ element: element.id, block: chosen.block ?? 1, row: chosen.row, column: chosen.column }) ? "You corrected this." : element.whole_page ? "This page was read in one go, so its place on the page is not known." : "No problem found here."),
-        h("div", { class: "acts" }, editable() && h("button", { class: "button", type: "button", on: { click: () => correct() } }, "Correct", h("kbd", null, "E")), zoomButton),
+        h("div", { class: "acts" }, editable() && h("button", { class: "button", type: "button", on: { click: () => correct() } }, "Change it", h("kbd", null, "E")), zoomButton),
       );
     } else if (about.reading) {
       dock.classList.remove("field");
@@ -615,9 +621,13 @@ function start({ store, about }) {
         h("div", { class: "acts" }, downloadNow()),
       );
     }
-    const small = chosen?.element && !store.element(chosen.element).whole_page && !about.gone && cropFor(chosen);
-    dock.replaceChildren(...(small ? [small] : []), ...parts);
-    const tone = editing ? "corrected" : finding ? (store.state(finding) === "open" ? finding.kind : store.state(finding) === "cleared" ? "corrected" : undefined) : undefined;
+    // What the page shows there, large, right by the reason.
+    if (finding && store.state(finding) === "open" && !store.element(chosen.element).whole_page && !about.gone) {
+      const acts = parts.findLastIndex((part) => part.classList.contains("acts"));
+      parts.splice(acts, 0, cropFor(chosen));
+    }
+    dock.replaceChildren(...parts);
+    const tone = finding ? (store.state(finding) === "open" ? finding.kind : store.state(finding) === "cleared" ? "corrected" : "settled") : undefined;
     dock.classList.toggle("field", Boolean(tone));
     if (tone) dock.dataset.kind = tone;
     else delete dock.dataset.kind;
@@ -625,18 +635,11 @@ function start({ store, about }) {
     if (!overview.hidden) drawOverview();
   }
 
-  /** On a small screen the page's part is shown with the reason, as the page itself
-   * is on the other side of the switch. */
+  /** The part of the page's picture that a mark is about. */
   function cropFor(place) {
     const page = pages[store.pageOf(place.element) - 1];
     const element = store.element(place.element);
-    const table = element.blocks[0]?.table;
-    const crop = h("div", { class: `peek${element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`, tabindex: 0, role: "region", "aria-label": "This part of the page" }, drawCrop({ ...page, picture: store.picture(page.number) }, element, "This part of the page"));
-    if (table && place.row) requestAnimationFrame(() => {
-      crop.scrollTop = ((place.row - 0.5) / table.rows) * crop.scrollHeight - crop.clientHeight / 2;
-      crop.scrollLeft = (((place.column ?? 1) - 0.5) / table.columns) * crop.scrollWidth - crop.clientWidth / 2;
-    });
-    return crop;
+    return h("div", { class: `peek${element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`, role: "group", "aria-label": "On the page" }, drawStrips({ ...page, picture: store.picture(page.number) }, element, "This part of the page", { ...place, strip: true }));
   }
 
   const downloadNow = () => h("button", { class: "button main", type: "button", on: { click: (event) => downloads.open(event.currentTarget) } }, icon("download"), "Download");
@@ -656,8 +659,7 @@ function start({ store, about }) {
   }
 
   function placeWords(finding) {
-    const row = finding.rows?.length ? `row ${finding.rows.join(", ")}` : undefined;
-    return [`page ${finding.page}`, row].filter(Boolean).join(", ");
+    return [`page ${finding.page}`, store.rowName(finding)].filter(Boolean).join(", ");
   }
 
   /** What is still amiss after a correction that did not settle a mark. */
@@ -802,7 +804,8 @@ function start({ store, about }) {
   function addRow(finding) {
     const row = cellNode(at(finding)).closest("tr");
     const heads = [...row.closest("table").querySelectorAll("th")];
-    const fields = heads.map((head) => h("input", { type: "text", "aria-label": head.textContent, placeholder: head.textContent }));
+    const fields = heads.map((head) => h("input", { type: "text", "aria-label": `Missing row, ${head.textContent}` }));
+    row.before(h("tr", { class: "added label" }, h("td", { colspan: heads.length }, "Missing row")));
     row.before(h("tr", { class: "added editing" }, fields.map((field, index) => h("td", { class: `editing${heads[index].classList.contains("figures") ? " figures" : ""}` }, field))));
     const run = () => {
       const now = fields.map((field) => field.value.trim());
@@ -855,9 +858,9 @@ function start({ store, about }) {
 
   function drawStatus() {
     const open = store.open();
-    const [first, words] = about.status ?? (open.length ? [sign(["failed", "does_not_add_up", "doubtful"].find((kind) => open.some((entry) => entry.kind === kind))), `${plural(open.length, "place needs", "places need")} a look`] : store.steps().length ? [icon("check"), "Every mark dealt with"] : [icon("list"), store.document.checks.every((check) => check.state === "done") ? "No problem found" : "Not everything was checked"]);
+    const [first, words] = about.status ?? (open.length ? [signOf(open), `${plural(open.length, "place needs", "places need")} a look`] : store.steps().length ? [icon("check"), "Every mark dealt with"] : [icon("list"), store.document.checks.every((check) => check.state === "done") ? "No problem found" : "Not everything was checked"]);
     statusButton.setAttribute("aria-label", words);
-    statusButton.replaceChildren(...[first, h("span", { class: "long" }, words), h("span", { class: "short number", "aria-hidden": "true" }, open.length || ""), icon("down")].filter(Boolean));
+    statusButton.replaceChildren(...[first, h("span", { class: "long" }, words), h("span", { class: "short number", "aria-hidden": "true" }, about.status ? "" : open.length || ""), icon("down")].filter(Boolean));
   }
 
   function toggleOverview(show = overview.hidden) {
@@ -879,7 +882,7 @@ function start({ store, about }) {
     const item = (finding) => {
       const state = store.state(finding);
       const text = finding.reason;
-      return h("li", null, h("button", { class: "found-item", type: "button", "aria-current": chosen?.finding?.id === finding.id ? "true" : undefined, data: { state }, on: { click: () => choose(at(finding), "key") } }, state === "open" ? sign(finding.kind) : state === "cleared" ? sign("corrected") : icon("check"), h("span", null, h("strong", null, state === "open" ? KINDS[finding.kind].word : state === "cleared" ? "Corrected" : finding.kind === "failed" ? "Left unread" : "Left as read"), finding.rows && h("span", { class: "quiet" }, ` row ${finding.rows.join(", ")}`), h("br"), h("span", { class: "why" }, text))));
+      return h("li", null, h("button", { class: "found-item", type: "button", "aria-current": chosen?.finding?.id === finding.id ? "true" : undefined, data: { state }, on: { click: () => choose(at(finding), "key") } }, state === "open" ? sign(finding.kind) : state === "cleared" ? sign("corrected") : icon("check"), h("span", null, h("strong", null, state === "open" ? KINDS[finding.kind].word : state === "cleared" ? "Corrected" : finding.kind === "failed" ? "Left unread" : "Left as read"), finding.rows && h("span", { class: "quiet" }, ` ${store.rowName(finding)}`), h("br"), h("span", { class: "why" }, text))));
     };
     const sums = store.balances();
     overview.replaceChildren(
@@ -953,7 +956,7 @@ function start({ store, about }) {
       "dialog",
       { class: "keys", "aria-label": "Keys" },
       h("div", { class: "overhead" }, h("h2", null, "Keys"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => dialog.close() } }, icon("close"))),
-      h("ul", null, line("Next mark, mark before", "J", "K"), line("Next part, part before", "↓", "↑"), line("Cell to cell in a table", "←", "→"), line("Next page, page before", "]", "["), line("Correct what is chosen", "E", "Enter"), line("Right as read", "A"), line("Show it larger on the page", "Z"), line("Undo, redo", "U", "⇧U"), line("Everything that was found", "O"), line("Find", "/"), line("Side by side, one at a time", "V"), line("This list", "?")),
+      h("ul", null, line("Next mark, mark before", "J", "K"), line("Next part, part before", "↓", "↑"), line("Cell to cell in a table", "←", "→"), line("Next page, page before", "]", "["), line("Change what is chosen", "E", "Enter"), line("Right as read", "A"), line("Show it larger on the page", "Z"), line("Undo, redo", "U", "⇧U"), line("Everything that was found", "O"), line("Find", "/"), line("Side by side, one at a time", "V"), line("This list", "?")),
       h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: true, on: { change: (event) => { singleKeys = event.currentTarget.checked; } } }), "Use single letters as keys"),
     );
     dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());

@@ -56,8 +56,8 @@ svg.icon { width: 16px; height: 16px; flex: none; display: block; overflow: visi
 
 .read { font-size: var(--text-l); line-height: 1.5; overflow-wrap: break-word; }
 .read p { max-width: 68ch; }
-.read .title { font-family: var(--display); font-size: var(--head-m); line-height: 1.04; letter-spacing: -0.022em; text-wrap: balance; }
-.read .section_heading { font-family: var(--display); font-size: var(--head-s); line-height: 1.15; letter-spacing: -0.012em; }
+.read .title { font-size: 1.75rem; line-height: 1.14; font-weight: 600; letter-spacing: -0.018em; text-wrap: balance; }
+.read .section_heading { font-size: 1.25rem; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
 .read .caption, .read .footnote { font-size: var(--text-m); }
 .read .caption { font-weight: 600; }
 .read .page_header, .read .page_footer, .read .page_number { font-size: var(--text-s); color: var(--ink-2); }
@@ -79,7 +79,9 @@ svg.icon { width: 16px; height: 16px; flex: none; display: block; overflow: visi
 .read .figures { text-align: right; }
 .read .words { white-space: normal; min-width: 11ch; width: 100%; }
 .read td.absent { background: var(--ground); }
-.read tr[data-kind] > td { background: color-mix(in srgb, var(--kind) var(--tint), var(--panel)); }
+/* However far a wide table is scrolled, its rows keep their names. */
+.read tr > :first-child:not([colspan]) { position: sticky; left: 0; z-index: 2; background: var(--panel); }
+.read tr[data-kind] > td, .read tr[data-kind] > td:first-child { background: color-mix(in srgb, var(--kind) var(--tint), var(--panel)); }
 .read tr[data-kind].gap > td { border-top: 2px dashed var(--kind); }
 .read tr > td[data-kind] { background: var(--field); color: var(--on-field); font-weight: 600; --knock: var(--field); }
 .read tr > td[data-kind] .sign { --kind: var(--on-field); --knock: var(--field); }
@@ -94,6 +96,7 @@ svg.icon { width: 16px; height: 16px; flex: none; display: block; overflow: visi
   text-align: inherit; font-weight: 600; font-variant-numeric: tabular-nums;
   outline: 2px solid var(--corrected); outline-offset: -2px;
 }
+.read td s { font-weight: 400; margin-right: 7px; opacity: 0.85; text-decoration-thickness: 1.5px; }
 .was { color: var(--ink-2); font-weight: 400; font-size: var(--text-s); margin-right: 8px; }
 .now { color: var(--corrected); font-weight: 600; }
 .read textarea {
@@ -106,6 +109,7 @@ svg.icon { width: 16px; height: 16px; flex: none; display: block; overflow: visi
   background: var(--field); color: var(--on-field);
 }
 .read .part-failed .sign { --kind: var(--on-field); --knock: var(--field); }
+.read tr.label > td { padding-block: 5px 3px; font-size: var(--text-s); font-weight: 600; color: var(--corrected); border-bottom: 0; }
 .read pre { margin: 0; font: var(--text-s) / 1.5 var(--mono); white-space: pre-wrap; }
 
 /* --- The page --- */

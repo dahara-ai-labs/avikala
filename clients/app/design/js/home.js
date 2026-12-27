@@ -12,16 +12,16 @@ const REFUSED = {
 };
 
 const KEPT = [
-  ["statement", "statement-march.pdf", 3, "4 places need a look", "doubtful"],
+  ["statement", "statement-march.pdf", 3, "4 places need a look", "several"],
   ["invoice", "invoice-2026-0318.pdf", 1, "No problem found"],
   ["delivery", "delivery-note-4471.pdf", 1, "1 part not read", "failed"],
   ["report", "shrinkage-of-stoneware.pdf", 1, "1 place needs a look", "doubtful"],
 ];
 
 // The headline comes into focus from left to right, as reading does.
-const CUTS = ["cut-100", "cut-70", "cut-50", "cut-35", "cut-0"];
+const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
 // A phone breaks the first line in two.
-const focus = (...parts) => h("h1", { "aria-label": parts.map((line) => line.filter((text) => text !== "|").join("")).join(" ") }, parts.map((line, index) => [index > 0 && h("br"), line.map((text, step) => (text === "|" ? h("br", { class: "narrow" }) : h("span", { class: CUTS[Math.min(4, step + index * 3)], "aria-hidden": "true" }, text)))]));
+const focus = (...parts) => h("h1", { "aria-label": parts.map((line) => line.filter((text) => text !== "|").join("")).join(" ") }, parts.map((line, index) => [index > 0 && h("br"), line.map((text, step) => (text === "|" ? h("br", { class: "narrow" }) : h("span", { class: CUTS[Math.min(3, step + index)], "aria-hidden": "true" }, text)))]));
 
 export function drawHome(state) {
   const none = state === "no-engine";
@@ -35,11 +35,11 @@ export function drawHome(state) {
       ? [h("h1", { role: "alert" }, refused[0]), h("p", { class: "lead" }, refused[1]), h("div", { class: "how" }, choose("Choose another file"))]
       : none
         ? [
-            focus(["No ", "en", "gine"], ["y", "et."]),
+            focus(["No ", "engine"], ["y", "et."]),
             h("p", { class: "lead" }, "Reading is done by an engine, a program that runs on this computer. Start one in a terminal, and this page will notice."),
             h("div", { class: "how" }, h("div", { class: "command" }, h("code", null, "just mac-engine glm-ocr"), h("button", { class: "button", type: "button", on: { click: (event) => { navigator.clipboard?.writeText("just mac-engine glm-ocr"); event.currentTarget.textContent = "Copied"; } } }, "Copy")), h("p", null, "The first start downloads about 2.3 GB. The samples need none.")),
           ]
-        : [focus(["Drop ", "a ", "|", "docu", "ment"], ["he", "re."]), h("div", { class: "how" }, choose("Choose a file"), h("p", null, "PDF, PNG or JPEG, up to 100 MB and 500 pages."))],
+        : [focus(["Dr", "op a"], ["docu", "ment ", "|", "here."]), h("div", { class: "how" }, choose("Choose a file"), h("p", null, "PDF, PNG or JPEG, up to 100 MB and 500 pages."))],
     input,
   );
   document.body.append(
@@ -59,7 +59,7 @@ export function drawHome(state) {
             h(
               "li",
               { class: folder },
-              h("a", { href: `side.html?doc=${folder}` }, h("span", { class: "front" }, h("img", { src: `../samples/${folder}/pages/1.webp`, alt: "" })), h("span", { class: "what" }, h("strong", null, name), h("span", { class: "quiet" }, plural(count, "page", "pages")), h("span", { class: "state" }, kind && sign(kind), words))),
+              h("a", { href: `side.html?doc=${folder}` }, h("span", { class: "front" }, h("img", { src: `../samples/${folder}/pages/1.webp`, alt: "" })), h("span", { class: "what" }, h("strong", null, name), h("span", { class: "quiet" }, plural(count, "page", "pages")), h("span", { class: "state" }, kind && (kind === "several" ? icon("list") : sign(kind)), words))),
               !none && h("button", { class: "link bin", type: "button", "aria-label": `Delete ${name}` }, "Delete"),
             ),
           ),

@@ -74,6 +74,14 @@ export class Store {
     return this.corrections.findLast((entry) => entry.place && placeKey(entry.place) === key);
   }
 
+  /** A row by its own words, which is how a person looks for it. */
+  rowName(finding) {
+    const table = finding.element && this.element(finding.element)?.blocks[(finding.block ?? 1) - 1]?.table;
+    if (!table || !finding.rows) return undefined;
+    const words = table.cells.filter((cell) => cell.row === finding.rows[0] && cell.text && !/^[\d.,\s%−-]+$/.test(cell.text)).slice(0, 2).map((cell) => cell.text);
+    return words.join(", ") || `row ${finding.rows[0]}`;
+  }
+
   element(id) {
     for (const page of this.pages.values()) {
       const found = page.elements.find((element) => element.id === id);

@@ -3,10 +3,10 @@
 // places stand beside it as a list of contents.
 
 import { announce, h, plural } from "./dom.js";
-import { drawCrop } from "./paper.js";
+import { drawCrop, drawStrips } from "./paper.js";
 import { drawBlock } from "./read.js";
 import { applyTheme, themeButton, viewLinks } from "./shell.js";
-import { icon, KINDS, sign } from "./signs.js";
+import { icon, KINDS, sign, signOf } from "./signs.js";
 import { load, Store } from "./store.js";
 
 const query = new URLSearchParams(location.search);
@@ -24,6 +24,8 @@ let message;
 const address = (view) => `${view}.html?doc=${store.folder}${steps[here] ? `&at=${steps[here].id}` : ""}`;
 const count = h("p", { class: "status button plain", role: "status" });
 const list = h("ol");
+const keyLine = (what, name) => h("li", null, h("span", null, what), h("span", null, name.split(" ").map((key) => h("kbd", null, key))));
+const keys = h("dialog", { class: "keys", "aria-label": "Keys" }, h("div", { class: "overhead" }, h("h2", null, "Keys"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => keys.close() } }, icon("close"))), h("ul", null, keyLine("Next place, place before", "J K"), keyLine("Change it", "E"), keyLine("Right as read", "A"), keyLine("Whole page", "Z"), keyLine("Undo", "U"), keyLine("Side by side, one at a time", "V")));
 const stage = h("main", { class: "stage", tabindex: -1 });
 document.body.append(
   h(
@@ -35,7 +37,7 @@ document.body.append(
       h("a", { class: "button plain icon back", href: "side.html?state=empty", "aria-label": "Documents", title: "Documents" }, icon("back")),
       h("div", { class: "name" }, h("h1", null, h("bdi", null, file.name)), h("span", { class: "quiet" }, plural(file.pages.length, "page", "pages"))),
       viewLinks("one", address),
-      h("div", { class: "rest" }, count, h("button", { class: "button download", type: "button", "aria-label": "Download", on: { click: finish } }, icon("download"), h("span", null, "Download")), themeButton()),
+      h("div", { class: "rest" }, count, h("button", { class: "button download", type: "button", "aria-label": "Download", on: { click: finish } }, icon("download"), h("span", null, "Download")), h("button", { class: "button plain icon wide-only", type: "button", "aria-label": "Keys", title: "Keys (?)", on: { click: () => keys.showModal() } }, icon("keys")), themeButton()),
     ),
     viewLinks("one", address, ["Text", "Page"].map((side) => h("a", { href: address("side"), on: { click: (event) => { event.currentTarget.href = `${address("side")}&side=${side.toLowerCase()}`; } } }, side))),
     h("div", { class: steps.length ? "sheet" : "sheet alone" }, steps.length > 0 && h("nav", { class: "contents", "aria-label": "Places to look at" }, list), stage),
@@ -46,7 +48,7 @@ const stateWord = (entry) => ({ open: KINDS[entry.kind].word, cleared: "Correcte
 
 function drawContents() {
   const open = store.open();
-  count.replaceChildren(...(open.length ? [sign(open[0].kind)] : [icon("check")]), h("span", { class: "long" }, open.length ? `${open.length} of ${steps.length} left` : steps.length ? "Every mark dealt with" : "No problem found"), h("span", { class: "short", "aria-hidden": "true" }, open.length || ""));
+  count.replaceChildren(...(open.length ? [signOf(open)] : [icon("check")]), h("span", { class: "long" }, open.length ? plural(open.length, "place needs a look", "places need a look") : steps.length ? "Every mark dealt with" : "No problem found"), h("span", { class: "short", "aria-hidden": "true" }, open.length || ""));
   list.replaceChildren(
     ...steps.map((entry, index) => {
       const state = store.state(entry);
@@ -57,8 +59,8 @@ function drawContents() {
         h(
           "button",
           { type: "button", class: now ? "field" : undefined, "aria-current": now ? "step" : undefined, data: { state, kind: now ? tone(entry) : undefined }, on: { click: () => go(index) } },
-          h("span", { class: "folio" }, h("span", { class: "away" }, "Page "), entry.page),
-          h("span", { class: "what" }, h("strong", null, stateWord(entry)), h("span", { class: "short" }, entry.rows ? `Row ${entry.rows[0]} of the table` : "A paragraph")),
+          h("span", { class: "folio" }, h("span", { class: "away" }, "Page "), steps[index - 1]?.page === entry.page ? h("span", { class: "away" }, entry.page) : entry.page),
+          h("span", { class: "what" }, h("strong", null, stateWord(entry)), h("span", { class: "short" }, store.rowName(entry) ?? "A paragraph")),
           state === "open" ? sign(entry.kind) : state === "cleared" ? sign("corrected") : icon("check"),
         ),
       );
@@ -66,7 +68,7 @@ function drawContents() {
   );
 }
 
-const tone = (finding) => ({ open: finding.kind, cleared: "corrected", looked_at: "could_not_be_judged" })[store.state(finding)];
+const tone = (finding) => ({ open: finding.kind, cleared: "corrected", looked_at: "settled" })[store.state(finding)];
 
 function draw() {
   drawContents();
@@ -76,7 +78,7 @@ function draw() {
   const page = file.pages[finding.page - 1];
   const state = store.state(finding);
   const table = element.blocks[0]?.table;
-  const evidence = h("div", { class: `evidence${table ? " tabled" : ""}${element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`, tabindex: 0, role: "region", "aria-label": "The page" }, whole ? h("img", { class: "sheet-picture", src: store.picture(page.number), alt: `Page ${page.number}` }) : drawCrop({ ...page, picture: store.picture(page.number) }, element, "This part of the page"));
+  const evidence = h("div", { class: `evidence${table ? " tabled" : ""}${element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`, tabindex: 0, role: "region", "aria-label": "The page" }, whole ? h("img", { class: "sheet-picture", src: store.picture(page.number), alt: `Page ${page.number}` }) : pictureOf(page, element, finding));
   const reading = h("div", { class: "reading read" });
   if (table) reading.append(drawRows(element, table, finding));
   else reading.append(editing ? h("textarea", { "aria-label": "What the page says", placeholder: "Type what the page says here" }, store.now({ element: element.id, block: 1 })) : h("p", { class: "voice" }, store.now({ element: element.id, block: 1 }) || "Nothing was read here."));
@@ -84,7 +86,7 @@ function draw() {
   stage.replaceChildren(
     h(
       "header",
-      { class: "field", data: { kind: editing ? "corrected" : tone(finding) } },
+      { class: "field", data: { kind: tone(finding) } },
       h("h2", null, editing ? "Type what the page says" : stateWord(finding)),
       h("p", { class: "why" }, state === "cleared" && !editing ? "The figures here now hold together." : finding.reason),
       h("div", { class: "walk" }, h("button", { class: "button icon", type: "button", "aria-label": "Place before", disabled: here === 0, on: { click: () => go(here - 1) } }, icon("back")), h("button", { class: "button icon", type: "button", "aria-label": "Next place", disabled: here === steps.length - 1, on: { click: () => go(here + 1) } }, icon("next"))),
@@ -97,21 +99,35 @@ function draw() {
       editing
         ? [h("button", { class: "button main", type: "button", on: { pointerdown: (event) => event.preventDefault(), click: save } }, "Save", h("kbd", null, "Enter")), h("button", { class: "button", type: "button", on: { pointerdown: (event) => event.preventDefault(), click: leave } }, "Leave as it was", h("kbd", null, "Esc"))]
         : state === "open"
-          ? [h("button", { class: "button main", type: "button", on: { click: edit } }, finding.kind === "failed" ? "Type what it says" : !finding.columns && finding.kind === "does_not_add_up" ? "Add the missing row" : "Correct", h("kbd", null, "E")), h("button", { class: "button", type: "button", on: { click: accept } }, finding.kind === "failed" ? "Leave it unread" : "Right as read", h("kbd", null, "A")), h("button", { class: "button plain", type: "button", on: { click: () => go(nextOpen()) } }, "Later", h("kbd", null, "J"))]
+          ? [h("button", { class: "button main", type: "button", on: { click: edit } }, finding.kind === "failed" ? "Type what it says" : !finding.columns && finding.kind === "does_not_add_up" ? "Add the missing row" : "Change it", h("kbd", null, "E")), h("button", { class: "button", type: "button", on: { click: accept } }, finding.kind === "failed" ? "Leave it unread" : "Right as read", h("kbd", null, "A")), h("button", { class: "button plain", type: "button", on: { click: () => go(nextOpen()) } }, "Later", h("kbd", null, "J"))]
           : [last ? h("button", { class: "button main", type: "button", on: { click: finish } }, icon("download"), "Download") : h("button", { class: "button main", type: "button", on: { click: () => go(nextOpen()) } }, "Next", h("kbd", null, "J")), h("button", { class: "button", type: "button", on: { click: undo } }, icon("undo"), "Undo", h("kbd", null, "U"))],
     ),
   );
   if (table && !whole) {
     // Where a row stands on the page is not known, so this only scrolls near it.
-    const near = (finding.rows[0] - 0.5) / table.rows;
-    evidence.scrollLeft = (((finding.columns?.[0] ?? 1) - 0.5) / table.columns) * evidence.scrollWidth - evidence.clientWidth / 2;
-    evidence.scrollTop = near * evidence.scrollHeight - evidence.clientHeight / 2;
+    // The page's headings stay above, and four rows are shown whole.
+    const row = evidence.querySelector(".half-strip").offsetHeight / table.rows;
+    evidence.style.height = `${row * 5}px`;
+    evidence.scrollTop = Math.max(0, finding.rows[0] - 4) * row;
   }
   const field = stage.querySelector("input, textarea");
   if (editing && field) {
     field.focus();
     field.select();
   }
+}
+
+function pictureOf(page, element, finding) {
+  const source = { ...page, picture: store.picture(page.number) };
+  const table = element.blocks[0]?.table;
+  const [x0, y0, x1, y1] = element.box;
+  const strips = drawStrips(source, element, "This part of the page", { row: finding.rows?.[0], strip: matchMedia("(max-width: 899px)").matches });
+  if (!table) return strips;
+  const share = (y1 - y0) / table.rows;
+  const heads = h("div", { class: "heads", "aria-hidden": "true" }, drawCrop(source, { box: [x0, y0, x1, y0 + share] }, ""));
+  // It lies over the table's own first row until that is scrolled away.
+  heads.style.marginBottom = `${(-100 * share * page.height) / ((x1 - x0) * page.width)}%`;
+  return [heads, strips];
 }
 
 /** The marked row with the rows around it, in the columns of the page. */
@@ -135,7 +151,7 @@ function drawRows(element, table, finding) {
           cell.dataset.kind = "corrected";
           cell.classList.remove("absent");
           cell.title = `Read as ${own.read || "nothing"}`;
-          cell.replaceChildren(sign("corrected"), own.now);
+          cell.replaceChildren(...[sign("corrected"), own.read && own.read.length < 16 && h("s", null, own.read), own.now].filter(Boolean));
         } else if (marked && open) {
           cell.dataset.kind = finding.kind;
           cell.prepend(sign(finding.kind));
@@ -152,7 +168,8 @@ function drawRows(element, table, finding) {
   for (const entry of store.added(element.id, row)) at.before(h("tr", { class: "added", data: { kind: "corrected" } }, entry.now.map((text, index) => h("td", { class: index > 1 ? "figures" : undefined }, index === 0 && sign("corrected"), h("span", { class: "now" }, text)))));
   if (editing === "row") {
     const heads = table.cells.filter((cell) => cell.row === 1);
-    at.before(h("tr", { class: "added editing" }, heads.map((head, index) => h("td", { class: `editing${index > 1 ? " figures" : ""}` }, h("input", { type: "text", "aria-label": head.text, placeholder: head.text })))));
+    at.before(h("tr", { class: "added label" }, h("td", { colspan: heads.length }, "Missing row")));
+    at.before(h("tr", { class: "added editing" }, heads.map((head, index) => h("td", { class: `editing${index > 1 ? " figures" : ""}` }, h("input", { type: "text", "aria-label": `Missing row, ${head.text}` })))));
   }
   return node;
 }
@@ -225,6 +242,7 @@ function finish() {
 }
 
 document.addEventListener("keydown", (event) => {
+  if (keys.open) return;
   if (event.target.matches("input, textarea")) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -233,12 +251,13 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  const run = { j: () => go(store.open().length ? nextOpen() : here + 1), k: () => go(here - 1), e: edit, a: accept, u: undo, z: () => { whole = !whole; draw(); }, v: () => { location.href = address("side"); } }[event.key];
+  const run = { j: () => go(store.open().length ? nextOpen() : here + 1), k: () => go(here - 1), e: edit, a: accept, u: undo, z: () => { whole = !whole; draw(); }, v: () => { location.href = address("side"); }, "?": () => keys.showModal() }[event.key];
   if (!run) return;
   event.preventDefault();
   run();
 });
 
+document.body.append(keys);
 draw();
 if (query.get("edit")) edit();
 document.documentElement.dataset.ready = "yes";

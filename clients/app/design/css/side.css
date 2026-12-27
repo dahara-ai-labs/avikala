@@ -65,7 +65,6 @@ body { overflow: hidden; }
 
 .texts { padding: 0 32px 72px 12px; }
 .texts .page { padding: 18px 0 40px; }
-.texts .page + .page { border-top: 2px solid var(--ink); }
 .read .folio { display: flex; align-items: baseline; gap: 14px; max-width: none; padding: 0 12px; margin-bottom: 14px; }
 .folio strong { font: 5.5rem / 0.82 var(--display); letter-spacing: -0.04em; }
 .folio .quiet { font-size: var(--text-m); }
@@ -83,7 +82,7 @@ body { overflow: hidden; }
 .part[data-kind="corrected"]:not(.table) > .sign { position: absolute; left: 12px; top: 10px; }
 .blocks > div { padding: 6px 12px; margin: 0 -12px; }
 .whole { padding: 0 12px 10px; max-width: 62ch; }
-.unread { height: 1.1em; max-width: 34ch; background: light-dark(var(--ink), var(--line-strong)); }
+.unread { height: 1.1em; max-width: 34ch; background: var(--line); }
 .table .unread { height: 9em; max-width: none; }
 .fresh > :not(.sign) { animation: arrive 200ms var(--ease); }
 @keyframes arrive { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
@@ -95,15 +94,20 @@ body { overflow: hidden; }
 .dock .head h2 { font: var(--head-l) / 1 var(--cut, var(--display)); letter-spacing: -0.028em; text-wrap: balance; }
 .dock .head > .sign svg { width: 30px; height: 30px; margin-top: 7px; }
 .dock .head > .icon { width: 26px; height: 26px; margin-top: 9px; }
-.dock .head > .quiet { padding-top: 16px; white-space: nowrap; }
+.dock .head { flex-wrap: wrap; row-gap: 0; }
+.dock .head h2 { flex: 0 1 auto; }
+.dock .head > .quiet { order: 5; width: 100%; padding-top: 6px; }
 .dock .walk { margin-left: auto; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
-.dock .reason { margin-top: 8px; font: 1.375rem / 1.22 var(--display); letter-spacing: -0.008em; max-width: 46ch; text-wrap: pretty; }
+.dock .reason { margin-top: 8px; font-size: 1.1875rem; line-height: 1.35; font-weight: 500; max-width: 54ch; text-wrap: pretty; }
 .dock p { max-width: 66ch; }
 .dock .head + p:not(.reason) { margin-top: 8px; }
 .dock .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 16px; }
 .dock .done { display: flex; align-items: center; gap: var(--s2); min-height: 36px; margin: -8px 0 12px; max-width: none; font-weight: 600; border-bottom: 1px solid var(--line); }
 .dock .done .button { margin-left: auto; }
-.dock .peek { display: none; }
+.dock .peek { overflow: hidden; max-height: 116px; margin: 14px 0 0; background: #fff; }
+.dock .peek .half-strip { max-height: 116px; overflow: hidden; }
+.dock .peek .half-strip + .half-strip { display: none; }
+@media (max-height: 800px) and (min-width: 900px) { .dock .peek { display: none; } }
 
 .progress { display: flex; gap: 4px; margin-bottom: 14px; }
 .progress span { flex: 1; height: 6px; background: var(--line); }
@@ -111,8 +115,6 @@ body { overflow: hidden; }
 .progress span[data-state="reading"] { background: var(--line-strong); }
 
 .overview { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: min(460px, 100%); overflow-y: auto; padding: 18px 26px 32px; background: var(--raised); box-shadow: var(--lift); --knock: var(--raised); }
-.overhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.overhead h2 { font: var(--head-m) / 1.04 var(--display); letter-spacing: -0.022em; text-wrap: balance; }
 .overview h3 { font: var(--head-s) / 1.15 var(--display); letter-spacing: -0.012em; margin: 26px 0 6px; }
 .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
 .kinds .button { min-height: 32px; padding: 0 10px; font-weight: 500; border-color: var(--line); }
@@ -144,10 +146,6 @@ body { overflow: hidden; }
 .menu .file > svg { display: none; }
 .menu .file strong { font: var(--head-s) / 1.15 var(--display); letter-spacing: -0.012em; }
 
-.keys { width: 440px; max-width: calc(100vw - 24px); border: 2px solid var(--ink); padding: 18px 24px 24px; background: var(--raised); color: var(--ink); box-shadow: var(--lift); }
-.keys::backdrop { background: rgb(0 0 0 / 0.42); }
-.keys li { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); }
-.keys li span:last-child { display: flex; gap: 5px; }
 .toggle { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
 
 /* --- Nothing opened yet: the cover --- */
@@ -156,10 +154,9 @@ body { overflow: hidden; }
 .home .masthead { flex: none; padding-left: clamp(16px, 4vw, 56px); }
 .home .engine { display: flex; gap: 9px; align-items: center; }
 .cover { flex: 1 0 auto; display: grid; align-content: center; gap: 22px; padding: 34px clamp(16px, 4vw, 56px); }
-.cover h1 { font-size: clamp(3.25rem, min(13.2vw, 25dvh), 15rem); line-height: 0.88; letter-spacing: -0.045em; }
+.cover h1 { font-size: clamp(3.25rem, min(12.4vw, 25dvh), 13rem); line-height: 0.88; letter-spacing: -0.04em; }
 .cover h1 span { white-space: nowrap; }
 .cover h1 .narrow { display: none; }
-.cover .cut-100 { font-family: "Redaction 100", var(--display); }
 .cover .cut-70 { font-family: "Redaction 70", var(--display); }
 .cover .cut-50 { font-family: "Redaction 50", var(--display); }
 .cover .cut-35 { font-family: "Redaction 35", var(--display); }
@@ -171,7 +168,7 @@ body { overflow: hidden; }
 .cover .button.main { min-height: 50px; padding: 0 24px; font-size: 1.125rem; }
 .cover.refused { background: var(--field); }
 .cover.refused h1 { font-family: var(--display); font-size: clamp(2.5rem, 7.6vw, 8rem); line-height: 0.94; text-wrap: balance; overflow-wrap: anywhere; }
-.cover .lead { font: clamp(1.25rem, 2vw, 1.75rem) / 1.28 var(--display); max-width: 38em; letter-spacing: -0.01em; text-wrap: pretty; }
+.cover .lead { font-size: clamp(1.125rem, 1.5vw, 1.375rem); line-height: 1.42; max-width: 40em; text-wrap: pretty; }
 .command { display: flex; gap: 8px; align-items: stretch; border: 2px solid var(--ink); width: fit-content; max-width: 100%; }
 .command code { font: 1.0625rem / 46px var(--mono); padding: 0 18px; overflow-x: auto; white-space: nowrap; }
 .command .button { border-width: 0 0 0 2px; min-height: 46px; }
@@ -204,7 +201,6 @@ body { overflow: hidden; }
   .texts { padding-right: 14px; }
   .dock .head h2 { font-size: var(--head-m); }
   .dock .head > .sign svg { margin-top: 1px; }
-  .dock .head > .quiet { display: none; }
   .issues ul { grid-template-columns: 1fr 1fr; }
 }
 
@@ -221,14 +217,22 @@ body { overflow: hidden; }
   .dock { grid-area: 2 / 1 / 3 / 2; padding: 14px 16px 16px; }
   .dock .head h2 { font-size: 1.875rem; }
   .dock .head > .sign svg { width: 24px; height: 24px; margin-top: 3px; }
-  .dock .head > .quiet { display: none; }
-  .dock .reason { font-size: 1.125rem; }
+  .dock .reason { font-size: 1.0625rem; }
   .dock kbd { display: none; }
   .dock .button { min-height: 42px; }
   .dock .button.icon { width: 42px; }
   .dock .walk { gap: 6px; }
-  .app[data-view="text"] .dock .peek { display: block; max-height: 104px; overflow: auto; margin: -14px -16px 12px; background: #fff; }
-  .peek.broad .crop { width: 185%; }
+  /* Twice as large, so in two halves, one under the other: the row's name and its figures. */
+  .dock .peek { max-height: none; margin: 10px -16px 0; }
+  .dock .head { flex-wrap: nowrap; }
+  .dock .head > .quiet { display: none; }
+  .app[data-view="page"] .dock .peek { display: none; }
+  .dock .peek.broad .half-strip + .half-strip { display: block; border-top: 1px solid #111; }
+  .peek.broad .crop { width: 190%; }
+  .issues > div { display: block; }
+  .read table { font-size: 0.8125rem; }
+  .read th, .read td { padding-inline: 4px; }
+  .read .words { min-width: 8ch; }
   .overview { left: 0; width: 100%; }
   .home .masthead { border-bottom: 2px solid var(--ink); padding-left: 16px; }
   .home .engine { font-size: var(--text-s); }

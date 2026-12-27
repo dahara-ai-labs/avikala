@@ -76,6 +76,25 @@ export function drawPins(elements, marksOf, choose) {
   });
 }
 
+/** The part around a row, twice for a phone: its left half and its right half. Where a
+ * row stands is not known, so its share of the table is where the strip is put. */
+export function drawStrips(source, element, label, place) {
+  const table = element.blocks[0]?.table;
+  const strips = [0, 1].map((side) => h("div", { class: "half-strip", "aria-hidden": side ? "true" : undefined }, drawCrop(source, element, side ? "" : label)));
+  requestAnimationFrame(() => {
+    for (const [side, strip] of strips.entries()) {
+      if (table && place?.row && place.strip) {
+        // Three rows, none of them cut, if the page's rows are of one height.
+        const row = strip.firstChild.offsetHeight / table.rows;
+        strip.style.height = `${row * 3}px`;
+        strip.scrollTop = (place.row - 2) * row;
+      }
+      strip.scrollLeft = side * strip.scrollWidth;
+    }
+  });
+  return strips;
+}
+
 /** One part of a page's picture, as wide as what holds it. */
 export function drawCrop(source, element, label) {
   const [x0, y0, x1, y1] = element.box;

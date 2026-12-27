@@ -20,27 +20,32 @@ body { overflow: hidden; }
 
 .stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); outline: 0; overflow-y: auto; }
 .stage > * { flex: none; padding-inline: clamp(16px, 4vw, 56px); }
-.stage header { position: relative; padding-block: 26px 28px; }
+.stage header { position: relative; padding-block: 22px 22px; }
 .stage header h2 { font: clamp(2.5rem, 6.2vw, 5.5rem) / 0.9 var(--cut, var(--display)); letter-spacing: -0.04em; padding-right: 100px; text-wrap: balance; }
-.stage .why { margin-top: 14px; font: 1.625rem / 1.2 var(--display); letter-spacing: -0.012em; max-width: 42em; text-wrap: pretty; }
+.stage .why { margin-top: 14px; font-size: 1.375rem; line-height: 1.34; font-weight: 500; max-width: 46em; text-wrap: pretty; }
 .stage .walk { position: absolute; top: 24px; right: clamp(16px, 4vw, 56px); display: flex; gap: 6px; }
 .half { min-height: 0; display: flex; flex-direction: column; }
-.half.page { flex: 0 1 auto; min-height: 150px; background: var(--ground); padding-block: 8px 20px; }
+.half.page { flex: none; background: var(--ground); padding-block: 8px 20px; }
 .label { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
 .label h3 { font-weight: 600; }
 .said { font-weight: 600; color: var(--corrected); }
-.evidence { flex: 0 1 auto; min-height: 0; overflow: auto; background: #fff; box-shadow: var(--paper); scrollbar-width: thin; scrollbar-color: #7c7c7c #fff; }
+.evidence { flex: none; max-height: 46dvh; min-height: 0; overflow: auto; background: #fff; box-shadow: var(--paper); scrollbar-width: thin; scrollbar-color: #7c7c7c #fff; }
+.evidence .heads { position: sticky; top: 0; z-index: 1; border-bottom: 1.5px solid #111; }
+.evidence .half-strip + .half-strip { display: none; }
 .evidence .sheet-picture { display: block; width: 100%; }
 .half.text { padding-block: 6px 0; }
 .reading table { font-size: 1.0625rem; }
 .reading th, .reading td { padding-block: 8px; }
 .reading td.editing input { padding-block: 8px; }
+/* The figures stand about where they do on the page above. */
+.reading .words { width: auto; }
+.reading .figures { width: 15%; }
 .reading .voice { padding: 14px 0; font-size: 1.1875rem; }
-.stage footer { display: flex; gap: 10px; padding-block: 18px 24px; }
+.stage footer { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 10px; padding-block: 16px 20px; background: var(--panel); }
 .stage footer .button { min-height: 46px; padding: 0 20px; font-size: var(--text-l); }
 .end { padding-block: 60px; }
 .end h2 { font: clamp(2.5rem, 6.2vw, 5.5rem) / 0.92 var(--display); letter-spacing: -0.04em; }
-.end p { margin: 16px 0 22px; font: 1.5rem / 1.25 var(--display); max-width: 34em; }
+.end p { margin: 16px 0 22px; font-size: 1.25rem; line-height: 1.4; max-width: 38em; }
 
 .crop { position: relative; width: 100%; overflow: hidden; background: #fff; }
 .crop img { position: absolute; max-width: none; display: block; }
@@ -54,11 +59,18 @@ body { overflow: hidden; }
   .stage header { padding-block: 16px 18px; }
   .stage header h2 { font-size: 2.5rem; }
   .stage .walk { top: 14px; }
-  .stage .why { font-size: 1.1875rem; margin-top: 10px; }
-  .evidence.broad .crop { width: 185%; }
-  .half.page:has(.tabled) { min-height: 190px; }
+  .stage .why { font-size: 1.0625rem; margin-top: 10px; }
+  .evidence.broad { height: auto !important; overflow: hidden; }
+  .evidence.broad .crop { width: 190%; }
+  .evidence.broad .heads { display: none; }
+  .evidence.broad { max-height: none; }
+  .evidence.broad .half-strip { overflow: hidden; }
+  .reading table { font-size: 0.8125rem; }
+  .reading .figures { width: auto; }
+  .evidence.broad .half-strip + .half-strip { display: block; border-top: 1.5px solid #111; }
+  .half.page { min-height: 0; flex: none; }
   .label kbd { display: none; }
-  .stage footer { flex-wrap: wrap; position: sticky; bottom: 0; z-index: 2; background: var(--panel); padding-block: 12px; border-top: 2px solid var(--ink); }
+  .stage footer { flex-wrap: wrap; padding-block: 12px; border-top: 2px solid var(--ink); }
   .stage footer kbd { display: none; }
   .stage footer .button { padding: 0 16px; }
 }

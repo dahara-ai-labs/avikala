@@ -21,7 +21,7 @@ const preview = (address, theme, title) => h("div", { class: "preview" }, h("ifr
 const QUESTIONS = [
   ["The look", "An editor’s desk: red pencil, highlighter, blue pencil, black-out. Is this the magazine you had in mind?"],
   ["Two views", "A switch at the top, or V. Your place and your corrections go along. Which should open first?"],
-  ["The words", "“Does not add up”, “Doubtful”, “Not read”, “Could not be judged”, “Right as read”. Would you say it so?"],
+  ["The words", "“Does not add up”, “Doubtful”, “Not read”, “Could not be judged”, “Right as read”, “Change it”. Would you say it so?"],
   ["Correcting", "Press E, type, Enter. In the first view it goes straight on to the next mark; in the second it waits for you."],
   ["A lost row", "It can be added in this design. The plan does not have that yet."],
   ["The typefaces", "Redaction and Atkinson Hyperlegible Next, both under the SIL Open Font License 1.1, which our licence rules do not name yet."],
