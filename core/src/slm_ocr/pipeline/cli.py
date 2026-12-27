@@ -3,7 +3,7 @@
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``check`` checks the tables of a result, ``models fetch`` downloads the
 layout model's weights, and ``app`` opens the app of ``slm-ocr-app`` where that
-is installed (C309).
+is installed (C309); where it is not, the help does not list it.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
@@ -17,6 +17,7 @@ it could not be made and 2 for a wrong command line. ``models fetch`` exits with
 import argparse
 import asyncio
 import importlib
+import importlib.util
 import os
 import re
 import stat
@@ -147,12 +148,14 @@ def _parser() -> argparse.ArgumentParser:
     check.set_defaults(run=_check)
 
     # For the help alone: `main` hands the command's arguments to the app, which
-    # reads them itself.
-    commands.add_parser(
-        "app",
-        help="open the app in a browser, to read documents on this computer",
-        add_help=False,
-    )
+    # reads them itself. An installation without the app, which runs from a
+    # checkout, does not list it.
+    if importlib.util.find_spec("slm_ocr_app") is not None:
+        commands.add_parser(
+            "app",
+            help="open the app in a browser, to read documents on this computer",
+            add_help=False,
+        )
 
     model_commands = commands.add_parser(
         "models", help="manage model weights", allow_abbrev=False

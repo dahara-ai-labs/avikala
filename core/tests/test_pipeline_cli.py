@@ -1,6 +1,7 @@
 """The ``slm-ocr`` command."""
 
 import importlib
+import importlib.util
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -152,3 +153,23 @@ def test_the_help_lists_the_app(capsys: pytest.CaptureFixture[str]) -> None:
 
     assert exit_info.value.code == 0
     assert "open the app in a browser" in capsys.readouterr().out
+
+
+def test_the_help_leaves_the_app_out_where_it_is_not_installed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = importlib.util.find_spec
+
+    def without_the_app(name: str, package: str | None = None) -> object:
+        return None if name == "slm_ocr_app" else found(name, package)
+
+    monkeypatch.setattr(importlib.util, "find_spec", without_the_app)
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+
+    listed = capsys.readouterr().out
+    assert exit_info.value.code == 0
+    assert "parse" in listed
+    assert "app" not in listed.split()
+    assert "open the app in a browser" not in listed
