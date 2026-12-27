@@ -565,6 +565,42 @@ async def test_what_the_observer_raises_ends_the_parse_at_once(
         assert (await pipeline.parse(EIGHT_PAGES)).outcome is Outcome.SUCCEEDED
 
 
+class AnswersTogether(ScriptedRecogniser):
+    """Every request that has been sent is answered in the same turn."""
+
+    async def recognise(
+        self,
+        payload: bytes,
+        *,
+        kind: RecognitionKind,
+        element_type: ElementType,
+        ref: RegionRef,
+    ) -> Recognition:
+        await asyncio.sleep(0)
+        return await super().recognise(
+            payload, kind=kind, element_type=element_type, ref=ref
+        )
+
+
+async def test_an_observer_that_raised_is_not_told_of_what_came_with_it() -> None:
+    pipeline = Pipeline(
+        pipeline_config(documents=DocumentConfig(dpi=72)),
+        layout=StandInLayout(TWO_PAGE_REGIONS),
+        recogniser=AnswersTogether(scripted().table),
+    )
+    told_to_it: list[ElementDone] = []
+
+    def observer(event: ParseEvent) -> None:
+        if isinstance(event, ElementDone):
+            told_to_it.append(event)
+            raise ObserverError("cannot go on")
+
+    with pytest.raises(ObserverError):
+        await pipeline.parse(TWO_PAGES, observer=observer)
+
+    assert len(told_to_it) == 1
+
+
 class SlowToGiveUp(ScriptedRecogniser):
     """Page 1's second request takes a while to be cancelled, and no other is
     answered until the first region of page 1 has been."""
