@@ -2,7 +2,7 @@
 
 This page is for the person who runs one **engine**'s paid session on Modal: tasks 4.5, 4.6 and 4.7 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md). One command does the whole session and stops the app. It spends, so it runs only after the owner approves it in that working session.
 
-`vllm-glm-ocr` has had a session on Modal, on 2026-12-27 (UTC) at commit `3185b18`; [what it showed](modal.md#what-vllm-with-glm-ocr-did-on-modal) says what was seen. The changes made to the command since then have not run there, and `vllm-qwen3-5-4b` and `sglang-glm-ocr` have had no session recorded here. All of it can be tried against stand-ins, with [`--dry-run`](#try-it-first-for-nothing).
+`vllm-glm-ocr` has had its sessions on Modal, on 2026-12-27 (UTC): the whole session at commit `3185b18`, and `unauthorised` and `cold-starts` again at `577970f`; [what they showed](modal.md#what-vllm-with-glm-ocr-did-on-modal) says what was seen. Changes made to the command since `577970f` have not run there. The other engines' sessions are recorded by their own tasks. All of it can be tried against stand-ins, with [`--dry-run`](#try-it-first-for-nothing).
 
 ## Set up, once for each workspace
 

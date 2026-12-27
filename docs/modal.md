@@ -195,13 +195,23 @@ A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/m
 
 ## What vLLM with GLM-OCR did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr). Its three cold starts are not recorded yet: the files were refused, and they are to be measured again.
+From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr).
 
 That Markdown is what came back, not checked against the pages: the session looks at the exit status and at the result's schema. Of the 12 identical lines of the scanned page 9 came back, in both shapes, and single-stage left out the title of the text fixture.
 
 **The public paper.** arXiv:1706.03762v7, the file with SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697`, in two-stage: 15 pages, 192 regions, 81.6 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3.
 
 **Without credentials** a request was answered 401 and no container started. With the app still served, no container ran 108 s after the last request.
+
+**Cold starts.** Three from zero, at `577970f`, run as `just modal-session vllm-glm-ocr --only unauthorised,cold-starts --limit 20`, the client on macOS 27.3.1; their files, of kind `engine`, are in [`results/cold-start/slm-ocr-vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-vllm-glm-ocr). In seconds after the request was sent:
+
+| Compile cache | Container started | Weights loaded | Engine ready | First token |
+|---|---|---|---|---|
+| empty | 8.2 | 71.2 | 166.1 | 166.6 |
+| filled | 5.4 | 53.9 | 130.8 | 131.2 |
+| filled | 6.6 | 50.7 | 121.6 | 122.3 |
+
+The session at `3185b18`, about an hour earlier, measured the same three and took 166.1 s with the cache empty, then 121.7 s and 118.2 s with it filled, to the first token. Those starts have no file: the writer refused the command they recorded.
 
 **The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
 
@@ -218,7 +228,7 @@ No request was answered with `finish_reason: "abort"`. A stop of the container d
 
 What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
 
-**What it cost.** By `modal billing report -r h`, for this app alone, $0.38 for the two sessions of 2026-12-27 (UTC), the first of which ended at the cold starts on a 401. The task's plan has $0.79, with a ceiling of $2.24.
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.38 for the first two sessions of 2026-12-27 (UTC), the first of which ended at the cold starts on a 401. The third, for the cold starts alone, ran under a ceiling of $0.38 and is not in that figure. The task's plan has $0.79, with a ceiling of $2.24 for two sessions; the ceilings of the three add to $2.34.
 
 ## The Modal target
 
