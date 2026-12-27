@@ -110,3 +110,16 @@ The rule above stands, with one further allowance, agreed by the owner with the 
 - The first such cases are Redaction and Atkinson Hyperlegible Next, in the app.
 - A font is kept as its publisher ships it, a subset its publisher makes included, with its licence beside it and an entry in `NOTICE`. A version that the project cuts or converts itself needs a further look at reserved names.
 - The allowance is for fonts only.
+
+## Amendment, 2026-12-27: browsers used only in tests
+
+The rule above stands, with one further allowance, agreed by the owner with the [milestone 14 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md) (C322, owner question 5). A tool run only to test is allowed when its licence permits the use, its version is pinned, and it is neither shipped nor redistributed.
+
+- The first such cases are the browsers that the app's tests drive, at the builds of Playwright 1.66.1: Chromium's headless shell 161.0.8219.4, WebKit 27.2 and Firefox 162.0.1, with the FFmpeg build that Playwright downloads beside them. `uv.lock` pins that version, and `just app-browsers` downloads them. CI keeps them in the repository's own Actions cache and passes them on to nobody.
+- What the builds carry, as read on 2026-12-27:
+  - **Chromium's headless shell**, from `LICENSE.headless_shell` inside the build: Chromium under BSD-3-Clause, with third-party parts under permissive licences, FFmpeg, libusb and parts of WebKit under the LGPL, and the Symphonia audio crates under the MPL-2.0.
+  - **WebKit**: the build holds no licence of WebKit itself, only those of its Web Inspector's libraries. WebKit's portions are under the LGPL and BSD licences ([webkit.org](https://webkit.org/licensing-webkit/)). Its Linux build also carries libsoup, under the LGPL-2.1, and libjxl, Brotli and libbacktrace, under permissive licences.
+  - **Firefox**, from the licence page inside the build (`omni.ja`, what `about:license` shows): the MPL-2.0, with parts under the LGPL-2.1 and 3.0 and many permissive licences.
+  - **FFmpeg**, from `COPYING.LGPLv2.1` inside the build: the LGPL-2.1.
+- **Not the full Chromium build.** Playwright's full build, Google Chrome for Testing, carries Google's Widevine content decryption module, whose licence allows no use without a separate agreement with Google. So it is not allowed, and only the headless shell is installed (`playwright install --only-shell`), which does not carry it.
+- The allowance is about tests. What the project itself ships keeps the rule.

@@ -105,7 +105,8 @@ def main(
     if options.end_session is not None:
         now = clock() if clock else datetime.now(UTC)
         try:
-            _end_by_hand(ledger or default_ledger_path(), options.end_session, now, say)
+            path = ledger or default_ledger_path(environment)
+            _end_by_hand(path, options.end_session, now, say)
         except (RefusedError, OSError) as error:
             say(str(error))
             return 1
@@ -210,7 +211,9 @@ def _report(
     else:
         counted = True
         say(f"the month's spend, as the guard counts it: {money(spend)}")
-        if budget is None:
+        if guard.overridden is not None:
+            say(f"the guard would refuse every session: {guard.overridden}")
+        elif budget is None:
             say(f"the guard would refuse every session: {BUDGET_NOT_SET}")
         else:
             left = max(budget.spendable - spend, Decimal(0))

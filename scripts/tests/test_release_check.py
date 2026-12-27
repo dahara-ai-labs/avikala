@@ -15,6 +15,7 @@ FILES = {
     "services/worker/pyproject.toml": (
         '[project]\nname = "worker"\nversion = "0.4.0"\n'
     ),
+    "clients/app/pyproject.toml": '[project]\nname = "app"\nversion = "0.4.0"\n',
     "Cargo.toml": '[workspace]\nmembers = ["services/*"]\n',
     "services/api/Cargo.toml": '[package]\nname = "api"\nversion = "0.4.0"\n',
     "services/api-check/Cargo.toml": '[package]\nname = "check"\nversion = "0.4.0"\n',
@@ -104,7 +105,8 @@ def test_the_checked_version_files_are_listed(repository: Repository) -> None:
 
     assert result.stderr == (
         "version 0.4.0: core/pyproject.toml, services/worker/pyproject.toml, "
-        "services/api-check/Cargo.toml, services/api/Cargo.toml\n"
+        "clients/app/pyproject.toml, services/api-check/Cargo.toml, "
+        "services/api/Cargo.toml\n"
     )
 
 
@@ -163,6 +165,7 @@ def test_a_tag_on_another_commit_than_the_checked_out_one_is_refused(
     [
         "core/pyproject.toml",
         "services/worker/pyproject.toml",
+        "clients/app/pyproject.toml",
         "services/api/Cargo.toml",
         "services/api-check/Cargo.toml",
     ],

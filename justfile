@@ -6,6 +6,11 @@
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
+# Playwright's installer removes builds that it takes to be unused, those that
+# another environment pins included; the app's tests and olmOCR-bench's scorer
+# pin different ones.
+export PLAYWRIGHT_SKIP_BROWSER_GC := "1"
+
 # List the recipes
 default:
     @just --list
@@ -115,6 +120,29 @@ test-scorers:
 app-design *options:
     @uv run --locked python clients/app/design/serve_design.py {{options}}
 
+# Open the app: a web app over the pipeline, served to this computer alone
+# (docs/app.md)
+app *options:
+    @uv run --locked slm-ocr app {{options}}
+
+# The types, format, lint and Node's tests of the app's browser code; needs Node.
+# Running the app needs none of it.
+check-app:
+    npm --prefix clients/app ci --ignore-scripts --no-audit --no-fund
+    npm --prefix clients/app run check
+
+# Download the browsers that the app's tests drive, at the builds of the pinned
+# Playwright: of Chromium only the headless shell, as the full build carries a
+# part whose licence does not allow its use (ADR 0005). On Linux, `--with-deps`
+# also installs their libraries.
+app-browsers *options="chromium webkit firefox":
+    uv run --locked playwright install --only-shell {{options}}
+
+# Run the app's tests, in browsers too, as CI's app job does (needs
+# `just app-browsers`; SLM_OCR_APP_BROWSERS names fewer)
+test-app $SLM_OCR_REQUIRE_BROWSERS="1":
+    uv run --locked pytest clients/app/tests --no-cov
+
 # Run a pinned local engine for a recogniser profile on a Mac; not a benchmark
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}
@@ -123,6 +151,11 @@ mac-engine profile:
 # it at its limit; it spends (docs/modal.md, Sessions of the Modal target)
 modal-target engine *options:
     @uv run --locked python scripts/modal_target.py {{engine}} {{options}}
+
+# Download every recogniser's weights onto the Modal Volume and check them, in
+# one session of at most 15 minutes; it spends (docs/modal.md, The weights)
+modal-weights:
+    @uv run --locked python -m slm_ocr_modal.weights_session
 
 # Print this month's spend on Modal and what the budget guard allows (spends nothing)
 modal-spend *options:
