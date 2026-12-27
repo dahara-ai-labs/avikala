@@ -3,7 +3,6 @@ with any headers, a browser's or not."""
 
 import http.client
 import os
-import pty
 import re
 import select
 import signal
@@ -260,7 +259,14 @@ def started(
     environment: Mapping[str, str] = {},
     terminal: bool = False,
 ) -> Generator[Started]:
-    read, write = pty.openpty() if terminal else os.pipe()
+    if terminal:
+        # Not at the top: Windows has no terminals of this kind, and what else is
+        # here is for every system.
+        import pty
+
+        read, write = pty.openpty()
+    else:
+        read, write = os.pipe()
     process = subprocess.Popen(  # noqa: S603 - the command under test
         [SLM_OCR, "app", *arguments],
         stdin=subprocess.DEVNULL,

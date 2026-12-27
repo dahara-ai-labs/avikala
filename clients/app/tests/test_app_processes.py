@@ -19,6 +19,10 @@ from typing import Any
 
 import pytest
 
+pytest.importorskip(
+    "termios", reason="document processes are started and ended by POSIX means"
+)
+
 from slm_ocr_app import processes
 from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, serve
 

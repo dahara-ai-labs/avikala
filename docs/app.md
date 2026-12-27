@@ -20,13 +20,13 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | `--no-open` | | Open no browser; only say where the app is. |
 | `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens. |
 | `--remote-engine` | | Allow an engine on another computer. |
-| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to the engine, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). |
+| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). |
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken, and 2 for a wrong command line or variable.
 
 ## What leaves your computer
 
-The one host the app contacts is the engine. It asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect. The page loads nothing from anywhere but the app: the typefaces and the one library it uses are part of the package. It checks for no update and sends no usage figures.
+The one host the app contacts is the engine. It asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect. The headers of `SLM_OCR_ENGINE_HEADERS`, which can hold a secret, go only to an engine that you named: where you named none, whatever listens at the default address gets no header, and the app says in one line that they are not sent. The page loads nothing from anywhere but the app: the typefaces and the one library it uses are part of the package. It checks for no update and sends no usage figures.
 
 An engine that is not on your computer, by `localhost` or a loopback address, is refused unless you give `--remote-engine`, and then the page names it all the time: pictures of the regions of a document go there. Opening the page asks such an engine once whether it is ready, and the page does not ask again by itself, since each request can start a machine that was stopped to save money.
 
