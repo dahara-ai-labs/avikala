@@ -37,7 +37,8 @@ class StageSeconds(_Model):
 
     crop: float
     """Cutting out what is to be read and preparing it to be sent: the resizing
-    and encoding. A single-stage pipeline only prepares."""
+    and encoding, after the page image's ink is marked. A single-stage pipeline
+    cuts nothing out."""
 
     recognise: float
     """Each recognition from when it was sent, so without the wait for its turn,
@@ -60,7 +61,7 @@ class PageSignals(_Model):
 
 
 class RegionFailure(_Model):
-    """A region that could not be read."""
+    """A region, or a page, that could not be read."""
 
     element_id: str
     page: int
@@ -71,7 +72,13 @@ class RegionFailure(_Model):
     cut_off: bool
     """Whether the token limit ended the answer."""
 
+    nothing_read: bool = False
+    """Whether there is ink of which nothing was read: the recogniser's answer
+    was empty, or layout detection found no region on the page."""
+
     attempts: int
+    """How often the request was sent; 0 for a page with no region, of which
+    nothing was sent."""
 
 
 class ParseReport(_Model):
@@ -95,7 +102,8 @@ class ParseReport(_Model):
     """The pages of the document; 0 if it could not be opened."""
 
     regions: int
-    """The regions that became elements."""
+    """The regions that became elements. The element of a page on which none was
+    found is not one."""
 
     recognition_requests: int
     """The regions, or whole pages, sent to the recogniser."""

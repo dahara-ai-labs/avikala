@@ -7,9 +7,9 @@ The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON
 1. **Check the document.** By its signature it is a PDF, PNG or JPEG. It is at most 10 MiB (a library caller may set another limit, `DocumentConfig.max_document_bytes`; the command, the worker and the API may not), it parses, it needs no user password, it has no more pages than the limit, and an image is within [the limits on its size](#the-limits-on-an-image).
 2. **Page triage**, page by page. Today every page goes on to be recognised. The signals a later version will decide on go into the parse report.
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
-4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped.
+4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it.
 5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says.
-6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type.
+6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
 
 Pages go through as a stream: at most two page images are held at once, and no file is written. A parse contacts no host but the engine, and follows a redirect only to the engine's own scheme, host and port (see [an engine on Modal](#against-an-engine-on-modal)). No proxy is taken from the environment, and the engine's certificate is checked against `certifi`'s bundle only, so an engine behind a private certificate authority cannot be reached from the command.
@@ -73,6 +73,7 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 | `--max-long-side` | `SLM_OCR_MAX_LONG_SIDE` | 3500 | The most pixels the longer side of a page image has, up to 100,000. |
 | `--max-pages` | `SLM_OCR_MAX_PAGES` | 500 | A document with more pages is refused. |
 | `--models-dir` | `SLM_OCR_MODELS_DIR` | `~/.cache/slm-ocr/models` | Where the layout model's weights are. |
+| `--read-pictures` | `SLM_OCR_READ_PICTURES` | `off` | `on` reads [the pictures a profile leaves unread](#pictures-a-recogniser-is-not-sent). It takes `1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off`, and a single-stage pipeline refuses `on`. |
 | `--max-tokens` | `SLM_OCR_MAX_TOKENS` | the profile's | The token limit of a response. |
 | `--engine-header` | `SLM_OCR_ENGINE_HEADERS` | none | `Name: value`, sent with every request. |
 | `--wait-ready` | `SLM_OCR_WAIT_READY` | do not wait | Seconds to wait for the engine first. |
@@ -173,16 +174,21 @@ A **recogniser profile** holds what depends on the recogniser: one prompt for ea
 
 None is tuned: that waits for real recognisers (milestones 4 and 5).
 
-`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. The owner chose it as the default after a local trial, to be confirmed on a GPU; until then nothing uses it unless it is named. It reads elements and not whole pages, so use it in the two-stage shape.
+`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. The owner chose it as the default, to be confirmed on a GPU; until then nothing uses it unless it is named. It reads elements and not whole pages, so use it in the two-stage shape.
 
 ### Pictures a recogniser is not sent
 
-`paddleocr-vl-1.8` leaves regions labelled `image`, `header_image`, `footer_image`, `chart` and `seal` unread, as its makers' toolkit does by default. In a local trial, what it answered for pictures held text that was not on them. Such an element is `succeeded` with empty `text`, keeps its box, and is not counted as a request. **Lettering inside a picture is therefore lost, and the result does not say so.** Two cases are read all the same:
+`paddleocr-vl-1.8` does not send regions labelled `image`, `header_image`, `footer_image`, `chart` or `seal` to the engine. Nor does its makers' toolkit, PaddleX 3.8.0, by default: it keeps images as pictures, and has chart and seal recognition off. The other profiles are sent every picture.
 
-- a page on which nothing else would be read, since it may be text that was taken for a picture, such as a handwritten letter;
-- a label whose mapping you change in `layout.label_mappings`.
+What becomes of such a region:
 
-The other profiles are sent every picture.
+- **What lies inside it is read.** Text, tables and formulas that layout detection finds in an unsent picture are elements of their own, as in a photographed page or a chart with a table in it.
+- **Print that nothing read is a failure.** If an unsent `image`, `chart` or `seal` holds [print](#nothing-read-is-a-failure) outside the regions that are read, its element is `failed`: "the recogniser is not sent this picture, and there is print in it". A picture with no lettering is `succeeded` with empty `text`. A photograph of rough texture can count as print, and is then told as not read.
+- **A header's or footer's image** is left with empty `text` whatever it holds, as the Markdown leaves page headers and footers out.
+- **A page with nothing else to read has its pictures read.** Where no region of the page's body is sent (page numbers, running headers and footers, footnotes and side text are not its body), the pictures are sent: the page may be text taken for a picture, such as a photographed letter. If such a picture's answer is empty and it holds print, it is `failed`.
+- **To read them all,** give `--read-pictures on` or set `SLM_OCR_READ_PICTURES`. In the library it is `recognition.read_pictures`, and a label mapped in `layout.label_mappings` otherwise than the shipped table has it is read as that says.
+
+A crop more than 200 times as long as it is wide, which the recogniser's image processor refuses, is padded with white before it is sent.
 
 ### Tables in OTSL
 
@@ -194,21 +200,51 @@ The tokens reach the client with no request field and no engine flag, so the req
 
 | Exit code | Outcome | What is written |
 |---|---|---|
-| 0 | `succeeded`: no element failed. A document with no region is one, with no elements. | The result. |
+| 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
 | 3 | `partial`: at least one element failed and at least one that was sent was read. | The result, in which a failed element has `status` `failed`, a message and no text. |
-| 1 | `failed`: the document was refused, or every element sent to the recogniser failed. | The code and a message on standard error, and no result. |
+| 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
 | 1 | The parse could not be made: the file could not be read or written, the weights are missing, or the engine was not ready in time. | A message on standard error, and no result. |
 | 2 | A wrong command line or variable. | The usage and what is wrong, on standard error. |
 
 The codes of a `failed` parse are the contract's: `document_too_large`, `unsupported_document_type`, `unreadable_document`, `too_many_pages` and `processing_failed`.
 
-An element fails when its request to the engine fails or its answer is cut off by the token limit, and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
+An element fails when its request to the engine fails, its answer is cut off by the token limit, or [nothing was read of ink](#nothing-read-is-a-failure), and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
 
-A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it.
+A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it. [Pictures a recogniser is not sent](#pictures-a-recogniser-is-not-sent) are another matter: there, print that nothing read is a failure.
+
+## Nothing read is a failure
+
+A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read:
+
+- **An empty answer.** A region whose answer is empty, or only space, once normalised, and whose box has ink, is a `failed` element: "the recogniser's answer was empty, although there is ink to read". A figure, chart or seal, and the image of a page header or footer, need hold no lettering, so their empty text stands. A single-stage pipeline judges the whole page.
+- **A page with no region.** A page on which layout detection finds no region, but which has ink, gets one `failed` element of type `other` over the whole page, with no `layout_label`: "layout detection found no region on this page, which has ink on it". The report counts it in `failures`, not in `regions`, with `attempts` 0.
+
+- **A picture that is not sent.** Where a [recogniser profile leaves pictures unread](#pictures-a-recogniser-is-not-sent), one with print that no other region reads is a `failed` element. It is asked for evidence of print, as a page with no region is.
+
+A blank page is a clean success, as before. Nothing is asked again, and looking for ink changes no request.
+
+**What counts as ink** depends on whether layout detection has found something there. Both rules are guards against a silent loss and not detectors of text. Each looks at the page image in grey at about 100 DPI, at dark ink on a light ground and light on a darker one.
+
+**In a region**, something has been found, so little ink is enough: any mark as large as small print, unless it is a ruled line. A lone page number, a bullet, a formula's number or a single letter counts. So do marks that are not print, such as a speck, a punched hole, an empty checkbox, a dotted line to write on, the broken edge of a scan or the show-through of a sheet's other side. Those fail an element only where layout detection puts a region on them and the recogniser answers it with nothing.
+
+**On a page with no region**, nothing says there is anything to read, so it asks for evidence of print: two marks of a letter's size and shape side by side on a line, or a word whose letters have run into one, in ink that stands well out from what is around it. One mark alone never counts, whatever it is. Nor do paper and its grain, a faint background or watermark, show-through, a shadow, fine specks, round spots, punched and binder holes, a staple, empty boxes and fields, ruled, dashed, dotted and perforated lines, empty tables and frames, crop and registration marks, corner ornaments, the dark edge a scanner leaves, or what reaches into a margin of 3% of each side. Where the two pull against each other it prefers not to fail a page with nothing to read, so such a page is told as blank, as before, when all it holds is:
+
+- a single character on its own, or one character repeated, such as a page number `7` or `11`;
+- pale or light print: grey lighter than about 150 of 255, orange, yellow, light blue, white on light grey, or black on a strong red or blue;
+- print of 5 points and under, at times, grey print of 3 points, or a page number set between dashes;
+- a short word that is underlined, of up to about five letters;
+- print that reaches into the 3% margin;
+- a photograph or a drawing with no lettering.
+
+The other way, a drawing or a stain in several different pieces can count, as can irregular dirt where there is much of it, a hundred or more specks of a millimetre and over, and now and then a blot with a soft edge. Such a page is reported as failed.
+
+Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground, nor ink that layout detection puts in no region on a page where it finds others.
+
+The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed region and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Tables as a grid, and their checks
 

@@ -172,3 +172,12 @@ def test_a_table_at_the_limits_is_read_as_the_grid_reads_it(
     table = grid(answer)
 
     assert (table.row_count, table.column_count) == (rows, columns)
+
+
+def test_a_table_whose_html_is_longer_than_is_read_is_refused() -> None:
+    # Fewer characters as answered than the limit, and more as HTML.
+    answer = ("<fcel>a" * 10 + "<nl>") * MAX_ROWS
+    assert len(answer) <= MAX_CHARACTERS
+
+    with pytest.raises(OtslError, match="too large"):
+        otsl_to_html(answer)

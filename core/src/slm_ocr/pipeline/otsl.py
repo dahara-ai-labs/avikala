@@ -73,7 +73,8 @@ def _rows(answer: str) -> _Rows:
 
 def otsl_to_html(answer: str) -> str:
     """The HTML of the table ``answer`` writes. Raises ``OtslError`` if it is
-    not one whole table, or is larger than ``table_grid`` reads."""
+    not one whole table, or is larger than ``table_grid`` reads, as answered or
+    as HTML."""
     if len(answer) > MAX_CHARACTERS:
         raise OtslError("it is too large")
     rows = _rows(answer)
@@ -113,4 +114,7 @@ def otsl_to_html(answer: str) -> str:
     if len(covered) < height * width:
         raise OtslError("part of a merged cell belongs to no cell")
     written.append("</table>")
-    return "".join(written)
+    html = "".join(written)
+    if len(html) > MAX_CHARACTERS:
+        raise OtslError("it is too large")
+    return html

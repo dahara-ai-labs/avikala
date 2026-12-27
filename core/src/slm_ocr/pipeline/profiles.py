@@ -29,11 +29,30 @@ class CropGeometry(ConfigModel):
     min_pixels: int = Field(ge=1)
     max_pixels: int = Field(ge=1)
 
+    max_side_ratio: int | None = Field(default=None, ge=2)
+    """The most times the longer side of an image may be the shorter one, past
+    which the engine refuses it; ``None`` if it refuses none. A thinner crop is
+    padded with white before it is resized (``padded``)."""
+
     @model_validator(mode="after")
     def _limits_in_order(self) -> Self:
         if self.min_pixels > self.max_pixels:
             raise ValueError("min_pixels is more than max_pixels")
         return self
+
+    def padded(self, width: int, height: int) -> tuple[int, int]:
+        """The size to widen an image of ``width`` x ``height`` to before it is
+        resized: its own, unless it would be sent over ``max_side_ratio``."""
+        limit = self.max_side_ratio
+        if limit is None:
+            return width, height
+        sent = self.resized(width, height)
+        if max(sent) <= limit * min(sent):
+            return width, height
+        # To half the limit, so that rounding each side to a multiple stays
+        # under the whole of it.
+        least = math.ceil(max(width, height) / (limit // 2))
+        return max(width, least), max(height, least)
 
     def resized(self, width: int, height: int) -> tuple[int, int]:
         """The size an image of ``width`` x ``height`` is resized to.

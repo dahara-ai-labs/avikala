@@ -65,6 +65,8 @@ def test_paddleocr_vl_is_written_from_its_model_card() -> None:
         112_896,
         1_003_520,
     )
+    # And the side ratio it refuses past.
+    assert geometry.max_side_ratio == 200
     # The pictures the toolkit keeps rather than reads.
     assert profile.unread_labels == [
         "chart",

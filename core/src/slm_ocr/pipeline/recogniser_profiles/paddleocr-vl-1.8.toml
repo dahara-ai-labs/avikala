@@ -12,10 +12,9 @@ max_tokens = 4096
 table_format = "otsl"
 image_format = "png"
 
-# The pictures the toolkit keeps as pictures instead of reading: images, and
-# charts and seals, whose recognition is off by default (the card says so too).
-# In a local trial, what the model answered for pictures held text that was not
-# on them. A page on which nothing else would be read is read whole.
+# The pictures the toolkit does not send to the model by default: images and the
+# images of a page's header and footer (`IMAGE_LABELS`), and charts and seals,
+# whose recognition is off (the card says so too).
 unread_labels = ["chart", "footer_image", "header_image", "image", "seal"]
 
 # preprocessor_config.json of the same revision: `min_pixels` and `max_pixels`,
@@ -25,6 +24,9 @@ unread_labels = ["chart", "footer_image", "header_image", "image", "seal"]
 multiple = 28
 min_pixels = 112896
 max_pixels = 1003520
+# Transformers' image processor for the model, and vLLM's, refuse an image whose
+# longer side is more than 200 times the shorter (`smart_resize`).
+max_side_ratio = 200
 
 # generation_config.json of the same revision sets no sampling, the card's
 # example generates greedily, and the toolkit sends temperature 0.

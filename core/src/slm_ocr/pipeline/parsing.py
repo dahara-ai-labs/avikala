@@ -10,6 +10,12 @@ recogniser, resized and encoded, before the page image is let go of. Both shapes
 read through the same recogniser interface. Assembly makes the result from what
 was read.
 
+Nothing read is not the same as nothing there (V5). Where an answer is empty, or
+layout detection finds no region on a page, the page image's ink is asked
+(``ink``), and what has ink is a failed element. So is a picture that the
+recogniser profile leaves unread and that holds print which no other region
+reads. Looking for it changes nothing that is sent.
+
 What is bounded:
 
 - recognition requests in flight, by ``concurrency``, over every parse the
@@ -24,9 +30,9 @@ page counts as a crop here. The payloads a parse holds are bounded by
 ``concurrency`` and the regions of the pages in hand, and nothing grows with the
 page count but the text that was read.
 
-An element is failed only if the recogniser says so: an engine error or an
-answer cut off. Any other exception fails the parse (C25). No file is written
-(R9).
+An element is failed if the recogniser says so, by an engine error or an answer
+cut off, or if nothing was read of ink. Any other exception fails the parse
+(C25). No file is written (R9).
 """
 
 import asyncio
@@ -55,14 +61,17 @@ from slm_ocr.pipeline.documents import (
     too_large,
 )
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
+from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import (
     LABEL_TABLE,
     LayoutDetector,
     Region,
     postprocess,
 )
+from slm_ocr.pipeline.markdown import is_furniture
 from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.recognition import (
+    RecognisedText,
     Recogniser,
     Recognition,
     RecognitionFailure,
@@ -79,6 +88,14 @@ from slm_ocr.pipeline.report import (
 )
 from slm_ocr.pipeline.triage import PageTriage, RecogniseEveryPage, TriageDecision
 from slm_ocr.result import ElementType, Result
+
+_EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to read"
+_NO_REGION = "layout detection found no region on this page, which has ink on it"
+_LEFT_UNREAD = "the recogniser is not sent this picture, and there is print in it"
+
+# The labels of pictures that are not of the type `figure`. A picture need hold
+# no lettering, so an empty answer for one is what was read.
+_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 
 class Outcome(StrEnum):
@@ -120,6 +137,29 @@ class _Cut:
     reading: tuple[bytes, RecognitionKind] | None
     """What the recogniser prepared of the region, and what to read it as;
     ``None`` if it is not sent."""
+
+    ink: PageInk
+    """Of the page the region is on, to ask if the answer is empty."""
+
+    left_out: bool = False
+    """Whether it is a picture the recogniser profile leaves unread. It is read
+    all the same on a page with nothing else to read."""
+
+    lost: bool = False
+    """Whether it is not sent for that, and holds print no other region reads."""
+
+    def holds_ink(self) -> bool:
+        """Whether there is something in the region that an answer should have
+        read."""
+        if self.left_out:  # It is all the page has, so asked as a page is.
+            return self.ink.in_picture(self.region.box)
+        if self.element_type is ElementType.FIGURE:
+            return False
+        if self.region.label is None:  # A whole page.
+            return self.ink.on_page()
+        if self.region.label in _PICTURE_LABELS:
+            return False
+        return self.ink.in_box(self.region.box)
 
 
 class _Backlog:
@@ -177,13 +217,18 @@ class _Tally:
         """Count what the answer to a request says."""
         self.retries += answer.attempts - 1
         if isinstance(answer, RecognitionFailure):
-            self.failures[page, position] = RegionFailure(
-                element_id=element_id(page, position),
-                page=page,
-                message=answer.message,
-                cut_off=answer.cut_off,
-                attempts=answer.attempts,
-            )
+            self.failed(page, position, answer)
+
+    def failed(self, page: int, position: int, failure: RecognitionFailure) -> None:
+        """Note the failure of the element at ``position`` on ``page``."""
+        self.failures[page, position] = RegionFailure(
+            element_id=element_id(page, position),
+            page=page,
+            message=failure.message,
+            cut_off=failure.cut_off,
+            nothing_read=failure.nothing_read,
+            attempts=failure.attempts,
+        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -209,8 +254,9 @@ class Pipeline:
     of the engine-backed recogniser and of page triage. The fields that configure
     what one of them replaces then do nothing: ``layout.threads`` and
     ``models_dir``; ``engine``, ``recognition.profile`` (with it the pictures it
-    leaves unread) and ``recognition.max_tokens``. ``transport`` takes the place
-    of the network in tests.
+    leaves unread, and so ``recognition.read_pictures``) and
+    ``recognition.max_tokens``. ``transport`` takes the place of the network in
+    tests.
 
     Raises ``models.MissingWeightsError`` if a two-stage pipeline has no weights
     for the layout model. Nothing is downloaded.
@@ -241,16 +287,18 @@ class Pipeline:
         # After the weights are loaded, so that nothing is left open if they are
         # not there.
         self._client: EngineClient | None = None
-        # The labels the profile leaves unread, if its recogniser is the reader.
+        # The labels of the pictures the profile leaves unread, where its
+        # recogniser is the reader and nothing says to read them.
         self._unread: frozenset[str] = frozenset()
         if recogniser is None:
             profile = load_profile(config.recognition.profile)
             mappings = config.layout.label_mappings
-            self._unread = frozenset(
-                label
-                for label in profile.unread_labels
-                if mappings[label] == LABEL_TABLE[label]
-            )
+            if not config.recognition.read_pictures:
+                self._unread = frozenset(
+                    label
+                    for label in profile.unread_labels
+                    if mappings[label] == LABEL_TABLE[label]
+                )
             self._client = EngineClient(
                 config.engine.base_url,
                 config.engine.model,
@@ -304,12 +352,11 @@ class Pipeline:
     async def parse(self, data: bytes) -> ParseOutcome:
         """The result of the document in ``data``, the outcome and a report.
 
-        The outcome is ``succeeded`` with no failed element, a document with no
-        region among them; ``partial`` with at least one element sent to the
-        recogniser failed and at least one read; and ``failed``, with no result,
-        for a document that cannot be processed or one of which every element
-        sent to the recogniser failed, whatever elements were not sent. Only a
-        fault raises.
+        The outcome is ``succeeded`` with no failed element, a blank document
+        among them; ``partial`` with at least one element failed and at least one
+        sent to the recogniser and read; and ``failed``, with no result, for a
+        document that cannot be processed or one with a failed element of which
+        nothing was read, whatever elements were not sent. Only a fault raises.
 
         Cancelling it cancels its requests.
         """
@@ -327,15 +374,22 @@ class Pipeline:
             return self._outcome(tally, Outcome.SUCCEEDED, result=result)
         # Of what was sent: an element that was not is succeeded, and says
         # nothing about whether the recogniser could be reached (question 4).
-        if len(failed) < tally.requests:
-            return self._outcome(tally, Outcome.PARTIAL, result=result)
-        sent = "" if len(failed) == len(result.elements) else " sent to the recogniser"
-        return self._failed(
-            tally,
-            ErrorCode.PROCESSING_FAILED,
-            f"recognition failed for all {len(failed)} elements{sent}; "
-            f"the first: {failed[0].message}",
+        sent_and_failed = sum(
+            failure.attempts > 0 for failure in tally.failures.values()
         )
+        if sent_and_failed < tally.requests:
+            return self._outcome(tally, Outcome.PARTIAL, result=result)
+        if sent_and_failed < len(failed):  # Some of them were never sent.
+            message = f"nothing could be read; the first: {failed[0].message}"
+        else:
+            sent = (
+                "" if len(failed) == len(result.elements) else " sent to the recogniser"
+            )
+            message = (
+                f"recognition failed for all {len(failed)} elements{sent}; "
+                f"the first: {failed[0].message}"
+            )
+        return self._failed(tally, ErrorCode.PROCESSING_FAILED, message)
 
     def refuse_size(self, size: int) -> ParseOutcome:
         """What ``parse`` gives for a document of ``size`` bytes, which has to
@@ -411,11 +465,19 @@ class Pipeline:
 
     async def _read_page(self, parse: _Parse, page: DocumentPage) -> ReadPage:
         try:
-            size, cuts = await self._cut_page(parse, page)
+            size, cuts, unread = await self._cut_page(parse, page)
             parse.backlog.add(sum(cut.reading is not None for cut in cuts))
         finally:
             parse.page_images.release()
         parse.tally.regions += len(cuts)
+        if unread is not None:  # It has no region, so this is its only element.
+            parse.tally.failed(page.number, 1, unread)
+            whole = Region(label=None, box=(0, 0, *size), score=None, order=0)
+            return ReadPage(
+                page=page,
+                size=size,
+                regions=[ReadRegion(region=whole, recognition=unread)],
+            )
         async with asyncio.TaskGroup() as group:
             regions = [
                 group.create_task(self._read_region(parse, page.number, position, cut))
@@ -429,9 +491,10 @@ class Pipeline:
 
     async def _cut_page(
         self, parse: _Parse, page: DocumentPage
-    ) -> tuple[tuple[int, int], list[_Cut]]:
-        """The size of the page image of ``page``, and its regions cut out of it
-        and prepared, in reading order. The page image is let go of on return."""
+    ) -> tuple[tuple[int, int], list[_Cut], RecognitionFailure | None]:
+        """The size of the page image of ``page``, its regions cut out of it and
+        prepared, in reading order, and the failure of a page with ink on which
+        no region was found. The page image is let go of on return."""
         tally = parse.tally
         with tally.timing("triage"):
             triage = await asyncio.to_thread(self._triage.triage, parse.document, page)
@@ -454,6 +517,7 @@ class Pipeline:
         if self._layout is None:
             # The page is its own crop.
             with tally.timing("crop"):
+                ink = await asyncio.to_thread(PageInk.of, page_image.image)
                 payload = await asyncio.to_thread(
                     self._recogniser.prepare, page_image.image
                 )
@@ -461,38 +525,70 @@ class Pipeline:
                 Region.whole_page(page_image),
                 ElementType.OTHER,
                 (payload, RecognitionKind.PAGE),
+                ink,
             )
-            return size, [cut]
+            return size, [cut], None
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
             regions = await asyncio.to_thread(self._detect, self._layout, page_image)
         with tally.timing("crop"):
-            cuts = await asyncio.to_thread(self._cut, page_image, regions)
-        return size, cuts
+            ink = await asyncio.to_thread(PageInk.of, page_image.image)
+            cuts = await asyncio.to_thread(self._cut, page_image, regions, ink)
+        unread = None
+        if not cuts and await asyncio.to_thread(ink.on_page):
+            unread = RecognitionFailure(
+                message=_NO_REGION, nothing_read=True, attempts=0
+            )
+        return size, cuts, unread
 
     def _detect(self, layout: LayoutDetector, page_image: PageImage) -> list[Region]:
+        # What is not sent takes nothing inside it with it.
+        unsent = self._unread | {
+            label
+            for label, mapping in self._config.layout.label_mappings.items()
+            if mapping.kind is None
+        }
         return postprocess(
-            layout.detect(page_image), page_image.image.size, self._config.layout
+            layout.detect(page_image),
+            page_image.image.size,
+            self._config.layout,
+            unsent=unsent,
         )
 
-    def _cut(self, page_image: PageImage, regions: Sequence[Region]) -> list[_Cut]:
+    def _cut(
+        self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
+    ) -> list[_Cut]:
         mappings = self._config.layout.label_mappings
-        unread = self._unread
-        # A page on which nothing else would be read is read whole: it may be
-        # text that was taken for a picture.
-        if all(
-            region.label in unread or mappings[region.label].kind is None
+        # Pictures are left unread only beside something of the page's body that
+        # is read: a page with nothing else may be text taken for a picture, and
+        # page numbers and running headers and footers are not its body.
+        has_body = any(
+            label not in self._unread
+            and mappings[label].kind is not None
+            and not is_furniture(mappings[label].element_type, label)
+            for region in regions
+            if (label := region.label) is not None
+        )
+        unread = self._unread if has_body else frozenset[str]()
+        read = [
+            region.box
             for region in regions
             if region.label is not None
-        ):
-            unread = frozenset[str]()
+            and region.label not in unread
+            and mappings[region.label].kind is not None
+        ]
         cuts: list[_Cut] = []
         for region in regions:
             if region.label is None:
                 raise ValueError("a region that was detected has a label")
             mapping = mappings[region.label]
             reading = None
-            if mapping.kind is not None and region.label not in unread:
+            lost = False
+            if region.label in unread:
+                lost = not is_furniture(
+                    mapping.element_type, region.label
+                ) and ink.in_picture(region.box, without=read)
+            elif mapping.kind is not None:
                 # The crop is not named, so that it is gone once it is prepared.
                 payload = self._recogniser.prepare(
                     crop_region(
@@ -502,14 +598,29 @@ class Pipeline:
                     )
                 )
                 reading = (payload, mapping.kind)
-            cuts.append(_Cut(region, mapping.element_type, reading))
+            cuts.append(
+                _Cut(
+                    region,
+                    mapping.element_type,
+                    reading,
+                    ink,
+                    left_out=region.label in self._unread,
+                    lost=lost,
+                )
+            )
         return cuts
 
     async def _read_region(
         self, parse: _Parse, page: int, position: int, cut: _Cut
     ) -> ReadRegion:
         if cut.reading is None:
-            return ReadRegion(region=cut.region, recognition=None, not_sent=True)
+            if not cut.lost:
+                return ReadRegion(region=cut.region, recognition=None, not_sent=True)
+            unread = RecognitionFailure(
+                message=_LEFT_UNREAD, nothing_read=True, attempts=0
+            )
+            parse.tally.failed(page, position, unread)
+            return ReadRegion(region=cut.region, recognition=unread)
         payload, kind = cut.reading
         try:
             async with self._slots:
@@ -525,6 +636,16 @@ class Pipeline:
                     )
         finally:
             parse.backlog.done()
+        if (
+            isinstance(recognition, RecognisedText)
+            and not recognition.text.strip()
+            and await asyncio.to_thread(cut.holds_ink)
+        ):
+            recognition = RecognitionFailure(
+                message=_EMPTY_ANSWER,
+                nothing_read=True,
+                attempts=recognition.attempts,
+            )
         parse.tally.recognised(page, position, recognition)
         return ReadRegion(region=cut.region, recognition=recognition)
 

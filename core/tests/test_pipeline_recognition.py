@@ -309,6 +309,7 @@ CASES = {
     "geometry.multiple": Case(64),
     "geometry.min_pixels": Case(100_000, size=(40, 40)),
     "geometry.max_pixels": Case(500_000),
+    "geometry.max_side_ratio": Case(4, size=(900, 90)),
     "sampling.temperature": Case(0.1),
     "sampling.top_p": Case(0.5),
     "sampling.top_k": Case(1),
@@ -337,7 +338,7 @@ def keys_of(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
             yield prefix + name
 
 
-# The pipeline acts on this one, not the recogniser: ``test_pipeline_unread``.
+# The pipeline acts on this one, not the recogniser: ``test_pipeline_pictures``.
 READ_BY_THE_PIPELINE = "unread_labels"
 
 
@@ -597,3 +598,61 @@ async def test_a_cut_off_table_is_a_failure_whatever_it_holds(
 
     assert isinstance(found, RecognitionFailure)
     assert found.cut_off
+
+
+# PaddleOCR-VL's processor refuses an image whose longer side is more than 200
+# times the shorter.
+@pytest.mark.parametrize(
+    "size",
+    [
+        (1700, 6),
+        (3500, 2),
+        (2, 3500),
+        (3500, 17),
+        (3500, 18),
+        (3500, 34),
+        (3500, 35),
+        (1234, 5),
+        (100_000, 1),
+        (201, 1),
+    ],
+)
+async def test_a_thin_strip_is_sent_as_the_engine_takes_it(
+    size: tuple[int, int],
+) -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+    strip = Image.new("RGB", size, "black")
+
+    sent, _ = await ask(profile, strip)
+
+    width, height = sent.image.size
+    assert max(width, height) <= 200 * min(width, height)
+    geometry = profile.geometry
+    assert geometry.min_pixels <= width * height <= geometry.max_pixels
+    assert width % geometry.multiple == height % geometry.multiple == 0
+
+
+async def test_a_padded_strip_keeps_its_pixels_in_white() -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+
+    sent, _ = await ask(profile, Image.new("RGB", (2800, 2), "black"))
+
+    width, height = sent.image.size
+    assert sent.image.getpixel((width // 2, height // 2)) != (255, 255, 255)
+    assert sent.image.getpixel((width // 2, 0)) == (255, 255, 255)
+    assert sent.image.getpixel((width // 2, height - 1)) == (255, 255, 255)
+
+
+async def test_a_crop_within_the_side_ratio_is_not_padded(page: Image.Image) -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+    unlimited = profile.model_copy(
+        update={
+            "geometry": profile.geometry.model_copy(update={"max_side_ratio": None})
+        }
+    )
+    crop = crop_region(page, (0, 0, 1600, 40))
+
+    sent, _ = await ask(profile, crop)
+    plain, _ = await ask(unlimited, crop)
+
+    assert sent.image.tobytes() == plain.image.tobytes()

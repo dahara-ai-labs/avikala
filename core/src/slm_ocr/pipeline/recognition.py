@@ -44,9 +44,9 @@ class RegionRef:
     """The region's position in the page's reading order: ``Region.order``."""
 
 
-def _check_attempts(attempts: int) -> None:
-    if attempts < 1:
-        raise ValueError("a recognition needs at least one attempt")
+def _check_attempts(attempts: int, *, least: int = 1) -> None:
+    if attempts < least:
+        raise ValueError(f"a recognition needs at least {least} attempts")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -74,12 +74,18 @@ class RecognitionFailure:
     cut_off: bool = False
     """Whether the token limit ended the answer before the recogniser had."""
 
+    nothing_read: bool = False
+    """Whether there is ink of which nothing was read: the answer was empty, or
+    the page image or picture was never sent. Trying again is expected to give
+    the same."""
+
     attempts: int
+    """How often the request was sent; 0 if none was, and only then."""
 
     def __post_init__(self) -> None:
         if not self.message:
             raise ValueError("a failure needs a message")
-        _check_attempts(self.attempts)
+        _check_attempts(self.attempts, least=0 if self.nothing_read else 1)
 
 
 Recognition = RecognisedText | RecognitionFailure
@@ -160,6 +166,10 @@ class RecognitionConfig(ConfigModel):
 
     max_tokens: int | None = Field(default=None, ge=1)
     """The token limit, if not the profile's."""
+
+    read_pictures: bool = False
+    """Whether to read the pictures the profile leaves unread
+    (``unread_labels``). It does nothing for a profile that leaves none."""
 
     @field_validator("profile")
     @classmethod

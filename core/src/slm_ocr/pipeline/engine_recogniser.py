@@ -19,6 +19,15 @@ from slm_ocr.pipeline.recognition import (
 from slm_ocr.result import ElementType, TextFormat
 
 
+def _padded(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """``image`` in the middle of a white one of ``size``."""
+    if size == image.size:
+        return image
+    widened = Image.new("RGB", size, "white")
+    widened.paste(image, ((size[0] - image.width) // 2, (size[1] - image.height) // 2))
+    return widened
+
+
 class _Resizable(Protocol):
     """``Image.resize`` as far as it is used. Pillow's own type names NumPy's,
     which is unknown where NumPy is not installed."""
@@ -53,7 +62,9 @@ class EngineRecogniser:
 
     def prepare(self, image: Image.Image) -> bytes:
         """``image`` at the profile's size and in its encoding."""
-        size = self._profile.geometry.resized(*image.size)
+        geometry = self._profile.geometry
+        image = _padded(image, geometry.padded(*image.size))
+        size = geometry.resized(*image.size)
         encoded = BytesIO()
         # The quality is for JPEG; PNG has none.
         _resized(image, size).save(

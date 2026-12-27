@@ -87,6 +87,7 @@ CASES: dict[str, tuple[object, str]] = {
     "recognition.profile": ("qwen3.5-4b", "requests"),
     "recognition.crop_margin": (5, "requests"),
     "recognition.max_tokens": (99, "requests"),
+    "recognition.read_pictures": (True, "requests"),
     "documents.max_document_bytes": (100, "outcome"),  # TWO_SIZES is larger.
     "documents.max_pages": (1, "outcome"),
     "documents.dpi": (100, "page_sizes"),
@@ -121,14 +122,21 @@ def fields(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
             yield prefix + name
 
 
+# Where the field does nothing with the base: what it is changed from instead.
+BASES: dict[str, dict[str, Any]] = {
+    "recognition.read_pictures": BASE
+    | {"recognition": {"profile": "paddleocr-vl-1.8"}},
+}
+
 SINGLE_STAGE_BASE: dict[str, Any] = BASE | {"shape": "single-stage"}
 
 # A single-stage pipeline detects no layout and crops nothing, so it refuses
-# what would configure that.
+# what would configure that, and what says which regions are read.
 REFUSED_BY_SINGLE_STAGE = [
     path
     for path in CASES
-    if path.startswith("layout.") or path in ("models_dir", "recognition.crop_margin")
+    if path.startswith("layout.")
+    or path in ("models_dir", "recognition.crop_margin", "recognition.read_pictures")
 ]
 
 # Every other field, from the single-stage base.
@@ -244,9 +252,10 @@ async def test_changing_a_field_changes_what_a_parse_does(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     value, part = CASES[path]
+    base = BASES.get(path, BASE)
 
-    before = await observed(BASE, monkeypatch)
-    after = await observed(changed(path, value), monkeypatch)
+    before = await observed(base, monkeypatch)
+    after = await observed(changed(path, value, base), monkeypatch)
 
     assert before[part] != after[part]
 
