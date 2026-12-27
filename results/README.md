@@ -120,4 +120,4 @@ The point names are those of the engine container's clock in the table above, an
 
 ## Smoke output
 
-Milestone 4 records in `results/smoke/` the Markdown its engines returned for the project's own fixtures, in a format of its own, which no schema here covers ([milestone 4 breakdown](../plans/milestone-04-inference-on-modal.md)). The files come with its GPU tasks, and there is none yet.
+Milestone 4 records in `results/smoke/` the Markdown its engines returned for the project's own fixtures, in a format of its own, which no schema here covers ([milestone 4 breakdown](../plans/milestone-04-inference-on-modal.md)). The files come with its GPU tasks: there are those of vLLM with GLM-OCR so far.

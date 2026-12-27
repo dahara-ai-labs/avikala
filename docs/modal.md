@@ -171,7 +171,7 @@ The command exits with 0 only once the function has answered and the app list sh
 
 ## The engines
 
-Three **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. None has run on Modal yet. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
+Three **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. `vllm-glm-ocr` has [run on Modal](#what-vllm-with-glm-ocr-did-on-modal); the other two have not. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
@@ -192,6 +192,25 @@ Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://gi
 ### Inside the container
 
 A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `slm-ocr-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
+
+## What vLLM with GLM-OCR did on Modal
+
+From one [session](modal-session.md) on 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr). Its three cold starts are not recorded yet: the files were refused, and they are to be measured again.
+
+**The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
+
+**The profile's largest image does not fit the encoder cache.** vLLM sizes it for a square image, 6,084 tokens, and refuses 6,144 with a 400: "… contains a(n) image item with 6144 embedding tokens, which exceeds the pre-allocated encoder cache size 6084 …". A 2,184 × 2,184 image was answered and a 2,688 × 1,792 one refused. The region or page is then `failed`, not silent. It takes an image above 6,084 × 28 × 28 pixels, about 4.77 megapixels, to meet this. No change is made yet. `--encoder-cache-size` alone would not do: by vLLM's [source at v0.36.0](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/core/encoder_cache_manager.py#L525-L541), the budget for one step of the encoder would stay at 6,084, and the larger image would be let in and never scheduled. The choices are a smaller largest image for this profile in the client, which holds on any vLLM with default flags, or `--max-num-batched-tokens` of 6,144 or more on the engine.
+
+**A stop under load.** Three requests ran, the engine was stopped, and a fourth was sent a second later:
+
+| The stop | Requests that ran | The fourth |
+|---|---|---|
+| SIGTERM to vLLM's process | 500, "The server had an error while processing your request.", 4.6 s after | 200, 124 s after the stop, from a new container |
+| `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 7.8 to 7.9 s after | 200, 122 s after the stop, from a new container |
+
+No request was answered with `finish_reason: "abort"`. A stop of the container does reach vLLM: its log shows the engine core receiving SIGINT, then aborting three requests in flight, but Modal answers them itself. Each connection stayed open.
+
+What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails. That needs a change to the client.
 
 ## The Modal target
 
