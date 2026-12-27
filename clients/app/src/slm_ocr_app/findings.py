@@ -8,12 +8,12 @@ found, and, if it could not run or did not look at all it should, why in words.
 place that is there and counts them, so that a check knows nothing of the
 interface.
 
-**Where checks run.** Each in a process of its own, with a time limit, the same
-kind of process that opens a document (``processes``): ``python -m
-slm_ocr_app.findings`` reads the result, runs the one check it is asked for and
-sends back its findings. A check that raises, hangs, holds the interpreter's
-lock, crashes, is refused memory or sends too much loses that process and nothing
-else: it counts as not run, with the reason, the next check gets a new process,
+**Where checks run.** Each in a process of its own, ended once it has answered,
+with a time limit: the same kind of process that opens a document
+(``processes``). ``python -m slm_ocr_app.findings`` reads the result, runs the
+one check it is asked for and sends back its findings. A check that raises,
+hangs, holds the interpreter's lock, crashes, is refused memory or sends too
+much loses that process and nothing else: it counts as not run, with the reason,
 and the server and the document are as they were. Only a check that reads the
 pages and nothing more, such as which parts failed, is run ``here``, in a thread
 of the server, so that what it marks cannot be lost with a process.
@@ -48,10 +48,16 @@ from slm_ocr.pipeline.table_check import (
     check_table,
 )
 from slm_ocr.pipeline.table_grid import Table
-from slm_ocr.pipeline.tables import tables_of
 from slm_ocr.result import Element as Read
-from slm_ocr.result import ElementType, Result, TextFormat
-from slm_ocr_app.content import MARKED, by_page, page_of, uncollected
+from slm_ocr.result import ElementType, Result
+from slm_ocr_app.content import (
+    Shown,
+    Unchecked,
+    by_page,
+    page_of,
+    tables_shown,
+    uncollected,
+)
 from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
 from slm_ocr_app.shapes import Check as CheckShape
 from slm_ocr_app.shapes import (
@@ -60,7 +66,6 @@ from slm_ocr_app.shapes import (
     Finding,
     FindingKind,
     Page,
-    SourceBlock,
     TableBlock,
 )
 
@@ -130,19 +135,18 @@ class Answer:
 
 @dataclass(frozen=True)
 class Grid:
-    """A table of the document, and where it is."""
+    """A table the app shows, or lines that look like rows of one, and where."""
 
     page: int
     element: str
-    block: int
+    block: int | None
     table: Table | None
-    """Its rows and cells, counted from 0; ``None`` if it was not read as a
-    grid: its element failed, its text is no table or is too large, it is part
-    of the text of a page read whole, or it is ``marked``."""
-    marked: bool = False
-    """Whether its HTML has raised, lowered or struck text, which a grid's text
-    runs into the figure beside it, so that 10 to the sixth reads 106 (issue
-    #319). Until a cell keeps such marks, no figure of it is judged."""
+    """Its rows and cells, counted from 0; ``None`` if no check is to look at it,
+    for ``why``."""
+    why: Unchecked | None = None
+    """``marked`` is for raised, lowered or struck text, which a grid's text runs
+    into the figure beside it, so that 10 to the sixth reads 106 (issue #319).
+    Until a cell keeps such marks, no figure of such a table is judged."""
 
 
 @dataclass(frozen=True)
@@ -152,7 +156,8 @@ class Subject:
     pages: Sequence[Page]
     """In order, as the app shows them, without findings."""
     tables: Sequence[Grid] = ()
-    """The elements that are tables or hold one, in reading order."""
+    """Every table that is shown, in the order shown, but for those of pages read
+    whole."""
     may_be_whole: Sequence[int] | None = None
     """The numbers of the only pages that can be one element, read whole or not
     at all, where that is known without looking at each."""
@@ -195,30 +200,22 @@ def subject(result: Result) -> Subject:
             for one in of_page
         )
     ]
-    whole = {
-        element.id
-        for number in may_be_whole
-        for element in pages[number - 1].elements
-        if element.whole_page
-    }
-    tables: list[Grid] = []
-    for found in tables_of(result):
-        element = found.element
-        marked = element.text_format is not TextFormat.MARKDOWN and bool(
-            MARKED.search(element.text or "")
-        )
-        # A table in the text of a page read whole is not looked into (C325).
-        unread = marked or element.id in whole
-        tables.append(
-            Grid(
-                element.page,
-                element.id,
-                1,
-                None if unread else found.table,
-                marked,
-            )
-        )
+    tables = [
+        Grid(element.page, element.id, one.block, one.table, one.why)
+        for of_page in elements
+        for element in of_page
+        for one in _shown(element)
+    ]
     return Subject(pages, tables, may_be_whole)
+
+
+def _shown(element: Read) -> list[Shown]:
+    try:
+        return tables_shown(element)
+    except Exception as error:
+        # The type alone: a message could quote the document.
+        _log.warning("a table could not be read: %s", type(error).__name__)
+        return [Shown(None, None, "unreadable")]
 
 
 @dataclass(frozen=True)
@@ -467,45 +464,39 @@ def _pages_not_looked_at(subject: Subject) -> Iterator[str]:
         yield f"{which} not read, so no table on {them} was checked."
 
 
-def _among_other_text(element: Element) -> bool:
-    """Whether the element holds a table beside other things, and is not itself
-    one."""
-    alone = len(element.blocks) == 1 and isinstance(element.blocks[0], SourceBlock)
-    return element.type != "table" and not alone
+_NOT_CHECKED: Mapping[Unchecked, tuple[str, str]] = {
+    "unreadable": (
+        "table_not_read",
+        "This table was not checked: it could not be read as rows and columns.",
+    ),
+    "marked": (
+        "table_marked",
+        "This table was not checked: it has raised, lowered or struck text, which "
+        "would be read as part of its figures.",
+    ),
+    "rows": (
+        "table_rows",
+        "Lines here look like rows of a table but stand outside the tables that "
+        "were read, so they were not checked.",
+    ),
+}
 
 
-def _not_checked(grid: Grid, element: Element) -> Found:
-    """That the table, or tables, of an element were not looked at."""
-    among = _among_other_text(element)
-    if among:
-        rule, reason = (
-            "table_among_text",
-            "The tables in this part were not checked: the check does not look into "
-            "a table that stands among other text.",
-        )
-    elif grid.marked:
-        rule, reason = (
-            "table_marked",
-            "This table was not checked: it has raised, lowered or struck text, "
-            "which would be read as part of its figures.",
-        )
-    else:
-        rule, reason = (
-            "table_not_read",
-            "This table was not checked: it could not be read as rows and columns.",
-        )
+def _not_checked(grid: Grid, why: Unchecked) -> Found:
+    """That something a table element shows was not looked at, at its place."""
+    rule, reason = _NOT_CHECKED[why]
     return Found(
         kind="could_not_be_judged",
         rule=rule,
         reason=reason,
         page=grid.page,
         element=grid.element,
-        block=None if among or not element.blocks else grid.block,
+        block=grid.block,
     )
 
 
 def _tables_not_looked_at(
-    unread: int, marked: int, among: int, checked: int
+    unread: int, marked: int, rows: int, checked: int
 ) -> Iterator[str]:
     """How many tables were not looked at, and why, in words."""
     if unread:
@@ -516,10 +507,13 @@ def _tables_not_looked_at(
         those = "1 table has" if marked == 1 else f"{marked} tables have"
         was = "it was" if marked == 1 else "they were"
         yield f"{those} raised, lowered or struck text, so {was} not checked."
-    if among:
-        parts = "1 part holds" if among == 1 else f"{among} parts hold"
-        yield f"{parts} tables among other text, and they were not checked."
-    if (unread or marked or among) and checked:
+    if rows:
+        parts = "1 part has" if rows == 1 else f"{rows} parts have"
+        yield (
+            f"{parts} lines like a table's rows outside its tables, and they were "
+            "not checked."
+        )
+    if (unread or marked or rows) and checked:
         yield "The other tables were checked."
 
 
@@ -527,10 +521,9 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     """The pipeline's checks of tables (``docs/table-check.md``), their answers as
     findings. A table that was not looked at is never passed over: it is named at
     its place where it has one, and the check counts as not run."""
-    # Looked up only for a table that was not checked, page by page.
-    pages: dict[int, dict[str, Element]] = {}
     found: list[Found] = []
-    unread = marked = among = read = 0
+    unread = marked = read = 0
+    with_rows: set[tuple[int, str]] = set()
     for grid in subject.tables:
         checked = None
         if grid.table is not None:
@@ -540,20 +533,15 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
                 # The type alone: a message could quote the document.
                 _log.warning("a table could not be checked: %s", type(error).__name__)
         if checked is None or grid.table is None:
-            if grid.page not in pages:
-                of_page = subject.pages[grid.page - 1].elements
-                pages[grid.page] = {one.id: one for one in of_page}
-            element = pages[grid.page][grid.element]
-            if element.whole_page:
-                continue  # Said for its page.
-            if element.status != "failed" and _among_other_text(element):
-                among += 1
-            elif grid.marked:
+            why = grid.why or "unreadable"
+            if why == "marked":
                 marked += 1
+            elif why == "rows":
+                with_rows.add((grid.page, grid.element))
             else:
                 unread += 1
-            if element.status != "failed":  # A failed one is already a finding.
-                found.append(_not_checked(grid, element))
+            if why != "failed":  # A failed one is already a finding.
+                found.append(_not_checked(grid, why))
             continue
         read += 1
         found += _of_shape(grid, checked)
@@ -561,7 +549,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
 
     not_looked_at = [
         *_pages_not_looked_at(subject),
-        *_tables_not_looked_at(unread, marked, among, read),
+        *_tables_not_looked_at(unread, marked, len(with_rows), read),
     ]
     return Answer(found, " ".join(not_looked_at) or None)
 
@@ -712,6 +700,7 @@ class Checker:
         self._time_limit = time_limit
         self._say = say
         self._process = DocumentProcess(COMMAND, time_limit=time_limit)
+        self._one_at_a_time = asyncio.Lock()
 
     async def close(self) -> None:
         await self._process.close()
@@ -737,7 +726,7 @@ class Checker:
         }
         here = Subject(await shown)
         order: dict[int, dict[str, int]] = {}
-        made: list[tuple[tuple[int, int, int, int, int], str, Found]] = []
+        made: list[tuple[tuple[int, ...], str, Found]] = []
         states: list[CheckShape] = []
         for at, check in enumerate(self._checks):
             answer = await self._here(check, here) if check.here else apart[check.id]
@@ -752,6 +741,7 @@ class Checker:
                 place = (
                     found.page,
                     order[found.page].get(found.element or "", -1),
+                    found.block or 0,
                     min(found.rows, default=0),
                     min(found.columns, default=0),
                     at,
@@ -783,9 +773,15 @@ class Checker:
 
     async def _apart(self, check: Check, result: Mapping[str, object]) -> Answer:
         try:
-            said = await self._process.ask(
-                {**_reference(check), **result}, document=str(result["result"])
-            )
+            async with self._one_at_a_time:
+                try:
+                    said = await self._process.ask(
+                        {**_reference(check), **result},
+                        document=str(result["result"]),
+                    )
+                finally:
+                    # A process for each check, and none that keeps a result.
+                    await self._process.close()
         except DocumentProcessError as error:
             why = _NOT_RUN[error.reason].format(limit=self._time_limit)
             return self._not_run(check, str(error), why)
@@ -808,25 +804,19 @@ _FOUND = TypeAdapter(Found)
 
 # --- The process's end ---
 
-# The last result read, by its hash, for the next check of it.
-_read: dict[str, Subject] = {}
-
 
 def _subject_of(request: dict[str, Any]) -> Subject | None:
     """What the checks look at in the request's result; ``None`` if the file is
     another now."""
     sha256, size = request["sha256"], request["size"]
-    if sha256 not in _read:
-        try:
-            with Path(request["result"]).open("rb") as file:
-                data = file.read(size + 1)
-        except OSError:
-            return None
-        if hashlib.sha256(data).hexdigest() != sha256:
-            return None
-        _read.clear()
-        _read[sha256] = subject(Result.model_validate_json(data))
-    return _read[sha256]
+    try:
+        with Path(request["result"]).open("rb") as file:
+            data = file.read(size + 1)
+    except OSError:
+        return None
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return None
+    return subject(Result.model_validate_json(data))
 
 
 def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
