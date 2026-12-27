@@ -628,15 +628,16 @@ def test_a_comparison_that_stopped_goes_on_with_the_same_decider_only(
 def test_a_record_of_openings_that_cannot_be_read_gives_no_leave(
     bench: Bench, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    bench.path("opened.jsonl").write_text("torn")
-
     with decision_server(by_the_top) as server:
         assert bench.choose(server) == 0
         assert bench.freeze() == 0
+        bench.path("opened.jsonl").write_text("torn")
         before = server.served
-        assert bench.calibrate(server) == 1
+        for step in (bench.calibrate, bench.choose):
+            capsys.readouterr()
+            assert step(server) == 1
+            assert "cannot be read" in capsys.readouterr().err
 
-    assert "cannot be read" in capsys.readouterr().err
     assert server.served == before
 
 
@@ -1114,3 +1115,163 @@ def test_each_step_has_its_help(step: str, capsys: pytest.CaptureFixture[str]) -
 
     assert stopped.value.code == 0
     assert "--labels" in capsys.readouterr().out
+
+
+def swap_two_units(bench: Bench) -> None:
+    """Move one unit from the calibration part to the test part, and one back."""
+    path = bench.path("labels.jsonl.parts.json")
+    parts = json.loads(path.read_text())
+    calibrate = min(unit for unit, part in parts.items() if part == "calibrate")
+    test = min(unit for unit, part in parts.items() if part == "test")
+    parts[calibrate], parts[test] = "test", "calibrate"
+    path.write_text(json.dumps(parts))
+
+
+def test_parts_changed_after_the_choice_cannot_be_frozen(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+
+    swap_two_units(bench)
+
+    assert bench.freeze() == 1
+    assert "parts" in capsys.readouterr().err
+    assert not bench.path("frozen.json").exists()
+
+
+@pytest.mark.parametrize("step", ["calibrate", "test"])
+def test_parts_changed_after_the_freeze_open_nothing(
+    bench: Bench, step: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server) == 0
+        assert bench.freeze() == 0
+        if step == "test":
+            assert bench.calibrate(server) == 0
+        record = bench.path("opened.jsonl")
+        before = record.read_bytes() if record.exists() else None
+        asked = server.served
+        swap_two_units(bench)
+        assert getattr(bench, step)(server) == 1
+
+    assert "parts" in capsys.readouterr().err
+    assert server.served == asked
+    assert (record.read_bytes() if record.exists() else None) == before
+
+
+def test_every_output_says_how_many_units_each_part_has(bench: Bench) -> None:
+    with decision_server(by_the_top) as server:
+        bench.up_to_the_test(server)
+        assert bench.test(server) == 0
+
+    counts = {"choose": 2, "calibrate": 3, "test": 5}
+    for name in ("choose.json", "frozen.json", "calibrate.json", "test.json"):
+        assert bench.read(name)["units_per_part"] == counts
+
+
+def test_choosing_on_units_that_were_read_is_refused_or_exploratory(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    generated(bench, 600, answers_in_turn=["title", "running header"])
+    server = in_process(monkeypatch, by_the_top)
+    bench.up_to_the_test(server, trial=False)
+    assert bench.test(server, trial=False) == 0
+    # The choosing and the test part change places, as an edit of the file may.
+    path = bench.path("labels.jsonl.parts.json")
+    other = {"choose": "test", "test": "choose", "calibrate": "calibrate"}
+    kept = json.loads(path.read_text())
+    path.write_text(json.dumps({unit: other[part] for unit, part in kept.items()}))
+    capsys.readouterr()
+
+    assert bench.choose(server, out="second.json") == 1
+    assert "were read by calibrate or test" in capsys.readouterr().err
+    assert not bench.path("second.json").exists()
+
+    assert bench.choose(server, "--again", out="second.json") == 0
+    assert "exploratory" in capsys.readouterr().err
+    assert bench.freeze(chosen="second.json", out="second-frozen.json") == 0
+    second = {"frozen": "second-frozen.json", "out": "b.json", "trial": False}
+    assert bench.calibrate(server, "--again", **second) == 0  # pyright: ignore[reportArgumentType]
+    more = {"calibration": "b.json", "out": "c.json", "frozen": "second-frozen.json"}
+    assert bench.test(server, "--again", trial=False, **more) == 0  # pyright: ignore[reportArgumentType]
+
+    assert bench.read("second.json")["chosen_on_read_units"] is True
+    assert bench.read("second-frozen.json")["chosen_on_read_units"] is True
+    verdict = bench.read("c.json")["verdict"]
+    assert verdict["status"] == "exploratory"
+    assert verdict["model_takes_the_rule_s_place"] is None
+
+
+def test_a_choice_made_on_read_units_is_exploratory_even_on_fresh_test_units(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated(bench, 600, answers_in_turn=["title", "running header"])
+    server = in_process(monkeypatch, by_the_top)
+    assert bench.choose(server) == 0
+    assert bench.freeze() == 0
+    assert bench.calibrate(server, trial=False) == 0
+    # One calibration unit is moved to choose on; no test unit was ever read.
+    path = bench.path("labels.jsonl.parts.json")
+    kept = json.loads(path.read_text())
+    moved = min(unit for unit, part in kept.items() if part == "calibrate")
+    path.write_text(json.dumps({**kept, moved: "choose"}))
+
+    assert bench.choose(server, "--again", out="second.json") == 0
+    assert bench.freeze(chosen="second.json", out="second-frozen.json") == 0
+    assert (
+        bench.calibrate(
+            server, "--again", frozen="second-frozen.json", out="b.json", trial=False
+        )
+        == 0
+    )
+    assert (
+        bench.test(
+            server, frozen="second-frozen.json", calibration="b.json", trial=False
+        )
+        == 0
+    )
+
+    assert bench.read("test.json")["verdict"]["status"] == "exploratory"
+
+
+def test_units_added_after_a_comparison_are_dealt_and_the_read_ones_stay(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated(bench, 600, answers_in_turn=["title", "running header"])
+    server = in_process(monkeypatch, by_the_top)
+    bench.up_to_the_test(server, trial=False)
+    assert bench.test(server, trial=False) == 0
+
+    generated(bench, 800, answers_in_turn=["title", "running header"])
+
+    # The new units are dealt, the old ones stay: nothing read is chosen on.
+    assert bench.choose(server, out="second.json") == 0
+    counts = bench.read("second.json")["units_per_part"]
+    assert counts == {"choose": 160, "calibrate": 240, "test": 400}
+
+
+def test_a_refused_item_is_left_out_of_the_time_figures(
+    bench: Bench,
+) -> None:
+    with engine_server(refuses("Summer crossings"), get=props()) as server:
+        bench.up_to_the_test(server)
+        assert bench.test(server) == 0
+
+    figures = bench.read("test.json")["figures"]
+    assert figures["model"]["seconds"]["items"] == 9
+    assert figures["rule"]["seconds"]["items"] == 10
+
+
+@pytest.mark.parametrize("option", ["--engine-args=", "--model-revision=", "--model="])
+def test_an_empty_text_is_an_error_with_a_message(
+    bench: Bench, option: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with decision_server(by_the_top) as server:
+        assert bench.choose(server, option) == 1
+
+    said = capsys.readouterr().err
+    assert f"{option.removesuffix('=')} is empty" in said
+    assert server.served == 0

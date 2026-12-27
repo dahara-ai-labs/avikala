@@ -61,13 +61,13 @@ The units are dealt **once** and kept beside the labels. The first `choose` writ
 {"ferry-guide": "test", "garden-notes": "choose", "recipe-book": "calibrate"}
 ```
 
-A label put right or dropped later moves no unit. Every unit of the labels must have a part; to add one, give it a line in the file. The file's checksum is part of what is frozen.
+A label put right or dropped later moves no unit. Units added to the labels later are dealt by the next `choose`: the units the file lacks, among themselves, by the same hash and strata, and appended; no unit the file has is moved. A single unit added alone is so dealt to calibrate, so add units in batches. The other steps refuse a unit without a part. The file's checksum is part of what is frozen, and every output gives the number of units in each part.
 
 Each step reads its own part and no other.
 
 | Step | Reads | Does | Writes |
 |---|---|---|---|
-| `choose` | choose | deals the units if they were not, runs the rule and the model, and the stress checks | figures of both |
+| `choose` | choose | deals the units that are not dealt, runs the rule and the model, and the stress checks | figures of both |
 | `freeze` | none | writes down the pair that was chosen | the frozen file |
 | `calibrate` | calibrate | works out each decider's cut-off | the cut-offs, or why there is none |
 | `test` | test | compares the two | figures, paired difference, verdict |
@@ -77,7 +77,8 @@ Each step reads its own part and no other.
 The record `opened.jsonl`, in the labels' directory, keeps the names of the units each `calibrate` and `test` read, with the frozen file. A later step of the same question that would read any of them again, under whatever label file name, opens nothing new:
 
 - A second comparison on the test part is refused. So is a step by **another** frozen pair over units already read. A pair may work its own calibration out again, and a run that stopped partway goes on.
-- With `--again` the step runs. A comparison by another pair than the one that first read those units is **exploratory**: its verdict has no say on who takes the rule's place. Cut-offs that another pair calibrates after the first are **without a guarantee**, and every output and message that shows them says so.
+- `choose` refuses a choosing part that holds units a `calibrate` or `test` of the question has read.
+- With `--again` the step runs. A pair chosen on read units is **exploratory** when tested. A comparison by another pair than the one that first read those units is **exploratory**: its verdict has no say on who takes the rule's place. Cut-offs that another pair calibrates after the first are **without a guarantee**, and every output and message that shows them says so.
 
 The record cannot know of labels copied to another directory.
 
@@ -112,16 +113,18 @@ In this repository, put `uv run --locked` before each. Other options:
 | `--answers FILE` | with an engine | where answers are kept (default: beside `--out`) |
 | `--timeout SECONDS` | with an engine | the most to wait for one answer |
 | `--despite-stress` | `freeze` | freeze a model that failed a stress check |
-| `--again` | `calibrate`, `test` | read units that were read before |
+| `--again` | `choose`, `calibrate`, `test` | read units that were read before |
 | `--trial` | `calibrate`, `test` | run on labels too few to test the decision |
 
 Each output holds what it takes to run it again: the commit, the package and NumPy versions, the machine's hardware and system (never its name), the seed, the checksums of the question, the labels, the pictures, the parts file, the rule's file and the model's files, the engine's build and settings, the wording and the order. The outputs of `calibrate` and `test` carry the frozen pair whole.
 
-Answers are written as they come. The same command run again goes on where it stopped, asks the engine nothing twice, and gives the same figures from the answers kept. A rule is asked every time, as it is cheap and may have been changed.
+Answers are written as they come. The same command run again goes on where it stopped, asks the engine no answered question twice, and gives the same figures from the answers kept. A rule is asked every time, as it is cheap and may have been changed.
+
+An empty `--engine-args`, `--model` or `--model-revision` is an error.
 
 A run is refused if the question, the labels, the pictures, the parts, the rule's file, the model's files, the engine's build or settings or `--engine-args` differ from what was frozen.
 
-**An item the engine refuses**, with a 4xx or 5xx while it still answers `/props` (an input too long for it, say), is **no answer**. It counts as wrong and is never confident: in the Brier score and the calibration error it stands as a toss among the options. It is dropped from nothing, and each side's figures name it under `unanswered`. It is kept with the other answers; delete the answers file to ask again. A step whose every item is refused stops.
+**An item the engine refuses**, with a 4xx or 5xx while it still answers `/props` (an input too long for it, say), is **no answer**. It counts as wrong and is never confident: in the Brier score and the calibration error it stands as a toss among the options. It is dropped from no figure but the time: a refusal comes back quickly and is no reading, so `seconds` covers the answered items and says how many. Each side's figures name the refused under `unanswered`. A refusal is written down with the other answers but not reused, as an engine also answers 500 when a request merely failed: the next run asks the item again. A step whose every item is refused stops.
 
 Everything else that is not an answer stops the step: no connection or no answer in time, status 429 or 503, a redirect, a missing option, a probability outside 0 to 1 or a sum more than 0.01 off 1.
 
@@ -141,7 +144,7 @@ A decider acts alone only above its cut-off. The error it keeps under is that of
 
 ## Stress checks
 
-Run on the choosing part, for the model. It stays in if none of them fails.
+Run on the choosing part, for the model. It stays in if none of them fails. Every share is of the items **answered**, with the unanswered counted beside it: for wording and order, the items answered in either run, where a refusal in one alone is a change; for the evidence, the answered requests. A check in which nothing was answered was not run, and does not let the model stay in.
 
 - **Another wording** of the question changes at most 5 % of its answers. A model that takes no instructions (a wording of `null`) has no other wording and is held to the other checks. One that takes them and has a single wording cannot be checked, and does not stay in.
 - **Another order** of the options, each moved on by one, changes at most 5 %. Where every item has the same probabilities (to 0.000001) in both orders, the check says **fixed by the engine** and neither passes nor fails: the engine or the model ignores the order sent. llama-server sorts the options by name for some models.

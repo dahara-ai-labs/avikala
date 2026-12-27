@@ -15,6 +15,11 @@ order, and the evidence taken away. A model stays in if none of them fails.
 What the model answers with **another unit's** evidence, from an item whose right
 answer is different, is reported and decides nothing: a decider that reads that
 evidence rightly, and is sometimes wrong, may well give its former answer.
+
+Every share is of the items **answered**, with the unanswered counted beside it:
+a refusal says nothing for a model. For wording and order, an item answered in
+one of the two runs counts, and a refusal in one alone is a change. A check in
+which nothing was answered was not run.
 """
 
 import hashlib
@@ -68,6 +73,8 @@ class WordingCheck:
     wording: str | None = None
     changed: int | None = None
     answers: int | None = None
+    """The items answered in either of the two runs."""
+    unanswered: int | None = None
     share: float | None = None
     limit: float = MAX_CHANGED_BY_WORDING
 
@@ -78,6 +85,8 @@ class OrderCheck:
     orders: tuple[tuple[str, ...], ...]
     changed: int | None = None
     answers: int | None = None
+    """The items answered in either of the two runs."""
+    unanswered: int | None = None
     share: float | None = None
     limit: float = MAX_CHANGED_BY_ORDER
     note: str | None = None
@@ -90,7 +99,7 @@ class EmptyCheck:
     """The answers that stayed above the confidence with empty evidence."""
     answers: int
     unanswered: int
-    share: float
+    share: float | None
     limit: float = MAX_CONFIDENT_WITHOUT_EVIDENCE
 
 
@@ -101,7 +110,8 @@ class OtherEvidence:
 
     stayed: int
     answers: int
-    share: float
+    unanswered: int
+    share: float | None
 
 
 @dataclass(frozen=True)
@@ -183,6 +193,37 @@ def _donors(items: Sequence[Item]) -> list[int | None]:
     return donors
 
 
+@dataclass(frozen=True)
+class _Changes:
+    """How many answers of a second run differ, of the items answered."""
+
+    changed: int
+    answers: int
+    unanswered: int
+
+    @property
+    def share(self) -> float | None:
+        return self.changed / self.answers if self.answers else None
+
+    def result(self, limit: float) -> Result:
+        if self.share is None:
+            return "not run"
+        return "passed" if self.share <= limit else "failed"
+
+
+def _changes(first: Sequence[Answer], second: Sequence[Answer]) -> _Changes:
+    answered = [
+        (a.answer, b.answer)
+        for a, b in zip(first, second, strict=True)
+        if a.answer is not None or b.answer is not None
+    ]
+    return _Changes(
+        changed=sum(a != b for a, b in answered),
+        answers=len(answered),
+        unanswered=len(first) - len(answered),
+    )
+
+
 def _confident(answer: Answer) -> bool:
     return answer.confidence is not None and answer.confidence > CONFIDENT
 
@@ -206,22 +247,19 @@ def run(
     def asked_again(wording: str, orders: Orders) -> list[Answer]:
         return [ask(wording, orders, item.evidence) for item in items]
 
-    def changed(answers: Sequence[Answer]) -> int:
-        return sum(a.answer != b.answer for a, b in zip(base, answers, strict=True))
-
     if question.wordings[wording] is None:
         wording_check = WordingCheck("takes no instructions")
     elif other_wording is None:
         wording_check = WordingCheck("no other wording")
     else:
-        count = changed(asked_again(other_wording, orders))
-        share = count / len(items)
+        found = _changes(base, asked_again(other_wording, orders))
         wording_check = WordingCheck(
-            "passed" if share <= MAX_CHANGED_BY_WORDING else "failed",
+            found.result(MAX_CHANGED_BY_WORDING),
             other_wording,
-            count,
-            len(items),
-            share,
+            found.changed,
+            found.answers,
+            found.unanswered,
+            found.share,
         )
 
     reordered = another_order(orders)
@@ -233,35 +271,43 @@ def run(
     ):
         order_check = OrderCheck("fixed by the engine", reordered, note=_IGNORED)
     else:
-        count = changed(asked_again(wording, reordered))
-        share = count / len(items)
+        found = _changes(base, asked_again(wording, reordered))
         order_check = OrderCheck(
-            "passed" if share <= MAX_CHANGED_BY_ORDER else "failed",
+            found.result(MAX_CHANGED_BY_ORDER),
             reordered,
-            count,
-            len(items),
-            share,
+            found.changed,
+            found.answers,
+            found.unanswered,
+            found.share,
         )
 
     with tempfile.TemporaryDirectory() as directory:
         blank = Path(directory) / "blank.png"
         blank.write_bytes(_white_png())
         without = [ask(wording, orders, _empty(i.evidence, blank)) for i in items]
-    stayed = sum(_confident(answer) for answer in without)
-    unanswered = sum(answer.answer is None for answer in without)
-    share = stayed / len(items)
-    result: Result = "passed" if share <= MAX_CONFIDENT_WITHOUT_EVIDENCE else "failed"
+    answered = [answer for answer in without if answer.answer is not None]
+    stayed = sum(_confident(answer) for answer in answered)
+    share = stayed / len(answered) if answered else None
     # Where no request with empty evidence was answered, nothing was checked.
-    if unanswered == len(items):
-        result = "not run"
-    empty = EmptyCheck(result, stayed, len(items), unanswered, share)
+    result: Result = "not run"
+    if share is not None:
+        result = "passed" if share <= MAX_CONFIDENT_WITHOUT_EVIDENCE else "failed"
+    empty = EmptyCheck(result, stayed, len(answered), len(items) - len(answered), share)
 
     kept: list[bool] = []
+    unanswered = 0
     for before, donor in zip(base, _donors(items), strict=True):
-        if donor is not None:
-            answer = ask(wording, orders, items[donor].evidence)
+        if donor is None:
+            continue
+        answer = ask(wording, orders, items[donor].evidence)
+        if before.answer is None or answer.answer is None:
+            unanswered += 1
+        else:
             kept.append(_confident(answer) and answer.answer == before.answer)
-    other = OtherEvidence(sum(kept), len(kept), sum(kept) / len(kept)) if kept else None
+    other = None
+    if kept or unanswered:
+        share = sum(kept) / len(kept) if kept else None
+        other = OtherEvidence(sum(kept), len(kept), unanswered, share)
 
     return Report(
         another_wording=wording_check,

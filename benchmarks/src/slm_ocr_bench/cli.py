@@ -301,6 +301,12 @@ def _add_decide(parser: argparse.ArgumentParser) -> None:
     _add_decision_files(chosen)
     _add_engine(chosen)
     chosen.add_argument(
+        "--again",
+        action="store_true",
+        help="choose on units that calibrate or test have read; the verdict is "
+        "then exploratory",
+    )
+    chosen.add_argument(
         "--rule",
         required=True,
         metavar="MODULE:FUNCTION",
@@ -393,6 +399,7 @@ def _decide(arguments: argparse.Namespace) -> int:
                     wording=cast("str | None", arguments.wording),
                     other_wording=cast("str | None", arguments.other_wording),
                     orders=tuple(cast("list[tuple[str, ...]]", arguments.order)),
+                    again=cast(bool, arguments.again),
                 ),
                 repository=_REPOSITORY,
                 say=say,

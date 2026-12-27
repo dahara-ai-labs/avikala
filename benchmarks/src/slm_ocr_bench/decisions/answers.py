@@ -4,7 +4,11 @@ where it was and never asks twice.
 A JSON Lines file, one answer a line, under a key made from all that the answer
 depends on: the decider, the question's wording, the options in their order and
 the evidence, pictures by their SHA-256. A last line that a stopped run left
-unfinished is dropped.
+unfinished is dropped. The latest line of a key counts.
+
+A refusal is written down like an answer and **not reused**: an engine also
+answers 500 when a request merely failed, so the next run asks the item again.
+One that really is too long is refused again.
 """
 
 import hashlib
@@ -52,6 +56,9 @@ class AnswerStore:
                     f"{path.name} line {number} is no answer; delete the file to "
                     "ask everything again"
                 ) from None
+            if kept.answer is None:
+                self._kept.pop(kept.key, None)
+                continue
             self._kept[kept.key] = Answer(
                 kept.answer,
                 kept.probabilities,

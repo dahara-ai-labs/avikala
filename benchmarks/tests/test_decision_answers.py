@@ -51,14 +51,42 @@ def test_a_changed_picture_or_another_order_of_them_is_asked_again(
     assert decider.asked == 3
 
 
-def test_a_refusal_is_kept_with_what_the_engine_said(tmp_path: Path) -> None:
-    decider = Counts()
+class Answers(Counts):
+    """Refuses until told otherwise."""
+
+    refuses = True
+
+    def decide(
+        self,
+        question: Question,
+        wording: str,
+        order: Sequence[str],
+        evidence: Evidence,
+    ) -> Answer:
+        refused = super().decide(question, wording, order, evidence)
+        if self.refuses:
+            return refused
+        return Answer("title", {"title": 1.0, "running header": 0.0}, self.name, 1.0)
+
+
+def test_a_refusal_is_recorded_and_asked_again_by_the_next_run(
+    tmp_path: Path,
+) -> None:
+    decider = Answers()
     path = tmp_path / "kept.jsonl"
     evidence = Evidence("a line")
-    Kept(decider, {}, AnswerStore(path)).decide(QUESTION, "plain", ORDER, evidence)
 
-    again = Kept(decider, {}, AnswerStore(path))
-    found = again.decide(QUESTION, "plain", ORDER, evidence)
+    def run() -> list[str | None]:
+        kept = Kept(decider, {}, AnswerStore(path))
+        return [
+            kept.decide(QUESTION, "plain", ORDER, evidence).answer for _ in range(2)
+        ]
 
-    assert decider.asked == 1
-    assert (found.answer, found.refusal) == (None, "status 400: too long")
+    # Within a run the same request is one request.
+    assert (run(), decider.asked) == ([None, None], 1)
+    assert "status 400: too long" in path.read_text()
+    assert (run(), decider.asked) == ([None, None], 2)
+    decider.refuses = False
+    assert (run(), decider.asked) == (["title", "title"], 3)
+    # An answer is kept; only the latest line counts.
+    assert (run(), decider.asked) == (["title", "title"], 3)

@@ -23,13 +23,15 @@ made from names and right answers alone.
 
 The units are dealt **once** and kept beside the labels, in
 ``<label file>.parts.json`` (unit to part). A label put right or dropped later
-moves no unit; a unit the file does not have is an error.
+moves no unit. Units the file lacks, added to the labels since, are dealt among
+themselves by the same hash and strata when choosing, and appended; no unit the
+file has is moved.
 """
 
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Annotated, get_args
@@ -78,8 +80,12 @@ class Item:
     source: str
 
 
-def deal(items: Sequence[tuple[str, str]]) -> dict[str, LabelPart]:
-    """The part of each unit, of ``items`` given as (unit, right answer)."""
+def deal(
+    items: Sequence[tuple[str, str]], *, only: Collection[str] | None = None
+) -> dict[str, LabelPart]:
+    """The part of each unit, of ``items`` given as (unit, right answer); or of
+    the units of ``only``, dealt among themselves. How rare an answer is, is
+    counted over all the items."""
     counts = Counter(answer for _, answer in items)
 
     def rarity(answer: str) -> tuple[int, str]:
@@ -94,7 +100,14 @@ def deal(items: Sequence[tuple[str, str]]) -> dict[str, LabelPart]:
 
     dealt: dict[str, LabelPart] = {}
     for stratum in sorted(counts):
-        units = sorted((u for u, a in rarest.items() if a == stratum), key=place)
+        units = sorted(
+            (
+                unit
+                for unit, answer in rarest.items()
+                if answer == stratum and (only is None or unit in only)
+            ),
+            key=place,
+        )
         # Rounded to the nearest, a half upwards, in whole numbers.
         chosen = (len(units) * CHOOSE_PERCENT + 50) // 100
         calibrated = (len(units) * (CHOOSE_PERCENT + CALIBRATE_PERCENT) + 50) // 100
@@ -115,33 +128,40 @@ def _kept_parts(
     path: Path, items: Sequence[Item], *, deal_if_missing: bool
 ) -> tuple[dict[str, LabelPart], str]:
     """The part of each unit, from the file beside the labels, and that file's
-    SHA-256. With ``deal_if_missing``, a file that is not there is made."""
+    SHA-256. With ``deal_if_missing``, a file that is not there is made, and
+    units it lacks are dealt and added to it."""
     file = _parts_file(path)
-    if not file.exists():
+    if not (file.exists() or deal_if_missing):
+        raise LabelError(
+            f"{file.name} is not there: `decide choose` deals the units and writes it"
+        )
+    given: dict[str, str] = {}
+    if file.exists():
+        try:
+            given = _PARTS.validate_json(_read(file), strict=True)
+        except ValidationError as failed:
+            raise LabelError(f"{file.name}: {_first_error(failed)}") from None
+    names: dict[str, LabelPart] = {part: part for part in get_args(LabelPart)}
+    kept: dict[str, LabelPart] = {}
+    for unit, part in given.items():
+        if part not in names:
+            raise LabelError(
+                f"{file.name}: the unit {unit!r} has no part; it is "
+                '"choose", "calibrate" or "test"'
+            )
+        kept[unit] = names[part]
+    units = dict.fromkeys(item.unit for item in items)
+    if lacking := [unit for unit in units if unit not in kept]:
         if not deal_if_missing:
             raise LabelError(
-                f"{file.name} is not there: `decide choose` deals the units and "
-                "writes it"
+                f"{file.name}: the unit {lacking[0]!r} has no part; "
+                "`decide choose` deals it"
             )
-        dealt = deal([(item.unit, item.answer) for item in items])
-        written = json.dumps(dealt, indent=1, sort_keys=True, ensure_ascii=False)
+        kept |= deal([(i.unit, i.answer) for i in items], only=set(lacking))
+        written = json.dumps(kept, indent=1, sort_keys=True, ensure_ascii=False)
         write_atomically(file, written + "\n")
     data = _read(file)
-    try:
-        kept = _PARTS.validate_json(data, strict=True)
-    except ValidationError as failed:
-        raise LabelError(f"{file.name}: {_first_error(failed)}") from None
-    names: dict[str, LabelPart] = {part: part for part in get_args(LabelPart)}
-    parts: dict[str, LabelPart] = {}
-    for unit in dict.fromkeys(item.unit for item in items):
-        part = names.get(kept.get(unit, ""))
-        if part is None:
-            raise LabelError(
-                f"{file.name}: the unit {unit!r} has no part; add it to the file "
-                'as "choose", "calibrate" or "test"'
-            )
-        parts[unit] = part
-    return parts, hashlib.sha256(data).hexdigest()
+    return {unit: kept[unit] for unit in units}, hashlib.sha256(data).hexdigest()
 
 
 class Labels:
@@ -171,6 +191,9 @@ class Labels:
 
     def units_in(self, part: LabelPart) -> int:
         return sum(to == part for to in self._parts.values())
+
+    def units_per_part(self) -> dict[str, int]:
+        return {part: self.units_in(part) for part in get_args(LabelPart)}
 
     def _part(self, part: LabelPart) -> tuple[Item, ...]:
         found = tuple(i for i in self._items if self._parts[i.unit] == part)

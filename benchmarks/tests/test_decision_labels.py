@@ -269,16 +269,67 @@ def test_a_label_put_right_or_dropped_moves_no_unit(tmp_path: Path) -> None:
     assert {one.unit for one in after.choose()} == before - {"page-19"}
 
 
+def test_units_the_file_lacks_are_dealt_among_themselves_and_none_moved(
+    tmp_path: Path,
+) -> None:
+    first = [item(n, group=f"page-{n}") for n in range(20)]
+    path = written(tmp_path, *first)
+    read(path)
+    before = json.loads(parts_of(path).read_bytes())
+
+    later = [item(n, group=f"page-{n}") for n in range(20, 50)]
+    found = read(written(tmp_path, *first, *later))
+
+    after = json.loads(parts_of(path).read_bytes())
+    assert {unit: after[unit] for unit in before} == before
+    added = labels.deal([(f"page-{n}", "title") for n in range(20, 50)])
+    assert {unit: part for unit, part in after.items() if unit not in before} == added
+    assert [found.units_in(part) for part in ("choose", "calibrate", "test")] == [
+        10,
+        15,
+        25,
+    ]
+
+
+def test_an_added_unit_is_dealt_in_the_stratum_of_its_rarest_answer(
+    tmp_path: Path,
+) -> None:
+    first = [item(n, group=f"page-{n}") for n in range(10)]
+    path = written(tmp_path, *first)
+    read(path)
+    # Rare over the whole file, though not among the units added.
+    rare = [item(n, group=f"rare-{n}", answer="running header") for n in range(10, 13)]
+
+    read(written(tmp_path, *first, *rare))
+
+    after = json.loads(parts_of(path).read_bytes())
+    assert sorted(after[f"rare-{n}"] for n in range(10, 13)) == [
+        "calibrate",
+        "choose",
+        "test",
+    ]
+
+
+def test_only_choosing_deals_an_added_unit(tmp_path: Path) -> None:
+    path = written(tmp_path, item(1))
+    read(path)
+    kept = parts_of(path).read_bytes()
+
+    with pytest.raises(LabelError, match=r"'page-2' has no part.*choose"):
+        labels.load(written(tmp_path, item(1), item(2)), QUESTION)
+    assert parts_of(path).read_bytes() == kept
+
+
 @pytest.mark.parametrize(
     ("kept", "why"),
     [
-        ('{"page-1": "choose"}', r"'page-2' has no part.*add.*choose.*calibrate.*test"),
-        ('{"page-1": "choose", "page-2": "held back"}', "page-2.*no part"),
+        ('{"page-1": "held back"}', "page-1.*no part"),
+        ('{"gone": "held back"}', "gone.*no part"),
         ('["page-1"]', "parts.json"),
         ("not JSON", "parts.json"),
     ],
 )
-def test_a_parts_file_that_does_not_give_every_unit_a_part_is_an_error(
+def test_a_parts_file_that_is_wrong_is_an_error(
     tmp_path: Path, kept: str, why: str
 ) -> None:
     path = written(tmp_path, item(1), item(2))

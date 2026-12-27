@@ -63,12 +63,22 @@ class CutOffs(Part):
     model: _Share | None = optional()
 
 
+class UnitsPerPart(Part):
+    choose: Annotated[int, Field(ge=0)]
+    calibrate: Annotated[int, Field(ge=0)]
+    test: Annotated[int, Field(ge=0)]
+
+
 class Frozen(Part):
     question: Text
     question_sha256: Sha256
     labels_sha256: Sha256
     pictures_sha256: Sha256
     parts_sha256: Sha256
+    units_per_part: UnitsPerPart
+    chosen_on_read_units: bool
+    """Whether the pair was chosen on units that a calibration or a comparison
+    had read, which makes its comparison exploratory."""
     rule: RuleFacts
     model: ModelFacts
     model_revision: Text | None = optional()
@@ -101,6 +111,31 @@ class Opening:
     """Whether another frozen pair was the first to read any of them."""
 
 
+def _openings(labels: Path) -> list[_Opening]:
+    record = labels.parent / RECORD
+    try:
+        lines = record.read_text("utf-8").splitlines() if record.exists() else []
+        return [_Opening.model_validate_json(line) for line in lines]
+    except (OSError, ValidationError) as failed:
+        # A record that cannot be read says nothing, and is taken for no leave.
+        raise FrozenError(f"{record.name} cannot be read") from failed
+
+
+def _having_read(labels: Path, question: str, units: Collection[str]) -> list[_Opening]:
+    """The openings for ``question`` that read any of ``units``, oldest first."""
+    ours = set(units)
+    return [
+        o
+        for o in _openings(labels)
+        if o.question == question and ours.intersection(o.units)
+    ]
+
+
+def was_read(labels: Path, question: str, units: Collection[str]) -> bool:
+    """Whether a calibration or a comparison read any of ``units``."""
+    return bool(_having_read(labels, question, units))
+
+
 def check_opening(
     labels: Path,
     question: str,
@@ -115,17 +150,7 @@ def check_opening(
     is the test part, or if another frozen pair has read any and this one none.
     A pair that has read them may go on, and may work a calibration out again,
     which gives the same cut-offs."""
-    record = labels.parent / RECORD
-    try:
-        lines = record.read_text("utf-8").splitlines() if record.exists() else []
-        openings = [_Opening.model_validate_json(line) for line in lines]
-    except (OSError, ValidationError) as failed:
-        # A record that cannot be read says nothing, and is taken for no leave.
-        raise FrozenError(f"{record.name} cannot be read") from failed
-    ours = set(units)
-    before = [
-        o for o in openings if o.question == question and ours.intersection(o.units)
-    ]
+    before = _having_read(labels, question, units)
     compared = sum((o.part, o.state) == ("test", "done") for o in before)
     if not again:
         if part == "test" and compared:

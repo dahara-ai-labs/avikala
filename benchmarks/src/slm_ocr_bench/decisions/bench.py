@@ -39,8 +39,10 @@ from slm_ocr_bench.decisions.frozen import (
     ModelFacts,
     ModelFile,
     RuleFacts,
+    UnitsPerPart,
     check_opening,
     record,
+    was_read,
 )
 from slm_ocr_bench.decisions.interface import (
     Answer,
@@ -104,6 +106,7 @@ class ChooseArguments:
     wording: str | None
     other_wording: str | None
     orders: Orders
+    again: bool
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,7 @@ class _Chosen(_Read):
     orders: Orders
     target: float
     stress: _Stress
+    chosen_on_read_units: bool
 
 
 class _Calibrated(_Read):
@@ -211,6 +215,11 @@ def _load_rule(spec: str) -> tuple[Decider, RuleFacts]:
     return rule_decider(spec, cast("Rule", function)), facts
 
 
+def _not_empty(option: str, value: str | None) -> None:
+    if value is not None and not value.strip():
+        raise DecisionError(f"{option} is empty; give it a text or leave it out")
+
+
 def _model_files(paths: Sequence[Path]) -> tuple[ModelFile, ...]:
     found: list[ModelFile] = []
     for path in paths:
@@ -254,6 +263,7 @@ def _deciders(
     rule: str,
     model: str,
 ) -> _Deciders:
+    _not_empty("--engine-args", arguments.args)
     rule_side, rule_facts = _load_rule(rule)
     files = _model_files(arguments.model_files)
     told = engine.facts()
@@ -342,6 +352,16 @@ def _figures(
                 **asdict(found),
             }
     by_option = figures.by_option(question.names, truths, right)
+    # A refusal comes back quickly and is no reading: its time is left out.
+    timed = [
+        (a.seconds, unit)
+        for a, unit in zip(answers, units, strict=True)
+        if a.answer is not None
+    ]
+    seconds: dict[str, object] | None = None
+    if timed:
+        taken = figures.seconds([s for s, _ in timed], [unit for _, unit in timed])
+        seconds = {**asdict(taken), "items": len(timed)}
     unanswered = [i.id for i, a in zip(items, answers, strict=True) if a.answer is None]
     return cast(
         "dict[str, JsonValue]",
@@ -352,7 +372,7 @@ def _figures(
             "brier": brier,
             "calibration_error": calibration,
             "confidently_wrong": confident,
-            "seconds": asdict(figures.seconds([a.seconds for a in answers], units)),
+            "seconds": seconds,
             "at_cut_off": at_cut_off,
         },
     )
@@ -409,6 +429,9 @@ def _header(
         "labels_sha256": labels.sha256,
         "pictures_sha256": labels.pictures_sha256,
         "parts_sha256": labels.parts_sha256,
+        "units_per_part": UnitsPerPart(**labels.units_per_part()).model_dump(
+            mode="json"
+        ),
         "labelled": _labelled(question, labels),
         "items": len(items),
         "units": len({item.unit for item in items}),
@@ -442,10 +465,19 @@ def _wordings(
 
 def choose(arguments: ChooseArguments, *, repository: Path, say: Say) -> None:
     files = arguments.files
+    _not_empty("--model", arguments.model)
+    _not_empty("--model-revision", arguments.model_revision)
     commit = pages.clean_commit(repository)
     question, question_sha256 = load_question(files.question)
     labels = load(files.labels, question, deal_if_missing=True)
     items = labels.choose()
+    read_before = was_read(files.labels, question.name, {i.unit for i in items})
+    if read_before and not arguments.again:
+        raise DecisionError(
+            f"the choosing part holds units that were read by calibrate or test "
+            f"for {question.name}; --again chooses on them all the same, and the "
+            "verdict is then exploratory"
+        )
     orders = _orders(question, arguments.orders)
     wording, other = _wordings(question, arguments.wording, arguments.other_wording)
     with SystemOneDecider(
@@ -482,6 +514,7 @@ def choose(arguments: ChooseArguments, *, repository: Path, say: Say) -> None:
             "orders": [list(order) for order in orders],
             "target": question.target,
             "failure_chance": FAILURE_CHANCE,
+            "chosen_on_read_units": read_before,
             "figures": {
                 "rule": _figures(question, items, rule),
                 "model": _figures(question, items, model),
@@ -492,6 +525,8 @@ def choose(arguments: ChooseArguments, *, repository: Path, say: Say) -> None:
     )
     say(_summary(items, rule, model, difference))
     _say_refused(rule, model, say)
+    if read_before:
+        say("chosen on units that were read before: the verdict will be exploratory")
     if (note := report.another_order.note) is not None:
         say(f"the order check is {report.another_order.result}: {note}")
     say(
@@ -553,6 +588,8 @@ def freeze(arguments: FreezeArguments, *, say: Say) -> None:
         labels_sha256=labels.sha256,
         pictures_sha256=labels.pictures_sha256,
         parts_sha256=labels.parts_sha256,
+        units_per_part=UnitsPerPart(**labels.units_per_part()),
+        chosen_on_read_units=chosen.chosen_on_read_units,
         rule=chosen.rule,
         model=chosen.model,
         model_revision=chosen.model_revision,
@@ -749,7 +786,7 @@ def compare(arguments: CompareArguments, *, repository: Path, say: Say) -> None:
         "not tested"
         if not enough
         else "exploratory"
-        if found_before.by_another
+        if found_before.by_another or frozen.chosen_on_read_units
         else "compared"
     )
     more_often = difference.low > 0
@@ -803,10 +840,12 @@ def compare(arguments: CompareArguments, *, repository: Path, say: Say) -> None:
     if status == "not tested":
         say("not tested: too few labels")
     elif status == "exploratory":
-        say(
-            "exploratory: another pair read these units of the test part first, "
-            "and this comparison decides nothing"
+        why = (
+            "another pair read these units of the test part first"
+            if found_before.by_another
+            else "the pair was chosen on units that had been read"
         )
+        say(f"exploratory: {why}, and this comparison decides nothing")
     else:
         say("the model takes the rule's place" if takes_the_place else "the rule stays")
 

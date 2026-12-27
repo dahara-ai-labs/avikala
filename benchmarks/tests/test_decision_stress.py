@@ -4,6 +4,8 @@ a sound one would, or follow what they should not."""
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
+
 from decision_support import QUESTION
 from slm_ocr_bench.decisions import stress
 from slm_ocr_bench.decisions.interface import (
@@ -167,6 +169,7 @@ def test_another_units_evidence_is_a_figure_and_decides_nothing() -> None:
     # A decider that is sure and wrong in 10 % keeps its former answer for some
     # items with another's evidence, without ignoring any evidence.
     assert found.other_evidence is not None
+    assert found.other_evidence.share is not None
     assert found.other_evidence.share > 0.05
     assert found.stays_in
 
@@ -441,8 +444,84 @@ def test_empty_evidence_that_is_always_refused_was_not_checked() -> None:
 
     found = checked(RefusesEmpty())
 
-    assert (found.empty_evidence.result, found.empty_evidence.unanswered) == (
-        "not run",
-        40,
-    )
+    empty = found.empty_evidence
+    assert (empty.result, empty.answers, empty.unanswered) == ("not run", 0, 40)
+    assert empty.share is None
     assert not found.stays_in
+
+
+class RefusesSome(SeesTheOrder):
+    """Refuses every item of which ``refused`` says so, and of those it answers
+    changes one in ten under the other order or the other wording."""
+
+    def __init__(self, refused: int, *, changes: str) -> None:
+        super().__init__()
+        self.refused, self.changes = refused, changes
+
+    def decide(
+        self,
+        question: Question,
+        wording: str,
+        order: Sequence[str],
+        evidence: Evidence,
+    ) -> Answer:
+        number = evidence.fields().get("number")
+        if isinstance(number, int) and number % 10 < self.refused:
+            return Answer(None, None, self.name, 0.0, refusal="status 400")
+        found = super().decide(question, wording, order, evidence)
+        other = order[0] != "title" if self.changes == "order" else wording != "plain"
+        # One in ten of the answered: the tens digit says which.
+        if other and isinstance(number, int) and number // 10 % 10 == 0:
+            assert found.answer is not None
+            flipped = next(name for name in order if name != found.answer)
+            return Answer(flipped, {flipped: 0.99, found.answer: 0.01}, self.name, 0.0)
+        return found
+
+
+@pytest.mark.parametrize("tens_refused", [0, 2, 4, 6])
+@pytest.mark.parametrize("changes", ["order", "wording"])
+def test_refused_items_do_not_dilute_the_share_that_changed(
+    tens_refused: int, changes: str
+) -> None:
+    decider = RefusesSome(tens_refused, changes=changes)
+
+    found = checked(decider, given=with_numbers(100))
+
+    check = found.another_order if changes == "order" else found.another_wording
+    answered = 100 - 10 * tens_refused
+    assert (check.answers, check.unanswered) == (answered, 100 - answered)
+    assert (check.share, check.result) == (0.1, "failed")
+
+
+def test_a_refusal_in_one_of_the_two_runs_is_a_change_among_the_answered() -> None:
+    found = checked(Refuses(0, in_order="running header"), given=with_numbers())
+
+    check = found.another_order
+    assert (check.changed, check.answers, check.unanswered) == (1, 4, 0)
+
+
+def test_empty_evidence_is_a_share_of_what_was_answered() -> None:
+    class SureOfSome(SeesTheOrder):
+        """Refuses most empty requests, and is sure of the rest."""
+
+        def decide(
+            self,
+            question: Question,
+            wording: str,
+            order: Sequence[str],
+            evidence: Evidence,
+        ) -> Answer:
+            if evidence.fields()["line"] == "":
+                seen.append(1)
+                if len(seen) % 10:
+                    return Answer(None, None, self.name, 0.0, refusal="status 400")
+                return Answer(order[0], {order[0]: 0.99, order[1]: 0.01}, self.name, 0)
+            return super().decide(question, wording, order, evidence)
+
+    seen: list[int] = []
+
+    found = checked(SureOfSome())
+
+    empty = found.empty_evidence
+    assert (empty.stayed, empty.answers, empty.unanswered) == (4, 4, 36)
+    assert (empty.share, empty.result) == (1.0, "failed")
