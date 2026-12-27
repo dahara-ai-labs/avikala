@@ -1,0 +1,143 @@
+{
+  "number": 3,
+  "elements": [
+    {
+      "id": "p3-1",
+      "type": "page_header",
+      "label": "header",
+      "box": [0.0731, 0.0548, 0.9269, 0.0721],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Quillhaven Bank. Brindle Lane Bakery, account 00417752"}]}]
+    },
+    {
+      "id": "p3-2",
+      "type": "table",
+      "label": "table",
+      "box": [0.0731, 0.092, 0.9269, 0.2892],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "rows": 7,
+            "columns": 5,
+            "header_rows": 1,
+            "cells": [
+              {"row": 1, "column": 1, "text": "Date", "header": true},
+              {"row": 1, "column": 2, "text": "Details", "header": true},
+              {"row": 1, "column": 3, "text": "Paid out", "header": true},
+              {"row": 1, "column": 4, "text": "Paid in", "header": true},
+              {"row": 1, "column": 5, "text": "Balance", "header": true},
+              {"row": 2, "column": 1, "text": ""},
+              {"row": 2, "column": 2, "text": "Balance brought forward"},
+              {"row": 2, "column": 3, "text": ""},
+              {"row": 2, "column": 4, "text": ""},
+              {"row": 2, "column": 5, "text": "5,056.59"},
+              {"row": 3, "column": 1, "text": "30 Mar"},
+              {"row": 3, "column": 2, "text": "Card takings, 27 to 28 March"},
+              {"row": 3, "column": 3, "text": ""},
+              {"row": 3, "column": 4, "text": "1,487.95"},
+              {"row": 3, "column": 5, "text": "6,544.54"},
+              {"row": 4, "column": 1, "text": "30 Mar"},
+              {"row": 4, "column": 2, "text": "Telephone, Lindqvist Telecom"},
+              {"row": 4, "column": 3, "text": "38.40"},
+              {"row": 4, "column": 4, "text": ""},
+              {"row": 4, "column": 5, "text": "6,506.14"},
+              {"row": 5, "column": 1, "text": "31 Mar"},
+              {"row": 5, "column": 2, "text": "Bank charge, monthly"},
+              {"row": 5, "column": 3, "text": "15.00"},
+              {"row": 5, "column": 4, "text": ""},
+              {"row": 5, "column": 5, "text": "6,491.14"},
+              {"row": 6, "column": 1, "text": "31 Mar"},
+              {"row": 6, "column": 2, "text": "Card takings, 30 March"},
+              {"row": 6, "column": 3, "text": ""},
+              {"row": 6, "column": 4, "text": "492.10"},
+              {"row": 6, "column": 5, "text": "6,983.24"},
+              {"row": 7, "column": 1, "text": ""},
+              {"row": 7, "column": 2, "text": "Closing balance"},
+              {"row": 7, "column": 3, "text": ""},
+              {"row": 7, "column": 4, "text": ""},
+              {"row": 7, "column": 5, "text": "6,983.24"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "p3-3",
+      "type": "section_heading",
+      "label": "paragraph_title",
+      "box": [0.0731, 0.3131, 0.2631, 0.3327],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Summary of March"}]}]
+    },
+    {
+      "id": "p3-4",
+      "type": "table",
+      "label": "table",
+      "box": [0.0731, 0.3379, 0.5689, 0.4935],
+      "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "rows": 6,
+            "columns": 2,
+            "header_rows": 1,
+            "cells": [
+              {"row": 1, "column": 1, "text": "", "header": true},
+              {"row": 1, "column": 2, "text": "Amount", "header": true},
+              {"row": 2, "column": 1, "text": "Opening balance"},
+              {"row": 2, "column": 2, "text": "4,218.36"},
+              {"row": 3, "column": 1, "text": "Paid in"},
+              {"row": 3, "column": 2, "text": "15,355.75"},
+              {"row": 4, "column": 1, "text": "Paid out"},
+              {"row": 4, "column": 2, "text": "12,590.87"},
+              {"row": 5, "column": 1, "text": "Closing balance"},
+              {"row": 5, "column": 2, "text": "6,983.24"},
+              {"row": 6, "column": 1, "text": "Interest earned this year"},
+              {"row": 6, "column": 2, "text": "31.07"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "p3-5",
+      "type": "paragraph",
+      "label": "text",
+      "box": [0.0731, 0.5189, 0.9269, 0.5586],
+      "status": "failed",
+      "error": "the answer was cut off at the token limit",
+      "blocks": []
+    },
+    {
+      "id": "p3-6",
+      "type": "page_footer",
+      "label": "footer",
+      "box": [0.8497, 0.9472, 0.9269, 0.9623],
+      "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Page 3 of 3"}]}]
+    }
+  ],
+  "findings": [
+    {
+      "id": "p3-f1",
+      "check": "statement",
+      "kind": "could_not_be_judged",
+      "page": 3,
+      "element": "p3-4",
+      "block": 1,
+      "rows": [6],
+      "reason": "The interest covers the whole year. This statement has only March, so it was not compared."
+    },
+    {
+      "id": "p3-f2",
+      "check": "reading",
+      "kind": "failed",
+      "page": 3,
+      "element": "p3-5",
+      "reason": "The answer broke off before its end, so nothing of it was kept."
+    }
+  ]
+}

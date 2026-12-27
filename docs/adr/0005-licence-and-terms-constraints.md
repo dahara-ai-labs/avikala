@@ -102,3 +102,11 @@ The rule above stands, with two further allowances, decided by the owner on 2026
 **Public domain.** Code its authors have placed in the public domain counts as permissive. One such case is SQLite, translated into Go as `go-sqlite3-wasm` and compiled into the simulator's binary.
 
 **Images built through Modal.** The allowance for the project's own images covers an image the project defines in code and Modal builds, on the same terms: an official Debian-based base pinned by digest, and the image is not published. What the project adds to it keeps the rule.
+
+## Amendment, 2026-12-27: fonts under the SIL Open Font License
+
+The rule above stands, with one further allowance, agreed by the owner with the app's design ([milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md), task 14.1). A font under the SIL Open Font License 1.1 may be shipped. That licence lets a font be used, bundled and passed on, with software of any licence. It asks that the font is not sold by itself, that its copyright and licence go with it, that a changed version does not carry a reserved name, and that the font itself stays under the same licence, which does not reach what is set in it or shipped beside it.
+
+- The first such cases are Redaction and Atkinson Hyperlegible Next, in the app.
+- A font is kept as its publisher ships it, a subset its publisher makes included, with its licence beside it and an entry in `NOTICE`. A version that the project cuts or converts itself needs a further look at reserved names.
+- The allowance is for fonts only.
