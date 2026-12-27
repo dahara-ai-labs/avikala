@@ -2,9 +2,11 @@
 
 It starts nothing on Modal and, unless asked to, writes nothing. Asked to, it
 creates the ledger, records this month's spend outside the ledger's sessions, or
-ends a session whose launcher is gone. It exits with 0; 1 if the guard would
-allow no session, not one with a ceiling of a cent, or a change could not be
-made; 2 for a wrong command line or setting.
+ends a session whose launcher is gone. With no budget set it does all of that,
+and says that the guard would refuse every session. It exits with 0; 1 if the
+month's spend cannot be counted, a change could not be made, or, with a budget
+set, the guard would allow no session, not one with a ceiling of a cent; 2 for a
+wrong command line or setting.
 """
 
 import argparse
@@ -19,6 +21,7 @@ from typing import TextIO
 import modal
 
 from slm_ocr_modal.budget import (
+    BUDGET_NOT_SET,
     PRICES,
     READER_VARIABLE,
     BillingSpendReader,
@@ -135,11 +138,13 @@ def _report(
 ) -> int:
     month = month_of(now)
     billing = isinstance(guard.reader, BillingSpendReader)
-    say(
-        f"budget {money(guard.budget.budget)}, reserve "
-        f"{money(guard.budget.reserve)}; reader: "
-        f"{'billing' if billing else 'ledger'} ({READER_VARIABLE})"
+    budget = guard.budget
+    limits = (
+        "budget not set"
+        if budget is None
+        else f"budget {money(budget.budget)}, reserve {money(budget.reserve)}"
     )
+    say(f"{limits}; reader: {'billing' if billing else 'ledger'} ({READER_VARIABLE})")
     say(f"ledger: {guard.ledger}")
 
     read: CostSummary | None = None
@@ -157,8 +162,8 @@ def _report(
                 f"{money(read.metered_cost)}, billed {money(read.billed_cost)}"
             )
 
-    spend: Decimal | None = None
     allowed = Decimal(0)
+    counted = False
     try:
         data = read_ledger(guard.ledger)
         check_clock(data, now)
@@ -178,11 +183,15 @@ def _report(
     except RefusedError as error:
         say(f"the guard would refuse every session: {error}")
     else:
-        left = max(guard.budget.spendable - spend, Decimal(0))
+        counted = True
         say(f"the month's spend, as the guard counts it: {money(spend)}")
-        # Down, so that a session of the figure shown is not refused.
-        allowed = left.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-        say(f"the guard would allow a session with a ceiling of up to ${allowed}")
+        if budget is None:
+            say(f"the guard would refuse every session: {BUDGET_NOT_SET}")
+        else:
+            left = max(budget.spendable - spend, Decimal(0))
+            # Down, so that a session of the figure shown is not refused.
+            allowed = left.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+            say(f"the guard would allow a session with a ceiling of up to ${allowed}")
 
     say(f"prices, checked {PRICES.checked} ({PRICES.source}), a second:")
     gpus = ", ".join(f"{gpu} ${price}" for gpu, price in PRICES.gpu.items())
@@ -192,7 +201,8 @@ def _report(
             say(f"Modal's rates now, to compare the prices with:\n{rates()}")
         except Exception as error:
             say(f"Modal's rates could not be read: {type(error).__name__}")
-    return 0 if allowed else 1
+    # With no budget there is no allowance to be at fault for.
+    return 0 if allowed or (counted and budget is None) else 1
 
 
 def _list(sessions: Sequence[Session], say: Callable[[str], None]) -> None:

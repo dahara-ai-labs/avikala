@@ -54,7 +54,9 @@ def ledger(tmp_path: Path) -> Path:
 def guard(
     ledger: Path, spend: str = "0", clock: Callable[[], datetime] | None = None
 ) -> Guard:
-    return Guard(ledger, StandInReader(spend), clock=clock or Clock())
+    return Guard(
+        ledger, StandInReader(spend), budget=Budget(Decimal(50)), clock=clock or Clock()
+    )
 
 
 def test_a_session_that_fits_is_recorded_before_it_starts(ledger: Path) -> None:
@@ -111,7 +113,9 @@ def test_a_reader_that_fails_refuses(ledger: Path) -> None:
     failing = StandInReader(failure=RuntimeError("no route to someone's workspace"))
 
     with pytest.raises(RefusedError) as refused:
-        Guard(ledger, failing, clock=Clock()).admit("engine", Decimal(1), LIMIT)
+        Guard(ledger, failing, budget=Budget(Decimal(50)), clock=Clock()).admit(
+            "engine", Decimal(1), LIMIT
+        )
 
     message = str(refused.value)
     assert "month's spend is missing (RuntimeError)" in message

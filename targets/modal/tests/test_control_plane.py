@@ -20,8 +20,9 @@ import pytest
 from app_support import files
 from slm_ocr_modal import target_session
 from slm_ocr_modal.budget import create_ledger, read_ledger, target_resources
+from slm_ocr_modal.session import AppRow
 from slm_ocr_modal.target.settings import JOBS_DICT_VARIABLE, STOP_AT_VARIABLE
-from slm_ocr_modal.target_session import AppRow, ModalControlPlane
+from slm_ocr_modal.target_session import ModalControlPlane
 
 STUB_CLI = Path(__file__).with_name("app_list_cli.py")
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
@@ -277,7 +278,7 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
 
     code = target_session.main(
         [engine, *(["--deploy"] if deploy else [])],
-        {},
+        {"SLM_OCR_MODAL_BUDGET": "50"},
         out,
         control_plane=Quiet(),
         files=files,

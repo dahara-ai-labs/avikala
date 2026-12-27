@@ -17,9 +17,11 @@ import pytest
 from slm_ocr_modal import spend
 from slm_ocr_modal.budget import (
     BillingSpendReader,
+    Budget,
     Guard,
     LedgerSpendReader,
     RefusedError,
+    create_ledger,
     default_ledger_path,
     guard_from_environment,
     read_ledger,
@@ -68,7 +70,7 @@ def modal_spend(ledger: Path) -> Callable[..., Run]:
         out = io.StringIO()
         status = spend.main(
             arguments,
-            environment or {},
+            {"SLM_OCR_MODAL_BUDGET": "50"} | (environment or {}),
             out,
             ledger=ledger,
             summary=billing,
@@ -103,7 +105,12 @@ def test_it_lists_the_sessions_it_adds(
     modal_spend: Callable[..., Run], ledger: Path
 ) -> None:
     modal_spend("--create-ledger")
-    guard = Guard(ledger, BillingSpendReader(summary), clock=lambda: NOW)
+    guard = Guard(
+        ledger,
+        BillingSpendReader(summary),
+        budget=Budget(Decimal(50)),
+        clock=lambda: NOW,
+    )
     session = guard.admit("engine", Decimal("2"), LIMIT)
 
     run = modal_spend()
@@ -194,7 +201,12 @@ def test_it_ends_a_session_whose_launcher_is_gone(
     modal_spend: Callable[..., Run], ledger: Path
 ) -> None:
     modal_spend("--create-ledger")
-    guard = Guard(ledger, BillingSpendReader(summary), clock=lambda: NOW)
+    guard = Guard(
+        ledger,
+        BillingSpendReader(summary),
+        budget=Budget(Decimal(50)),
+        clock=lambda: NOW,
+    )
     session = guard.admit("engine", Decimal("2"), LIMIT)
 
     run = modal_spend("--end-session", session, now=NOW + timedelta(days=2))
@@ -252,12 +264,12 @@ def test_a_wrong_setting_is_an_error(
     assert not ledger.exists()
 
 
-def test_the_billing_reader_is_the_default() -> None:
-    guard = guard_from_environment({})
+def test_the_billing_reader_and_the_reserve_have_defaults() -> None:
+    guard = guard_from_environment({"SLM_OCR_MODAL_BUDGET": "30"})
 
     assert isinstance(guard.reader, BillingSpendReader)
     assert guard.ledger == default_ledger_path()
-    assert (guard.budget.budget, guard.budget.reserve) == (Decimal(50), Decimal(5))
+    assert guard.require_budget() == Budget(Decimal(30), Decimal(5))
 
 
 def test_the_settings_name_the_reader_the_budget_and_the_reserve() -> None:
@@ -270,16 +282,68 @@ def test_the_settings_name_the_reader_the_budget_and_the_reserve() -> None:
     )
 
     assert isinstance(guard.reader, LedgerSpendReader)
-    assert (guard.budget.budget, guard.budget.reserve) == (Decimal("20.50"), 0)
+    assert guard.require_budget() == Budget(Decimal("20.50"), Decimal(0))
 
 
 def test_a_variable_that_is_empty_counts_as_not_set() -> None:
     guard = guard_from_environment(
-        {"SLM_OCR_MODAL_SPEND_READER": "", "SLM_OCR_MODAL_BUDGET": ""}
+        {"SLM_OCR_MODAL_SPEND_READER": "", "SLM_OCR_MODAL_RESERVE": ""}
+        | {"SLM_OCR_MODAL_BUDGET": "30"}
     )
 
     assert isinstance(guard.reader, BillingSpendReader)
-    assert guard.budget.budget == Decimal(50)
+    assert guard.require_budget().reserve == Decimal(5)
+
+
+@pytest.mark.parametrize("environment", [{}, {"SLM_OCR_MODAL_BUDGET": ""}])
+def test_the_budget_has_no_default(environment: dict[str, str], tmp_path: Path) -> None:
+    """A default is what would be used by mistake."""
+    ledger = tmp_path / "ledger.json"
+    create_ledger(ledger)
+    guard = guard_from_environment(environment, ledger=ledger)
+
+    with pytest.raises(RefusedError) as refused:
+        guard.admit("engine", Decimal("0.01"), LIMIT)
+
+    message = str(refused.value)
+    assert "SLM_OCR_MODAL_BUDGET is not set" in message
+    assert "export SLM_OCR_MODAL_BUDGET=<dollars>" in message
+    assert read_ledger(ledger).sessions == []
+
+
+def test_without_a_budget_it_still_shows_what_was_spent(
+    modal_spend: Callable[..., Run], ledger: Path
+) -> None:
+    modal_spend("--create-ledger")
+
+    run = modal_spend(environment={"SLM_OCR_MODAL_BUDGET": ""})
+
+    assert run.status == 0, run.output
+    assert "budget not set" in run.output
+    assert "metered $12.34" in run.output
+    assert "the month's spend, as the guard counts it: $12.34" in run.output
+    assert "would refuse every session" in run.output
+    assert "SLM_OCR_MODAL_BUDGET is not set" in run.output
+    assert "a ceiling of up to" not in run.output
+
+
+def test_without_a_budget_it_still_changes_the_ledger(
+    modal_spend: Callable[..., Run], ledger: Path
+) -> None:
+    run = modal_spend("--create-ledger", environment={"SLM_OCR_MODAL_BUDGET": ""})
+
+    assert run.status == 0, run.output
+    assert ledger.is_file()
+
+
+def test_without_a_budget_a_spend_that_cannot_be_counted_is_still_an_error(
+    modal_spend: Callable[..., Run],
+) -> None:
+    modal_spend("--create-ledger")
+
+    run = modal_spend(environment={"SLM_OCR_MODAL_BUDGET": ""}, billing=no_summary)
+
+    assert run.status == 1
 
 
 def test_a_wrong_setting_refuses_a_guard() -> None:
@@ -353,7 +417,12 @@ def test_a_clock_behind_the_ledger_says_the_guard_would_refuse(
     modal_spend: Callable[..., Run], ledger: Path
 ) -> None:
     modal_spend("--create-ledger")
-    guard = Guard(ledger, BillingSpendReader(summary), clock=lambda: NOW)
+    guard = Guard(
+        ledger,
+        BillingSpendReader(summary),
+        budget=Budget(Decimal(50)),
+        clock=lambda: NOW,
+    )
     guard.admit("engine", Decimal("2"), LIMIT)
 
     run = modal_spend(now=NOW - timedelta(days=30))

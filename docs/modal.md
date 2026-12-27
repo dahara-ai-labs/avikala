@@ -28,7 +28,7 @@ just modal-spend --create-ledger
 
 ## The budget guard
 
-Before an app starts, the guard adds the session's ceiling to what the month has cost, and refuses the session if the sum passes the budget less a reserve. By default the budget is $50 and the reserve $5, so $45 can be spent. It **fails closed**: a ledger that is missing or cannot be read, a billing read that fails, a clock that is behind the ledger, or a function whose cost has no bound, refuses. [ADR 0009](adr/0009-budget-guard-fails-closed.md) records why it is made this way.
+Before an app starts, the guard adds the session's ceiling to what the month has cost, and refuses the session if the sum passes the budget less a reserve. The budget has **no default**: until `SLM_OCR_MODAL_BUDGET` is [set](#settings), no session starts. The reserve is $5 unless set, so a budget of $30 lets $25 be spent. It **fails closed**: no budget, a ledger that is missing or cannot be read, a billing read that fails, a clock that is behind the ledger, or a function whose cost has no bound, refuses. [ADR 0009](adr/0009-budget-guard-fails-closed.md) records why it is made this way.
 
 ### The ceiling of a session
 
@@ -57,6 +57,8 @@ The limit runs from when the start is asked for, so a slow start shortens the ti
 
 SIGTERM and SIGHUP take the same path as Ctrl-C. After the first of the three, and once the launcher has begun to stop the app, a further one is dropped, so that it does not cut the stop short; end a launcher whose stop hangs with `kill -9`. One that is ignored, as under `nohup`, stays ignored. Windows has no SIGHUP, and ending a process from outside it there runs none of this.
 
+A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. If that cannot be confirmed, the list cannot be read or a start failed with an app still listed, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero.
+
 A launcher that is killed (SIGKILL), or whose machine stops, leaves its session open in the ledger. Its app is ephemeral, which Modal ties to the launching client, so Modal should stop it; this has not been observed on Modal yet, so check with `uv run modal app list`.
 
 ### The ledger
@@ -83,7 +85,7 @@ An empty variable counts as not set.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SLM_OCR_MODAL_SPEND_READER` | `billing` | `billing` or `ledger` |
-| `SLM_OCR_MODAL_BUDGET` | `50` | the month's budget, in dollars |
+| `SLM_OCR_MODAL_BUDGET` | none: a session needs it | the budget agreed for the month, in dollars, as `export SLM_OCR_MODAL_BUDGET=<dollars>` |
 | `SLM_OCR_MODAL_RESERVE` | `5` | kept back from the budget, in dollars |
 
 ### What the guard does not cover
@@ -162,7 +164,7 @@ just modal-target simulator --engine-header 'X-Return-Error: 500'
 just modal-target vllm-glm-ocr --deploy --limit 60   # a deployed session
 ```
 
-The breakdown's sessions run with a budget of $30 (C184), the workspace's monthly credits; without the [variable](#settings) the guard uses $50.
+The breakdown's sessions run with a budget of $30 (C184), the workspace's monthly credits. The [variable](#settings) has to be set, as it has no default.
 
 **Run sessions from one machine only.** The ledger, and the lock that stops two deployed sessions, are each machine's own: two machines would count neither other's spend, and could deploy over each other.
 
@@ -195,7 +197,7 @@ In both, the session is in the ledger before the app starts. Each has a Dict of 
 
 #### The exit status
 
-The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. So does every deploy that fails before it publishes anything, such as one whose image does not build: nothing is deployed when a deployed session starts, so there is nothing to find.
+The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. So does every deploy that fails before it publishes anything, such as one whose image does not build: nothing is deployed when a deployed session starts, so there is nothing to find. The command then says so: check `uv run modal app list` after a few minutes, and if it shows no deployed `slm-ocr-target`, end the session with `just modal-spend --end-session <session>`.
 
 A Dict that cannot be deleted, the session's own or an earlier one's, or Dicts that cannot be listed, also make it exit with 1; an app confirmed stopped is recorded as ended all the same.
 
@@ -242,7 +244,7 @@ What only Modal can show is left to tasks 6.7 and 6.8: its image builder, proxy 
 
 ## Commands
 
-`just modal-spend` prints the month's metered and billed cost, the sessions the guard adds to it, and the largest ceiling it would allow. It spends nothing, and unless asked to, writes nothing. It exits with 1 if the guard would allow no session: it would refuse every one, or less than a cent of the budget is left.
+`just modal-spend` prints the month's metered and billed cost, the sessions the guard adds to it, and the largest ceiling it would allow. It spends nothing, and unless asked to, writes nothing. It exits with 1 if the month's spend cannot be counted, or, with a budget set, the guard would allow no session: it would refuse every one, or less than a cent of the budget is left. Without a budget it still prints the spend and makes the changes below, says that the guard would refuse every session, and exits with 0.
 
 | Command | What it also does |
 | --- | --- |
