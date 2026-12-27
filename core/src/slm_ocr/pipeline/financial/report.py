@@ -32,6 +32,9 @@ class NoteKind(StrEnum):
     PAGE_CARRY = "page_carry"
     """A balance carried from one page or table to the next."""
 
+    REPEATED_ROW = "repeated_row"
+    """A line that may be printed twice."""
+
 
 class Why(StrEnum):
     """Why something could not be judged."""
@@ -45,6 +48,14 @@ class Why(StrEnum):
     OTHER_FIGURE = "figure_in_an_unknown_column"
     TOTAL_ROW = "row_that_may_be_a_total"
     NO_MARK = "a_mark_is_missing"
+    BALANCE_ONLY = "a_balance_with_no_amount_stands_between"
+    SECTION = "perhaps_another_account"
+    CORRECTION = "a_correction_stands_between"
+    PENDING = "a_pending_row_stands_between"
+    LEFT_OUT = "one_row_may_not_be_counted"
+    TWICE = "a_row_may_be_printed_twice"
+    CLUSTER = "several_balances_close_together_do_not_follow"
+    ORDER = "two_rows_may_stand_in_another_order"
 
 
 WHY_NOT = {
@@ -58,6 +69,16 @@ WHY_NOT = {
     Why.OTHER_FIGURE: "{column} has figures that are not understood",
     Why.TOTAL_ROW: "a row that may be a total stands between",
     Why.NO_MARK: "a figure has no mark of its side, where others have one",
+    Why.BALANCE_ONLY: "a row between states a balance with no amount",
+    Why.SECTION: "another account, currency or part may begin there",
+    Why.CORRECTION: "a row between corrects or reverses another",
+    Why.PENDING: "a pending row stands between",
+    Why.LEFT_OUT: "it follows with one row left out, so that row may not be counted",
+    Why.TWICE: "a row there may be printed twice",
+    Why.CLUSTER: "several balances close together do not follow: the rows may "
+    "stand in another order, or the table was not understood",
+    Why.ORDER: "with two amounts the other way round the balances follow, so the "
+    "rows may stand in another order",
 }
 
 
@@ -66,7 +87,6 @@ class Fits(StrEnum):
 
     WRONG_DIGIT = "wrong_digit"
     SIGN_OR_COLUMN = "sign_or_column"
-    LINE_TWICE = "line_read_twice"
 
 
 class _Model(BaseModel):
@@ -129,7 +149,8 @@ class AccountFigures(_Model):
 
     opening: str | None
     closing: str | None
-    """The first and last balances of the lines, as written."""
+    """The balance before the first line and the last printed one, in plain
+    decimals."""
 
     money_in: str | None
     money_out: str | None
@@ -172,6 +193,7 @@ NAMES = {
     NoteKind.TOTAL_IN: "total of money in",
     NoteKind.TOTAL_OUT: "total of money out",
     NoteKind.PAGE_CARRY: "carried balance",
+    NoteKind.REPEATED_ROW: "repeated row",
 }
 # The places that could not be judged which a summary names.
 _NAMED = 3
@@ -186,6 +208,28 @@ def _place(found: StatementFinding) -> str:
     )
 
 
+def _rows(rows: list[int]) -> str:
+    first, last = min(rows), max(rows)
+    if first == last:
+        return f"row {first}"
+    return f"rows {first} to {last}"
+
+
+def _unjudged(report: StatementReport) -> list[str]:
+    """Each page and reason once, with the rows it is of."""
+    found: dict[tuple[int, str], list[int]] = {}
+    for made in report.checks:
+        if made.answer is Answer.NOT_JUDGED and made.why_not:
+            found.setdefault((made.page, made.why_not), []).extend(made.rows)
+    said = [
+        f"could not be judged: page {page}, {_rows(rows)}: {why}"
+        for (page, why), rows in list(found.items())[:_NAMED]
+    ]
+    if more := len(found) - len(said):
+        said.append(f"could not be judged: {more} more, named in the report")
+    return said
+
+
 def _checked(report: StatementReport) -> str:
     if not report.lines:
         return (
@@ -195,36 +239,33 @@ def _checked(report: StatementReport) -> str:
     for made in report.checks:
         lines[made.answer] += made.lines
     follow, fail = lines[Answer.HOLDS], lines[Answer.DOES_NOT_HOLD]
+    total = sum(lines.values())
     return (
-        f"statement: {sum(lines.values())} lines checked, each against the balance "
-        f"before it and its amount: {follow} {'follows' if follow == 1 else 'follow'}, "
-        f"{fail} {'does' if fail == 1 else 'do'} not, "
+        f"statement: {total} {'line' if total == 1 else 'lines'}, each against the "
+        f"balance before it and its amount: {follow} "
+        f"{'follows' if follow == 1 else 'follow'}, {fail} "
+        f"{'does' if fail == 1 else 'do'} not, "
         f"{lines[Answer.NOT_JUDGED]} could not be judged"
     )
 
 
 def summary_lines(report: StatementReport) -> list[str]:
     """``report`` in words, for a person who keeps accounts."""
+    unread = [f"tables that were not read: {len(report.not_read)}"]
+    if not report.not_read:
+        unread = []
     if not report.statement:
-        return [f"not judged as a statement: {report.reason}"]
+        return [f"not judged as a statement: {report.reason}", *unread]
     said = [f"{_place(found)}: {found.message}" for found in report.findings]
     said += (f"note: page {note.page}: {note.message}" for note in report.notes)
     said.append(_checked(report))
-    unjudged = [made for made in report.checks if made.answer is Answer.NOT_JUDGED]
-    said += (
-        f"could not be judged: page {made.page}, "
-        f"row {max(made.rows, default=0)}: {made.why_not}"
-        for made in unjudged[:_NAMED]
-    )
-    if more := len(unjudged[_NAMED:]):
-        said.append(f"could not be judged: {more} more, named in the report")
+    said += _unjudged(report)
     if report.agreed:
         said.append(
             f"compared, and agreeing: {', '.join(NAMES[k] for k in report.agreed)}"
         )
     if report.not_looked_at:
         said.append(f"not looked at: {', '.join(report.not_looked_at)}")
-    if report.not_read:
-        said.append(f"tables that were not read: {len(report.not_read)}")
+    said += unread
     said.append(LIMITS)
     return said

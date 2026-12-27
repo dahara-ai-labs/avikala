@@ -228,6 +228,10 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
 
 
 def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    if arguments.kind == "statement" and arguments.unjudged:
+        # The statement check names what it could not judge as it is.
+        _say("slm-ocr: --unjudged is for --kind tables only")
+        return 2
     try:
         result = Result.model_validate_json(arguments.result.read_bytes())
     except OSError as error:

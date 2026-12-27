@@ -78,3 +78,10 @@ def test_an_element_id_with_control_codes_is_not_written_as_it_is(
     check(str(path))
 
     assert "\x1b" not in capsys.readouterr().err
+
+
+def test_unjudged_is_for_the_table_check_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert check(written(tmp_path, *british()), "--unjudged") == 2
+    assert "--unjudged" in capsys.readouterr().err

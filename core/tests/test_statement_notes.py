@@ -57,8 +57,8 @@ def test_a_closing_balance_printed_apart_that_differs_is_a_note() -> None:
     assert note.kind is NoteKind.CLOSING_BALANCE
     assert (note.stated, note.lines_give, note.page) == ("1777.10", "1687.10", 3)
     assert note.message == (
-        "The last balance of the lines is 1687.10; 'Closing balance' on page 3 "
-        "says 1777.10. They may belong to different things: compare them."
+        "The last balance of the lines is 1,687.10; 'Closing balance' on page 3 "
+        "says 1,777.10. They may belong to different things: compare them."
     )
     said = summary_lines(report)
     assert said[0].startswith("note: page 3")
@@ -361,12 +361,10 @@ def test_one_table_that_does_not_say_what_its_lines_come_to(
 
 def test_a_long_summary_says_how_many_more_could_not_be_judged() -> None:
     rows = [HEADINGS, ["01 Mar", "Opening balance", "", "", "1.00"]]
-    rows += [["02 Mar", "a", "x1", "", "1.00"] for _ in range(5)]
-    rows += [["03 Mar", "b", "", "1.00", "2.00"], ["03 Mar", "c", "", "1.00", "3.00"]]
+    rows += [["02 Mar", "a", "x1", "", "1.00"], ["03 Mar", "b", "", "1.00", "2.00"]]
+    rows += [["03 Mar", "c", "", "1.00", "3.00"]]
 
-    said = summary_lines(
-        check(table(rows), table([["a note", "b"], ["1", "2"]]), ("table", "<td>", 1))
-    )
+    said = summary_lines(check(*[table(rows, page=page) for page in range(1, 6)]))
 
     assert "could not be judged: 2 more, named in the report" in said
 

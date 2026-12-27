@@ -55,6 +55,17 @@ PENDING = re.compile(
     r"|\bpróxim",
     re.IGNORECASE,
 )
+# A row of a table that corrects or reverses what stands before it.
+CORRECTION = re.compile(
+    r"correct|adjust|revers|storno|korrektur|rectif|regulari|annulation|anulaci",
+    re.IGNORECASE,
+)
+# A row of words that begins another account, currency or part.
+NEW_PART = re.compile(
+    r"\b(?:account|a/c|compte|cuenta|conta|conto|rekening|currency|usd|eur|gbp|chf"
+    r"|inr)\b|konto",
+    re.IGNORECASE,
+)
 # A heading over the statement's own figures, and one that says they are of
 # something else: a figure is compared only under the first and never the second.
 OWN_FIGURES = re.compile(

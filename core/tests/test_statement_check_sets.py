@@ -18,7 +18,7 @@ from typing import TypedDict
 
 import pytest
 
-from slm_ocr.pipeline.financial import Answer, check_statement_result
+from slm_ocr.pipeline.financial import Answer, NoteKind, check_statement_result
 from statement_support import Written, result
 
 SETS = Path(__file__).resolve().parent / "statement_sets"
@@ -26,7 +26,8 @@ SETS = Path(__file__).resolve().parent / "statement_sets"
 Fault = tuple[str, int, int, int, str, int, list[int]]
 """Kind, block, from, to, replacement, block it is at, rows."""
 
-# Faults of one line, which a running balance can show.
+# Faults of one line, which a running balance can show. A line printed twice is
+# said in a note, as it may be two payments alike.
 ONE_LINE = {"wrong_digit", "lost_sign", "lost_line", "double_line", "swapped_cols"}
 
 
@@ -62,17 +63,28 @@ def test_no_sound_statement_is_marked_and_most_faults_of_a_line_are(
         holding = [made for made in report.checks if made.answer is Answer.HOLDS]
         if len(holding) < 2:  # No running balances to show a fault.
             continue
-        for kind, changed, start, end, new, _, _ in statement["faults"]:
+        for kind, changed, start, end, new, at, rows in statement["faults"]:
             if kind not in ONE_LINE:
                 continue
             blocks = list(statement["blocks"])
             blocks[changed] = _changed(blocks[changed], start, end, new)
             planted += 1
-            found += bool(check_statement_result(result(*blocks)).findings)
+            report = check_statement_result(result(*blocks))
+            said = report.findings
+            if kind == "double_line":
+                said += tuple(
+                    n for n in report.notes if n.kind is NoteKind.REPEATED_ROW
+                )
+            element = f"p{blocks[at][2]}-{at + 1}"
+            found += any(
+                each.element_id == element
+                and (not rows or bool({*rows} & {*each.rows}))
+                for each in said
+            )
 
     assert marked == []
     # At most one sound statement in ten with a note, and at least six faults of
-    # a line in ten marked.
+    # a line in ten said at their row.
     assert 10 * noted <= len(statements)
     assert 10 * found >= 6 * planted
 

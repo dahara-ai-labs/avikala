@@ -45,6 +45,11 @@ class RowKind(StrEnum):
     """A closing balance."""
 
     TOTAL = "total"
+    BALANCE = "balance"
+    """A balance with no amount and no label that says what it is."""
+
+    BREAK = "break"
+    """Words after which the lines may be of something else."""
 
 
 class Label(StrEnum):
@@ -108,6 +113,14 @@ class Row:
     brought: bool = False
     """A balance brought or carried forward."""
 
+    pending: bool = False
+    correction: bool = False
+    """It corrects or reverses another."""
+
+    date: str = ""
+    currency: str = ""
+    """The one sign or code written with its figures."""
+
 
 def balance_of(amount: Amount) -> Balance:
     signed = None
@@ -157,8 +170,10 @@ class Reader:
         )
         self.usual = max(counts, key=lambda each: (counts[each], each), default=2)
 
-    def read(self, row: list[Cell]) -> Row | None:
+    def read(self, row: list[Cell], *, headings_again: bool) -> Row | None:
         """What a row is; ``None`` for one that states nothing."""
+        if headings_again:
+            return Row(RowKind.BREAK, row[0].row + 1)
         columns = self.columns
         amounts: dict[int, Amount] = {}
         unreadable: set[int] = set()
@@ -216,8 +231,12 @@ class Reader:
         )
         moving = unreadable - {columns.balance}
         if not figures and not moving:
-            # A balance with no amount and no known label is no part of the
-            # chain: a limit, an available balance, a rate.
+            if balance is not None:
+                return Row(RowKind.BALANCE, number, balance=balance, label=label)
+            # Words across the columns, or that name an account or a currency.
+            spanning = any(c.column_span > 1 and not is_blank(c.text) for c in row)
+            if not date and label and (spanning or words.NEW_PART.search(label)):
+                return Row(RowKind.BREAK, number)
             return None
         headings = dict(columns.money)
         sides = {headings.get(figure.column) for figure in figures}
@@ -227,6 +246,8 @@ class Reader:
         both = {Heading.OUT, Heading.IN} <= sides
         if not date and (total or both):
             return Row(RowKind.TOTAL, number, figures, balance=balance, label=label)
+        pending = bool(words.PENDING.search(label))
+        currencies = {amount.currency for amount in amounts.values()} - {""}
         return Row(
             RowKind.LINE,
             number,
@@ -235,8 +256,12 @@ class Reader:
             balance_unreadable=columns.balance in unreadable,
             unreadable=bool(moving),
             # With neither a date nor a balance it may be a total.
-            doubtful=total or both or (not date and balance is None),
+            doubtful=total or both or pending or (not date and balance is None),
             label=f"{date} {label}".strip().lower(),
+            pending=pending,
+            correction=bool(words.CORRECTION.search(label)),
+            date=date,
+            currency=currencies.pop() if len(currencies) == 1 else "",
         )
 
     def _side(self, row: list[Cell], column: int | None) -> str:

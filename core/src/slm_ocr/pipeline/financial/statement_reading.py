@@ -71,6 +71,11 @@ class Document:
     """Its first heading."""
 
     not_read: list[str] = field(default_factory=list[str])
+    left_out: list[int] = field(default_factory=list[int])
+    """The pages of tables of pending transactions."""
+
+    mark: str | None = None
+    """The decimal mark of its amounts."""
     figures: list[str] = field(default_factory=list[str])
     """The amounts and balances of the tables, as written."""
 
@@ -134,7 +139,11 @@ class _Reading:
 
     def table(self, place: Place, table: Table) -> None:
         rows = rows_of(table)
-        if self.pending or words.PENDING.search(table.caption[:_MAX_TEXT_LINE]):
+        # The heading is over the one table after it; the next may be booked.
+        pending = self.pending
+        self.pending = False
+        if pending or words.PENDING.search(table.caption[:_MAX_TEXT_LINE]):
+            self.document.left_out.append(place.page)
             return
         try:
             columns = columns_of(table, rows, self.columns, self.mark)
@@ -154,18 +163,22 @@ class _Reading:
                 self.keep(stated, self.heading)
             return
         self.columns = columns
-        body = [
-            row
-            for row in rows[columns.header_rows :]
-            # Headings repeated part-way down, as over a page break.
-            if row and len(set(heading_roles(row, self.mark).values())) < 2
-        ]
+        body = [row for row in rows[columns.header_rows :] if row]
         self.rows += len(body)
         if self.rows > MAX_ROWS:
             self.document.too_large = True
             return
         reader = Reader(columns, body, self.mark)
-        read = tuple(found for row in body if (found := reader.read(row)))
+        read = tuple(
+            found
+            for row in body
+            if (
+                found := reader.read(
+                    row,
+                    headings_again=len(set(heading_roles(row, self.mark).values())) > 1,
+                )
+            )
+        )
         self.document.figures += reader.figures
         self.document.sheets.append(
             Sheet(place, columns, read, self.heading, self.number)
@@ -174,6 +187,7 @@ class _Reading:
 
 def _read(content: Sequence[Content], mark: str | None) -> Document:
     reading = _Reading(mark)
+    reading.document.mark = mark
     for block in content:
         if reading.document.too_large:
             break

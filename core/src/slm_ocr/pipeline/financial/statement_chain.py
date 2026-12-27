@@ -69,6 +69,12 @@ class Segment:
     unmarked: bool = False
     """A figure of it lacks the mark of its side, where the others have one."""
 
+    points: list[tuple[int, Row]] = field(default_factory=list[tuple[int, Row]])
+    """Balances stated with no amount between, each with the lines before it."""
+
+    broken: bool = False
+    """Words between say that the lines may be of something else."""
+
     def __post_init__(self) -> None:
         self.sure = _Sums()
         self.doubtful = _Sums()
@@ -175,13 +181,22 @@ def chain_of(rows: Sequence[Row], *, reverse: bool) -> Chain:
     before: Row | None = None
     pending: list[Row] = []
     carried: list[Row] = []
+    points: list[tuple[int, Row]] = []
+    broken = False
     for row in rows[::-1] if reverse else rows:
         if row.kind is RowKind.START:
             if row.balance:
                 chain.unjudged += ((line, Why.NOTHING_AFTER) for line in pending)
-                before, pending = row, []
+                # A carried balance that is not the one the lines ended with.
+                broken = False
+                if before is not None and not pending:
+                    broken = _balance(before).written != row.balance.written
+                before, pending, points = row, [], []
                 carried.append(row)
             continue
+        broken |= row.kind is RowKind.BREAK
+        if row.kind in (RowKind.BALANCE, RowKind.CLOSE) and row.balance:
+            points.append((len(pending), row))
         if row.kind is not RowKind.LINE:
             continue
         carried = []
@@ -199,8 +214,8 @@ def chain_of(rows: Sequence[Row], *, reverse: bool) -> Chain:
                 for line in pending
                 for figure in line.figures
             )
-            chain.segments.append(Segment(before, pending, unmarked))
-        before, pending = row, []
+            chain.segments.append(Segment(before, pending, unmarked, points, broken))
+        before, pending, points, broken = row, [], [], False
     chain.unjudged += ((line, Why.NOTHING_AFTER) for line in pending)
     chain.trailing = carried if chain.segments else []
     return chain
@@ -294,7 +309,8 @@ def _score(segments: Sequence[Segment], reading: Reading) -> _Scored:
             first, second = sorted((segment.start.number, segment.end.number))
             pairs.append((first, second))
             undone = None
-        else:
+        # One that something explains says nothing of the reading.
+        elif not segment.points and not segment.broken:
             failed += 1
             breaks += outcome.difference != undone
             undone = -outcome.difference

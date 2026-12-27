@@ -65,8 +65,26 @@ def _without_mark(text: str) -> tuple[str, str]:
 
 
 def figure_of(cell: Cell) -> str:
-    """What of a cell a number may be read from. The one place that says so."""
-    return cell.text
+    """What of a cell a number may be read from. The one place that says so.
+
+    Nothing of a cell with raised or struck text: a footnote's mark or a
+    cancelled figure is no part of an amount."""
+    text = cell.text
+    return "" if "^" in text or "~~" in text else text
+
+
+def grouped(shown: str, mark: str | None) -> str:
+    """The figures of ``shown``, plain decimals, as a document with ``mark`` for
+    its decimal mark writes them, so that they can be found on the page."""
+    decimal = mark or "."
+    group = "," if decimal == "." else "."
+
+    def written(number: re.Match[str]) -> str:
+        whole, _, rest = number[0].partition(".")
+        said = f"{int(whole):,}".replace(",", group)
+        return f"{said}{decimal}{rest}" if rest else said
+
+    return re.sub(r"\d+(?:\.\d+)?", written, shown)
 
 
 def read_amount(text: str, decimal_mark: str | None) -> Amount | None:
