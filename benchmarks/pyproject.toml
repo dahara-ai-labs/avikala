@@ -13,6 +13,8 @@ dependencies = [
     "httpx>=0.29.0",
     # Reads the Markdown a reader wrote, for the failure set's scorer.
     "markdown-it-py>=4.4.0",
+    # The figures of the decisions bench: resamples over units.
+    "numpy>=2.5.5",
     # Draws the failure set's pages and renders its scans, and draws on the pages
     # the blind comparison's reader is given.
     "pillow>=13.0.0",
