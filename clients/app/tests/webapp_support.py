@@ -25,6 +25,7 @@ from starlette.types import Message, Receive, Scope, Send
 from slm_ocr_app import findings, server
 from slm_ocr_app.engine import EngineAddress
 from slm_ocr_app.sources.opened import Files
+from slm_ocr_app.sources.recording import SAMPLES
 
 # Stands for the key of one start of the app.
 TOKEN = "test-token-that-is-in-no-real-run-0123456789"  # noqa: S105
@@ -116,7 +117,7 @@ def running(
         checks=checks,
         check_time_limit=check_time_limit,
         folder=folder or Path(own.name),  # pyright: ignore[reportOptionalMemberAccess]
-        **({} if samples is None else {"samples": samples}),
+        samples=samples or SAMPLES,
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []

@@ -3,7 +3,9 @@ and by button, listed, and shown one at a time (task 14.7)."""
 
 import re
 from collections.abc import Callable, Generator
+from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pypdfium2 as pdfium
 import pytest
@@ -394,15 +396,16 @@ def test_what_was_not_checked_is_said_first_beside_marks(
 def _text_at(sample: str, number: int, words: str) -> float:
     """How far down page ``number`` of a sample's document ``words`` stand, as a
     fraction of the page, by the document's own text."""
-    with pdfium.PdfDocument(SAMPLES / sample / "document.pdf") as document:
-        page = document[number - 1]
-        text = page.get_textpage()
-        found = text.search(words).get_next()
+    # The library's calls carry no types.
+    data = (SAMPLES / sample / "document.pdf").read_bytes()
+    with closing(pdfium.PdfDocument(data)) as document:
+        page: Any = document[number - 1]
+        text: Any = page.get_textpage()
+        found: Any = text.search(words).get_next()
         assert found, words
-        start, _ = found
-        _, bottom, _, top = text.get_charbox(start)
-        height = page.get_height()
-    return 1 - (bottom + top) / 2 / height
+        box: Any = text.get_charbox(found[0])
+        height = float(page.get_height())
+    return 1 - (float(box[1]) + float(box[3])) / 2 / height
 
 
 # The part of a page that is in sight in an enlarged picture, from top to bottom,
