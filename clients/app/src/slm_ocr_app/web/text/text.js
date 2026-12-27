@@ -87,13 +87,15 @@ function formula(latex, display, spent) {
 /** @param {import("../types.js").TextBlock} block @param {Budget} spent */
 function runs(block, spent) {
   let left = 0;
-  const made = block.runs.slice(0, LIMITS.runs).map((run) => {
+  const drawn = block.runs.slice(0, spent.runs);
+  spent.runs -= drawn.length;
+  const made = drawn.map((run) => {
     if ("math" in run) return formula(run.math, false, spent);
     const cut = taken(run.text, spent);
     left += cut.left;
     return marked(cut.text);
   });
-  for (const run of block.runs.slice(LIMITS.runs))
+  for (const run of block.runs.slice(drawn.length))
     left += ("math" in run ? run.math : run.text).length;
   return { made, left };
 }

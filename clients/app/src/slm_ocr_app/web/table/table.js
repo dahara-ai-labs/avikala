@@ -8,7 +8,14 @@
 import { cutText, LIMITS, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { covering, figureColumns, isFigure, layout, move } from "./grid.js";
+import {
+  covering,
+  figureColumns,
+  isFigure,
+  layout,
+  MOST_PLACES,
+  move,
+} from "./grid.js";
 
 /** @typedef {import("../types.js").Table} Table */
 /** @typedef {import("./grid.js").At} At */
@@ -70,9 +77,14 @@ function words(place) {
  * @param {import("../text/limits.js").Budget} budget
  */
 export function tableView(table, choosing, budget) {
-  const { rows: all, cut } = layout(table);
+  if (budget.places < 1) {
+    return html`<p class="cut-note">A table is not drawn here, as the page holds very
+      many. It is in the result.</p>`;
+  }
+  const { rows: all, cut } = layout(table, Math.min(MOST_PLACES, budget.places));
   const rows = within(all, budget);
   const left = cut + all.length - rows.length;
+  budget.places -= rows.reduce((sum, row) => sum + row.places.length, 0);
   const figures = figureColumns(table);
   const current = choosing.cell
     ? covering(rows, choosing.cell.row, choosing.cell.column)

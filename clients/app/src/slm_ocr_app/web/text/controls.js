@@ -18,7 +18,7 @@ const REORDERING = /([\u202a-\u202e\u2066-\u2069])/;
 
 // More marks than this are written out in the text itself, in place of one element
 // for each.
-const MOST_MARKS = 200;
+const MOST_MARKS = 50;
 
 /**
  * `text` as the strings between those characters and, for each, its name. A text

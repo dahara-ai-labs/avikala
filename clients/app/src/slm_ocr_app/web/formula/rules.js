@@ -20,8 +20,9 @@ const DEFINES = new Set(
 // policy does not allow; `\sideset` writes a style the policy refuses (C311).
 const NOT_DRAWN = new Set(["label", "ref", "eqref", "cancelto", "sideset"]);
 
-// A command, or an escaped character, which opens and closes nothing; or a brace.
-const TOKEN = /\\(?<command>[a-zA-Z@]+|[\s\S])|(?<brace>[{}])/g;
+// A command, or an escaped character, which opens and closes nothing; a brace; or
+// the mark of a comment.
+const TOKEN = /\\(?<command>[a-zA-Z@]+|[\s\S])|(?<brace>[{}])|(?<comment>%)/g;
 
 /**
  * Why `latex` is not to be drawn, in words, or null.
@@ -34,7 +35,8 @@ export function problem(latex) {
   if (reorders(latex)) return "It holds characters that reorder text.";
   let depth = 0;
   for (const { groups } of latex.matchAll(TOKEN)) {
-    const { command, brace } = groups ?? {};
+    const { command, brace, comment } = groups ?? {};
+    if (comment) return "It holds a % after which LaTeX reads nothing.";
     if (brace === "{") depth += 1;
     if (brace === "}") depth -= 1;
     if (depth > MOST_DEPTH) return "It is nested too deeply to draw.";

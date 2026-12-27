@@ -12,6 +12,7 @@ test("a formula of a printed document has nothing against it", () => {
     "\\pmb{x}",
     "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}",
     "r < 0.3",
+    "100\\,\\%",
   ]) {
     assert.equal(problem(latex), null, latex);
   }
@@ -28,6 +29,8 @@ test("a formula that could change the page or the app is not drawn", () => {
     ["\\eqref{a}", /\\eqref/],
     ["\\cancelto{0}{x}", /\\cancelto/],
     ["\\sideset{a}{b}\\sum", /\\sideset/],
+    // LaTeX reads nothing after it, so the rest of the formula would be lost.
+    ["x = 50% \\times 3", /%/],
     ["x‮y", /reorder/],
     [`${"x+".repeat(3000)}x`, /too long/],
     [`${"{".repeat(100)}x${"}".repeat(100)}`, /deeply/],

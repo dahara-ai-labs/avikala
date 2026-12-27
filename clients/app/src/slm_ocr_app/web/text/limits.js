@@ -11,8 +11,10 @@ export const LIMITS = {
   /** Characters of one text, and of all the texts of a page. */
   characters: 50_000,
   pageCharacters: 200_000,
-  /** Runs of text and of math of one text. */
-  runs: 1000,
+  /** Runs of text and of math of all the texts of a page. */
+  runs: 3000,
+  /** Places of all the tables of a page. */
+  places: 5000,
   /** Characters of one cell. */
   cell: 2000,
   /** Formulas drawn of a page, and the characters of LaTeX in all of them. */
@@ -24,12 +26,15 @@ export const LIMITS = {
  * What is left of a page's budget, taken from as the page is drawn, from its first
  * part to its last, so that each drawing of it cuts the same.
  *
- * @typedef {{ characters: number, formulas: number, latex: number }} Budget
+ * @typedef {{ characters: number, runs: number, places: number, formulas: number,
+ *   latex: number }} Budget
  */
 
 /** @returns {Budget} */
 export const budget = () => ({
   characters: LIMITS.pageCharacters,
+  runs: LIMITS.runs,
+  places: LIMITS.places,
   formulas: LIMITS.formulas,
   latex: LIMITS.latex,
 });

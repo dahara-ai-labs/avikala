@@ -15,9 +15,11 @@ element, marked ``whole_page``, with a block for each part of its text
 (``split.py``).
 """
 
+import gc
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from html.parser import HTMLParser
 
 from slm_ocr.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
@@ -61,6 +63,9 @@ _MORE = "This table holds more than its cells, so it is shown as it was read."
 
 def runs(text: str) -> list[TextRun | MathRun]:
     """``text`` as runs of text and of math, without the math's delimiters."""
+    # Every kind of math starts with one of these, and most text has neither.
+    if "$" not in text and "\\" not in text:
+        return [TextRun(text=text)] if text else []
     made: list[TextRun | MathRun] = []
     written = 0
     for span in _SPANS.finditer(text):
@@ -267,17 +272,17 @@ def _blocks(element: Read, whole: bool) -> list[Block]:
 def _element(element: Read) -> Element:
     whole = _whole_page(element)
     failed = element.status is ElementStatus.FAILED
-    return Element.model_validate(
-        {
-            "id": element.id,
-            "type": element.type.value,
-            **({"label": element.layout_label} if element.layout_label else {}),
-            "box": list(element.bounding_box),
-            "status": "failed" if failed else "succeeded",
-            **({"error": element.error.message} if element.error else {}),
-            **({"whole_page": True} if whole else {}),
-            "blocks": [] if failed else _blocks(element, whole),
-        }
+    # Made without checking it again: the result was checked as it was read, and a
+    # page may hold a hundred thousand elements.
+    return Element.model_construct(
+        id=element.id,
+        type=element.type.value,
+        label=element.layout_label,
+        box=list(element.bounding_box),
+        status="failed" if failed else "succeeded",
+        error=element.error.message if element.error else None,
+        whole_page=True if whole else None,
+        blocks=[] if failed else _blocks(element, whole),
     )
 
 
@@ -289,10 +294,25 @@ def by_page(result: Result) -> list[list[Read]]:
     return pages
 
 
+@contextmanager
+def uncollected() -> Generator[None]:
+    """Without the collector of reference cycles, while very many objects are made
+    that hold none: for a result of a hundred thousand elements it is most of the
+    time it takes."""
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
 def page_of(number: int, elements: Sequence[Read]) -> Page:
     """Page ``number``, holding these elements of a result, in reading order."""
-    return Page(
-        number=number,
-        elements=[_element(element) for element in elements],
-        findings=[],
-    )
+    with uncollected():
+        return Page.model_construct(
+            number=number,
+            elements=[_element(element) for element in elements],
+            findings=[],
+        )

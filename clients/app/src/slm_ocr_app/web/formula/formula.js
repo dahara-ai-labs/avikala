@@ -109,7 +109,7 @@ const ATTRIBUTES = new Set(
 const MOST_NODES = 4000;
 const MOST_DEEP = 60;
 // A size, and how many of each unit make about an em.
-const SIZE = /(-?(?:\d+\.?\d*|\.\d+))\s*(em|ex|pt|pc|px|cm|mm|in)/g;
+const SIZE = /(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(em|ex|pt|pc|px|cm|mm|in)/g;
 const PER_EM = { em: 1, ex: 2, pt: 10, pc: 0.8, px: 16, cm: 0.35, mm: 3.5, in: 0.14 };
 
 /** Whether a size would throw things far from where they belong. @param {string} said */

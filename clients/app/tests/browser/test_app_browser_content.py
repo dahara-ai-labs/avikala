@@ -669,3 +669,38 @@ def test_tables_formulas_and_figures_show_in_both_themes(
                         assert_no_finding_of_axe(tab)
                 assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
     _clean(tab)
+
+
+def test_a_jump_stays_on_its_page_as_the_page_above_fills(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """A page above the one jumped to can grow by thousands of pixels when what
+    was read on it arrives; the page stays where it is."""
+    elements = [
+        element(number, page, reading_order=page * 100 + number)
+        for page in range(1, 13)
+        for number in range(40)
+    ]
+    opened = files(tmp_path, plain_pages(12), elements)
+    tab = open_tab()
+    held: list[Route] = []
+    released: list[bool] = []
+    tab.page.route(
+        "**/pages/9",
+        lambda route: route.continue_() if released else held.append(route),
+    )
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator(".part").first).to_be_visible()
+        page.locator('.thumb[data-page="10"]').click()
+        first = page.locator('.part[data-page="10"][data-at="0"]')
+        expect(first).to_be_in_viewport()
+
+        released.append(True)
+        for route in held:
+            route.continue_()
+        expect(page.locator('.part[data-page="9"]')).to_have_count(40)
+
+        page.wait_for_timeout(300)
+        expect(first).to_be_in_viewport()
+    _clean(tab)

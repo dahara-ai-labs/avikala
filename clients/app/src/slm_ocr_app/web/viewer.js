@@ -564,7 +564,9 @@ export function openViewer({ container, id, key, send, noKey }) {
   function steady(section, change) {
     const pane = one(".texts");
     const before = section.offsetHeight;
-    const above = section.offsetTop + before <= pane.scrollTop;
+    // A page whose end is at the very top of the view counts as above it: a jump
+    // to the page after it leaves a little of it there.
+    const above = section.offsetTop + before <= pane.scrollTop + 24;
     change();
     if (above) pane.scrollTop += section.offsetHeight - before;
   }
