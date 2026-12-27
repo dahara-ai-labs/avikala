@@ -743,3 +743,32 @@ def test_a_formula_that_is_not_drawn_for_its_size_says_why(
             "10 formulas of this page are shown as their source, as it holds very many."
         )
     _clean(tab)
+
+
+def test_accents_are_painted_where_they_are_styled(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """WebKit works out an accent's offset at once, but paints it only once the
+    style changes again; until then a hat floats far above its letter."""
+    latex = r"\hat{y} = \vec{w} \cdot \bar{x}"
+    one = element(0, type="formula", text=latex, text_format="latex")
+    tab = open_tab()
+    with running(opened=files(tmp_path, plain_pages(1), [one])) as app:
+        page = open_document(tab, app, "opened")
+        formula = page.locator(".tex.is-drawn")
+        expect(formula).to_be_attached()
+        # Before the screenshots: to take one, Playwright's WebKit adds a style
+        # to the page, which the policy refuses.
+        _clean(tab)
+        page.wait_for_timeout(300)
+        before = formula.screenshot()
+        page.evaluate(
+            """(() => { for (const node of document.querySelectorAll('.tex mo')) {
+              node.style.transform = 'translate(0px, 0px)';
+              node.getBoundingClientRect();
+              node.style.removeProperty('transform');
+            } })()"""
+        )
+        page.wait_for_timeout(300)
+
+        assert formula.screenshot() == before

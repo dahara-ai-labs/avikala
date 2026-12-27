@@ -90,7 +90,26 @@ function draw(holder) {
     note.className = "why";
     note.textContent = `This formula could not be drawn. ${named(why)}`;
     drawn.replaceChildren(note);
-  } else drawn.replaceChildren(.../** @type {HTMLElement} */ (made).childNodes);
+  } else {
+    drawn.replaceChildren(.../** @type {HTMLElement} */ (made).childNodes);
+    repaint(drawn);
+  }
+}
+
+/**
+ * WebKit works out the offset that Temml's styles give an accent, but paints it
+ * only once the style changes again: change it, and back.
+ *
+ * @param {Element} drawn
+ */
+function repaint(drawn) {
+  for (const node of drawn.querySelectorAll('[class*="wbk"]')) {
+    const { style } = /** @type {MathMLElement} */ (node);
+    const own = style.transform;
+    style.transform = "translate(0px, 0px)";
+    node.getBoundingClientRect();
+    style.transform = own;
+  }
 }
 
 const MATHML = "http://www.w3.org/1998/Math/MathML";
