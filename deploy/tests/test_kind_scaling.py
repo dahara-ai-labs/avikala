@@ -260,13 +260,103 @@ def test_requests_waiting_at_the_engine_add_one_and_an_empty_queue_removes_it(
         # The workers are stopped, and hand their jobs back: the jobs stay
         # unfinished, so one engine is wanted, and no request waits, so no more.
         with scaling.paused(replicas=0, names=("worker",)):
-            wait_until("one engine again", lambda: engines() == 1 or None, 180)
+            _wait_for_an_empty_queue(metrics)
+            wait_until(
+                "one engine again",
+                lambda: engines() == 1 or None,
+                _ONE_ENGINE_WITHIN,
+                seen=lambda: (scaled_replicas(), _value(metrics, QUEUE)),
+            )
             assert unfinished()[0] > 0
             assert _value(metrics, QUEUE) == 0
             print("one engine again, with the jobs unfinished and nothing waiting")
         ended = [finished_job(client, job_id, 400) for job_id in jobs]
 
     assert [job["status"] for job in ended] == ["succeeded"] * len(jobs), ended
+
+
+# Once no request waits, the autoscaler removes an engine at its next look, every
+# 15 s (the controller manager's default), with no stabilization window on kind;
+# the cool-down is only for the last engine. Some looks, for a slow runner.
+_ONE_ENGINE_WITHIN = 6 * 15
+# The requests of one job of ``four_pages``, all of them at the engines at once.
+_REQUESTS_PER_JOB = 20
+
+
+def _seconds(duration: str) -> float:
+    """A duration as the engine's arguments and Prometheus write it here, such
+    as ``1500ms`` or ``5s``."""
+    if duration.endswith("ms"):
+        return float(duration.removesuffix("ms")) / 1000
+    return float(duration.removesuffix("s"))
+
+
+def _queue_empties_within() -> float:
+    """The longest the engines' queue should take to be seen empty once no
+    worker is left, twice over for a slow runner. At most each worker had a job
+    in hand for each of its slots, which the target of its trigger is
+    (``WORKER_MAX_JOBS``). Should one engine have all their requests, it takes
+    ``--max-num-seqs`` of them at a time and answers each after
+    ``--time-to-first-token``. A scrape then shows it."""
+    worker = scaled_object("worker")
+    [jobs] = [t for t in worker["triggers"] if t.get("name") == "jobs"]
+    requests = (
+        worker["maxReplicaCount"]
+        * int(jobs["metadata"]["streamLength"])
+        * _REQUESTS_PER_JOB
+    )
+    [engine] = get("deployment", "engine", IN)["spec"]["template"]["spec"]["containers"]
+    arguments = dict(a.removeprefix("--").split("=", 1) for a in engine["args"])
+    answered = requests / int(arguments["max-num-seqs"])
+    scrape = get("prometheus", "slm-ocr", "--namespace=monitoring")["spec"]
+    return 2 * (
+        answered * _seconds(arguments["time-to-first-token"])
+        + _seconds(scrape["scrapeInterval"])
+    )
+
+
+def _wait_for_an_empty_queue(metrics: Prometheus) -> None:
+    """Wait until the workers' pods are gone, then for a scrape made since that
+    shows no request waiting at an engine, from which time none can: an engine
+    goes on answering what a worker that is gone had asked of it. An earlier
+    scrape says nothing, however late it is read: between two jobs the queue
+    reads 0, and a worker that is being removed still sends."""
+
+    def worker_pods() -> list[str]:
+        found = get("pods", IN, "--selector=app.kubernetes.io/name=worker")["items"]
+        return [pod["metadata"]["name"] for pod in found]
+
+    grace = get("deployment", "worker", IN)["spec"]["template"]["spec"][
+        "terminationGracePeriodSeconds"
+    ]
+    # Those being deleted still send.
+    wait_until(
+        "no pod of a worker",
+        lambda: True if not worker_pods() else None,
+        grace + 20,
+        seen=worker_pods,
+    )
+    # By Prometheus's clock, which the samples' times are by.
+    gone = _value(metrics, "vector(time())")
+    assert gone is not None, "Prometheus answered nothing to vector(time())"
+    # The older of the engines' last scrapes. ``timestamp`` gives a sample's own
+    # time only straight from a selector.
+    scraped = 'min(timestamp(vllm:num_requests_waiting{namespace="slm-ocr"}))'
+    # Nothing unless both hold.
+    empty_since = f"({QUEUE}) == 0 and {scraped} > {gone}"
+    wait_until(
+        "a scrape made since the workers went, with no request waiting at an engine",
+        lambda: True if _value(metrics, empty_since) == 0 else None,
+        _queue_empties_within(),
+        seen=lambda: (
+            f"waiting {_value(metrics, QUEUE)}, scraped {_value(metrics, scraped)}, "
+            f"workers gone {gone}, replicas {scaled_replicas()}"
+        ),
+    )
+    print(
+        f"the queue was 0 in a scrape at {_value(metrics, scraped)}, "
+        f"the workers' pods gone at {gone}"
+    )
 
 
 # A Service that nothing answers: it has no endpoints.

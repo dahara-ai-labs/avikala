@@ -147,8 +147,9 @@ def _report(
     if billing:
         try:
             read = summary(month_start(now))
+        # The type alone: what Modal answers can name the workspace.
         except Exception as error:
-            failure = f"{type(error).__name__}: {error}"
+            failure = type(error).__name__
             say(f"Modal's billing summary could not be read: {failure}")
         else:
             say(
@@ -190,7 +191,7 @@ def _report(
         try:
             say(f"Modal's rates now, to compare the prices with:\n{rates()}")
         except Exception as error:
-            say(f"Modal's rates could not be read: {type(error).__name__}: {error}")
+            say(f"Modal's rates could not be read: {type(error).__name__}")
     return 0 if allowed else 1
 
 

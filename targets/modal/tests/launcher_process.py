@@ -25,7 +25,7 @@ from slm_ocr_modal.budget import (
     Guard,
     RefusedError,
 )
-from slm_ocr_modal.session import launch
+from slm_ocr_modal.session import Admitted, launch
 
 
 class Summary(NamedTuple):
@@ -66,7 +66,7 @@ def main(
         )
 
         @contextmanager
-        def run(self) -> Generator[list[str]]:
+        def run(self, session: Admitted) -> Generator[list[str]]:
             mark("started")
             try:
                 yield ["https://stand-in.modal.run"]

@@ -223,18 +223,22 @@ def test_the_worker_is_not_ready_while_the_job_store_is_slow_to_answer(
 ) -> None:
     async def scenario() -> None:
         async with working(settings(valkey_url, engine), ScriptedParser()) as running:
-            worker = running.worker
-            assert await worker.not_ready() == "the engine is not ready"
+
+            def not_ready() -> asyncio.Task[str | None]:
+                # A task of its own, as the listener's, so that it is judged.
+                return asyncio.create_task(running.worker.not_ready())
+
+            assert await not_ready() == "the engine is not ready"
             await until(lambda: engine.asked)
             async with asyncio.timeout(5):
-                while await worker.not_ready() is not None:
+                while await not_ready() is not None:
                     await asyncio.sleep(0.05)
             valkey.client_pause(2500)
             since = time.monotonic()
-            assert await worker.not_ready() == "the job store does not answer"
+            assert await not_ready() == "the job store does not answer"
             assert 0.9 <= time.monotonic() - since < 2
             async with asyncio.timeout(5):
-                while await worker.not_ready() is not None:
+                while await not_ready() is not None:
                     await asyncio.sleep(0.05)
 
     play(scenario())

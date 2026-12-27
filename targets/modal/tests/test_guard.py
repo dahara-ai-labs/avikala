@@ -106,14 +106,16 @@ def test_the_refusal_names_the_four_figures(ledger: Path) -> None:
 
 
 def test_a_reader_that_fails_refuses(ledger: Path) -> None:
-    failing = StandInReader(failure=RuntimeError("no route to Modal"))
+    """Its error's type alone is said: what a client answers can name the
+    workspace."""
+    failing = StandInReader(failure=RuntimeError("no route to someone's workspace"))
 
     with pytest.raises(RefusedError) as refused:
         Guard(ledger, failing, clock=Clock()).admit("engine", Decimal(1), LIMIT)
 
     message = str(refused.value)
-    assert "month's spend is missing" in message
-    assert "no route to Modal" in message
+    assert "month's spend is missing (RuntimeError)" in message
+    assert "someone" not in message
     assert "ceiling $1.00" in message
     assert "budget $50.00" in message
     assert "reserve $5.00" in message

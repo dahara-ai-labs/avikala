@@ -33,7 +33,7 @@ Each task is one GitHub issue and one pull request.
 | 6.2 The target's HTTP application | #169 | No | Now, after 6.1 | Open |
 | 6.3 The parse function | #170 | No | Now, after 6.1 | Open |
 | 6.4 The Modal application, its images and its delivery | #171 | No | After 6.1–6.3 and milestone 4's 4.3 | Done (#214) |
-| 6.5 Sessions for the target, deployed or not | #172 | No | Now | Open |
+| 6.5 Sessions for the target, deployed or not | #172 | No | Now | Done (#222) |
 | 6.6 The client side: headers from the environment, and the cold-start format and recorder | #173 | No | Now, after 6.2; before 4.5 runs | Open |
 | 6.7 The target on Modal with the simulator | #174 | CPU only, about $0.33 (ceiling $1.06) | January | Open |
 | 6.8 Deploy with one command: cold start and the contract suite on a real engine | #175 | GPU, about $0.85 (ceiling $3.54) | January or February, after 6.7 and 4.5 | Open |

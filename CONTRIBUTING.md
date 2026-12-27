@@ -115,6 +115,7 @@ actionlint also checks the shell in workflow `run:` steps with shellcheck, but o
 | `just worker` | Runs the [worker](docs/worker.md) in the foreground, against the job store of `just valkey` and the simulator of `just sim`. It needs the layout model's weights, for its [parse process](docs/worker.md#the-parse-process). |
 | `just contract <base-url>` | Runs the contract suite against the target served at `<base-url>`. Not part of `check`: it needs a running target, such as `just serve-memory` in another terminal. |
 | `just schemathesis <base-url>` | Sends requests generated from the OpenAPI document to the target served at `<base-url>`, and checks the answers against it. Needs a running target, like `contract`. |
+| `just modal-target <engine>` | Runs the Modal target for one [session](docs/modal.md#sessions-of-the-modal-target), `vllm-glm-ocr` or `simulator`, deployed with `--deploy`. **It spends**, and needs the owner's approval. |
 | `just modal-spend` | Prints this month's spend on Modal and what the [budget guard](docs/modal.md) would allow. Spends nothing; asked to, it creates the guard's ledger or changes it. |
 | `just check-release <tag>` | Checks an annotated [release tag](#releases) on the checked-out commit and prints the release's title. |
 | `just release-notes` | Prints the release notes that the commits since the last tag would produce. |
