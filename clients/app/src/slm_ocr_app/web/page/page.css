@@ -71,6 +71,13 @@
   background: #fff;
   box-shadow: var(--paper);
 
+  /* A layer of its own for each filled page: else Firefox rounds its picture and
+     its boxes to whole pixels in different ways, and they stand 1.5 px apart at
+     200 %. */
+  &:not(:empty) {
+    transform: translateZ(0);
+  }
+
   & > img {
     display: block;
     width: 100%;

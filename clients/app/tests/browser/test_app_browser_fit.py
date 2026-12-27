@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from PIL import Image, ImageDraw
 from playwright.sync_api import Page, expect
 
-from browser.conftest import RESULTS, Open
+from browser.conftest import RESULTS, Open, Tab
 from browser.viewer_support import open_document, part
 from opened_support import element, files, pdf
 from webapp_support import running
@@ -187,11 +187,13 @@ _OVERLAY = """(shown) => {
 }"""
 
 
-def _screen(page: Page) -> Pixels:
-    violations = len(page.evaluate("window.__violations"))
-    content = page.screenshot()
-    # Playwright's WebKit adds a style to take one, which the policy refuses.
-    page.evaluate(f"window.__violations.length = {violations}")
+def _screen(tab: Tab) -> Pixels:
+    violations = len(tab.violations())
+    errors = len(tab.errors)
+    content = tab.page.screenshot()
+    # To take one, Playwright's WebKit adds a style, which the policy refuses.
+    tab.page.evaluate(f"window.__violations.length = {violations}")
+    del tab.errors[errors:]
     return np.asarray(Image.open(BytesIO(content)).convert("RGB"), dtype=np.float64)
 
 
@@ -270,9 +272,10 @@ def _draw_failure(
     return path
 
 
-def _misfits(page: Page, drawn: Drawn, label: str) -> list[str]:
+def _misfits(tab: Tab, drawn: Drawn, label: str) -> list[str]:
     """Every side of every box, at every size, whose outline is more than 1 CSS
     pixel from what is printed."""
+    page = tab.page
     page.evaluate(
         "(colour) => document.documentElement.style.setProperty("
         "'--page-selected', colour)",
@@ -289,9 +292,9 @@ def _misfits(page: Page, drawn: Drawn, label: str) -> list[str]:
                 page.wait_for_function(_SHARP, arg=number)
                 sheet: list[float] = page.evaluate(_CENTRE, [number, list(box)])
                 page.evaluate(_OVERLAY, [])
-                printed = _screen(page)
+                printed = _screen(tab)
                 page.evaluate(_OVERLAY, ["boxes"])
-                outlined = _screen(page)
+                outlined = _screen(tab)
                 page.evaluate(_OVERLAY, ["boxes", "bands", "zoom"])
                 edges = _edges(printed, outlined, sheet, box)
                 wrong = [
@@ -318,8 +321,8 @@ def test_every_outline_lies_on_what_is_printed(
     drawn = _DOCUMENTS[kind]()
     tab = open_tab()
     with running(opened=_app_of(tmp_path, drawn)) as app:
-        page = open_document(tab, app, "opened")
-        failures = _misfits(page, drawn, f"{browser_name}-{kind}")
+        open_document(tab, app, "opened")
+        failures = _misfits(tab, drawn, f"{browser_name}-{kind}")
 
     assert not failures, "\n".join(failures)
     assert tab.errors == []
@@ -339,9 +342,10 @@ def test_a_box_shifted_by_two_pixels_does_not_fit(
         sheet = page.locator('.paper[data-page="1"]').bounding_box()
     assert sheet
     shift = (2 / sheet["width"], 0.0) if axis == "x" else (0.0, 2 / sheet["height"])
+    shifted = open_tab()
     with running(opened=_app_of(tmp_path, drawn, shift)) as app:
-        page = open_document(open_tab(), app, "opened")
-        failures = _misfits(page, drawn, f"{browser_name}-shifted-{axis}")
+        open_document(shifted, app, "opened")
+        failures = _misfits(shifted, drawn, f"{browser_name}-shifted-{axis}")
 
     at_fit = [line for line in failures if f"-shifted-{axis}-100-" in line]
     assert len(at_fit) == 2, failures
