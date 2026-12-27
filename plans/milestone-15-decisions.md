@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | v1 — 2026-12-27 (draft: the choices and the questions below wait for the owner) |
+| Version | v1 — 2026-12-27 (agreed by the owner the same day, with the answers to the four questions below) |
 | Goal | Find out by fair tests where a typed **decision**, made by a plain rule, by a small decision model or by both, makes the **pipeline** read better or do less needless work; then build those that proved themselves, and leave out the rest |
 | Exit evidence | For every decision tried: how often each **decider** is right on data not used to set it up, how often it is confidently wrong, what it costs in time, and what was chosen, the plain rule included; an ablation table with every part and its interval; the winners in the pipeline, each in the parse report with who decided and how sure; with no decision switched on, requests and results byte-identical to before; the milestone's release tagged, as the next minor version in the order milestones close. If nothing beats the rules, the evidence for that closes the milestone |
 | Real GPU | None. Everything is tried on a developer's machine with local models. A paid run comes only after that has worked, with the owner's agreement in that session, and is not planned here |
@@ -86,12 +86,14 @@ Each is tried against the plain rule that could do the same job. Sums, dates and
 
 A hosted service as an add-on for users would need a decision record of its own, "Pages leave the machine only when the user switches it on", with the next free number when it is written: off by default, the user's own key, a warning each time. It is named here and not written; it comes last, if at all, and only after the owner has asked for it.
 
-### Questions for the owner
+### Questions the owner answered
 
-1. **The limits that make the bars testable.** Agreed with the idea: a model must beat the rule on unseen data by an interval that excludes zero, at most 2 % confidently wrong, the cascade within 1.5 times the first recogniser's time, a ceiling of 2 points. New here: 150 confident answers from 100 units (C352), the three parts (C353), a target of 5 % for cut-offs (C354), the stress limits of 5 % (C355), 600 labels (C359), $1 for the hosted yardstick (C361), a tenth of the reading time (C362). *Recommended: as written.*
-2. **Published figures.** The bench and its method are public; figures from this machine's compressed models guide the choice and are shown to the owner only. *Recommended: publish figures only from a later run with full models.*
-3. **D21 and the order of milestones.** D21 chooses techniques that need no training after the baseline results, and [`plans/01-decisions.md`](01-decisions.md) leaves which ones open until after milestone 10. This milestone tries and builds some before that, on evidence of its own. *Recommended: reword D21 so that such a technique is chosen after results that show where errors are, from local trials or from the baseline; no training stays as it is. The row changes in this pull request once agreed.*
-4. **A research-only dataset for choosing.** OmniDocBench is licensed for research, and the owner agreed to score on it. Here it also helps to choose deciders. *Recommended: yes for the trials, with C367: what ships is confirmed on pages of our own or permissively licensed ones.*
+All four on 2026-12-27, as recommended.
+
+1. **The limits that make the bars testable.** Agreed with the idea: a model must beat the rule on unseen data by an interval that excludes zero, at most 2 % confidently wrong, the cascade within 1.5 times the first recogniser's time, a ceiling of 2 points. Agreed now: 150 confident answers from 100 units (C352), the three parts (C353), a target of 5 % for cut-offs (C354), the stress limits of 5 % (C355), 600 labels (C359), $1 for the hosted yardstick (C361), a tenth of the reading time (C362).
+2. **Published figures.** The bench and its method are public. Figures from this machine's compressed models guide the choice and are shown to the owner only; figures are published only from a later run with full models.
+3. **D21 and the order of milestones.** D21 chose techniques that need no training after the baseline results alone. It now also allows results of trials on a developer's machine, and the open row on training-free techniques leaves out what this milestone decides. No training stays as it is.
+4. **A research-only dataset for choosing.** OmniDocBench, licensed for research, may also help to choose deciders in the trials, under C367: what ships is confirmed on pages of our own or permissively licensed ones.
 
 ## 15.0 Write the milestone 15 task breakdown
 

@@ -11,6 +11,7 @@ table with them. Their tags are removed before it reads them.
 """
 
 import re
+from collections import Counter
 from html import escape
 from html.parser import HTMLParser
 
@@ -61,6 +62,8 @@ class _Table(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.written: list[str] = []
         self._open: list[str] = []
+        # How many of each are in `_open`.
+        self._open_count: Counter[str] = Counter()
         self._dropping = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -83,6 +86,7 @@ class _Table(HTMLParser):
         self.written.append(f"<{tag}{spans}>")
         if tag != "col":  # It has no end tag.
             self._open.append(tag)
+            self._open_count[tag] += 1
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _DROPPED_WITH_CONTENT:
@@ -90,9 +94,11 @@ class _Table(HTMLParser):
             return
         if tag in _SEPARATORS - _VOID_SEPARATORS:
             self.written.append(" ")
-        if tag in self._open:
+        if self._open_count[tag]:
             while (inner := self._open.pop()) != tag:
+                self._open_count[inner] -= 1
                 self.written.append(f"</{inner}>")
+            self._open_count[tag] -= 1
             self.written.append(f"</{tag}>")
 
     def handle_data(self, data: str) -> None:

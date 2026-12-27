@@ -77,12 +77,12 @@ status = "planned"
 # Added by the owner on 2026-12-27, at the end of track A.
 [[milestone]]
 number = 14
-status = "planned"
+status = "current"
 
 # Added by the owner on 2026-12-27, at the end of track A.
 [[milestone]]
 number = 15
-status = "planned"
+status = "current"
 
 # After milestone 3 the work runs as two tracks that do not depend on each
 # other, agreed by the owner on 2026-12-23 (issues #64 and #65); milestone 13

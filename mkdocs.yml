@@ -32,6 +32,7 @@ exclude_docs: |
 nav:
   - Home: index.md
   - The pipeline: pipeline.md
+  - Checking the tables: table-check.md
   - Kubernetes target:
       - kubernetes.md
       - api.md
@@ -43,6 +44,7 @@ nav:
       - simulator.md
       - contract.md
   - Benchmarks: benchmarks.md
+  - The failure set: failure-set.md
   - Decisions:
       - deviations.md
       - adr/0001-two-targets-one-contract.md

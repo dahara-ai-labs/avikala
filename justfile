@@ -110,6 +110,11 @@ bench-chromium:
 test-scorers:
     uv run --locked pytest benchmarks/tests -m scorer --no-cov
 
+# Open the app's clickable design in a browser, on this computer alone; nothing
+# in it is real (plans/milestone-14-app.md, task 14.1)
+app-design *options:
+    @uv run --locked python clients/app/design/serve_design.py {{options}}
+
 # Run a pinned local engine for a recogniser profile on a Mac; not a benchmark
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}
@@ -267,6 +272,15 @@ readme-gifs:
     vhs docs/assets/tapes/contract.tape
     vhs docs/assets/tapes/parse.tape
     gifsicle --batch -O3 --lossy=50 --colors 64 docs/assets/terminal/check.gif docs/assets/terminal/simulator.gif docs/assets/terminal/contract.gif docs/assets/terminal/parse.gif
+
+# Write the failure set's pages and their answers into a folder
+# (docs/failure-set.md)
+failures-make directory:
+    uv run --locked slm-ocr-bench failures make {{directory}}
+
+# Score a reader's outputs of those pages; no reader is run (docs/failure-set.md)
+failures-score directory *options:
+    @uv run --locked slm-ocr-bench failures score {{directory}} {{options}}
 
 # Draw the accuracy-versus-cost chart and the benchmark page from results/
 bench-chart:

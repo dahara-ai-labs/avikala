@@ -656,6 +656,27 @@ and not for commercial use:
 
 ---
 
+The app's design in clients/app/design/fonts/ includes two typefaces, unmodified,
+in the Latin subset of the npm packages named here, each with its licence beside
+it, the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+
+Redaction, in its regular cut and the cuts 35, 50 and 70:
+
+    Copyright 2019 The Redaction Project Authors
+    (https://github.com/jeremymickel/Redaction)
+    from @fontsource/redaction, @fontsource/redaction-35,
+    @fontsource/redaction-50 and @fontsource/redaction-70, version 6.0.0
+    clients/app/design/fonts/LICENSE-Redaction.txt
+
+Atkinson Hyperlegible Next, in the weights 400, 500 and 600:
+
+    Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
+    (https://github.com/googlefonts/atkinson-hyperlegible-next)
+    from @fontsource/atkinson-hyperlegible-next, version 6.0.0
+    clients/app/design/fonts/LICENSE-Atkinson-Hyperlegible-Next.txt
+
+---
+
 The docs site (mkdocs.yml and docs/, built by `just docs-build`) uses MkDocs,
 BSD 2-Clause License, and Material for MkDocs, MIT License, copyright Martin
 Donath. Neither is included in this repository. A built site carries the theme's
@@ -668,3 +689,14 @@ Creative Commons Attribution 4.0 International License
 (check-circle-fill, repo, repo-forked, star and tag), copyright 2025 GitHub
 Inc., MIT License. The build takes the theme's search libraries for languages
 other than English out of the site.
+
+---
+
+benchmarks/envs/jev/driver.py takes from MiniCPM-OCR's llama.cpp backend and
+render driver, by OpenBMB, licensed under the Apache License, Version 2.0: the
+body of the scoring request, the padding of a picture whose aspect ratio is over
+200:1, and the settings the candidate text is drawn with. Its render module,
+example cases and KaTeX (MIT License) are downloaded at run time at pinned
+versions and are not part of this repository.
+
+  https://github.com/OpenBMB/MiniCPM-OCR
