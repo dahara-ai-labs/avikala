@@ -99,6 +99,6 @@ Their copyleft is in the base system only. Unmodified means what it means for an
 
 The rule above stands, with two further allowances, decided by the owner on 2026-12-26.
 
-**Public domain.** Code its authors have placed in the public domain counts as permissive. The first such case is SQLite, translated into Go as `go-sqlite3-wasm` and compiled into the simulator's binary.
+**Public domain.** Code its authors have placed in the public domain counts as permissive. One such case is SQLite, translated into Go as `go-sqlite3-wasm` and compiled into the simulator's binary.
 
 **Images built through Modal.** The allowance for the project's own images covers an image the project defines in code and Modal builds, on the same terms: an official Debian-based base pinned by digest, and the image is not published. What the project adds to it keeps the rule.
