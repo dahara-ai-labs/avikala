@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Page, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
@@ -453,6 +454,94 @@ def test_the_strip_still_works_as_the_file_goes_away(
         expect(third.locator("img")).to_be_hidden()
     tab.errors.clear()
     assert tab.violations() == []
+
+
+# Where the ribbon of this kind starts, and the box it starts from, as
+# [left, top, bottom]: over the page, the box's right edge, held inside the pane.
+_RIBBON = """(how) => {
+  const tie = document.querySelector(`.bands .tie.${how}`);
+  const box = document.querySelector(
+    `.boxes g.${how === "now" ? "chosen" : "hover"} rect.hit`,
+  );
+  if (!tie || !box) return null;
+  const pane = document.querySelector(".pages").getBoundingClientRect();
+  const sheet = box.closest(".paper").getBoundingClientRect();
+  const [x, y, width, height] = ["x", "y", "width", "height"].map(
+    (name) => Number(box.getAttribute(name)),
+  );
+  const top = sheet.top + y * sheet.height;
+  const held = (x) => Math.min(pane.right, Math.max(pane.left, x));
+  // The band over the page, or all of it where the box is at the pane's edge.
+  // (Firefox pads the rectangle of anything stroked, so not the group's.)
+  const over = tie.querySelector(".over")?.getBoundingClientRect();
+  const start = over ?? tie.querySelector(".body").getBoundingClientRect();
+  return {
+    start: [start.left, over?.top, over?.bottom],
+    box: [held(sheet.left + (x + width) * sheet.width), top,
+      top + height * sheet.height],
+  };
+}"""
+
+
+def _assert_ribbon_starts_at_its_box(page: Page, how: str) -> None:
+    fits = f"""() => {{
+      const at = ({_RIBBON})("{how}");
+      return at && at.start.every((value, i) =>
+        value === undefined || Math.abs(value - at.box[i]) <= 1.5);
+    }}"""
+    try:
+        page.wait_for_function(fits, timeout=3000)
+    except PlaywrightTimeout:
+        found = page.evaluate(f'({_RIBBON})("{how}")')
+        zoom = page.locator(".zoom .fit").text_content()
+        raise AssertionError(f"{how} ribbon at {zoom}: {found}") from None
+
+
+def test_a_ribbon_starts_at_its_box(open_tab: Open) -> None:
+    """Only the part chosen or pointed at has a ribbon, and it starts at that
+    part's box, or at the pane's edge where the box is scrolled past it."""
+    tab = open_tab()
+    with running() as app:
+        page = tab.page
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=delivery")
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        failed = page.locator(".part[data-kind=failed]")
+        expect(failed).to_be_visible()
+        page.evaluate(
+            "new Promise((done) => requestAnimationFrame(() => "
+            "requestAnimationFrame(done)))"
+        )
+        # A part that was not read, neither chosen nor pointed at: no ribbon.
+        expect(page.locator(".bands .tie")).to_have_count(0)
+
+        for zoom, button, presses in [
+            ("Fit", "Larger", 0),
+            ("50 %", "Smaller", 2),
+            ("200 %", "Larger", 3),
+            ("400 %", "Larger", 5),
+        ]:
+            fit = page.locator(".zoom .fit")
+            if fit.text_content() != "Fit":
+                fit.click()
+            for _ in range(presses):
+                page.get_by_role("button", name=button, exact=True).click()
+            expect(fit).to_have_text(zoom)
+            page.keyboard.press("Escape")
+            failed.click()
+            _assert_ribbon_starts_at_its_box(page, "now")
+            expect(page.locator(".bands .tie")).to_have_count(1)
+
+            if zoom in ("Fit", "50 %"):
+                # Enlarged, the other part is off the screen.
+                page.locator(".part").first.hover()
+                _assert_ribbon_starts_at_its_box(page, "hover")
+                page.mouse.move(1, 1)
+
+        # Scrolled sideways until the box is out of the pane.
+        page.locator(".pages").evaluate("(pane) => pane.scrollLeft = pane.scrollWidth")
+        _assert_ribbon_starts_at_its_box(page, "now")
+    _clean(tab)
 
 
 # --- How each state looks, in both themes and at three widths ---

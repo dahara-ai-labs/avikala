@@ -46,7 +46,7 @@ Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-lic
 
 A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found.
 
-- **Side by side**, which opens first. The page left, what was read right, and the ribbon across. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
+- **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
 - **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and what was read right below it, with the columns about where the page has them.
 
 On a phone there are three tabs: the text, the page, and one at a time. The picture beside a mark is then in two halves, the row's name above and its figures below.
