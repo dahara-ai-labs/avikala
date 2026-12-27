@@ -22,6 +22,29 @@ def reads(text: str) -> Answer:
     return (200, {}, json.dumps(completion(text)))
 
 
+# What vLLM v0.36.0 answers as it shuts down, read from its source and not run
+# (docs/kubernetes.md). A request whose image it can no longer prepare gets the
+# first message with a 500, one that was in its engine when that died the second.
+SHUTTING_DOWN = "cannot schedule new futures after shutdown"
+ENGINE_DIED = "The server had an error while processing your request."
+
+
+def vllm_error(message: str) -> str:
+    """The body of a 500 of vLLM."""
+    error = {
+        "message": message,
+        "type": "InternalServerError",
+        "param": None,
+        "code": 500,
+    }
+    return json.dumps({"error": error})
+
+
+def vllm_abort(content: str | None = "") -> str:
+    """The body of a success of vLLM for a request it aborted."""
+    return json.dumps(completion(content, "abort"))
+
+
 def closed_port_url() -> str:
     """The URL of an engine on a port that was free a moment ago and has no
     listener."""

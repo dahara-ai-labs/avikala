@@ -4,16 +4,20 @@
 returns the engine's answer or raises an ``EngineError``: a failure is never an
 empty answer.
 
-A request is sent again after a connection error or a 429, 502, 503 or 504, as
-``RetryPolicy`` says, and within ``Timeouts.overall``. Nothing else is retried.
-Every answer and every error says how many times the request was sent.
+A request is sent again after a connection error, a 429, 502, 503 or 504, or an
+answer of a vLLM that is stopping, below, as ``RetryPolicy`` says, and within
+``Timeouts.overall``. Nothing else is retried. Every answer and every error says
+how many times the request was sent.
 
-The simulator, while it drains as an engine being removed does, answers 503 and
-can keep the connection open. So a connection that answered 503 is closed, and a
-request that is sent again goes over a new connection, which an address with
-several engines behind it can give to another. That leaves a draining engine only
-if it answers 503 or breaks the connection. A real vLLM, read from its source and
-not run, does neither, and its answers are not sent again (issue #212).
+An engine that is being removed says so in its own way. The simulator, draining,
+answers 503 and can keep the connection open, so that connection is closed. vLLM,
+read from its source at v0.36.0 and not run, answers a request it aborted with a
+success whose ``finish_reason`` is ``abort``, one whose image it can no longer
+prepare with a 500, and one that was in its engine when that died with another
+500. The request is then sent again from the start, the last of these once only,
+because it may be what killed the engine. A request that is sent again goes over a
+new connection, which an address with several engines behind it can give to
+another.
 
 One redirect is followed: a 303 whose ``Location`` has the scheme, host and port
 that were asked, so that nothing is sent anywhere else. Modal answers a request
@@ -46,6 +50,14 @@ _HEALTH = "/health"
 
 _UNAVAILABLE = 503
 _RETRIED_STATUSES = frozenset({429, 502, _UNAVAILABLE, 504})
+
+# vLLM's two answers with a 500 as it shuts down, read from its source at v0.36.0
+# (C101). The first is Python's own message: the request's image could not be
+# prepared, so it never reached the engine. The second says that the engine died,
+# in a shutdown or a crash, and the request may have been in it.
+_INTERNAL_ERROR = 500
+_SHUTTING_DOWN = "cannot schedule new futures after shutdown"
+_ENGINE_DIED = "The server had an error while processing your request."
 
 # The most redirects one call, or one readiness question, follows: with Modal's
 # one every 150 s, about 50 minutes (C61).
@@ -199,10 +211,11 @@ class RetryPolicy:
     and doubles after each, up to ``max_backoff``. An engine that names a wait in
     ``Retry-After`` gets that wait instead.
 
-    After a 503 the last attempt waits longer if it has to, until ``drain``
-    seconds after the first 503: an engine that is draining answers 503 until it
-    has finished what it had. If the overall timeout leaves no time for that, the
-    wait is the usual one.
+    After an answer that says the engine is stopping (a 503, an aborted request,
+    or vLLM's 500 as it shuts down) the last attempt waits longer if it has to,
+    until ``drain`` seconds after the first such answer: an engine that is
+    draining gives them until it has finished what it had. If the overall timeout
+    leaves no time for that, the wait is the usual one.
     """
 
     max_attempts: int = 4
@@ -236,7 +249,8 @@ class _Message(_Model):
 
 class _Choice(_Model):
     message: _Message
-    # Any other reason, such as `abort`, means the text is not the engine's answer.
+    # Any other reason means the text is not the engine's answer. `abort` does
+    # not come this far: the request is sent again.
     finish_reason: FinishReason
 
 
@@ -272,6 +286,23 @@ def _read_completion(response: httpx.Response, attempts: int) -> Completion:
         completion_tokens=answer.usage.completion_tokens,
         attempts=attempts,
     )
+
+
+def _aborted(response: httpx.Response) -> bool:
+    """Whether a success says that the engine aborted the request, so that its
+    text, if it has any, is not the answer."""
+    try:
+        return response.json()["choices"][0]["finish_reason"] == "abort"
+    except (ValueError, LookupError, TypeError):
+        return False
+
+
+def _error_message(response: httpx.Response) -> object:
+    """The message in the body of an error as vLLM shapes one, or ``None``."""
+    try:
+        return response.json()["error"]["message"]
+    except (ValueError, LookupError, TypeError):
+        return None
 
 
 def _retry_after(response: httpx.Response) -> float | None:
@@ -604,8 +635,10 @@ class EngineClient:
         started = self._clock()
         method, url, content = "POST", httpx.URL(_COMPLETIONS), body
         redirects = 0
-        # When an engine that has answered 503 has finished draining.
+        # When an engine that has said it is stopping has finished draining.
         drained: float | None = None
+        # Whether an engine has died with this request.
+        died = False
         sent.attempts += 1
         while True:
             attempts = sent.attempts
@@ -640,13 +673,34 @@ class EngineClient:
                     method, url, content = "GET", target, None
                     redirects += 1
                     continue
-                if response.is_success:
-                    return response
                 status = response.status_code
-                if status not in _RETRIED_STATUSES:
-                    raise EngineRejectedError(status, response.text, attempts=attempts)
                 failure, wait = f"status {status}", _retry_after(response)
-                if status == _UNAVAILABLE and drained is None:
+                stopping = status == _UNAVAILABLE
+                # Whether the answer is the engine's last word on this request. A
+                # `GET` that a redirect led to would only be told it again, so
+                # the request is then sent anew.
+                final = False
+                if response.is_success:
+                    if not _aborted(response):
+                        return response
+                    failure = "it aborted the request"
+                    stopping = final = True
+                elif status == _INTERNAL_ERROR:
+                    said = _error_message(response)
+                    if said == _SHUTTING_DOWN:
+                        failure = "it is shutting down"
+                        stopping = final = True
+                    elif said == _ENGINE_DIED and not died:
+                        died = final = True
+                    else:
+                        raise EngineRejectedError(
+                            status, response.text, attempts=attempts
+                        )
+                elif status not in _RETRIED_STATUSES:
+                    raise EngineRejectedError(status, response.text, attempts=attempts)
+                if final:
+                    method, url, content = "POST", httpx.URL(_COMPLETIONS), body
+                if stopping and drained is None:
                     drained = self._clock() + self._retry.drain
 
             unavailable = f"the engine was unavailable: {failure}, attempt {attempts}"

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from engine_server_support import SHUTTING_DOWN, vllm_abort, vllm_error
 from slm_ocr.engine import Completion, EngineClient
 
 pytestmark = pytest.mark.anyio
@@ -38,6 +39,11 @@ class Engines:
     gone: set[int] = field(default_factory=set[int])
     """Connections to an engine that has stopped: it closes them on the next
     request, unanswered."""
+    answers: list[tuple[bytes, bytes]] = field(
+        default_factory=list[tuple[bytes, bytes]]
+    )
+    """The status and body of the next requests, in turn, in place of the usual
+    answer."""
 
     async def serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -61,6 +67,8 @@ class Engines:
                 status, body = b"200 OK", _ANSWER
                 if connection in self.draining:
                     status, body = b"503 Service Unavailable", b"{}"
+                if self.answers:
+                    status, body = self.answers.pop(0)
                 writer.write(
                     b"HTTP/1.1 %s\r\nContent-Type: application/json\r\n"
                     b"Content-Length: %d\r\n\r\n%s" % (status, len(body), body)
@@ -153,3 +161,21 @@ async def test_a_connection_a_resend_used_is_not_kept() -> None:
         answer = await read_page(client)
 
     assert answer.attempts == 2
+
+
+async def test_what_a_vllm_shutting_down_answers_is_resent_over_new_connections() -> (
+    None
+):
+    async with (
+        engines() as stub,
+        EngineClient(stub.url, "test/recogniser", sleep=no_wait) as client,
+    ):
+        stub.answers = [
+            (b"200 OK", vllm_abort().encode()),
+            (b"500 Internal Server Error", vllm_error(SHUTTING_DOWN).encode()),
+        ]
+
+        answer = await read_page(client)
+
+    assert (answer.text, answer.attempts) == ("x", 3)
+    assert stub.seen == [1, 2, 3]
