@@ -73,7 +73,7 @@ class ReadPage:
     regions: Sequence[ReadRegion]
 
 
-def _fractions(
+def fractions(
     box: tuple[float, float, float, float], size: tuple[int, int]
 ) -> tuple[float, float, float, float]:
     """``box``, in the pixels of a page image of ``size``, as fractions of the
@@ -115,7 +115,7 @@ def assemble(
         in_order = sorted(read_page.regions, key=lambda read: read.region.order)
         for position, read in enumerate(in_order, start=1):
             elements.append(
-                _element(
+                element_of(
                     read,
                     read_page,
                     label_mappings,
@@ -139,7 +139,7 @@ def assemble(
     )
 
 
-def _element(
+def element_of(
     read: ReadRegion,
     read_page: ReadPage,
     label_mappings: Mapping[str, LabelMapping],
@@ -147,6 +147,8 @@ def _element(
     identifier: str,
     reading_order: int,
 ) -> Element:
+    """The element that ``read`` becomes, the ``identifier`` and
+    ``reading_order`` being what its place in the document gives it."""
     label = read.region.label
     if label is None:
         # A whole page, read by a single-stage recogniser.
@@ -178,7 +180,7 @@ def _element(
         type=element_type,
         layout_label=label,
         page=read_page.page.number,
-        bounding_box=_fractions(read.region.box, read_page.size),
+        bounding_box=fractions(read.region.box, read_page.size),
         reading_order=reading_order,
         status=ElementStatus.SUCCEEDED if error is None else ElementStatus.FAILED,
         text=text,

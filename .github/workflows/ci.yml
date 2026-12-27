@@ -1,7 +1,8 @@
 # On every pull request and every push to main, and on demand, runs the two
 # halves of `just check`, one job per language but the worker's tests in a job
 # of their own and the MCP tool's in one that runs on Linux and Windows and
-# another on macOS,
+# another on macOS, the app's checks of its browser code and its tests in a
+# browser in one,
 # `just hooks` and `just docs-build` in another, the worker's
 # worst cases (`just parse-limits`) in another, the fixtures through the
 # benchmarks' official scorers (`just test-scorers`) in another, and the
@@ -13,9 +14,9 @@
 # (`just modal-images`, `just test-modal-images`), two put the stack on kind
 # clusters, one for the gateway's tests and one, in two shards, for the rest, and
 # one measures the job store on a kind cluster of its own, when what it measures
-# changed. On a pull request into main, the jobs that run the tests on kind, and
-# the MCP tool's on macOS, run only if the change can affect them, which the job
-# `changes` decides (scripts/ci_jobs.py).
+# changed. On a pull request into main, the jobs that run the tests on kind, the
+# MCP tool's on macOS and the app's run only if the change can affect them, which
+# the job `changes` decides (scripts/ci_jobs.py).
 # `ci-ok` stands for every job in this workflow, so it is the one check from this
 # workflow that branch protection needs.
 #
@@ -44,18 +45,19 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Whether a pull request can affect the jobs on kind, and the MCP tool's on
-  # macOS: whether it changes what they build, deploy or run (scripts/ci_jobs.py
+  # Whether a pull request can affect the jobs on kind, the MCP tool's on macOS
+  # and the app's: whether it changes what they build, deploy or run (scripts/ci_jobs.py
   # lists it). On main, by hand and on a pull request into another branch they
   # always run. A job of its own, so that those it skips start no runner.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      # `false` if the jobs on kind, or the MCP tool's on macOS, have nothing
-      # to test.
+      # `false` if the jobs on kind, the MCP tool's on macOS, or the app's, have
+      # nothing to test.
       kind: ${{ steps.decide.outputs.kind }}
       mcp: ${{ steps.decide.outputs.mcp }}
+      app: ${{ steps.decide.outputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,11 +138,13 @@ jobs:
           SLM_OCR_REQUIRE_KUBECTL: "1"
           # List every test, so the log shows that the simulator tests and the
           # layout model tests ran. The worker's tests are the `worker` job's,
-          # and the MCP tool's the `mcp` jobs': deselected, as `--ignore` does
-          # not reach a directory of `testpaths`.
+          # the MCP tool's the `mcp` jobs' and the app's in a browser the `app`
+          # job's: deselected, as `--ignore` does not reach a directory of
+          # `testpaths`.
           PYTEST_ADDOPTS: >-
             --verbose --deselect=services/worker/tests
             --deselect=clients/mcp/tests
+            --deselect=clients/app/tests/browser
         run: just check-python
 
   # The worker's tests, which run it against a Valkey, wait out its timeouts and
@@ -270,6 +274,85 @@ jobs:
           # List every test, so the log shows what ran, and why any was skipped.
           PYTEST_ADDOPTS: --verbose
         run: just test-mcp
+
+  # The app: the types, format, lint and Node's tests of its browser code, and
+  # its tests, the browser's among them, in Chromium on a pull request and in
+  # WebKit and Firefox too on main. No Docker and no model. The screenshots of
+  # each state, in both themes and at three widths, and the browser's traces are
+  # kept with the run, for the reviewer to look at.
+  app:
+    needs: changes
+    # Skipped only when `changes` says so: after a failed decision it runs.
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SLM_OCR_APP_BROWSERS: ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium webkit firefox' }}
+      # Fail, rather than skip, if a browser is not there.
+      SLM_OCR_REQUIRE_BROWSERS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          # Only main saves caches, and there are few packages to fetch.
+          package-manager-cache: false
+
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@1.59.0
+
+      - name: Install the locked environment
+        run: uv sync --locked
+
+      - name: just check-app
+        run: just check-app
+
+      # Cached by the lock that fixes Playwright's version, and so the builds,
+      # and saved from main only.
+      - name: Restore the browsers
+        id: browsers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: app-browsers-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      # With the system's libraries each browser needs.
+      - name: just app-browsers
+        run: |
+          read -ra browsers <<< "$SLM_OCR_APP_BROWSERS"
+          just app-browsers --with-deps "${browsers[@]}"
+
+      - name: Save the browsers
+        # From main, where all three are downloaded.
+        if: github.ref == 'refs/heads/main' && steps.browsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.browsers.outputs.cache-primary-key }}
+
+      - name: just test-app
+        env:
+          # List every test, so the log shows what ran, and why any was skipped.
+          PYTEST_ADDOPTS: --verbose --durations=10
+        run: just test-app
+
+      - name: Keep the screenshots and traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-screenshots-and-traces
+          path: clients/app/test-results/
+          retention-days: 14
 
   rust:
     runs-on: ubuntu-24.04
@@ -1396,6 +1479,7 @@ jobs:
       - worker
       - mcp
       - mcp-macos
+      - app
       - rust
       - hooks
       - parse-limits
@@ -1439,5 +1523,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # The jobs that may be skipped, each when the output of `changes`
           # named for it says it has nothing to test.
-          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp
+          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp app=app
         run: python3 scripts/ci_jobs.py gate

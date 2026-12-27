@@ -1,13 +1,17 @@
 """The ``slm-ocr`` command."""
 
+import importlib
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
 import httpx
 import pytest
 
 from slm_ocr.pipeline import cli, models
+from slm_ocr_app import cli as app_cli
 
 
 def _refuse(request: httpx.Request) -> httpx.Response:
@@ -92,3 +96,59 @@ def test_the_console_script_is_installed() -> None:
 
     assert run.returncode == 0, run.stderr
     assert "--models-dir" in run.stdout
+
+
+def test_app_hands_its_arguments_to_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[list[str]] = []
+
+    def app_main(arguments: Sequence[str]) -> int:
+        given.append(list(arguments))
+        return 7
+
+    monkeypatch.setattr(app_cli, "main", app_main)
+
+    assert cli.main(["app", "--port", "8000", "--help"]) == 7
+    assert given == [["--port", "8000", "--help"]]
+
+
+def _missing(monkeypatch: pytest.MonkeyPatch, module: str) -> None:
+    """Make every import find that ``module`` is not installed."""
+
+    def not_found(name: str) -> NoReturn:
+        raise ModuleNotFoundError(f"No module named {module!r}", name=module)
+
+    monkeypatch.setattr(importlib, "import_module", not_found)
+
+
+def test_app_says_how_to_install_the_app_where_it_is_missing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An installation of ``slm-ocr`` alone, such as an image, has no app."""
+    _missing(monkeypatch, "slm_ocr_app")
+
+    code = cli.main(["app"])
+
+    out = capsys.readouterr()
+    assert code == 1
+    assert out.out == ""
+    assert out.err == (
+        "slm-ocr: the app is not installed. It runs from a checkout of the "
+        "repository: there, run `uv run slm-ocr app`.\n"
+    )
+
+
+def test_a_module_the_app_lacks_is_not_put_down_to_the_app_s_absence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _missing(monkeypatch, "starlette")
+
+    with pytest.raises(ModuleNotFoundError):
+        cli.main(["app"])
+
+
+def test_the_help_lists_the_app(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+
+    assert exit_info.value.code == 0
+    assert "open the app in a browser" in capsys.readouterr().out

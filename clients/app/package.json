@@ -1,0 +1,27 @@
+{
+  "name": "slm-ocr-app-web",
+  "private": true,
+  "description": "The tools that check the app's browser code. Running the app needs none of them.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "npm run types && npm run lint && npm run test",
+    "format": "biome check --write",
+    "lint": "biome ci --error-on-warnings",
+    "test": "node --test \"tests/web/*.test.js\"",
+    "types": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@fontsource/atkinson-hyperlegible-next": "6.0.0",
+    "@fontsource/redaction": "6.0.0",
+    "@fontsource/redaction-35": "6.0.0",
+    "@fontsource/redaction-50": "6.0.0",
+    "@fontsource/redaction-70": "6.0.0",
+    "lit-html": "3.3.3",
+    "typescript": "7.1.2"
+  }
+}
