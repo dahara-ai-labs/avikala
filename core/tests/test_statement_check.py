@@ -1,5 +1,4 @@
-"""Marks: a running balance, proven on its table, that does not follow from the
-row before and its amount. Nothing else marks."""
+"""The lines of a statement: when one is marked, and when nothing is said."""
 
 import time
 
@@ -13,716 +12,452 @@ from slm_ocr.pipeline.financial import (
     Why,
     summary_lines,
 )
-from statement_support import (
-    HEADINGS,
-    LINES,
-    Block,
-    british,
-    check,
-    edited,
-    table,
-    text,
-)
+from statement_support import HEADINGS, Block, check, table, text
 
-
-def answers(report: StatementReport) -> list[Answer]:
-    return [made.answer for made in report.checks]
-
-
-def whys(report: StatementReport) -> set[Why]:
-    return {made.why for made in report.checks if made.why is not None}
-
-
-def marked_rows(report: StatementReport) -> list[tuple[int, ...]]:
-    return [finding.rows for finding in report.findings]
-
-
-def test_a_sound_statement_holds_on_every_line() -> None:
-    report = check(*british())
-
-    assert report.statement
-    assert (report.findings, report.notes) == ((), ())
-    assert answers(report) == [Answer.HOLDS] * 8
-    assert report.lines == 8
-    [account] = report.accounts
-    assert (account.opening, account.closing) == ("2480.15", "1687.10")
-    assert (account.money_in, account.money_out) == ("2266.60", "3059.65")
-
-
-def test_a_wrong_digit_names_its_line() -> None:
-    report = check(*british(edited(6, 3, "275.35")))
-
-    [finding] = report.findings
-    assert (finding.element_id, finding.rows) == ("p1-3", (6,))
-    assert finding.columns == (3, 5)
-    assert finding.fits is Fits.WRONG_DIGIT
-    assert (finding.expected, finding.found) == ("2140.40", "2139.40")
-    assert answers(report).count(Answer.HOLDS) == 7
-    assert report.accounts[0].money_out is None
-
-
-def test_a_wrong_balance_is_one_mark_at_its_own_row() -> None:
-    report = check(*british(edited(6, 5, "2,189.40")))
-
-    assert marked_rows(report) == [(6,)]
-
-
-def test_a_lost_line_is_marked() -> None:
-    lines = [line for line in LINES if line[1] != "Rent of the net loft"]
-
-    assert len(check(*british(lines)).findings) == 1
-
-
-def test_an_amount_in_the_wrong_column_is_marked_as_that() -> None:
-    lines = edited(5, 2, "")
-    lines[3] = ["09 Mar", "Rent of the net loft", "", "950.00", "2,415.75"]
-
-    [finding] = check(*british(lines)).findings
-
-    assert finding.fits is Fits.SIGN_OR_COLUMN
-
-
-def test_no_cause_is_named_that_the_figures_do_not_show() -> None:
-    lines = [line for line in LINES if line[1] != "Rent of the net loft"]
-
-    [finding] = check(*british(lines)).findings
-
-    assert finding.fits is None
-    assert "what causes it is not clear" in finding.message
-
-
-def test_the_newest_line_first() -> None:
-    lines = [*reversed(LINES)]
-
-    assert check(*british(lines)).findings == ()
-    faulty = [list(line) for line in lines]
-    faulty[1][3] = "95.00"
-    assert len(check(*british(faulty)).findings) == 1
-
-
-def test_headings_in_words_that_are_not_known_are_proved_by_the_balances() -> None:
-    rows = [["Data", "Descrição", "Saídas", "Entradas", "Saldo"], *LINES]
-
-    assert answers(check(text("Extrato"), table(rows))) == [Answer.HOLDS] * 8
-    rows[5] = [*rows[5][:2], "275.35", *rows[5][3:]]
-    assert len(check(table(rows)).findings) == 1
-
-
-def test_too_few_balances_that_follow_mark_nothing() -> None:
-    report = check(
-        table(
-            [
-                HEADINGS,
-                ["01 Mar", "Opening balance", "", "", "100.00"],
-                ["02 Mar", "a", "10.00", "", "70.00"],
-                ["03 Mar", "b", "10.00", "", "20.00"],
-                ["04 Mar", "c", "10.00", "", "10.00"],
-            ]
-        )
-    )
-
-    assert report.findings == ()
-    assert whys(report) == {Why.UNPROVEN}
-
-
-def test_a_column_that_nothing_explains_is_named_and_not_marked() -> None:
-    rows = [
-        ["Date", "Details", "Paid out", "Levy", "Balance"],
-        ["01 Mar", "Opening balance", "", "", "100.00"],
-        ["02 Mar", "a", "10.00", "", "90.00"],
-        ["03 Mar", "b", "10.00", "", "80.00"],
-        ["04 Mar", "c", "10.00", "1.50", "69.00"],
-        ["05 Mar", "d", "10.00", "", "59.00"],
-    ]
-
-    report = check(table(rows))
-
-    assert report.findings == ()
-    [made] = [made for made in report.checks if made.answer is Answer.NOT_JUDGED]
-    assert made.why is Why.OTHER_FIGURE
-    assert made.why_not is not None
-    assert "column 4" in made.why_not
-
-
-def test_a_row_that_may_be_a_total_is_counted_only_where_the_sum_needs_it() -> None:
-    lines = [*LINES[:4], ["", "Total so far", "1,268.40", "", ""], *LINES[4:]]
-
-    report = check(*british(lines))
-
-    assert report.findings == ()
-    assert report.lines == 8
-
-
-@pytest.mark.parametrize(("credit", "debit"), [("Cr", "Dr"), ("H", "S")])
-def test_a_balance_that_lost_its_mark_is_not_held(credit: str, debit: str) -> None:
-    def statement(third: str) -> StatementReport:
-        amounts = ["10.00", "1,200.00", "500.00", "25.00"]
-        sides = ["DR", "DR", "CR", "DR"]
-        balances = [f"990.00 {credit}", third, f"290.00 {credit}", f"265.00 {credit}"]
-        return check(
-            table(
-                [
-                    ["Date", "Details", "Amount", "Balance"],
-                    ["01 Mar", "Opening balance", "", f"1,000.00 {credit}"],
-                    *[
-                        ["02 Mar", "a", f"{amount} {side}", balance]
-                        for amount, side, balance in zip(
-                            amounts, sides, balances, strict=True
-                        )
-                    ],
-                ]
-            )
-        )
-
-    assert answers(statement(f"210.00 {debit}")) == [Answer.HOLDS] * 4
-    report = statement("210.00")
-    assert report.findings == ()
-    assert answers(report).count(Answer.NOT_JUDGED) == 2
-    assert whys(report) == {Why.NO_MARK}
-
-
-@pytest.mark.parametrize(
-    ("label", "figure"),
-    [
-        ("Overdraft limit", "500.00"),
-        ("Available balance", "2,765.46"),
-        ("Average balance", "500.00"),
-        ("Interest rate", "500.00"),
-        ("Closing balance", "2,480.00"),
-    ],
-)
-@pytest.mark.parametrize("at", ["head", "foot"])
-def test_a_row_with_a_figure_and_no_amount_marks_nothing(
-    label: str, figure: str, at: str
-) -> None:
-    row = ["", label, "", "", figure]
-    rows = [HEADINGS, row, *LINES] if at == "head" else [HEADINGS, *LINES, row]
-
-    report = check(table(rows))
-
-    assert report.findings == ()
-    assert answers(report) == [Answer.HOLDS] * 8
-
-
-def account(*balances: str, opening: str, page: int = 1) -> Block:
-    """A table of lines of 10.00 out, each with its balance."""
-    rows = [[f"0{n + 2} Mar", "Shop", "10.00", "", b] for n, b in enumerate(balances)]
-    start = [["01 Mar", "Brought forward", "", "", opening]] if opening else []
-    return table([HEADINGS, *start, *rows], page=page)
-
-
-def test_another_table_is_never_marked_against_the_one_before() -> None:
-    report = check(
-        text("EUR account"),
-        account("990.00", "980.00", "970.00", opening="1,000.00"),
-        text("USD account"),
-        account("4,990.00", "4,980.00", "4,970.00", opening="5,000.00"),
-        table(
-            [
-                ["Date", "Payment", "Balance"],
-                ["01 Jun", "250.00", "4,000.00"],
-                ["01 Jul", "250.00", "3,750.00"],
-                ["01 Aug", "250.00", "3,500.00"],
-            ]
-        ),
-    )
-
-    assert report.findings == ()
-
-
-def test_a_fault_in_a_second_table_is_marked_in_it() -> None:
-    report = check(
-        account("990.00", "980.00", opening="1,000.00"),
-        account("970.00", "965.00", "955.00", opening="980.00", page=2),
-    )
-
-    assert [(f.element_id, f.rows) for f in report.findings] == [("p2-2", (4,))]
-
-
-@pytest.mark.parametrize(
-    "written",
-    [
-        "1,200<sup>2</sup>",
-        "1,2002",
-        "1,200.002",
-        "1,200<br>2",
-        "850.00 900.00",
-        "$1,200^{2}$",
-    ],
-)
-@pytest.mark.parametrize("where", ["amount", "balance"])
-def test_a_figure_with_a_mark_joined_to_it_is_not_judged(
-    written: str, where: str
-) -> None:
-    amount, balance = "1,200.00", "3,700.00"
-    if where == "amount":
-        amount = written
-    else:
-        balance = written.replace("1,200", "3,700")
-
-    report = check(
-        table(
-            [
-                HEADINGS,
-                ["01 Mar", "Opening balance", "", "", "5,000.00"],
-                ["02 Mar", "Shop", "50.00", "", "4,950.00"],
-                ["03 Mar", "Shop", "50.00", "", "4,900.00"],
-                ["04 Mar", "Rent", amount, "", balance],
-                ["05 Mar", "Shop", "50.00", "", "3,650.00"],
-                ["06 Mar", "Shop", "50.00", "", "3,600.00"],
-            ]
-        )
-    )
-
-    assert report.findings == ()
-    assert whys(report) & {Why.AMOUNT_UNREAD, Why.BALANCE_UNREAD}
-
-
-def test_a_column_of_rates_keeps_its_decimals() -> None:
-    report = check(
-        table(
-            [
-                ["Date", "Details", "Exchange rate", "Amount", "Balance"],
-                ["01 Mar", "Opening balance", "", "", "100.00"],
-                ["02 Mar", "Hotel", "1.2309", "-10.00", "90.00"],
-                ["03 Mar", "Hotel", "1.2149", "-10.00", "80.00"],
-                ["04 Mar", "Hotel", "1.2050", "-10.00", "70.00"],
-            ]
-        )
-    )
-
-    assert answers(report) == [Answer.HOLDS] * 3
-
-
-def test_a_mark_that_nothing_shows_leaves_the_statement_unjudged() -> None:
-    rows = [
-        HEADINGS,
-        ["01 Mar", "Opening balance", "", "", "10.000"],
-        ["02 Mar", "Rent", "1.250", "", "8.750"],
-    ]
-
-    report = check(table(rows))
-
-    assert not report.statement
-    assert "parts thousands or decimals" in report.reason
-
-
-@pytest.mark.parametrize(
-    "blocks",
-    [
-        [text("Dear customer")],
-        [table([["Item", "Qty", "Price"], ["Hinge", "5", "65.68"]])],
-        [
-            table(
-                [
-                    ["Date", "Interest", "Principal", "Balance"],
-                    ["01 Mar", "1.00", "2.00", "97.00"],
-                    ["01 Apr", "1.00", "2.00", "95.00"],
-                ]
-            )
-        ],
-    ],
-    ids=["letter", "price_list", "loan_schedule"],
-)
-def test_what_is_not_a_statement_is_not_judged(blocks: list[Block]) -> None:
-    report = check(*blocks)
-
-    assert not report.statement
-    assert (report.checks, report.findings, report.notes) == ((), (), ())
-
-
-def test_a_long_statement_with_many_columns_is_bounded() -> None:
-    rows = [
-        ["01 Mar", "x", "1.00", "2.00", "3.00", "4.00", "5.00", f"{i % 11}.00"]
-        for i in range(1200)
-    ]
-    head = ["Date", "Details", "p", "q", "r", "s", "t", "Balance"]
-    blocks = [table([head, *rows]) for _ in range(4)]
-
-    started = time.perf_counter()
-    report = check(*blocks)
-
-    assert time.perf_counter() - started < 30
-    assert report.statement
-    assert report.findings == ()
-
-
-def test_a_document_of_too_many_lines_is_not_judged() -> None:
-    rows = [["01 Mar", "x", "1.00", "", "1.00"]] * 1_900
-    report = check(*[table([HEADINGS, *rows]) for _ in range(12)])
-
-    assert not report.statement
-    assert "too large" in report.reason
-
-
-def test_a_failure_inside_the_check_is_said_and_not_raised(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from slm_ocr.pipeline.financial import statement_check
-
-    def fail(*_: object) -> None:
-        raise RuntimeError("1,234.56")
-
-    monkeypatch.setattr(statement_check, "reading_of", fail)
-
-    report = check(*british())
-
-    assert not report.statement
-    assert report.reason == "it could not be checked"
-
-
-def test_the_summary_says_what_was_checked_and_never_that_it_is_right() -> None:
-    said = summary_lines(check(*british(edited(6, 3, "275.35"))))
-
-    assert said[0].startswith("page 1, table p1-3, row 6: The balance does not add up")
-    assert said[1] == (
-        "statement: 8 lines, each against the balance before it and its amount: "
-        "7 follow, 1 does not, 0 could not be judged"
-    )
-    assert "does not mean that the statement is right" in said[-1]
-    assert not any(word in " ".join(said).lower() for word in ("correct", "verified"))
-
-
-def test_the_summary_names_where_something_could_not_be_judged() -> None:
-    said = summary_lines(check(*british(edited(6, 3, "n/a 1"))))
-
-    assert any(line.startswith("could not be judged: page 1, row 6") for line in said)
-
-
-@pytest.mark.parametrize(
-    "written",
-    ["**275.35**", "1234567890123456789.00", "1.234.567", "9" * 50],
-)
-def test_amounts_of_odd_shapes_raise_nothing(written: str) -> None:
-    report = check(*british(edited(6, 3, written)))
-
-    assert report.reason != "it could not be checked"
-
-
-def test_a_balance_that_fits_no_slip_is_named_without_a_cause() -> None:
-    [finding] = check(*british(edited(6, 5, "7,001.00"))).findings
-
-    assert finding.fits is None
-    assert "what causes it is not clear" in finding.message
-
-
-def test_a_carried_row_without_a_figure_and_long_labels_change_nothing() -> None:
-    lines = [*LINES[:4], ["", "Balance carried forward", "", "", ""], *LINES[4:]]
-    lines.append(["29 Mar", "word " * 60, "", "", ""])
-
-    report = check(*british(lines))
-
-    assert answers(report) == [Answer.HOLDS] * 8
-
-
-def test_one_column_of_debits_and_credits() -> None:
-    rows = [["Date", "Details", "Debit/Credit", "Balance"]]
-    rows += [["01 Mar", "Opening balance", "", "10.00"]]
-    rows += [["02 Mar", "a", "-1.00", "9.00"], ["03 Mar", "b", "-1.00", "8.00"]]
-
-    assert answers(check(table(rows))) == [Answer.HOLDS] * 2
-
-
-def test_a_list_of_daily_balances_is_not_called_a_table_of_quantities() -> None:
-    report = check(
-        table([["Date", "Balance"], ["03/01", "4,165.09"], ["03/03", "5,441.07"]])
-    )
-
-    assert not report.statement
-    assert "quantities" not in report.reason
+BROUGHT = ["", "Brought forward", "", "", "1,000.00"]
 
 
 def day(number: int, what: str, out: str, balance: str, into: str = "") -> list[str]:
     return [f"{number:02d} Mar", what, out, into, balance]
 
 
-OPENING = ["", "Opening balance", "", "", "100.00"]
-TAIL = [day(8, "a", "1.00", "59.00"), day(9, "b", "1.00", "58.00")]
+def lines(count: int = 12, start: int = 1000) -> list[list[str]]:
+    """Sound lines, each of its own amount, from ``start``."""
+    return [
+        day(n, f"Shop {n}", f"{n}.00", f"{start - n * (n + 1) // 2:,}.00")
+        for n in range(1, count + 1)
+    ]
 
 
-def sound(rows: list[list[str]], *more: Block) -> StatementReport:
-    report = check(table([HEADINGS, *rows]), *more)
-    assert report.findings == ()
-    return report
+def statement(rows: list[list[str]], *more: Block) -> StatementReport:
+    return check(table([HEADINGS, BROUGHT, *rows]), *more)
 
 
+def whys(report: StatementReport) -> list[Why]:
+    return [made.why for made in report.checks if made.why]
+
+
+def marked(report: StatementReport) -> list[tuple[int, ...]]:
+    return [finding.rows for finding in report.findings]
+
+
+def followed(report: StatementReport) -> int:
+    return sum(made.answer is Answer.HOLDS for made in report.checks)
+
+
+def with_cell(
+    rows: list[list[str]], at: int, column: int, value: str
+) -> list[list[str]]:
+    changed = [list(row) for row in rows]
+    changed[at][column] = value
+    return changed
+
+
+def test_every_line_but_the_first_follows_and_nothing_is_marked() -> None:
+    report = statement(lines())
+
+    assert (report.statement, report.lines, followed(report)) == (True, 12, 11)
+    assert whys(report) == [Why.NO_LINE_BEFORE]
+    assert (report.findings, report.notes) == ((), ())
+
+
+# Row 1 is the headings and row 2 the balance brought forward.
 @pytest.mark.parametrize(
-    "written",
+    ("column", "value", "fits", "said"),
     [
-        "<sup>2</sup>5.00",
-        "250<sup>2</sup>",
-        "<s>99.00</s> 5.00",
-        "<del>5.00</del>",
-        "5.00<sub>1</sub>",
-        "$5.00^{2}$",
-        "~~5.00~~",
+        (2, "8.00", Fits.WRONG_DIGIT, "moves by 6.00 and the amount read is 8.00"),
+        (2, "51.00", None, "The difference is 45.00; what causes it is not clear"),
     ],
 )
-def test_a_cell_with_raised_or_struck_text_is_never_judged(written: str) -> None:
-    report = sound(
-        [
-            OPENING,
-            day(1, "Grocer", "10.00", "90.00"),
-            day(2, "Water", "20.00", "70.00"),
-            day(3, "Rent", written, "65.00"),
-            day(4, "Gym", "10.00", "55.00"),
-            day(5, "Shop", "5.00", "50.00"),
-        ]
-    )
+def test_a_wrong_amount_between_lines_that_follow_is_marked(
+    column: int, value: str, fits: Fits | None, said: str
+) -> None:
+    [finding] = statement(with_cell(lines(), 5, column, value)).findings
 
-    assert Why.AMOUNT_UNREAD in whys(report)
+    assert (finding.rows, finding.columns, finding.fits) == ((8,), (3, 5), fits)
+    assert (finding.found, finding.page) == ("979.00", 1)
+    assert said in finding.message
+
+
+def test_an_amount_in_the_wrong_column_is_marked_as_that() -> None:
+    rows = lines()
+    rows[2][2:5] = ["", "3.00", "1,000.00"]
+    for row in rows[3:]:
+        row[4] = f"{float(row[4].replace(',', '')) + 6:,.2f}"
+    rows[7][2:4] = ["", rows[7][2]]
+
+    [finding] = statement(rows).findings
+
+    assert (finding.rows, finding.fits) == ((10,), Fits.SIGN_OR_COLUMN)
 
 
 @pytest.mark.parametrize(
-    "label", ["Corrected balance", "Balance adjustment", "New balance", "Note"]
+    ("balance", "fits"),
+    [
+        ("919.00", Fits.WRONG_DIGIT),
+        ("-979.00", Fits.SIGN_OR_COLUMN),
+        ("500.00", None),
+    ],
 )
-def test_a_balance_with_no_amount_is_not_marked_across(label: str) -> None:
-    report = sound(
-        [
-            OPENING,
-            day(1, "Grocer", "10.00", "90.00"),
-            day(2, "Water", "20.00", "70.00"),
-            day(3, label, "", "85.00"),
-            day(4, "Rent", "5.00", "80.00"),
-            day(5, "Gym", "10.00", "70.00"),
-            day(6, "Shop", "5.00", "65.00"),
-        ]
-    )
+def test_a_wrong_balance_is_one_finding_at_its_row(
+    balance: str, fits: Fits | None
+) -> None:
+    [finding] = statement(with_cell(lines(), 5, 4, balance)).findings
 
-    assert answers(report).count(Answer.HOLDS) == 5
+    assert (finding.rows, finding.expected, finding.fits) == ((8,), "979.00", fits)
+    assert "The line after it follows from 979.00." in finding.message
 
 
-@pytest.mark.parametrize("balance", ["", "70.00"])
-def test_a_pending_row_between_booked_lines_marks_nothing(balance: str) -> None:
-    sound(
-        [
-            OPENING,
-            day(1, "Grocer", "10.00", "90.00"),
-            day(2, "Water", "20.00", "70.00"),
-            day(3, "Pending: Hotel", "15.00", balance),
-            day(4, "Rent", "5.00", "65.00"),
-            day(5, "Gym", "1.00", "64.00"),
-            day(6, "Shop", "1.00", "63.00"),
-            day(7, "Shop", "4.00", "59.00"),
-        ]
-    )
+def test_a_lost_line_is_marked_at_the_line_after_it() -> None:
+    rows = lines()
+    del rows[5]
+
+    assert marked(statement(rows)) == [(8,)]
+
+
+@pytest.mark.parametrize("at", [1, 2, 10, 11])
+def test_a_break_without_two_lines_that_follow_on_each_side_is_not_marked(
+    at: int,
+) -> None:
+    report = statement(with_cell(lines(), at, 2, "99.00"))
+
+    assert report.findings == ()
+    assert Why.AROUND in whys(report)
+
+
+def broken_after(between: list[str]) -> list[list[str]]:
+    """Lines, ``between``, and lines that start from another balance."""
+    later = [day(n, f"Later {n}", "1.00", f"{5000 - n}.00") for n in range(13, 19)]
+    return [*lines(6), between, *later]
 
 
 @pytest.mark.parametrize(
     "between",
     [
-        HEADINGS,
-        ["", "Savings account", "", "", ""],
-        ['<td colspan="5">Account number 55667788'],
-        ['<td colspan="5">Everyday saver, second section'],
-        ["", "EUR account", "", "", ""],
+        ["", "Card ending 9921", "", "", ""],
+        ['<td colspan="5">Holiday pot'],
+        ["", "", "", "", ""],
+        ["", "Total Fitness Club", "40.00", "", "939.00"],
+        ["07 Mar 08 Mar", "Books Refund", "40.00", "85.00", "939.00"],
+        day(7, "Grocer", "3O.OO", "949.00"),
+        ["", "Corrected balance", "", "", "5,000.00"],
+        day(7, "Pending: Hotel", "15.00", ""),
     ],
-    ids=["headings_again", "account_row", "number_row", "spanning", "currency"],
+    ids=[
+        "a_heading",
+        "a_spanning_heading",
+        "a_blank_row",
+        "an_undated_total",
+        "two_rows_merged",
+        "an_unreadable_row",
+        "a_balance_alone",
+        "a_row_with_no_balance",
+    ],
 )
-def test_two_accounts_in_one_table_are_not_marked_at_the_join(
+def test_nothing_is_joined_across_a_row_that_is_not_a_line(
     between: list[str],
 ) -> None:
-    report = sound(
-        [
-            OPENING,
-            day(1, "a", "10.00", "90.00"),
-            day(2, "b", "10.00", "80.00"),
-            day(3, "c", "10.00", "70.00"),
-            between,
-            day(4, "d", "12.00", "38.00"),
-            day(5, "e", "1.00", "37.00"),
-            day(6, "f", "1.00", "36.00"),
-            day(7, "g", "1.00", "35.00"),
-        ]
+    report = statement(broken_after(between))
+
+    assert report.findings == ()
+    assert followed(report) == 10
+
+
+def test_a_date_printed_once_a_day_is_not_asked_of_every_line() -> None:
+    rows = lines()
+    for row in rows[1::2]:
+        row[0] = ""
+    rows[5][1] = "Total Fitness Club"
+
+    report = statement(rows)
+
+    assert (followed(report), report.findings) == (11, ())
+
+
+def test_newest_first_is_read_from_the_balances() -> None:
+    newest = with_cell(lines(), 5, 2, "8.00")[::-1]
+
+    [finding] = statement(newest).findings
+
+    assert (finding.rows, finding.found) == ((9,), "979.00")
+
+
+def test_lines_whose_balances_do_not_tell_their_order_are_not_judged() -> None:
+    report = statement(
+        [day(1, "a", "", "110.00", "10.00"), day(2, "b", "10.00", "100.00")]
     )
 
-    assert Why.SECTION in whys(report)
+    assert whys(report) == [Why.DIRECTION] * 2
 
 
-def lines_of(count: int) -> list[list[str]]:
-    return [
-        day(n, f"Shop {n}", f"{n}.00", f"{5000 - n * (n + 1) // 2}.00")
-        for n in range(1, count + 1)
+def test_money_in_and_out_exchanged_is_not_called_following() -> None:
+    rows = [
+        ["Date", "Details", "Debit", "Credit", "Balance"],
+        day(1, "Fuel", "10.00", "990.00"),
+        day(2, "Cafe", "20.00", "970.00"),
+        day(3, "Grocer", "", "940.00", "30.00"),
+        day(4, "Books", "40.00", "900.00"),
     ]
 
+    report = check(table(rows))
 
-def test_two_lines_in_another_order_are_not_marked() -> None:
-    rows = lines_of(40)
-    rows[8], rows[9] = rows[9], rows[8]
-
-    report = sound([["", "Opening balance", "", "", "5000.00"], *rows])
-
-    assert Why.CLUSTER in whys(report)
+    assert whys(report) == [Why.EXCHANGED] * 4
 
 
-def test_several_breaks_close_together_mark_none_and_are_said_once() -> None:
-    rows = lines_of(30)
-    for at in (10, 12, 13):
-        rows[at][2] = "999.00"
+def test_a_card_whose_balance_is_what_is_owed() -> None:
+    rows = [["Date", "Details", "Debit", "Credit", "Balance"]]
+    owed = 0
+    for n in range(1, 9):
+        owed += n
+        rows.append(day(n, "Shop", f"{n}.00", f"{owed}.00"))
+    rows[5][2] = "15.00"
 
-    report = sound([["", "Opening balance", "", "", "5000.00"], *rows])
+    [finding] = check(table(rows)).findings
 
-    said = [line for line in summary_lines(report) if "close together" in line]
-    assert len(said) == 1
+    assert "10.00 plus 15.00 is 25.00, but 15.00 is stated" in finding.message
 
 
-def test_a_lone_fault_among_lines_that_follow_is_marked() -> None:
-    rows = lines_of(30)
-    rows[10][2] = "999.00"
+def test_a_difference_of_one_in_the_last_place_is_rounding() -> None:
+    report = statement(with_cell(lines(), 5, 2, "6.01"))
 
-    report = check(table([HEADINGS, ["", "Opening balance", "", "", "5000.00"], *rows]))
-
-    assert [finding.rows for finding in report.findings] == [(13,)]
+    assert (report.findings, report.notes) == ((), ())
+    assert Why.ROUNDING in whys(report)
 
 
 def test_a_row_printed_twice_is_a_note_and_no_mark() -> None:
-    rows = list(LINES)
-    rows.insert(4, LINES[3])
+    rows = lines()
+    rows.insert(6, list(rows[5]))
 
-    report = check(*british(rows))
+    report = statement(rows)
 
     assert report.findings == ()
     [note] = report.notes
-    assert note.kind is NoteKind.REPEATED_ROW
-    assert note.rows == (6,)
-    assert note.message == (
-        "Row 6 may be printed twice: the balances follow without it."
+    assert (note.kind, note.rows) == (NoteKind.REPEATED_ROW, (9,))
+    assert note.message.startswith("Row 9 may be printed twice:")
+    assert followed(report) == 11
+
+
+def test_a_row_that_does_not_move_the_balance_is_passed_over() -> None:
+    rows = lines()
+    rows.insert(6, day(6, "Memo", "6.00", "979.00"))
+
+    report = statement(rows)
+
+    assert (report.findings, report.notes) == ((), ())
+    assert whys(report) == [Why.NO_LINE_BEFORE, Why.NOT_MOVED]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "<sup>2</sup>6.00",
+        "6<sup>2</sup>",
+        "<s>99.00</s> 6.00",
+        "<del>6.00</del>",
+        "6.00<sub>1</sub>",
+        "$6.00^{2}$",
+        "~~6.00~~",
+    ],
+)
+def test_a_cell_with_raised_or_struck_text_is_not_read(written: str) -> None:
+    report = statement(with_cell(lines(), 5, 2, written))
+
+    assert report.findings == ()
+    assert Why.AMOUNT_UNREAD in whys(report)
+
+
+def test_a_figure_finer_than_the_money_beside_it_is_not_read() -> None:
+    report = statement(with_cell(lines(), 5, 2, "6.002"))
+
+    assert report.findings == ()
+    assert Why.AMOUNT_UNREAD in whys(report)
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "why"),
+    [
+        (4, "", Why.NO_BALANCE),
+        (3, "7.00", Why.SEVERAL_AMOUNTS),
+        (0, "", Why.NO_DATE),
+        (4, "n/a 1", Why.AMOUNT_UNREAD),
+    ],
+)
+def test_a_line_not_read_in_full_says_why(column: int, value: str, why: Why) -> None:
+    report = statement(with_cell(lines(), 5, column, value))
+
+    assert report.findings == ()
+    assert why in whys(report)
+
+
+def test_a_mark_that_is_missing_leaves_its_line_out() -> None:
+    rows = [[*row[:4], f"{row[4]} CR"] for row in lines()]
+    rows[5][4] = rows[5][4].removesuffix(" CR")
+
+    report = statement(rows)
+
+    assert report.findings == ()
+    assert Why.NO_MARK in whys(report)
+
+
+def test_each_lone_break_of_a_table_is_marked() -> None:
+    rows = lines(20)
+    for at in (4, 14):
+        rows[at][2] = "99.00"
+
+    assert marked(statement(rows)) == [(7,), (17,)]
+
+
+def test_breaks_close_together_mark_nothing() -> None:
+    rows = lines(20)
+    for at in (8, 10):
+        rows[at][2] = "99.00"
+
+    assert statement(rows).findings == ()
+
+
+def test_the_summary_says_what_was_checked() -> None:
+    said = summary_lines(statement(with_cell(lines(), 5, 2, "8.00")))
+
+    assert said[0].startswith("page 1, table p1-1, row 8: The balance does not add up:")
+    assert said[1] == (
+        "statement: 12 lines, each against the line before it: 10 follow, 1 does not, "
+        "1 could not be judged"
     )
-
-
-def test_a_row_that_may_not_be_counted_is_not_marked() -> None:
-    report = sound(
-        [
-            OPENING,
-            day(1, "a", "10.00", "90.00"),
-            day(2, "b", "20.00", "70.00"),
-            day(3, "c", "5.00", "70.00"),
-            day(4, "d", "5.00", "65.00"),
-            day(5, "e", "5.00", "60.00"),
-            *TAIL[1:],
-        ][:6]
+    assert said[2] == (
+        "could not be judged: page 1, row 3: the row before it is not a line read "
+        "in full"
     )
-
-    assert Why.LEFT_OUT in whys(report)
-
-
-def test_a_correction_row_is_not_marked() -> None:
-    report = sound(
-        [
-            OPENING,
-            day(1, "a", "10.00", "90.00"),
-            day(2, "b", "20.00", "70.00"),
-            day(3, "Correction of 02 Mar", "5.00", "80.00"),
-            day(4, "d", "5.00", "75.00"),
-            day(5, "e", "5.00", "70.00"),
-        ]
-    )
-
-    assert Why.CORRECTION in whys(report)
-
-
-def test_a_pending_heading_does_not_drop_the_booked_table() -> None:
-    booked = table([HEADINGS, OPENING, day(1, "a", "10.00", "90.00"), *[]])
-    report = check(
-        ("section_heading", "Pending transactions", 1),
-        table([["Date", "Details", "Amount"], ["09 Mar", "Hotel", "15.00"]]),
-        booked,
-    )
-
-    assert report.statement
-    assert report.lines == 1
-    assert "a table of pending transactions on page 1" in report.not_looked_at
-
-
-def test_a_table_that_was_not_read_is_named_when_nothing_is_judged() -> None:
-    report = check(table([["a", "b"]] * 3_000))
-
-    assert not report.statement
-    assert "tables that were not read: 1" in summary_lines(report)
-
-
-def test_a_last_balance_that_is_worked_out_is_not_called_printed() -> None:
-    rows = [*LINES, ["29 Mar", "Card (pending)", "7.00", "", ""]]
-
-    agreeing = check(*british(rows, closing="1,687.10"))
-    differing = check(*british(rows, closing="1,000.00"))
-
-    assert agreeing.notes == ()
-    assert agreeing.accounts[0].closing == "1687.10"
-    [note] = differing.notes
-    assert note.message.startswith(
-        "The last printed balance is 1,687.10 and the rows after it give 1,680.10;"
-    )
-
-
-def test_figures_are_written_with_the_mark_of_the_document() -> None:
-    rows = [
-        ["", "Alter Kontostand", "", "", "2.480,15"],
-        ["01.03.", "Miete", "318,40", "", "2.161,75"],
-        ["02.03.", "Miete", "0,75", "", "2.161,00"],
-        ["03.03.", "Miete", "1,00", "", "2.160,00"],
-        ["04.03.", "Miete", "1,00", "", "2.158,00"],
-        ["05.03.", "Miete", "1,00", "", "2.157,00"],
-    ]
-    head = ["Datum", "Verwendungszweck", "Soll", "Haben", "Saldo"]
-
-    [finding] = check(table([head, *rows])).findings
-
-    assert "2.160,00" in finding.message
-    assert "2.159,00" in finding.message
-    assert finding.expected == "2159.00"
+    assert said[-1].endswith("This is not accounting advice.")
 
 
 def test_one_line_is_said_as_one_line() -> None:
-    said = summary_lines(
-        check(table([HEADINGS, OPENING, day(1, "a", "1.00", "99.00")]))
-    )
+    said = summary_lines(statement([day(1, "a", "1.00", "999.00")]))
 
     assert said[0].startswith("statement: 1 line, ")
 
 
-def test_amounts_that_follow_the_other_way_round_are_not_marked() -> None:
-    rows = lines_of(20)
-    rows[8][2], rows[9][2] = rows[9][2], rows[8][2]
+def test_a_long_summary_says_how_many_more_could_not_be_judged() -> None:
+    pages = [table([HEADINGS, *lines(2)], page=page) for page in range(1, 6)]
 
-    report = sound([["", "Opening balance", "", "", "5000.00"], *rows])
-
-    assert Why.ORDER in whys(report)
+    assert "could not be judged: 2 more, named in the report" in summary_lines(
+        check(*pages)
+    )
 
 
 @pytest.mark.parametrize(
-    ("between", "why"),
+    "written",
     [
-        (day(3, "Brought back", "", "42.00"), Why.BALANCE_ONLY),
-        (day(3, "Pending: Hotel", "15.00", ""), Why.PENDING),
+        [text("Invoice 7\nTotal: 10.00")],
+        [table([["Qty", "Price"], ["1", "2.00"]])],
+        [table([["Date", "Balance"], ["01 Mar", "1.00"], ["02 Mar", "2.00"]])],
+        [table([["a", "b"]] * 3_000)],
     ],
+    ids=["text", "a_price_list", "daily_balances", "too_long_a_table"],
 )
-def test_a_break_across_such_a_row_is_not_marked(between: list[str], why: Why) -> None:
-    report = sound(
-        [
-            OPENING,
-            day(1, "a", "10.00", "90.00"),
-            day(2, "b", "20.00", "70.00"),
-            between,
-            day(4, "d", "5.00", "58.00"),
-            day(5, "e", "1.00", "57.00"),
-            day(6, "f", "1.00", "56.00"),
-            day(7, "g", "1.00", "55.00"),
-        ]
-    )
+def test_what_is_no_statement_is_not_judged(written: list[Block]) -> None:
+    report = check(*written)
 
-    assert why in whys(report)
+    assert not report.statement
+    assert summary_lines(report)[0].startswith("not judged as a statement:")
 
 
-def test_a_row_of_totals_between_lines_is_not_counted_as_a_line() -> None:
+def test_a_table_that_was_not_read_is_named() -> None:
+    report = check(table([["a", "b"]] * 3_000))
+
+    assert "tables that were not read: 1" in summary_lines(report)
+
+
+def test_amounts_whose_decimal_mark_nothing_shows_are_not_judged() -> None:
     rows = [
-        OPENING,
-        day(1, "a", "10.00", "90.00"),
-        day(2, "b", "20.00", "70.00"),
-        ["", "Total so far", "30.00", "", ""],
-        day(3, "c", "5.00", "65.00"),
+        ["01 Mar", "a", "1,000", "", "5,000"],
+        ["02 Mar", "b", "1,000", "", "4,000"],
     ]
 
-    said = summary_lines(check(table([HEADINGS, *rows])))
+    report = check(table([HEADINGS, *rows]))
 
-    assert said[0].startswith("statement: 3 lines, ")
+    assert "parts thousands or decimals" in report.reason
+
+
+@pytest.mark.parametrize(
+    "written", ["**6.00**", "1234567890123456789.00", "1.234.567", "9" * 50]
+)
+def test_amounts_of_odd_shapes_raise_nothing(written: str) -> None:
+    report = statement(with_cell(lines(), 5, 2, written))
+
+    assert report.reason != "it could not be checked"
+
+
+def test_a_hostile_document_takes_a_bounded_time() -> None:
+    wide = ["Date", "Out", "In", "Out", "In", "Balance"]
+    rows = [["01 Mar", "1.00", "", "", "", "2.00"]] * 1_900
+
+    started = time.perf_counter()
+    report = check(*[table([wide, *rows]) for _ in range(10)])
+
+    assert report.statement
+    assert time.perf_counter() - started < 30
+
+
+def test_a_document_of_too_many_rows_is_not_judged() -> None:
+    report = check(*[table([HEADINGS, *lines(1_900, 9_999_999)]) for _ in range(12)])
+
+    assert report.reason == "the document is too large to be judged"
+
+
+def test_an_error_inside_is_not_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_: object) -> None:
+        raise ZeroDivisionError
+
+    monkeypatch.setattr("slm_ocr.pipeline.financial.statement_check.reading_of", fail)
+
+    assert statement(lines()).reason == "it could not be checked"
+
+
+def test_one_column_of_debits_and_credits() -> None:
+    rows = [["Date", "Details", "Debit/Credit", "Balance"]]
+    rows += [
+        [f"0{n} Mar", "a", f"-{n}.00", f"{100 - n * (n + 1) // 2}.00"]
+        for n in range(1, 6)
+    ]
+
+    assert followed(check(table(rows))) == 4
+
+
+def test_a_last_column_with_few_figures_is_no_balance() -> None:
+    rows = [["a", "b", "c", "d"], ["01 Mar", "x", "10.00", ""]]
+    rows += [["02 Mar", "y", "10.00", ""], ["03 Mar", "z", "10.00", "1.00"]]
+
+    assert not check(table(rows)).statement
+
+
+def one_amount(rows: int, *, out: str = "") -> Block:
+    """Lines of one column of amounts, all but the sixth taking money out."""
+    body = [["Date", "Details", "Amount", "Balance"]]
+    balance = 1000
+    for n in range(1, rows + 1):
+        balance += n if n == 6 else -n
+        body.append([f"{n:02d} Mar", "a", f"{out}{n}.00", f"{balance:,}.00"])
+    return table(body)
+
+
+def test_an_amount_whose_side_nothing_says_is_not_marked() -> None:
+    report = check(one_amount(12))
+
+    assert report.findings == ()
+    assert Why.NO_SIDE in whys(report)
+
+
+def test_a_lost_sign_is_marked_where_other_amounts_are_signed() -> None:
+    [finding] = check(one_amount(12, out="-")).findings
+
+    assert (finding.rows, finding.fits) == ((7,), Fits.SIGN_OR_COLUMN)
+
+
+def test_long_text_full_of_labels_takes_a_bounded_time() -> None:
+    words = ("Closing balance " + "1 " * 90 + "\n") * 20_000
+
+    started = time.perf_counter()
+    report = statement(lines(), text(words))
+
+    assert report.reason == "the document is too large to be judged"
+    assert time.perf_counter() - started < 10

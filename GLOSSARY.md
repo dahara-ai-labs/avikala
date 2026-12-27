@@ -39,7 +39,7 @@ What a check says about one place in a result that a person should look at: whic
 _Avoid_: error, warning, issue, flag, alert
 
 **Note**:
-What a check says beside its findings: two figures that differ and may belong to different things, or a row that may be printed twice, for a person to compare. It is no fault and is not counted as one.
+What a check says beside its findings: two figures that differ and may belong to different things, or a row that may be printed twice, for a person to look at. It is no fault and is not counted as one.
 _Avoid_: soft finding, warning, remark
 
 **Correction**:

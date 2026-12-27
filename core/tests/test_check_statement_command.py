@@ -29,7 +29,7 @@ def test_a_sound_statement_exits_0_and_says_what_holds(
     report = json.loads(out.out)
     assert report["statement"]
     assert report["findings"] == []
-    assert "8 follow, 0 do not, 0 could not be judged" in out.err
+    assert "7 follow, 0 do not, 1 could not be judged" in out.err
 
 
 def test_a_fault_exits_3_and_names_its_line(

@@ -222,7 +222,7 @@ The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/
 
 ## Tables as a grid, and their checks
 
-Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike. The [statement check](statement-check.md), `slm-ocr check --kind statement`, is such a check: it says whether the balances of a bank or card statement add up.
+Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike. The [statement check](statement-check.md), `slm-ocr check --kind statement` (experimental), is such a check: it says whether the balances of a bank or card statement add up.
 
 ```python
 from slm_ocr.pipeline.table_check import check_result

@@ -152,8 +152,9 @@ def _parser() -> argparse.ArgumentParser:
         "--kind",
         choices=["tables", "statement"],
         default="tables",
-        help="tables (the default) checks each table by itself; statement checks "
-        "whether a bank or card statement adds up, line by line",
+        help="tables (the default) checks each table by itself; statement "
+        "(experimental) checks whether a bank or card statement adds up, line by "
+        "line",
     )
     check.set_defaults(run=_check)
 

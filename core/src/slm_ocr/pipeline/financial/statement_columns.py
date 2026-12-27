@@ -3,7 +3,7 @@
 The date, the balance and a column that says which side an amount is on are
 found by their headings or by what they hold. Every other column with figures of
 money in it is one that may move the balance. A heading suggests how, and the
-running balances prove it (``statement_check``), in whatever words the table is
+running balances prove it (``statement_chain``), in whatever words the table is
 headed.
 """
 
@@ -35,19 +35,12 @@ class Columns:
     header_rows: int
     count: int
     date: int
-    balance: int | None
+    balance: int
     money: tuple[tuple[int, Heading], ...]
     """Each column of figures that may move the balance."""
 
     mark: int | None = None
     balance_mark: int | None = None
-
-
-class NotAStatementTableError(Exception):
-    def __init__(self, *, schedule: bool = False, quantities: bool = False) -> None:
-        super().__init__()
-        self.schedule = schedule
-        self.quantities = quantities
 
 
 _ROLES = {"out": Heading.OUT, "in": Heading.IN, "amount": Heading.AMOUNT}
@@ -151,11 +144,6 @@ def columns_of(
     roles, header_rows = _headings(rows, mark)
     if not roles and before is not None and before.count == table.column_count:
         return _continued(before, rows, mark)
-    headings = " ".join(cell.text.lower() for row in rows[:header_rows] for cell in row)
-    if "interest" in headings and ("principal" in headings or "capital" in headings):
-        raise NotAStatementTableError(schedule=True)
-    if words.NOT_A_STATEMENT.search(headings):
-        raise NotAStatementTableError(quantities=True)
 
     def of(role: str) -> list[int]:
         return sorted(column for column, held in roles.items() if held == role)
@@ -188,12 +176,8 @@ def columns_of(
         if 2 * money[columns[-1]] > dated:
             balance = columns[-1]
     columns = [column for column in columns if column != balance]
-    named = bool(of("balance") or headed)
-    if balance is not None and not columns:
-        # A list of balances, as of each day's end, with no transaction of its
-        # own.
-        raise NotAStatementTableError
-    if not columns or not (named or balance is not None):
+    # A list of balances, as of each day's end, has no transaction of its own.
+    if not columns or balance is None:
         return None
     return Columns(
         header_rows=header_rows,

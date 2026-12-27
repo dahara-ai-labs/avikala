@@ -33,7 +33,7 @@ nav:
   - Home: index.md
   - The pipeline: pipeline.md
   - Checking the tables: table-check.md
-  - Checking a statement: statement-check.md
+  - Checking a statement (experimental): statement-check.md
   - Kubernetes target:
       - kubernetes.md
       - api.md

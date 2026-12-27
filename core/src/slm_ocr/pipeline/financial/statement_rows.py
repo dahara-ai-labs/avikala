@@ -1,63 +1,31 @@
-"""The rows of one table of transactions: lines, balances carried into it, and
-rows that state a figure and are no transaction."""
+"""The rows of a table of transactions.
 
-import re
+A row is a **line** only if it is read in full: a balance, exactly one amount and
+nothing in them that cannot be read. No word of a row is needed to say so.
+"""
+
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from enum import StrEnum
 
-from slm_ocr.pipeline.financial import words
 from slm_ocr.pipeline.financial.money import (
     Amount,
     decimals_of,
     figure_of,
-    is_ambiguous,
     read_amount,
 )
-from slm_ocr.pipeline.financial.statement_columns import Columns, Heading, is_day
+from slm_ocr.pipeline.financial.statement_columns import Columns, is_day
 from slm_ocr.pipeline.numbers import is_blank
-from slm_ocr.pipeline.table_grid import Cell
+from slm_ocr.pipeline.table_grid import Cell, Table
 
-_SIDES = {
-    "CR": "CR",
-    "C": "CR",
-    "H": "CR",
-    "BIJ": "CR",
-    "DR": "DR",
-    "D": "DR",
-    "S": "DR",
-    "AF": "DR",
+_SIGNS = {
+    **dict.fromkeys(("CR", "C", "H", "BIJ"), 1),
+    **dict.fromkeys(("DR", "D", "S", "AF"), -1),
 }
-_SIGNS = {"CR": 1, "DR": -1}
-# Decimals that a rate is written with, and money is not.
+# A column whose figures have mostly so many decimals is of rates, not of money.
 _RATE_DECIMALS = 4
 _MAX_LABEL = 200
-
-
-class RowKind(StrEnum):
-    LINE = "line"
-    START = "start"
-    """A balance that the lines after it go on from: opening or carried."""
-
-    CLOSE = "close"
-    """A closing balance."""
-
-    TOTAL = "total"
-    BALANCE = "balance"
-    """A balance with no amount and no label that says what it is."""
-
-    BREAK = "break"
-    """Words after which the lines may be of something else."""
-
-
-class Label(StrEnum):
-    OPENING = "opening"
-    CARRY = "carry"
-    CLOSING = "closing"
-    TOTAL_IN = "total_in"
-    TOTAL_OUT = "total_out"
 
 
 @dataclass(frozen=True)
@@ -94,38 +62,38 @@ class Figure:
 
 @dataclass(frozen=True)
 class Row:
-    kind: RowKind
     number: int
     """1 for the table's first row."""
 
+    balance: Balance | None = None
     figures: tuple[Figure, ...] = ()
     """Its amounts that are not zero."""
 
-    balance: Balance | None = None
-    balance_unreadable: bool = False
-    unreadable: bool = False
-    """An amount of it could not be read."""
+    unread: bool = False
+    """A figure of it could not be read."""
 
-    doubtful: bool = False
-    """It may be a row of totals and no transaction."""
-
+    dated: bool = False
     label: str = ""
-    brought: bool = False
-    """A balance brought or carried forward."""
+    """Its words."""
 
-    pending: bool = False
-    correction: bool = False
-    """It corrects or reverses another."""
+    text: str = ""
+    """All its cells, to tell a row printed twice."""
 
-    date: str = ""
-    currency: str = ""
-    """The one sign or code written with its figures."""
+    @property
+    def full(self) -> bool:
+        return self.balance is not None and len(self.figures) == 1 and not self.unread
+
+    @property
+    def amounts(self) -> bool:
+        """It has an amount, so that it may be a transaction."""
+        return bool(self.figures) or self.unread
 
 
-def balance_of(amount: Amount) -> Balance:
+def _balance(amount: Amount, side: str = "") -> Balance:
+    mark = side or amount.mark
     signed = None
-    if amount.mark:
-        signed = abs(amount.value) if amount.mark == "CR" else -abs(amount.value)
+    if mark:
+        signed = abs(amount.value) if mark == "CR" else -abs(amount.value)
     return Balance(signed, amount.value)
 
 
@@ -133,17 +101,21 @@ def finer(written: str, amount: Amount, usual: int, mark: str | None) -> bool:
     """Whether it is certainly written finer than the money beside it, as an
     amount with the mark of a footnote joined to it can be: ``1,200`` and a
     raised ``2`` come out as ``1,2002``. While no decimal mark is known, a figure
-    that may have thousands parted is not."""
-    sure = mark is not None or not is_ambiguous(written)
-    return sure and decimals_of(amount) > max(usual, 2)
+    that may yet be one with its thousands parted is not."""
+    if decimals_of(amount) <= max(usual, 2):
+        return False
+    other = None if mark else read_amount(written, ",")
+    return other is None or decimals_of(other) > max(usual, 2)
 
 
 class Reader:
-    """Reads the rows of a table whose columns are known."""
+    """Reads every row of a table, one ``Row`` each."""
 
     def __init__(
-        self, columns: Columns, rows: Sequence[list[Cell]], mark: str | None
-    ) -> None:
+        self, table: Table, columns: Columns, rows: Sequence[Sequence[Cell]],
+        mark: str | None,
+    ) -> None:  # fmt: skip
+        self.table = table
         self.columns = columns
         self.mark = mark
         self.figures: list[str] = []
@@ -170,126 +142,56 @@ class Reader:
         )
         self.usual = max(counts, key=lambda each: (counts[each], each), default=2)
 
-    def read(self, row: list[Cell], *, headings_again: bool) -> Row | None:
-        """What a row is; ``None`` for one that states nothing."""
-        if headings_again:
-            return Row(RowKind.BREAK, row[0].row + 1)
+    def read(self, number: int, row: Sequence[Cell]) -> Row:
         columns = self.columns
         amounts: dict[int, Amount] = {}
-        unreadable: set[int] = set()
+        unread = False
         labels: list[str] = []
-        date = ""
         for cell in row:
-            if is_blank(cell.text):
+            dated_cell = cell.column == columns.date and is_day(cell.text)
+            if dated_cell or is_blank(cell.text):
                 continue
-            if cell.column == columns.date and is_day(cell.text):
-                date = cell.text
-            elif cell.column in (columns.mark, columns.balance_mark):
+            if cell.column in (columns.mark, columns.balance_mark):
                 continue
-            elif cell.column in self.wanted:
-                written = figure_of(cell)
-                amount = read_amount(written, self.mark)
-                rate = cell.column in self.rates
-                if amount and (
-                    rate or not finer(written, amount, self.usual, self.mark)
-                ):
-                    amounts[cell.column] = amount
-                    self.figures.append(written)
-                elif cell.column_span == 1 and any(map(str.isdigit, cell.text)):
-                    unreadable.add(cell.column)
-                else:
-                    labels.append(cell.text)
+            if cell.column not in self.wanted:
+                labels.append(cell.text)
+                continue
+            written = figure_of(cell)
+            amount = read_amount(written, self.mark)
+            if amount and (
+                cell.column in self.rates
+                or not finer(written, amount, self.usual, self.mark)
+            ):
+                amounts[cell.column] = amount
+                self.figures.append(written)
+            elif cell.column_span == 1 and any(map(str.isdigit, cell.text)):
+                unread = True
             else:
                 labels.append(cell.text)
-        label = " ".join(labels)[:_MAX_LABEL]
         balance = None
         if columns.balance in amounts:
-            written = amounts.pop(columns.balance)
-            side = self._side(row, columns.balance_mark)
-            balance = balance_of(written)
-            if side:
-                balance = balance_of(Amount(written.value, side))
-        number = row[0].row + 1
-        kind = label_of(label) if label else None
-        if kind in (Label.OPENING, Label.CARRY, Label.CLOSING):
-            if balance is None and len(amounts) == 1:
-                # With no column of balances it stands among the amounts.
-                [(_, amount)] = amounts.items()
-                balance = balance_of(amount)
-            return Row(
-                RowKind.CLOSE if kind is Label.CLOSING else RowKind.START,
-                number,
-                balance=balance,
-                label=label,
-                brought=kind is Label.CARRY,
-            )
-        side = _SIGNS.get(self._side(row, columns.mark), 0)
-        figures = tuple(
-            Figure(column, amount.value, side or _SIGNS.get(amount.mark, 0))
-            for column, amount in sorted(amounts.items())
-            if amount.value
-        )
-        moving = unreadable - {columns.balance}
-        if not figures and not moving:
-            if balance is not None:
-                return Row(RowKind.BALANCE, number, balance=balance, label=label)
-            # Words across the columns, or that name an account or a currency.
-            spanning = any(c.column_span > 1 and not is_blank(c.text) for c in row)
-            if not date and label and (spanning or words.NEW_PART.search(label)):
-                return Row(RowKind.BREAK, number)
-            return None
-        headings = dict(columns.money)
-        sides = {headings.get(figure.column) for figure in figures}
-        total = bool(words.NAMES_A_TOTAL.search(label)) or bool(
-            words.TOTAL_ROW.fullmatch(words.normalised(label))
-        )
-        both = {Heading.OUT, Heading.IN} <= sides
-        if not date and (total or both):
-            return Row(RowKind.TOTAL, number, figures, balance=balance, label=label)
-        pending = bool(words.PENDING.search(label))
-        currencies = {amount.currency for amount in amounts.values()} - {""}
+            side = self._side(number, columns.balance_mark)
+            balance = _balance(amounts.pop(columns.balance), side)
+        side = _SIGNS.get(self._side(number, columns.mark), 0)
+        date = self.table.at(number - 1, columns.date)
         return Row(
-            RowKind.LINE,
             number,
-            figures,
-            balance=balance,
-            balance_unreadable=columns.balance in unreadable,
-            unreadable=bool(moving),
-            # With neither a date nor a balance it may be a total.
-            doubtful=total or both or pending or (not date and balance is None),
-            label=f"{date} {label}".strip().lower(),
-            pending=pending,
-            correction=bool(words.CORRECTION.search(label)),
-            date=date,
-            currency=currencies.pop() if len(currencies) == 1 else "",
+            balance,
+            tuple(
+                Figure(column, amount.value, side or _SIGNS.get(amount.mark, 0))
+                for column, amount in sorted(amounts.items())
+                if amount.value
+            ),
+            unread,
+            date is not None and is_day(date.text),
+            " ".join(labels)[:_MAX_LABEL],
+            " ".join(cell.text for cell in row)[:_MAX_LABEL],
         )
 
-    def _side(self, row: list[Cell], column: int | None) -> str:
-        """``CR`` or ``DR`` as the cell of ``column`` says it, or empty."""
-        written = next(
-            (cell.text.strip(" .").upper() for cell in row if cell.column == column),
-            "",
-        )
-        return _SIDES.get(written, "")
-
-
-_LABELS = {
-    Label.OPENING: words.OPENING,
-    Label.CARRY: words.CARRY,
-    Label.CLOSING: words.CLOSING,
-    Label.TOTAL_IN: words.TOTAL_IN,
-    Label.TOTAL_OUT: words.TOTAL_OUT,
-}
-_WHOLE_LABEL = {
-    label: re.compile(rf"(?:your |the )?(?:{pattern}){words.FILLER.pattern}")
-    for label, pattern in _LABELS.items()
-}
-
-
-def label_of(text: str) -> Label | None:
-    """What a whole label or heading of a cell names."""
-    name = words.normalised(text)
-    return next(
-        (label for label, pattern in _WHOLE_LABEL.items() if pattern.fullmatch(name)),
-        None,
-    )
+    def _side(self, number: int, column: int | None) -> str:
+        """What a column of marks says on a row."""
+        cell = None if column is None else self.table.at(number - 1, column)
+        side = "" if cell is None else cell.text.strip(" .").upper()
+        if column == self.columns.balance_mark and side:
+            return "CR" if _SIGNS.get(side, 0) > 0 else "DR"
+        return side

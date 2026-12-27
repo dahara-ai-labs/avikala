@@ -1,5 +1,5 @@
-"""Figures that a document states outside the tables of transactions, under a
-label: in its text, or in a box of its own. They are only ever compared."""
+"""Opening and closing balances that a document states under a label, in its text,
+in a box of its own or in a row of a table. They are only ever compared."""
 
 import re
 from collections.abc import Iterator
@@ -10,31 +10,22 @@ from slm_ocr.pipeline.financial import words
 from slm_ocr.pipeline.financial.content import Place
 from slm_ocr.pipeline.financial.money import figure_of, read_amount
 from slm_ocr.pipeline.financial.report import NoteKind
-from slm_ocr.pipeline.financial.statement_rows import Label, finer, label_of
-from slm_ocr.pipeline.numbers import is_blank
+from slm_ocr.pipeline.financial.statement_rows import finer
 from slm_ocr.pipeline.table_grid import Cell, Table
 
 _MAX_TEXT_LINE = 200
-_KINDS = {
-    Label.OPENING: NoteKind.OPENING_BALANCE,
-    Label.CLOSING: NoteKind.CLOSING_BALANCE,
-    Label.TOTAL_IN: NoteKind.TOTAL_IN,
-    Label.TOTAL_OUT: NoteKind.TOTAL_OUT,
-}
-# In text, where a bare "balance" or "report" is a word like any other.
+_PATTERNS = (
+    (NoteKind.OPENING_BALANCE, words.OPENING),
+    (NoteKind.CLOSING_BALANCE, words.CLOSING),
+)
+# In text a label stands alone: a bare word such as "balance" is no label.
 _TEXT_LABEL = re.compile(
     "|".join(
-        rf"(?P<{name}>(?<![a-zà-ÿ])(?:{pattern})(?![a-zà-ÿ]))"
-        for name, pattern in (
-            ("vague", words.VAGUE),
-            (Label.OPENING, words.OPENING),
-            (Label.CLOSING, words.CLOSING),
-            (Label.TOTAL_IN, words.TOTAL_IN),
-            (Label.TOTAL_OUT, words.TOTAL_OUT),
-        )
+        rf"(?P<{kind}>(?<![a-zà-ÿ])(?:{pattern})(?![a-zà-ÿ]))"
+        for kind, pattern in _PATTERNS
     )
 )
-_VAGUE = re.compile(words.VAGUE)
+_LABELS = tuple((kind, re.compile(pattern)) for kind, pattern in _PATTERNS)
 _CURRENCY = r"(?:[$€£₹]|EUR|GBP|USD|INR|CHF|Rs\.?)"
 # An amount written with its cents, so that no account number or day is one.
 _AMOUNT = re.compile(
@@ -52,9 +43,7 @@ _AMOUNT = re.compile(
 
 @dataclass(frozen=True)
 class Stated:
-    kind: NoteKind | None
-    """``None`` where the words do not say which figure it is."""
-
+    kind: NoteKind
     value: Decimal
     mark: str
     """``CR``, ``DR`` or empty."""
@@ -65,20 +54,18 @@ class Stated:
     place: Place
     row: int | None = None
     column: int | None = None
-    heading: str = ""
-    """The heading it stands under."""
-
-    apart: bool = False
-    """Its box is headed as something else."""
 
 
-def of_something_else(text: str) -> bool:
-    """Whether a heading says that what is under it is not the account's."""
-    return bool(words.SOMETHING_ELSE.search(text[:_MAX_TEXT_LINE]))
+def label_of(text: str) -> NoteKind | None:
+    """Which balance ``text``, as a whole, names."""
+    name = words.normalised(text)
+    if not name:
+        return None
+    return next((kind for kind, said in _LABELS if said.fullmatch(name)), None)
 
 
-def _stated(
-    kind: NoteKind | None,
+def stated(
+    kind: NoteKind,
     written: str,
     label: str,
     place: Place,
@@ -90,50 +77,33 @@ def _stated(
     return Stated(kind, amount.value, amount.mark, label.strip(" :"), place)
 
 
-def in_text(place: Place, text: str, mark: str | None) -> Iterator[Stated | None]:
-    """The figure that each label in the lines of ``text`` states; ``None`` for a
-    label with no figure that can be read."""
-    lines = [line.strip() for line in text.split("\n")]
-    for number, line in enumerate(lines):
-        lower = line.lower()
-        if len(line) > _MAX_TEXT_LINE or len(lower) != len(line):
-            continue
-        found = list(_TEXT_LABEL.finditer(lower))
-        read_to = 0
-        for at, label in enumerate(found):
-            end = found[at + 1].start() if at + 1 < len(found) else len(line)
-            written = _amount_after(lines, number, line[label.end() : end])
-            # Words before a label make it part of a sentence.
-            before = line[read_to : label.start()].rstrip()
-            apart = before.endswith(("·", "•", "|", "\u2013", "\u2014"))
-            read_to = label.end()
-            if written is None or not (apart or _only_filler(before)):
-                yield None
-                continue
-            read_to += written[1]
-            name = str(label.lastgroup)
-            kind = None if name == "vague" else _KINDS[Label(name)]
-            said = line[label.start() : label.end()]
-            yield _stated(kind, written[0], said, place, mark)
-
-
 def _only_filler(text: str) -> bool:
     name = words.normalised(text)
     return not name or words.FILLER.fullmatch(" " + name) is not None
 
 
-def _amount_after(lines: list[str], number: int, rest: str) -> tuple[str, int] | None:
-    """The amount that ``rest`` of a line states for the label before it, or the
-    line under it, and how much of ``rest`` it takes."""
-    # Dates give way to spaces, so that no figure of one is an amount.
-    searched = words.DATES.sub(lambda date: " " * len(date[0]), rest)
-    amount = _AMOUNT.search(searched)
-    if amount and _only_filler(rest[: amount.start()]):
-        return amount[0], amount.end()
-    below = lines[number + 1] if number + 1 < len(lines) else ""
-    if _only_filler(rest) and _AMOUNT.fullmatch(below):
-        return below, 0
-    return None
+def in_text(place: Place, text: str, mark: str | None) -> Iterator[Stated | None]:
+    """The figure after each label in the lines of ``text``, or on the line under
+    it; ``None`` for a label with none."""
+    lines = [line.strip() for line in text.split("\n")]
+    for number, line in enumerate(lines):
+        lower = line.lower()
+        if len(line) > _MAX_TEXT_LINE or len(lower) != len(line):
+            continue
+        for label in _TEXT_LABEL.finditer(lower):
+            rest = line[label.end() :]
+            # Dates give way to spaces, so that no figure of one is an amount.
+            searched = words.DATES.sub(lambda date: " " * len(date[0]), rest)
+            amount = _AMOUNT.search(searched)
+            if amount and _only_filler(rest[: amount.start()]):
+                written = amount[0]
+            else:
+                below = lines[number + 1] if number + 1 < len(lines) else ""
+                alone = _only_filler(rest) and _AMOUNT.fullmatch(below)
+                written = below if alone else ""
+            kind = NoteKind(str(label.lastgroup))
+            said = line[label.start() : label.end()]
+            yield stated(kind, written, said, place, mark)
 
 
 def in_table(
@@ -141,53 +111,23 @@ def in_table(
 ) -> Iterator[Stated]:
     """The figures of a table of labels and their figures, side by side or one
     under the other."""
-    head = [cell for cell in rows[0] if not is_blank(cell.text)] if rows else []
-    title = head[0].text if len(head) == 1 else table.caption
-    apart = of_something_else(title)
     for row in rows:
         for cell in row:
-            name = words.normalised(cell.text)
-            label = label_of(cell.text)
-            vague = _VAGUE.fullmatch(name) is not None
-            if not vague and label not in _KINDS:
+            if (kind := label_of(cell.text)) is None:
                 continue
-            value = _beside(table, row, cell, mark)
-            if value is None:
-                continue
-            kind = None if vague or label is None else _KINDS[label]
-            found = _stated(kind, figure_of(value), cell.text, place, mark)
-            if found:
-                yield Stated(
-                    found.kind,
-                    found.value,
-                    found.mark,
-                    found.label,
-                    place,
-                    value.row + 1,
-                    value.column + 1,
-                    apart=apart,
-                )
-
-
-def _beside(
-    table: Table, row: list[Cell], label: Cell, mark: str | None
-) -> Cell | None:
-    """The first figure to the right of a label, and else the one under it."""
-    right = next(
-        (
-            other
-            for other in row
-            if other.column > label.column and read_amount(figure_of(other), mark)
-        ),
-        None,
-    )
-    if right and any(
-        label.column < other.column < right.column and label_of(other.text)
-        for other in row
-    ):
-        right = None
-    below = table.at(label.row + label.row_span, label.column)
-    return next(
-        (c for c in (right, below) if c and read_amount(figure_of(c), mark)),
-        None,
-    )
+            right = next((c for c in row if c.column > cell.column), None)
+            below = table.at(cell.row + cell.row_span, cell.column)
+            for value in (right, below):
+                if value is None:
+                    continue
+                if found := stated(kind, figure_of(value), cell.text, place, mark):
+                    yield Stated(
+                        kind,
+                        found.value,
+                        found.mark,
+                        found.label,
+                        place,
+                        value.row + 1,
+                        value.column + 1,
+                    )
+                    break
