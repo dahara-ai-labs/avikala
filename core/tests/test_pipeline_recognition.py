@@ -512,6 +512,14 @@ async def test_the_strict_simulator_accepts_each_profiles_requests(
             EngineRecogniser(to_engine, load_profile(name)), crop, kind, element_type
         )
 
+    if name == "paddleocr-vl-1.8" and kind is RecognitionKind.TABLE:
+        # What Echo answers is no table in OTSL, so an answer came and was read
+        # as one: a refused request fails with the engine's status instead.
+        assert found == RecognitionFailure(
+            message="the recogniser's table cannot be read: it has no table token",
+            attempts=1,
+        )
+        return
     assert isinstance(found, RecognisedText)
     # Echo answers with what it was sent.
     assert "data:image/png;base64," in found.text
