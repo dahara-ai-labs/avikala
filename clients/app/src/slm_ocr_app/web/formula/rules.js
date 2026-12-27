@@ -9,16 +9,48 @@ export const MOST_LATEX = 5000;
 // The most groups inside one another.
 const MOST_DEPTH = 40;
 
-// A command that defines another could make a short formula a very long one.
-const DEFINES = new Set(
-  "def gdef edef xdef let futurelet newcommand renewcommand providecommand newenvironment renewenvironment global long DeclareMathOperator".split(
-    " ",
+/** @param {string} names @param {(name: string) => string} why */
+const refused = (names, why) =>
+  names.split(" ").map((name) => /** @type {[string, string]} */ ([name, why(name)]));
+
+const uses = (/** @type {string} */ what) => (/** @type {string} */ name) =>
+  `It uses \\${name}, which ${what}.`;
+
+/**
+ * The commands that are not drawn, and why. Every command of Temml is here, or
+ * drawn without its pull (`macros`), or known to be harmless: a test sorts them.
+ */
+export const REFUSED = new Map([
+  // What could put a part of a formula on top of other words, its own or not.
+  ...refused(
+    "raise lower raisebox rule kern mkern mskip hskip hspace @hspace @hspacer tmspace smash llap rlap clap mathllap mathrlap mathclap above reflectbox",
+    uses("moves or overlaps what is written"),
   ),
-);
-// Commands that are not drawn: `\label` gives a part of the page an ID and `\ref`
-// makes a link, both named by the document; `\cancelto` draws with a picture the
-// policy does not allow; `\sideset` writes a style the policy refuses (C311).
-const NOT_DRAWN = new Set(["label", "ref", "eqref", "cancelto", "sideset"]);
+  // What leaves a part of what was read unseen.
+  ...refused(
+    "phantom hphantom vphantom mathchoice TextOrMath @firstoftwo @secondoftwo @ifnextchar @ifstar",
+    uses("leaves part of what is written unseen"),
+  ),
+  ...refused(
+    "colorbox fcolorbox cancel bcancel xcancel sout cancelto",
+    uses("paints over or behind what is written"),
+  ),
+  // A command that defines another could make a short formula a very long one.
+  ...refused(
+    "def gdef edef xdef let futurelet newcommand renewcommand providecommand newenvironment renewenvironment global long DeclareMathOperator definecolor",
+    () => "It defines commands of its own, which the app does not run.",
+  ),
+  // `\label` gives a part of the page an ID and `\ref` makes a link, both named
+  // by the document; `\sideset` writes a style the policy refuses (C311); the
+  // rest make links, pictures, names, or any character at all.
+  ...refused(
+    "label ref eqref sideset href url includegraphics class id style data char @char",
+    uses("the app does not draw"),
+  ),
+]);
+
+// A row's space that pulls the next row up into it.
+const PULLED_UP = /\\\\\*?\s*\[\s*-/;
 
 // A command, or an escaped character, which opens and closes nothing; a brace; or
 // the mark of a comment.
@@ -40,23 +72,27 @@ export function problem(latex) {
     if (brace === "{") depth += 1;
     if (brace === "}") depth -= 1;
     if (depth > MOST_DEPTH) return "It is nested too deeply to draw.";
-    if (command && DEFINES.has(command))
-      return "It defines commands of its own, which the app does not run.";
-    if (command && NOT_DRAWN.has(command))
-      return `It uses \\${command}, which the app does not draw.`;
+    const why = command && REFUSED.get(command);
+    if (why) return why;
   }
+  if (PULLED_UP.test(latex)) return "It moves its rows over one another.";
   return null;
 }
 
 /**
  * Temml's table of macros, a new one for each formula as it writes into it: `\pmb`
- * draws the same symbols in bold, and `\sideset` is refused (C311).
+ * draws the same symbols in bold, `\sideset` is refused (C311), and a negative
+ * space is left out, so that nothing is pulled over what stands before it.
  *
  * @returns {Record<string, string>}
  */
 export const macros = () => ({
   "\\pmb": "\\boldsymbol{#1}",
   "\\sideset": "\\slmNoSideset",
+  "\\!": "",
+  "\\negthinspace": "",
+  "\\negmedspace": "",
+  "\\negthickspace": "",
 });
 
 /**

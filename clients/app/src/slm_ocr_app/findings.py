@@ -50,8 +50,8 @@ from slm_ocr.pipeline.table_check import (
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.pipeline.tables import tables_of
 from slm_ocr.result import Element as Read
-from slm_ocr.result import Result
-from slm_ocr_app.content import by_page, page_of, uncollected
+from slm_ocr.result import ElementType, Result, TextFormat
+from slm_ocr_app.content import MARKED, by_page, page_of, uncollected
 from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
 from slm_ocr_app.shapes import Check as CheckShape
 from slm_ocr_app.shapes import (
@@ -139,8 +139,12 @@ class Grid:
     block: int
     table: Table | None
     """Its rows and cells, counted from 0; ``None`` if it was not read as a
-    grid: its element failed, its text is no table or is too large, or it is part
-    of the text of a page read whole."""
+    grid: its element failed, its text is no table or is too large, it is part
+    of the text of a page read whole, or it is ``marked``."""
+    marked: bool = False
+    """Whether its HTML has raised, lowered or struck text, which a grid's text
+    runs into the figure beside it, so that 10 to the sixth reads 106 (issue
+    #319). Until a cell keeps such marks, no figure of it is judged."""
 
 
 @dataclass(frozen=True)
@@ -189,7 +193,7 @@ def subject(result: Result) -> Subject:
         number
         for number, of_page in enumerate(elements, 1)
         if any(
-            one.layout_label is None and one.bounding_box == (0, 0, 1, 1)
+            one.layout_label is None and one.type is ElementType.OTHER
             for one in of_page
         )
     ]
@@ -199,16 +203,23 @@ def subject(result: Result) -> Subject:
         for element in pages[number - 1].elements
         if element.whole_page
     }
-    tables = [
-        # A table in the text of a page read whole is not looked into (C325).
-        Grid(
-            found.element.page,
-            found.element.id,
-            1,
-            None if found.element.id in whole else found.table,
+    tables: list[Grid] = []
+    for found in tables_of(result):
+        element = found.element
+        marked = element.text_format is not TextFormat.MARKDOWN and bool(
+            MARKED.search(element.text or "")
         )
-        for found in tables_of(result)
-    ]
+        # A table in the text of a page read whole is not looked into (C325).
+        unread = marked or element.id in whole
+        tables.append(
+            Grid(
+                element.page,
+                element.id,
+                1,
+                None if unread else found.table,
+                marked,
+            )
+        )
     return Subject(pages, tables, may_be_whole)
 
 
@@ -287,8 +298,19 @@ def _said(message: str | None) -> str:
     return f"{said}." if said else "no reason was given."
 
 
+def _page_not_read(element: Element) -> bool:
+    """Whether the element stands for a whole page of which nothing was read:
+    one that failed to be read whole, or on which no region was found."""
+    return (
+        element.status == "failed"
+        and element.type == "other"
+        and element.label is None
+        and element.box == [0, 0, 1, 1]
+    )
+
+
 def _not_read(page: int, element: Element) -> Found:
-    what = "page" if element.whole_page else "part"
+    what = "page" if _page_not_read(element) else "part"
     return Found(
         kind="failed",
         rule="not_read",
@@ -414,18 +436,15 @@ def _of_totals(grid: Grid, table: Table, checked: TableChecked) -> Iterator[Foun
         yield _not_judged(grid, totals)
 
 
-def _whole_pages(subject: Subject, status: str) -> list[str]:
-    """The numbers of the pages that are one element of this status."""
+def _pages_that(subject: Subject, are: Callable[[Element], object]) -> list[str]:
+    """The numbers of the pages that have an element of which ``are`` holds."""
     numbers = subject.may_be_whole
     if numbers is None:
         numbers = range(1, len(subject.pages) + 1)
     return [
         str(number)
         for number in numbers
-        if any(
-            one.whole_page and one.status == status
-            for one in subject.pages[number - 1].elements
-        )
+        if any(are(one) for one in subject.pages[number - 1].elements)
     ]
 
 
@@ -440,11 +459,11 @@ def _pages_were(subject: Subject, numbers: Sequence[str]) -> str:
 
 def _pages_not_looked_at(subject: Subject) -> Iterator[str]:
     """Which pages no table check looks at, and why, in words."""
-    if whole := _whole_pages(subject, "succeeded"):
+    if whole := _pages_that(subject, lambda one: one.whole_page):
         which = _pages_were(subject, whole)
         yield f"{which} read whole, and this check does not look into such text."
     # A page of which nothing was read: whatever tables it has are not here.
-    if unread := _whole_pages(subject, "failed"):
+    if unread := _pages_that(subject, _page_not_read):
         which = _pages_were(subject, unread)
         them = "it" if len(unread) == 1 else "them"
         yield f"{which} not read, so no table on {them} was checked."
@@ -460,29 +479,49 @@ def _among_other_text(element: Element) -> bool:
 def _not_checked(grid: Grid, element: Element) -> Found:
     """That the table, or tables, of an element were not looked at."""
     among = _among_other_text(element)
+    if among:
+        rule, reason = (
+            "table_among_text",
+            "The tables in this part were not checked: the check does not look into "
+            "a table that stands among other text.",
+        )
+    elif grid.marked:
+        rule, reason = (
+            "table_marked",
+            "This table was not checked: it has raised, lowered or struck text, "
+            "which would be read as part of its figures.",
+        )
+    else:
+        rule, reason = (
+            "table_not_read",
+            "This table was not checked: it could not be read as rows and columns.",
+        )
     return Found(
         kind="could_not_be_judged",
-        rule="table_among_text" if among else "table_not_read",
-        reason="The tables in this part were not checked: the check does not look "
-        "into a table that stands among other text."
-        if among
-        else "This table was not checked: it could not be read as rows and columns.",
+        rule=rule,
+        reason=reason,
         page=grid.page,
         element=grid.element,
         block=None if among or not element.blocks else grid.block,
     )
 
 
-def _tables_not_looked_at(unread: int, among: int, checked: int) -> Iterator[str]:
+def _tables_not_looked_at(
+    unread: int, marked: int, among: int, checked: int
+) -> Iterator[str]:
     """How many tables were not looked at, and why, in words."""
     if unread:
         those = "1 table" if unread == 1 else f"{unread} tables"
         was = "it was" if unread == 1 else "they were"
         yield f"{those} could not be read, so {was} not checked."
+    if marked:
+        those = "1 table has" if marked == 1 else f"{marked} tables have"
+        was = "it was" if marked == 1 else "they were"
+        yield f"{those} raised, lowered or struck text, so {was} not checked."
     if among:
         parts = "1 part holds" if among == 1 else f"{among} parts hold"
         yield f"{parts} tables among other text, and they were not checked."
-    if (unread or among) and checked:
+    if (unread or marked or among) and checked:
         yield "The other tables were checked."
 
 
@@ -493,7 +532,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     # Looked up only for a table that was not checked, page by page.
     pages: dict[int, dict[str, Element]] = {}
     found: list[Found] = []
-    unread = among = read = 0
+    unread = marked = among = read = 0
     for grid in subject.tables:
         checked = None
         if grid.table is not None:
@@ -511,6 +550,8 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
                 continue  # Said for its page.
             if element.status != "failed" and _among_other_text(element):
                 among += 1
+            elif grid.marked:
+                marked += 1
             else:
                 unread += 1
             if element.status != "failed":  # A failed one is already a finding.
@@ -522,7 +563,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
 
     not_looked_at = [
         *_pages_not_looked_at(subject),
-        *_tables_not_looked_at(unread, among, read),
+        *_tables_not_looked_at(unread, marked, among, read),
     ]
     return Answer(found, " ".join(not_looked_at) or None)
 

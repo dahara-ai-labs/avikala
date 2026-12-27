@@ -34,6 +34,15 @@ URL.revokeObjectURL = (url) => {
 """
 
 
+# Every node of the page, of any kind, as C321 counts them.
+NODES = """(() => {
+  const walk = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+  let count = 0;
+  while (walk.nextNode()) count += 1;
+  return count;
+})()"""
+
+
 def open_document(tab: Tab, app: Running, document: str) -> Page:
     page = tab.page
     page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")

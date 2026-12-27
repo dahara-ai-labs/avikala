@@ -11,7 +11,7 @@ import { budget, cutText, told as number } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { content, tableMarks } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { expectation, kindOf, places, WORDS } from "./model.js";
+import { expectation, fillsPage, kindOf, places, WORDS } from "./model.js";
 import { headline, notChecked } from "./overview.js";
 import { what, where } from "./where.js";
 
@@ -183,7 +183,7 @@ const crop = (/** @type {string} */ name, /** @type {string} */ label) =>
 function evidence(told) {
   const { element, desk, whole, pictured, problem } = told;
   if (!pictured) return html`<p class="quiet">${problem}</p>`;
-  if (whole || !element || element.whole_page)
+  if (whole || !element || fillsPage(element))
     return html`<img class="sheet-picture" alt=${`Page ${desk.current?.page} of the document`} hidden />`;
   const table = markedTable(told);
   const [x0, , x1] = element.box;
@@ -224,7 +224,7 @@ function story(told) {
       <div class="label">
         <h3>On the page</h3>
         ${
-          element && !element.whole_page
+          element && !fillsPage(element)
             ? html`<button class="button plain" type="button" @click=${toggleWhole}>
               ${icon(whole ? "smaller" : "larger")} ${whole ? "This part" : "Whole page"}
               ${hint(desk, "Z")}</button>`

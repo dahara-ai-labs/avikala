@@ -211,6 +211,7 @@ def _serve(
     with listening:
         port = listening.getsockname()[1]
         token = secrets.token_urlsafe(32)
+        serving: list[uvicorn.Server] = []
         app = server.create_app(
             port=port,
             token=token,
@@ -218,6 +219,7 @@ def _serve(
             folder=keep.folder_of(os.environ),
             opened=files,
             say=_say,
+            stopping=lambda: any(one.should_exit for one in serving),
         )
         address = f"http://{server.HOST}:{port}/#token={token}"
         if files is not None:
@@ -234,7 +236,8 @@ def _serve(
                 threading.Thread(
                     target=webbrowser.open, args=(path.as_uri(),), daemon=True
                 ).start()
-            uvicorn.Server(server.config(app)).run(sockets=[listening])
+            serving.append(uvicorn.Server(server.config(app)))
+            serving[0].run(sockets=[listening])
     return 0
 
 

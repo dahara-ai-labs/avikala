@@ -333,7 +333,8 @@ def test_a_whole_page_that_failed_is_a_finding_for_the_page(
 
     document, page = _findings(tmp_path, whole)
 
-    assert page.elements[0].whole_page
+    # It was not read whole, and is not shown so.
+    assert page.elements[0].whole_page is None
     (finding,) = page.findings
     assert finding.element == "p1-1"
     assert finding.reason == f"This page could not be read: {message.rstrip('.')}."
@@ -364,7 +365,9 @@ def test_tables_in_a_page_read_whole_are_said_not_to_be_checked(
     tmp_path: Path,
 ) -> None:
     text = "# March\n\n| Item | Amount |\n|---|---|\n| Pens | 1 |\n| Total | 9 |"
-    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text=text)
+    whole = element(
+        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="markdown"
+    )
 
     document, page = _findings(tmp_path, whole)
 
@@ -378,7 +381,14 @@ def test_tables_in_a_page_read_whole_are_said_not_to_be_checked(
 
 def test_pages_read_whole_are_named(tmp_path: Path) -> None:
     elements = [element(1)] + [
-        element(1, number, type="other", bounding_box=[0, 0, 1, 1]) for number in (2, 3)
+        element(
+            1,
+            number,
+            type="other",
+            bounding_box=[0, 0, 1, 1],
+            text_format="markdown",
+        )
+        for number in (2, 3)
     ]
     with running(opened=files(tmp_path, plain_pages(3), elements)) as app:
         document = opened_document(app)
@@ -781,7 +791,12 @@ def test_a_table_among_other_text_is_shown_and_said_not_to_be_checked(
     """A part of no known type read as Markdown is split as a page read whole is,
     and its tables are not looked into."""
     part = element(
-        1, type="other", text=f"Totals\n\n{_MARKDOWN}", text_format="markdown"
+        1,
+        type="other",
+        # A region has its label, and so is no page read whole.
+        layout_label="sidebar",
+        text=f"Totals\n\n{_MARKDOWN}",
+        text_format="markdown",
     )
 
     document, page = _findings(tmp_path, part)
@@ -837,7 +852,7 @@ def test_a_page_read_whole_that_is_one_table_is_not_checked_either(
 ) -> None:
     text = _table(*_GOODS, ("Total", "46.50"))["text"]
     whole = element(
-        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="html"
+        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="markdown"
     )
 
     document, page = _findings(tmp_path, whole)
@@ -859,3 +874,38 @@ def test_a_row_that_may_be_missing_is_said_only_above_a_row_that_is_there(
         ("Above row 9.", None, None),
         ("Above row 2.", [2], True),
     ]
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ["<sup>6</sup>", "<SUB>6</SUB>", "<s>6</s>", "<del >6</del>", "<strike>6</strike>"],
+)
+def test_a_table_with_raised_or_struck_text_is_not_judged(
+    tmp_path: Path, mark: str
+) -> None:
+    """A grid runs such text into the figure beside it, so that 10 to the sixth
+    reads 106 (issue #319): no figure of the table may be judged."""
+    marked = _table(*_GOODS, ("Ink", f"10{mark}"), ("Total", "46.50"))
+    sound = {**_table(*_GOODS, ("Total", "46.50")), "id": "p1-2", "reading_order": 2000}
+
+    document, page = _findings(tmp_path, marked, sound)
+
+    # The result still says what was raised or struck.
+    assert mark in marked["text"]
+    (block,) = page.elements[0].blocks
+    assert isinstance(block, SourceBlock)
+    assert [(one.kind, one.element) for one in page.findings] == [
+        ("could_not_be_judged", "p1-1"),
+        ("does_not_add_up", "p1-2"),
+    ]
+    assert page.findings[0].reason == (
+        "This table was not checked: it has raised, lowered or struck text, which "
+        "would be read as part of its figures."
+    )
+    assert page.findings[0].found is None
+    (tables,) = [one for one in document.checks if one.id == "tables"]
+    assert (tables.state, tables.why) == (
+        "could_not_run",
+        "1 table has raised, lowered or struck text, so it was not checked. The "
+        "other tables were checked.",
+    )

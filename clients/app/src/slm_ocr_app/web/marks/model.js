@@ -312,6 +312,15 @@ export function summary(counts) {
     .join(", ");
 }
 
+/**
+ * Whether an element is all of its page: a page read whole, or one that failed to
+ * be read at all, which is one part whose box is the page.
+ *
+ * @param {import("../types.js").Element} element
+ */
+export const fillsPage = ({ whole_page, status, box }) =>
+  Boolean(whole_page) || (status === "failed" && box.join() === "0,0,1,1");
+
 // Whether `reason` holds `figure` as it is, and not as a part of a longer number.
 const holds = (/** @type {string} */ reason, /** @type {string} */ figure) =>
   new RegExp(

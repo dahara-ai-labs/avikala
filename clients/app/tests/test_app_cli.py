@@ -25,7 +25,7 @@ pytest.importorskip(
 )
 
 
-from opened_support import element, files, plain_pages, result_of
+from opened_support import element, files, pdf, plain_pages, result_of
 from slm_ocr_app import cli
 from webapp_support import (
     BIN,
@@ -473,6 +473,80 @@ def test_a_document_and_its_result_open_at_once(tmp_path: Path, by: int) -> None
     while server in _document_processes():
         assert time.monotonic() < until, "the document process is still running"
         time.sleep(0.05)
+
+
+def _ask_for_picture(port: int, token: str, number: int) -> socket.socket:
+    """Ask for a page's picture, and hand back the connection to read it from."""
+    asking = socket.create_connection(("127.0.0.1", port), timeout=30)
+    asking.sendall(
+        f"GET /api/documents/opened/pages/{number}/image HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n"
+        "Connection: close\r\n\r\n".encode()
+    )
+    return asking
+
+
+def _status(asking: socket.socket) -> int | None:
+    """The status of the answer, or ``None`` where there is none."""
+    with asking, contextlib.suppress(OSError):
+        said = b""
+        while chunk := asking.recv(65536):
+            said += chunk
+        if said.startswith(b"HTTP/1.1 "):
+            return int(said[9:12])
+    return None
+
+
+def _large_pages(folder: Path) -> tuple[Path, Path]:
+    """Sixty pages that each take a while to draw."""
+    page = "/MediaBox [0 0 3000 4000]\n%%\n0.6 g 90 90 2000 900 re f"
+    return files(folder, pdf([page] * 60), [])
+
+
+@pytest.mark.parametrize("by", [signal.SIGINT, signal.SIGHUP])
+def test_it_ends_quietly_while_pictures_wait(tmp_path: Path, by: int) -> None:
+    """Asked for many large pages at once, and stopped with most still to draw."""
+    document, result = _large_pages(tmp_path)
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        token = token_in(private_file(app.said))
+        _waited_for(app.port, token)
+        asking = [_ask_for_picture(app.port, token, n) for n in range(1, 61)]
+        time.sleep(0.3)
+        status = app.end(by)
+        written = app.rest()
+        answered = [_status(one) for one in asking]
+
+    assert status == 0, written
+    assert "Traceback" not in written, written[-3000:]
+    assert "Error" not in written, written[-3000:]
+    # What had its turn was drawn; what was waiting was not.
+    assert 200 in answered
+    assert answered.count(200) < 30, answered
+
+
+def test_a_picture_nobody_waits_for_any_more_is_not_drawn(tmp_path: Path) -> None:
+    """Asked for and given up, as a fast scroll does: the page asked for next
+    does not wait behind them."""
+    document, result = _large_pages(tmp_path)
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        token = token_in(private_file(app.said))
+        _waited_for(app.port, token)
+
+        def timed(number: int) -> float:
+            began = time.monotonic()
+            assert _status(_ask_for_picture(app.port, token, number)) == 200
+            return time.monotonic() - began
+
+        one = timed(1)
+        for number in range(2, 59):
+            _ask_for_picture(app.port, token, number).close()
+        took = timed(60)
+        app.end(signal.SIGINT)
+        written = app.rest()
+
+    assert "Traceback" not in written, written[-3000:]
+    # Behind all of them it would take nearly sixty times one.
+    assert took < 8 * one + 0.5, (took, one)
 
 
 def test_why_a_document_is_not_opened_is_said_in_the_terminal(tmp_path: Path) -> None:

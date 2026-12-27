@@ -834,3 +834,71 @@ def test_accents_are_painted_where_they_are_styled(
         page.wait_for_timeout(300)
 
         assert formula.screenshot() == before
+
+
+def test_figures_come_back_with_a_page_tried_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """A page that cannot be drawn has no figure to cut; tried again, it has."""
+    figure = element(0, type="figure", layout_label="chart", text="")
+    opened = files(tmp_path, plain_pages(1), [figure])
+    tab = open_tab()
+    failing = [True]
+
+    def answer(route: Route) -> None:
+        if failing[0]:
+            route.fulfill(status=500, json={"error": "failed"})
+        else:
+            route.continue_()
+
+    with running(opened=opened) as app:
+        tab.context.route("**/pages/1/image?*", answer)
+        page = open_document(tab, app, "opened")
+        again = page.get_by_role("button", name="Try again")
+        expect(again).to_be_visible()
+        expect(page.locator(".part .crop")).to_have_count(0)
+        expect(page.locator(".part.figure")).to_contain_text("was not read")
+
+        failing[0] = False
+        again.click()
+
+        expect(page.locator(".part .crop img")).to_be_visible()
+    # The browser's own word of the answers that failed.
+    tab.errors.clear()
+    assert tab.violations() == []
+
+
+def test_a_figure_is_kept_when_the_app_stops_and_drawn_when_it_is_back(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """A figure's picture is held to the rules of the pages: what is shown stays,
+    and what could not be had is asked for once the app answers, with nothing
+    said to be wrong with the page."""
+    elements = [
+        element(0, page, type="figure", layout_label="chart", text="")
+        for page in (1, 30)
+    ]
+    opened = files(tmp_path, plain_pages(40), elements)
+    tab = open_tab()
+    first = tab.page.locator('.part[data-page="1"] .crop img')
+    with running(opened=opened) as app:
+        # What was read on every page is had before the app stops.
+        with tab.page.expect_response(lambda one: one.url.endswith("/pages/30")):
+            page = open_document(tab, app, "opened")
+        expect(first).to_be_visible()
+        port = app.port
+
+    page.get_by_role("button", name="Larger").click()
+    expect(page.get_by_role("alert")).to_contain_text("The app has stopped")
+    expect(first).to_be_visible()
+    page.locator('.thumb[data-page="30"]').click()
+    later = page.locator('.part[data-page="30"]')
+    expect(page.locator('.paper[data-page="30"]')).to_contain_text("Not shown")
+    expect(later).to_contain_text("What this chart shows was not read.")
+    expect(later.locator("img:visible")).to_have_count(0)
+
+    with running(opened=opened, at_port=port):
+        expect(page.get_by_role("alert")).to_have_count(0, timeout=15_000)
+        expect(later.locator(".crop img")).to_be_visible()
+    tab.errors.clear()
+    assert tab.violations() == []

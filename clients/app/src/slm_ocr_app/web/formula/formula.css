@@ -70,6 +70,27 @@ mover > :first-child {
   }
 }
 
+/* A line over or under: Chromium and WebKit do not stretch Temml's mark reliably,
+   so it is hidden and a border drawn instead. */
+@supports (not (-moz-appearance: none)) {
+  /* On what stands under or over the line: WebKit makes room for the hidden mark
+     in the box around both, and a border there would float. */
+  .tml-overline > :first-child {
+    padding: 0.1em 0 0 0;
+    border-top: 0.065em solid;
+  }
+
+  .tml-underline > :first-child {
+    padding: 0 0 0.1em 0;
+    border-bottom: 0.065em solid;
+  }
+
+  .tml-overline > mo,
+  .tml-underline > mo {
+    visibility: hidden;
+  }
+}
+
 @supports (not (-moz-appearance: none)) {
   /* Chromium and WebKit */
   /* Italic correction on superscripts */
@@ -170,16 +191,6 @@ menclose {
   menclose {
     position: relative;
     padding: 0.5ex 0ex;
-  }
-
-  .tml-overline {
-    padding: 0.1em 0 0 0;
-    border-top: 0.065em solid;
-  }
-
-  .tml-underline {
-    padding: 0 0 0.1em 0;
-    border-bottom: 0.065em solid;
   }
 
   .tml-cancel {
@@ -402,6 +413,26 @@ mtable.tml-small mtd {
 
 .tex.is-drawn > .source {
   display: none;
+}
+
+/* Whatever a formula holds is painted in its own place and a little around it, for
+   what a glyph hangs over, and never on the words of others. A displayed one is
+   held by its frame, which scrolls. */
+/* In Chromium and WebKit the clip is on the formula itself, which changes no
+   layout: as an inline block, WebKit takes some for narrower than they are. In
+   Firefox the formula's own box leaves out what stands under and over it, and an
+   inline block around it holds all of the line. */
+@supports (not (-moz-appearance: none)) {
+  span.tex.is-drawn > .drawn > math {
+    clip-path: inset(-0.2em);
+  }
+}
+
+@supports (-moz-appearance: none) {
+  span.tex.is-drawn {
+    display: inline-block;
+    clip-path: inset(-0.2em);
+  }
 }
 
 .tex:not(.is-drawn) .why {

@@ -1,13 +1,23 @@
 """What was read on a page, as blocks (C310): text as data, never as markup."""
 
+import asyncio
 import gc
 import json
+import random
+from collections import Counter
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
-from slm_ocr.result import Result
+from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
+from slm_ocr.pipeline.config import Shape
+from slm_ocr.pipeline.layout import Region
+from slm_ocr.pipeline.parsing import Pipeline
+from slm_ocr.pipeline.recognition import RecognisedText, RegionRef
+from slm_ocr.result import Result, TextFormat
 from slm_ocr_app.content import by_page, page_of, runs, uncollected
 from slm_ocr_app.shapes import MathRun, Page, TextBlock, TextRun
 
@@ -324,11 +334,84 @@ def test_a_table_holding_more_than_a_table_is_shown_as_read(text: str) -> None:
 
 def test_the_markup_of_a_cell_s_text_does_not_stop_a_grid() -> None:
     (block,) = _table(
-        '<table border="1"><tr><td align="right"><b>a</b><br>b<sup>1</sup></td>'
+        '<table border="1"><tr><td align="right"><b>a</b><br>b</td>'
         "<td>x &lt; y &amp; z</td></tr></table>"
     )
 
-    assert [cell["text"] for cell in block["table"]["cells"]] == ["a b1", "x < y & z"]
+    assert [cell["text"] for cell in block["table"]["cells"]] == ["a b", "x < y & z"]
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "10<sup>6</sup>",
+        "1,250<SUP>1</SUP>",
+        "H<sub>2</sub>O",
+        "<s>100.00</s> 90.00",
+        "<strike>5</strike>",
+        "<del >5</del>",
+    ],
+)
+def test_a_table_with_raised_lowered_or_struck_text_is_shown_as_read(
+    cell: str,
+) -> None:
+    """A grid's text would run it into what stands beside it: 10 to the sixth would
+    read 106. The same holds of a table on a page read whole."""
+    table = f"<table><tr><th>a</th></tr><tr><td>{cell}</td></tr></table>"
+    why = (
+        "This table has raised, lowered or struck text, which a grid would not show, "
+        "so it is shown as it was read."
+    )
+
+    (block,) = _table(table)
+    assert block == {"kind": "source", "text": table, "why": why}
+
+    (_, whole) = _whole(f"Above.\n\n{table}")
+    assert whole == {"kind": "source", "text": table, "why": why}
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "<b 1,000.00",
+        "<tr 1,000.00",
+        "</x 1,000.00",
+        "<Gross 1,000.00",
+        "<!-- 1,000.00",
+    ],
+)
+def test_what_follows_a_table_is_never_lost(after: str) -> None:
+    """A tag that was begun and not ended is what a parser drops without a word."""
+    text = f"<table><tr><td>a</td></tr></table>\n{after}"
+
+    blocks = _table(text)
+
+    said = " ".join(
+        block.get("text", "")
+        + " ".join(run.get("text", "") for run in block.get("runs", []))
+        for block in blocks
+    )
+    assert "1,000.00" in said, blocks
+
+
+def test_nothing_after_a_table_is_lost_whatever_it_holds() -> None:
+    random_ = random.Random(273)  # noqa: S311, the same texts each run
+    for _ in range(600):
+        after = "".join(random_.choices("<>/!?-ab1 ,.='\"\n", k=random_.randint(1, 14)))
+        text = f"<table><tr><td>z</td></tr></table>\n{after}"
+
+        blocks = _table(text)
+
+        if blocks[0]["kind"] == "source":
+            assert blocks[0]["text"] == text
+            continue
+        said = "".join(
+            block.get("text", "")
+            + "".join(run.get("text", "") for run in block.get("runs", []))
+            for block in blocks[1:]
+        )
+        lost = Counter("".join(after.split())) - Counter("".join(said.split()))
+        assert not lost, (text, blocks)
 
 
 def test_a_table_too_large_for_a_grid_is_shown_as_read() -> None:
@@ -487,7 +570,7 @@ def test_the_blocks_of_the_sample_read_whole_give_its_text_again() -> None:
         ("#1 in sales\n   # indented", ["text"]),
         ("One\ntwo\n\nThree", ["text", "text"]),
         ("Text\n$$\nx = 1\n$$\nmore", ["text", "formula", "text"]),
-        ("\\[ x \\]", ["formula"]),
+        ("\\[ x \\]", ["text"]),
         ("$$a$$ and $$b$$", ["text"]),
         ("$$x\n\ny$$", ["text", "text"]),
         ("```python\nif a:\n\n    b()\n```", ["code"]),
@@ -521,6 +604,15 @@ def test_a_formula_of_a_page_read_whole_keeps_its_lines() -> None:
     assert block == {"kind": "formula", "latex": "\nx = 1\n"}
 
 
+@pytest.mark.parametrize("text", ["\\[x^2\\]", "\\[\nx^2\n\\]"])
+def test_a_formula_in_brackets_keeps_them_in_its_source(text: str) -> None:
+    """A correction and the download give the text as read, not dollars for it."""
+    (block,) = _whole(text)
+
+    assert block["source"] == text
+    assert [run["math"].strip() for run in block["runs"]] == ["x^2"]
+
+
 def test_every_golden_result_has_its_pages() -> None:
     for path in sorted(GOLDEN.glob("*/expected.json")):
         result = Result.model_validate_json(path.read_bytes())
@@ -542,3 +634,55 @@ def test_the_collector_is_on_again_only_when_the_last_one_making_objects_is_done
     second.__exit__(None, None, None)
 
     assert gc.isenabled()
+
+
+def _two_written_pages() -> bytes:
+    page = Image.new("RGB", (600, 800), "white")
+    ImageDraw.Draw(page).text(
+        (60, 70), "Total due: 42 EUR", font=ImageFont.load_default(36), fill="black"
+    )
+    written = BytesIO()
+    page.save(written, format="PDF", save_all=True, append_images=[page.copy()])
+    return written.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("shape", "message"),
+    [
+        (
+            Shape.TWO_STAGE,
+            "layout detection found no region on this page, which has ink on it",
+        ),
+        (
+            Shape.SINGLE_STAGE,
+            "the recogniser's answer was empty, although there is ink to read",
+        ),
+    ],
+)
+def test_a_page_that_failed_is_a_failed_part_and_not_a_page_read_whole(
+    shape: Shape, message: str
+) -> None:
+    """The pipeline's own element for a page nothing was read of: over the whole
+    page, with no layout label, as a page read whole has none."""
+    two_stage = shape is Shape.TWO_STAGE
+    # Only the reading of a whole page is Markdown.
+    text_format = None if two_stage else TextFormat.MARKDOWN
+    read = RecognisedText(text="Total due", attempts=1, text_format=text_format)
+    empty = RecognisedText(text="", attempts=1, text_format=text_format)
+    region = Region(label="text", box=(40, 40, 560, 140), score=0.9, order=0)
+    pipeline = Pipeline(
+        pipeline_config(shape=shape),
+        layout=StandInLayout({1: [region]}) if two_stage else None,
+        recogniser=ScriptedRecogniser(
+            {RegionRef(1, 0): read, **({} if two_stage else {RegionRef(2, 0): empty})}
+        ),
+    )
+
+    result = asyncio.run(pipeline.parse(_two_written_pages())).result
+
+    assert result is not None
+    (failed,) = _page(result, 2).elements
+    assert (failed.status, failed.error, failed.blocks) == ("failed", message, [])
+    assert not failed.whole_page
+    (first,) = _page(result, 1).elements
+    assert bool(first.whole_page) is not two_stage

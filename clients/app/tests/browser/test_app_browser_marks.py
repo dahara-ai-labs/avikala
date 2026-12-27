@@ -1112,3 +1112,31 @@ def test_places_that_were_all_not_read_are_called_so(
         page.goto(f"{app.origin}/#token={TOKEN}")
         expect(page.locator(".state").first).to_have_text("2 places were not read")
     _clean(tab)
+
+
+def test_a_page_that_was_not_read_at_all_is_said_as_the_whole_page(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    # A failed page is one failed element whose box is the page.
+    lost = paragraph(
+        "p1-0",
+        0,
+        type="other",
+        box=[0, 0, 1, 1],
+        status="failed",
+        error="Nothing came back.",
+        blocks=[],
+    )
+    lost.pop("label")
+    samples = recording(tmp_path, [([lost], [finding("f0", "failed", element="p1-0")])])
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .where")).to_have_text("page 1, the whole page")
+        page.keyboard.press("v")
+        expect(page.locator(".stage .where")).to_have_text("page 1, the whole page")
+        # There is no part of the page to turn from to the whole of it.
+        expect(page.locator(".stage .sheet-picture")).to_be_visible()
+        expect(page.locator(".stage .half-page .label button")).to_have_count(0)
+    _clean(tab)

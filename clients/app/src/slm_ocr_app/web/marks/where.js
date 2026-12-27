@@ -2,7 +2,7 @@
 // part it is on.
 
 import { nameOf } from "../text/text.js";
-import { rowName } from "./model.js";
+import { fillsPage, rowName } from "./model.js";
 
 /** @typedef {import("../types.js").Finding} Finding */
 /** @typedef {import("../types.js").PageShape} PageShape */
@@ -23,7 +23,7 @@ export function what(finding, data) {
     const name = rowName(block.table, finding.rows ?? [], finding.columns ?? []);
     if (name) return name;
   }
-  return element.whole_page ? "the whole page" : nameOf(element);
+  return fillsPage(element) ? "the whole page" : nameOf(element);
 }
 
 /** @param {Finding} finding @param {PageShape | undefined} data */
