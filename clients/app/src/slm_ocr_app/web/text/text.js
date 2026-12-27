@@ -97,6 +97,7 @@ function content(element) {
  * @property {number | null} stop The part that Tab reaches, if on this page.
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
+ * @property {boolean} away Whether the app is not answering.
  */
 
 /**
@@ -148,7 +149,12 @@ export function pageText(number, total, data, choosing) {
   </p>`;
   if (!data) {
     return html`${folio}
-      <div class="unread" role="img" aria-label="Not here yet"></div>`;
+      ${
+        choosing.away
+          ? html`<p class="nothing">${icon("minus")} Not loaded: the app is not
+              answering.</p>`
+          : html`<div class="unread" role="img" aria-label="Not here yet"></div>`
+      }`;
   }
   const whole = data.elements.some((element) => element.whole_page);
   return html`${folio}

@@ -12,7 +12,8 @@
  * @property {boolean} [thumb] Whether it gives way to the pages.
  *
  * @typedef {(url: string | null, failed?: string) => void} Shown Told the picture's
- *   address, or `null` with why it cannot be had, or `null` while it waits again.
+ *   address, or why the one asked for cannot be had, with the address of what it
+ *   still shows or `null`; or `null` while it waits again.
  *
  * @typedef {object} Entry
  * @property {string} key
@@ -155,7 +156,7 @@ export function pictureStore({
       for (const [holder, use] of waiting) {
         const state = holders.get(holder);
         if (state?.wanted === entry) state.wanted = undefined;
-        use.on(null, why);
+        use.on(state?.shown?.url ?? null, why);
       }
     } finally {
       onTheWay -= 1;

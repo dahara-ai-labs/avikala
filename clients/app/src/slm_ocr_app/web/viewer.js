@@ -33,6 +33,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} textFilled
  * @property {boolean} thumbFilled
  * @property {boolean} [undrawn] Its picture could not be drawn.
+ * @property {boolean} [unfetched] Its picture waits for an app that answers.
  */
 
 /** @typedef {{ page: number, at: number }} Spot A part, by its page and place. */
@@ -41,6 +42,8 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // The pipeline draws no page wider than this.
 const WIDEST = 3500;
 const STILL_OPENING = 500;
+// How often an app that has stopped is looked for.
+const LOOK_AGAIN = 2000;
 
 const PROBLEMS = {
   gone: "The file is no longer where it was, so its pages cannot be shown. What was read is kept, on the right.",
@@ -81,6 +84,15 @@ export function openViewer({ container, id, key, send, noKey }) {
   let hovered = null;
   /** @type {keyof typeof PROBLEMS | null} */
   let problem = null;
+  /** @type {"stopped" | "no_key" | null} Why the app no longer answers. */
+  let lost = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let looking;
+  // How often a call failed while the app answered.
+  let misses = 0;
+  /** @type {Set<number>} Pages whose text could not be had. */
+  const unread = new Set();
+  let reading = false;
   /** @type {"text" | "page"} */
   let side = "text";
   let zoom = 1;
@@ -138,6 +150,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     );
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return noKey();
+    // It may come back, with the same key.
+    if (found.kind === "gone") again = setTimeout(load, LOOK_AGAIN);
     if (found.kind !== "ok") {
       cover(
         found.kind === "missing"
@@ -194,6 +208,7 @@ export function openViewer({ container, id, key, send, noKey }) {
         </div>
         <div class="place" data-place="remote">${place("remote", opened)}</div>
         <div class="place" data-place="views">${place("views", opened)}</div>
+        ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
         <div class="rest">
           <div class="place" data-place="progress">${place("progress", opened)}</div>
           <div class="place" data-place="found">${place("found", opened)}</div>
@@ -241,6 +256,73 @@ export function openViewer({ container, id, key, send, noKey }) {
         <aside class="place overview" data-place="overview">${place("overview", opened)}</aside>
       </main>
     </div>`;
+  }
+
+  /** What is said of an app that no longer answers. @param {DocumentShape} opened */
+  function saidLost(opened) {
+    if (lost === "no_key") {
+      return "The app was started again, and this page's key is from before. Open the address it printed; what you see here is all this page can show.";
+    }
+    const command =
+      opened.source === "opened"
+        ? "slm-ocr app DOCUMENT --result RESULT.json"
+        : "slm-ocr app";
+    return html`The app has stopped; what you see is kept. To go on, start it again in a
+      terminal with <code>${command}</code> and open the address it prints. If it comes
+      back with this page's key, the page carries on by itself.`;
+  }
+
+  // --- When a call fails ---
+
+  /** A call failed: see whether the app is there, at once the first time. */
+  function trouble() {
+    if (looking !== undefined || lost || leaving.signal.aborted) return;
+    looking = setTimeout(look, misses ? Math.min(8000, 1000 * 2 ** misses) : 0);
+  }
+
+  async function look() {
+    const found = await ask(key, send, "/api/state");
+    looking = undefined;
+    if (leaving.signal.aborted) return;
+    if (found.kind === "no_key") return sayLost("no_key");
+    if (found.kind !== "ok") {
+      sayLost("stopped");
+      looking = setTimeout(look, LOOK_AGAIN);
+      return;
+    }
+    if (lost) sayLost(null);
+    // It answers, so what failed was that call: it is asked again, less and less often.
+    else misses += 1;
+    recover();
+  }
+
+  /** @param {typeof lost} why */
+  function sayLost(why) {
+    if (why === lost) return;
+    lost = why;
+    if (!why) {
+      misses = 0;
+      unread.clear();
+    }
+    draw();
+    redraw();
+    drawDock();
+    ribbon();
+  }
+
+  /** Ask again for what the screen lacks. */
+  function recover() {
+    for (const frame of frames) {
+      if (frame.unfetched) {
+        frame.unfetched = false;
+        if (frame.paperFilled) drawPaper(frame);
+      }
+      if (frame.thumbFilled && frame.thumb.querySelector("img")?.hidden)
+        drawThumb(frame);
+      if (frame.paperFilled || frame.textFilled) ensure(frame.number);
+    }
+    drawDock();
+    readAhead();
   }
 
   /** Once the desk stands: give every page its place and watch what is near. */
@@ -424,7 +506,13 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (!coming) {
       coming = ask(key, send, `${documentPath(id)}/pages/${number}`).then((answer) => {
         loading.delete(number);
-        if (leaving.signal.aborted || answer.kind !== "ok") return undefined;
+        if (leaving.signal.aborted) return undefined;
+        if (answer.kind !== "ok") {
+          unread.add(number);
+          trouble();
+          return undefined;
+        }
+        unread.delete(number);
         data.set(number, /** @type {PageShape} */ (answer.value));
         arrived(number);
         return data.get(number);
@@ -436,11 +524,17 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   /** Every page's text, in order, so that the strip and the keys know them all. */
   async function readAhead() {
+    if (reading) return;
+    reading = true;
     let next = 1;
     const take = async () => {
-      while (next <= frames.length && !leaving.signal.aborted) await ensure(next++);
+      while (next <= frames.length && !lost && !leaving.signal.aborted) {
+        const number = next++;
+        if (!unread.has(number)) await ensure(number);
+      }
     };
     await Promise.all([take(), take()]);
+    reading = false;
   }
 
   /** @param {number} number */
@@ -474,20 +568,36 @@ export function openViewer({ container, id, key, send, noKey }) {
       if (url) {
         image.src = url;
         image.hidden = false;
+      } else {
+        image.removeAttribute("src");
+        image.hidden = true;
+      }
+      if (why) noPicture(number, why, thumb, Boolean(url));
+      else if (url && !thumb && retrying.delete(number)) {
         // Its small picture can be had again too.
         const frame = frames[number - 1];
-        if (!thumb && retrying.delete(number) && frame.thumbFilled) drawThumb(frame);
-        return;
+        if (frame.thumbFilled) drawThumb(frame);
       }
-      image.removeAttribute("src");
-      image.hidden = true;
-      // A page says for itself that it could not be drawn, not its small picture.
-      if (why && !(thumb && why === "failed")) noPicture(number, why);
     });
   }
 
-  /** @param {number} number @param {string} why */
-  function noPicture(number, why) {
+  /**
+   * @param {number} number
+   * @param {string} why
+   * @param {boolean} thumb Whether it was the small picture that was asked for.
+   * @param {boolean} shown Whether what asked still shows a picture of the page.
+   */
+  function noPicture(number, why, thumb, shown) {
+    if (why === "stopped" || why === "no_key") {
+      // Nothing is wrong with the page: it waits for the app.
+      const frame = frames[number - 1];
+      if (!thumb && !shown) {
+        frame.unfetched = true;
+        if (frame.paperFilled) drawPaper(frame);
+      }
+      trouble();
+      return;
+    }
     if (why === "gone" || why === "changed") {
       problem = why;
       for (const frame of frames) {
@@ -499,6 +609,9 @@ export function openViewer({ container, id, key, send, noKey }) {
       drawDock();
       return;
     }
+    // A page says for itself that it could not be drawn, not its small picture;
+    // and what it shows of it already is kept.
+    if (thumb || shown) return;
     const frame = frames[number - 1];
     retrying.delete(number);
     frame.undrawn = true;
@@ -520,11 +633,15 @@ export function openViewer({ container, id, key, send, noKey }) {
    * Whether a page's picture cannot be shown, so that nothing is drawn over its
    * place: a box bounds what is printed (C307). @param {Frame} frame
    */
-  const unpictured = (frame) => Boolean(problem || frame.undrawn);
+  const unpictured = (frame) => Boolean(problem || frame.undrawn || frame.unfetched);
 
   /** @param {Frame} frame */
   function blank(frame) {
     if (problem) return html`<div class="blank"><p>${PROBLEMS[problem]}</p></div>`;
+    if (frame.unfetched) {
+      const why = lost === "no_key" ? "was started again" : "has stopped";
+      return html`<div class="blank"><p>Not shown: the app ${why}.</p></div>`;
+    }
     return html`<div class="blank">
       <p>This page could not be drawn.</p>
       <button class="button again" type="button" @click=${() => tryAgain(frame)}>Try again</button>
@@ -569,6 +686,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     render(nothing, frame.paper);
     frame.paperFilled = false;
     frame.undrawn = false;
+    frame.unfetched = false;
   }
 
   /** Ask for the pictures at the width the screen now needs. */
@@ -615,6 +733,7 @@ export function openViewer({ container, id, key, send, noKey }) {
           stop: chosen ? (chosen.page === number ? chosen.at : null) : 0,
           choose: (at) => choose(number, at, "text"),
           hover: (at) => hover(at === null ? null : { page: number, at }),
+          away: lost !== null,
         }),
         frame.text,
       );
@@ -963,6 +1082,7 @@ export function openViewer({ container, id, key, send, noKey }) {
   async function showFirst() {
     for (const frame of frames) {
       const read = await ensure(frame.number);
+      if (!read && lost) return;
       const at = read?.elements.findIndex((element) => element.status === "failed");
       if (at !== undefined && at >= 0) return choose(frame.number, at, "key");
     }
@@ -992,6 +1112,7 @@ export function openViewer({ container, id, key, send, noKey }) {
   return () => {
     leaving.abort();
     clearTimeout(again);
+    clearTimeout(looking);
     for (const observer of watches) observer.disconnect();
     sizes?.disconnect();
     pictures.close();

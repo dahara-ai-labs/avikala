@@ -93,13 +93,16 @@ def running(
     *,
     web: Path = server.WEB,
     opened: tuple[Path, Path] | None = None,
+    port: int = 0,
+    token: str = TOKEN,
 ) -> Generator[Running]:
-    """The app's server, as ``slm-ocr app`` runs it, on a free port."""
-    listening = server.listen(0)
+    """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
+    given."""
+    listening = server.listen(port)
     port: int = listening.getsockname()[1]
     made = server.create_app(
         port=port,
-        token=TOKEN,
+        token=token,
         engine=engine or EngineAddress(nothing_listens()),
         web=web,
         opened=None if opened is None else Files(*opened),

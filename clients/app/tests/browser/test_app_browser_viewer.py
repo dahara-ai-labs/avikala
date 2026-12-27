@@ -642,6 +642,86 @@ def test_a_page_that_could_not_be_drawn_can_be_tried_again(
     assert tab.violations() == []
 
 
+def test_an_app_that_stops_is_said_to_have_and_is_picked_up_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(40), [element(0, 1), element(0, 30)])
+    tab = open_tab()
+    picture = tab.page.locator('.paper[data-page="1"] img')
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        expect(picture).to_be_visible()
+        expect(page.get_by_role("alert")).to_have_count(0)
+        port = app.port
+
+    # A larger picture is asked for, and there is nothing to answer.
+    page.get_by_role("button", name="Larger").click()
+    said = page.get_by_role("alert")
+    expect(said).to_contain_text("The app has stopped")
+    expect(said).to_contain_text("slm-ocr app DOCUMENT --result RESULT.json")
+    # What was shown is kept, and a page not had says why.
+    expect(picture).to_be_visible()
+    page.locator('.thumb[data-page="30"]').click()
+    paper = page.locator('.paper[data-page="30"]')
+    expect(paper).to_contain_text("Not shown: the app has stopped.")
+    expect(paper.locator(".boxes, button")).to_have_count(0)
+    expect(page.get_by_text("could not be drawn")).to_have_count(0)
+
+    # It comes back, with the same key: the page carries on by itself.
+    with running(opened=opened, port=port):
+        expect(said).to_have_count(0, timeout=15_000)
+        expect(paper.locator("img")).to_be_visible()
+        expect(page.locator('.thumb[data-page="30"] img')).to_be_visible()
+    tab.errors.clear()
+    assert tab.violations() == []
+
+
+def test_an_app_started_again_with_another_key_is_to_be_opened_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(40), [element(0)])
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        port = app.port
+
+    with running(opened=opened, port=port, token="another" * 6):
+        page.locator('.thumb[data-page="30"]').click()
+
+        said = page.get_by_role("alert")
+        expect(said).to_contain_text("was started again")
+        expect(said).to_contain_text("Open the address it printed")
+        expect(page.locator('.paper[data-page="30"]')).to_contain_text("Not shown")
+    tab.errors.clear()
+    assert tab.violations() == []
+
+
+def test_a_page_that_fails_to_load_once_is_asked_for_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(3), [element(0, 1)])
+    tab = open_tab()
+    asked: list[str] = []
+
+    def answer(route: Route) -> None:
+        asked.append(route.request.url)
+        if len(asked) < 3:
+            route.fulfill(status=500, json={"error": "failed"})
+        else:
+            route.continue_()
+
+    with running(opened=opened) as app:
+        tab.context.route("**/documents/opened/pages/1", answer)
+        page = open_document(tab, app, "opened")
+
+        expect(page.get_by_text("Paragraph 0 of page 1.")).to_be_visible(timeout=15_000)
+        # Nothing is wrong with the app, and it is not said to be.
+        expect(page.get_by_role("alert")).to_have_count(0)
+    tab.errors.clear()
+    assert tab.violations() == []
+
+
 # --- How each state looks, in both themes and at three widths ---
 
 _SIZES = {1440: 900, 1024: 768, 390: 844}
