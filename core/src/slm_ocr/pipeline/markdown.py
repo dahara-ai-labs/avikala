@@ -1,7 +1,8 @@
 r"""Markdown from elements (C27).
 
-The Markdown is a pure function of the elements. Recognised text cannot add raw
-HTML or a link to it:
+The Markdown is a pure function of the elements. A figure has a line of its own
+that says its content was not read (``figure_lines``), and recognised text cannot
+be taken for one. Recognised text cannot add raw HTML or a link to it:
 
 - outside math, ``<`` and ``]`` are escaped: no link, image or reference
   definition can do without a ``]``. ``[`` is left as it is, because ``\[`` opens
@@ -39,10 +40,20 @@ in a quote.
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from itertools import accumulate
 
 from slm_ocr.pipeline._table_html import reduce_table_html
+from slm_ocr.pipeline.figure_lines import (
+    END_OF_LETTERING,
+    LETTERING_FOLLOWS,
+    NOT_READ,
+    READING_FAILED,
+    defused,
+    figure_line,
+    is_decoration,
+)
 from slm_ocr.pipeline.normalisation import (
     SPACED_SPAN,
     TIGHT_SPAN,
@@ -126,14 +137,49 @@ _TABLE_BOUNDARY = re.compile(
 _LINE_BREAK_BEFORE_BLANK = re.compile(r"\n[ \t]*(?=\n)")
 
 
+@dataclass(frozen=True, kw_only=True)
+class Written:
+    """The Markdown of some elements, and what writing it did."""
+
+    markdown: str
+
+    figures_not_named: int
+    """The figures left out as decorations."""
+
+    figure_line_lookalikes: int
+    """The places in recognised text that got a space, so that they cannot be
+    taken for a figure's line."""
+
+
 def to_markdown(elements: Iterable[Element]) -> str:
     """The Markdown of ``elements``, in reading order."""
-    blocks = [
-        block
+    return write_markdown(elements).markdown
+
+
+def write_markdown(elements: Iterable[Element]) -> Written:
+    """``to_markdown`` of ``elements``, with what it did."""
+    shown = [
+        element
         for element in sorted(elements, key=lambda element: element.reading_order)
-        if not _is_furniture(element) and (block := _block(element))
+        if not _is_furniture(element)
     ]
-    return "\n\n".join(blocks) + "\n" if blocks else ""
+    blocks: list[str] = []
+    not_named = lookalikes = 0
+    for position, element in enumerate(shown):
+        block, changed = defused(_block(element))
+        lookalikes += changed
+        if element.type is ElementType.FIGURE:
+            neighbours = shown[max(position - 1, 0) : position + 2]
+            block = _figure(element, block, neighbours)
+            not_named += not block
+        if block:
+            blocks.append(block)
+    markdown = "\n\n".join(blocks) + "\n" if blocks else ""
+    return Written(
+        markdown=markdown,
+        figures_not_named=not_named,
+        figure_line_lookalikes=lookalikes,
+    )
 
 
 def page_markdown(elements: Iterable[Element], page: int) -> str:
@@ -149,8 +195,29 @@ def _is_furniture(element: Element) -> bool:
     return element.type in _FURNITURE_TYPES
 
 
+def _figure(element: Element, block: str, neighbours: Sequence[Element]) -> str:
+    """What the figure ``element`` is in Markdown, ``block`` being what was read
+    of it as ``_block`` writes it; empty if it is a decoration."""
+    if element.status is ElementStatus.FAILED:
+        # One mark: the comment of every failed element, and the line that says
+        # the same to a reader who sees no comment.
+        return f"{block}\n{figure_line(element, READING_FAILED)}"
+    if block:
+        return "\n\n".join(
+            (
+                figure_line(element, LETTERING_FOLLOWS),
+                block,
+                figure_line(element, END_OF_LETTERING),
+            )
+        )
+    if is_decoration(element, neighbours):
+        return ""
+    return figure_line(element, NOT_READ)
+
+
 def _block(element: Element) -> str:
-    """What ``element`` is in Markdown; empty if it leaves no trace."""
+    """What was read of ``element``, or that it failed, in Markdown; empty if
+    there is nothing."""
     # A reader of the Markdown alone sees the gap.
     if element.status is ElementStatus.FAILED:
         return f"<!-- element {element.id} failed -->"

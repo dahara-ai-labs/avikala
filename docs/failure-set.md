@@ -163,6 +163,8 @@ Words, in order. Only what is form is made alike, on both sides:
 - four to 300 dots, or middle dots, with or without spaces (a leader) become a space. A longer run is not a leader but a reader that has lost its way, and is left in;
 - Markdown is read as Markdown, so its marks of emphasis, headings, lists, tables, links and code go. The number of an ordered list item stays, as it is printed on the page.
 
+The [lines that say where a figure stands](pipeline.md#figures-in-the-markdown), which `slm-ocr parse` writes, are the reader's words about the page and not words of it, and are left out of Markdown.
+
 Nothing else. Case, punctuation, digits and separators are compared as they are, so `1.265,30` is not `1265.30`, and `recieve` is not `receive`.
 
 A `result.v1` is judged on its elements, page furniture and footnotes included, each word on its element's page. Heading levels and list depths are only in its `markdown`, so they are read from that. The `markdown` of this project's pipeline leaves page furniture and footnotes out by design, so score its JSON and not its Markdown.

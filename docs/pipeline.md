@@ -186,7 +186,7 @@ The codes of a `failed` parse are the contract's: `document_too_large`, `unsuppo
 
 An element fails when its request to the engine fails, its answer is cut off by the token limit, or [nothing was read of ink](#nothing-read-is-a-failure), and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
 
-A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it.
+A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it. Only for a figure does the [Markdown say that its content was not read](#figures-in-the-markdown).
 
 ## Nothing read is a failure
 
@@ -216,9 +216,51 @@ Neither rule notices print that differs from its ground by less than about a fif
 
 The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
 
+## Figures in the Markdown
+
+A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it.
+
+With no lettering read in it:
+
+```text
+[Figure p1-2 on page 1: content not read]
+```
+
+With lettering, which may be any number of paragraphs, a line before it and a line after it:
+
+```text
+[Chart p1-3 on page 1: content not read, the text that follows is its lettering]
+
+Units shipped, 2031
+
+[Chart p1-3 on page 1: end of its lettering]
+```
+
+Where reading it failed, the line stands with the comment of every failed element:
+
+```text
+<!-- element p2-1 failed -->
+[Seal p2-1 on page 2: content not read, reading it failed]
+```
+
+- **The words.** `Figure`, `Chart` or `Seal` is the layout model's label (`image` is a `Figure`), `p1-3` is the element's `id` in the JSON and the number after `on page` is its `page`. A line holds nothing of the document.
+- **Finding them.** This regular expression, with the multiline flag, finds every line and nothing else. It gives the kind, the ID, the page and what the line says:
+
+```text
+^\[(Figure|Chart|Seal) (p([0-9]+)-[0-9]+) on page \3: (content not read|content not read, the text that follows is its lettering|content not read, reading it failed|end of its lettering)\](?:\([^()\s]*\))?$
+```
+
+  The optional part in parentheses is not written today. A later version may put a link to a saved picture there: the words stay the same, and a reader that drops links keeps them.
+- **Recognised text is never one.** Where the page's own words could be taken for a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`.
+- **Small decorations are left out**, so that bullets and icons do not fill the page with lines: an `image` with no lettering that covers less than 0.25 % of its page (on A4, about a square 12.5 mm a side). It is still an element, and the parse report counts it as `figures_not_named`. A chart and a seal are always named, and so is an `image` that has lettering, that failed, or that has a caption or a note under it just before or after it in the reading order.
+
+Page headers and footers are left out of the Markdown, their pictures too. So a logo, a seal or a stamp that the layout model takes for a picture of the header or footer has no line; it is an element with the label `header_image` or `footer_image`. A single-stage pipeline detects no layout, and names no figure.
+
+The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `slm_ocr.pipeline.markdown.to_markdown`.
+
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, the two counts of [the figures' lines](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Tables as a grid, and their checks
 
@@ -290,7 +332,7 @@ The command's JSON leaves out the totals that are `not_judged` unless `--unjudge
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. They are still elements of the result.
 
 It is **not** safe against:
 

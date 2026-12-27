@@ -115,6 +115,13 @@ class ParseReport(_Model):
     failures: tuple[RegionFailure, ...]
     """In reading order."""
 
+    figures_not_named: int = 0
+    """The small figures that the Markdown leaves out as decorations."""
+
+    figure_line_lookalikes: int = 0
+    """The places in recognised text that got a space in the Markdown, so that
+    they cannot be taken for a figure's line. The elements' text is as read."""
+
     triage: tuple[PageSignals, ...]
     """One for each page triaged, in page order."""
 
