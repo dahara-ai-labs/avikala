@@ -40,6 +40,11 @@ class RunningContainer:
 
 
 class Cloud(Protocol):
+    def token_allowed(self, token_id: str) -> bool:
+        """Whether the proxy token ``token_id`` may be used in the environment
+        the app runs in. Raises where that cannot be read."""
+        ...
+
     def weights_marker(self, manifest: weights.Manifest) -> bytes | None:
         """The marker of the copy of ``manifest`` on the weights Volume, or
         ``None`` where there is none."""
@@ -81,6 +86,11 @@ class Cloud(Protocol):
         ...
 
 
+def _configured_environment() -> str | None:
+    """The environment Modal's client is set to, if it is set to one."""
+    return cast("Any", modal).config.config.get("environment") or None
+
+
 class ModalCloud:
     """``Cloud`` over Modal's client and command line, in the active profile."""
 
@@ -91,12 +101,32 @@ class ModalCloud:
         volume: Callable[[str], Any] | None = None,
         dictionary: Callable[..., Any] | None = None,
         summary: Callable[[datetime], CostSummary] = modal_summary,
+        workspace: Callable[[], Any] | None = None,
+        environment: Callable[[], str | None] | None = None,
     ) -> None:
         self._cli = tuple(cli)
         # Looked up when used, so that a stand-in can be given.
         self._volume = volume or cast("Callable[[str], Any]", modal.Volume.from_name)
         self._dictionary = dictionary or cast("Any", modal.Dict).from_name
         self._summary = summary
+        self._workspace = workspace or cast("Any", modal.Workspace).from_context
+        self._environment = environment or _configured_environment
+
+    def token_allowed(self, token_id: str) -> bool:
+        workspace = self._workspace()
+        environment = (
+            self._environment() or workspace.settings.list().default_environment
+        )
+        tokens = workspace.proxy_tokens
+        if any(
+            token.token_id == token_id
+            for token in tokens.list(environment_name=environment)
+        ):
+            return True
+        # One that is not scoped, as without RBAC, is allowed everywhere.
+        return any(
+            token.token_id == token_id and not token.scoped for token in tokens.list()
+        )
 
     def _read(self, volume: str, path: str) -> bytes | None:
         try:

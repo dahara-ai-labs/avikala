@@ -136,8 +136,8 @@ modal-session engine *options:
 
 # Record one cold start of an engine that `just modal-engine` serves, starting
 # only if no container of its app runs; the run itself is paid for
-modal-cold-start engine:
-    @uv run --locked python -m slm_ocr_modal.engine_cold_start {{engine}}
+modal-cold-start engine *options:
+    @uv run --locked python -m slm_ocr_modal.engine_cold_start {{engine}} {{options}}
 
 # Download every recogniser's weights onto the Modal Volume and check them, in
 # one session of at most 15 minutes; it spends (docs/modal.md, The weights)

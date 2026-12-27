@@ -224,6 +224,9 @@ class StandInCloud:
         self._cache_empty = True
         self._asked = datetime.now(UTC)
 
+    def token_allowed(self, token_id: str) -> bool:
+        return True
+
     def weights_marker(self, manifest: weights.Manifest) -> bytes:
         return manifest.marker.encode()
 

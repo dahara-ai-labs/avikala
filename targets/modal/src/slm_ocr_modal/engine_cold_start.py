@@ -68,9 +68,16 @@ class ColdStartError(Exception):
     header. ``points`` holds what was measured, so that a paid run is not lost
     with its file."""
 
-    def __init__(self, message: str, points: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        points: Mapping[str, str] | None = None,
+        facts: Mapping[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.points = dict(points or {})
+        self.facts = dict(facts or {})
+        """What else was read of a run that could not be recorded."""
 
 
 def app_name(spec: EngineSpec) -> str:
@@ -211,9 +218,18 @@ class Recorder:
             "last_token_received": _written(streamed.last_token_received),
         }
         points = dict(client_points)
+        facts: dict[str, object] = {
+            "commit": self.commit,
+            "command": self.command,
+            "compile_cache": cache,
+            "image": self.spec.image.digest,
+        }
         try:
             container, gpu, gpu_reported = self._gpu()
+            facts |= {"gpu": gpu, "gpu_read_in_the_container": gpu_reported}
             version, reported = engine_version(self.engine, self.spec)
+            facts |= {"engine_version": version, "engine_version_reported": reported}
+            facts["client"] = client().model_dump(mode="json")
             points = client_points | {
                 name: _written(at)
                 for name, at in self._container_points(streamed.request_sent).items()
@@ -238,15 +254,16 @@ class Recorder:
             )
         except ValidationError as error:
             why = "; ".join(each["msg"] for each in error.errors(include_input=False))
-            raise ColdStartError(f"nothing was written: {why}", points) from None
+            raise ColdStartError(f"nothing was written: {why}", points, facts) from None
         except ColdStartError as error:
-            raise ColdStartError(str(error), client_points | error.points) from None
+            raise ColdStartError(str(error), points | error.points, facts) from None
         except SecretFoundError as error:
-            raise ColdStartError(str(error), points) from None
+            raise ColdStartError(str(error), points, facts) from None
         except Exception as error:
             raise ColdStartError(
                 f"the container's facts could not be read ({type(error).__name__})",
-                client_points,
+                points,
+                facts,
             ) from None
         start = streamed.request_sent
         return Recording(
@@ -269,6 +286,20 @@ class Recorder:
 HEADERS_FILE_OPTION = "--headers-file"
 
 
+def without_headers_file(arguments: Sequence[str]) -> list[str]:
+    """``arguments`` as a cold-start file records them: without the headers' file.
+    Where the headers came from says nothing of the run, and the file may hold no
+    option that names a header."""
+    kept: list[str] = []
+    words = iter(arguments)
+    for word in words:
+        if word == HEADERS_FILE_OPTION:
+            next(words, None)
+        elif not word.startswith(f"{HEADERS_FILE_OPTION}="):
+            kept.append(word)
+    return kept
+
+
 def read_headers(
     environment: Mapping[str, str], file: Path | None = None
 ) -> dict[str, str]:
@@ -276,6 +307,13 @@ def read_headers(
     from ``SLM_OCR_ENGINE_HEADERS``."""
     if file is not None:
         try:
+            # The file is the key to a paid engine, so no one else may reach it.
+            # Windows has no such bits to read.
+            if sys.platform != "win32" and file.stat().st_mode & 0o077:
+                raise SettingsError(
+                    f"the file of {HEADERS_FILE_OPTION} can be reached by others: "
+                    "make it yours alone with `chmod 600`"
+                )
             environment = {HEADERS_VARIABLE: file.read_text("utf-8")}
         except (OSError, UnicodeError) as error:
             raise SettingsError(
@@ -350,7 +388,10 @@ def main(
             repository,
             repository / "results/cold-start",
             clean_commit(repository),
-            recorded_command(["just", "modal-cold-start", *arguments], repository),
+            recorded_command(
+                ["just", "modal-cold-start", *without_headers_file(arguments)],
+                repository,
+            ),
             secrets,
             Machine(Path.home(), platform.node()),
             sleep=sleep,

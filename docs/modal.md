@@ -13,7 +13,7 @@ Set these on Modal before the first command that spends, in each workspace that 
 1. The workspace budget (Modal's usage limit, which counts cost before credits): **$50**. It is the hard stop behind the guard, and the only one that also covers what the guard does not.
 2. A spend limit, as the owner prefers.
 3. A payment method on file, which Modal requires for GPUs.
-4. Before an engine is served: a proxy token (the dashboard's `/settings/proxy-auth-tokens`, or `uv run modal workspace proxy-tokens create`), named for this project, with its secret kept outside the repository.
+4. Before an engine is served: a proxy token (the dashboard's `/settings/proxy-auth-tokens`, or `uv run modal workspace proxy-tokens create`), named for this project, with its secret kept outside the repository. On a workspace with RBAC, allow the new token into the environment the app runs in (`uv run modal workspace proxy-tokens allow <token ID> main`, checked with `uv run modal workspace proxy-tokens list -e main`): a scoped token that is allowed nowhere is answered 401.
 5. Before the Modal target runs: a Modal Secret made from that token, `slm-ocr-engine-proxy`, holding `SLM_OCR_ENGINE_HEADERS` with the two header lines `Modal-Key: …` and `Modal-Secret: …`, made in the dashboard, or with `uv run modal secret create slm-ocr-engine-proxy --from-dotenv <file>` from a file outside the checkout that you delete afterwards.
 
 ## Setting up

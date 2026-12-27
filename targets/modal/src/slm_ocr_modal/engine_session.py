@@ -71,8 +71,9 @@ from slm_ocr_modal.engine_cold_start import (
     containers_of,
     has_proxy_headers,
     read_headers,
+    without_headers_file,
 )
-from slm_ocr_modal.engine_probe import Engine, ProbeError
+from slm_ocr_modal.engine_probe import ALLOW_THE_PROXY, Engine, ProbeError
 from slm_ocr_modal.engine_steps import (
     PAPER_URL,
     Context,
@@ -110,6 +111,11 @@ LONGEST_LIMIT = 60
 STOP_MARGIN = 45.0
 # Under this there is no time for another step.
 SHORTEST_STEP = 30.0
+# How often, at least, a step's time is compared with the wall clock.
+_TICK_SECONDS = 5.0
+# How long an engine is given to answer after a step that failed, a new container
+# included, before the session is ended.
+ANSWERS_SECONDS = 600.0
 # How long, and how often, the app list is read for the app to show as stopped.
 _STOPPED_SECONDS = 180.0
 _STOPPED_EVERY = 1.0
@@ -143,9 +149,24 @@ class StepTimeoutError(BaseException):
 
 
 class Alarm:
-    """One ``SIGALRM`` at a time, which raises ``StepTimeoutError``."""
+    """A time limit kept with ``SIGALRM``, which raises ``StepTimeoutError``.
 
-    def __init__(self) -> None:
+    The signal rings every few seconds, and the time is compared with the wall
+    clock, which counts time the machine slept, and with the monotonic one, which
+    cannot be set back: whichever reaches the limit first ends it.
+    """
+
+    def __init__(
+        self,
+        *,
+        wall: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+        tick: float = _TICK_SECONDS,
+    ) -> None:
+        self._wall = wall
+        self._monotonic = monotonic
+        self._tick = tick
+        self._due: tuple[float, float] | None = None
         self._previous: object = None
 
     def __enter__(self) -> "Alarm":
@@ -166,14 +187,28 @@ class Alarm:
                 signal.SIG_DFL if previous is None else previous,  # type: ignore[arg-type]
             )
 
+    def _arm(self, seconds: float) -> None:
+        if sys.platform != "win32":
+            seconds = max(min(seconds, self._tick), 0.001)
+            signal.setitimer(signal.ITIMER_REAL, seconds)
+
     def _ring(self, number: int, frame: FrameType | None) -> None:
+        if self._due is None:
+            return
+        wall, monotonic = self._due
+        left = min(wall - self._wall(), monotonic - self._monotonic())
+        if left > 0:
+            self._arm(left)
+            return
+        self.clear()
         raise StepTimeoutError
 
     def set(self, seconds: float) -> None:
-        if sys.platform != "win32":
-            signal.setitimer(signal.ITIMER_REAL, max(seconds, 0.001))
+        self._due = (self._wall() + seconds, self._monotonic() + seconds)
+        self._arm(seconds)
 
     def clear(self) -> None:
+        self._due = None
         if sys.platform != "win32":
             signal.setitimer(signal.ITIMER_REAL, 0)
 
@@ -404,8 +439,12 @@ def run_steps(
     alarm: Alarm,
     left: Callable[[], float],
 ) -> None:
-    """Run ``steps`` in turn, adding each one's report to ``reports``. The first
-    that stops the session, raises or passes its time is the last that runs."""
+    """Run ``steps`` in turn, adding each one's report to ``reports``.
+
+    The session ends at a gate that was not passed, at an engine that never
+    answered or refused the credentials, and at one that no longer answers after
+    a step that failed. Another step's error is recorded, and the next one runs.
+    """
     stopped = False
     for number, step in enumerate(steps, start=1):
         report = Report(
@@ -432,17 +471,21 @@ def run_steps(
             report.status = "failed" if report.failed else "passed"
         except StepTimeoutError:
             report.status = "timed out"
-            stopped = True
+            stopped = step.gate
         except StopSessionError as error:
             report.status, stopped = "failed", True
             report.error = str(context.clean(str(error)))
-        except (ColdStartError, CloudError, ProbeError) as error:
+        # A streamed request that got no answer, or a 401.
+        except ProbeError as error:
             report.status, stopped = "error", True
+            report.error = str(context.clean(str(error)))
+        except (ColdStartError, CloudError) as error:
+            report.status, stopped = "error", step.gate
             report.error = str(context.clean(str(error)))
         except Exception as error:
             # The type alone: a client's message can name the workspace. The
             # rest is kept, with secrets removed, in the run directory.
-            report.status, stopped = "error", True
+            report.status, stopped = "error", step.gate
             report.error = type(error).__name__
             write_atomically(
                 report.path.with_suffix(".error.txt"),
@@ -455,6 +498,27 @@ def run_steps(
             report.seconds = round(context.monotonic() - started, 1)
             report.save()
             _say_report(context.say, report)
+        if not stopped and report.status in ("error", "timed out"):
+            stopped = number < len(steps) and not _answers(context, alarm, left)
+
+
+def _answers(context: Context, alarm: Alarm, left: Callable[[], float]) -> bool:
+    """Whether the engine still answers, asked for as long as a new container
+    takes."""
+    seconds = min(ANSWERS_SECONDS, left() - STOP_MARGIN)
+    if seconds <= 0:
+        return True  # No step is begun at the session limit anyway.
+    try:
+        try:
+            alarm.set(seconds)
+            context.ready()
+        finally:
+            alarm.clear()
+    except (StepTimeoutError, StopSessionError) as error:
+        why = str(context.clean(str(error)))
+        context.say(f"the engine no longer answers, so the session ends. {why}")
+        return False
+    return True
 
 
 def _say_report(say: Callable[[str], None], report: Report) -> None:
@@ -470,45 +534,63 @@ def _record(run_dir: Path, name: str, value: object) -> None:
     )
 
 
-def _running_now(cloud: Cloud) -> list[str]:
-    """This project's apps that are not stopped with no task left, and its
-    running containers."""
-    running = [
-        f"app {row.app_id} {row.description} ({row.state}, tasks {row.tasks})"
-        for row in cloud.apps()
-        if not is_stopped(row)
-    ]
-    return running + [
-        f"container {each.container_id} of {each.app_name}"
-        for each in cloud.containers()
-    ]
+def _running_now(cloud: Cloud, own: str) -> tuple[list[str], list[str]]:
+    """What of the session's app ``own`` still runs, and what else of the
+    project's name does: apps that are not stopped with no task left, and running
+    containers."""
+    mine: list[str] = []
+    others: list[str] = []
+    for row in cloud.apps():
+        if not is_stopped(row):
+            state = f"{row.state}, tasks {row.tasks}"
+            if row.description == own:
+                mine.append(f"app {row.app_id} {own} ({state})")
+            else:
+                others.append(f"app {row.description} ({state})")
+    for each in cloud.containers():
+        if each.app_name == own:
+            mine.append(f"container {each.container_id} of {own}")
+        else:
+            others.append(f"a container of {each.app_name}")
+    return mine, others
 
 
 def _what_runs(
     cloud: Cloud,
+    own: str,
     say: Callable[[str], None],
     sleep: Callable[[float], None],
     monotonic: Callable[[], float],
-) -> list[str] | None:
-    """What of the project still runs, or ``None`` if Modal did not say. Right
-    after a stop Modal can still list what has ended, so it is asked again for a
-    while before anything is said to run."""
+) -> tuple[list[str], list[str]] | None:
+    """What of the session still runs and what else does, or ``None`` if Modal
+    did not say. Right after a stop Modal can still list what has ended, so it is
+    asked again for a while before anything of the session is said to run.
+
+    What is not the session's is only shown: it is not the session's to stop, and
+    must not make a session that ended well look as if it had not."""
     until = monotonic() + _SETTLE_SECONDS
     try:
-        while (running := _running_now(cloud)) and monotonic() < until:
+        running = _running_now(cloud, own)
+        while running[0] and monotonic() < until:
             sleep(_SETTLE_EVERY)
+            running = _running_now(cloud, own)
     except Exception as error:
         say(
             f"what still runs could not be read ({type(error).__name__}): run `uv run "
             "modal app list` and `uv run modal container list`"
         )
         return None
-    if running:
-        say("still running:")
-        for each in running:
+    mine, others = running
+    if mine:
+        say(f"still running, of this session ({own}):")
+        for each in mine:
             say(f"  {each}")
     else:
-        say("still running: nothing")
+        say(f"still running: nothing of this session ({own})")
+    if others:
+        say("also running in the workspace, not this session's and left as it is:")
+        for each in others:
+            say(f"  {each}")
     return running
 
 
@@ -577,7 +659,9 @@ def _run_session(
     since = datetime.now(UTC)
     interrupted = cut_short = not_stopped = False
 
-    with Alarm() as alarm:
+    with Alarm(
+        wall=lambda: guard.clock().timestamp(), monotonic=run.monotonic
+    ) as alarm:
         app = build(spec, timer)
 
         def work(admitted: Admitted, urls: Sequence[str]) -> None:
@@ -624,7 +708,7 @@ def _run_session(
     if (app_id := seen.get("app_id")) and not interrupted:
         _keep_logs(cloud, app_id, since, run.run_dir, clean, say)
     _say_cost(run, ceiling, metered_before, interrupted)
-    running = _what_runs(cloud, say, run.sleep, run.monotonic)
+    running = _what_runs(cloud, app_name(spec), say, run.sleep, run.monotonic)
 
     say("steps:")
     for report in reports:
@@ -639,7 +723,8 @@ def _run_session(
             "commit": run.commit,
             "command": run.command,
             "steps": {report.name: report.status for report in reports},
-            "still_running": running,
+            "still_running": None if running is None else running[0],
+            "also_running": None if running is None else running[1],
         },
     )
     if interrupted:
@@ -648,7 +733,7 @@ def _run_session(
     stopped_early = any(report.error for report in reports)
     if cut_short or not_stopped or not reports or incomplete or stopped_early:
         return 1
-    if running is None or any(app_name(spec) in each for each in running):
+    if running is None or running[0]:
         return 1
     return 3 if any(report.failed for report in reports) else 0
 
@@ -691,6 +776,7 @@ def _serve(
     say: Callable[[str], None],
     sleep: Callable[[float], None],
     out: TextIO,
+    monotonic: Callable[[], float],
 ) -> int:
     """Serve ``spec`` until the limit or Ctrl-C, its address in a file."""
     file = address_file(spec.name)
@@ -699,12 +785,21 @@ def _serve(
     def work(admitted: Admitted, urls: Sequence[str]) -> None:
         write_atomically(file, urls[0] + "\n")
         file.chmod(0o600)
+        shown = f"$HOME/{file.relative_to(Path.home()).as_posix()}"
         say(
-            f"the engine's address is in {Machine(Path.home(), '').shorten(str(file))} "
-            "(it names the workspace, so it is not printed)"
+            f"the engine's address is in {shown} (it names the workspace, so it is "
+            "not printed)"
         )
-        say(f'for parse: export SLM_OCR_ENGINE_URL="$(cat {file.as_posix()!r})"')
-        while (left := (admitted.deadline - guard.clock()).total_seconds()) > 0:
+        say(f'for parse: export SLM_OCR_ENGINE_URL="$(cat "{shown}")"')
+        # As the launcher: the wall clock counts time the machine slept, and the
+        # monotonic one cannot be set back.
+        ends = monotonic() + limit.total_seconds()
+        while (
+            left := min(
+                (admitted.deadline - guard.clock()).total_seconds(),
+                ends - monotonic(),
+            )
+        ) > 0:
             sleep(min(left, 5.0))
 
     try:
@@ -772,14 +867,26 @@ def main(
             limit = timedelta(minutes=options.limit)
             check_limit(limit)
             uploads()
-            _check_weights(spec, cloud())
-            return _serve(spec, guard, limit, build, say, sleep, out)
+            modal_cloud = cloud()
+            _check_weights(spec, modal_cloud)
+            _check_not_running(spec, modal_cloud)
+            return _serve(spec, guard, limit, build, say, sleep, out, monotonic)
 
         if not 0 < options.limit <= LONGEST_LIMIT:
             raise RefusedError(
                 f"refused: a session of this command is at most {LONGEST_LIMIT} minutes"
             )
         steps = _chosen(spec, options.only, options.skip)
+        headers: dict[str, str] = {}
+        if not dry:
+            # First, so that a file others can reach is refused before anything.
+            headers = read_headers(environment, options.headers_file)
+            if not has_proxy_headers(headers):
+                say(
+                    f"no Modal-Key and Modal-Secret: give {HEADERS_FILE_OPTION}, or "
+                    f"set {HEADERS_VARIABLE} (docs/modal-session.md)"
+                )
+                return 2
         stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
         run_dir = options.run_dir or sessions_directory() / spec.name / (
             f"dry-{stamp}" if dry else stamp
@@ -787,7 +894,8 @@ def main(
         run_dir = run_dir.resolve()
         run_dir.mkdir(parents=True, exist_ok=True)
         command = recorded_command(
-            ["just", "modal-session", *arguments[1:]], repository
+            ["just", "modal-session", *without_headers_file(arguments[1:])],
+            repository,
         )
         names = {step.name for step in steps}
         if names & _NEED_LAYOUT:
@@ -833,13 +941,6 @@ def main(
                 )
                 return _run_session(options, run, parts.guard, parts.build, out)
 
-        headers = read_headers(environment, options.headers_file)
-        if not has_proxy_headers(headers):
-            say(
-                f"no Modal-Key and Modal-Secret: give {HEADERS_FILE_OPTION}, or set "
-                f"{HEADERS_VARIABLE} (docs/modal-session.md)"
-            )
-            return 2
         guard = guard_of()
         guard.require_budget()
         commit = uploads()
@@ -848,15 +949,9 @@ def main(
                 "refused: the checkout has moved since the commit was exported"
             )
         modal_cloud = cloud()
+        _check_token(modal_cloud, headers, say)
         _check_weights(spec, modal_cloud)
-        if containers_of(modal_cloud, spec) or any(
-            row.description == app_name(spec) and not is_stopped(row)
-            for row in modal_cloud.apps()
-        ):
-            raise RefusedError(
-                f"refused: {app_name(spec)} already runs; stop it first (`uv run modal "
-                "app list`)"
-            )
+        _check_not_running(spec, modal_cloud)
         modal_cloud.create_timeline()
         say("checked: commit, headers, budget, weights, nothing running")
         run = _Run(
@@ -894,6 +989,41 @@ def main(
             "was left running that the launcher did not report above"
         )
         return 1
+
+
+def _check_not_running(spec: EngineSpec, cloud: Cloud) -> None:
+    """Refuse a second app of ``spec``: each has a GPU of its own."""
+    if containers_of(cloud, spec) or any(
+        row.description == app_name(spec) and not is_stopped(row)
+        for row in cloud.apps()
+    ):
+        raise RefusedError(
+            f"refused: {app_name(spec)} already runs; stop it first (`uv run modal "
+            "app list`)"
+        )
+
+
+def _check_token(
+    cloud: Cloud, headers: Mapping[str, str], say: Callable[[str], None]
+) -> None:
+    """Refuse a proxy token that may not be used in the app's environment, which
+    every request would be refused for. Neither it nor its ID is printed."""
+    token_id = next(
+        value for name, value in headers.items() if name.lower() == "modal-key"
+    )
+    try:
+        allowed = cloud.token_allowed(token_id)
+    except Exception as error:
+        say(
+            "warning: whether the proxy token is allowed into the environment "
+            f"could not be read ({type(error).__name__}); a 401 would say it is not"
+        )
+        return
+    if not allowed:
+        raise RefusedError(
+            "refused: the proxy token of the headers is not among those the app's "
+            f"environment takes. {ALLOW_THE_PROXY}"
+        )
 
 
 def _check_weights(spec: EngineSpec, cloud: Cloud) -> None:

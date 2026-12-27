@@ -260,10 +260,17 @@ class Facts(Part):
 
     @model_validator(mode="after")
     def _holds_no_url_header_or_home_path(self) -> Self:
-        if any(
-            _REFUSED.search(text) for text in _strings(self.model_dump(mode="json"))
-        ):
-            raise ValueError("it holds a URL, a header or a home directory's path")
+        # The fields are named, and never what they hold.
+        refused = [
+            name
+            for name, value in self.model_dump(mode="json").items()
+            if any(_REFUSED.search(text) for text in _strings(value))
+        ]
+        if refused:
+            raise ValueError(
+                f"{', '.join(refused)}: holds a URL, a header or a home directory's "
+                "path"
+            )
         return self
 
 

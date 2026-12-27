@@ -43,7 +43,7 @@ from slm_ocr_modal.engine_cold_start import (
     Recorder,
     containers_of,
 )
-from slm_ocr_modal.engine_probe import Answer, Engine
+from slm_ocr_modal.engine_probe import Answer, Engine, refused_credentials
 from slm_ocr_modal.engines import EngineSpec
 from slm_ocr_modal.published import (
     Machine,
@@ -90,6 +90,21 @@ _DRAIN_REQUESTS = 3
 _DRAIN_TOKENS = 4096
 _DRAIN_UNDER_WAY = 3.0
 _DRAIN_ANSWER_SECONDS = 420.0
+
+# ``slm-ocr parse``, which ends if the session that started it has: a launcher
+# that is killed would otherwise leave it sending to the engine. It is given the
+# session's process ID before its own arguments.
+PARSE_PROGRAM = """\
+import os, sys, threading, time
+session = int(sys.argv.pop(1))
+def watch():
+    while os.getppid() == session:
+        time.sleep(1)
+    os._exit(1)
+threading.Thread(target=watch, daemon=True).start()
+from slm_ocr.pipeline.cli import main
+sys.exit(main())
+"""
 
 # Sends SIGTERM to the engine's own process in its container. The words are
 # matched as whole arguments, so that this script does not match itself.
@@ -215,7 +230,9 @@ class Context:
         until = self.monotonic() + float(self.spec.container.startup_timeout or 1200)
         while True:
             try:
-                status, _ = self.engine.get(engine_probe.HEALTH)
+                status, _ = self.engine.get(
+                    engine_probe.HEALTH, timeout=max(1.0, until - self.monotonic())
+                )
             except Exception as error:
                 status, last = 0, type(error).__name__
             else:
@@ -223,7 +240,9 @@ class Context:
             if status == 200:
                 self.asked()
                 return
-            if status in (401, 403, 404):
+            if status == 401:
+                raise StopSessionError(refused_credentials())
+            if status in (403, 404):
                 raise StopSessionError(f"the engine's /health answered {status}")
             if self.monotonic() >= until:
                 raise StopSessionError(f"the engine was not ready: {last}")
@@ -299,7 +318,8 @@ class Context:
             [
                 sys.executable,
                 "-c",
-                "import sys; from slm_ocr.pipeline.cli import main; sys.exit(main())",
+                PARSE_PROGRAM,
+                str(os.getpid()),
                 "parse",
                 os.fspath(document.resolve()),
                 *arguments,
@@ -452,7 +472,9 @@ def cold_starts(context: Context, report: Report) -> None:
         try:
             recording = context.recorder.record(content)
         except ColdStartError as error:
-            runs.append({"error": str(error), "points": error.points})
+            runs.append(
+                {"error": str(error), "points": error.points, "facts": error.facts}
+            )
             report.check(False, f"cold start {number} was recorded")
             report.save()
             context.say(f"  cold start {number} was not recorded")
@@ -504,9 +526,10 @@ def smoke(context: Context, report: Report) -> None:
             what = f"{document.name}, {shape}"
             if parsed.exit_code not in (0, 3):
                 report.check(False, f"{what}: parse exits 0")
-                raise StopSessionError(
-                    f"`slm-ocr parse` of {what} exited {parsed.exit_code}"
-                )
+                # One fixture that fails is a finding; an engine that no longer
+                # answers ends the session.
+                context.ready()
+                continue
             report.check(parsed.exit_code == 0, f"{what}: parse exits 0")
             report.check(parsed.result is not None, f"{what}: the output validates")
             _check_thinking(context, report, _texts(parsed))
@@ -762,8 +785,7 @@ class _InFlight:
         self.thread = threading.Thread(target=send, daemon=True)
         self.thread.start()
 
-    def facts(self, stopped_at: float, seconds: float) -> dict[str, object]:
-        self.thread.join(seconds)
+    def facts(self, stopped_at: float) -> dict[str, object]:
         if self.answer is None or self.answered_at is None:
             return {"answered": False}
         return _facts_of(self.answer) | {
@@ -772,11 +794,24 @@ class _InFlight:
         }
 
 
+def _keep(
+    report: Report,
+    stopped_at: float,
+    in_flight: Sequence[_InFlight],
+    new: _InFlight | None,
+) -> None:
+    """Write what has been answered so far."""
+    report.detail["running"] = [each.facts(stopped_at) for each in in_flight]
+    report.detail["new"] = new.facts(stopped_at) if new else {"answered": False}
+    report.save()
+
+
 def _while_requests_run(
     context: Context, report: Report, stop: Callable[[], None]
 ) -> None:
     """Stop the engine while requests run, send one more, and record what each is
-    answered."""
+    answered, as each is: neither a command that fails nor a request that hangs
+    loses the answers there are."""
     context.ready()
     running = containers_of(context.cloud, context.spec)
     if not report.check(bool(running), "a container runs"):
@@ -789,20 +824,26 @@ def _while_requests_run(
         "the requests were still running when the engine was stopped",
     )
     stopped_at = context.monotonic()
-    stop()
-    context.sleep(1)
-    new = _InFlight(context, context.request(context.crop(), max_tokens=16))
-    report.save()
-    report.detail["running"] = [
-        each.facts(stopped_at, _DRAIN_ANSWER_SECONDS) for each in in_flight
-    ]
-    report.detail["new"] = new.facts(stopped_at, _DRAIN_ANSWER_SECONDS)
-    _check_thinking(
-        context,
-        report,
-        [each.answer.content or "" for each in [*in_flight, new] if each.answer],
-    )
+    new: _InFlight | None = None
+    try:
+        try:
+            stop()
+        # The command runs in the container it stops, and can end with it.
+        except Exception as error:
+            report.detail["stop_failed"] = type(error).__name__
+            report.check(False, "the command that stops the engine ended well")
+        context.sleep(1)
+        new = _InFlight(context, context.request(context.crop(), max_tokens=16))
+        until = stopped_at + _DRAIN_ANSWER_SECONDS
+        sent = [*in_flight, new]
+        while context.monotonic() < until and any(each.answer is None for each in sent):
+            _keep(report, stopped_at, in_flight, new)
+            context.sleep(0.5)
+    finally:
+        _keep(report, stopped_at, in_flight, new)
     report.detail["containers_after"] = len(containers_of(context.cloud, context.spec))
+    answers = [each.answer for each in (*in_flight, new) if each and each.answer]
+    _check_thinking(context, report, [each.content or "" for each in answers])
     context.asked()
 
 
@@ -848,10 +889,13 @@ class Step:
 
     run: Callable[[Context, Report], None]
     applies: Callable[[EngineSpec], bool] = _always
+    gate: bool = False
+    """Whether a session that could not get through it goes no further. Another
+    step's error is recorded and the next step runs, if the engine answers."""
 
 
 STEPS = (
-    Step("unauthorised", 3, unauthorised),
+    Step("unauthorised", 3, unauthorised, gate=True),
     Step("cold-starts", 30, cold_starts),
     Step("smoke", 15, smoke),
     Step("paper", 15, paper),

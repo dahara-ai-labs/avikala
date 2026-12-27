@@ -166,24 +166,27 @@ def nothing(context: Context, report: Report) -> None:
 
 
 @pytest.mark.parametrize(
-    ("raised", "code", "status"),
+    ("raised", "gate", "code", "status", "second"),
     [
-        (RuntimeError("https://someone--x.modal.run"), 1, "error"),
-        (engine_steps.StopSessionError("the engine is open"), 1, "failed"),
-        (KeyboardInterrupt(), 130, "interrupted"),
+        (RuntimeError("https://someone--x.modal.run"), False, 1, "error", "passed"),
+        (RuntimeError("https://someone--x.modal.run"), True, 1, "error", "not run"),
+        (engine_steps.StopSessionError("open"), False, 1, "failed", "not run"),
+        (KeyboardInterrupt(), False, 130, "interrupted", None),
     ],
-    ids=["error", "gate", "interrupt"],
+    ids=["error", "gate-error", "stop", "interrupt"],
 )
-def test_a_step_that_raises_stops_the_app_and_the_session(
+def test_a_step_that_raises_and_what_runs_after_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     raised: BaseException,
+    gate: bool,
     code: int,
     status: str,
+    second: str | None,
 ) -> None:
     with_steps(
         monkeypatch,
-        step("first", _raising(raised)),
+        replace(step("first", _raising(raised)), gate=gate),
         step("second", nothing),
     )
 
@@ -195,8 +198,8 @@ def test_a_step_that_raises_stops_the_app_and_the_session(
     assert "modal.run" not in printed
     ledger = json.loads((tmp_path / "dry-run-ledger.json").read_text("utf-8"))
     assert [session["ended"] is not None for session in ledger["sessions"]] == [True]
-    if code == 1:
-        assert statuses(tmp_path)["second"] == "not run"
+    if second is not None:
+        assert statuses(tmp_path)["second"] == second
 
 
 def test_a_step_that_hangs_is_stopped_at_its_time_limit(
@@ -213,7 +216,8 @@ def test_a_step_that_hangs_is_stopped_at_its_time_limit(
 
     assert code == 1, printed
     assert time.monotonic() - started < 10
-    assert statuses(tmp_path) == {"hangs": "timed out", "second": "not run"}
+    # The engine still answers, so the next step runs.
+    assert statuses(tmp_path) == {"hangs": "timed out", "second": "passed"}
 
 
 def test_no_step_is_begun_at_the_session_limit(

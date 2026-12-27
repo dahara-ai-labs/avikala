@@ -41,6 +41,18 @@ class ProbeError(Exception):
     address."""
 
 
+ALLOW_THE_PROXY = (
+    "On a workspace with RBAC a new proxy token is allowed into no environment: "
+    "run `modal workspace proxy-tokens allow <token ID> <environment>`, and check "
+    "with `modal workspace proxy-tokens list -e <environment>`."
+)
+"""What to do about a 401 to a request with a token's headers."""
+
+
+def refused_credentials() -> str:
+    return f"the proxy answered 401 to the token's headers. {ALLOW_THE_PROXY}"
+
+
 def now() -> datetime:
     return datetime.now(UTC)
 
@@ -156,12 +168,14 @@ class Engine:
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], datetime] = now,
         sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.url = url
         self._headers = dict(headers)
         self._transport = transport
         self.clock = clock
         self._sleep = sleep
+        self._monotonic = monotonic
 
     def client(self, *, authenticated: bool = True) -> httpx.Client:
         return httpx.Client(
@@ -173,14 +187,22 @@ class Engine:
         )
 
     def _exchange(
-        self, client: httpx.Client, method: str, path: str, content: object = None
+        self,
+        client: httpx.Client,
+        method: str,
+        path: str,
+        content: object = None,
+        timeout: float | None = None,
     ) -> tuple[httpx.Response, int]:
+        deadline = None if timeout is None else self._monotonic() + timeout
         response = client.request(method, path, json=content)
         redirects = 0
         while (target := _same_origin(response)) is not None:
             redirects += 1
             if redirects > _MAX_REDIRECTS:
                 raise ProbeError("the engine redirected too many times")
+            if deadline is not None and self._monotonic() >= deadline:
+                raise ProbeError(f"no answer within {timeout:g} s: still redirected")
             response = client.get(target)
         return response, redirects
 
@@ -193,10 +215,12 @@ class Engine:
                 return Answer(None, error=type(error).__name__)
         return Answer(response.status_code)
 
-    def get(self, path: str) -> tuple[int, object]:
-        """The status of ``GET path``, and its JSON, or ``None`` if it is none."""
+    def get(self, path: str, *, timeout: float | None = None) -> tuple[int, object]:
+        """The status of ``GET path``, and its JSON, or ``None`` if it is none.
+        Redirects are followed for ``timeout`` seconds at most, where one is
+        given."""
         with self.client() as client:
-            response, _ = self._exchange(client, "GET", path)
+            response, _ = self._exchange(client, "GET", path, timeout=timeout)
         try:
             return response.status_code, response.json()
         except ValueError:
@@ -268,12 +292,14 @@ class Engine:
         ``request_sent`` stays the first sending's."""
         content = dict(content) | {"stream": True}
         sent = self.clock()
-        deadline = time.monotonic() + timeout
+        deadline = self._monotonic() + timeout
         resends = 0
         while True:
             try:
                 with self.client() as client:
-                    found = self._read_stream(client, content, sent, resends)
+                    found = self._read_stream(
+                        client, content, sent, resends, deadline, timeout
+                    )
             except (httpx.NetworkError, httpx.RemoteProtocolError) as error:
                 last = type(error).__name__
             except httpx.HTTPError as error:
@@ -284,7 +310,7 @@ class Engine:
                 if found is not None:
                     return found
                 last = "the engine was not serving yet"
-            if time.monotonic() >= deadline:
+            if self._monotonic() >= deadline:
                 raise ProbeError(f"no streamed answer within {timeout:g} s: {last}")
             resends += 1
             self._sleep(_RETRY_SECONDS)
@@ -295,14 +321,24 @@ class Engine:
         content: Mapping[str, object],
         sent: datetime,
         resends: int,
+        deadline: float,
+        timeout: float,
     ) -> Streamed | None:
         request = client.build_request("POST", COMPLETIONS, json=content)
         for _ in range(_MAX_REDIRECTS + 1):
             response = client.send(request, stream=True)
             try:
                 if (target := _same_origin(response)) is not None:
+                    # Each redirect is some 150 s of an engine that may never
+                    # answer.
+                    if self._monotonic() >= deadline:
+                        raise ProbeError(
+                            f"no streamed answer within {timeout:g} s: still redirected"
+                        )
                     request = client.build_request("GET", target)
                     continue
+                if response.status_code == 401:
+                    raise ProbeError(refused_credentials())
                 if response.status_code in _NOT_YET:
                     return None
                 if response.status_code != 200:
