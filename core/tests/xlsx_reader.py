@@ -2,7 +2,7 @@
 asserts does not come from the code that wrote the file.
 
 It reads what the export writes: shared strings, numbers, styles, merged
-ranges, comments and internal links.
+ranges, comments, internal links, column widths, row heights and frozen rows.
 """
 
 import io
@@ -34,6 +34,7 @@ class Cell:
     bold: bool = False
     fill: str = ""
     quote_prefix: bool = False
+    wrapped: bool = False
 
 
 @dataclass
@@ -42,6 +43,38 @@ class Sheet:
     merged: set[str] = field(default_factory=set[str])
     comments: dict[str, str] = field(default_factory=dict[str, str])
     links: dict[str, str] = field(default_factory=dict[str, str])
+    widths: dict[int, float] = field(default_factory=dict[int, float])
+    """By column, from 0."""
+    heights: dict[int, float] = field(default_factory=dict[int, float])
+    """By row, from 1, where a height is set."""
+    frozen: str = ""
+    """The first cell below the frozen rows."""
+
+    def from_row(self, first: int) -> "Sheet":
+        """The part of the sheet from row ``first``, counted from 1, as if it
+        began there."""
+
+        def moved(ref: str) -> str:
+            found = re.fullmatch(r"([A-Z]+)([0-9]+)", ref)
+            assert found, ref
+            return f"{found[1]}{int(found[2]) - first + 1}"
+
+        def kept(ref: str) -> bool:
+            return _place(ref.partition(":")[0])[0] >= first - 1
+
+        return Sheet(
+            {moved(ref): cell for ref, cell in self.cells.items() if kept(ref)},
+            {
+                ":".join(map(moved, span.split(":")))
+                for span in self.merged
+                if kept(span)
+            },
+            {moved(ref): text for ref, text in self.comments.items() if kept(ref)},
+            {moved(ref): to for ref, to in self.links.items() if kept(ref)},
+            self.widths,
+            {row - first + 1: h for row, h in self.heights.items() if row >= first},
+            self.frozen,
+        )
 
     def value(self, ref: str) -> str | float | None:
         cell = self.cells.get(ref)
@@ -108,6 +141,8 @@ def _styles(archive: zipfile.ZipFile) -> list[Cell]:
                 bold=font.find(f"{_MAIN}b") is not None,
                 fill="" if colour is None else colour.attrib.get("rgb", ""),
                 quote_prefix=xf.attrib.get("quotePrefix") in ("1", "true"),
+                wrapped=(alignment := xf.find(f"{_MAIN}alignment")) is not None
+                and alignment.attrib.get("wrapText") == "1",
             )
         )
     return styles
@@ -189,7 +224,16 @@ def _sheet(
             style.bold,
             style.fill,
             style.quote_prefix,
+            style.wrapped,
         )
+    for column in root.iter(f"{_MAIN}col"):
+        for index in range(int(column.attrib["min"]), int(column.attrib["max"]) + 1):
+            sheet.widths[index - 1] = float(column.attrib["width"])
+    for row in root.iter(f"{_MAIN}row"):
+        if "ht" in row.attrib:
+            sheet.heights[int(row.attrib["r"])] = float(row.attrib["ht"])
+    for pane in root.iter(f"{_MAIN}pane"):
+        sheet.frozen = pane.attrib.get("topLeftCell", "")
     sheet.merged = {m.attrib["ref"] for m in root.iter(f"{_MAIN}mergeCell")}
     sheet.links = {
         link.attrib["ref"]: link.attrib["location"]

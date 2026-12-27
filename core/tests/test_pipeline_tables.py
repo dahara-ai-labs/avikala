@@ -228,3 +228,111 @@ def test_a_table_whose_reading_fails_is_listed_unread(
     [found] = tables_of(result_of(element(1)))
 
     assert found.table is None
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("12 500",),
+        ("12 500", "980"),
+        # Whole numbers and a decimal elsewhere show no grouping by spaces.
+        ("12 500", "1,200.00"),
+        ("1 000 000", "2 000"),
+        ("$12 500", "$2"),
+    ],
+)
+def test_a_plain_space_parts_thousands_only_where_the_column_shows_it(
+    texts: tuple[str, ...],
+) -> None:
+    rows = (f"{n}|{text}" for n, text in enumerate(texts))
+    column = column_reading(table_of(*rows, head="x|y"), 1)
+
+    spaced = [cell for cell in column.cells if " " in cell.text]
+    assert [cell.certainty for cell in spaced] == [Certainty.AMBIGUOUS] * len(spaced)
+    assert [cell.number for cell in spaced] == [None] * len(spaced)
+
+
+@pytest.mark.parametrize(
+    "proof", ["1 265,30", "1 265.30", "1\u00a0265", "1\u202f265", "1\u2009265"]
+)
+def test_a_number_that_shows_spaced_groups_proves_them_for_its_column(
+    proof: str,
+) -> None:
+    column = column_reading(table_of("a|12 500", f"b|{proof}", head="x|y"), 1)
+
+    first, second = column.cells
+    assert (first.certainty, str(first.number and first.number.value)) == (
+        Certainty.CERTAIN,
+        "12500",
+    )
+    assert second.certainty is Certainty.CERTAIN
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("(1)",),
+        ("(1)", "(2)", "(2024)"),
+        ("(1)", "-120.00", "120.00", "5"),
+        ("**(1)**", "( 2 )"),
+    ],
+)
+def test_a_lone_bracketed_number_is_not_taken_for_a_negative_one(
+    texts: tuple[str, ...],
+) -> None:
+    rows = (f"{n}|{text}" for n, text in enumerate(texts))
+    column = column_reading(table_of(*rows, head="x|y"), 1)
+
+    for cell in column.cells:
+        bracketed = "(" in cell.text
+        assert (cell.certainty is Certainty.AMBIGUOUS) is bracketed, cell.text
+
+
+@pytest.mark.parametrize(
+    "amount", ["(120.00)", "(120,50)", "($5)", "(3 %)", "(1,200,000)", "(1,200)"]
+)
+def test_a_bracketed_amount_shows_that_brackets_mean_minus(amount: str) -> None:
+    column = column_reading(table_of("a|(1)", f"b|{amount}", head="x|y"), 1)
+
+    first = column.cells[0]
+    assert (first.certainty, str(first.number and first.number.value)) == (
+        Certainty.CERTAIN,
+        "-1",
+    )
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "12<br>500",
+        "12\n500",
+        "12 \r\n 500",
+        "<p>12</p><p>500</p>",
+        "<div>1</div><div>250</div>",
+        "12<hr>500",
+        "<ul><li>12</li><li>500</li></ul>",
+        "<table><tr><td>12</td><td>500</td></tr></table>",
+        "12<br>500,00",
+        "<table><tr><td>12</td><td>500,00</td></tr></table>",
+        "1,200<sup>1</sup>",
+        "12<sup>1</sup>",
+        "10<sup>3</sup>",
+        "12<sub>2</sub>",
+        "12/500",
+        "12 / 500",
+        "12-500",
+        "12 - 500",
+        "12\u2013500",
+        "1,234,<br>567",
+        "12.<br>50",
+        "12<br>,50",
+        "12<br>-500",
+    ],
+)
+def test_two_printed_things_are_never_read_as_one_number(cell: str) -> None:
+    # The column shows spaced groups, so that no other rule is what holds.
+    table = table_of(f"a|{cell}", "b|1 000,00", head="x|y")
+
+    first = column_reading(table, 1).cells[0]
+
+    assert first.number is None, first.text

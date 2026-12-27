@@ -8,6 +8,7 @@ gives the cells of one.
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -114,13 +115,68 @@ def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
     return (".", ",") if ambiguous else (".",)
 
 
+# Digits in groups of three parted by a plain space, which is also what parts two
+# numbers; by a space that does not break a line, which does not; and by any
+# mark.
+_PLAIN_GROUPS = re.compile(r"[0-9] [0-9]{3}")
+_KEPT_GROUPS = re.compile("[0-9][\u00a0\u2009\u202f][0-9]{3}")
+_PARTED_DIGITS = re.compile("[0-9][.,'\u2019\u00a0\u2009\u202f][0-9]")
+# A whole number in brackets and nothing else: an amount taken away, or a note's
+# mark, or a year.
+_BARE_BRACKETS = re.compile(r"(?:\*\*)?\(\s*[0-9]+\s*\)(?:\*\*)?")
+
+
+def unproven(table: Table, column: int) -> Callable[[str], bool]:
+    """Whether a text of ``column`` reads as a number only by a guess that nothing
+    in the column bears out:
+
+    - digits grouped by plain spaces with nothing after a decimal mark, as
+      ``12 500``, unless a number of the column shows that it groups with spaces:
+      one with decimals, as ``1 265,30``, or with spaces that do not break;
+    - a whole number alone in brackets, as ``(1)``, unless the column has a
+      bracketed amount, which can only be a negative one.
+    """
+    numbers = [
+        (cell.text, number)
+        for cell in table.cells
+        if cell.column == column
+        and cell.row >= table.header_rows
+        and (number := read_number(cell.text)) is not None
+    ]
+    spaced = any(
+        _KEPT_GROUPS.search(text)
+        or (_PLAIN_GROUPS.search(text) and isinstance(number, Number) and number.places)
+        for text, number in numbers
+    )
+    negative = any(
+        "(" in text and ")" in text and _is_amount(text, number)
+        for text, number in numbers
+    )
+
+    def is_unproven(text: str) -> bool:
+        if _BARE_BRACKETS.fullmatch(text.strip()):
+            return not negative
+        if spaced or not _PLAIN_GROUPS.search(text):
+            return False
+        number = read_number(text)
+        return isinstance(number, Number) and not number.places
+
+    return is_unproven
+
+
+def _is_amount(text: str, number: Number | Ambiguous) -> bool:
+    read = number.grouped if isinstance(number, Ambiguous) else number
+    return bool(_PARTED_DIGITS.search(text) or read.currency or read.percent)
+
+
 class Certainty(StrEnum):
     """How sure the reading of a cell of a column is."""
 
     CERTAIN = "certain"
     AMBIGUOUS = "ambiguous"
     """It is a number, and what it is worth is not certain: its mark can part
-    thousands or decimals, or it is in a unit that is not understood."""
+    thousands or decimals, it is one only by a guess that nothing in its column
+    bears out (``unproven``), or it is in a unit that is not understood."""
 
     NOT_A_NUMBER = "not_a_number"
     BLANK = "blank"
@@ -227,8 +283,9 @@ def column_reading(table: Table, column: int) -> Column:
         for found in _SCALE.finditer(text.lower())
     }
     scale = 1 if not scales else scales.pop() if len(scales) == 1 else None
+    is_unproven = unproven(table, column)
     cells = tuple(
-        _column_cell(cell.row, cell.text, marks, scale)
+        _column_cell(cell.row, cell.text, marks, scale, is_unproven(cell.text))
         for cell in table.cells
         if cell.column == column and cell.row >= top
     )
@@ -250,12 +307,12 @@ def column_reading(table: Table, column: int) -> Column:
 
 
 def _column_cell(
-    row: int, text: str, marks: tuple[str, ...], scale: int | None
+    row: int, text: str, marks: tuple[str, ...], scale: int | None, unsure: bool
 ) -> ColumnCell:
     if is_blank(text):
         return ColumnCell(row, text, Certainty.BLANK, None)
     number = read_number(text, decimal_mark=marks[0] if len(marks) == 1 else None)
-    if isinstance(number, Number) and scale is not None:
+    if isinstance(number, Number) and scale is not None and not unsure:
         return ColumnCell(row, text, Certainty.CERTAIN, number)
     if number is None and not _SCALED.search(text):
         return ColumnCell(row, text, Certainty.NOT_A_NUMBER, None)

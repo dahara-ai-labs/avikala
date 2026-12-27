@@ -1,9 +1,10 @@
 """The tables of a result as an Excel file (.xlsx).
 
-``to_xlsx`` gives the bytes of a workbook: a sheet that lists the tables, one of
-the findings, one of the corrections if any were given, one of what is left out,
-a caller's further sheets, the text of each cell that was made a number, and a
-sheet for each table that was read, in which A1 is row 1, column 1 of the table.
+``to_xlsx`` gives the bytes of a workbook: a sheet that lists the tables, a sheet
+for each table that was read, then the findings, the corrections if any were
+given, what is left out, a caller's further sheets, and the text of each cell
+that was made a number. A table's sheet says which table it is, and the table
+starts in its row 6.
 
 The text of a document is untrusted. It is written only as the text of a cell or
 of a comment: never a formula or a link, and no sheet is named by it.
@@ -12,6 +13,7 @@ It needs XlsxWriter, the package's ``excel`` extra.
 """
 
 import io
+import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -33,9 +35,10 @@ from slm_ocr.pipeline.export import (
     Prepared,
     SheetTable,
     area,
+    left_lines,
     prepare,
 )
-from slm_ocr.pipeline.numbers import Number
+from slm_ocr.pipeline.numbers import Ambiguous, Number, has_footnote, read_number
 from slm_ocr.pipeline.table_grid import Cell, Table
 from slm_ocr.pipeline.tables import Certainty, column_reading, heading_rows
 from slm_ocr.result import Result
@@ -43,13 +46,15 @@ from slm_ocr.result import Result
 _MAX_CELL_CHARACTERS = 32_767  # In UTF-16 units, as Excel counts them.
 _TOO_LONG = (
     "Left out: more than 32,767 characters, which a cell of Excel does not hold. "
-    "The CSV files hold it whole."
+    "CSV files (--tables-csv) hold it whole."
 )
+_MARKED = "Kept as text: whether CR or DR counts up or down is not certain."
 
 # A workbook takes time and memory with its sheets and cells, and its time grows
 # with the square of its sheets.
 _MAX_TABLES = 2_000
 _MAX_AREA = 250_000  # The rows times the columns of all tables.
+_MAX_LEFT_LINES = 20_000  # Of text outside the tables, over all elements.
 
 # Reasons written in one comment; the findings sheet holds them all.
 _MAX_REASONS = 3
@@ -63,8 +68,16 @@ _MAX_DIGITS = 15
 # Excel holds some 200 custom number formats in a workbook.
 _MAX_NUMBER_FORMATS = 190
 
-# Widest a column of a table is made to fit, in pixels.
-_MAX_COLUMN_WIDTH = 400
+# The widths of a table's columns, in characters, and the heights of rows, in
+# points.
+_MIN_WIDTH, _MAX_WIDTH = 10, 60
+_LINE_HEIGHT, _MAX_ROW_HEIGHT = 15, 409
+
+# The row of its sheet, from 0, in which a table starts.
+_TABLE_TOP = 5
+_MAX_FROZEN_ROWS = 10  # Of a table's heading: more would fill the screen.
+_MAX_CAPTION = 200  # Of the caption at the top of a table's sheet.
+_MAX_TOP_FINDINGS = 10  # Findings named at the top of the first sheet.
 
 # A cell that starts with one of these, written again by a person who edits it,
 # could be taken for a formula; Excel's mark for text keeps it text.
@@ -137,6 +150,11 @@ def _refuse(tables: Sequence[SheetTable]) -> None:
                 f"the result has more than {limit:,} {what}, which is more than "
                 "one Excel file takes; CSV takes more"
             )
+    if left_lines(tables) > _MAX_LEFT_LINES:
+        raise ExportError(
+            f"the tables' elements leave out more than {_MAX_LEFT_LINES:,} lines "
+            "of text, which is more than one Excel file takes"
+        )
 
 
 def _check_sheets(sheets: Sequence[ExtraSheet]) -> None:
@@ -196,9 +214,9 @@ class _Book:
         self._formats: dict[_Style, Format] = {}
         self._number_formats: set[str] = set()
         self._links: dict[str, int] = {}
-        # Of the cells made numbers: the table, the cell's name, what was read
-        # and what it was corrected to.
-        self._as_read: list[tuple[NumberedTable, int, int, str, str]] = []
+        # Of the cells made numbers, and of those marked CR or DR: the table,
+        # the cell's place, what was read, what it was corrected to and a note.
+        self._as_read: list[tuple[NumberedTable, int, int, str, str, str]] = []
         # The table that the cell being written is of, if it is of one.
         self._about: NumberedTable | None = None
         # The texts too long for a cell: their table, sheet, row and column.
@@ -206,7 +224,17 @@ class _Book:
         self._gap = 0  # The line of the first sheet for what is left out.
 
     def write(self, prepared: Prepared, extra_sheets: Sequence[ExtraSheet]) -> None:
+        marked: dict[int, list[Placed]] = {}
+        for placed in prepared.findings:
+            if placed.table is not None:
+                marked.setdefault(placed.table.number, []).append(placed)
+        # In the order of the workbook: the tables right after their list.
         index = self._book.add_worksheet(_INDEX)
+        tables = [
+            (self._book.add_worksheet(_name(numbered)), numbered)
+            for numbered in prepared.tables
+            if numbered.table is not None
+        ]
         findings = self._book.add_worksheet(_FINDINGS)
         corrections = (
             None
@@ -216,14 +244,8 @@ class _Book:
         left = self._book.add_worksheet(_LEFT)
         extras = [self._book.add_worksheet(sheet.name) for sheet in extra_sheets]
         as_read = self._book.add_worksheet(_AS_READ)
-        marked: dict[int, list[Placed]] = {}
-        for placed in prepared.findings:
-            if placed.table is not None:
-                marked.setdefault(placed.table.number, []).append(placed)
-        for numbered in prepared.tables:
-            if numbered.table is not None:
-                sheet = self._book.add_worksheet(_name(numbered))
-                self._table(sheet, numbered, marked.get(numbered.number, []))
+        for sheet, numbered in tables:
+            self._table(sheet, numbered, marked.get(numbered.number, []))
         self._index(index, prepared, marked)
         self._findings(findings, prepared.findings)
         if corrections is not None:
@@ -264,8 +286,14 @@ class _Book:
 
     def _plain(self, value: object) -> Format | None:
         """The format of a cell of a list sheet."""
-        text = isinstance(value, str) and value.startswith(_FORMULA_STARTS)
-        return self._format(_Style(text=text))
+        if not isinstance(value, str):
+            return None
+        return self._format(
+            _Style(
+                text=value.startswith(_FORMULA_STARTS),
+                wrapped="\n" in value or len(value) > 100,
+            )
+        )
 
     def _put(
         self,
@@ -296,25 +324,39 @@ class _Book:
                 "or columns that a sheet of Excel holds"
             )
 
+    def _jump(
+        self,
+        sheet: Worksheet,
+        row: int,
+        column: int,
+        words: str,
+        to: str,
+        cell: str = "A1",
+    ) -> None:
+        """``words``, linked to a cell of the sheet ``to``. Past the links that a
+        sheet takes, the words alone."""
+        self._put(sheet, row, column, words)  # It refuses a row past the sheet's.
+        count = self._links.get(sheet.name, 0)
+        if count < _MAX_LINKS:
+            self._links[sheet.name] = count + 1
+            sheet.write_url(row, column, f"internal:'{to}'!{cell}", string=words)
+
     def _link(
         self,
         sheet: Worksheet,
         row: int,
         column: int,
         numbered: NumberedTable | None,
-        cell: tuple[int, int] = (0, 0),
+        cell: tuple[int, int] | None = None,
     ) -> None:
-        """The table's name, linked to its sheet. Past the links that a sheet
-        takes, the name alone."""
+        """The table's name, linked to its sheet, or to a cell of the table."""
         if numbered is None:
             return
         name = _name(numbered)
-        self._put(sheet, row, column, name)  # It refuses a row past the sheet's.
-        count = self._links.get(sheet.name, 0)
-        if numbered.table is not None and count < _MAX_LINKS:
-            self._links[sheet.name] = count + 1
-            target = f"internal:'{name}'!{_cell_name(*cell)}"
-            sheet.write_url(row, column, target, string=name)
+        if numbered.table is None:
+            self._put(sheet, row, column, name)
+            return
+        self._jump(sheet, row, column, name, name, _at(cell) if cell else "A1")
 
     def _rows(
         self,
@@ -347,29 +389,45 @@ class _Book:
         assert table is not None  # noqa: S101  only a read table has a sheet
         self._about = numbered
         headings = heading_rows(table)
-        numbers = self._numbers(table)
+        numbers, signed = self._numbers(table)
         comments: dict[tuple[int, int], list[str]] = {}
         more: Counter[tuple[int, int]] = Counter()
         for placed in findings:
-            if placed.marks:
-                words = f"{placed.finding.kind.words}: {placed.finding.reason}"
+            if placed.marks and placed.cells:
+                anchor = _anchor(placed)
+                kind = placed.finding.kind.words
                 for place in placed.cells:
+                    words = (
+                        f"{kind}: {placed.finding.reason}"
+                        if place == anchor
+                        else f"Part of the finding at {_at(anchor)}: {kind.lower()}."
+                    )
                     reasons = comments.setdefault(place, [])
                     if len(reasons) < _MAX_REASONS:
                         reasons.append(words)
                     else:
                         more[place] += 1
+        widths = _widths(table)
+        for column, width in enumerate(widths):
+            sheet.set_column(column, column, width)
+        lines = [1] * table.row_count
         for cell in table.cells:
             place = (cell.row, cell.column)
             read = numbered.read.get(place)
             number = numbers.get(place)
+            wide = sum(widths[cell.column : cell.column + cell.column_span])
+            wrapped = not number and ("\n" in cell.text or len(cell.text) > wide - 1)
+            if wrapped:
+                needed = math.ceil(_lines(cell.text, wide) / cell.row_span)
+                for row in range(cell.row, cell.row + cell.row_span):
+                    lines[row] = max(lines[row], needed)
             style = _Style(
                 heading=cell.row < headings,
                 marked=place in comments,
                 corrected=read is not None,
                 number_format=number[1] if number else "",
                 text=not number and cell.text.startswith(_FORMULA_STARTS),
-                wrapped=not number and "\n" in cell.text,
+                wrapped=wrapped,
             )
             self._cell(sheet, cell, number[0] if number else cell.text, style)
             notes = comments.get(place, [])
@@ -379,29 +437,76 @@ class _Book:
                 notes = [*notes, f"Corrected by a person. It was read as: {read}"]
             if notes:
                 self._comment(sheet, place, notes, corrected=read is not None)
-            if number:
+            if number or place in signed:
                 as_read, now = (cell.text, "") if read is None else (read, cell.text)
-                self._as_read.append((numbered, *place, as_read, now))
-        if 0 < headings < table.row_count:
-            sheet.freeze_panes(headings, 0)
-        sheet.autofit(_MAX_COLUMN_WIDTH)
+                note = _MARKED if place in signed else ""
+                self._as_read.append((numbered, *place, as_read, now, note))
+        # A merged cell's rows have no height of their own, so it is set here.
+        for row, needed in enumerate(lines):
+            if needed > 1:
+                height = min(needed * _LINE_HEIGHT, _MAX_ROW_HEIGHT)
+                sheet.set_row(_TABLE_TOP + row, height)
+        # The whole of a merged heading stays in view.
+        extent = max(
+            (c.row + c.row_span for c in table.cells if c.row < headings), default=0
+        )
+        if 0 < extent < table.row_count and extent <= _MAX_FROZEN_ROWS:
+            sheet.freeze_panes(_TABLE_TOP + extent, 0)
+        self._heading_lines(sheet, numbered, table, findings)
+
+    def _heading_lines(
+        self,
+        sheet: Worksheet,
+        numbered: NumberedTable,
+        table: Table,
+        findings: Sequence[Placed],
+    ) -> None:
+        """Above a table: the way back, which table it is, and how it stands."""
+        self._about = numbered
+        self._jump(sheet, 0, 0, "Back to the list of tables", _INDEX)
+        status = numbered.status
+        if long := sum(entry[0] is numbered for entry in self.too_long):
+            status += f"; {_texts_are(long)} too long for a cell: see Left out"
+        caption = table.caption
+        if len(caption) > _MAX_CAPTION:
+            caption = f"{caption[:_MAX_CAPTION]}\u2026"
+        if not caption:
+            first = ", ".join(c.text for c in table.cells if c.row == 0 and c.text)
+            first = " ".join(first.split())
+            if len(first) > 80:
+                first = f"{first[:80]}\u2026"
+            caption = f"Begins: {first}" if first else ""
+        for row, words in enumerate(
+            (
+                f"{_name(numbered)}, page {numbered.source.page}",
+                caption,
+                f"Status: {status}. Findings: {_summary(findings)}.",
+            ),
+            start=1,
+        ):
+            self._put(sheet, row, 0, words, self._plain_line(words))
+
+    def _plain_line(self, words: str) -> Format | None:
+        """A line above a table, which runs on over the empty cells beside it."""
+        return self._format(_Style(text=words.startswith(_FORMULA_STARTS)))
 
     def _cell(
         self, sheet: Worksheet, cell: Cell, value: str | float, style: _Style
     ) -> None:
         format_ = self._format(style)
+        top = _TABLE_TOP + cell.row
         if cell.row_span > 1 or cell.column_span > 1:
             # A table is within a sheet's rows and columns, and no two of its
             # cells cover one place.
             sheet.merge_range(
-                cell.row,
+                top,
                 cell.column,
-                cell.row + cell.row_span - 1,
+                top + cell.row_span - 1,
                 cell.column + cell.column_span - 1,
                 "",
                 format_,
             )
-        self._put(sheet, cell.row, cell.column, value, format_)
+        self._put(sheet, top, cell.column, value, format_)
 
     def _comment(
         self,
@@ -412,20 +517,30 @@ class _Book:
         corrected: bool,
     ) -> None:
         options = {"x_scale": 2.5, "y_scale": 1.5}
-        if sheet.write_comment(*place, _clean("\n".join(notes)), options):
+        row, column = _TABLE_TOP + place[0], place[1]
+        if sheet.write_comment(row, column, _clean("\n".join(notes)), options):
             sheets = (
                 "Findings and Corrections sheets" if corrected else ("Findings sheet")
             )
             sheet.write_comment(
-                *place, f"Too long for a comment: see the {sheets}.", options
+                row, column, f"Too long for a comment: see the {sheets}.", options
             )
 
-    def _numbers(self, table: Table) -> dict[tuple[int, int], tuple[float, str]]:
-        """The cells that are written as numbers, with their value and format."""
+    def _numbers(
+        self, table: Table
+    ) -> tuple[dict[tuple[int, int], tuple[float, str]], set[tuple[int, int]]]:
+        """The cells that are written as numbers, with their value and format,
+        and the cells of amounts marked ``CR`` or ``DR``."""
         found: dict[tuple[int, int], tuple[float, str]] = {}
+        signed: set[tuple[int, int]] = set()
         texts = {(cell.row, cell.column): cell.text for cell in table.cells}
         for column in range(table.column_count):
             for cell in column_reading(table, column).cells:
+                read = read_number(texts[cell.row, column])
+                if isinstance(read, Ambiguous):
+                    read = read.grouped
+                if read is not None and read.marker:
+                    signed.add((cell.row, column))
                 if cell.certainty is not Certainty.CERTAIN or cell.number is None:
                     continue
                 shown = _shown(texts[cell.row, column], cell.number)
@@ -436,7 +551,7 @@ class _Book:
                         continue  # It stays text, exactly as read.
                     self._number_formats.add(shown[1])
                 found[cell.row, column] = shown
-        return found
+        return found, signed
 
     def _index(
         self,
@@ -444,11 +559,12 @@ class _Book:
         prepared: Prepared,
         marked: dict[int, list[Placed]],
     ) -> None:
+        top_lines = self._top_findings(sheet, prepared.findings)
         notes = [
             prepared.note(),
             "A cell's place in the document is its table's page and box, with the "
-            "row and column: there is no box for a cell. Cell A1 of a table's "
-            "sheet is row 1, column 1.",
+            "row and column: there is no box for a cell. A table starts in row 6 "
+            "of its sheet: A6 is its row 1, column 1.",
             "No finding does not mean that a table is right. A sum that does not "
             "add up can be the document's own mistake.",
         ]
@@ -461,10 +577,10 @@ class _Book:
         if not prepared.tables:
             notes.append("No table was found.")
         self._about = None
-        for row, note in enumerate(notes):
+        for row, note in enumerate(notes, start=top_lines):
             self._put(sheet, row, 0, note)
-        self._gap = len(notes)
-        top = len(notes) + 1
+        self._gap = top_lines + len(notes)
+        top = self._gap + 1
         self._rows(
             sheet,
             top,
@@ -489,13 +605,16 @@ class _Book:
             source = numbered.source
             self._about = numbered
             self._link(sheet, row, 0, numbered)
+            share = self._format(_Style(number_format="0.0%"))
+            for column, part in enumerate(source.bounding_box, start=3):
+                self._put(sheet, row, column, part, share)
             self._list(
                 sheet,
                 row,
                 (
                     source.page,
                     source.element_id,
-                    *source.bounding_box,
+                    *(None,) * 4,  # The box, written above.
                     table.row_count if table else None,
                     table.column_count if table else None,
                     None,  # The status, once the caption is written.
@@ -508,12 +627,45 @@ class _Book:
                 status += f"; {_texts_are(long)} too long for a cell: see Left out"
             self._put(sheet, row, _STATUS_COLUMN, status)
 
+    def _top_findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> int:
+        """At the top of the first sheet, what there is to look at, with links:
+        the number of lines written."""
+        self._about = None
+        marked = [placed for placed in findings if placed.marks]
+        unjudged = len(findings) - len(marked)
+        row = 0
+        if marked:
+            count = "finding" if len(marked) == 1 else "findings"
+            self._put(sheet, row, 0, f"{len(marked)} {count} to look at:")
+            row += 1
+            for placed in marked[:_MAX_TOP_FINDINGS]:
+                kind = placed.finding.kind.words.lower()
+                if placed.table is not None and placed.cells:
+                    name = _name(placed.table)
+                    words = f"{name}, {_places(placed.cells)}: {kind}"
+                    self._jump(sheet, row, 0, words, name, _at(_anchor(placed)))
+                else:
+                    words = f"Page {placed.finding.page}: {kind}"
+                    self._jump(sheet, row, 0, words, _FINDINGS)
+                row += 1
+            if (rest := len(marked) - _MAX_TOP_FINDINGS) > 0:
+                words = f"and {rest} more on the Findings sheet"
+                self._jump(sheet, row, 0, words, _FINDINGS)
+                row += 1
+        if unjudged:
+            what = "total" if unjudged == 1 else "totals"
+            words = f"{unjudged} {what} could not be judged: see the Findings sheet."
+            self._jump(sheet, row, 0, words, _FINDINGS)
+            row += 1
+        return row
+
     def _findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> None:
         self._rows(
             sheet,
             0,
             (
                 "Table",
+                "Cell",
                 "Page",
                 "Element",
                 "Rows",
@@ -524,14 +676,17 @@ class _Book:
                 "Found",
                 "Expected",
             ),
-            (10, 6, 12, 14, 10, 20, 10, 100, 14, 14),
+            (10, 20, 6, 12, 14, 10, 20, 10, 100, 14, 14),
         )
         for row, placed in enumerate(findings, start=1):
             finding = placed.finding
             self._about = placed.table
-            self._link(
-                sheet, row, 0, placed.table, placed.cells[0] if placed.cells else (0, 0)
-            )
+            anchor = _anchor(placed) if placed.cells else None
+            self._link(sheet, row, 0, placed.table, anchor)
+            if placed.table is not None and anchor is not None:
+                name = _name(placed.table)
+                words = f"{name}, {_places(placed.cells)}"
+                self._jump(sheet, row, 1, words, name, _at(anchor))
             self._list(
                 sheet,
                 row,
@@ -546,6 +701,7 @@ class _Book:
                     finding.found,
                     finding.expected,
                 ),
+                first=2,
             )
 
     def _corrections(self, sheet: Worksheet, prepared: Prepared) -> None:
@@ -570,7 +726,7 @@ class _Book:
             correction = applied.correction
             numbered = applied.table
             self._about = numbered
-            place = (0, 0)
+            place = None
             if numbered and numbered.table and correction.row and correction.column:
                 cell = numbered.table.at(correction.row - 1, correction.column - 1)
                 if cell is not None:
@@ -596,10 +752,10 @@ class _Book:
         self._rows(
             sheet,
             0,
-            ("Table", "Cell", "Page", "Text as read", "Corrected to"),
-            (10, 8, 6, 30, 30),
+            ("Table", "Cell", "Page", "Text as read", "Corrected to", "Note"),
+            (10, 8, 6, 30, 30, 70),
         )
-        for row, (numbered, down, across, read, now) in enumerate(
+        for row, (numbered, down, across, read, now, note) in enumerate(
             self._as_read, start=1
         ):
             self._about = numbered
@@ -607,7 +763,7 @@ class _Book:
             self._list(
                 sheet,
                 row,
-                (_cell_name(down, across), numbered.source.page, read, now),
+                (_at((down, across)), numbered.source.page, read, now, note),
             )
 
     def _left_out(self, sheet: Worksheet, index: Worksheet, prepared: Prepared) -> None:
@@ -616,11 +772,14 @@ class _Book:
         self._rows(
             sheet, 0, ("Table", "Page", "Element", "Why", "Text"), (10, 6, 12, 60, 100)
         )
-        pieces = [
-            (numbered, text)
+        runs = [
+            (numbered, run)
             for numbered in prepared.tables
             if numbered.table is not None
-            for text in numbered.table.left_out
+            for run in numbered.table.left_out
+        ]
+        pieces = [
+            (numbered, piece) for numbered, run in runs for piece in _fitting(run)
         ]
         for row, (numbered, text) in enumerate(pieces, start=1):
             self._left_row(sheet, row, numbered, LEFT_OUT, text)
@@ -634,9 +793,9 @@ class _Book:
             )
             self._left_row(sheet, row, about, why, None)
         said: list[str] = []
-        if pieces:
-            count = "piece of text is" if len(pieces) == 1 else "pieces of text are"
-            said.append(f"{len(pieces)} {count} not in the tables")
+        if runs:
+            count = "piece of text is" if len(runs) == 1 else "pieces of text are"
+            said.append(f"{len(runs)} {count} not in the tables")
         if long := len(self.too_long):
             said.append(f"{_texts_are(long)} too long for a cell of Excel")
         if said:
@@ -683,6 +842,67 @@ def _cell_name(row: int, column: int) -> str:
     return f"{letters}{row + 1}"
 
 
+def _at(cell: tuple[int, int]) -> str:
+    """The name, on its table's sheet, of a cell of a table."""
+    return _cell_name(_TABLE_TOP + cell[0], cell[1])
+
+
+def _anchor(placed: Placed) -> tuple[int, int]:
+    """The cell of a finding that holds its reason: the last for a sum, which
+    states it, and else the first."""
+    if placed.finding.kind is Kind.DOES_NOT_ADD_UP:
+        return placed.cells[-1]
+    return placed.cells[0]
+
+
+def _places(cells: Sequence[tuple[int, int]]) -> str:
+    """The names of ``cells``, as a range if they are one."""
+    if len(cells) == 1:
+        return _at(cells[0])
+    rows = {row for row, _ in cells}
+    columns = {column for _, column in cells}
+    first, last = min(cells), max(cells)
+    if len(cells) == len(rows) * len(columns) and all(
+        max(marks) - min(marks) + 1 == len(marks) for marks in (rows, columns)
+    ):
+        return f"{_at(first)}:{_at(last)}"
+    named = ", ".join(map(_at, cells[:5]))
+    return f"{named} and {len(cells) - 5} more" if len(cells) > 5 else named
+
+
+def _widths(table: Table) -> list[int]:
+    """A width for each column that its cells of one column fit, within
+    bounds."""
+    widths = [_MIN_WIDTH] * table.column_count
+    for cell in table.cells:
+        if cell.column_span == 1:
+            longest = max(map(len, cell.text.split("\n")))
+            widths[cell.column] = min(max(widths[cell.column], longest + 2), _MAX_WIDTH)
+    return widths
+
+
+def _lines(text: str, width: int) -> int:
+    """The lines that ``text`` takes where ``width`` characters fit on one."""
+    return sum(
+        max(1, math.ceil(len(line) / max(width - 2, 1))) for line in text.split("\n")
+    )
+
+
+def _fitting(run: str) -> list[str]:
+    """``run`` in pieces of whole lines, each of which a cell holds. A line that
+    no cell holds is a piece of its own."""
+    pieces: list[list[str]] = [[]]
+    size = 0
+    for line in run.split("\n"):
+        units = len(_clean(line).encode("utf-16-le")) // 2 + 1
+        if pieces[-1] and size + units > _MAX_CELL_CHARACTERS:
+            pieces.append([])
+            size = 0
+        pieces[-1].append(line)
+        size += units
+    return ["\n".join(piece) for piece in pieces]
+
+
 def _summary(findings: Sequence[Placed]) -> str:
     counts = [
         f"{count} {kind.words.lower()}"
@@ -701,13 +921,14 @@ def _shown(text: str, number: Number) -> tuple[float, str] | None:
     ``text`` has it, or ``None`` if it is to stay text.
 
     It stays text if it is marked ``CR`` or ``DR``, whose sign is not certain,
-    has more digits than a double holds, or is a plus sign with digits in groups
+    ends in a footnote's mark, which a number would not show, has more digits
+    than a double holds, or is a plus sign with digits in groups
     parted by spaces and nothing else, as a telephone number is. The format is
     made of the digits' shape and of the signs that ``read_number`` knows, and of
     nothing else of the document.
     """
     run = _DIGIT_RUN.search(text)
-    if number.marker or run is None:
+    if number.marker or has_footnote(text) or run is None:
         return None
     digits = run[0]
     if sum(character.isdigit() for character in digits) > _MAX_DIGITS:

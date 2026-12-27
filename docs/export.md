@@ -15,16 +15,18 @@ slm-ocr tables result.json --tables tables.xlsx --tables-csv tables/
 
 ## The workbook
 
+In the order of the workbook:
+
 | Sheet | Holds |
 |---|---|
-| `Tables` | First, notes: whether corrections are in the tables, and what the place of a cell is. Then a row for each table: its link, page, element, box, size, status, findings and caption. **A table that failed or was not read is listed with why**, never left out. |
-| `Findings` | What the check found, in words: the table, rows and columns, the kind, the reason, what was found and expected. A failed element of the result is here too. |
+| `Tables` | At the top, what there is to look at: each finding with a link to its cell, the first ten by name, and the number of totals that could not be judged. Then notes: whether corrections are in the tables, and what the place of a cell is. Then a row for each table: its link, page, element, box (as parts of the page), size, status, findings and caption. **A table that failed or was not read is listed with why**, never left out. |
+| `Table 1`, … | A sheet for each table that was read. Above the table: a link back, the table's number and page, its caption or first words, and its status and findings. **The table starts in row 6**: A6 is its row 1, column 1. Merged cells are merged, header rows are bold and stay in view, and long text wraps. |
+| `Findings` | What the check found, in words: the table, the cells by their names as `Table 2, D7`, linked, the rows and columns of the table, the kind, the reason, what was found and expected. A failed element of the result is here too. |
 | `Corrections` | Only if corrections were given: each one, what was read, what the correction says was read, what was put, and whether it is in the tables. |
 | `Left out` | The text of a table's element that is not in its table, and each text too long for a cell. Empty if nothing is left out. |
-| `As read` | For each cell made a number, its sheet, cell and text as read. |
-| `Table 1`, … | A sheet for each table that was read. Cell A1 is row 1, column 1 of the table. Merged cells are merged, and header rows are bold and stay in view. |
+| `As read` | For each cell made a number, and each `CR` or `DR` amount kept as text, its sheet, cell and text as read. |
 
-A cell that a finding is about is filled, bordered and has a comment with the reason, so it is not marked by colour alone. A comment holds three reasons at most and says how many more the `Findings` sheet has. A total that could not be judged is listed and counted, and marks nothing.
+The cells that a finding is about are filled and bordered. The reason is a comment on one of them, the stated total for a sum, and the others have a comment that points to it, so a cell is not marked by colour alone. A comment holds three reasons at most and says how many more the `Findings` sheet has. A total that could not be judged is listed and counted, and marks nothing.
 
 **One table of each element is read.** Whatever else the element's text holds, such as a second Markdown table, rows after a blank line, or a sentence above or below the table, is on the `Left out` sheet, the table's status is `read in part`, and the first sheet says so. Two HTML tables in one element are written as one grid, one below the other.
 
@@ -34,19 +36,24 @@ A cell that a finding is about is filled, bordered and has a comment with the re
 
 ## Numbers
 
-A cell is made a number only where [the reading of its column](pipeline.md#a-number-and-a-column) is certain. Its number format shows it as it was printed as nearly as a format can: the places after the point, grouping, a currency sign before or after, `%`, brackets or a sign. The text exactly as read is on the `As read` sheet. A spreadsheet shows the marks of its own language, so `1.265,30` can appear as `1,265.30`.
+**A cell is a number only where its column proves it; otherwise it is the text as read.** [The reading of the column](pipeline.md#a-number-and-a-column) has to be certain, and the number format has to show all that was printed: the places after the point, grouping, a currency sign before or after, `%`, brackets or a sign. The text exactly as read is on the `As read` sheet. A spreadsheet shows the marks of its own language, so `1.265,30` can appear as `1,265.30`.
 
 | In the table | In the workbook |
 |---|---|
+| Two things in one cell: digits on two lines, as `12` over `500`, a raised or lowered figure, as `1,200¹` in markup, two cells of a table inside a cell, `12/500`, `12-500` | Text. They are never one number. |
+| Digits grouped by a plain space, as `12 500`, with nothing in the column to show that it groups with spaces (`1 265,30`, or a space that does not break a line) | Text: it can be two numbers. |
+| A mark before exactly three digits, as `1.250` or `1,265`, with no number in its column that proves which mark is the decimal one | Text. Whole numbers beside it prove nothing. |
+| A whole number alone in brackets, as `(1)`, with no bracketed amount in the column | Text: it can be a note's mark or a year. |
+| `CR` or `DR` amounts | Text, with a note on `As read`: whether they count up or down is not certain. |
+| A number with a mark of a footnote, as `1,200.00*` or `1,200.00 (1)` | Text: a number would not show the mark. |
 | Leading zeros, as `000123` | Text. An identifier keeps its zeros. |
 | More than 15 digits, as a long account number | Text, as a spreadsheet would lose the last digits. |
 | Dates, as `12.03.2024` or `2024-03-12`, and times | Text. No date is ever made. A month and year such as `12.2024` reads as a number with those digits. |
-| Percentages, as `12 %` | A number, 0.12, shown as a percentage. |
-| `CR` or `DR` amounts | Text: whether they count up or down is not certain. |
-| A mark before exactly three digits, as `1.250` or `1,265`, with no number in its column that proves which mark is the decimal one | Text. Whole numbers beside it prove nothing. |
 | A plus sign with digits in groups parted by spaces, as `+49 170 123 456` | Text, as a telephone number. |
-| A number with a mark of a footnote, as `1,200.00*` | A number; the mark is in the text as read. |
+| Percentages, as `12 %` | A number, 0.12, shown as a percentage. |
 | A heading that says `in thousands` | Numbers as printed, not multiplied. |
+
+What is still a convention and not a proof: in a column of mixed things, a `2.1` can prove the point for an amount; and a plain space in a column that does group with spaces is taken for grouping.
 
 A whole number of up to 15 digits with nothing to say it is an identifier, such as a part number, is a number: its digits are all shown, and the column can be made text if it is not one. Excel holds only so many number formats; past 190 different ones in a workbook, further cells stay text.
 
@@ -64,9 +71,9 @@ What is known and what was not tried: the signs are those that are widely report
 
 The text of a document is untrusted. In the Excel file it is written only as the text of a cell or a comment: never as a formula, never as a link, and no sheet or file is named by it. A cell that starts like a formula also carries Excel's mark for text, so that editing it does not turn it into one. The only links are those from the lists to the sheets.
 
-**Nothing is cut unsaid.** A text of more than 32,767 characters does not fit a cell of Excel: its cell says that it is left out, the `Left out` sheet and the command say where, and everything else is written. CSV holds it whole. Halves of a character, which no file can hold, are written as `�`.
+**Nothing is cut unsaid.** A text of more than 32,767 characters does not fit a cell of Excel: its cell says that it is left out, the `Left out` sheet and the command say where, and everything else is written. CSV files (`--tables-csv`) hold it whole. Halves of a character, which no file can hold, are written as `�`.
 
-**Size.** A workbook takes at most 2,000 tables and 250,000 cells, counted as rows times columns over all tables, and CSV at most 2,000,000 cells. Past that the message says which, and nothing of that format is written; the limit is checked before any work is done on the tables.
+**Size.** A workbook takes at most 2,000 tables, 250,000 cells, counted as rows times columns over all tables, and 20,000 lines of left-out text; CSV at most 2,000,000 cells and 200,000 such lines. Past that the message says which, and nothing of that format is written; the limit is checked before any work is done on the tables.
 
 A table is read within the limits of [`table_grid.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/table_grid.py); one past them is listed as not read. So are the tables inside the text of a whole page, from a single-stage recogniser.
 

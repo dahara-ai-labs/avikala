@@ -1,6 +1,7 @@
 """The tables of a result as an Excel file (issue #253), read back by a reader
 that shares no code with the writer."""
 
+import re
 from collections.abc import Sequence
 
 import pytest
@@ -32,8 +33,22 @@ STATEMENT = html(
 )
 
 
+# The row of a table's sheet in which the table starts, below the lines that say
+# which table it is.
+TOP = 6
+
+
+def opened(written: bytes) -> dict[str, Sheet]:
+    """The sheets, with each table's sheet read from where its table starts, so
+    that A1 is row 1, column 1 of the table."""
+    return {
+        name: sheet.from_row(TOP) if re.fullmatch("Table [0-9]+", name) else sheet
+        for name, sheet in read_xlsx(written).items()
+    }
+
+
 def book(source: Result, **given: object) -> dict[str, Sheet]:
-    return read_xlsx(to_xlsx(source, **given))  # type: ignore[arg-type]
+    return opened(to_xlsx(source, **given))  # type: ignore[arg-type]
 
 
 def one_column(*texts: str) -> dict[str, Sheet]:
@@ -87,11 +102,11 @@ def test_the_first_sheet_lists_each_table_with_its_place_and_links_to_it() -> No
 
     assert list(sheets) == [
         "Tables",
+        "Table 1",
+        "Table 2",
         "Findings",
         "Left out",
         "As read",
-        "Table 1",
-        "Table 2",
     ]
     first, second = listed(sheets["Tables"])
     assert first == {
@@ -124,13 +139,16 @@ def test_a_cell_with_a_finding_is_marked_with_the_reason_in_words() -> None:
     table = sheets["Table 1"]
     for ref in ("B1", "B2", "B3"):
         assert table.cells[ref].fill
-        assert "stated as 4.00" in table.comments[ref]
-        assert table.comments[ref].startswith("Does not add up: ")
     assert not table.cells["A1"].fill
     assert set(table.comments) == {"B1", "B2", "B3"}
+    # The reason at the stated total, and the other cells point to it.
+    assert table.comments["B3"].startswith("Does not add up: ")
+    assert "stated as 4.00" in table.comments["B3"]
+    assert table.comments["B1"] == "Part of the finding at B8: does not add up."
     [finding] = listed(sheets["Findings"])
     assert finding == {
         "Table": "Table 1",
+        "Cell": "Table 1, B6:B8",
         "Page": 1.0,
         "Element": "p1-1",
         "Rows": "1, 2, 3",
@@ -142,7 +160,10 @@ def test_a_cell_with_a_finding_is_marked_with_the_reason_in_words() -> None:
         "Expected": "3.00",
     }
     assert "stated as 4.00" in str(finding["Reason"])
-    assert sheets["Findings"].links == {"A2": "'Table 1'!B1"}
+    assert sheets["Findings"].links == {
+        "A2": "'Table 1'!B8",
+        "B2": "'Table 1'!B8",
+    }
     [row] = listed(sheets["Tables"])
     assert row["Findings"] == "1 does not add up"
 
@@ -154,6 +175,7 @@ def test_a_finding_about_a_row_marks_the_whole_row() -> None:
 
     assert set(table.comments) == {"A4", "B4"}
     assert table.comments["A4"].startswith("Doubtful: ")
+    assert table.comments["B4"] == "Part of the finding at A9: doubtful."
 
 
 def test_a_total_that_could_not_be_judged_is_listed_and_marks_nothing() -> None:
@@ -186,7 +208,7 @@ def test_failed_and_unread_tables_are_listed_as_such() -> None:
 
     sheets = book(source)
 
-    assert list(sheets) == ["Tables", "Findings", "Left out", "As read", "Table 4"]
+    assert list(sheets) == ["Tables", "Table 4", "Findings", "Left out", "As read"]
     rows = listed(sheets["Tables"])
     assert [(row["Table"], row["Status"]) for row in rows] == [
         ("Table 1", "failed: the engine did not answer"),
@@ -244,7 +266,6 @@ def test_a_result_without_tables_says_so() -> None:
         ("$5", 5, '"$"0'),
         ("1.265,00 EUR", 1265, '#,##0.00" EUR"'),
         ("Rs. 500", 500, '"Rs." 0'),
-        ("1,200.00*", 1200, "#,##0.00"),
         ("**12.50**", 12.5, "0.00"),
         ("2024", 2024, "0"),
         ("123456789012345", 123456789012345, "0"),
@@ -259,7 +280,7 @@ def test_a_certain_number_is_a_number_shown_as_it_was_printed(
     assert (cell.value, cell.number_format) == (value, number_format)
     if not isinstance(value, str):
         [kept] = listed(sheets["As read"])
-        assert (kept["Cell"], kept["Text as read"]) == ("A2", text)
+        assert (kept["Cell"], kept["Text as read"]) == ("A7", text)
 
 
 @pytest.mark.parametrize(
@@ -270,6 +291,13 @@ def test_a_certain_number_is_a_number_shown_as_it_was_printed(
         "0 123",
         "1234567890123456",
         "4111 1111 1111 1111",
+        "12 500",
+        "(1)",
+        "(2024)",
+        "1,200.00*",
+        "1,200.00\u00b9",
+        "1,200.00 (1)",
+        "12.50 [a]",
         "+49 170 123 456",
         "12,345,678,901,234.56",
         "0.000000000000000001",
@@ -277,8 +305,6 @@ def test_a_certain_number_is_a_number_shown_as_it_was_printed(
         "2024-03-12",
         "12/03/2024",
         "3:45",
-        "250.00 CR",
-        "250.00 Dr",
         "12k",
         "5 lakh",
         "1.265",
@@ -298,6 +324,22 @@ def test_everything_else_is_text_exactly_as_read(text: str) -> None:
 
     assert sheets["Table 1"].value("A3") == (text or None)
     assert listed(sheets["As read"]) == []
+
+
+def test_cr_and_dr_amounts_stay_text_and_say_so() -> None:
+    sheets = one_column("250.00 CR", "1,250 Dr", "12.00")
+
+    assert [sheets["Table 1"].value(ref) for ref in ("A2", "A3")] == [
+        "250.00 CR",
+        "1,250 Dr",
+    ]
+    why = "Kept as text: whether CR or DR counts up or down is not certain."
+    rows = listed(sheets["As read"])
+    assert [(row["Cell"], row["Text as read"], row["Note"]) for row in rows] == [
+        ("A7", "250.00 CR", why),
+        ("A8", "1,250 Dr", why),
+        ("A9", "12.00", None),
+    ]
 
 
 def test_a_column_settles_what_an_ambiguous_number_is() -> None:
@@ -362,7 +404,7 @@ def test_text_from_a_document_is_text_and_never_a_formula_or_a_link(
 
     written = to_xlsx(source)
 
-    sheets = read_xlsx(written)
+    sheets = opened(written)
     table = sheets["Table 1"]
     assert (table.value("A1"), table.value("A2")) == (text, text)
     assert listed(sheets["Tables"])[0]["Caption"] == text
@@ -393,7 +435,7 @@ def test_characters_that_xml_forbids_are_written_so_that_the_file_is_sound(
 
     written = to_xlsx(of_tables(html(["x"])), corrections=[fix])
 
-    sheets = read_xlsx(written)
+    sheets = opened(written)
     assert sheets["Table 1"].value("A1") == kept
     assert sheets["Table 1"].cells["A1"].quote_prefix is (text[0] in "\t\r\n")
     assert formulas(written) == []
@@ -414,7 +456,7 @@ def test_a_text_too_long_for_a_cell_is_listed_and_the_rest_is_written() -> None:
     assert str(first["Caption"]).startswith("Left out: ")
     assert second["Status"] == "read"
     assert [(row["Table"], row["Why"]) for row in listed(sheets["Left out"])] == [
-        ("Table 1", "more than the 32,767 characters of a cell: Table 1, cell B1"),
+        ("Table 1", "more than the 32,767 characters of a cell: Table 1, cell B6"),
         ("Table 1", "more than the 32,767 characters of a cell: Tables, cell L6"),
     ]
     assert "2 texts are too long for a cell of Excel" in said(sheets["Tables"])
@@ -464,6 +506,29 @@ def test_everything_of_an_element_is_in_the_file_or_listed_as_left_out(
     assert "not in the tables" in said(sheets["Tables"])
 
 
+def test_lines_left_out_count_towards_the_size_of_a_workbook(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_LEFT_LINES", 3)
+    table = "| A |\n|---|\n| 1 |\n\n"
+    source = result(element(table + "a\nb\n\nc\nd", text_format="markdown"))
+
+    with pytest.raises(ExportError, match="leave out more than 3 lines"):
+        to_xlsx(source)
+
+
+def test_a_long_run_of_lines_left_out_is_written_in_pieces_that_fit() -> None:
+    lines = [f"{number} {'x' * 90}" for number in range(700)]
+    text = "| A |\n|---|\n| 1 |\n\n" + "\n".join(lines)
+
+    sheets = book(result(element(text, text_format="markdown")))
+
+    pieces = [str(row["Text"]) for row in listed(sheets["Left out"])]
+    assert len(pieces) == 3
+    assert "\n".join(pieces).split("\n") == lines
+    assert "too long" not in said(sheets["Tables"])
+
+
 def test_comments_hold_a_few_reasons_and_point_to_the_rest() -> None:
     findings = [
         ExportFinding(
@@ -476,7 +541,7 @@ def test_comments_hold_a_few_reasons_and_point_to_the_rest() -> None:
         for number in range(5)
     ]
 
-    sheets = read_xlsx(to_xlsx(of_tables(html(["a"])), findings))
+    sheets = opened(to_xlsx(of_tables(html(["a"])), findings))
 
     assert sheets["Table 1"].comments["A1"].splitlines() == [
         "Doubtful: reason 0",
@@ -523,7 +588,7 @@ def test_a_finding_too_long_for_a_comment_is_on_the_findings_sheet_alone() -> No
         for letter in "ab"
     ]
 
-    sheets = read_xlsx(to_xlsx(source, findings))
+    sheets = opened(to_xlsx(source, findings))
 
     assert "see the Findings sheet" in sheets["Table 1"].comments["A1"]
     assert [f["Reason"] for f in listed(sheets["Findings"])] == [
@@ -586,7 +651,7 @@ def test_corrections_are_in_the_tables_and_the_checks_run_on_them() -> None:
     assert table.cells["B3"].fill
     assert table.comments["B3"] == "Corrected by a person. It was read as: 4.00"
     assert listed(sheets["Findings"]) == []
-    assert list(sheets)[:4] == ["Tables", "Findings", "Corrections", "Left out"]
+    assert list(sheets)[2:5] == ["Findings", "Corrections", "Left out"]
     assert listed(sheets["Corrections"]) == [
         {
             "Table": "Table 1",
@@ -601,12 +666,12 @@ def test_corrections_are_in_the_tables_and_the_checks_run_on_them() -> None:
             "In the tables": "yes",
         }
     ]
-    assert sheets["Corrections"].links == {"A2": "'Table 1'!B3"}
+    assert sheets["Corrections"].links == {"A2": "'Table 1'!B8"}
     assert "1 correction is in these tables" in said(sheets["Tables"])
     kept = {row["Cell"]: row for row in listed(sheets["As read"])}
-    assert kept["B3"]["Text as read"] == "4.00"
-    assert kept["B3"]["Corrected to"] == "3.00"
-    assert kept["B1"]["Corrected to"] is None
+    assert kept["B8"]["Text as read"] == "4.00"
+    assert kept["B8"]["Corrected to"] == "3.00"
+    assert kept["B6"]["Corrected to"] is None
 
 
 def test_a_correction_that_cannot_be_put_in_is_listed_as_such() -> None:
@@ -680,7 +745,7 @@ def test_tables_of_a_callers_own_are_checked_where_no_findings_are_given() -> No
     rows = (["a", "1.00"], ["b", "2.00"], ["Total", "4.00"])
     table = read_table(html(*rows), TextFormat.HTML)
 
-    sheets = read_xlsx(to_xlsx([SheetTable("p1-1", 1, BOX, table)]))
+    sheets = opened(to_xlsx([SheetTable("p1-1", 1, BOX, table)]))
 
     assert [f["Kind"] for f in listed(sheets["Findings"])] == ["Does not add up"]
 
@@ -788,7 +853,7 @@ def test_tables_of_a_callers_own_are_given_as_read() -> None:
     given = [SheetTable("p1-1", 1, BOX, table)]
     fix = Correction(element_id="p1-1", row=1, column=2, read="7", now="8")
 
-    sheets = read_xlsx(to_xlsx(given, [], [fix]))
+    sheets = opened(to_xlsx(given, [], [fix]))
 
     assert listed(sheets["Corrections"])[0]["In the tables"] == (
         "no: the cell does not read as the correction says"
@@ -820,15 +885,15 @@ def test_a_callers_tables_findings_and_sheets_are_written() -> None:
 
     written = to_xlsx(given, findings, extra_sheets=[extra])
 
-    sheets = read_xlsx(written)
+    sheets = opened(written)
     assert list(sheets) == [
         "Tables",
+        "Table 1",
+        "Table 2",
         "Findings",
         "Left out",
         "Statement",
         "As read",
-        "Table 1",
-        "Table 2",
     ]
     assert sheets["Table 1"].comments == {}
     assert sheets["Table 2"].comments == {
@@ -893,3 +958,164 @@ def test_a_table_the_checks_fail_on_is_written_and_said_not_checked(
     assert finding["Kind"] == "Could not be judged"
     assert finding["Reason"] == "This table could not be checked."
     assert not any(cell.fill for cell in sheets["Table 1"].cells.values())
+
+
+def test_findings_are_said_at_the_top_of_the_first_sheet_with_links() -> None:
+    wrong = html(["a", "1.00"], ["b", "2.00"], ["Total", "4.00"])
+    unjudged = html(["a", "1 %"], ["b", "2 %"], ["Total", "4 %"])
+
+    index = book(of_tables(wrong, unjudged))["Tables"]
+
+    assert [row[0] for row in index.rows()[:3]] == [
+        "1 finding to look at:",
+        "Table 1, B6:B8: does not add up",
+        "1 total could not be judged: see the Findings sheet.",
+    ]
+    assert index.links["A2"] == "'Table 1'!B8"
+    assert index.links["A3"] == "'Findings'!A1"
+
+
+def test_past_ten_findings_the_first_sheet_points_to_the_rest() -> None:
+    findings = [
+        ExportFinding(
+            kind=Kind.DOUBTFUL,
+            page=1,
+            element_id="p1-1",
+            rows=(1,),
+            reason=f"reason {number}",
+        )
+        for number in range(12)
+    ]
+    findings.append(ExportFinding(kind=Kind.FAILED, page=1, reason="A page."))
+
+    index = read_xlsx(to_xlsx(of_tables(html(["a"])), findings))["Tables"]
+
+    top = [str(row[0]) for row in index.rows()[:12]]
+    assert top[0] == "13 findings to look at:"
+    assert top[11] == "and 3 more on the Findings sheet"
+    assert index.links["A12"] == "'Findings'!A1"
+
+
+def test_a_table_sheet_says_which_table_it_is_and_links_back() -> None:
+    wrong = html(["a", "1.00"], ["b", "2.00"], ["Total", "4.00"], caption="Costs")
+
+    sheets = read_xlsx(to_xlsx(of_tables(wrong, html(["Date", "Details"]))))
+
+    first, second = sheets["Table 1"], sheets["Table 2"]
+    assert [first.value(f"A{row}") for row in range(1, 6)] == [
+        "Back to the list of tables",
+        "Table 1, page 1",
+        "Costs",
+        "Status: read. Findings: 1 does not add up.",
+        None,
+    ]
+    assert first.links["A1"] == "'Tables'!A1"
+    assert second.value("A3") == "Begins: Date, Details"
+
+
+def test_the_frozen_rows_hold_the_whole_of_a_merged_heading() -> None:
+    merged = html(["[2x1]Stage", "Volume"], ["Crates"], ["Loading", "40"], head=1)
+
+    sheets = read_xlsx(to_xlsx(of_tables(merged, html(["a", "1"]))))
+
+    assert sheets["Table 1"].frozen == "A8"
+    assert sheets["Table 2"].frozen == ""
+
+
+def test_long_and_wide_text_wraps_and_stays_in_view() -> None:
+    long = "Held at the harbour until the inspector had seen every crate. " * 3
+    source = of_tables(
+        html(
+            ["Stage", "Crates", "Note"],
+            ["Loading", "40", f"[4x1]{long}"],
+            ["Crossing", "40"],
+            ["Unloading", "39"],
+            ["Storage", "39"],
+            ["x" * 300, "1", "short"],
+        )
+    )
+
+    sheet = read_xlsx(to_xlsx(source))["Table 1"]
+
+    assert sheet.cells["C7"].wrapped
+    assert sheet.cells["A11"].wrapped
+    assert not sheet.cells["A7"].wrapped
+    assert 10 <= sheet.widths[0] <= 61
+    # Four rows together show the whole of the merged cell.
+    width = sheet.widths[2]
+    together = sum(sheet.heights.get(row, 15) for row in range(7, 11))
+    assert together >= 15 * (len(long) / width)
+    assert sheet.heights[11] >= 15 * (300 / sheet.widths[0])
+
+
+def test_the_box_of_a_table_is_shown_as_parts_of_the_page() -> None:
+    index = book(of_tables(html(["a"])))["Tables"]
+
+    rows = index.rows()
+    top = next(n for n, row in enumerate(rows) if row and row[0] == "Table")
+    assert index.cells[f"D{top + 2}"].number_format == "0.0%"
+
+
+def test_a_telephone_number_stays_text_where_spaces_part_thousands() -> None:
+    sheets = one_column("+49 170 123 456", "1 000,00")
+
+    assert sheets["Table 1"].value("A2") == "+49 170 123 456"
+    assert sheets["Table 1"].value("A3") == 1000
+
+
+@pytest.mark.parametrize(
+    ("rows", "named"),
+    [
+        ((2,), "A7"),
+        ((2, 3, 4), "A7:A9"),
+        ((1, 3), "A6, A8"),
+        ((1, 3, 5, 7, 9, 11, 13), "A6, A8, A10, A12, A14 and 2 more"),
+    ],
+)
+def test_a_finding_names_its_cells(rows: tuple[int, ...], named: str) -> None:
+    finding = ExportFinding(
+        kind=Kind.DOUBTFUL,
+        page=1,
+        element_id="p1-1",
+        rows=rows,
+        columns=(1,),
+        reason="Look.",
+    )
+    source = of_tables(html(*(["a"] for _ in range(13))))
+
+    sheets = book(source, findings=[finding])
+
+    assert listed(sheets["Findings"])[0]["Cell"] == f"Table 1, {named}"
+
+
+@pytest.mark.parametrize(
+    ("markup", "kept"),
+    [
+        ("12<br>500", "12\n500"),
+        ("12\n500", "12\n500"),
+        ("<p>12</p><p>500</p>", "12\n500"),
+        ("<table><tr><td>12</td><td>500</td></tr></table>", "12\n500"),
+        ("<div>1</div><div>250</div>", "1\n250"),
+        ("3 100", "3 100"),
+    ],
+)
+def test_two_values_in_one_cell_are_never_written_as_one_number(
+    markup: str, kept: str
+) -> None:
+    # As a recogniser writes it, so not escaped as ``html`` does.
+    text = f"<table><tr><th>Value</th></tr><tr><td>{markup}</td></tr></table>"
+
+    sheets = book(of_tables(text))
+
+    assert sheets["Table 1"].value("A2") == kept
+    assert listed(sheets["As read"]) == []
+
+
+def test_lone_brackets_are_not_written_as_negative_numbers() -> None:
+    sheets = one_column("(1)", "(2)", "(2024)")
+
+    assert [sheets["Table 1"].value(f"A{row}") for row in (2, 3, 4)] == [
+        "(1)",
+        "(2)",
+        "(2024)",
+    ]

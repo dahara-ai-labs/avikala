@@ -314,6 +314,16 @@ def _cells(
     return tuple(sorted(cells))
 
 
+def left_lines(tables: Sequence[SheetTable]) -> int:
+    """The lines of text that the tables that were read leave out, together."""
+    return sum(
+        piece.count("\n") + 1
+        for table in tables
+        if table.table is not None
+        for piece in table.table.left_out
+    )
+
+
 def _corrected(
     tables: list[NumberedTable],
     corrections: Sequence[Correction],

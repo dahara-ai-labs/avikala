@@ -57,11 +57,11 @@ class Case(TypedDict):
             [],
             40,
             {
-                "dropped_row": 2,
+                "dropped_row": 1,
                 "shifted_value": 4,
                 "merged_rows": 2,
                 "cut_off": 2,
-                "wrong_digit": 1,
+                "wrong_digit": 0,
             },
         ),
         (

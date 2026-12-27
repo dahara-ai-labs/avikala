@@ -209,7 +209,7 @@ def test_hostile_markup_is_read_or_refused(html: str) -> None:
         ("<table><tr><td>a</td></tr></table>\nIn thousands.", ("In thousands.",)),
         (
             "<table>before<tr>between<td>a</td>after</tr></table>",
-            ("before", "between", "after"),
+            ("before\nbetween", "after"),
         ),
     ],
 )
@@ -224,10 +224,12 @@ def test_text_of_html_that_no_cell_holds_is_listed(
     [
         ("| A |\n|---|\n| 1 |\n", ()),
         ("Amounts in EUR\n\n| A |\n|---|\n| 1 |", ("Amounts in EUR",)),
-        ("| A |\n|---|\n| 1 |\n\n| 2 |\n| 3 |", ("| 2 |", "| 3 |")),
+        # Lines that follow one another are one piece.
+        ("| A |\n|---|\n| 1 |\n\n| 2 |\n| 3 |", ("| 2 |\n| 3 |",)),
+        ("| A |\n|---|\n| 1 |\n\na\n\nb", ("a", "b")),
         (
             "| A |\n|---|\n| 1 |\n\n| B |\n|---|\n| 2 |\n  total below  ",
-            ("| B |", "|---|", "| 2 |", "total below"),
+            ("| B |\n|---|\n| 2 |\ntotal below",),
         ),
     ],
 )
@@ -238,3 +240,24 @@ def test_lines_of_markdown_outside_its_first_table_are_listed(
 
     assert table is not None
     assert table.left_out == left_out
+
+
+@pytest.mark.parametrize(
+    ("cell", "text"),
+    [
+        ("12<br>500", "12\n500"),
+        ("12\n500", "12\n500"),
+        ("<p>12</p><p>500</p>", "12\n500"),
+        ("12<sup>1</sup>", "12\n1"),
+        ("<table><tr><td>12</td><td>500</td></tr></table>", "12\n500"),
+        # Only between digits does a break keep two things apart here.
+        ("Held<br>at 12<br>noon", "Held at 12 noon"),
+        ("m<sup>2</sup>", "m2"),
+        ("CO<sub>2</sub> 5", "CO2 5"),
+        ("1 265", "1 265"),
+    ],
+)
+def test_a_line_break_between_two_digits_stays(cell: str, text: str) -> None:
+    table = read(f"<table><tr><td>{cell}</td></tr></table>")
+
+    assert table.cells[0].text == text

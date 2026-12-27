@@ -31,7 +31,7 @@ Which elements are tables, and how a column's numbers are read, are in
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -42,7 +42,13 @@ from pydantic import BaseModel, ConfigDict
 
 from slm_ocr.pipeline.numbers import Ambiguous, Number, is_blank, read_number
 from slm_ocr.pipeline.table_grid import Cell, Table
-from slm_ocr.pipeline.tables import decimal_marks, heading_rows, is_year, tables_of
+from slm_ocr.pipeline.tables import (
+    decimal_marks,
+    heading_rows,
+    is_year,
+    tables_of,
+    unproven,
+)
 from slm_ocr.result import Result
 
 _log = logging.getLogger(__name__)
@@ -383,6 +389,7 @@ class _Reading:
         self.table = table
         self._marks: dict[int, tuple[str, ...]] = {}
         self._values: dict[tuple[int, str], list[_Value]] = {}
+        self._unproven: dict[int, Callable[[str], bool]] = {}
         self._across: dict[str, list[tuple[list[_Value], _Prefixes]]] = {}
 
     @cached_property
@@ -475,6 +482,12 @@ class _Reading:
                 codes.setdefault(cell.column, set()).add(cell.text)
         return any(len(found) > 1 for found in codes.values())
 
+    def unproven(self, column: int, text: str) -> bool:
+        """Whether ``text``, of ``column``, is a number only by a guess."""
+        if column not in self._unproven:
+            self._unproven[column] = unproven(self.table, column)
+        return self._unproven[column](text)
+
     def marks(self, column: int) -> tuple[str, ...]:
         if column not in self._marks:
             self._marks[column] = decimal_marks(self.table, column)
@@ -512,7 +525,7 @@ class _Reading:
         if cell.column != column:
             # A number over several columns belongs to no one of them for certain.
             return _NOTHING if number is None else _UNREADABLE
-        if not isinstance(number, Number):
+        if not isinstance(number, Number) or self.unproven(column, cell.text):
             return _UNREADABLE
         return _Value(number)
 
@@ -1044,7 +1057,9 @@ def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
         yield from (
             cell
             for cell in reading.rows[row]
-            if cell.column > label.column and read_number(cell.text) is not None
+            if cell.column > label.column
+            and read_number(cell.text) is not None
+            and not reading.unproven(cell.column, cell.text)
         )
 
 

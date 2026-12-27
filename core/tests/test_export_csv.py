@@ -343,3 +343,13 @@ def test_a_finding_about_a_page_is_listed_without_a_table() -> None:
 
     assert listed(files["findings.csv"])[0]["Table"] == ""
     assert listed(files["tables.csv"])[0]["Findings"] == "none"
+
+
+def test_lines_left_out_count_towards_the_size_of_the_csv_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("slm_ocr.pipeline.export_csv._MAX_LEFT_LINES", 1)
+    source = result(element("| A |\n|---|\n| 1 |\n\na\nb", text_format="markdown"))
+
+    with pytest.raises(ExportError, match="leave out more than 1 lines"):
+        to_csv(source)

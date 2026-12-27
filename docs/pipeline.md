@@ -232,7 +232,7 @@ A `Number` has its `value` (a `Decimal`, as written: `12 %` is 12), `places`, `p
 |---|---|
 | `heading` | The texts of the heading rows over it. |
 | `cells` | Each cell that starts in it below the headings: `row`, `text`, `certainty` and `number`. |
-| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
+| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled, or it is one number only by a guess, as `12 500` or `(1)` with nothing in the column to bear it out: `tables.unproven`), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
 | `decimal_mark` | `.` or `,` if the column settles it. |
 | `currency` | The sign or code written with the numbers, or else in the heading; empty if none, `None` if several. |
 | `percent` | Whether the numbers are all percentages. |

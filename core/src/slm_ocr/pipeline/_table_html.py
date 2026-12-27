@@ -27,6 +27,14 @@ _VOID_SEPARATORS = frozenset({"br", "hr"})
 _SEPARATORS = _VOID_SEPARATORS | frozenset(
     {"p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6"}
 )
+# Dropped tags that raise or lower their text, so that it is not part of the
+# word or number before it.
+_RAISED = frozenset({"sup", "sub"})
+
+# Where a dropped tag stood, until it is known what stands on either side. The
+# text of the document is rid of both before.
+_PARTED, _RAISE = "\x00", "\x01"
+_GAP = re.compile("[ \t\n\r\f\x00\x01]+")
 
 # What follows a tag's name, up to its end.
 _REST_OF_TAG = r"""(?:\s(?:"[^"]*"|'[^']*'|[^<>"'])*)? /?>"""
@@ -72,7 +80,9 @@ class _Table(HTMLParser):
             self._dropping = True
             return
         if tag in _SEPARATORS:
-            self.written.append(" ")
+            self.written.append(_PARTED)
+        if tag in _RAISED:
+            self.written.append(_RAISE)
         if tag not in _TABLE_TAGS:
             return
         spans = ""
@@ -93,7 +103,9 @@ class _Table(HTMLParser):
             self._dropping = False
             return
         if tag in _SEPARATORS - _VOID_SEPARATORS:
-            self.written.append(" ")
+            self.written.append(_PARTED)
+        if tag in _RAISED:
+            self.written.append(_RAISE)
         if self._open_count[tag]:
             while (inner := self._open.pop()) != tag:
                 self._open_count[inner] -= 1
@@ -103,11 +115,25 @@ class _Table(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if not self._dropping:
+            data = data.replace(_PARTED, " ").replace(_RAISE, " ")
             self.written.append(escape(data, quote=False))
 
     def close(self) -> None:
         super().close()
         self.written += (f"</{tag}>" for tag in reversed(self._open))
+
+
+def keeping_digits_apart(gap: re.Match[str]) -> str:
+    """``gap``, a run of spaces and breaks, as a line break if it breaks a line
+    between two digits, so that ``12<br>500`` is not read as ``12500``."""
+    found, text = gap[0], gap.string
+    # A raised or lowered text breaks only from what it is written against.
+    broken = any(mark in found for mark in "\n\r\f\x00") or not found.strip("\x01")
+    before = text[gap.start() - 1 : gap.start()]
+    after = text[gap.end() : gap.end() + 1]
+    if broken and before.isdigit() and after.isdigit():
+        return "\n"
+    return found.replace(_PARTED, " ").replace(_RAISE, "")
 
 
 def reduce_table_html(html: str) -> str:
@@ -116,8 +142,9 @@ def reduce_table_html(html: str) -> str:
     parser = _Table()
     parser.feed(_LONE_LESS_THAN.sub("&lt;", _TEXT_CONTENT_TAG.sub("", html)))
     parser.close()
+    written = _GAP.sub(keeping_digits_apart, "".join(parser.written))
     # A character reference can have made a carriage return.
-    written = "".join(parser.written).replace("\r", "\n")
+    written = written.replace("\r", "\n")
     written = re.sub(r"\n\s*\n", "\n", written).strip()
     if not written:
         return ""

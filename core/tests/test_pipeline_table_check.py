@@ -793,3 +793,19 @@ def test_no_more_totals_than_are_judged_are_listed_of_a_large_table() -> None:
     rows = ["|".join(["1"] * 9)] * 300
 
     assert len(checked(table_of(*rows, head=head)).totals) == 200
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        ["a|12<br>500", "b|1 000,00", "Total|13 500,00"],
+        ["a|3 100", "b|200", "Total|300"],
+        ["a|(1)", "b|200", "c|100", "Total|300"],
+    ],
+)
+def test_a_total_over_a_reading_that_nothing_proves_is_not_called_wrong(
+    rows: list[str],
+) -> None:
+    checked_table = checked(table_of(*rows))
+
+    assert checked_table.findings == ()

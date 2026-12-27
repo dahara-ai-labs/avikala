@@ -33,6 +33,7 @@ from slm_ocr.pipeline.export import (
     Prepared,
     SheetTable,
     area,
+    left_lines,
     prepare,
 )
 from slm_ocr.pipeline.table_grid import Table
@@ -41,6 +42,7 @@ from slm_ocr.result import Result
 # The rows times the columns of all tables that are written: past it, the files
 # and the memory they take are no longer of a size to open.
 _MAX_AREA = 2_000_000
+_MAX_LEFT_LINES = 200_000  # Of text outside the tables, over all elements.
 
 # What starts a formula, with the full-width forms that some locales take.
 _TRIGGERS = "=+\\-@\uff1d\uff0b\uff0d\uff20"
@@ -117,6 +119,11 @@ def _refuse(tables: Sequence[SheetTable]) -> None:
         raise ExportError(
             f"the tables have more than {_MAX_AREA:,} cells, which is more than is "
             "written"
+        )
+    if left_lines(tables) > _MAX_LEFT_LINES:
+        raise ExportError(
+            f"the tables' elements leave out more than {_MAX_LEFT_LINES:,} lines "
+            "of text, which is more than is written"
         )
 
 

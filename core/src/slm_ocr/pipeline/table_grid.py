@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from html.parser import HTMLParser
 
-from slm_ocr.pipeline._table_html import reduce_table_html
+from slm_ocr.pipeline._table_html import keeping_digits_apart, reduce_table_html
 from slm_ocr.result import TextFormat
 
 MAX_CHARACTERS = 200_000
@@ -37,7 +37,8 @@ class Cell:
     column_span: int
 
     text: str
-    """As read, without the space around it."""
+    """As read, without the space around it. A line break between two digits
+    stays one; every other run of spaces and breaks is one space."""
 
     header: bool
     """A ``th`` cell, or one in ``thead``."""
@@ -64,9 +65,10 @@ class Table:
     a cell ends before it: no two cells cover one place."""
 
     left_out: tuple[str, ...] = ()
-    """The pieces of the text that are in no cell and not in the caption: lines
-    of Markdown before or after the table, a further table among them, or text of
-    HTML outside its cells."""
+    """The pieces of the text that are in no cell and not in the caption: runs of
+    lines of Markdown before or after the table, a further table among them, or of
+    text of HTML outside its cells. The lines of a run are parted by line
+    breaks."""
 
     @cached_property
     def _places(self) -> dict[tuple[int, int], Cell]:
@@ -124,6 +126,11 @@ def read_table(text: str, text_format: TextFormat) -> Table | None:
 _SPACE = re.compile(r"[ \t\n\f\r]+")
 
 
+def _one_space(gap: re.Match[str]) -> str:
+    kept = keeping_digits_apart(gap)
+    return kept if kept == "\n" else " "
+
+
 class _Rows(HTMLParser):
     """The rows of the outermost table of what ``reduce_table_html`` wrote.
 
@@ -134,7 +141,8 @@ class _Rows(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.rows: list[list[_Written]] = []
         self.caption: list[str] = []
-        self.outside: list[str] = []
+        self.outside: list[list[str]] = []  # Runs, each up to the next cell.
+        self._run_open = False
         self._tables = 0
         self._in_head = False
         self._in_caption = False
@@ -144,10 +152,12 @@ class _Rows(HTMLParser):
         self._pieces: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("td", "th", "caption"):
+            self._run_open = False
         if tag == "table":
             self._tables += 1
         if self._tables > 1:
-            self._pieces.append(" ")
+            self._pieces.append("\n")  # A table inside a cell: its cells stay apart.
         elif tag == "thead":
             self._in_head = True
         elif tag == "caption":
@@ -172,7 +182,7 @@ class _Rows(HTMLParser):
         if tag == "table":
             self._tables -= 1
         if self._tables > 1 or (tag == "table" and self._tables == 1):
-            self._pieces.append(" ")
+            self._pieces.append("\n")
         elif tag == "thead":
             self._in_head = False
         elif tag == "caption":
@@ -189,12 +199,15 @@ class _Rows(HTMLParser):
         elif self._cell is not None:
             self._pieces.append(data)
         elif text := _SPACE.sub(" ", data).strip():
-            self.outside.append(text)
+            if not self._run_open:
+                self.outside.append([])
+                self._run_open = True
+            self.outside[-1].append(text)
 
     def _end_cell(self) -> None:
         if self._cell is not None:
             row_span, column_span, header = self._cell
-            text = _SPACE.sub(" ", "".join(self._pieces)).strip()
+            text = _SPACE.sub(_one_space, "".join(self._pieces).strip(" \t\n\f\r"))
             self.rows[-1].append(_Written(text, row_span, column_span, header))
             self._cell = None
         self._pieces = []
@@ -209,7 +222,7 @@ def _from_html(html: str) -> Table | None:
     return _placed(
         parser.rows,
         caption=_SPACE.sub(" ", "".join(parser.caption)).strip(),
-        left_out=tuple(parser.outside),
+        left_out=tuple("\n".join(run) for run in parser.outside),
     )
 
 
@@ -225,6 +238,11 @@ def _fields(line: str) -> list[str]:
     if len(fields) > 1 and not fields[-1]:
         del fields[-1]
     return [field.strip().replace("\\|", "|") for field in fields]
+
+
+def _runs(lines: Sequence[str]) -> list[str]:
+    """``lines`` in runs that blank lines part."""
+    return [run for run in re.split("\n{2,}", "\n".join(lines).strip("\n")) if run]
 
 
 def _from_markdown(markdown: str) -> Table | None:
@@ -245,8 +263,8 @@ def _from_markdown(markdown: str) -> Table | None:
         for number, line in enumerate([lines[at], *body])
     ]
     # The line between the header and the body is the table's syntax.
-    others = [*lines[:at], *lines[at + 2 + len(body) :]]
-    return _placed(rows, caption="", left_out=tuple(filter(None, others)))
+    runs = [*_runs(lines[:at]), *_runs(lines[at + 2 + len(body) :])]
+    return _placed(rows, caption="", left_out=tuple(runs))
 
 
 def _placed(
