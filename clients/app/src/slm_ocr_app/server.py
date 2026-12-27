@@ -13,9 +13,12 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 
 from slm_ocr.pipeline.documents import DocumentConfig
+from slm_ocr_app import documents
 from slm_ocr_app import engine as engines
 from slm_ocr_app.guards import AnswerHeaders, Guard
 from slm_ocr_app.shapes import Engine, Limits, State
+from slm_ocr_app.sources import Source
+from slm_ocr_app.sources.recording import SAMPLES, recordings
 
 HOST = "127.0.0.1"
 """The one address the server listens on; there is no option for another."""
@@ -59,9 +62,11 @@ def create_app(
     token: str,
     engine: engines.EngineAddress,
     web: Path = WEB,
+    samples: Path = SAMPLES,
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``."""
     files = page_files(web)
+    sources: dict[str, Source] = {one.id: one for one in recordings(samples)}
     limits = Limits(
         document_bytes=MAX_DOCUMENT_BYTES,
         pages=DocumentConfig().max_pages,
@@ -90,7 +95,11 @@ def create_app(
         content, kind = found
         return Response(content, media_type=kind)
 
-    routes = [Route("/api/state", state), Route("/{path:path}", page)]
+    routes = [
+        Route("/api/state", state),
+        *documents.routes(sources),
+        Route("/{path:path}", page),
+    ]
     made = Starlette(routes=routes)
     return AnswerHeaders(Guard(made, port=port, token=token, public=files))
 
