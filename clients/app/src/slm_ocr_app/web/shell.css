@@ -239,6 +239,12 @@ svg.icon {
     white-space: pre;
   }
 
+  .said {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+
   .cut-70 {
     font-family: "Redaction 70", var(--display);
   }

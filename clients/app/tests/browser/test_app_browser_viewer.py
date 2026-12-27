@@ -1,0 +1,477 @@
+"""The document view in a real browser: a page beside what was read on it, and
+choosing on either side."""
+
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from browser.conftest import Open, Tab
+from browser.viewer_support import (
+    COUNT_PICTURES,
+    assert_chosen,
+    assert_no_finding_of_axe,
+    box,
+    median,
+    open_document,
+    part,
+    screenshots,
+    shoot,
+)
+from opened_support import element, files, plain_pages, result_of
+from slm_ocr_app.engine import EngineAddress
+from webapp_support import (
+    TOKEN,
+    nothing_listens,
+    opened_with,
+    running,
+    started,
+)
+
+# Six parts on each of thirty pages, but for the second, which is blank; one on the
+# twenty-fifth was not read.
+_ELEMENTS = [
+    element(
+        number,
+        page,
+        **({"status": "failed"} if (page, number) == (25, 3) else {}),
+    )
+    for page in range(1, 31)
+    if page != 2
+    for number in range(6)
+]
+
+
+@pytest.fixture(scope="module")
+def long_document(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    return files(tmp_path_factory.mktemp("long"), plain_pages(30), _ELEMENTS)
+
+
+def _clean(tab: Tab) -> None:
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+def test_a_sample_opens_from_the_list_with_no_engine(open_tab: Open) -> None:
+    tab = open_tab()
+    with running(EngineAddress(nothing_listens())) as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        page.get_by_role("link", name="statement-march.pdf").click()
+
+        expect(page.get_by_role("heading", level=1)).to_have_text("statement-march.pdf")
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator(".part").first).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] g[data-at]')).not_to_have_count(0)
+        # And back to the list.
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("heading", name="Samples")).to_be_visible()
+        assert page.evaluate("window.__violations") == []
+    # Nothing listens where the engine would be, which the server says and the
+    # browser does not: the page itself is in order.
+    assert tab.errors == []
+
+
+def test_one_command_shows_a_document_beside_its_result(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    document, result = files(
+        tmp_path, plain_pages(1), [element(0, text="Rent for March")]
+    )
+    tab = open_tab()
+    with started(
+        tmp_path,
+        str(document),
+        "--result",
+        str(result),
+        "--engine-url",
+        nothing_listens(),
+    ) as app:
+        [address] = opened_with(tmp_path)
+        tab.page.goto(address, wait_until="commit")
+        tab.page.wait_for_url(f"http://127.0.0.1:{app.port}/#doc=opened")
+        page = tab.page
+
+        expect(page.get_by_role("heading", level=1)).to_have_text("statement.pdf")
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.get_by_text("Rent for March")).to_be_visible()
+        # The page left, what was read right.
+        left = page.locator(".pagepane").bounding_box()
+        right = page.locator(".textpane").bounding_box()
+        assert left
+        assert right
+        assert left["x"] + left["width"] < right["x"]
+    _clean(tab)
+
+
+@pytest.fixture
+def viewing(
+    open_tab: Open, long_document: tuple[Path, Path]
+) -> Generator[tuple[Tab, Page]]:
+    tab = open_tab()
+    tab.context.add_init_script(COUNT_PICTURES)
+    with running(opened=long_document) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator(".part").first).to_be_visible()
+        yield tab, page
+    _clean(tab)
+
+
+def test_choosing_on_either_side_by_pointer_shows_the_other(
+    viewing: tuple[Tab, Page],
+) -> None:
+    _, page = viewing
+
+    page.locator(f"{box(1, 4)} rect.hit").click()
+    assert_chosen(page, 1, 4)
+    page.locator(part(page, 1, 1)).click()
+    assert_chosen(page, 1, 1)
+
+    # On a page that was not filled: the strip goes there.
+    page.locator('.thumb[data-page="20"]').click()
+    page.locator(part(page, 20, 5)).click()
+    assert_chosen(page, 20, 5)
+    page.locator(f"{box(20, 0)} rect.hit").click()
+    assert_chosen(page, 20, 0)
+    expect(page.locator(".dock")).to_contain_text("page 20")
+
+
+def test_choosing_by_keyboard_goes_through_the_pages(
+    viewing: tuple[Tab, Page],
+) -> None:
+    _, page = viewing
+
+    page.keyboard.press("ArrowDown")
+    assert_chosen(page, 1, 0)
+    expect(page.locator(part(page, 1, 0))).to_be_focused()
+    for at in range(1, 6):
+        page.keyboard.press("ArrowDown")
+        assert_chosen(page, 1, at)
+    # Past a blank page to the next that holds something.
+    page.keyboard.press("ArrowDown")
+    assert_chosen(page, 3, 0)
+    page.keyboard.press("ArrowUp")
+    assert_chosen(page, 1, 5)
+    # A part on the page side is chosen the same way.
+    page.locator(".pages").focus()
+    page.keyboard.press("ArrowUp")
+    assert_chosen(page, 1, 4)
+    page.keyboard.press("Escape")
+    expect(page.locator(".part.chosen")).to_have_count(0)
+
+
+def test_a_part_on_a_page_not_yet_filled_is_brought_into_view(
+    viewing: tuple[Tab, Page],
+) -> None:
+    _, page = viewing
+    expect(page.locator('.paper[data-page="25"] img')).to_have_count(0)
+    expect(page.locator(".dock h2")).to_have_text("One part was not read")
+
+    show = page.get_by_role("button", name="Show the first")
+    show.focus()
+    page.keyboard.press("Enter")
+
+    assert_chosen(page, 25, 3)
+    expect(page.locator(".dock h2")).to_have_text("Not read")
+    expect(page.locator(".dock .reason")).to_contain_text(
+        "the engine did not answer in time"
+    )
+    expect(page.locator(".dock .peek img").first).to_be_visible()
+
+
+def test_a_part_reached_by_tab_is_chosen_with_enter(
+    viewing: tuple[Tab, Page],
+) -> None:
+    _, page = viewing
+
+    page.locator(part(page, 1, 0)).focus()
+    page.keyboard.press("Enter")
+
+    assert_chosen(page, 1, 0)
+
+
+def test_the_places_of_later_tasks_are_there_and_hold_nothing(
+    viewing: tuple[Tab, Page],
+) -> None:
+    _, page = viewing
+    names = [
+        "views",
+        "remote",
+        "found",
+        "search",
+        "downloads",
+        "keys",
+        "overview",
+        "progress",
+    ]
+
+    for name in names:
+        place = page.locator(f'[data-place="{name}"]')
+        expect(place).to_have_count(1)
+        expect(place.locator("*")).to_have_count(0)
+    page.locator(part(page, 1, 0)).click()
+    expect(page.locator('[data-place="actions"]')).to_have_count(1)
+    expect(page.locator('[data-place="actions"] *')).to_have_count(0)
+    # So nothing is offered that does nothing.
+    for name in ("Download", "Find", "Keys", "One at a time", "Change it"):
+        expect(page.get_by_role("button", name=name)).to_have_count(0)
+
+
+def test_the_page_grows_and_the_fold_moves_without_dragging(
+    viewing: tuple[Tab, Page],
+) -> None:
+    _, page = viewing
+    paper = page.locator('.paper[data-page="1"]')
+    fitted = paper.bounding_box()
+    assert fitted
+
+    page.get_by_role("button", name="Larger").click()
+    page.get_by_role("button", name="Larger").click()
+    expect(page.get_by_role("button", name="150 %")).to_be_visible()
+    larger = paper.bounding_box()
+    assert larger
+    assert larger["width"] == pytest.approx(1.5 * fitted["width"], abs=1)
+    page.get_by_role("button", name="150 %").click()
+    expect(page.get_by_role("button", name="Fit")).to_be_visible()
+
+    fold = page.get_by_role("separator", name="Width of the page")
+    fold.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(fold).to_have_attribute("aria-valuenow", "46")
+    page.get_by_role("button", name="Wider page").click()
+    expect(fold).to_have_attribute("aria-valuenow", "54")
+    narrower = paper.bounding_box()
+    assert narrower
+    assert narrower["width"] > fitted["width"]
+
+
+def test_on_a_phone_one_side_at_a_time_and_the_place_is_kept(
+    open_tab: Open, long_document: tuple[Path, Path]
+) -> None:
+    tab = open_tab(width=390, height=844)
+    with running(opened=long_document) as app:
+        page = open_document(tab, app, "opened")
+        page.locator(part(page, 1, 2)).click()
+        expect(page.locator(".pagepane")).to_be_hidden()
+
+        page.get_by_role("button", name="Page", exact=True).click()
+
+        expect(page.locator(".textpane")).to_be_hidden()
+        expect(page.locator(box(1, 2))).to_have_class("chosen  ")
+        assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
+    _clean(tab)
+
+
+def test_five_hundred_pages_hold_few_pictures_and_few_nodes(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """The counts of C321, from the start: wherever one is in the document."""
+    elements = [element(number, page) for page in range(1, 501) for number in range(4)]
+    opened = files(tmp_path, plain_pages(500), elements)
+    tab = open_tab()
+    tab.context.add_init_script(COUNT_PICTURES)
+    nodes = """(() => {
+  const walk = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+  let count = 0;
+  while (walk.nextNode()) count += 1;
+  return count;
+})()"""
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator(".part").first).to_be_visible()
+        found: list[tuple[int, int]] = []
+        for number in (1, 250, 251, 400, 500, 3):
+            page.locator(f'.thumb[data-page="{number}"]').dispatch_event("click")
+            expect(page.locator(f'.paper[data-page="{number}"] img')).to_be_visible()
+            expect(page.locator(f'.part[data-page="{number}"]').first).to_be_visible()
+            page.wait_for_timeout(300)
+            found.append((page.evaluate("window.__held.size"), page.evaluate(nodes)))
+        # And scrolled through, a screen at a time.
+        for _ in range(12):
+            page.evaluate("document.querySelector('.pages').scrollTop += 700")
+            page.wait_for_timeout(50)
+        page.wait_for_timeout(500)
+        found.append((page.evaluate("window.__held.size"), page.evaluate(nodes)))
+        most = page.evaluate("window.__most")
+        # Far away, a page holds neither a picture nor text.
+        expect(page.locator('.paper[data-page="400"] *')).to_have_count(0)
+        expect(page.locator('.page[data-page="400"] *')).to_have_count(0)
+
+    print(f"pictures held and DOM nodes: {found}; most pictures at once: {most}")
+    assert most <= 12
+    assert all(held <= 12 and count <= 8000 for held, count in found), found
+    _clean(tab)
+
+
+def test_text_of_a_document_is_text(open_tab: Open, tmp_path: Path) -> None:
+    said = '<img src=x onerror="window.ran=1"><script>window.ran=2</script>'
+    link = "[press](javascript:window.ran=3) https://example.invalid/"
+    opened = files(
+        tmp_path,
+        plain_pages(1),
+        [
+            element(0, type="title", text=said),
+            element(1, text=f"{link} 12\u202e043\u202c"),
+            element(2, type="table", text=said, text_format="html"),
+            element(3, type="code", text=said),
+            element(4, type="formula", text=said, text_format="latex"),
+            element(5, status="failed", error={"message": said}),
+            element(6, id=said, layout_label=said),
+        ],
+        name="<b>x<i>.pdf",
+    )
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        page.locator(part(page, 1, 5)).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("<b>x<i>.pdf")
+        expect(page.locator(".dock .reason")).to_contain_text(said)
+        expect(page.locator(".control").first).to_have_text("RLO")
+
+        made = page.evaluate(
+            "[...document.querySelectorAll('.texts script, .texts img, .texts a,"
+            " .texts b, .masthead b, .masthead i, .dock script, .dock a')].length"
+        )
+        assert made == 0
+        assert page.evaluate("window.ran") is None
+        assert said in (page.locator(".texts").text_content() or "")
+        hosts = {
+            urlsplit(request.url).netloc
+            for request in tab.requests
+            if request.url.startswith("http")
+        }
+        assert hosts == {f"127.0.0.1:{app.port}"}
+    _clean(tab)
+
+
+def test_the_mark_is_shown_soon_after_the_key(
+    viewing: tuple[Tab, Page], browser_name: str
+) -> None:
+    """From the key to the frame after the one that shows the mark, the median of
+    twenty presses, over several pages."""
+    _, page = viewing
+    page.evaluate(
+        """() => {
+  window.__time = () => new Promise((done) => {
+    const before = document.querySelector(".part.chosen");
+    let from;
+    addEventListener("keydown", (event) => (from = event.timeStamp),
+      { capture: true, once: true });
+    const watch = new MutationObserver(() => {
+      const mark = document.querySelector(".part.chosen");
+      if (!from || !mark || mark === before) return;
+      if (!document.querySelector(".boxes g.chosen")) return;
+      watch.disconnect();
+      requestAnimationFrame(() => setTimeout(() => done(performance.now() - from), 0));
+    });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+}"""
+    )
+    times: list[float] = []
+    for _ in range(20):
+        page.evaluate("window.__measured = window.__time(), undefined")
+        page.keyboard.press("ArrowDown")
+        times.append(page.evaluate("window.__measured"))
+
+    print(
+        f"{browser_name}: key to mark, median of {len(times)}: "
+        f"{median(times):.1f} ms, most {max(times):.1f} ms"
+    )
+    assert median(times) <= 100
+
+
+def test_a_file_that_goes_away_is_said(open_tab: Open, tmp_path: Path) -> None:
+    document, result = files(tmp_path, plain_pages(12), [element(0)])
+    tab = open_tab()
+    with running(opened=(document, result)) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        document.unlink()
+
+        page.locator('.thumb[data-page="9"]').click()
+
+        expect(
+            page.locator('.paper[data-page="9"]').get_by_text(
+                "The file is no longer where it was"
+            )
+        ).to_be_visible()
+        # What was read is kept.
+        page.locator('.thumb[data-page="1"]').click()
+        expect(page.get_by_text("Paragraph 0 of page 1.")).to_be_visible()
+    # The browser's own word of the answers that say it is gone.
+    tab.errors.clear()
+    assert tab.violations() == []
+
+
+# --- How each state looks, in both themes and at three widths ---
+
+_SIZES = {1440: 900, 1024: 768, 390: 844}
+
+
+def _states(folder: Path) -> dict[str, tuple[bytes, list[dict[str, Any]], bytes]]:
+    """Each state's document, elements and, where it is not theirs, result."""
+    two = plain_pages(2)
+    return {
+        "nothing-found": (two, [element(0), element(0, 2)], b""),
+        "failed-element": (two, [element(0), element(1, status="failed")], b""),
+        "blank-page": (two, [element(0)], b""),
+        "turned-page": (
+            (Path(__file__).resolve().parents[1] / "../samples/delivery/document.pdf")
+            .resolve()
+            .read_bytes(),
+            [element(0, bounding_box=[0.08, 0.11, 0.35, 0.16])],
+            b"",
+        ),
+        "refused": (two, [], result_of(plain_pages(1), [])),
+    }
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["nothing-found", "failed-element", "blank-page", "turned-page", "refused"],
+)
+def test_a_state_of_a_document_shows_as_designed(
+    open_tab: Open, browser_name: str, tmp_path: Path, state: str
+) -> None:
+    content, elements, result = _states(tmp_path)[state]
+    document, written = files(tmp_path, content, elements)
+    if result:
+        written.write_bytes(result)
+    tab = open_tab()
+    with running(opened=(document, written)) as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=opened")
+        if state == "refused":
+            expect(page.get_by_role("alert")).to_contain_text(
+                "The result is not of statement.pdf"
+            )
+            expect(page.get_by_role("heading", level=1)).to_be_visible()
+        else:
+            expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+            expect(page.locator(".dock h2")).to_be_visible()
+        if state == "nothing-found":
+            expect(page.locator(".dock h2")).to_have_text("No problem found")
+        if state == "failed-element":
+            page.get_by_role("button", name="Show the first").click()
+            expect(page.locator(".dock h2")).to_have_text("Not read")
+        if state == "blank-page":
+            expect(page.locator('.page[data-page="2"]')).to_contain_text(
+                "Nothing was found on this page"
+            )
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)  # pyright: ignore[reportArgumentType]
+            for width, height in _SIZES.items():
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("document.fonts.ready")
+                page.wait_for_timeout(200)
+                assert page.evaluate(
+                    "document.body.scrollWidth <= window.innerWidth"
+                ), f"sideways scrolling at {width}"
+                shoot(tab, screenshots(browser_name, f"{state}-{theme}-{width}"))
+            assert_no_finding_of_axe(tab)
+        assert page.locator("body").inner_text().lower().count("correct") == 0
+    _clean(tab)

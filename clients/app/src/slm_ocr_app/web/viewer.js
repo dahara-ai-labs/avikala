@@ -31,6 +31,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} textNear
  * @property {boolean} paperFilled
  * @property {boolean} textFilled
+ * @property {boolean} thumbFilled
  * @property {boolean} [undrawn] Its picture could not be drawn.
  */
 
@@ -157,8 +158,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (shown.state === "failed" && shown.error) {
       const { title, lead } = refusal(shown.name, shown.error);
       cover(
-        html`<h1 role="alert" dir="auto">${marked(title)}</h1>
-          <p class="lead" dir="auto">${marked(lead)}</p>
+        html`<div class="said" role="alert">
+            <h1 dir="auto">${marked(title)}</h1>
+            <p class="lead" dir="auto">${marked(lead)}</p>
+          </div>
           <div class="how"><a class="button" href="#">Back to the documents</a></div>`,
         "failed",
       );
@@ -197,12 +200,10 @@ export function openViewer({ container, id, key, send, noKey }) {
       <main class="desk">
         <nav class="strip" aria-label="Pages">
           ${opened.pages.map(
+            // Each frame is one element with no space in it: there is one of each
+            // for every page of the document (C321).
             (page) => html`<button class="thumb" type="button" data-page=${page.number}
-              aria-label=${`Page ${page.number}`} @click=${() => goToPage(page.number)}>
-              <span class="sheet"><img alt="" hidden /></span>
-              <span class="signs" aria-hidden="true"></span>
-              <span class="number">${page.number}</span>
-            </button>`,
+              aria-label=${`Page ${page.number}`} @click=${() => goToPage(page.number)}></button>`,
           )}
         </nav>
         <div class="pane pagepane">
@@ -257,11 +258,11 @@ export function openViewer({ container, id, key, send, noKey }) {
       const paper = /** @type {HTMLElement} */ (papers[index]);
       const text = /** @type {HTMLElement} */ (texts[index]);
       const thumb = /** @type {HTMLElement} */ (thumbs[index]);
-      const shape = `${width} / ${height}`;
-      paper.style.setProperty("aspect-ratio", shape);
-      /** @type {HTMLElement} */ (thumb.querySelector(".sheet")).style.setProperty(
-        "aspect-ratio",
-        shape,
+      paper.style.setProperty("aspect-ratio", `${width} / ${height}`);
+      // The small page is 50 px wide, over its number.
+      thumb.style.setProperty(
+        "min-height",
+        `${Math.round((50 * height) / width) + 34}px`,
       );
       text.style.setProperty("min-height", "30rem");
       return {
@@ -275,12 +276,13 @@ export function openViewer({ container, id, key, send, noKey }) {
         textNear: false,
         paperFilled: false,
         textFilled: false,
+        thumbFilled: false,
       };
     });
     watches = [
       watch(one(".pages"), "50% 0px", "paper", paperNear),
       watch(one(".texts"), "50% 0px", "text", textNear),
-      watch(one(".strip"), "0px", "thumb", thumbNear),
+      watch(one(".strip"), "50% 0px", "thumb", thumbNear),
     ];
     for (const pane of [one(".pages"), one(".texts")]) {
       for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
@@ -356,19 +358,35 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   /** @param {Frame} frame @param {boolean} near */
   function thumbNear(frame, near) {
-    const image = /** @type {HTMLImageElement} */ (frame.thumb.querySelector("img"));
-    if (near && !problem) {
-      want(
-        image,
-        frame.number,
-        width(/** @type {Element} */ (image.parentElement)),
-        true,
-      );
-    } else {
-      pictures.release(image);
-      image.removeAttribute("src");
-      image.hidden = true;
-    }
+    if (near) drawThumb(frame);
+    else if (frame.thumbFilled) emptyThumb(frame);
+  }
+
+  /** A small page of the strip: its picture, its number and whether all was read.
+   * @param {Frame} frame */
+  function drawThumb(frame) {
+    const read = data.get(frame.number);
+    const failed = read?.elements.some((element) => element.status === "failed");
+    render(
+      html`<span class="sheet"><img alt="" hidden /></span><span class="signs"
+        aria-hidden="true">${failed ? sign("failed") : nothing}</span><span
+        class="number">${frame.number}</span>`,
+      frame.thumb,
+    );
+    frame.thumbFilled = true;
+    const sheet = /** @type {HTMLElement} */ (frame.thumb.querySelector(".sheet"));
+    sheet.style.setProperty("aspect-ratio", `${frame.width} / ${frame.height}`);
+    const image = /** @type {HTMLImageElement} */ (sheet.firstElementChild);
+    if (problem) pictures.release(image);
+    else want(image, frame.number, width(sheet), true);
+  }
+
+  /** @param {Frame} frame */
+  function emptyThumb(frame) {
+    const image = frame.thumb.querySelector("img");
+    if (image) pictures.release(image);
+    render(nothing, frame.thumb);
+    frame.thumbFilled = false;
   }
 
   // --- What was read, as it comes ---
@@ -405,14 +423,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     const frame = frames[number - 1];
     if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
-    const failed = data.get(number)?.elements.some((one) => one.status === "failed");
-    if (failed) {
-      render(
-        sign("failed"),
-        /** @type {HTMLElement} */ (frame.thumb.querySelector(".signs")),
-      );
+    if (data.get(number)?.elements.some((element) => element.status === "failed")) {
       frame.thumb.setAttribute("aria-label", `Page ${number}, not all read`);
     }
+    if (frame.thumbFilled) drawThumb(frame);
     ribbon();
   }
 
@@ -449,7 +463,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       problem = why;
       for (const frame of frames) {
         if (frame.paperFilled) drawPaper(frame);
-        thumbNear(frame, false);
+        if (frame.thumbFilled) emptyThumb(frame);
       }
       drawDock();
       return;
