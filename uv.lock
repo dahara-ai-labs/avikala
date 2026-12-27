@@ -1834,12 +1834,14 @@ name = "slm-ocr-mcp"
 version = "0.5.0"
 source = { editable = "clients/mcp" }
 dependencies = [
+    { name = "httpcore" },
     { name = "httpx" },
     { name = "mcp" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "httpcore", specifier = ">=1.0.9" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "mcp", specifier = ">=2.4.1,<2.5" },
 ]

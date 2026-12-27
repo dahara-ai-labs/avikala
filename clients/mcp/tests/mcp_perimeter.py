@@ -1,8 +1,11 @@
 """A stand-in for a target's perimeter: it refuses a request without the headers
 it is told to require, then forwards to the target behind it. A test can have it
-answer a request itself, lose an answer or delay one."""
+answer a request itself, lose an answer or delay one, or answer as soon as the
+headers are in and close with the body unread, as the gateway refuses a call."""
 
+import contextlib
 import json
+import socket
 import ssl
 import threading
 import time
@@ -33,7 +36,13 @@ class Request:
 class Rule:
     """What happens to the next requests of ``method`` whose path ends as
     ``suffix``: an answer of the perimeter's own, or the target's answer lost,
-    late, or sent a byte at a time, ``drip`` seconds apart."""
+    late, or sent a byte at a time, ``drip`` seconds apart.
+
+    With ``early``, it answers ``status``, or nothing, without reading the body,
+    and closes the connection that many seconds later, which resets it. As Envoy
+    does for an answer sent before the request is complete, the answer says
+    ``Connection: close``. With ``lingers``, it then ends only its own side,
+    and reads the body to its end without using it, as a server may."""
 
     method: str
     suffix: str = ""
@@ -43,6 +52,8 @@ class Rule:
     lose: bool = False
     delay: float = 0.0
     drip: float = 0.0
+    early: float | None = None
+    lingers: bool = False
     times: int = 1
 
 
@@ -73,10 +84,23 @@ class Perimeter:
 
     def handle(self, handler: BaseHTTPRequestHandler) -> None:
         length = int(handler.headers.get("content-length", "0"))
-        body = handler.rfile.read(length)
         headers = {name.lower(): value for name, value in handler.headers.items()}
         request = Request(handler.command, handler.path, headers)
         rule = self._rule(request)
+        if rule is not None and rule.early is not None:
+            if rule.status is not None:
+                content = json.dumps(rule.body).encode()
+                headers = {"connection": "close", **rule.headers}
+                _respond(handler, rule.status, content, headers)
+            if rule.lingers:
+                handler.connection.shutdown(socket.SHUT_WR)
+                with contextlib.suppress(OSError):
+                    while handler.rfile.read(65536):
+                        pass
+            time.sleep(rule.early)
+            handler.close_connection = True
+            return
+        body = handler.rfile.read(length)
         if any(headers.get(name) != value for name, value in self._require.items()):
             # A careless perimeter, which repeats what it was sent.
             refusal = {"title": "Unauthorized", "detail": f"sent {request.credentials}"}

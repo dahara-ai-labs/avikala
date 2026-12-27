@@ -16,6 +16,7 @@ from typing import cast
 import anyio
 import httpx
 
+from slm_ocr_mcp.early_answer import read_while_sending
 from slm_ocr_mcp.redaction import redact
 
 
@@ -211,6 +212,8 @@ class Call:
                             self._url,
                             files={"document": ("document", document)},
                             timeout=self._submission,
+                            # A refusal may come before the document is sent.
+                            extensions={"trace": read_while_sending},
                         )
                     )
             except _NOT_CONNECTED as error:

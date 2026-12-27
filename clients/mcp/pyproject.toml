@@ -10,7 +10,10 @@ description = "An MCP tool that parses a document in a workspace with a target."
 license = "Apache-2.0"
 requires-python = "==3.12.*"
 dependencies = [
-    # The client of the target's HTTP interface.
+    # The client of the target's HTTP interface, and the part of it whose
+    # streams the tool reads while it writes (early_answer.py). HTTPX installs
+    # it either way (BSD-3-Clause).
+    "httpcore>=1.0.9",
     "httpx>=0.29.0",
     # The official Python SDK of the Model Context Protocol, held to the one
     # minor line the tool was built against (C138).
