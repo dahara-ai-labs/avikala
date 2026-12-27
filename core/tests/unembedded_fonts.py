@@ -64,6 +64,7 @@ class Pdf:
         self._fonts: dict[str, int] = {}
         self._images: dict[str, int] = {}
         self._states: dict[str, int] = {}
+        self._replacements: dict[str, int] = {}
 
     def _add(self, content: bytes | str) -> int:
         if isinstance(content, str):
@@ -78,11 +79,14 @@ class Pdf:
             "/Encoding /WinAnsiEncoding >>"
         )
 
-    def identity(self, name: str, characters: str, base: str = "NoSuchFont") -> None:
+    def identity(
+        self, name: str, characters: str, base: str = "NoSuchFont", *, each: int = 1
+    ) -> None:
         """A composite font of the glyph numbers 1 on, which its ``ToUnicode``
-        maps to ``characters``. Write them with ``codes``."""
+        maps to ``characters``, ``each`` of them that many times over. Write
+        them with ``codes``."""
         bfchar = "".join(
-            f"<{code:04X}> <{ord(character):04X}>\n"
+            f"<{code:04X}> <{f'{ord(character):04X}' * each}>\n"
             for code, character in enumerate(characters, start=1)
         )
         cmap = (
@@ -119,6 +123,11 @@ class Pdf:
             f"<< /Type /ExtGState /ca {opacity} /BM /{blend} >>"
         )
 
+    def replacement(self, name: str, string: str) -> None:
+        """Properties, ``name`` in the content, giving ``string`` as the text of
+        what is marked with them: ``/Span /name BDC ... EMC``."""
+        self._replacements[name] = self._add(f"<< /ActualText ({string}) >>")
+
     def _composite(
         self,
         base: str,
@@ -150,9 +159,13 @@ class Pdf:
         rotate: int = 0,
         crop: tuple[int, int, int, int] | None = None,
         form: str | None = None,
+        depth: int = 1,
+        filtering: str | None = None,
     ) -> bytes:
         """The PDF. ``form``, if given, is the content of a form XObject that
-        the page's ``content`` draws with ``/Fm Do``."""
+        the page's ``content`` draws with ``/Fm Do``, through ``depth`` forms
+        one inside another. ``content`` is already encoded with ``filtering``,
+        if that is given."""
 
         def named(objects: dict[str, int]) -> str:
             return " ".join(f"/{name} {n} 0 R" for name, n in objects.items())
@@ -160,19 +173,25 @@ class Pdf:
         resources = f"/Font << {named(self._fonts)} >>"
         if self._states:
             resources += f" /ExtGState << {named(self._states)} >>"
+        if self._replacements:
+            resources += f" /Properties << {named(self._replacements)} >>"
         drawn = dict(self._images)
         if form is not None:
-            number = self._add(
-                _stream(
-                    f"/Type /XObject /Subtype /Form /BBox [0 0 {WIDTH} {HEIGHT}] "
-                    f"/Resources << {resources} >>",
-                    form.encode("latin-1"),
+            inside, of = form, resources
+            for _ in range(depth):
+                number = self._add(
+                    _stream(
+                        "/Type /XObject /Subtype /Form "
+                        f"/BBox [0 0 {WIDTH} {HEIGHT}] /Resources << {of} >>",
+                        inside.encode("latin-1"),
+                    )
                 )
-            )
-            drawn["Fm"] = number
+                inside, of = "/Fm Do", f"/XObject << /Fm {number} 0 R >>"
+                drawn["Fm"] = number
         if drawn:
             resources += f" /XObject << {named(drawn)} >>"
-        stream = self._add(_stream("", content.encode("latin-1")))
+        encoded = "" if filtering is None else f"/Filter {filtering}"
+        stream = self._add(_stream(encoded, content.encode("latin-1")))
         box = "" if crop is None else f"/CropBox [{' '.join(map(str, crop))}] "
         self._objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
         self._objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"

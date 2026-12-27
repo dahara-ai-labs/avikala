@@ -1,10 +1,13 @@
 """Text that PDFium cannot draw, for want of a font the PDF does not embed, is
 reported and never told as a blank page (#240)."""
 
+import base64
+import hashlib
 import json
 import subprocess
 import sys
 import time
+import zlib
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -14,7 +17,10 @@ import pytest
 from PIL import Image
 
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
-from slm_ocr.pipeline import _undrawn  # pyright: ignore[reportPrivateUsage]
+from slm_ocr.pipeline import (
+    _content,  # pyright: ignore[reportPrivateUsage]
+    _undrawn,  # pyright: ignore[reportPrivateUsage]
+)
 from slm_ocr.pipeline._undrawn import (  # pyright: ignore[reportPrivateUsage]
     UndrawnText,
 )
@@ -55,13 +61,14 @@ def hindi(
     rotate: int = 0,
     crop: tuple[int, int, int, int] | None = None,
     form: str | None = None,
+    depth: int = 1,
 ) -> bytes:
     """A page whose ``content`` can name ``H``, a font nothing can draw, and
     ``L``, the Latin Helvetica."""
     pdf = Pdf()
     pdf.identity("H", HINDI)
     pdf.latin("L", "Helvetica", "Type1")
-    return pdf.page(content, rotate=rotate, crop=crop, form=form)
+    return pdf.page(content, rotate=rotate, crop=crop, form=form, depth=depth)
 
 
 def word(at: tuple[float, float] = (40, 100), font: str = "H") -> str:
@@ -398,6 +405,45 @@ def test_a_few_glyphs_or_spaces_set_one_by_one_are_not_reported(
     assert without_fonts(pdf.page(content), tmp_path) is None
 
 
+# Characters that draw nothing: spaces of every width, what has no width at all,
+# the soft hyphen, fillers and controls.
+NOTHING = {
+    "full-width-spaces": "\u3000" * 3,
+    "spaces": " " * 4,
+    "no-break-spaces": "\u00a0" * 4,
+    "em-and-thin-spaces": "\u2002\u2003\u2009\u202f",
+    "zero-width": "\u200b\u200c\u200d\u2060\ufeff",
+    "soft-hyphens": "\u00ad" * 4,
+    "fillers": "\u3164\uffa0\u115f\u1160\u2800",
+    "controls": "\u0009\u000a\u000d\u001f\u0085",
+}
+
+
+@pytest.mark.parametrize("characters", NOTHING.values(), ids=NOTHING.keys())
+@pytest.mark.parametrize(
+    ("step", "encoding"),
+    [((20, 0), "UniGB-UCS2-H"), ((0, -22), "UniGB-UCS2-V")],
+    ids=["across", "down"],
+)
+def test_what_draws_nothing_set_one_by_one_is_not_reported(
+    characters: str, step: tuple[float, float], encoding: str, tmp_path: Path
+) -> None:
+    content = one_by_one(characters, step=step)
+
+    assert without_fonts(chinese(content, encoding), tmp_path) is None
+    assert undrawn(chinese(content, encoding)) is None
+
+
+def test_spaces_between_glyphs_set_one_by_one_are_not_counted(tmp_path: Path) -> None:
+    two = one_by_one("\u4e2d\u3000\u3000\u6587")
+    three = one_by_one("\u4e2d\u3000\u6587\u3000\u4e2d")
+
+    assert without_fonts(chinese(two), tmp_path) is None
+    found = without_fonts(chinese(three), tmp_path)
+    assert found is not None
+    assert found["characters"] == 3
+
+
 def test_a_page_read_and_then_rendered_gives_both(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -487,6 +533,293 @@ async def test_a_page_that_could_not_be_checked_has_a_failed_element(
     assert unchecked.error is not None
     assert unchecked.error.message == UNCHECKED
     assert unchecked.bounding_box == (0.0, 0.0, 1.0, 1.0)
+
+
+# Forms one inside another are followed 15 deep.
+@pytest.mark.parametrize("depth", [2, 15], ids=["two", "as-deep-as-the-count-goes"])
+def test_text_in_forms_inside_forms_is_found(depth: int) -> None:
+    found = undrawn(hindi("/Fm Do", form=word(), depth=depth))
+
+    assert found is not None
+    assert found.checked
+    assert found.characters == SEEN
+
+
+@pytest.mark.parametrize("depth", [16, 24])
+def test_a_page_with_forms_nested_too_deep_is_not_judged(
+    depth: int,
+) -> None:
+    data = hindi("/Fm Do", form=word(), depth=depth)
+    document = open_document(data)
+
+    assert document.page_content(1).text_characters is None
+    found = document.render(1).undrawn
+    assert found is not None
+    assert not found.checked
+
+
+def latin(
+    content: str,
+    *,
+    form: str | None = None,
+    filtering: str | None = None,
+    each: int = 1,
+    replaced: str | None = None,
+) -> bytes:
+    """A page whose ``content`` can name ``L``, the Latin Helvetica; ``M``, a
+    font whose map gives ``each`` characters for one code; and ``P``, properties
+    that give ``replaced`` as the text of what they mark."""
+    pdf = Pdf()
+    pdf.latin("L", "Helvetica", "Type1")
+    pdf.identity("M", HINDI, each=each)
+    if replaced is not None:
+        pdf.replacement("P", replaced)
+    return pdf.page(content, form=form, filtering=filtering)
+
+
+def lines(count: int, font: str = "L", string: str = "(abcdefghij)") -> str:
+    return "".join(text(font, (10, 180 - 12 * n), string, size=9) for n in range(count))
+
+
+def lzw(data: bytes) -> bytes:
+    """``data`` in LZW, a code to a byte."""
+    codes: list[int] = []
+    for at in range(0, len(data), 200):
+        codes += [256, *data[at : at + 200]]
+    bits = "".join(f"{code:09b}" for code in [*codes, 257])
+    bits += "0" * (-len(bits) % 8)
+    return int(bits, 2).to_bytes(len(bits) // 8)
+
+
+def run_length(data: bytes) -> bytes:
+    runs = (data[at : at + 128] for at in range(0, len(data), 128))
+    return b"".join(bytes([len(run) - 1]) + run for run in runs) + b"\x80"
+
+
+ENCODINGS: dict[str, tuple[str, Callable[[bytes], bytes]]] = {
+    "ascii85": ("/ASCII85Decode", lambda data: base64.a85encode(data) + b"~>"),
+    "hexadecimal": ("/ASCIIHexDecode", lambda data: data.hex().encode() + b">"),
+    "run-length": ("/RunLengthDecode", run_length),
+    "lzw": ("/LZWDecode", lzw),
+    "two-filters": (
+        "[/ASCIIHexDecode /RunLengthDecode]",
+        lambda data: run_length(data).hex().encode() + b">",
+    ),
+}
+
+
+def encoded(content: str, encoding: str) -> bytes:
+    name, encode = ENCODINGS[encoding]
+    data = encode(content.encode("latin-1"))
+    return latin(data.decode("latin-1"), filtering=name)
+
+
+# Text of 200 characters and more, each by another way of giving many for a
+# little content.
+LONG = {
+    "strings": latin(lines(20)),
+    "hexadecimal-strings": latin(lines(20, string="<" + "61" * 10 + ">")),
+    # PDFium passes over what is no digit.
+    "hexadecimal-strings-with-others": latin(
+        lines(20, string="<" + "61 z " * 10 + ">")
+    ),
+    "nested-parentheses": latin(lines(20, string="((abc)\\) (de))")),
+    "a-form-drawn-again": latin("/Fm Do " * 10, form=lines(2)),
+    "a-font-map": latin(lines(1, "M", codes(HINDI[:2], HINDI)), each=100),
+    "marked-text": latin(
+        "".join(
+            f"/Span << /ActualText ({'x' * 40}) >> BDC {line} EMC\n"
+            for line in lines(6).splitlines()
+        )
+    ),
+    "marked-by-name": latin(
+        "".join(f"/Span /P BDC {line} EMC\n" for line in lines(6).splitlines()),
+        replaced="x" * 40,
+    ),
+    "marked-text-given-as-a-name": latin(
+        "".join(
+            f"/Span << /ActualText /{'x' * 40} >> BDC {line} EMC\n"
+            for line in lines(6).splitlines()
+        )
+    ),
+    "a-key-written-by-its-number": latin(
+        f"/Span << /Actual#54ext %\n ({'x' * 40}) >> BDC {lines(6)} EMC"
+    ),
+    **{name: encoded(lines(20), name) for name in ENCODINGS},
+}
+
+
+@pytest.mark.parametrize("data", LONG.values(), ids=LONG.keys())
+def test_a_page_with_more_text_than_the_limit_is_not_loaded(
+    data: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_: pdfium.PdfPage) -> None:
+        raise AssertionError("the text was loaded")
+
+    monkeypatch.setattr(pdfium.PdfPage, "get_textpage", refuse)
+    monkeypatch.setattr(_undrawn, "_MOST_CHARACTERS", 150)
+    document = open_document(data)
+
+    assert document.page_content(1).text_characters is None
+    found = document.render(1).undrawn
+    assert found is not None
+    assert not found.checked
+
+
+def locked(content: str) -> bytes:
+    """A page of Helvetica whose PDF is encrypted, and opens with no password,
+    as many are that only forbid copying."""
+
+    def rc4(key: bytes, data: bytes) -> bytes:
+        state, j = list(range(256)), 0
+        for i in range(256):
+            j = (j + state[i] + key[i % len(key)]) % 256
+            state[i], state[j] = state[j], state[i]
+        out, i, j = bytearray(), 0, 0
+        for byte in data:
+            i = (i + 1) % 256
+            j = (j + state[i]) % 256
+            state[i], state[j] = state[j], state[i]
+            out.append(byte ^ state[(state[i] + state[j]) % 256])
+        return bytes(out)
+
+    def digest(data: bytes) -> bytes:
+        return hashlib.md5(data).digest()  # noqa: S324 - what the format uses
+
+    pad = bytes.fromhex(
+        "28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A"
+    )
+    owner = rc4(digest(pad)[:5], pad)
+    identifier = bytes(16)
+    key = digest(pad + owner + (-4).to_bytes(4, "little", signed=True) + identifier)[:5]
+    body = rc4(
+        digest(key + (5).to_bytes(3, "little") + bytes(2))[:10], content.encode()
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 5 0 R "
+        b"/Resources << /Font << /L 4 0 R >> >> >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Length {len(body)} >>\nstream\n".encode() + body + b"\nendstream",
+        f"<< /Filter /Standard /V 1 /R 2 /P -4 /O <{owner.hex()}> "
+        f"/U <{rc4(key, pad).hex()}> >>".encode(),
+    ]
+    out = BytesIO()
+    out.write(b"%PDF-1.7\n")
+    offsets: list[int] = []
+    for number, found in enumerate(objects, start=1):
+        offsets.append(out.tell())
+        out.write(f"{number} 0 obj\n".encode() + found + b"\nendobj\n")
+    table = out.tell()
+    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    out.write("".join(f"{offset:010d} 00000 n \n" for offset in offsets).encode())
+    out.write(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Encrypt 6 0 R "
+        f"/ID [<{identifier.hex()}> <{identifier.hex()}>] >>\n"
+        f"startxref\n{table}\n%%EOF\n".encode()
+    )
+    return out.getvalue()
+
+
+# Content of less than the limit, in each shape a PDF is likely to take.
+SHORT = {
+    "plain": (latin(lines(5)), 50),
+    "a-form-of-no-text-drawn-often": (
+        latin(lines(5) + "/Fm Do " * 500, form="0 0 10 10 re f"),
+        50,
+    ),
+    "much-drawing": (latin("0 0 10 10 re f\n" * 500 + lines(5)), 50),
+    "a-map-of-ligatures": (latin(lines(1, "M", codes(HINDI[:2], HINDI)), each=3), 6),
+    "encrypted": (locked(lines(5)), 50),
+    **{name: (encoded(lines(5), name), 50) for name in ENCODINGS},
+}
+
+
+@pytest.mark.parametrize(("data", "count"), SHORT.values(), ids=SHORT.keys())
+def test_a_page_within_the_limit_has_its_text_counted(
+    data: bytes, count: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_undrawn, "_MOST_CHARACTERS", 150)
+
+    characters = open_document(data).page_content(1).text_characters
+
+    assert characters is not None
+    # PDFium adds a few spaces and line breaks of its own.
+    assert count <= characters <= count + 30
+
+
+def predicted(content: str) -> bytes:
+    """``content`` with a predictor before its compression, which content
+    hardly ever has and which changes the bytes once more."""
+    data = content.encode("latin-1")
+    data += b" " * (-len(data) % 4)
+    rows = b"".join(b"\x00" + data[at : at + 4] for at in range(0, len(data), 4))
+    return latin(
+        zlib.compress(rows).decode("latin-1"),
+        filtering="/FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>",
+    )
+
+
+def signed(digits: int) -> bytes:
+    """A page whose PDF holds a long run of digits, as a signed one does."""
+    pdf = Pdf()
+    pdf.latin("L", "Helvetica", "Type1")
+    pdf.picture("I")
+    data = pdf.page(lines(1) + placed("I", 10, 10, 5, 5))
+    held = b"/Width 1 /Held <" + b"0" * digits + b">"
+    return data.replace(b"/Width 1", held, 1)
+
+
+def test_a_long_run_of_digits_does_not_hold_the_count_up() -> None:
+    document = open_document(signed(400_000))
+
+    assert document.page_content(1).text_characters == 10
+
+
+def test_content_that_cannot_be_measured_is_not_loaded() -> None:
+    assert open_document(predicted(lines(1))).page_content(1).text_characters is None
+
+
+def test_a_document_of_more_objects_than_the_limit_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_content, "_MOST_ENTRIES", 3)
+
+    assert open_document(latin(lines(1))).page_content(1).text_characters is None
+
+
+def test_each_page_of_a_document_has_its_own_text_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_undrawn, "_MOST_CHARACTERS", 150)
+    pdf = pdfium.PdfDocument.new()
+    for data in (
+        latin(lines(5)),
+        latin(lines(20)),
+        latin("/Fm Do " * 2, form=lines(2)),
+    ):
+        pdf.import_pages(pdfium.PdfDocument(data))
+    out = BytesIO()
+    pdf.save(out)
+    document = open_document(out.getvalue())
+
+    counted = [document.page_content(n).text_characters for n in (1, 2, 3)]
+
+    assert counted[1] is None
+    assert counted[0] is not None
+    assert counted[2] is not None
+    assert 50 <= counted[0] <= 80
+    assert 40 <= counted[2] <= 60
+
+
+def test_no_more_of_a_page_is_decoded_than_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_content, "_MOST_BYTES", 200)
+    document = open_document(latin(lines(20)))
+
+    assert document.page_content(1).text_characters is None
 
 
 def test_an_image_has_no_text_to_draw() -> None:

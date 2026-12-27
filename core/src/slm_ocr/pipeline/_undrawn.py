@@ -14,7 +14,9 @@ and not of the colour of what is under it.
 
 A glyph set on its own, as many PDFs set Chinese and Japanese, has no size at
 all, and PDFium's text page leaves it out. Such glyphs of a full-width font count
-where several follow one another a character apart.
+where several follow one another a character apart. Read with its line stroked,
+such a character has a width, so a space or another character that draws nothing
+is left out of the count.
 
 Not noticed: a character that is drawn, but wrongly, from a substitute that
 takes its number for another glyph's; fewer glyphs set on their own, or set
@@ -35,8 +37,8 @@ import math
 import time
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Iterator
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, NamedTuple, cast
 
@@ -44,6 +46,8 @@ import numpy as np
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 from numpy.typing import NDArray
+
+from slm_ocr.pipeline._content import Content
 
 # A measure this small, of the size of the text, is none.
 _NONE = 0.01
@@ -57,12 +61,15 @@ _SCALE = 2.0
 
 # The limits, past which a page is not judged: its objects, those inside forms
 # counted; those of them that are text; its characters; how often paint over or
-# under its text is rendered; and the time of each step, in seconds.
+# under its text is rendered; and the time it takes, in seconds.
 _MOST_OBJECTS = 500_000
 _MOST_TEXT_OBJECTS = 15_000
 _MOST_CHARACTERS = 500_000
 _MOST_RENDERS = 64
-_MOST_SECONDS = 5.0
+_MOST_SECONDS = 4.0
+# And of that, for measuring what a page is drawn from. Reading and painting
+# share the whole.
+_MOST_COUNTING_SECONDS = 2.0
 
 # The clock is read once in this many objects as they are listed.
 _EVERY = 1024
@@ -170,6 +177,9 @@ class PageText:
     """Where characters that may be missing from the image should be painted;
     ``None`` if the page could not be checked for any."""
 
+    seconds: float = 0.0
+    """What reading took, of the time the page is allowed."""
+
 
 class _TooMuch(Exception):  # noqa: N818 - not an error: the page is not judged
     pass
@@ -194,8 +204,9 @@ class _Cell(NamedTuple):
 
 
 class _Clock:
-    def __init__(self) -> None:
-        self._until = time.monotonic() + _MOST_SECONDS
+    def __init__(self, seconds: float | None = None) -> None:
+        seconds = _MOST_SECONDS if seconds is None else seconds
+        self._until = time.monotonic() + seconds
 
     def check(self) -> None:
         if time.monotonic() >= self._until:
@@ -208,20 +219,31 @@ class _Clock:
             yield item
 
 
-def read_text(page: pdfium.PdfPage) -> PageText:
-    """The text of ``page``: how much there is, and what of it may be missing.
+def read_text(page: pdfium.PdfPage, index: int, content: Content) -> PageText:
+    """The text of ``page``, the one at ``index`` of its document, of which
+    ``content`` is: how much there is, and what of it may be missing.
     The caller holds PDFium's lock. PDFium can raise ``PdfiumError``."""
+    unknown = PageText(characters=None, cells=None)
+    started = time.monotonic()
     clock = _Clock()
     try:
-        suspects, texts = _suspects(page, clock)
+        suspects, texts, drawings = _suspects(page, clock)
+        if texts > _MOST_TEXT_OBJECTS:
+            return PageText(characters=None, cells=None if suspects else ())
+        # A page of no text has none to load.
+        if texts and not content.characters_within(
+            page.pdf,
+            index,
+            texts=texts,
+            drawings=drawings,
+            limit=_MOST_CHARACTERS,
+            check=_Clock(_MOST_COUNTING_SECONDS).check,
+        ):
+            return unknown
+        text = _load(page, suspects, clock)
+        return replace(text, seconds=time.monotonic() - started)
     except _TooMuch:
-        return PageText(characters=None, cells=None)
-    if texts > _MOST_TEXT_OBJECTS:
-        return PageText(characters=None, cells=None if suspects else ())
-    try:
-        return _load(page, suspects, clock)
-    except _TooMuch:
-        return PageText(characters=None, cells=None)
+        return unknown
 
 
 def undrawn_text(
@@ -237,7 +259,8 @@ def undrawn_text(
     if not text.cells:
         return None
     try:
-        return _undrawn(page, list(text.cells), min(scale, _SCALE), _Clock())
+        clock = _Clock(_MOST_SECONDS - text.seconds)
+        return _undrawn(page, list(text.cells), min(scale, _SCALE), clock)
     except _TooMuch:
         return unchecked
 
@@ -255,22 +278,25 @@ def _undrawn(
     return painter.around(lost) if lost else None
 
 
-def _suspects(page: pdfium.PdfPage, clock: _Clock) -> tuple[dict[int, _Object], int]:
+def _suspects(
+    page: pdfium.PdfPage, clock: _Clock
+) -> tuple[dict[int, _Object], int, int]:
     """The text objects of ``page`` that may be missing from its image, each
-    under its place in the order that ``_objects`` lists; and the number of
-    its text objects."""
+    under its place in the order that ``_objects`` lists; the number of its
+    text objects; and how many times a form that has any is drawn."""
     found: dict[int, _Object] = {}
-    seen = texts = 0
+    seen = texts = drawings = 0
 
     def scan(start: int, count: int, get: Any, forms: tuple[_Handle, ...]) -> int:
         """Look at the ``count`` objects that ``get`` gives, the first of which
         is at ``start``, and at those inside them; how many they are."""
-        nonlocal seen, texts
+        nonlocal seen, texts, drawings
         clock.check()
         seen += count
         if seen > _MOST_OBJECTS:
             raise _TooMuch
         inside = 0
+        before, within = texts, 0
         kinds = map(pdfium_raw.FPDFPageObj_GetType, map(get, range(count)))
         for index, kind in enumerate(kinds):
             # An object costs next to nothing here, so not before each.
@@ -281,14 +307,21 @@ def _suspects(page: pdfium.PdfPage, clock: _Clock) -> tuple[dict[int, _Object], 
                 item = _Object(get(index), kind, forms)
                 if _may_be_missing(item):
                     found[start + index + inside] = item
-            elif kind == pdfium_raw.FPDF_PAGEOBJ_FORM and len(forms) < _DEPTH:
+            elif kind == pdfium_raw.FPDF_PAGEOBJ_FORM:
+                # Past the depth that is followed, the page is not judged.
+                if len(forms) >= _DEPTH:
+                    raise _TooMuch
                 form = get(index)
+                seen_so_far = texts
                 inside += scan(
                     start + index + inside + 1,
                     pdfium_raw.FPDFFormObj_CountObjects(form),
                     partial(pdfium_raw.FPDFFormObj_GetObject, form),
                     (form, *forms),
                 )
+                within += texts - seen_so_far
+        # A form is counted if it has text of its own.
+        drawings += bool(forms) and texts - before > within
         return count + inside
 
     scan(
@@ -297,7 +330,7 @@ def _suspects(page: pdfium.PdfPage, clock: _Clock) -> tuple[dict[int, _Object], 
         partial(pdfium_raw.FPDFPage_GetObject, page),
         (),
     )
-    return found, texts
+    return found, texts, drawings
 
 
 def _objects(page: pdfium.PdfPage, clock: _Clock) -> list[_Object]:
@@ -370,23 +403,52 @@ def _load(
             points.append(index)
     for index, angle in upright.items():
         _turn(suspects[index].handle, -angle)
+    # Stroked, a glyph with no size has the width of its line, and the text page
+    # keeps it: a space, or another character that draws nothing, can be told
+    # from a glyph.
+    runs = [run for run in _runs(points, suspects, clock) if len(run) >= _RUN]
+    sizeless = {
+        index: _stroke(suspects[index].handle)
+        for run in clock.over(runs)
+        for index, _ in run
+    }
     textpage = page.get_textpage()
     try:
         characters = textpage.count_chars()
         if not suspects:
             return PageText(characters=characters, cells=())
+        shown: set[int] = set()
+        """Those of ``sizeless`` that show something."""
         try:
             cells = (
-                *_read(textpage, suspects, flat, clock),
-                *_runs(points, suspects, clock),
+                *_read(textpage, suspects, flat, sizeless.keys(), shown, clock),
+                *_glyphs(runs, shown, suspects),
             )
         except _TooMuch:
             return PageText(characters=characters, cells=None)
     finally:
         textpage.close()
+        for index, style in sizeless.items():
+            _restyle(suspects[index].handle, *style)
         for index, angle in upright.items():
             _turn(suspects[index].handle, angle)
     return PageText(characters=characters, cells=cells)
+
+
+def _stroke(handle: _Handle) -> tuple[int, float]:
+    """Have the text object stroked; how it was drawn before."""
+    mode = pdfium_raw.FPDFTextObj_GetTextRenderMode(handle)
+    width = ctypes.c_float(1.0)
+    pdfium_raw.FPDFPageObj_GetStrokeWidth(handle, width)
+    _restyle(handle, pdfium_raw.FPDF_TEXTRENDERMODE_STROKE, 1.0)
+    return mode, width.value
+
+
+def _restyle(handle: _Handle, mode: int, width: float) -> None:
+    pdfium_raw.FPDFTextObj_SetTextRenderMode(handle, mode)
+    pdfium_raw.FPDFPageObj_SetStrokeWidth(handle, width)
+    # So that PDFium measures it again.
+    pdfium_raw.FPDFPageObj_Transform(handle, 1, 0, 0, 1, 0, 0)
 
 
 def _is_full_width(item: _Object) -> bool:
@@ -404,9 +466,9 @@ def _is_full_width(item: _Object) -> bool:
 
 def _runs(
     points: list[int], suspects: dict[int, _Object], clock: _Clock
-) -> Iterator[_Cell]:
-    """The cells of the glyphs, among ``points``, the suspects with no size,
-    that follow one another along a line."""
+) -> Iterator[list[tuple[int, _Point]]]:
+    """The ``points``, the suspects with no size, in the lines they follow one
+    another along, each with where it stands."""
     run: list[tuple[int, _Point]] = []
     for index in clock.over(points):
         item = suspects[index]
@@ -420,10 +482,10 @@ def _runs(
             and _next_to(run[-1][1], origin, _size(item), (across, upward))
         )
         if not follows:
-            yield from _glyphs(run, suspects)
+            yield run
             run = []
         run.append((index, origin))
-    yield from _glyphs(run, suspects)
+    yield run
 
 
 def _next_to(
@@ -443,22 +505,31 @@ def _next_to(
 
 
 def _glyphs(
-    run: list[tuple[int, _Point]], suspects: dict[int, _Object]
+    runs: list[list[tuple[int, _Point]]],
+    shown: set[int],
+    suspects: dict[int, _Object],
 ) -> Iterator[_Cell]:
-    if len(run) < _RUN:
-        return
-    for index, origin in run:
-        margin = _size(suspects[index]) * _NEAR
-        yield _Cell(index, _around([origin], margin), 1)
+    """The cells of the runs of which enough glyphs show something."""
+    for run in runs:
+        glyphs = [(index, origin) for index, origin in run if index in shown]
+        if len(glyphs) < _RUN:
+            continue
+        for index, origin in glyphs:
+            margin = _size(suspects[index]) * _NEAR
+            yield _Cell(index, _around([origin], margin), 1)
 
 
 def _read(
     textpage: pdfium.PdfTextPage,
     suspects: dict[int, _Object],
     flat: dict[int, list[_Point]],
+    sizeless: Collection[int],
+    shown: set[int],
     clock: _Clock,
 ) -> Iterator[_Cell]:
-    """The cells of the ``suspects``, from one pass over the characters."""
+    """The cells of the ``suspects``, from one pass over the characters. Those
+    of ``sizeless`` with a character that shows something are put in
+    ``shown``."""
     count = textpage.count_chars()
     if count > _MOST_CHARACTERS:
         raise _TooMuch
@@ -482,6 +553,8 @@ def _read(
             continue
         if owner in flat:
             unshaped[owner] += 1
+        elif owner in sizeless:
+            shown.add(owner)
         elif (
             measured
             and not shaped

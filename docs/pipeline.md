@@ -227,15 +227,23 @@ Until then the loss is reported. A page of a PDF with text that could not be dra
 - its font is not embedded, PDFium's measure of its glyph has no thickness, and nothing is painted for it;
 - it would have been seen. Text that is invisible, off the page or clipped away, that is mostly under opaque paint laid over it later (the picture of a scanned page over its text layer, a box), or that is of the colour of what is under it (white on white) is not a loss. Paint that lets the text show through, such as a highlight by its blend mode, does not hide it.
 
-A glyph placed on its own, as many PDFs place Chinese and Japanese, has no size to PDFium and is left out of its text page. Such glyphs count where three or more of a full-width font follow one another about a character apart, across the page or down it.
+A glyph placed on its own, as many PDFs place Chinese and Japanese, has no size to PDFium and is left out of its text page. Such glyphs count where three or more of a full-width font follow one another about a character apart, across the page or down it. A space, or another character that draws nothing, such as a zero-width one or a soft hyphen, is not counted.
 
-The work is bounded. A page is not judged if it has text in a font that is not embedded and more than 15,000 text objects, if it has more than 500,000 objects or characters, if it needs more than 64 renders to see what covers its text, or if it takes more than 5 seconds. It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". The check runs as the page is rendered, on the page as loaded, and most pages end it at the list of their objects.
+The work is bounded. A page is not judged if
+
+- it has more than 500,000 objects, or forms nested 16 deep or more;
+- its text could run to more than 500,000 characters, or that cannot be told, as of a document of more than 400,000 objects. They are measured before the text is read, from the bytes of text in the page's content, so a font of two bytes a character reaches the limit at half as many;
+- it has text in a font that is not embedded and more than 15,000 text objects, or needs more than 64 renders to see what covers it;
+- or it takes more than 4 seconds.
+
+It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". The text is read once, at triage or as the page is rendered, and most pages end the check there.
 
 Not noticed:
 
 - a composite font without a Unicode map (`Identity-H` and no `ToUnicode`), whose glyph numbers PDFium takes from a substitute: it draws something, which may be the wrong characters;
 - glyphs placed one at a time where fewer than three follow one another, or wider or closer apart than a character, and narrower scripts placed this way, such as Arabic or Hindi;
 - missing characters in a line that stands on end and is partly drawn;
+- a line that is mostly clipped away, though what is left of it would show;
 - the text of annotations and form fields.
 
 Still reported although not seen: text on a layer that is switched off, and text clipped only by the frame of the form it is in.
