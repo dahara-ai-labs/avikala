@@ -157,7 +157,7 @@ _MORE = "This table holds more than its cells, so it is shown as it was read."
 # Raised, lowered and struck text, which a grid's text runs into what stands beside
 # it: 10 to the sixth would read 106. Until a cell keeps such marks (issue #319),
 # the table is shown as it was read.
-_MARKED = re.compile(r"<\s*(?:sup|sub|s|strike|del)(?![^\s/>])", re.IGNORECASE)
+MARKED = re.compile(r"<\s*(?:sup|sub|s|strike|del)(?![^\s/>])", re.IGNORECASE)
 _MARKS = (
     "This table has raised, lowered or struck text, which a grid would not show, "
     "so it is shown as it was read."
@@ -365,7 +365,7 @@ def _part(part: Part) -> Block:
             if table is None:
                 return _as_read(source, _NO_GRID)
             if text_format is TextFormat.HTML:
-                if _MARKED.search(source):
+                if MARKED.search(source):
                     return _as_read(source, _MARKS)
                 if not _holds_all(source, table):
                     return _as_read(source, _MORE)
@@ -389,7 +389,7 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
         return [_as_read(text, why)]
     grid = _grid(table)
     if text_format is TextFormat.HTML:
-        if _MARKED.search(text):
+        if MARKED.search(text):
             return [_as_read(text, _MARKS)]
         if _holds_all(text, table):
             return [grid]
