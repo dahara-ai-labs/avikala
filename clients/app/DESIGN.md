@@ -2,7 +2,7 @@
 
 How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). `just app-design` opens that design. Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
-The values are in [`design/css/tokens.css`](design/css/tokens.css). That file is the record of them, and this one says what they are for.
+The values are in [`src/slm_ocr_app/web/tokens.css`](src/slm_ocr_app/web/tokens.css), which the app and the design both use. That file is the record of them, and this one says what they are for.
 
 ## The idea
 
