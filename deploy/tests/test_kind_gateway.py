@@ -576,7 +576,7 @@ async def main():
 
 asyncio.run(main())
 """
-_TOOL_MODULES = ("redaction", "early_answer", "target")
+_TOOL_MODULES = ("redaction", "target")
 # What the tool says of each refusal, after it has read it: with a deadline of
 # 1 s it has no time to send a limited document again.
 _TOOL_SAYS = {
@@ -592,12 +592,12 @@ _TOOL_SAYS = {
 }
 
 
-def test_the_tool_sees_each_refusal_of_a_submission_of_any_size() -> None:
-    """The tool reads the connection while it sends (#217), so a refusal reaches
-    it where a client that only then reads may see a broken connection, as the
-    test above records."""
+def test_the_tool_sees_each_refusal_of_a_small_submission() -> None:
+    """A small document is sent whole before the gateway closes, so the tool
+    reads its refusal and says what it means. One still being sent may not be
+    seen as refused (#217), as the test above records."""
     run = uuid.uuid4().hex
-    sizes = {"8 B": 8, "1 MiB": 1 << 20, "10 MiB": 10 << 20}
+    sizes = {"8 B": 8}
     cases: list[dict[str, Any]] = [
         {
             "status": status,
