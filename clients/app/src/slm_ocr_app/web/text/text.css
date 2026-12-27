@@ -46,12 +46,6 @@
     font: var(--text-s) / 1.5 var(--mono);
   }
 
-  /* A line for each row: it scrolls rather than breaks. */
-  pre.rows {
-    white-space: pre;
-    overflow-x: auto;
-  }
-
   pre.whole {
     font: inherit;
     max-width: 68ch;

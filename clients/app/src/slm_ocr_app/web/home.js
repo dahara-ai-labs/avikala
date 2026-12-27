@@ -104,7 +104,7 @@ export function openHome({ container, key, send }) {
   /** @param {string} title @param {Listed[]} listed @param {string} [note] */
   function shelf(title, listed, note) {
     if (listed.length === 0) return nothing;
-    return html`<section class="issues">
+    return html`<section class="issues" aria-label=${title}>
       <div>
         <h2>${title}</h2>
         ${note ? html`<p class="quiet">${note}</p>` : nothing}

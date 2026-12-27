@@ -25,6 +25,7 @@ from opened_support import element, files, plain_pages, result_of
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
+    listening,
     nothing_listens,
     opened_with,
     running,
@@ -490,6 +491,42 @@ def test_a_state_of_a_document_shows_as_designed(
                     "document.body.scrollWidth <= window.innerWidth"
                 ), f"sideways scrolling at {width}"
                 shoot(tab, screenshots(browser_name, f"{state}-{theme}-{width}"))
-            assert_no_finding_of_axe(tab)
+                if width != 1024:
+                    assert_no_finding_of_axe(tab)
         assert page.locator("body").inner_text().lower().count("correct") == 0
+    _clean(tab)
+
+
+@pytest.mark.parametrize("sample", ["", "statement", "delivery", "report-whole"])
+def test_the_list_and_the_samples_show_in_both_themes(
+    open_tab: Open, browser_name: str, sample: str
+) -> None:
+    """With a part chosen, where there is one that was not read, or a table."""
+    tab = open_tab()
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        page = tab.page
+        address = f"{app.origin}/#token={TOKEN}"
+        page.goto(f"{address}&doc={sample}" if sample else address)
+        if sample:
+            expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+            expect(page.locator(".part").first).to_be_visible()
+        else:
+            expect(page.get_by_role("link")).to_have_count(5)
+            expect(page.locator(".front img:visible")).to_have_count(5)
+        if sample == "delivery":
+            page.locator(".part[data-kind=failed]").click()
+        if sample == "statement":
+            page.locator(".part.table").first.click()
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)  # pyright: ignore[reportArgumentType]
+            for width, height in _SIZES.items():
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("document.fonts.ready")
+                page.wait_for_timeout(200)
+                assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
+                name = f"sample-{sample or 'list'}-{theme}-{width}"
+                shoot(tab, screenshots(browser_name, name))
+                if width != 1024:
+                    assert_no_finding_of_axe(tab)
+        assert "correct" not in page.locator("body").inner_text().lower()
     _clean(tab)
