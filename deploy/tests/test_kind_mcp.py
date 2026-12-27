@@ -365,9 +365,8 @@ def _as_the_limited_client(
     for its reads."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    # Small, so that it is all sent before the gateway's answer: a large one that
-    # is refused may not be seen as refused (issue #217). With text, so that its
-    # job's Markdown is not empty.
+    # Small, so that its job is quick, and with text, so that its Markdown is not
+    # empty.
     (workspace / "page.pdf").write_bytes(second_page())
     emptied: list[float] = []
 
