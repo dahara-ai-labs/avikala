@@ -518,8 +518,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       current && target?.at !== undefined
         ? (data.get(current.page)?.elements[target.at] ?? null)
         : null;
+    const part = chosen && elementAt(chosen);
     return {
       desk: deskNow(),
+      chosen: chosen && part ? { ...chosen, element: part } : null,
       at: current ? positionOf(current) : undefined,
       total: total(),
       target,
@@ -1630,7 +1632,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       return;
     if (event.key === "Escape") {
       if (listing) list(false);
-      else if (chosen || current) unchoose();
+      // One at a time is always at a mark: there is nothing to let go.
+      else if (view === "side" && (chosen || current)) unchoose();
       return;
     }
     const run = letter(event.key);

@@ -30,6 +30,8 @@ const AROUND = 3;
 /**
  * @typedef {object} Told
  * @property {Desk} desk
+ * @property {import("../dock.js").Told["chosen"]} chosen The part of the mark at
+ *   hand, as the panel below the text has it.
  * @property {number | undefined} at Which of the document's places is at hand.
  * @property {number} total How many are stepped through.
  * @property {Target | null} target Where the mark at hand stands.
@@ -185,7 +187,7 @@ function evidence(told) {
     return html`<img class="sheet-picture" alt=${`Page ${desk.current?.page} of the document`} hidden />`;
   const table = markedTable(told);
   const [x0, , x1] = element.box;
-  const broad = x1 - x0 > 0.6;
+  const broad = Boolean(table) && x1 - x0 > 0.6;
   return html`${table?.header_rows ? crop("heads", "") : nothing}
     ${crop("half left", "This part of the page")} ${broad ? crop("half right", "") : nothing}`;
 }
@@ -229,7 +231,7 @@ function story(told) {
             : nothing
         }
       </div>
-      <div class=${`evidence${table && !whole ? " tabled" : ""}${element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
+      <div class=${`evidence${table && !whole ? " tabled" : ""}${table && element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
         tabindex="0" role="region" aria-label="The page, scroll for more">${evidence(told)}</div>
     </section>
     <section class="half-text">
@@ -245,7 +247,7 @@ function story(told) {
       }
       <a class=${total > 1 ? "button plain" : "button main"} href=${desk.href("side")}>
         See it side by side ${hint(desk, "V")}</a>
-      <div class="place" data-place="actions">${place("actions", told, desk)}</div>
+      <div class="place" data-place="actions">${place("actions", told.chosen, desk)}</div>
     </footer>`;
 }
 

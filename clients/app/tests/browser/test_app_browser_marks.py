@@ -283,6 +283,17 @@ def test_filtering_moving_on_and_switching_keep_the_place_and_the_focus(
     expect(page.locator(".stage .walk .at")).to_have_text("2 of 4")
 
 
+def test_escape_lets_go_only_side_by_side(statement: tuple[Tab, Page]) -> None:
+    """One at a time is always at a mark."""
+    _, page = statement
+    page.keyboard.press("v")
+    expect(page.locator(".stage h2")).to_have_text("Does not add up")
+    page.keyboard.press("Escape")
+    expect(page.locator(".stage h2")).to_have_text("Does not add up")
+    page.keyboard.press("j")
+    expect(page.locator(".stage .walk .at")).to_have_text("2 of 4")
+
+
 def test_a_page_leads_to_the_first_mark_from_that_page_on(
     statement: tuple[Tab, Page],
 ) -> None:
