@@ -80,7 +80,7 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 | `--overall-timeout` | `SLM_OCR_OVERALL_TIMEOUT` | 300 | Seconds one recognition request may take, its retries and redirects included. |
 | `--report` | `SLM_OCR_REPORT` | off | `1`, `true`, `yes` or `on`, or `0`, `false`, `no` or `off`. |
 
-`--output`, `--markdown` and the document itself have no variable.
+`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)) and the document itself have no variable.
 
 - **Headers can be secrets**, such as the credentials of an authenticating proxy, so prefer the variable, which holds one header a line and keeps them off the command line. If any `--engine-header` is given, the variable is not read. A value is never quoted in an error, and the report masks every one. A header with nothing after its colon is a usage error, and a document that cannot be read is reported without its path, because a value left out of the quotes can be read as the document. An argument the command does not recognise can be a header that was mistyped or not quoted, so it is named by its flag alone, or not at all.
 - **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `SLM_OCR_MODELS_DIR` can stay set: a single-stage parse does not read it.
@@ -177,7 +177,7 @@ Neither is tuned: that waits for real recognisers (milestones 4 and 5).
 | Exit code | Outcome | What is written |
 |---|---|---|
 | 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
-| 3 | `partial`: at least one element failed and at least one that was sent was read. | The result, in which a failed element has `status` `failed`, a message and no text. |
+| 3 | `partial`: at least one element failed and at least one that was sent was read. Or, with `--figures`, a picture could not be saved. | The result, in which a failed element has `status` `failed`, a message and no text. |
 | 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
 | 1 | The parse could not be made: the file could not be read or written, the weights are missing, or the engine was not ready in time. | A message on standard error, and no result. |
 | 2 | A wrong command line or variable. | The usage and what is wrong, on standard error. |
@@ -250,13 +250,44 @@ Where reading it failed, the line stands with the comment of every failed elemen
 ^\[(Figure|Chart|Seal) (p[0-9]+-[0-9]+) on page ([0-9]+): (content not read|content not read, the text that follows is its lettering|content not read, reading it failed|end of its lettering)\](?:\([^()\s]*\))?$
 ```
 
-  The optional part in parentheses is not written today. A later version may put a link to a saved picture there: the words stay the same, and a reader that drops links keeps them.
+  The optional part in parentheses is the link to [the saved picture](#saving-the-pictures), when pictures were asked for: the words stay the same, and a reader that drops links keeps them. A result's own `markdown` has none.
 - **Recognised text is never one.** Where the page's own words would be read as a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. It is judged by what comes out: what a renderer or a conversion to plain text shows, with character references and backslash escapes decoded, marks of emphasis and code gone, and full-width forms, unusual spaces and characters of no width made plain. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`. Not covered: letters of another script that look like these, and what a math renderer draws.
 - **Every figure is named, however small.** A document with many icons gets a line for each.
 
 Page headers and footers are left out of the Markdown, their pictures too. So a logo, a seal, a signature or a stamp that the layout model takes for a picture of the header or footer has no line; it is an element with the label `header_image` or `footer_image`. A single-stage pipeline detects no layout, and names no figure.
 
 The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `slm_ocr.pipeline.markdown.to_markdown`.
+
+## Saving the pictures
+
+The pictures are saved only when asked for, one PNG for each figure that has a line:
+
+```sh
+uv run slm-ocr parse document.pdf --engine-url "$ENGINE_URL" --model "$MODEL" \
+  --profile glm-ocr --markdown result.md --figures pictures
+```
+
+- **What is cut.** Each figure's box, from a fresh rendering of its page at the parse's resolution, turned as the page is shown. A picture of more than 4,000,000 pixels is scaled down (an A4 page at 200 DPI has fewer).
+- **Names** are the page's number and the element's position, `p1-2.png`: nothing of the document is in them.
+- **The folder** is new, or holds no figures of an earlier parse. One that does is refused before the document is read, and no file is written over.
+- **`figures.json`**, in the folder, ties each file to its `element_id`, `page`, `bounding_box`, `kind` (`figure`, `chart` or `seal`), `caption_element_id` (the caption just before or after it in the reading order, the nearer of two, or `null`), `width`, `height` and `scaled_down`. `not_saved` lists each figure that has no file and why, and `pictures_in_headers_and_footers` counts the pictures of the page furniture, which are not figures and are not saved.
+- **The links.** The file that `--markdown` writes links each figure's line to its picture, by a path from that file, percent-encoded. The JSON result and its `markdown` are as without `--figures`: `result.v1` has no field for a file, so `figures.json` is what ties the pictures to the elements.
+- **A picture that cannot be saved** is named on standard error and in `not_saved`, the rest of the parse is written, and the command exits with 3. A page has at most 100 pictures.
+
+A single-stage pipeline finds no figure and refuses `--figures`. From Python:
+
+```python
+from pathlib import Path
+
+from slm_ocr.pipeline.figure_files import figure_links, save_figures
+from slm_ocr.pipeline.markdown import to_markdown
+
+figures = save_figures(document_bytes, result, Path("pictures"))
+links = figure_links(figures, Path("pictures"), Path("result.md"))
+Path("result.md").write_text(to_markdown(result.elements, links))
+```
+
+`save_figures` takes the parse's `DocumentConfig` if it was not the default. The job API, stored jobs, and limits on size and age there are not covered: the pictures are of the library and the command only.
 
 ## The parse report
 

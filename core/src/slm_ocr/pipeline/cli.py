@@ -4,9 +4,13 @@
 (C16), ``check`` checks the tables of a result, and ``models fetch`` downloads
 the layout model's weights.
 
+With ``--figures`` it also saves each figure as a picture (``figure_files``),
+which the Markdown file then links.
+
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
-exit codes are 0 for a result with no failed element, 3 for one with some, 1 for
+exit codes are 0 for a result with no failed element, 3 for one with some, or
+one of which a picture could not be saved, 1 for
 a failed parse or a command that could not run, and 2 for a wrong command line
 or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
 it could not be made and 2 for a wrong command line. ``models fetch`` exits with
@@ -29,6 +33,14 @@ from pydantic import ValidationError
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.pipeline import models
 from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.figure_files import (
+    FiguresError,
+    FiguresListError,
+    check_figures_directory,
+    figure_links,
+    save_figures,
+)
+from slm_ocr.pipeline.markdown import to_markdown
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
     HEADERS_VARIABLE,
@@ -111,8 +123,9 @@ def _parser() -> argparse.ArgumentParser:
         description="Parse a PDF, PNG or JPEG and write its result as JSON.",
         epilog="Each option but those naming the input and output files can be "
         "set by the variable in brackets; a flag wins over its variable. Exit "
-        "status: 0 succeeded, 3 partial (at least one element failed), 1 failed, "
-        "2 a wrong command line or variable.",
+        "status: 0 succeeded, 3 partial (at least one element failed, or a "
+        "picture asked for was not saved), 1 failed, 2 a wrong command line or "
+        "variable.",
         allow_abbrev=False,
     )
     _add_parse_arguments(parse)
@@ -175,6 +188,13 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         type=Path,
         metavar="FILE",
         help="also write the result's Markdown there",
+    )
+    parse.add_argument(
+        "--figures",
+        type=Path,
+        metavar="DIR",
+        help="also save each figure as a picture there, which the Markdown file "
+        "then links; a new folder, or one that holds no figures",
     )
     for setting in SETTINGS:
         parse.add_argument(
@@ -347,6 +367,17 @@ async def _parsed(
 
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     options = _options(arguments)
+    if arguments.figures is not None:
+        if options.config.shape == "single-stage":
+            arguments.parser.error(
+                "--figures: a single-stage pipeline detects no layout, and so no figure"
+            )
+        # Before the parse, which can take minutes.
+        try:
+            check_figures_directory(arguments.figures)
+        except (FiguresError, OSError) as error:
+            _say(f"slm-ocr: {error}")
+            return 1
     try:
         document = _document(arguments.file)
     except OSError as error:
@@ -356,28 +387,68 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         return 1
     try:
         outcome = asyncio.run(_parsed(_pipeline(), options, document))
-        _write(arguments, options, outcome)
+        complete = _write(arguments, options, document, outcome)
     except (_CannotParseError, models.ModelError, OSError) as error:
         _say(f"slm-ocr: {error}")
         return 1
-    return _EXIT_CODES[outcome.outcome]
+    return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
 
 def _write(
-    arguments: argparse.Namespace, options: Options, outcome: "ParseOutcome"
-) -> None:
-    """Write what was asked for of ``outcome``: the report, and the result and
-    its Markdown, or for a failed parse, which has no result, the error."""
+    arguments: argparse.Namespace,
+    options: Options,
+    document: bytes | int,
+    outcome: "ParseOutcome",
+) -> bool:
+    """Write what was asked for of ``outcome``: the report, and the result, its
+    Markdown and its pictures, or for a failed parse, which has no result, the
+    error. Whether every picture asked for was saved."""
     if options.report:
         _say(outcome.report.model_dump_json())
     if outcome.error is not None:
         _say(f"slm-ocr: {outcome.error.code}: {outcome.error.message}")
     if outcome.result is None:
-        return
+        return True
+    markdown, complete = outcome.result.markdown, True
+    if arguments.figures is not None and isinstance(document, bytes):
+        links, complete = _save_figures(arguments, options, document, outcome.result)
+        # The result keeps its own Markdown; only the file links the pictures.
+        markdown = to_markdown(outcome.result.elements, links)
     if arguments.markdown is not None:
-        arguments.markdown.write_bytes(outcome.result.markdown.encode())
+        arguments.markdown.write_bytes(markdown.encode())
     written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
     _write_json(written, arguments.output)
+    return complete
+
+
+def _save_figures(
+    arguments: argparse.Namespace, options: Options, document: bytes, result: Result
+) -> tuple[dict[str, str], bool]:
+    """Save the pictures, and give the links the Markdown file takes to them and
+    whether all were saved. What cannot be saved is said, and loses nothing else
+    of the parse."""
+    complete = True
+    try:
+        figures = save_figures(
+            document, result, arguments.figures, options.config.documents
+        )
+    except FiguresListError as error:
+        _say(f"slm-ocr: {error}")
+        figures, complete = error.figures, False
+    except (FiguresError, OSError) as error:
+        _say(f"slm-ocr: the pictures were not saved: {error}")
+        return {}, False
+    for one in figures.not_saved:
+        _say(
+            f"slm-ocr: the picture of element {one.element_id} was not saved: "
+            f"{one.reason}"
+        )
+    links = (
+        {}
+        if arguments.markdown is None
+        else figure_links(figures, arguments.figures, arguments.markdown)
+    )
+    return links, complete and not figures.not_saved
 
 
 def main(
