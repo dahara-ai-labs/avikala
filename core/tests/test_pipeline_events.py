@@ -496,45 +496,162 @@ class ObserverError(Exception):
     pass
 
 
-# The second is an error the pipeline answers with an outcome when the document
-# is at fault, which here it is not.
-@pytest.mark.parametrize(
-    "error",
-    [ObserverError("cannot go on"), UnreadableDocumentError("cannot go on")],
-    ids=["its own", "a document's"],
-)
+class ObserverStop(BaseException):
+    pass
+
+
+RAISED = {
+    "its own": ObserverError("cannot go on"),
+    # The pipeline answers this with an outcome when the document is at fault,
+    # which here it is not.
+    "a document's": UnreadableDocumentError("cannot go on"),
+    # What `result()` of a cancelled future gives.
+    "a cancellation": asyncio.CancelledError("cannot go on"),
+    "not an Exception": ObserverStop("cannot go on"),
+    "a group": ExceptionGroup("cannot go on", [ValueError("a"), KeyError("b")]),
+}
+
+# As many regions to a page as there may be requests in flight, so that the
+# other pages wait for room.
+EIGHT_PAGES = small_pdf([f"page {number}" for number in range(1, 9)])
+EIGHT_PAGES_REGIONS = {number: grid_of_regions(2) for number in range(1, 9)}
+
+
+def eight_pages_read() -> ScriptedRecogniser:
+    return ScriptedRecogniser(
+        {
+            RegionRef(page, region): RecognisedText(text="read", attempts=1)
+            for page in EIGHT_PAGES_REGIONS
+            for region in (0, 1)
+        }
+    )
+
+
+@pytest.mark.parametrize("error", RAISED.values(), ids=RAISED.keys())
 @pytest.mark.parametrize(
     "raise_at", [DocumentOpened, PageLaidOut, ElementDone, PageDone]
 )
-async def test_an_error_of_the_observer_ends_the_parse(
-    raise_at: type[ParseEvent], error: Exception
+async def test_what_the_observer_raises_ends_the_parse_at_once(
+    raise_at: type[ParseEvent], error: BaseException
 ) -> None:
-    # One request at a time, so that a slot that is not given back shows.
+    recogniser = eight_pages_read()
     pipeline = Pipeline(
-        pipeline_config(documents=DocumentConfig(dpi=72), concurrency=1),
-        layout=StandInLayout(TWO_PAGE_REGIONS),
-        recogniser=scripted(),
+        pipeline_config(documents=DocumentConfig(dpi=72), concurrency=2),
+        layout=StandInLayout(EIGHT_PAGES_REGIONS),
+        recogniser=recogniser,
     )
-    events: list[ParseEvent] = []
+    sent_before: list[int] = []
     calls_after = 0
 
     def observer(event: ParseEvent) -> None:
         nonlocal calls_after
-        if events and isinstance(events[-1], raise_at):
+        if sent_before:
             calls_after += 1
-        events.append(event)
-        if isinstance(event, raise_at):
+        elif isinstance(event, raise_at):
+            sent_before.append(len(recogniser.calls))
             raise error
 
     before = asyncio.all_tasks()
+    # The limit is inside, so that a hang is not taken for the cancellation.
     with pytest.raises(type(error)) as raised:
-        await pipeline.parse(TWO_PAGES, observer=observer)
+        async with asyncio.timeout(10):
+            await pipeline.parse(EIGHT_PAGES, observer=observer)
 
     assert raised.value is error
     assert calls_after == 0
+    assert sent_before == [len(recogniser.calls)]
     assert asyncio.all_tasks() == before
     async with asyncio.timeout(10):
-        assert (await pipeline.parse(TWO_PAGES)).outcome is Outcome.SUCCEEDED
+        assert (await pipeline.parse(EIGHT_PAGES)).outcome is Outcome.SUCCEEDED
+
+
+class SlowToGiveUp(ScriptedRecogniser):
+    """Page 1's second request takes a while to be cancelled, and no other is
+    answered until the first region of page 1 has been."""
+
+    def __init__(self) -> None:
+        super().__init__(eight_pages_read().table)
+        self.first_answered = asyncio.Event()
+
+    async def recognise(
+        self,
+        payload: bytes,
+        *,
+        kind: RecognitionKind,
+        element_type: ElementType,
+        ref: RegionRef,
+    ) -> Recognition:
+        answer = await super().recognise(
+            payload, kind=kind, element_type=element_type, ref=ref
+        )
+        if ref == RegionRef(1, 1):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0.3)
+        if ref != RegionRef(1, 0):
+            await self.first_answered.wait()
+        self.first_answered.set()
+        return answer
+
+
+async def test_no_request_is_sent_while_the_parse_is_ending() -> None:
+    recogniser = SlowToGiveUp()
+    pipeline = Pipeline(
+        pipeline_config(documents=DocumentConfig(dpi=72), concurrency=3),
+        layout=StandInLayout(EIGHT_PAGES_REGIONS),
+        recogniser=recogniser,
+    )
+    sent_before: list[int] = []
+
+    def observer(event: ParseEvent) -> None:
+        if isinstance(event, ElementDone):
+            sent_before.append(len(recogniser.calls))
+            raise ObserverError("cannot go on")
+
+    with pytest.raises(ObserverError):
+        async with asyncio.timeout(10):
+            await pipeline.parse(EIGHT_PAGES, observer=observer)
+
+    assert sent_before == [len(recogniser.calls)]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [UnreadableDocumentError("cannot be rendered"), ZeroDivisionError("a bug")],
+    ids=["of the document", "of the code"],
+)
+async def test_the_observers_error_is_not_replaced_by_a_later_fault(
+    fault: Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = Document.render
+    observer_raised = threading.Event()
+
+    def second_page_fails_late(document: Document, number: int) -> PageImage:
+        if number == 2:
+            assert observer_raised.wait(10)
+            raise fault
+        return render(document, number)
+
+    monkeypatch.setattr(Document, "render", second_page_fails_late)
+    recogniser = SlowToGiveUp()
+    pipeline = Pipeline(
+        pipeline_config(documents=DocumentConfig(dpi=72)),
+        layout=StandInLayout(EIGHT_PAGES_REGIONS),
+        recogniser=recogniser,
+    )
+    error = ObserverError("cannot go on")
+
+    def observer(event: ParseEvent) -> None:
+        if isinstance(event, ElementDone):
+            observer_raised.set()
+            raise error
+
+    with pytest.raises(ObserverError) as raised:
+        async with asyncio.timeout(20):
+            await pipeline.parse(EIGHT_PAGES, observer=observer)
+
+    assert raised.value is error
 
 
 async def test_the_observer_is_called_on_the_event_loops_thread() -> None:

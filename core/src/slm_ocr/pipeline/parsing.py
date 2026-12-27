@@ -336,14 +336,15 @@ class Pipeline:
         nothing was read, whatever elements were not sent. Only a fault raises.
 
         ``observer`` is told what is read as it is read (``events``). It changes
-        nothing of the parse, and what it raises ends the parse as a fault does.
+        nothing of the parse. Whatever it raises ends the parse, and comes out of
+        it as it was raised.
 
         Cancelling it cancels its requests.
         """
         tally = _Tally()
         teller = Teller(observer, self._config.layout.label_mappings)
         try:
-            pages = await self._read_pages(data, tally, teller)
+            pages = await self._read_watched(data, tally, teller)
         except DocumentError as error:
             if error is teller.raised:
                 raise
@@ -416,6 +417,19 @@ class Pipeline:
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
+
+    async def _read_watched(
+        self, data: bytes, tally: _Tally, teller: Teller
+    ) -> list[ReadPage]:
+        """``_read_pages``, ending with what the observer raised if it did,
+        whatever else ended the reading."""
+        try:
+            return await self._read_pages(data, tally, teller)
+        except BaseException:
+            if teller.raised is None:
+                raise
+        # Outside the handler, so that what ended the reading is not its context.
+        raise teller.raised
 
     async def _read_pages(
         self, data: bytes, tally: _Tally, teller: Teller
@@ -577,6 +591,7 @@ class Pipeline:
         payload, kind = cut.reading
         try:
             async with self._slots:
+                parse.teller.go_on()
                 # Counted as it is sent: a parse that fails part-way cancels
                 # requests the engine has had.
                 parse.tally.requests += 1

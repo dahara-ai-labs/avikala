@@ -62,9 +62,12 @@ class PageLaidOut:
     page: int
 
     elements: tuple[FoundElement, ...]
-    """Every element the page will have, in reading order. None for a blank
-    page. A page on which layout detection found no region, and which has ink on
-    it, has the one element that says so."""
+    """Every element the page will have, in reading order.
+
+    A single-stage pipeline has one for every page, over the whole of it. In a
+    two-stage one a blank page has none, and a page on which layout detection
+    found no region, and which has ink on it, has the one element that says
+    so."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -101,6 +104,15 @@ and nothing else of the loop runs until it returns, so it returns at once: what
 takes time, it hands on."""
 
 
+class _ObserverError(Exception):
+    """What ends a parse from the inside once its observer has raised.
+
+    It takes the place of what was raised, which may be of a kind, such as
+    ``CancelledError``, that ends only the task it is raised in: the other tasks
+    of the parse would go on, or wait for good.
+    """
+
+
 class Teller:
     """Tells one parse's observer, if it has one, what the parse has found.
 
@@ -115,8 +127,9 @@ class Teller:
     ) -> None:
         self._observer = observer
         self.raised: BaseException | None = None
-        """What the observer raised, if it did: the parse's to pass on, whatever
-        its type, and never to answer with an outcome."""
+        """What the observer raised, if it did: the parse's to raise, whatever
+        its type and whatever else ended the reading, and never to answer with an
+        outcome."""
         self._label_mappings = label_mappings
         self._task = asyncio.current_task()
         self._cancelling = self._requests_to_stop()
@@ -137,6 +150,12 @@ class Teller:
                 )
             )
         )
+
+    def go_on(self) -> None:
+        """Raise if the observer has raised, so that nothing more is sent while
+        the parse ends."""
+        if self.raised is not None:
+            raise _ObserverError
 
     def laid_out(
         self, page: DocumentPage, size: tuple[int, int], regions: Sequence[Region]
@@ -213,4 +232,4 @@ class Teller:
         except BaseException as error:
             self._observer = None
             self.raised = error
-            raise
+            raise _ObserverError from None
