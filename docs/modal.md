@@ -171,7 +171,7 @@ The command exits with 0 only once the function has answered and the app list sh
 
 ## The engines
 
-Three **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. `vllm-glm-ocr` has [run on Modal](#what-vllm-with-glm-ocr-did-on-modal); the other two have not. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
+Three **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. All three have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal) and [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal). The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
@@ -262,6 +262,39 @@ No answer of the session began with a thinking block. A request without credenti
 In the second, the engine's log shows vLLM answering the three with a 500 and Modal cancelling the calls, so the client saw the connection close, which it sends again. With GLM-OCR the same stop gave Modal's own 500; why the two differ is not established. A new engine takes about 4 minutes here, so whether a request sent again would be answered within the 300 s is not established either.
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.67 for the session; billing can lag. The task's plan has $0.79, with a ceiling of $2.24.
+
+## What SGLang with GLM-OCR did on Modal
+
+From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.1` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at the same revision as on vLLM, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `577970f`, run as `just modal-session sglang-glm-ocr --limit 60`.
+
+**The same fixtures from both engines.** The Markdown is in [`results/smoke/sglang-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/sglang-glm-ocr), beside vLLM's in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr); the six parses exited 0 with valid results, and no request was refused for its length (C59). The differences are listed, not judged: of the six files only `text-page-pdf.single-stage.md` differs, by two blank lines and by the formula's `\left(x_i - \mu\right)`, which SGLang's gives as `(x_i - \mu)`. The other five are the same byte for byte, with 9 of the scanned page's 12 lines in both shapes ([issue #317](https://github.com/daharalabs/slm-ocr-pipeline/issues/317)).
+
+**SGLang answers before it says it is ready.** It listens, and takes requests, while its warm-up runs, and [`/health` answers 503](https://github.com/sgl-project/sglang/blob/v1.0.1/python/sglang/srt/entrypoints/http_server.py#L799-L800) until the warm-up has ended. In each cold start the engine's log shows the client's request answered before the warm-up's own, so the first token came before `engine_ready`. The client's readiness check asks `/health`, so it waits for the warm-up. The health checks did not keep the container up: none ran 79 s after the last request.
+
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-sglang-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-sglang-glm-ocr). The session's writer refused them, as the format then held `engine_ready` before the first token; they were written afterwards from the points and facts that the session saved, none of them changed, and only each file's identifier is new. In seconds after the request was sent:
+
+| Compile cache | Container started | Weights loaded | Engine ready | First token |
+|---|---|---|---|---|
+| empty | 13.9 | 111.0 | 189.6 | 178.2 |
+| filled | 11.2 | 106.8 | 199.4 | 197.5 |
+| filled | 13.9 | 123.5 | 250.8 | 248.9 |
+
+**The filled cache did not make a start faster, and why is not established.** The engine's logs of the three starts show the same stages, with no line saying that anything was loaded from the cache, and the later starts were slower from stage to stage: capturing the decoder's CUDA graphs took 30, 36 and 45 s, and from listening to the first answer some 22, 39 and 63 s. Whether SGLang reads what it wrote into that directory was not checked.
+
+**The processor's pixel limit** counts two frames here too: 6,096 prompt tokens for the 3,024 × 3,024 image, and 10 for the text alone.
+
+**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 79.8 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3. A request without credentials was answered 401 and started no container. Each token came with its log probability when asked, and the answer was the same.
+
+**A stop under load.** As above:
+
+| The stop | Requests that ran | The fourth |
+|---|---|---|
+| SIGTERM to SGLang's process | finished, 200, 32 to 36 s after | 200, 8.6 s after the stop, from the same engine, still draining |
+| `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 8.7 s after | 200, 181 s after the stop, through one 303 |
+
+On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
+
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.50 for the session, read that day; billing can lag. The task's plan has $0.79, with a ceiling of $2.24.
 
 ## The Modal target
 
