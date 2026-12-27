@@ -41,8 +41,9 @@ class Rule:
     With ``early``, it answers ``status``, or nothing, without reading the body,
     and closes the connection that many seconds later, which resets it. As Envoy
     does for an answer sent before the request is complete, the answer says
-    ``Connection: close``. With ``lingers``, it then ends only its own side,
-    and reads the body to its end without using it, as a server may."""
+    ``Connection: close``. With ``lingers``, it ends only its own side at once,
+    and after that time reads the body to its end without using it, as a server
+    may."""
 
     method: str
     suffix: str = ""
@@ -94,10 +95,11 @@ class Perimeter:
                 _respond(handler, rule.status, content, headers)
             if rule.lingers:
                 handler.connection.shutdown(socket.SHUT_WR)
+            time.sleep(rule.early)
+            if rule.lingers:
                 with contextlib.suppress(OSError):
                     while handler.rfile.read(65536):
                         pass
-            time.sleep(rule.early)
             handler.close_connection = True
             return
         body = handler.rfile.read(length)

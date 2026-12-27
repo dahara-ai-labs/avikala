@@ -6,7 +6,7 @@ the connection, as the gateway of the Kubernetes target does."""
 import socket
 import ssl
 import threading
-from collections.abc import Generator
+from collections.abc import AsyncIterator, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -172,6 +172,45 @@ def test_an_answer_is_used_when_the_send_ends_by_its_time_limit(
     else:
         assert attempts == 2
         assert not result.is_error, texts(result)
+
+
+@pytest.mark.parametrize("answer", [401, None])
+def test_a_send_that_fails_once_the_stream_has_ended_is_a_failed_send(
+    tmp_path: Path, target: Memory, scheme: str, answer: int | None
+) -> None:
+    """The server ends its side while the first part of a body is being sent.
+    Under TLS the write of the next part then fails with an error that httpcore
+    does not know, which has to reach the client as a send that failed."""
+    authority, context = None, None
+    if scheme == "https":
+        authority, context = authority_and_server(tmp_path)
+    ended = Rule("POST", status=answer, early=0.5, lingers=True)
+
+    async def parts() -> AsyncIterator[bytes]:
+        yield bytes(SIZES["10 MiB"])
+        yield b"and more"
+
+    async def post(url: str) -> object:
+        trusted = ssl.create_default_context(cafile=authority)
+        async with httpx.AsyncClient(verify=trusted, trust_env=False) as client:
+            try:
+                response = await client.post(
+                    f"{url}/v1/jobs",
+                    content=parts(),
+                    extensions={"trace": read_while_sending},
+                )
+            except httpx.TransportError as error:
+                return error
+        return response.status_code
+
+    with perimeter(target.url, tls=context) as stand_in:
+        stand_in.rules.append(ended)
+        found = anyio.run(post, stand_in.url)
+
+    if answer is None:
+        assert isinstance(found, httpx.TransportError), found
+    else:
+        assert found == answer
 
 
 @contextmanager

@@ -13,6 +13,7 @@ client does not wait for it, and Envoy answers it before it looks at the key or
 the rate limit.
 """
 
+import contextlib
 import re
 from typing import Any
 
@@ -31,12 +32,10 @@ def _read_while_writing(stream: httpcore.AsyncNetworkStream) -> None:
     received = bytearray()
 
     async def keep_reading() -> None:
-        try:
+        # A connection that fails, as a reset one does, keeps what came.
+        with contextlib.suppress(Exception):
             while data := await read(65536):
                 received.extend(data)
-        except Exception:
-            # The connection failed, as a reset one does: what came is kept.
-            return
 
     async def write_and_read(buffer: bytes, timeout: float | None = None) -> None:
         failure: Exception | None = None
@@ -52,10 +51,13 @@ def _read_while_writing(stream: httpcore.AsyncNetworkStream) -> None:
             tasks.cancel_scope.cancel()
         if failure is None:
             return
-        if _FINAL.match(received):
-            # The client takes this to mean: send no more, and read the answer.
-            raise httpcore.WriteError(str(failure)) from failure
-        raise failure
+        if isinstance(failure, httpcore.WriteTimeout) and not _FINAL.match(received):
+            raise failure
+        # The client takes this to mean: send no more, and read what came. Every
+        # failed send is told so, also because once the reader has seen the end
+        # of a TLS stream a write fails with an error that httpcore does not
+        # know.
+        raise httpcore.WriteError(str(failure)) from failure
 
     async def read_what_came(max_bytes: int, timeout: float | None = None) -> bytes:
         if not received:
