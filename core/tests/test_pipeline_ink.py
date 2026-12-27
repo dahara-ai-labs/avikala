@@ -434,5 +434,21 @@ def test_a_picture_is_asked_for_print_outside_what_is_read() -> None:
     assert not page.in_picture((150.0, 1000.0, 900.0, 1100.0))
 
 
+def test_the_share_of_the_print_in_a_picture_that_nothing_reads() -> None:
+    image = sheet()
+    words(image, "Total due: 42 EUR", at=(200, 300))
+    words(image, "Total due: 42 EUR", at=(200, 600))
+    page = PageInk.of(image)
+    picture = (150.0, 250.0, 900.0, 700.0)
+    first = (190.0, 290.0, 520.0, 350.0)
+    second = (190.0, 590.0, 520.0, 650.0)
+
+    assert page.unread_share(picture, read=[]) == 1.0
+    assert page.unread_share(picture, read=[first]) == pytest.approx(0.5, abs=0.05)
+    assert page.unread_share(picture, read=[first, second]) == 0.0
+    # Where there is no print, none of it is unread.
+    assert page.unread_share((150.0, 1000.0, 900.0, 1100.0), read=[]) == 0.0
+
+
 def test_an_image_that_is_all_edge_has_no_print() -> None:
     assert not PageInk.of(sheet(size=(1, 1))).on_page()

@@ -183,14 +183,16 @@ None is tuned: that waits for real recognisers (milestones 4 and 5).
 Such a picture is **not read by choice**. That is no failure, and it does not make a parse `partial`. Its element keeps its type and box and is `succeeded` with empty `text`. The [parse report](#the-parse-report) counts these pictures, and how many of them hold [print](#nothing-read-is-a-failure) that no other region reads.
 
 - **What lies inside one is read.** Text, tables and formulas that layout detection finds in an unsent picture are elements of their own, as in a photographed page or a chart with a table in it.
-- **A picture that is the page is sent after all:**
+- **A picture that is the page's content is sent after all:**
   - where no region of the page's body would be read (page numbers, running headers and footers, footnotes and side text are not its body, nor is a region on bare paper), as for a photographed letter with a page number under it;
-  - where it covers half of the page or more, holds print that no other region reads, and no region of the body is read inside it, as for a photographed page with a header or a title found beside it.
+  - an `image` of half of the page or more, where most of the print in it lies in no region that would be read, as for a photographed page on which only a line or two was found. It is read whole, and what was found inside it gives way, so that no word comes twice;
+  - a chart or a seal of half of the page or more, with print that no other region reads and no region of the body read inside it, so that a table found in a chart stays a table.
 
-  A picture sent so is read like any other region, so an empty answer for one with print is a `failed` element, and so is a request that fails.
-- **To send them all,** give `--read-pictures on` or set `SLM_OCR_READ_PICTURES`: it reads the lettering in charts, at the price of some that run into the token limit. In the library it is `recognition.read_pictures`, and a label mapped in `layout.label_mappings` otherwise than the shipped table has it is read as that says.
+  A picture sent so is read like any other region, so an empty answer for one with print is a `failed` element, and so is a request that fails. Where no print is seen on it, an empty answer is no failure, and the report counts it (`pictures_read_empty`).
+- **A picture read as the page is no figure.** An `image` of half of the page or more, most of whose print nothing else reads, is an element of the type `other` once text comes back for it, as a page read whole by one recogniser is: what was read in it is the page's text. A chart, a seal, a smaller picture, or one that came back empty or failed stays a `figure`. The rule does not look at `--read-pictures`.
+- **To send them all,** give `--read-pictures on` or set `SLM_OCR_READ_PICTURES`: it reads the lettering in charts. What layout detection found inside a picture is then read with it, as for the other profiles. In the library it is `recognition.read_pictures`, and a label mapped in `layout.label_mappings` otherwise than the shipped table has it is read as that says.
 
-So lettering in a figure that is less than half a page is not in the result. A crop more than 200 times as long as it is wide, which the recogniser's image processor refuses, is padded with white before it is sent.
+So lettering in a figure that is less than half a page is not in the result, nor is that of a chart or a seal with a region read inside it; in an image of half a page or more it is in the result only where it is most of the print there. A crop more than 200 times as long as it is wide, which the recogniser's image processor refuses, is padded with white before it is sent.
 
 ### Tables in OTSL
 
@@ -244,7 +246,7 @@ The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`) and those of them with print that nothing else read (`pictures_not_read_with_print`), each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Tables as a grid, and their checks
 

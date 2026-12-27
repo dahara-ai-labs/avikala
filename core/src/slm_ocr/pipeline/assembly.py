@@ -52,6 +52,10 @@ class ReadRegion:
     kind, as a picture the recogniser profile leaves unread is. Without it, such
     a region with no recognition is a fault."""
 
+    element_type: ElementType | None = None
+    """What the element is, where it is not what its label is mapped to, as a
+    picture read as the page is not a figure."""
+
 
 @dataclass(frozen=True, kw_only=True)
 class ReadPage:
@@ -150,6 +154,7 @@ def _element(
     else:
         mapping = label_mappings[label]
         element_type, kind = mapping.element_type, mapping.kind
+    element_type = read.element_type or element_type
     name = f"page {read_page.page.number}, region {read.region.order}"
     recognition = read.recognition
     if recognition is None and kind is not None and not read.not_sent:

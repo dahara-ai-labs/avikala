@@ -30,6 +30,7 @@ PICTURE: Box = (40, 120, 560, 440)  # 35 % of the page.
 THREE_QUARTERS: Box = (30, 80, 570, 747)
 IN_PICTURE: Box = (60, 140, 540, 260)
 LOWER_IN_PICTURE: Box = (60, 300, 540, 420)
+LOWEST_IN_PICTURE: Box = (60, 460, 540, 580)
 BOTTOM: Box = (280, 740, 340, 780)
 
 
@@ -77,6 +78,16 @@ class Engine:
         self.prompts.append(prompt)
         answer = "<fcel>12<nl>" if prompt == "Table Recognition:" else self.text
         return httpx.Response(200, json=completion(answer))
+
+
+class Refusing(Engine):
+    """Refuses every request but one for a table."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        response = super().__call__(request)
+        if self.prompts[-1] == "Table Recognition:":
+            return response
+        return httpx.Response(400, json={"message": "no"})
 
 
 async def parse(
@@ -175,12 +186,22 @@ async def test_a_large_photograph_beside_text_is_not_read() -> None:
 
 async def test_a_large_picture_with_regions_read_inside_is_not_read_again() -> None:
     parsed = await parse(
-        page(TOP, IN_PICTURE, LOWER_IN_PICTURE),
-        [("text", TOP), ("image", THREE_QUARTERS), ("text", IN_PICTURE)],
+        page(TOP, IN_PICTURE, LOWER_IN_PICTURE, LOWEST_IN_PICTURE),
+        [
+            ("text", TOP),
+            ("image", THREE_QUARTERS),
+            ("text", IN_PICTURE),
+            ("text", LOWER_IN_PICTURE),
+        ],
     )
 
-    assert elements(parsed) == [("text", "read"), ("image", ""), ("text", "read")]
-    # The line under the text region is read by nothing, which is counted.
+    assert elements(parsed) == [
+        ("text", "read"),
+        ("image", ""),
+        ("text", "read"),
+        ("text", "read"),
+    ]
+    # The line under the text regions is read by nothing, which is counted.
     assert counted(parsed) == (1, 1)
 
 
@@ -284,14 +305,15 @@ async def test_a_page_with_no_body_but_a_picture_has_the_picture_read(
 
 async def test_a_page_sized_picture_that_is_not_sent_is_kept() -> None:
     # One that is sent would swallow the page, and gives way (layout); one that
-    # is not swallows nothing, and is all there is to the page's body.
+    # is not is all there is to the page's body, and is read as the page, with
+    # the page number inside it.
     whole: Box = (0, 0, *PAGE)
 
     parsed = await parse(
         page(IN_PICTURE, BOTTOM), [("image", whole), ("number", BOTTOM)]
     )
 
-    assert elements(parsed) == [("image", "read"), ("number", "read")]
+    assert elements(parsed) == [("image", "read")]
 
 
 @pytest.mark.parametrize(
@@ -376,3 +398,226 @@ async def test_every_picture_is_sent_where_nothing_leaves_it_out(
     assert elements(parsed) == [("text", "read")] + [
         (label, "read") for label in PICTURES
     ]
+
+
+def types(parsed: ParseOutcome) -> list[tuple[str | None, ElementType]]:
+    assert parsed.result is not None
+    return [(e.layout_label, e.type) for e in parsed.result.elements]
+
+
+# A picture read as the page holds the page's text, not a figure's lettering, so
+# it is no figure. The setting that sends every picture changes nothing of that.
+@pytest.mark.parametrize("read_pictures", [False, True])
+@pytest.mark.parametrize(
+    ("found", "expected"),
+    [
+        ([("image", THREE_QUARTERS)], [("image", ElementType.OTHER)]),
+        (
+            [("image", THREE_QUARTERS), ("number", BOTTOM)],
+            [("image", ElementType.OTHER), ("number", ElementType.PAGE_NUMBER)],
+        ),
+        (
+            [("header", TOP), ("image", THREE_QUARTERS), ("paragraph_title", BOTTOM)],
+            [
+                ("header", ElementType.PAGE_HEADER),
+                ("image", ElementType.OTHER),
+                ("paragraph_title", ElementType.SECTION_HEADING),
+            ],
+        ),
+    ],
+    ids=["alone", "beside-a-page-number", "beside-other-body"],
+)
+async def test_a_photographed_page_is_read_as_the_page_not_as_a_figure(
+    found: list[tuple[str, Box]],
+    expected: list[tuple[str, ElementType]],
+    read_pictures: bool,
+) -> None:
+    parsed = await parse(
+        page(TOP, IN_PICTURE, BOTTOM), found, read_pictures=read_pictures
+    )
+
+    assert types(parsed) == expected
+    assert elements(parsed) == [(label, "read") for label, _ in found]
+
+
+@pytest.mark.parametrize(
+    ("data", "label", "box", "profile"),
+    [
+        # A chart's or a seal's lettering is a figure's, however large it is.
+        (page(IN_PICTURE), "chart", THREE_QUARTERS, "paddleocr-vl-1.8"),
+        (page(IN_PICTURE), "seal", THREE_QUARTERS, "paddleocr-vl-1.8"),
+        # Under half of the page, or with no print, it is not taken for one.
+        (page(IN_PICTURE), "image", PICTURE, "paddleocr-vl-1.8"),
+        (page(photograph=THREE_QUARTERS), "image", THREE_QUARTERS, "paddleocr-vl-1.8"),
+        # A recogniser that is sent every picture changes nothing.
+        (page(IN_PICTURE), "image", THREE_QUARTERS, "glm-ocr"),
+        (page(IN_PICTURE), "image", THREE_QUARTERS, "qwen3.5-4b"),
+    ],
+    ids=["chart", "seal", "small", "photograph", "glm-ocr", "qwen"],
+)
+async def test_any_other_picture_stays_a_figure(
+    data: bytes, label: str, box: Box, profile: str
+) -> None:
+    parsed = await parse(data, [(label, box)], profile=profile)
+
+    assert types(parsed) == [(label, ElementType.FIGURE)]
+
+
+SECOND_PICTURE: Box = (40, 460, 560, 740)
+IN_SECOND_PICTURE: Box = (60, 480, 540, 600)
+
+
+async def test_two_photographs_of_text_and_nothing_else_are_both_read() -> None:
+    # Each is under half of the page, and neither is left unread for that.
+    parsed = await parse(
+        page(IN_PICTURE, IN_SECOND_PICTURE),
+        [("image", PICTURE), ("image", SECOND_PICTURE)],
+    )
+
+    assert elements(parsed) == [("image", "read"), ("image", "read")]
+    assert parsed.report.recognition_requests == 2
+    assert counted(parsed) == (0, 0)
+
+
+async def test_two_photographs_of_text_that_come_back_empty_fail() -> None:
+    parsed = await parse(
+        page(IN_PICTURE, IN_SECOND_PICTURE),
+        [("image", PICTURE), ("image", SECOND_PICTURE)],
+        engine=Engine(""),
+    )
+
+    assert parsed.outcome is Outcome.FAILED
+    assert [f.message for f in parsed.report.failures] == [EMPTY, EMPTY]
+
+
+@pytest.mark.parametrize("read_pictures", [False, True])
+async def test_a_photographed_page_that_comes_back_empty_fails(
+    read_pictures: bool,
+) -> None:
+    parsed = await parse(
+        page(IN_PICTURE),
+        [("image", THREE_QUARTERS)],
+        engine=Engine(""),
+        read_pictures=read_pictures,
+    )
+
+    assert parsed.outcome is Outcome.FAILED
+    assert [f.message for f in parsed.report.failures] == [EMPTY]
+
+
+def photographed(share: float) -> tuple[Box, list[Box]]:
+    """A box of ``share`` of the page, and eight lines of words down it."""
+    height = round(share * PAGE[0] * PAGE[1] / 560)
+    step = height // 8
+    lines: list[Box] = [
+        (40, 30 + step * n + 4, 400, 30 + step * (n + 1)) for n in range(8)
+    ]
+    return (20, 30, 580, 30 + height), lines
+
+
+@pytest.mark.parametrize("read_pictures", [False, True])
+@pytest.mark.parametrize("found", [1, 3], ids=["one-line", "three-lines"])
+@pytest.mark.parametrize("share", [0.55, 0.60, 0.75, 0.85])
+async def test_a_line_found_in_a_photographed_page_does_not_leave_the_rest_unread(
+    share: float, found: int, read_pictures: bool
+) -> None:
+    box, lines = photographed(share)
+    engine = Engine()
+
+    parsed = await parse(
+        page(*lines),
+        [("image", box), *[("text", line) for line in lines[:found]]],
+        engine=engine,
+        read_pictures=read_pictures,
+    )
+
+    # Read whole, once: what was found inside gives way.
+    assert elements(parsed) == [("image", "read")]
+    assert types(parsed) == [("image", ElementType.OTHER)]
+    assert engine.prompts == ["OCR:"]
+    assert parsed.report.regions == 1
+    assert counted(parsed) == (0, 0)
+
+
+async def test_what_is_found_in_a_page_gives_way_whatever_it_is() -> None:
+    box, lines = photographed(0.75)
+
+    parsed = await parse(
+        page(*lines, BOTTOM),
+        [
+            ("text", BOTTOM),
+            ("image", box),
+            ("header", lines[0]),
+            ("table", lines[1]),
+            ("seal", lines[2]),
+        ],
+    )
+
+    # What stands outside the picture stays.
+    assert elements(parsed) == [("text", "read"), ("image", "read")]
+    assert parsed.report.recognition_requests == 2
+
+
+async def test_a_figure_with_its_own_caption_and_paragraphs_is_not_changed() -> None:
+    # Most of the print in the large picture is read region by region.
+    box, lines = photographed(0.75)
+    found = [("figure_title", lines[0]), *[("text", line) for line in lines[1:6]]]
+
+    parsed = await parse(page(*lines), [("image", box), *found])
+
+    assert elements(parsed) == [("image", ""), *[(label, "read") for label, _ in found]]
+    assert types(parsed)[0] == ("image", ElementType.FIGURE)
+    assert counted(parsed) == (1, 1)
+
+
+@pytest.mark.parametrize("label", ["chart", "seal"])
+async def test_a_large_chart_or_seal_with_a_table_in_it_keeps_the_table(
+    label: str,
+) -> None:
+    box, lines = photographed(0.75)
+
+    parsed = await parse(page(*lines), [(label, box), ("table", lines[0])])
+
+    assert elements(parsed)[0] == (label, "")
+    assert parsed.result is not None
+    assert "<table><tr><td>12</td></tr></table>" in parsed.result.markdown
+
+
+@pytest.mark.parametrize(
+    "engine",
+    [Engine(""), Refusing()],
+    ids=["empty", "failed"],
+)
+async def test_a_photographed_page_that_is_not_read_stays_a_figure(
+    engine: Engine,
+) -> None:
+    box, lines = photographed(0.75)
+
+    # A table below the picture, so that the parse has a result.
+    parsed = await parse(
+        page(*lines, BOTTOM),
+        [("image", box), ("text", lines[0]), ("table", BOTTOM)],
+        engine=engine,
+    )
+
+    assert parsed.outcome is Outcome.PARTIAL
+    assert types(parsed)[0] == ("image", ElementType.FIGURE)
+
+
+@pytest.mark.parametrize("found", [[], [("number", BOTTOM)]], ids=["alone", "number"])
+async def test_a_faint_page_that_comes_back_empty_is_counted(
+    found: list[tuple[str, Box]],
+) -> None:
+    # No print is seen on it, so an empty answer is no failure, but the report
+    # says that a picture read as the page's content gave nothing.
+    parsed = await parse(page(), [("image", THREE_QUARTERS), *found], engine=Engine(""))
+
+    assert parsed.outcome is Outcome.SUCCEEDED
+    assert types(parsed)[0] == ("image", ElementType.FIGURE)
+    assert parsed.report.pictures_read_empty == 1
+
+
+async def test_a_page_read_from_a_picture_is_not_counted_as_empty() -> None:
+    parsed = await parse(page(IN_PICTURE), [("image", THREE_QUARTERS)])
+
+    assert parsed.report.pictures_read_empty == 0

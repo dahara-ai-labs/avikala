@@ -195,7 +195,7 @@ SETTINGS = (
         ("recognition", "read_pictures"),
         "on|off",
         "send the pictures the recogniser profile does not: reads the lettering in "
-        "charts, at the price of some that run into the token limit (default: off)",
+        "charts (default: off)",
     ),
     Setting(
         "--max-tokens",

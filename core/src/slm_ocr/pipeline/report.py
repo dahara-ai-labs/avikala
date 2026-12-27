@@ -119,6 +119,10 @@ class ParseReport(_Model):
     pictures_not_read_with_print: int = 0
     """How many of those hold print that no other region reads."""
 
+    pictures_read_empty: int = 0
+    """The pictures read because they are the page's content whose answer was
+    empty, with no print seen on them: no failure, but nothing was had of them."""
+
     failures: tuple[RegionFailure, ...]
     """In reading order."""
 
