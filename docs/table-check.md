@@ -1,6 +1,6 @@
 # Checking the tables of a result
 
-A lost row, or a value in the wrong column, still looks like a table. `slm-ocr check` reads each table of a finished result and says where it is wrong, as far as the table itself can show it. It changes nothing, and it is not part of a parse.
+A lost row, or a value in the wrong column, still looks like a table. `slm-ocr check` reads each table of a finished result and says where it is wrong, as far as the table itself can show it. It changes nothing, and it is not part of a parse. Whether the balances of a bank or card statement add up is [a check of its own](statement-check.md).
 
 ```sh
 slm-ocr parse document.pdf --output result.json

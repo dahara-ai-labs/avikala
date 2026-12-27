@@ -1,15 +1,17 @@
 """The ``slm-ocr`` command.
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
-(C16), ``check`` checks the tables of a result, and ``models fetch`` downloads
-the layout model's weights.
+(C16), ``check`` checks the tables of a result, or with ``--kind statement``
+whether a bank or card statement adds up, and ``models fetch`` downloads the
+layout model's weights.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
 exit codes are 0 for a result with no failed element, 3 for one with some, 1 for
 a failed parse or a command that could not run, and 2 for a wrong command line
 or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
-it could not be made and 2 for a wrong command line. ``models fetch`` exits with
+it could not be made, as when nothing of a statement could be judged, and 2 for a
+wrong command line. ``models fetch`` exits with
 0, 1 or 2.
 """
 
@@ -29,6 +31,8 @@ from pydantic import ValidationError
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.pipeline import models
 from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.financial import Answer as Judged
+from slm_ocr.pipeline.financial import check_statement_result, summary_lines
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
     HEADERS_VARIABLE,
@@ -142,6 +146,13 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also list the stated totals that could not be judged",
     )
+    check.add_argument(
+        "--kind",
+        choices=["tables", "statement"],
+        default="tables",
+        help="tables (the default) checks each table by itself; statement checks "
+        "whether a bank or card statement adds up, line by line",
+    )
     check.set_defaults(run=_check)
 
     model_commands = commands.add_parser(
@@ -216,6 +227,8 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         # Its message would quote the file, which holds a document's text.
         _say("slm-ocr: the file is not a result of result.v1")
         return 1
+    if arguments.kind == "statement":
+        return _check_statement(result, arguments.output)
     report = check_result(result)
     _say_findings(report, unjudged=arguments.unjudged)
     listed = report
@@ -229,6 +242,20 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
         _say(f"slm-ocr: {error}")
         return 1
     return _EXIT_CODES["partial"] if report.findings else 0
+
+
+def _check_statement(result: Result, output: Path | None) -> int:
+    report = check_statement_result(result)
+    for line in summary_lines(report):
+        _say(line)
+    try:
+        _write_json(report.model_dump_json(indent=2).encode() + b"\n", output)
+    except OSError as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+    if report.findings:
+        return _EXIT_CODES["partial"]
+    return 0 if any(made.answer is Judged.HOLDS for made in report.checks) else 1
 
 
 def _place(page: int, element_id: str) -> str:

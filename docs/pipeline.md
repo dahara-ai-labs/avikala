@@ -194,7 +194,7 @@ A region whose label mapping has `kind = None` is not sent to the recogniser and
 
 ## Tables as a grid, and their checks
 
-Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
+Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike. The [statement check](statement-check.md), `slm-ocr check --kind statement`, is such a check: it says whether the balances of a bank or card statement add up.
 
 ```python
 from slm_ocr.pipeline.table_check import check_result
