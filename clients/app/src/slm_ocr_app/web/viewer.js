@@ -1033,7 +1033,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (mine !== turn || leaving.signal.aborted || !elementAt({ page: number, at }))
       return;
     const before = chosen?.page ?? current?.page;
-    current = markFor(number, at, cell);
+    // Back from a cell to its part, the mark at hand is still the one.
+    const held =
+      !cell &&
+      marksOn(number)
+        ?.parts.get(at)
+        ?.some((mark) => mark.finding.id === current?.id);
+    current = held ? current : markFor(number, at, cell);
     // By pointer, a mark of a row shows its row; by key the arrows stay on the part.
     const found = !cell && from !== "key" && current;
     const shownAt = found

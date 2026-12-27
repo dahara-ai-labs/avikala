@@ -115,7 +115,9 @@ def test_every_mark_is_reached_in_order_by_the_keys(
     _assert_reached(page, 4)
     page.keyboard.press("k")
     _assert_reached(page, 3)
-    # Escape lets go, and the next is then the first from the page on the screen.
+    # Escape goes from a cell back to its part, keeping the mark, then lets go.
+    page.keyboard.press("Escape")
+    expect(page.locator(".dock .walk .at")).to_have_text("3 of 4")
     page.keyboard.press("Escape")
     expect(page.locator(".dock h2")).to_have_text("Four places need a look")
 
@@ -227,7 +229,7 @@ def test_the_reason_is_announced_once(statement: tuple[Tab, Page]) -> None:
     page.keyboard.press("j")
     _assert_reached(page, 1)
     # Nothing that only draws the view again says it again.
-    page.get_by_role("button", name="Larger").click()
+    page.get_by_role("button", name="Larger", exact=True).click()
     page.get_by_role("button", name=re.compile("Dark|Light")).click()
     page.locator(".boxes g.chosen rect.hit").click()
     assert len(page.evaluate("window.__said")) == 1
@@ -241,7 +243,7 @@ def test_filtering_moving_on_and_switching_keep_the_place_and_the_focus(
     page.keyboard.press("o")
     panel = page.get_by_role("region", name="What was found")
     expect(panel.get_by_role("button", name="Close")).to_be_focused()
-    only = panel.get_by_role("button", name=re.compile("^Doubtful"))
+    only = panel.locator(".kinds button", has_text="Doubtful")
     only.focus()
     page.keyboard.press("Enter")
     expect(only).to_be_focused()
@@ -357,11 +359,16 @@ def test_what_was_not_checked_is_said_first_beside_marks(
     tab = open_tab()
     with running(samples=samples) as app:
         page = _open(tab, app, "written")
-        said = "Not checked: sums of a statement. No opening balance was found."
+        said = (
+            "Not everything was checked: sums of a statement. No opening balance "
+            "was found."
+        )
         expect(page.locator(".dock p").first).to_contain_text(said)
         page.keyboard.press("o")
         panel = page.get_by_role("region", name="What was found")
-        expect(panel.locator(".unchecked")).to_contain_text("No opening balance")
+        expect(panel.locator(".unchecked")).to_contain_text(
+            "Not checked: sums of a statement. No opening balance was found."
+        )
         page.keyboard.press("Escape")
         page.get_by_role("link", name="One at a time").first.click()
         expect(page.locator(".stage > :first-child")).to_contain_text(
@@ -437,6 +444,8 @@ def test_the_picture_above_a_marked_row_shows_that_row(
         parts = page.locator(f'.page[data-page="{number}"] .part')
         expect(boxes).to_have_count(parts.count())
 
+    # Past the part that was not read, round to the first, and one at a time.
+    page.keyboard.press("j")
     page.keyboard.press("j")
     page.keyboard.press("v")
     for number, words in rows:
