@@ -278,8 +278,11 @@ def crops(monkeypatch: pytest.MonkeyPatch) -> Alive:
         margin: int = 0,
         also: Sequence[tuple[float, float, float, float]] = (),
         apart: Sequence[tuple[float, float, float, float]] = (),
+        blank: Sequence[tuple[float, float, float, float]] = (),
     ) -> Image.Image:
-        crop = crop_region(image, box, margin=margin, also=also, apart=apart)
+        crop = crop_region(
+            image, box, margin=margin, also=also, apart=apart, blank=blank
+        )
         alive.track(crop)
         return crop
 

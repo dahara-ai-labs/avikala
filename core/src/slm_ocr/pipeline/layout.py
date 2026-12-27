@@ -118,6 +118,10 @@ class Region:
     """The boxes of regions that are read themselves, which the part the crop
     grows by leaves out. Only a picture with ``taken`` boxes has any."""
 
+    blank: tuple[Box, ...] = ()
+    """The boxes of regions inside this picture that are read on their own, as a
+    table in a page is: the crop leaves them out wherever they lie."""
+
     @property
     def extent(self) -> Box:
         """The box that holds this one and all it has ``taken``."""

@@ -2,6 +2,7 @@
 counted; what is read around and inside them; and where one is read after all,
 since it is the page."""
 
+import base64
 import json
 from collections.abc import Sequence
 from io import BytesIO
@@ -24,6 +25,11 @@ PICTURES = ["chart", "footer_image", "header_image", "image", "seal"]
 Box = tuple[float, float, float, float]
 
 PAGE = (600, 800)
+# As a page of text comes back: its paragraphs, a line each.
+PAGE_TEXT = "\n".join(
+    ["This is a paragraph of a letter, which runs on and tells its reader much."] * 7
+)
+
 # Where things stand on the pages below, in pixels.
 TOP: Box = (40, 20, 560, 80)
 PICTURE: Box = (40, 120, 560, 440)  # 35 % of the page.
@@ -72,9 +78,13 @@ class Engine:
     def __init__(self, text: str = "read") -> None:
         self.text = text
         self.prompts: list[str] = []
+        self.images: list[Image.Image] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        prompt = json.loads(request.content)["messages"][0]["content"][1]["text"]
+        content = json.loads(request.content)["messages"][0]["content"]
+        url, prompt = content[0]["image_url"]["url"], content[1]["text"]
+        data = base64.b64decode(url.split(",", 1)[1])
+        self.images.append(Image.open(BytesIO(data)).convert("L"))
         self.prompts.append(prompt)
         answer = "<fcel>12<nl>" if prompt == "Table Recognition:" else self.text
         return httpx.Response(200, json=completion(answer))
@@ -433,11 +443,14 @@ async def test_a_photographed_page_is_read_as_the_page_not_as_a_figure(
     read_pictures: bool,
 ) -> None:
     parsed = await parse(
-        page(TOP, IN_PICTURE, BOTTOM), found, read_pictures=read_pictures
+        page(TOP, IN_PICTURE, BOTTOM),
+        found,
+        engine=Engine(PAGE_TEXT),
+        read_pictures=read_pictures,
     )
 
     assert types(parsed) == expected
-    assert elements(parsed) == [(label, "read") for label, _ in found]
+    assert elements(parsed) == [(label, PAGE_TEXT) for label, _ in found]
 
 
 @pytest.mark.parametrize(
@@ -522,7 +535,7 @@ async def test_a_line_found_in_a_photographed_page_does_not_leave_the_rest_unrea
     share: float, found: int, read_pictures: bool
 ) -> None:
     box, lines = photographed(share)
-    engine = Engine()
+    engine = Engine(PAGE_TEXT)
 
     parsed = await parse(
         page(*lines),
@@ -532,7 +545,7 @@ async def test_a_line_found_in_a_photographed_page_does_not_leave_the_rest_unrea
     )
 
     # Read whole, once: what was found inside gives way.
-    assert elements(parsed) == [("image", "read")]
+    assert elements(parsed) == [("image", PAGE_TEXT)]
     assert types(parsed) == [("image", ElementType.OTHER)]
     assert engine.prompts == ["OCR:"]
     assert parsed.report.regions == 1
@@ -548,7 +561,7 @@ async def test_what_is_found_in_a_page_gives_way_whatever_it_is() -> None:
             ("text", BOTTOM),
             ("image", box),
             ("header", lines[0]),
-            ("table", lines[1]),
+            ("text", lines[1]),
             ("seal", lines[2]),
         ],
     )
@@ -621,3 +634,142 @@ async def test_a_page_read_from_a_picture_is_not_counted_as_empty() -> None:
     parsed = await parse(page(IN_PICTURE), [("image", THREE_QUARTERS)])
 
     assert parsed.report.pictures_read_empty == 0
+
+
+# A diagram's labels, and a slide's bullets: not the lines of a page.
+LABELS = "\n".join(["Input store", "Queue", "Worker cache", "Router"] * 8)
+BULLETS = "\n".join(["- Supply by annual are meeting north policy and trade."] * 5)
+
+
+@pytest.mark.parametrize(
+    ("answer", "element_type"),
+    [
+        (PAGE_TEXT, ElementType.OTHER),
+        (LABELS, ElementType.FIGURE),
+        (BULLETS, ElementType.FIGURE),
+        ("read", ElementType.FIGURE),
+    ],
+    ids=["paragraphs", "labels", "bullets", "a-word"],
+)
+async def test_what_came_back_says_whether_it_was_a_page_of_text(
+    answer: str, element_type: ElementType
+) -> None:
+    parsed = await parse(
+        page(IN_PICTURE), [("image", THREE_QUARTERS)], engine=Engine(answer)
+    )
+
+    assert types(parsed) == [("image", element_type)]
+
+
+LARGE: Box = (30, 80, 570, 600)  # 58 % of the page.
+BELOW: Box = (60, 612, 540, 650)
+ABOVE: Box = (60, 30, 540, 70)
+WITHIN: Box = (60, 540, 540, 580)
+FAR: Box = (60, 700, 540, 740)
+
+
+@pytest.mark.parametrize("read_pictures", [False, True])
+@pytest.mark.parametrize("label", ["figure_title", "vision_footnote"])
+@pytest.mark.parametrize(
+    "caption", [BELOW, ABOVE, WITHIN], ids=["below", "above", "in"]
+)
+async def test_a_captioned_figure_stays_a_figure(
+    caption: Box, label: str, read_pictures: bool
+) -> None:
+    parsed = await parse(
+        page(IN_PICTURE, LOWER_IN_PICTURE, caption),
+        [("image", LARGE), (label, caption)],
+        engine=Engine(PAGE_TEXT),
+        read_pictures=read_pictures,
+    )
+
+    assert types(parsed)[0] == ("image", ElementType.FIGURE)
+    assert parsed.result is not None
+    assert parsed.result.elements[0].text == PAGE_TEXT
+
+
+@pytest.mark.parametrize(
+    "caption", [BELOW, ABOVE, WITHIN], ids=["below", "above", "in"]
+)
+async def test_the_caption_of_a_figure_read_whole_is_read_on_its_own(
+    caption: Box,
+) -> None:
+    engine = Engine(PAGE_TEXT)
+
+    parsed = await parse(
+        page(IN_PICTURE, LOWER_IN_PICTURE, caption),
+        [("image", LARGE), ("figure_title", caption)],
+        engine=engine,
+    )
+
+    assert [label for label, _ in elements(parsed)] == ["image", "figure_title"]
+    assert parsed.report.recognition_requests == 2
+    picture = max(engine.images, key=lambda image: image.height)
+    # The caption's words are painted out of the picture that holds them.
+    if caption == WITHIN:
+        across, down = picture.width / 540, picture.height / 520
+        there = picture.crop(
+            (
+                round(30 * across),
+                round(460 * down),
+                round(510 * across),
+                round(500 * down),
+            )
+        )
+        assert there.getextrema() == (255, 255)
+
+
+async def test_a_caption_far_from_a_picture_is_not_its_caption() -> None:
+    parsed = await parse(
+        page(IN_PICTURE, FAR),
+        [("image", LARGE), ("figure_title", FAR)],
+        engine=Engine(PAGE_TEXT),
+    )
+
+    assert types(parsed)[0] == ("image", ElementType.OTHER)
+
+
+@pytest.mark.parametrize("read_pictures", [False, True])
+async def test_a_figure_whose_regions_hold_its_print_stays_a_figure(
+    read_pictures: bool,
+) -> None:
+    box, lines = photographed(0.75)
+
+    parsed = await parse(
+        page(*lines),
+        [("image", box), *[("text", line) for line in lines[:6]]],
+        engine=Engine(PAGE_TEXT),
+        read_pictures=read_pictures,
+    )
+
+    assert types(parsed)[0] == ("image", ElementType.FIGURE)
+
+
+async def test_a_table_in_a_photographed_page_stays_a_table() -> None:
+    box, lines = photographed(0.75)
+    engine = Engine(PAGE_TEXT)
+
+    parsed = await parse(
+        page(*lines), [("image", box), ("table", lines[0])], engine=engine
+    )
+
+    assert types(parsed) == [
+        ("image", ElementType.OTHER),
+        ("table", ElementType.TABLE),
+    ]
+    assert parsed.result is not None
+    assert "<table><tr><td>12</td></tr></table>" in parsed.result.markdown
+    # Its words are painted out of the page's picture, so none comes twice.
+    picture = engine.images[engine.prompts.index("OCR:")]
+    x0, y0, x1, y1 = box
+    top = (lines[0][1] - y0) * picture.height / (y1 - y0)
+    bottom = (lines[0][3] - y0) * picture.height / (y1 - y0)
+    part = picture.crop(
+        (
+            round((lines[0][0] - x0) * picture.width / (x1 - x0)) + 1,
+            round(top) + 1,
+            round((lines[0][2] - x0) * picture.width / (x1 - x0)) - 1,
+            round(bottom) - 1,
+        )
+    )
+    assert part.getextrema() == (255, 255)
