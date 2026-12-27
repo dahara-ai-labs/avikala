@@ -657,3 +657,41 @@ def test_a_table_the_check_fails_on_is_named_and_the_others_are_checked(
         "1 table could not be read, so it was not checked. The other tables were "
         "checked."
     )
+
+
+@pytest.mark.parametrize(
+    ("rows", "said"),
+    [
+        (
+            [
+                ("Item", "Amount"),
+                ("Pens", "12.00"),
+                ("Paper", "24.00"),
+                ("Subtotal", "36.00"),
+                ("Ink", "5.00"),
+                ("Glue", "6.00"),
+                ("Subtotal", "99.00"),
+            ],
+            # The first subtotal and the two rows after it.
+            "the figures in rows 4 to 6 add up to 47.00",
+        ),
+        (
+            [
+                ("Item", "Amount"),
+                ("Pens", "12.00"),
+                ("Paper", "24.00"),
+                ("Ink", "1.00"),
+                ("Total", "99.00"),
+            ],
+            "the figures above it add up to 37.00",
+        ),
+    ],
+    ids=["after a subtotal", "all the rows above"],
+)
+def test_a_sum_says_which_figures_it_is_of(
+    tmp_path: Path, rows: list[Sequence[str]], said: str
+) -> None:
+    answer = _table_findings(tmp_path, _table(*rows))
+
+    (finding,) = [one for one in answer.findings if one.kind == "does_not_add_up"]
+    assert said in finding.reason
