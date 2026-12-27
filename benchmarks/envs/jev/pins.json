@@ -1,0 +1,21 @@
+{
+  "upstream": {
+    "url": "https://raw.githubusercontent.com/OpenBMB/MiniCPM-OCR/f8f866102ccfc8b8f8bd5e38549a92624e0cd0dd/scripts/minicpm-ocr-jev/",
+    "files": {
+      "renderer/render_module/render_label.py": "99b5212fe48e7cdf91277e9457dff5ef0348f99cf53eaa524f83280655652e6e",
+      "examples/01_text_putnam/block.png": "a05e3bf48c674d25b9dfe684fec813098816943895551161e0da3a8ce13eb069",
+      "examples/01_text_putnam/case.json": "a606b4df23ff288fd608a03101eef9ecc8a8f2e13d97ee14dc69a220a8692754",
+      "examples/01_text_putnam/reference_render.png": "3f703d528157b3f25092db29a3cff7ab68e067669eb9093f80582f3a28d37a9d",
+      "examples/02_formula_putnam/block.png": "a63f5675a76abfc6e7809051fa33b4c96ec358a5220cabecdf6a7f6401c374f9",
+      "examples/02_formula_putnam/case.json": "c45f7dee39a26a6b395f097e09c73aa70511366ad8e3b0795f38045183849283",
+      "examples/02_formula_putnam/reference_render.png": "62267b9c26275fae150bd7d3298f0f9d37fadaa7744abef46bd6e163ce1e543c",
+      "examples/03_table_gb_standard/block.png": "3a4835f45bebb1d23c945294ca6f187e90a0f06e604a6c3993a2b39da36c481d",
+      "examples/03_table_gb_standard/case.json": "f8b572c41b4cb2a0f53712b4ed4cf2ad2c7db6574821b9d47d2cb79111daf101",
+      "examples/03_table_gb_standard/reference_render.png": "6675d7cdf5b09c09afe79573658fd8d055fd72988e6145bf3d48cbbfe16d363b"
+    }
+  },
+  "katex": {
+    "url": "https://registry.npmjs.org/katex/-/katex-0.16.47.tgz",
+    "sha256": "ad2d1ab2f7fcc227019784320e8a2c5218ff6bb333b36df4136d10365ae29375"
+  }
+}
