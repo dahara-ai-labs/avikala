@@ -112,9 +112,12 @@ class Pdf:
             )
         )
 
-    def see_through(self, name: str, opacity: float) -> None:
-        """A graphics state, ``name``, under which paint is this opaque."""
-        self._states[name] = self._add(f"<< /Type /ExtGState /ca {opacity} >>")
+    def see_through(self, name: str, opacity: float, blend: str = "Normal") -> None:
+        """A graphics state, ``name``, under which paint is this opaque and is
+        blended this way with what is under it."""
+        self._states[name] = self._add(
+            f"<< /Type /ExtGState /ca {opacity} /BM /{blend} >>"
+        )
 
     def _composite(
         self,

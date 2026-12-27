@@ -55,7 +55,7 @@ class PageSignals(_Model):
 
     page: int
     decision: TriageDecision
-    text_characters: int
+    text_characters: int | None
     image_coverage: float
     from_image: bool
 

@@ -225,14 +225,16 @@ A PDF can name a font without carrying it. PDFium then draws the text from a sub
 Until then the loss is reported. A page of a PDF with text that could not be drawn gets one `failed` element of type `other` over that text: "text in a font that the PDF does not embed could not be drawn on this page". It follows the page's regions in the reading order, what was drawn is read as usual, and the outcome is `partial`, or `failed` when nothing else was read. No font is needed to tell. A character counts when all of this holds:
 
 - its font is not embedded, PDFium's measure of its glyph has no thickness, and nothing is painted for it;
-- it would have been seen. Text that is invisible, off the page or clipped away, that is mostly under opaque paint laid over it later (the picture of a scanned page over its text layer, a box), or that is of the colour of what is under it (white on white) is not a loss.
+- it would have been seen. Text that is invisible, off the page or clipped away, that is mostly under opaque paint laid over it later (the picture of a scanned page over its text layer, a box), or that is of the colour of what is under it (white on white) is not a loss. Paint that lets the text show through, such as a highlight by its blend mode, does not hide it.
 
-The check is bounded. A page with more than 500,000 objects or characters, that needs more than 64 renders to see what covers its text, or that takes more than 5 seconds, is not judged: it gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". It runs as the page is rendered, on the page as loaded, and most pages end it at the list of their objects.
+A glyph placed on its own, as many PDFs place Chinese and Japanese, has no size to PDFium and is left out of its text page. Such glyphs count where three or more of a full-width font follow one another about a character apart, across the page or down it.
+
+The work is bounded. A page is not judged if it has text in a font that is not embedded and more than 15,000 text objects, if it has more than 500,000 objects or characters, if it needs more than 64 renders to see what covers its text, or if it takes more than 5 seconds. It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". The check runs as the page is rendered, on the page as loaded, and most pages end it at the list of their objects.
 
 Not noticed:
 
 - a composite font without a Unicode map (`Identity-H` and no `ToUnicode`), whose glyph numbers PDFium takes from a substitute: it draws something, which may be the wrong characters;
-- a character that stands alone in its text object, which PDFium gives no size at all;
+- glyphs placed one at a time where fewer than three follow one another, or wider or closer apart than a character, and narrower scripts placed this way, such as Arabic or Hindi;
 - missing characters in a line that stands on end and is partly drawn;
 - the text of annotations and form fields.
 
@@ -242,7 +244,7 @@ The code is [`_undrawn.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals (the number of characters in a page's text layer is `null` where it was not counted). It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Tables as a grid, and their checks
 

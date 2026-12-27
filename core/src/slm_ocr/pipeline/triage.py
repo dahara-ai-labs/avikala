@@ -23,8 +23,9 @@ class TriageDecision(StrEnum):
 class TriageSignals:
     """What a page shows about how it can be read (C21)."""
 
-    text_characters: int
-    """In the text layer of a PDF page; 0 for an image."""
+    text_characters: int | None
+    """In the text layer of a PDF page; 0 for an image; ``None`` where
+    unknown."""
 
     image_coverage: float
     """The share of the page that image objects cover, in [0, 1]."""

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 
+import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
@@ -224,6 +225,8 @@ def layered(content: str) -> bytes:
     pdf.picture("Im")
     pdf.see_through("GS", 0.5)
     pdf.see_through("Z", 0)
+    pdf.see_through("Multiply", 1, "Multiply")
+    pdf.see_through("Darken", 1, "Darken")
     return pdf.page(content)
 
 
@@ -244,6 +247,7 @@ STRIPS = "".join(placed("Im", 0, y, 300, 4) for y in range(0, 200, 4))
         "1 g 0 0 300 200 re f\n" + word().replace("BT", "BT 1 g"),
         "0.9 g 0 0 300 200 re f\n" + word().replace("BT", "BT 0.93 g"),
         "q /Z gs " + word() + "Q",
+        word() + "q /Multiply gs 0 g " + OVER + " Q",
     ],
     ids=[
         "under-a-picture",
@@ -255,6 +259,7 @@ STRIPS = "".join(placed("Im", 0, y, 300, 4) for y in range(0, 200, 4))
         "white-on-a-white-box",
         "pale-on-pale",
         "fully-see-through",
+        "under-black-multiplied",
     ],
 )
 def test_text_that_would_not_have_been_seen_is_not_reported(content: str) -> None:
@@ -270,6 +275,9 @@ def test_text_that_would_not_have_been_seen_is_not_reported(content: str) -> Non
         word() + "1 g 20 80 180 8 re f",
         "q 0 0 300 200 re W n\n" + word() + "Q",
         word() + "1 g 200 0 100 80 re f",
+        word() + "q /Multiply gs 1 1 0 rg " + OVER + " Q",
+        word() + "q /Darken gs 1 1 0 rg " + OVER + " Q",
+        word() + "q /Multiply gs " + placed("Im", 0, 0, 300, 200) + "Q",
     ],
     ids=[
         "white-on-a-black-bar",
@@ -278,6 +286,9 @@ def test_text_that_would_not_have_been_seen_is_not_reported(content: str) -> Non
         "a-box-below-it",
         "clipped-to-the-page",
         "a-box-beside-it",
+        "highlighted-by-multiplying",
+        "highlighted-by-darkening",
+        "under-a-multiplied-picture",
     ],
 )
 def test_text_that_would_have_been_seen_is_reported(content: str) -> None:
@@ -318,6 +329,95 @@ def test_a_form_counts_where_it_is_drawn() -> None:
     assert found is not None
     assert found.characters == SEEN
     assert found.box[1] > 0.6
+
+
+def one_by_one(
+    characters: str, *, step: tuple[float, float] = (20, 0), size: int = 20
+) -> str:
+    """``characters`` in the Chinese font ``C``, each a text object of its own,
+    ``step`` apart."""
+    return "".join(
+        text("C", (40 + step[0] * n, 150 + step[1] * n), ucs2(character), size=size)
+        for n, character in enumerate(characters)
+    )
+
+
+def chinese(content: str, encoding: str = "UniGB-UCS2-H") -> bytes:
+    pdf = Pdf()
+    pdf.chinese("C", encoding)
+    return pdf.page(content)
+
+
+@pytest.mark.parametrize(
+    ("content", "encoding"),
+    [
+        (one_by_one(CHINESE), "UniGB-UCS2-H"),
+        (one_by_one(CHINESE, step=(0, -22)), "UniGB-UCS2-V"),
+        (one_by_one(CHINESE * 3, step=(20, 0)), "UniGB-UCS2-H"),
+    ],
+    ids=["across", "down", "a-long-line"],
+)
+def test_glyphs_set_one_by_one_with_no_font_for_them_are_found(
+    content: str, encoding: str, tmp_path: Path
+) -> None:
+    found = without_fonts(chinese(content, encoding), tmp_path)
+
+    assert found is not None
+    characters = found["characters"]
+    assert isinstance(characters, int)
+    assert characters >= len(CHINESE)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        one_by_one(CHINESE[:2]),
+        one_by_one(CHINESE, step=(60, 0)),
+        "".join(text("L", (40 + 12 * n, 100), "( )") for n in range(6)),
+        "".join(text("L", (40 + 40 * n, 100), "( )") for n in range(6)),
+        # Empty lines of one space each, a line's height apart.
+        "".join(text("L", (40, 160 - 23 * n), "( )") for n in range(6)),
+        "".join(text("L", (40 + 20 * n, 100), "( )") for n in range(6)),
+    ],
+    ids=[
+        "two",
+        "far-apart",
+        "spaces-side-by-side",
+        "spaces-far-apart",
+        "spaces-on-empty-lines",
+        "spaces-a-character-apart",
+    ],
+)
+def test_a_few_glyphs_or_spaces_set_one_by_one_are_not_reported(
+    content: str, tmp_path: Path
+) -> None:
+    pdf = Pdf()
+    pdf.chinese("C")
+    pdf.latin("L", "Courier", "Type1")
+
+    assert without_fonts(pdf.page(content), tmp_path) is None
+
+
+def test_a_page_read_and_then_rendered_gives_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded: list[object] = []
+    load = pdfium.PdfPage.get_textpage
+
+    def counted(page: pdfium.PdfPage) -> pdfium.PdfTextPage:
+        loaded.append(page)
+        return load(page)
+
+    monkeypatch.setattr(pdfium.PdfPage, "get_textpage", counted)
+    document = open_document(hindi(LATIN + word((40, 60))))
+
+    content = document.page_content(1)
+    found = document.render(1).undrawn
+
+    assert len(loaded) == 1
+    assert content.text_characters
+    assert found is not None
+    assert found.characters == SEEN
 
 
 def words_on_a_page(count: int) -> bytes:
@@ -465,3 +565,32 @@ async def test_a_single_stage_parse_reports_undrawn_text_too() -> None:
         ("p1-1", ElementStatus.SUCCEEDED),
         ("p1-2", ElementStatus.FAILED),
     ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("data", "checked"),
+    [
+        (hindi(LATIN + word((40, 60))), False),
+        # Invisible text, which nothing is asked of.
+        (hindi("BT 3 Tr /L 20 Tf 40 160 Td (Total) Tj (42) Tj ET"), True),
+    ],
+    ids=["with-text-to-check", "with-none"],
+)
+async def test_a_page_over_a_limit_is_still_recognised(
+    data: bytes, checked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_undrawn, "_MOST_TEXT_OBJECTS", 1)
+
+    def refuse(page: object) -> None:
+        raise AssertionError(page)
+
+    monkeypatch.setattr(pdfium.PdfPage, "get_textpage", refuse)
+
+    outcome = await parsed(data, [LATIN_REGION], read())
+
+    assert outcome.result is not None
+    assert outcome.result.elements[0].text == "Total: 42"
+    assert [signals.text_characters for signals in outcome.report.triage] == [None]
+    messages = [e.error.message for e in outcome.result.elements if e.error]
+    assert messages == ([] if checked else [UNCHECKED])
