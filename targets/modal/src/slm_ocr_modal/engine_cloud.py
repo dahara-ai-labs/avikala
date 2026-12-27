@@ -19,7 +19,13 @@ import modal
 
 from slm_ocr_modal import cold_start, engines, timeline, weights
 from slm_ocr_modal.budget import CostSummary, modal_summary, month_start
-from slm_ocr_modal.session import APP_PREFIX, MODAL_CLI, AppRow, list_apps
+from slm_ocr_modal.session import (
+    APP_PREFIX,
+    MODAL_CLI,
+    AppRow,
+    cli_environment,
+    list_apps,
+)
 
 
 class CloudError(Exception):
@@ -133,6 +139,7 @@ class ModalCloud:
                 errors="replace",
                 timeout=timeout,
                 check=True,
+                env=cli_environment(),
                 # A Ctrl-C to the session must not end a stop half-way.
                 start_new_session=True,
             )

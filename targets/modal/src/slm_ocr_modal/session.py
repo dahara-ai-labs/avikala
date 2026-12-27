@@ -111,21 +111,26 @@ class AppRow:
     tasks: str
 
 
-def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
-    """This project's apps, as ``modal app list`` has them."""
-    # Without what makes the client colour its JSON, which then cannot be read.
+def cli_environment() -> dict[str, str]:
+    """The environment Modal's command line is run in: without what makes it
+    colour its JSON, which then cannot be read."""
     environment = {
         name: value
         for name, value in os.environ.items()
         if name not in ("FORCE_COLOR", "TTY_COMPATIBLE")
     }
+    return environment | {"TERM": "dumb"}
+
+
+def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
+    """This project's apps, as ``modal app list`` has them."""
     done = subprocess.run(  # noqa: S603 - a fixed command
         [*(cli or MODAL_CLI), "app", "list", "--json"],
         capture_output=True,
         text=True,
         timeout=60,
         check=True,
-        env=environment | {"TERM": "dumb"},
+        env=cli_environment(),
         # A Ctrl-C that the launcher drops must not end the child either.
         start_new_session=True,
     )

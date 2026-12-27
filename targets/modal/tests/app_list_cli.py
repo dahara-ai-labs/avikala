@@ -1,6 +1,8 @@
 """The pinned client's command line with its connection to Modal replaced by one
-that answers ``app list`` with fixed apps, for the test of how that list is read.
-Not a test module. It contacts nothing."""
+that answers ``app list``, ``container list`` and ``container stop`` with fixed
+answers, and ends at the first question of ``container exec`` and ``app logs``,
+for the tests of how they are asked and read. Not a test module. It contacts
+nothing."""
 
 import sys
 
@@ -16,7 +18,42 @@ APPS = [
 ]
 
 
+CONTAINERS = [
+    ("ta-01ABCDEFGHJKMNPQRSTVWXYZ01", "ap-ours", "slm-ocr-vllm-glm-ocr"),
+    ("ta-theirs", "ap-theirs", "someone-s-other-app"),
+]
+
+
 class Stub:
+    async def TaskList(self, request: object) -> api_pb2.TaskListResponse:  # noqa: N802
+        return api_pb2.TaskListResponse(
+            tasks=[
+                api_pb2.TaskStats(
+                    task_id=task_id,
+                    app_id=app_id,
+                    app_description=name,
+                    started_at=1_700_000_000,
+                )
+                for task_id, app_id, name in CONTAINERS
+            ]
+        )
+
+    async def TaskGetInfo(self, request: object) -> api_pb2.TaskGetInfoResponse:  # noqa: N802
+        return api_pb2.TaskGetInfoResponse()
+
+    async def ContainerStop(  # noqa: N802
+        self, request: object
+    ) -> api_pb2.ContainerStopResponse:
+        return api_pb2.ContainerStopResponse()
+
+    async def TaskGetCommandRouterAccess(self, request: object) -> None:  # noqa: N802
+        sys.stderr.write("asked: TaskGetCommandRouterAccess\n")
+        raise SystemExit(7)
+
+    async def AppGetLifecycle(self, request: object) -> None:  # noqa: N802
+        sys.stderr.write("asked: AppGetLifecycle\n")
+        raise SystemExit(7)
+
     async def AppList(self, request: object) -> api_pb2.AppListResponse:  # noqa: N802
         return api_pb2.AppListResponse(
             apps=[
@@ -34,6 +71,10 @@ class Stub:
 
 class StubClient:
     _stub = Stub()
+
+    @property
+    def stub(self) -> Stub:
+        return self._stub
 
 
 async def from_env() -> StubClient:
