@@ -1,6 +1,6 @@
 # pypdfium2 ships no type information. These are the calls that
 # `slm_ocr.pipeline.documents` and the harness's failure set make, and nothing
-# else.
+# else. `slm_ocr.pipeline._undrawn` works with the raw API (`raw.pyi`).
 
 from collections.abc import Iterator, Sequence
 
