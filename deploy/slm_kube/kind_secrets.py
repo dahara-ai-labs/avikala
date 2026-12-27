@@ -83,12 +83,12 @@ def password(user: str, directory: Path = DIRECTORY) -> str:
     return _password_file(directory, user).read_text(encoding="utf-8")
 
 
-def _key_file(directory: Path, client: str) -> Path:
+def key_file(directory: Path, client: str) -> Path:
     return directory / f"{client}.api-key"
 
 
 def api_key(client: str, directory: Path = DIRECTORY) -> str:
-    return _key_file(directory, client).read_text(encoding="utf-8")
+    return key_file(directory, client).read_text(encoding="utf-8")
 
 
 def _name(common_name: str) -> x509.Name:
@@ -189,8 +189,8 @@ def write(directory: Path = DIRECTORY, now: datetime | None = None) -> None:
         if not _password_file(directory, user).is_file():
             _write(_password_file(directory, user), secrets.token_hex(32))
     for client in CLIENTS:
-        if not _key_file(directory, client).is_file():
-            _write(_key_file(directory, client), api_keys.new_key())
+        if not key_file(directory, client).is_file():
+            _write(key_file(directory, client), api_keys.new_key())
     passwords = {user: password(user, directory) for user in USERS}
     for name, text in _made_from(passwords).items():
         _write(directory / name, text)
@@ -214,7 +214,7 @@ def problem(directory: Path = DIRECTORY, now: datetime | None = None) -> str | N
             or (directory / name).read_text(encoding="utf-8") != text
         ]
         if not stale:
-            if any(not _key_file(directory, c).is_file() for c in CLIENTS):
+            if any(not key_file(directory, c).is_file() for c in CLIENTS):
                 return f"the gateway's API keys are not in {directory}"
             return _certificate_problem(directory, now or datetime.now(UTC))
         return f"{', '.join(stale)} in {directory} are missing or out of date"
