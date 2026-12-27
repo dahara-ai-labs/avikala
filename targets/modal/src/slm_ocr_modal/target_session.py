@@ -70,7 +70,6 @@ from slm_ocr_modal.session import (
     check_limit,
     confirm_stopped,
     ephemeral_run,
-    is_stopped,
     launch,
     list_apps,
     may_be_running,
@@ -495,7 +494,7 @@ class TargetSession:
         stopped."""
         if not self._deploying:
             return may_be_running(row, self.name, self._app_id)
-        if row.description != self.name or is_stopped(row):
+        if row.description != self.name or row.state == "stopped":
             return False
         # One deployed app at a time is this project's: the session's own.
         return (

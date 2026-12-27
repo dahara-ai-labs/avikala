@@ -113,6 +113,9 @@ SHORTEST_STEP = 30.0
 # How long, and how often, the app list is read for the app to show as stopped.
 _STOPPED_SECONDS = 180.0
 _STOPPED_EVERY = 1.0
+# And for this long for nothing of the project to show, before it is said to run.
+_SETTLE_SECONDS = 30.0
+_SETTLE_EVERY = 3.0
 
 # The steps that read a layout model's weights, and that read the paper.
 _NEED_LAYOUT = frozenset({"smoke", "paper"})
@@ -467,19 +470,33 @@ def _record(run_dir: Path, name: str, value: object) -> None:
     )
 
 
-def _what_runs(cloud: Cloud, say: Callable[[str], None]) -> list[str] | None:
-    """This project's apps that are not stopped and its running containers, or
-    ``None`` if Modal did not say."""
+def _running_now(cloud: Cloud) -> list[str]:
+    """This project's apps that are not stopped with no task left, and its
+    running containers."""
+    running = [
+        f"app {row.app_id} {row.description} ({row.state}, tasks {row.tasks})"
+        for row in cloud.apps()
+        if not is_stopped(row)
+    ]
+    return running + [
+        f"container {each.container_id} of {each.app_name}"
+        for each in cloud.containers()
+    ]
+
+
+def _what_runs(
+    cloud: Cloud,
+    say: Callable[[str], None],
+    sleep: Callable[[float], None],
+    monotonic: Callable[[], float],
+) -> list[str] | None:
+    """What of the project still runs, or ``None`` if Modal did not say. Right
+    after a stop Modal can still list what has ended, so it is asked again for a
+    while before anything is said to run."""
+    until = monotonic() + _SETTLE_SECONDS
     try:
-        running = [
-            f"app {row.app_id} {row.description} ({row.state})"
-            for row in cloud.apps()
-            if not is_stopped(row)
-        ]
-        running += [
-            f"container {each.container_id} of {each.app_name}"
-            for each in cloud.containers()
-        ]
+        while (running := _running_now(cloud)) and monotonic() < until:
+            sleep(_SETTLE_EVERY)
     except Exception as error:
         say(
             f"what still runs could not be read ({type(error).__name__}): run `uv run "
@@ -607,7 +624,7 @@ def _run_session(
     if (app_id := seen.get("app_id")) and not interrupted:
         _keep_logs(cloud, app_id, since, run.run_dir, clean, say)
     _say_cost(run, ceiling, metered_before, interrupted)
-    running = _what_runs(cloud, say)
+    running = _what_runs(cloud, say, run.sleep, run.monotonic)
 
     say("steps:")
     for report in reports:

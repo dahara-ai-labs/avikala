@@ -255,6 +255,18 @@ def test_the_guard_refuses_before_anything_starts(
     assert "refused" in command.printed
 
 
+def test_a_token_over_a_named_profile_is_refused_before_anything_is_built(
+    command: Command,
+) -> None:
+    command.environment |= {"MODAL_PROFILE": "other", "MODAL_TOKEN_SECRET": "s3cret"}
+
+    assert command() == 1
+
+    command.assert_nothing_started()
+    assert "MODAL_TOKEN_SECRET is set" in command.printed
+    assert "s3cret" not in command.printed
+
+
 def test_a_missing_ledger_is_refused_before_anything_is_built(tmp_path: Path) -> None:
     command = Command(tmp_path / "none.json")
 

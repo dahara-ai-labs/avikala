@@ -23,6 +23,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import FrameType
 from typing import Any, Literal, Protocol, TextIO, cast
 
@@ -149,7 +150,7 @@ def is_stopped(row: AppRow) -> bool:
 def may_be_running(row: AppRow, name: str, app_id: str | None) -> bool:
     """Whether ``row`` is, or may be, the ephemeral app ``name`` of ID
     ``app_id``, not stopped. With no ID, any such app of the name may be it."""
-    if row.description != name or is_stopped(row):
+    if row.description != name or row.state == "stopped":
         return False
     if app_id is not None:
         return row.app_id == app_id
@@ -157,7 +158,8 @@ def may_be_running(row: AppRow, name: str, app_id: str | None) -> bool:
 
 
 class _StillListedError(Exception):
-    """The app list still shows an app of the session as not stopped."""
+    """The app list is not yet as that of a session that is over. The message
+    says how: something to wait for, not a failure."""
 
 
 @dataclass(frozen=True)
@@ -176,17 +178,28 @@ def confirm_stopped(
     say: Callable[[str], None],
     sleep: Callable[[float], None],
 ) -> Confirmation:
-    """Read the app list until no row of it is ``running``, and print this
-    project's apps as it last had them."""
+    """Read the app list until no row of it is ``running``, and no stopped app of
+    it has a task left, and print this project's apps as it last had them.
+
+    A stopped app starts nothing more, so one whose task is still ending at the
+    last look counts as stopped."""
     rows: Sequence[AppRow] | None = None
 
     def look() -> None:
         nonlocal rows
         rows = listing()
         if any(map(running, rows)):
-            raise _StillListedError
+            raise _StillListedError("the app list still shows it running")
+        if any(row.state == "stopped" and row.tasks != "0" for row in rows):
+            raise _StillListedError("a container of a stopped app is still ending")
 
     stopped = retrying(look, "confirming that no app of this session runs", say, sleep)
+    if not stopped and rows is not None and not any(map(running, rows)):
+        stopped = True
+        say(
+            "a container was still ending at the last look; its app is stopped. "
+            f"Check `{LIST_APPS}`."
+        )
     if rows is None:
         say(f"the app list could not be read: run `{LIST_APPS}`")
     else:
@@ -382,15 +395,15 @@ def retrying(
             sleep(delay)
         try:
             action()
+        except _StillListedError as waiting:
+            say(f"{waiting}: look {attempt} of {len(RETRY_DELAYS)}")
+            continue
         # Whatever it failed with, the next attempt may go through.
         except Exception as error:
-            # A list that lags behind a stop is what is expected, not a fault.
-            outcome = (
-                "not yet"
-                if isinstance(error, _StillListedError)
-                else f"failed ({type(error).__name__})"
+            say(
+                f"{what} failed ({type(error).__name__}), attempt {attempt} of "
+                f"{len(RETRY_DELAYS)}"
             )
-            say(f"{what} {outcome}, attempt {attempt} of {len(RETRY_DELAYS)}")
             continue
         return True
     return False
@@ -507,6 +520,14 @@ def _signals_as_interrupts() -> Generator[Callable[[], None]]:
             signal.signal(each, signal.SIG_DFL if handler is None else handler)
 
 
+def _from_home(path: Path) -> str:
+    """``path``, with the home folder, which names the user, as ``~``."""
+    try:
+        return f"~/{path.relative_to(Path.home()).as_posix()}"
+    except ValueError:
+        return str(path)
+
+
 def printer(stream: TextIO) -> Callable[[str], None]:
     """Prints a line to ``stream``. A terminal that has closed must not change how
     an app is left."""
@@ -572,7 +593,7 @@ def launch(
 
             say(
                 f"session {session}: starting {app.name} for at most {limit}, ceiling "
-                f"{money(ceiling)}, recorded in {guard.ledger}"
+                f"{money(ceiling)}, recorded in {_from_home(guard.ledger)}"
             )
             admitted = Admitted(session, deadline, say, hold)
             with app.run(admitted) as urls:

@@ -454,6 +454,70 @@ def test_the_commands_use_the_named_profile_s_ledger(home: Path) -> None:
     assert read_ledger(ledger).sessions[0].ended == NOW
 
 
+@pytest.mark.parametrize(
+    ("tokens", "named"),
+    [
+        (["MODAL_TOKEN_ID"], "MODAL_TOKEN_ID is set"),
+        (["MODAL_TOKEN_SECRET"], "MODAL_TOKEN_SECRET is set"),
+        (
+            ["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"],
+            "MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set",
+        ),
+    ],
+)
+def test_a_token_over_a_named_profile_refuses_a_session(
+    home: Path, tokens: list[str], named: str
+) -> None:
+    """Modal's client takes a token over a profile's, so the session would run in
+    the token's workspace and be recorded in the profile's ledger."""
+    environment = {"MODAL_PROFILE": "another", "SLM_OCR_MODAL_BUDGET": "30"}
+    environment |= dict.fromkeys(tokens, "s3cret")
+    create_ledger(default_ledger_path(environment))
+    guard = guard_from_environment(environment, clock=lambda: NOW)
+
+    for refused_at in (
+        guard.require_budget,
+        lambda: guard.admit("engine", Decimal("0.01"), LIMIT),
+    ):
+        with pytest.raises(RefusedError, match=named) as refused:
+            refused_at()
+        assert "s3cret" not in str(refused.value)
+
+    assert read_ledger(default_ledger_path(environment)).sessions == []
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {"MODAL_TOKEN_ID": "s3cret", "MODAL_TOKEN_SECRET": "s3cret"},
+        {"MODAL_PROFILE": "another", "MODAL_TOKEN_ID": ""},
+        {"MODAL_PROFILE": "another"},
+    ],
+    ids=["token-alone", "empty-token", "profile-alone"],
+)
+def test_a_token_or_a_profile_alone_does_not_refuse(
+    environment: dict[str, str],
+) -> None:
+    guard = guard_from_environment(environment | {"SLM_OCR_MODAL_BUDGET": "30"})
+
+    assert guard.require_budget().budget == Decimal(30)
+
+
+def test_modal_spend_says_that_a_token_over_a_profile_is_refused(
+    modal_spend: Callable[..., Run],
+) -> None:
+    modal_spend("--create-ledger")
+
+    run = modal_spend(
+        environment={"MODAL_PROFILE": "another", "MODAL_TOKEN_ID": "s3cret"}
+    )
+
+    assert run.status == 1
+    assert "would refuse every session: MODAL_TOKEN_ID is set" in run.output
+    assert "a ceiling of up to" not in run.output
+    assert "s3cret" not in run.output
+
+
 def test_a_cent_left_is_something_to_allow(
     modal_spend: Callable[..., Run],
 ) -> None:

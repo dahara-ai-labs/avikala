@@ -265,13 +265,16 @@ def download(
     directory = root / manifest.directory
     marker = directory / MARKER
     fetched = 0
-    name = MARKER
+    # What is being done, for the message of an error of the file system.
+    doing = "make the directory"
     try:
         directory.mkdir(parents=True, exist_ok=True)
         for file, url in zip(manifest.files, urls, strict=True):
             name = file.name
             path = directory / name
+            doing = f"make the directory of {name}"
             path.parent.mkdir(parents=True, exist_ok=True)
+            doing = f"read {name}"
             if _matches(path, file):
                 outcome = "already there and checked, kept"
             else:
@@ -279,10 +282,12 @@ def download(
                 # being changed. Then a wrong file, which does not stay under
                 # the name whatever comes of the download, and what a download
                 # that was stopped left.
+                doing = f"remove the old copy of {name}"
                 left = path.parent.glob(f"{glob.escape(path.name)}.*.partial")
                 stale = [marker, path, *left]
                 if _remove(stale):
                     commit()
+                doing = f"write {name}"
                 _fetch(opener, url, manifest, file, path)
                 commit()
                 fetched += 1
@@ -291,18 +296,19 @@ def download(
                 f"{manifest.repository} {name}: {file.size} bytes, sha256 "
                 f"{file.sha256}, {outcome}"
             )
-        name = MARKER
         content = manifest.marker.encode()
+        doing = "read the marker"
         if marker.is_file() and marker.read_bytes() == content:
             outcome = "already right"
         else:
+            doing = "write the marker"
             with _renamed(marker) as partial, partial.open("xb") as stream:
                 stream.write(content)
             commit()
             outcome = "written"
     except OSError as error:
         raise WeightsError(
-            f"cannot store {name} of {manifest.repository}: {error.strerror or error}"
+            f"cannot {doing} of {manifest.repository}: {error.strerror or error}"
         ) from error
     say(f"{manifest.repository}: marker {manifest.marker.strip()}, {outcome}")
     total = sum(file.size for file in manifest.files)

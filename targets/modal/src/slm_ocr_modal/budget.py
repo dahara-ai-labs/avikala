@@ -47,6 +47,8 @@ RESERVE_VARIABLE = "SLM_OCR_MODAL_RESERVE"
 # Modal's own: the section of its configuration to use, which can be another
 # workspace.
 PROFILE_VARIABLE = "MODAL_PROFILE"
+# Modal's own credentials, which its client takes over those of a profile.
+TOKEN_VARIABLES = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
 
 # The budget has no default, as a default is what would be used by mistake.
 BUDGET_NOT_SET = (
@@ -518,6 +520,10 @@ class Guard:
     """Reads Modal's rates, to compare the price table with before a session;
     ``None`` where the plan offers no billing read."""
 
+    overridden: str | None = None
+    """Why a session could run in another workspace than the ledger's, for which
+    the guard admits nothing; ``None`` where it could not."""
+
     def check_rates(self, functions: Sequence[FunctionResources]) -> None:
         """Raise ``RefusedError`` where Modal's rates are above the table's for
         what ``functions`` use, or cannot be read."""
@@ -534,7 +540,10 @@ class Guard:
         compare_rates(functions, rates)
 
     def require_budget(self) -> Budget:
-        """The budget. Raises ``RefusedError`` where none is set."""
+        """The budget. Raises ``RefusedError`` where none is set, or where the
+        ledger may not be the workspace's."""
+        if self.overridden is not None:
+            raise RefusedError(f"refused: {self.overridden}")
         if self.budget is None:
             raise RefusedError(f"refused: {BUDGET_NOT_SET}")
         return self.budget
@@ -603,6 +612,22 @@ class Guard:
         return _checked(spend, "the month's spend")
 
 
+def _overridden(environment: Mapping[str, str]) -> str | None:
+    """A token in the environment beside a named profile: the run, the billing
+    read and the Volume would be the token's workspace, and the ledger the
+    profile's. The names are said, never a value."""
+    tokens = [name for name in TOKEN_VARIABLES if environment.get(name)]
+    if not (environment.get(PROFILE_VARIABLE) and tokens):
+        return None
+    them = "it" if len(tokens) == 1 else "them"
+    return (
+        f"{' and '.join(tokens)} {'is' if len(tokens) == 1 else 'are'} set, which "
+        f"Modal's client takes over the profile that {PROFILE_VARIABLE} names, so "
+        f"a session could run in one workspace and be recorded in another's "
+        f"ledger. Unset {them}."
+    )
+
+
 def guard_from_environment(
     environment: Mapping[str, str],
     *,
@@ -650,5 +675,6 @@ def guard_from_environment(
         reader,
         limits,
         clock,
-        compared,
+        rates=compared,
+        overridden=_overridden(environment),
     )
