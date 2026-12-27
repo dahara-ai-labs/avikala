@@ -196,6 +196,39 @@ Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://gi
 
 A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `slm-ocr-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
 
+## Cold starts and spend
+
+The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](https://github.com/daharalabs/slm-ocr-pipeline/issues/244)), each on one `L4` with the client on an Apple M6 with macOS 27.3.1, on 2026-12-27 (UTC). Each start began with no container running. In seconds after the request was sent:
+
+| Engine and recogniser | Compile cache | Container started | Weights loaded | Engine ready | First token |
+|---|---|---|---|---|---|
+| vLLM 0.36.0, GLM-OCR | empty | 8.2 | 71.2 | 166.1 | 166.6 |
+| | filled | 5.4 | 53.9 | 130.8 | 131.2 |
+| | filled | 6.6 | 50.7 | 121.6 | 122.3 |
+| vLLM 0.36.0, Qwen 3.5 4B | empty | 19.1 | 107.8 | 286.5 | 287.7 |
+| | filled | 5.3 | 69.5 | 241.3 | 241.8 |
+| | filled | 5.0 | 65.8 | 242.6 | 243.3 |
+| SGLang 1.0.1, GLM-OCR | empty | 13.9 | 111.0 | 189.6 | 178.2 |
+| | filled | 11.2 | 106.8 | 199.4 | 197.5 |
+| | filled | 13.9 | 123.5 | 250.8 | 248.9 |
+| vLLM 0.36.0, PaddleOCR-VL-1.8 | empty | 14.2 | 79.9 | 166.6 | 167.0 |
+| | filled | 6.6 | 51.9 | 100.6 | 101.2 |
+| | filled | 5.8 | 52.2 | 92.1 | 92.4 |
+
+The files are in [`results/cold-start/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start), with each run's image digest, GPU, engine version and command. They were run as `just modal-session <engine>`: vLLM with GLM-OCR at `577970f` with `--only unauthorised,cold-starts --limit 20`, Qwen at `3185b18` and SGLang at `577970f` with `--limit 60`, and PaddleOCR-VL-1.8 at `febcb41` with `--limit 60`, [a merge that was never pushed](#what-vllm-with-paddleocr-vl-18-did-on-modal). SGLang's first token comes before its `engine_ready`, [as it answers during its warm-up](#what-sglang-with-glm-ocr-did-on-modal).
+
+**What the milestone spent**, by `modal billing report -r h` for each app alone, read at 22:36 UTC on 2026-12-27; billing may still settle. The plan's figures are those of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md#what-it-costs):
+
+| Task | Spent | Planned | Ceiling |
+|---|---|---|---|
+| 4.2, the weights | $0.004 | $0.06 | $0.12 |
+| 4.5, vLLM with GLM-OCR, three sessions | $0.58 | $0.79 | $2.24 |
+| 4.6, vLLM with Qwen 3.5 4B | $0.67 | $0.79 | $2.24 |
+| 4.7, SGLang with GLM-OCR | $0.50 | $0.79 | $2.24 |
+| All | $1.75 | $2.43 | $6.84 |
+
+The session of PaddleOCR-VL-1.8 is not part of the milestone: it cost $0.29 more.
+
 ## What vLLM with GLM-OCR did on Modal
 
 From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr).

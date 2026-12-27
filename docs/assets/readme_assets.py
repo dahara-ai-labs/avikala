@@ -2055,7 +2055,8 @@ def milestones(sources: Sources, p: Palette) -> Figure:
         for m in ms
     )
     real_gpu = listed([str(m.number) for m in ms if m.real_gpu])
-    shipped = f"{len(done)} of {len(ms)} milestones shipped"
+    released = [m for m in done if m.release]
+    shipped = f"{len(released)} of {len(ms)} milestones shipped"
     closing = " Each milestone ends with a tagged release."
     status_line = current_words(sources) + closing
     if 40 + width_of(status_line, 16.5) > WIDTH - 40:
@@ -2299,12 +2300,12 @@ def benchmarks(sources: Sources, p: Palette) -> Figure:
         "An empty accuracy-versus-cost chart: no figures yet. First scores come in "
         "milestone 5 and the full chart in milestone 10. To be measured: accuracy on "
         "OmniDocBench v1.6 and olmOCR-bench with their official scorers; throughput; "
-        "cost per 1,000 pages; cold start.",
+        "cost per 1,000 pages; cold start end to end.",
         alt="Figure 7, benchmarks: an empty accuracy-versus-cost chart marked no "
         "figures yet, with first scores in milestone 5 and the full chart in "
         "milestone 10. To be measured: accuracy on OmniDocBench v1.6 and olmOCR-bench "
         "with their official scorers (milestones 5 and 10); throughput (milestone 5); "
-        "cost per 1,000 pages (milestones 5 and 10); cold start (milestones 4 and 6). "
+        "cost per 1,000 pages (milestones 5 and 10); cold start end to end (milestone 6). "
         "The harness is trusted only after it reproduces one published score.",
     )
     kicker(f, "Fig. 7 · Benchmarks · what will be measured, and when")
@@ -2379,7 +2380,7 @@ def benchmarks(sources: Sources, p: Palette) -> Figure:
             "at a stated GPU, concurrency",
             "and warm state",
         ),
-        ("Cold start", "M4 · M6", "container start, weights load,", "first token"),
+        ("Cold start", "M6", "end to end, from a job sent", "to its result"),
     ]
     for i, (name, tag, first, second) in enumerate(items):
         x, y = 680.0, 110 + i * 72
@@ -2687,12 +2688,18 @@ def on_track(sources: Sources, number: int) -> str:
 
 
 def status_block(sources: Sources) -> str:
-    done = sources.done
+    done = [m for m in sources.done if m.release]
     noun, verb = ("Milestone", "is") if len(done) == 1 else ("Milestones", "are")
     released = (
         f"{noun} {numbered([m.number for m in done])} {verb} released "
         f"({', '.join(f'`{release}`' for release in sources.releases)})"
     )
+    # Closed in the pull request before the tag that releases it.
+    for m in sources.done:
+        if not m.release:
+            released += (
+                f"; milestone {m.number}, {m.name}, is complete and not yet released"
+            )
     current = sources.current
     now = ""
     if len(current) == 1:

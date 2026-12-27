@@ -1791,7 +1791,7 @@ wheels = [
 
 [[package]]
 name = "slm-ocr"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "core" }
 dependencies = [
     { name = "httpx" },
@@ -1814,7 +1814,7 @@ requires-dist = [
 
 [[package]]
 name = "slm-ocr-app"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "clients/app" }
 dependencies = [
     { name = "httpx" },
@@ -1943,7 +1943,7 @@ requires-dist = [
 
 [[package]]
 name = "slm-ocr-worker"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "prometheus-client" },

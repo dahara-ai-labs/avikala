@@ -149,6 +149,29 @@ def test_the_status_line_names_only_the_released_milestones(
     assert block.endswith(expected), block
 
 
+# A milestone is closed in the pull request before the tag that releases it.
+def test_a_finished_milestone_with_no_release_is_not_said_to_be_released(
+    sources: readme_assets.Sources,
+) -> None:
+    given = with_releases(sources, {1: "v0.1.0", 2: "v0.2.0"})
+    given = dataclasses.replace(
+        given,
+        milestones=tuple(
+            dataclasses.replace(m, status="done") if m.number == 4 else m
+            for m in given.milestones
+        ),
+    )
+
+    block = readme_assets.status_block(given)
+    figure = readme_assets.milestones(given, readme_assets.LIGHT)
+
+    assert block.endswith(
+        "Milestones 1 and 2 are released (`v0.1.0`, `v0.2.0`); milestone 4, "
+        "Inference on Modal, is complete and not yet released."
+    ), block
+    assert "2 of 15 milestones shipped" in figure.alt
+
+
 def test_releases_are_in_version_order_not_milestone_order(
     sources: readme_assets.Sources,
 ) -> None:

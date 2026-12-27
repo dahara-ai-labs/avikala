@@ -14,12 +14,12 @@ This milestone is track B of the two tracks the owner agreed on 2026-12-23 (trac
 | 4.0 Write the milestone 4 task breakdown | #65 | No | Done (#82) |
 | 4.1 The Modal package and the budget guard | #72 | No | Done (#91) |
 | 4.2 Weights on a Modal Volume, pinned and checked | #74 | CPU only, about $0.06 (ceiling $0.12) | Done (#305) |
-| 4.3 Engine definitions, GPU-free | #75 | No | Open |
+| 4.3 Engine definitions, GPU-free | #75 | No | Done (#208) |
 | 4.4 The engine client behind Modal's proxy | #76 | No | Done (#90) |
 | 4.5 vLLM serving GLM-OCR on Modal | #77 | GPU, about $0.80 (ceiling $2.24) | Done (#306) |
 | 4.6 vLLM serving Qwen 3.5 4B on Modal | #78 | GPU, about $0.80 (ceiling $2.24) | Done (#325) |
 | 4.7 SGLang serving GLM-OCR on Modal | #79 | GPU, about $0.80 (ceiling $2.24) | Done (#325) |
-| 4.8 Close the milestone | #80 | No | Open |
+| 4.8 Close the milestone | #80 | No | Done (#325) |
 | 4.9 Try the pipeline on a Mac with a local engine (optional) | #99 | No | Done (#114) |
 
 GitHub issues are the live record of status; this table is a convenience and may lag.
