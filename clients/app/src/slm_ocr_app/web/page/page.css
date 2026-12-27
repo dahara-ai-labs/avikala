@@ -97,11 +97,21 @@
     inset: 0;
     display: grid;
     place-content: center;
+    justify-items: start;
+    gap: 16px;
     padding: 14%;
     font: var(--head-s) / 1.2 var(--display);
     color: #111111;
     text-wrap: balance;
   }
+}
+
+/* In the page's own colours, which are never dark. */
+.again {
+  font: 600 var(--text-s) / 1 var(--sans);
+  border-color: #111111;
+  background: #ffffff;
+  color: #111111;
 }
 
 .pages {

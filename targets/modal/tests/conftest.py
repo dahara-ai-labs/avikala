@@ -21,4 +21,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+    # The developer's choice of a Modal profile would choose another ledger.
+    monkeypatch.delenv("MODAL_PROFILE", raising=False)
     return home

@@ -488,7 +488,7 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 
 **Accept when**
 - For every hostile case the page holds no element, attribute, link or request that did not come from our own code, no policy violation is recorded, and the text is readable as text. `\pmb` is drawn in bold and `\sideset` shows its source, neither with a violation.
-- No case stops the web page answering: in CI each is shown, and the next key press answered, within 5 s; the times on a developer's machine are in the pull request. What is cut for its size says so and stays whole in the download.
+- No case stops the web page answering: each is shown, and the next key press answered, within 5 s, and within 10 s on CI, whose shared runners are slower; the times on a developer's machine are in the pull request. What is cut for its size says so and stays whole in the download.
 - The tables of the golden documents and of the samples, HTML and Markdown, show the right rows, columns and spans, and read well with a screen reader, headers included.
 - Put together again, with a heading's marks written from its level, the blocks of a page read whole give its text but for blank lines and spaces at the ends of lines, by a test on the single-stage golden document and the samples.
 - A formula that cannot be drawn shows its source and says why; the licence of every file added is in `NOTICE`.

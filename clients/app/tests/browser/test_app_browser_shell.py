@@ -37,6 +37,10 @@ def _open(tab: Tab, app: Running, key: str | None = TOKEN) -> None:
     tab.page.goto(f"{app.origin}/{fragment}")
 
 
+def _typefaces_loaded(tab: Tab) -> None:
+    tab.page.evaluate("document.fonts.ready.then(() => document.fonts.status)")
+
+
 def test_the_command_s_file_opens_the_app_and_the_key_stays_out_of_sight(
     open_tab: Open, tmp_path: Path
 ) -> None:
@@ -61,9 +65,12 @@ def test_the_command_s_file_opens_the_app_and_the_key_stays_out_of_sight(
         # The fragment is the browser's own: it is not sent.
         assert not [r for r in calls if token in r.url.partition("#")[0]]
 
-        # The tab keeps the key.
+        # The tab keeps the key. Firefox reports a typeface whose loading a reload,
+        # or the end of the app, cuts off, so each is waited for.
+        _typefaces_loaded(tab)
         tab.page.reload()
         expect(status).to_have_text("The engine does not answer.")
+        _typefaces_loaded(tab)
     assert tab.errors == []
     assert tab.violations() == []
 

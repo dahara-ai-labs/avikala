@@ -5,8 +5,8 @@
 // A cell is found by its block and its row and column (`cellNode`, `rowNode`), for
 // the marks and corrections that later tasks put there.
 
-import { cutText, LIMITS, told } from "../text/limits.js";
-import { marked } from "../text/marked.js";
+import { LIMITS, told } from "../text/limits.js";
+import { markedUpTo } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
   covering,
@@ -30,6 +30,8 @@ import {
  * @property {() => void} leave Back from a cell to its part.
  */
 
+// The most characters of a cell of the first column that is kept on one line.
+const SHORT = 12;
 // A letter that is written from right to left.
 const RIGHT_TO_LEFT = /^[\u0591-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
@@ -62,13 +64,7 @@ function within(rows, budget) {
 /** @param {Place} place */
 function words(place) {
   if (place.absent) return html`<span class="away">nothing was read here</span>`;
-  const { text, left } = cutText(place.text, LIMITS.cell);
-  return left
-    ? [
-        marked(text),
-        html`<span class="cut-mark"> … cut: ${told(left)} more characters</span>`,
-      ]
-    : marked(text);
+  return markedUpTo(place.text, LIMITS.cell);
 }
 
 /**
@@ -86,6 +82,8 @@ export function tableView(table, choosing, budget) {
   const left = cut + all.length - rows.length;
   budget.places -= rows.reduce((sum, row) => sum + row.places.length, 0);
   const figures = figureColumns(table);
+  const rtl = runsRight(table);
+  const direction = rtl ? "rtl" : "ltr";
   const current = choosing.cell
     ? covering(rows, choosing.cell.row, choosing.cell.column)
     : undefined;
@@ -108,6 +106,8 @@ export function tableView(table, choosing, budget) {
       place.absent ? "absent" : "",
       place.scope?.startsWith("col") && place.text.length > 12 ? "named" : "",
       place.column === 1 && place.columnSpan === 1 ? "first" : "",
+      // Such as a date: broken over two lines, it is slow to read.
+      place.column === 1 && place.text.length <= SHORT ? "short" : "",
       place === current ? "current" : "",
     ]
       .filter(Boolean)
@@ -130,9 +130,14 @@ export function tableView(table, choosing, budget) {
   };
 
   /** @param {Row} row */
-  const line = (row) =>
-    html`<tr class=${choosing.cell?.row === row.number ? "current-row" : ""}
+  const line = (row) => {
+    const marks = [
+      choosing.cell?.row === row.number ? "current-row" : "",
+      row.closes ? "head-end" : "",
+    ];
+    return html`<tr class=${marks.filter(Boolean).join(" ")}
       data-row=${row.number}>${row.places.map(cell)}</tr>`;
+  };
 
   /** The cell that an event is about, if it is one of this table's.
    * @param {Event} event */
@@ -156,6 +161,10 @@ export function tableView(table, choosing, budget) {
   const keydown = (/** @type {KeyboardEvent} */ event) => {
     const node = aimed(event);
     if (!node || event.altKey) return;
+    // With Control or Command, only Home and End are the table's: the arrows are
+    // the browser's, such as for going back.
+    const whole = event.ctrlKey || event.metaKey;
+    if (whole && event.key !== "Home" && event.key !== "End") return;
     // Where the arrows are in the grid: the chosen place, if this cell covers it,
     // and else where the cell starts.
     const held =
@@ -168,7 +177,14 @@ export function tableView(table, choosing, budget) {
     if (event.key === "Escape") choosing.leave();
     else if (event.key === "Enter" || event.key === " ") choosing.choose(here, "key");
     else {
-      const next = move(rows, here, event.key, event.ctrlKey || event.metaKey);
+      // In a table that runs from right to left, left is further on.
+      const key =
+        rtl && event.key === "ArrowLeft"
+          ? "ArrowRight"
+          : rtl && event.key === "ArrowRight"
+            ? "ArrowLeft"
+            : event.key;
+      const next = move(rows, here, key, whole);
       if (!next) return;
       choosing.choose(next, "key");
     }
@@ -176,12 +192,13 @@ export function tableView(table, choosing, budget) {
     event.stopPropagation();
   };
 
-  const caption = table.caption ? cutText(table.caption, LIMITS.cell).text : "";
+  const { caption } = table;
   const head = rows.filter((row) => row.head);
-  return html`<div class="frame">
-      <table class="grid" dir=${runsRight(table) ? "rtl" : "ltr"}
+  // The frame runs as its table does, so that it starts at the first column.
+  return html`<div class="frame" dir=${direction}>
+      <table class="grid" dir=${direction}
         aria-label=${caption ? nothing : "Table"} @click=${click} @keydown=${keydown}>
-        ${caption ? html`<caption dir="auto">${marked(caption)}</caption>` : nothing}
+        ${caption ? html`<caption dir="auto">${markedUpTo(caption, LIMITS.cell)}</caption>` : nothing}
         ${head.length ? html`<thead>${head.map(line)}</thead>` : nothing}
         <tbody>${rows.slice(head.length).map(line)}</tbody>
       </table>

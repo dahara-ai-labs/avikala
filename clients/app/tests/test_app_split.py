@@ -62,6 +62,8 @@ def test_every_part_of_a_text_is_in_one_part_in_order(seed: int) -> None:
         "# " * 200_000,
         " " * 1_000_000,
         "<table><tr><td>x</td></tr></table>" * 20_000,
+        "<table></table>" * 200_000,
+        "<table></table> " * 100_000 + "and words",
     ],
     ids=lambda text: f"{text[:8]!r}",
 )

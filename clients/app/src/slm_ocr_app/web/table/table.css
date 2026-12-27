@@ -56,7 +56,8 @@
   }
 
   thead th,
-  thead td {
+  thead td,
+  tr.head-end > * {
     border-bottom-color: var(--ink);
     vertical-align: bottom;
   }
@@ -91,6 +92,11 @@
     overflow-wrap: anywhere;
   }
 
+  .short {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
   .absent {
     background: var(--ground);
   }
@@ -115,7 +121,8 @@
 .read .frame.pinned table.grid {
   .first {
     position: sticky;
-    inset-inline-start: 0;
+    /* By the table's direction, below: a cell's own words may run either way. */
+    left: 0;
     z-index: 2;
     background: var(--panel);
   }
@@ -123,6 +130,12 @@
   tr.current-row > .first {
     background: color-mix(in srgb, var(--ink) 9%, var(--panel));
   }
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: another property's. */
+.read .frame.pinned[dir="rtl"] table.grid .first {
+  right: 0;
+  left: auto;
 }
 
 /* Of a part that is chosen or pointed at, so as not to stand out from it. */

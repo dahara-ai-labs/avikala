@@ -57,7 +57,10 @@ export async function ask(key, send, path) {
 /** The path of a document's calls. @param {string} id */
 export const documentPath = (id) => `/api/documents/${encodeURIComponent(id)}`;
 
-/** A page's picture that cannot be had: `gone`, `changed` or `failed`. */
+/**
+ * A page's picture that cannot be had: `gone`, `changed` or `failed`; or nothing
+ * can, as the app has `stopped` or no longer takes the key (`no_key`).
+ */
 export class PictureFailure extends Error {
   /** @param {string} reason */
   constructor(reason) {
@@ -76,12 +79,19 @@ export class PictureFailure extends Error {
  * @param {number} page
  * @param {number} width
  * @param {AbortSignal} [signal]
+ * @param {boolean} [again] Ask once more for a page that could not be drawn.
  * @returns {Promise<Blob>}
  */
-export async function fetchPicture(key, send, id, page, width, signal) {
-  const path = `${documentPath(id)}/pages/${page}/image?width=${width}`;
-  const answer = await send(path, { ...asking(key ?? ""), signal });
+export async function fetchPicture(key, send, id, page, width, signal, again = false) {
+  const asked = `width=${width}${again ? "&again=1" : ""}`;
+  const path = `${documentPath(id)}/pages/${page}/image?${asked}`;
+  const answer = await send(path, { ...asking(key ?? ""), signal }).catch(() => {
+    throw new PictureFailure("stopped");
+  });
   if (!answer.ok) {
+    if (answer.status === 401) throw new PictureFailure("no_key");
+    // Nothing is drawn while it stops.
+    if (answer.status === 503) throw new PictureFailure("stopped");
     const said = answer.status === 410 ? await answer.json() : {};
     throw new PictureFailure(said.error ?? "failed");
   }
