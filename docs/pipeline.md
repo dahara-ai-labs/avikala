@@ -196,9 +196,18 @@ A table is reduced to its table tags, and what another tag leaves is a space, wi
 
 In the grid that `read_table` gives, which the table checks and the exports read, a cell **says the mark in its text**, `10^6`, `1,200^2`, `H_2O`, `~~850.00~~ 900.00`, and lists its pieces with how each is printed (`Cell.parts`). The same holds for a mark that a recogniser writes as LaTeX (`1,200$^{2}$`, `$10^{6}$`), as `~~` or as a raised or lowered Unicode character; the element's `text` keeps those as written. A formula that is more than marks, as `$1.2 \times 10^{-3}$`, stays as written in both.
 
-No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, **the figure that a footnote's mark stands after**, and nothing where there is doubt, as for a power, a lowered or struck figure or a formula. A star, a dagger or a letter is a footnote's mark after any figure; a raised number is one only after a figure with a point or a comma, as `1,200^2`, and after a whole number, as `1200^2`, it may be a power.
+No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, **the figure that a footnote's mark stands after**, and nothing where there is any doubt. The rule is narrow on purpose, as a mark taken wrongly gives a wrong number that looks right. The mark is raised, the text before it is a figure and nothing else, and the mark is one of:
 
-Not seen: a mark that the recogniser wrote as a plain character, `1,2002`, and a lone `_{…}` outside a formula, which is taken for printed text.
+- stars, daggers, `§`, `#` or `¶`;
+- one letter `a`, `b` or `c` (any other letter may be a unit);
+- anything in brackets, as `(1)` or `[a]`;
+- **one** digit 1 to 9, only after a figure that ends in two decimals or a group of thousands, and only in a column that shows no power or unit.
+
+So there is no figure for a power, raised pence or cents (`£1,299` with a raised `99`), a unit, or lowered or struck text.
+
+**Money is not a formula.** Two dollar signs are the ends of a formula only if what stands between them holds a sign of LaTeX and is not an amount followed by more words, and the closing one is before no digit and no mark. So `$1,200 - $900` is printed characters, and no character of a cell is lost.
+
+Not seen: a mark that the recogniser wrote as a plain character, `1,2002`; a lone `_{…}` outside a formula, which is taken for printed text; and in a Markdown table a mark written as `<sup/>`, which stays as written.
 
 **A line break between two digits stays one.** Where a `<br>` or another tag that starts a new line stands between two digits, it is a line break in the element's `text` and in the Markdown: `12<br>500` is two numbers, not `12 500`. A browser shows a line break as a space, so the two look alike there.
 

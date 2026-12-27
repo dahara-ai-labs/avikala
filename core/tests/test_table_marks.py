@@ -2,9 +2,11 @@
 never taken for part of a number."""
 
 import time
+from random import Random
 
 import pytest
 
+from slm_ocr.pipeline._table_html import reduce_table_html
 from slm_ocr.pipeline.markdown import to_markdown
 from slm_ocr.pipeline.normalisation import normalise
 from slm_ocr.pipeline.numbers import read_number
@@ -12,7 +14,7 @@ from slm_ocr.pipeline.recognition import RecognitionKind
 from slm_ocr.pipeline.table_check import Reason, check_table
 from slm_ocr.pipeline.table_grid import Cell, read_table
 from slm_ocr.pipeline.table_marks import Part
-from slm_ocr.pipeline.tables import heading_rows
+from slm_ocr.pipeline.tables import Certainty, column_reading, heading_rows
 from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 
 
@@ -34,7 +36,7 @@ def cell(markup: str, text_format: TextFormat = TextFormat.HTML) -> Cell:
         # The tags.
         ("10<sup>6</sup>", "10^6", None),
         ("1,200<sup>2</sup>", "1,200^2", "1,200"),
-        ("0.5<sup>1,2</sup>", "0.5^1,2", "0.5"),
+        ("0.5<sup>1,2</sup>", "0.5^1,2", None),
         ("1200<sup>2</sup>", "1200^2", None),
         ("H<sub>2</sub>O", "H_2O", None),
         ("<s>850.00</s> 900.00", "~~850.00~~ 900.00", None),
@@ -63,7 +65,7 @@ def cell(markup: str, text_format: TextFormat = TextFormat.HTML) -> Cell:
         (r"0.83$^{\ast}$", "0.83^*", "0.83"),
         (r"12$^{\dagger}$", "12^†", "12"),
         (r"12$^{\text{a}}$", "12^a", "12"),
-        (r"\$1,200$^{2}$", r"\$1,200^2", r"\$1,200"),
+        (r"\$1,200$^{2}$", r"\$1,200^2", None),
         (r"$\$1,200^{2}$", "$1,200^2", "$1,200"),
         ("$H_{2}O$", "H_2O", None),
         ("$x_i$", "x_i", None),
@@ -181,14 +183,29 @@ def test_a_mark_ahead_of_a_table_stays_in_its_caption() -> None:
 
 @pytest.mark.parametrize(
     "markup",
-    ["$" * 100_000, "~~" * 50_000, "^{" * 50_000, "$^{2}" * 30_000, "²" * 100_000],
+    [
+        "$" * 100_000,
+        "~~" * 50_000,
+        "^{" * 50_000,
+        "$^{2}" * 30_000,
+        "²" * 100_000,
+        "\\(" * 97_000,
+        "$^" * 90_000,
+        "<sup>x" * 20_000,
+        "<sup>" * 20_000 + "</s>" * 20_000,
+        "<sup>" * 20_000 + "</p>" * 20_000,
+        "<sup>x</sup>" * 15_000,
+        "<s>x<sub>y" * 18_000,
+        "<sup></sup>" * 17_000,
+    ],
 )
 def test_much_markup_takes_no_quadratic_time(markup: str) -> None:
     started = time.perf_counter()
 
     read_table(f"| a |\n|---|\n| {markup} |", TextFormat.MARKDOWN)
+    read_table(f"<table><tr><td>{markup}</td></tr></table>", TextFormat.HTML)
 
-    assert time.perf_counter() - started < 2
+    assert time.perf_counter() - started < 4
 
 
 def amounts(first: str, second: str, total: str) -> str:
@@ -316,3 +333,342 @@ def test_a_table_reads_the_same_every_time() -> None:
     html = "<table><tr><td><s>850.00</s> 900<sup>a</sup></td></tr></table>"
 
     assert read_table(html, TextFormat.HTML) == read_table(html, TextFormat.HTML)
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        # Raised pence or cents, and powers of a decimal: two digits.
+        "£1,299<sup>99</sup>",
+        "1,299$^{99}$",
+        "1,200<sup>50</sup>",
+        "12<sup>99</sup>",
+        "1.05<sup>12</sup>",
+        "$1.05^{12}$",
+        "(1.05)<sup>10</sup>",
+        "10.0<sup>6</sup>",
+        "6.022<sup>23</sup>",
+        "0.5<sup>1,2</sup>",
+        # A figure that ends in no full decimal or thousands group.
+        "1.5<sup>2</sup>",
+        "1.2345<sup>1</sup>",
+        "(1.05)<sup>2</sup>",
+        "0.125<sup>2</sup>",
+        # No digit 1 to 9, or a sign.
+        "1,200<sup>0</sup>",
+        "1,200<sup>-1</sup>",
+        "1,200<sup>(-3)</sup>",
+        "1,200<sup>+</sup>",
+        "25<sup>°</sup>",
+        # A letter other than a, b or c is a unit.
+        "3.5<sup>h</sup>",
+        "12.5<sup>d</sup>",
+        "25<sup>o</sup>",
+        "3<sup>rd</sup>",
+        # What stands before the mark is no figure.
+        "x = y<sup>*</sup>",
+        "Note<sup>1</sup>",
+        "1,200 per m<sup>2</sup>",
+        # Struck or lowered, before a footnote's mark or as one.
+        "<s>850.00</s><sup>a</sup>",
+        "<sub>1,200.00</sub><sup>1</sup>",
+        "1<sub>2</sub>.50<sup>*</sup>",
+        "1,200.00<s><sup>a</sup></s>",
+        "1,200.00<sub>a</sub>",
+    ],
+)
+def test_where_a_mark_may_be_part_of_the_figure_there_is_none(markup: str) -> None:
+    read = cell(markup)
+
+    assert read.parts
+    assert read.figure is None
+
+
+@pytest.mark.parametrize(
+    ("markup", "figure"),
+    [
+        ("1,200.00<sup>(1)</sup>", "1,200.00"),
+        ("1,200<sup>[1]</sup>", "1,200"),
+        ("12<sup>(a)</sup>", "12"),
+        ("12<sup>⁽¹²⁾</sup>", "12"),
+        ("1,200<sup>¶</sup>", "1,200"),
+        ("12<sup>#</sup>", "12"),
+        ("12<sup>*,†</sup>", "12"),
+        ("12.50<sup>c</sup>", "12.50"),
+        ("1.250,50<sup>1</sup>", "1.250,50"),
+        ("(1,200.00)<sup>1</sup>", "(1,200.00)"),
+        ("-£1,299<sup>1</sup>", "-£1,299"),
+        ("12.50 %<sup>1</sup>", "12.50 %"),
+        ("1,200.00 EUR<sup>1</sup>", "1,200.00 EUR"),
+        ("$1,200.00 CR<sup>b</sup>", "$1,200.00 CR"),
+    ],
+)
+def test_a_footnotes_mark_is_set_apart_from_its_figure(
+    markup: str, figure: str
+) -> None:
+    assert cell(markup).figure == figure
+
+
+def figures(*column: str, head: str = "Factor") -> list[str | None]:
+    rows = "".join(f"<tr><td>{text}</td></tr>" for text in column)
+    table = read_table(
+        f"<table><tr><th>{head}</th></tr>{rows}</table>", TextFormat.HTML
+    )
+    assert table is not None
+    return [found.figure for found in table.cells[1:]]
+
+
+@pytest.mark.parametrize(
+    ("head", "other"),
+    [
+        ("Area (m<sup>2</sup>)", "1.00"),
+        ("Volume, cm³", "1.00"),
+        ("Value (\u00d710^{6})", "1.00"),
+        ("Factor", "10<sup>6</sup>"),
+        ("Factor", "x<sup>2</sup>"),
+        ("Factor", "1.05<sup>12</sup>"),
+        ("Factor", "s<sup>-1</sup>"),
+        ("Factor", r"$1.2 \times 10^{-3}$"),
+    ],
+)
+def test_a_column_of_powers_or_units_has_no_footnote_among_its_digits(
+    head: str, other: str
+) -> None:
+    found = figures("1.05<sup>2</sup>", other, "1,200.00<sup>a</sup>", head=head)
+
+    assert found[0] is None
+    # A letter is no power, whatever the column holds.
+    assert found[2] == "1,200.00"
+
+
+@pytest.mark.parametrize(
+    ("head", "other"),
+    [
+        ("2024<sup>1</sup>", "1.00"),
+        ("Revenue<sup>1</sup>", "1.00"),
+        ("Factor", "1,000.00<sup>2</sup>"),
+        ("Factor", "Total<sup>a</sup>"),
+    ],
+)
+def test_footnotes_elsewhere_in_a_column_change_no_figure(
+    head: str, other: str
+) -> None:
+    assert figures("1,200.00<sup>1</sup>", other, head=head)[0] == "1,200.00"
+
+
+def test_powers_in_one_column_say_nothing_of_another() -> None:
+    table = read_table(
+        "<table><tr><td>10<sup>6</sup></td><td>1,200.00<sup>1</sup></td></tr></table>",
+        TextFormat.HTML,
+    )
+
+    assert table is not None
+    assert [found.figure for found in table.cells] == [None, "1,200.00"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "total"),
+    [
+        ("£1,299<sup>99</sup>", "£1,100<sup>50</sup>", "£2,399<sup>00</sup>"),
+        ("1.05<sup>12</sup>", "1.00", "2.80"),
+    ],
+)
+def test_raised_pence_and_powers_are_not_judged(
+    first: str, second: str, total: str
+) -> None:
+    assert checked(amounts(first, second, total)) == []
+
+
+@pytest.mark.parametrize("text_format", [TextFormat.HTML, TextFormat.MARKDOWN])
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("$1,200^{2} $900", "$1,200^2 $900"),
+        ("$1,200^{2} - $900", "$1,200^2 - $900"),
+        ("$5,000^{1} and $6,000^{2}", "$5,000^1 and $6,000^2"),
+        ("$1,200^{2} (2024: $900)", "$1,200^2 (2024: $900)"),
+        ("Fee $100 per m^{2} or $9", "Fee $100 per m^2 or $9"),
+        ("$5^{2} and $^{3}", "$5^2 and $^3"),
+        ("$1,200 - $900", "$1,200 - $900"),
+        ("$5 and $6", "$5 and $6"),
+        (r"$5 to \alpha $ 6", r"$5 to \alpha $ 6"),
+        (r"\(a+b\) 1,200<sup>2</sup>", r"\(a+b\) 1,200^2"),
+        (r"see \(3\)<sup>a</sup>", r"see \(3\)^a"),
+        (r"\(x_i\) and \(1,200^{2}\)", r"x_i and 1,200^2"),
+        (r"a \) b 1<sup>2</sup>", r"a \) b 1^2"),
+        ("$x a_b$", "$x a_b$"),
+        (rf"\({'x' * 300}^{{2}}\) 1<sup>2</sup>", rf"\({'x' * 300}^{{2}}\) 1^2"),
+    ],
+)
+def test_money_and_formulas_that_mark_nothing_keep_every_character(
+    markup: str, text: str, text_format: TextFormat
+) -> None:
+    assert cell(markup, text_format).text == text
+
+
+# What a cell may hold, as written and as printed. No two can make a formula
+# between them that either does not.
+_PIECES = (
+    ("$1,200", "$1,200"),
+    ("$5", "$5"),
+    ("and", "and"),
+    ("-", "-"),
+    ("(2024:", "(2024:"),
+    ("per", "per"),
+    ("m^{2}", "m2"),
+    ("7$^{2}$", "72"),
+    ("x$ ^{a}$", "xa"),
+    ("$10^{6}$", "106"),
+    ("$H_{2}O$", "H2O"),
+    ("3<sup>1</sup>", "31"),
+    ("<s>850.00</s>", "850.00"),
+    ("~~9~~", "9"),
+    ("4²", "42"),
+    ("file_{1}", "file_{1}"),
+    (r"\(a+b\)", r"\(a+b\)"),
+    ("5**", "5**"),
+    ("7", "7"),
+    ("x^{2}", "x2"),
+    ("$ ^{a}$", "a"),
+)
+
+
+def test_no_character_of_a_cell_is_lost() -> None:
+    random = Random(319)  # noqa: S311 - the same cells on every run
+    for _ in range(3000):
+        chosen = [random.choice(_PIECES) for _ in range(random.randint(1, 6))]
+        markup = " ".join(written for written, _ in chosen)
+
+        read = cell(markup)
+
+        kept = "".join(part.text for part in read.parts) if read.parts else read.text
+        assert kept.split() == " ".join(shown for _, shown in chosen).split(), markup
+
+
+@pytest.mark.parametrize(
+    ("markup", "reduced", "text"),
+    [
+        ("1,200<sup/>2", "1,200<sup>2</sup>", "1,200^2"),
+        ("12<br><sup></sup>500", "12\n500", "12\n500"),
+        ("12<sup><br></sup>500", "12\n500", "12\n500"),
+        ("12<s><sub></sub></s>500", "12\n500", "12\n500"),
+        ("1,200<sup></sup>2", "1,200\n2", "1,200\n2"),
+        ("1,200<sup> </sup>2", "1,200 2", "1,200 2"),
+        ("a<sup></sup>b", "ab", "ab"),
+        ("<s>a<s>b</s>c</s> d", "<s>abc</s> d", "~~abc~~ d"),
+        ("<sup>1<sub>2</sub>3</sup>", "<sup>1<sub>2</sub>3</sup>", "^{1}_{2}^3"),
+        ("x<sup>²</sup>", "x<sup>²</sup>", "x^2"),
+    ],
+)
+def test_no_tag_joins_the_digits_beside_it(
+    markup: str, reduced: str, text: str
+) -> None:
+    html = f"<table><tr><td>{markup}</td></tr></table>"
+
+    assert reduce_table_html(html) == f"<table><tr><td>{reduced}</td></tr></table>"
+    assert cell(markup).text == text
+
+
+def test_a_mark_left_open_at_the_end_is_closed() -> None:
+    assert (
+        reduce_table_html("<table><tr><td>1<sup>2")
+        == "<table><tr><td>1<sup>2</sup></td></tr></table>"
+    )
+
+
+def test_an_empty_mark_in_a_marked_markdown_field_joins_nothing() -> None:
+    read = cell("x<sup>1</sup> 12<sup></sup>500", TextFormat.MARKDOWN)
+
+    assert read.text == "x^1 12\n500"
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("1,200<sup>&dagger;</sup>", "1,200^†"),
+        ("1,200<sup><i>a</i></sup>", "1,200^a"),
+        ("1,200<sup><b>1</b></sup>", "1,200^1"),
+    ],
+)
+def test_a_markdown_mark_is_read_through_its_entities_and_tags(
+    markup: str, text: str
+) -> None:
+    read = cell(markup, TextFormat.MARKDOWN)
+
+    assert (read.text, read.figure) == (text, "1,200")
+
+
+@pytest.mark.parametrize(
+    "first", ["<s>850.00</s> 1,000.00", "1000<sup>2</sup>", "$1000^{2}$"]
+)
+def test_a_marked_amount_in_the_first_row_does_not_make_it_a_heading(
+    first: str,
+) -> None:
+    rows = [("Rent", first), ("Heat", "200.00"), ("Water", "300.00")]
+    rows.append(("Total", "1,500.00"))
+    html = "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows)
+
+    table = read_table(f"<table>{html}</table>", TextFormat.HTML)
+
+    assert table is not None
+    assert heading_rows(table) == 0
+    assert check_table(table).findings == ()
+
+
+def test_a_footnoted_figure_proves_how_its_column_is_written() -> None:
+    table = read_table(
+        "<table><tr><th>V</th></tr><tr><td>1.250</td></tr>"
+        "<tr><td>0,50<sup>a</sup></td></tr><tr><td>12 500</td></tr>"
+        "<tr><td>1 265,30<sup>a</sup></td></tr></table>",
+        TextFormat.HTML,
+    )
+
+    assert table is not None
+    column = column_reading(table, 0)
+    assert column.decimal_mark == ","
+    assert [found.certainty for found in column.cells] == [Certainty.CERTAIN] * 4
+
+
+@pytest.mark.parametrize(
+    ("second", "judged"), [("EUR<sup>b</sup>", False), ("USD<sup>b</sup>", True)]
+)
+def test_footnoted_currency_codes_are_read_as_their_codes(
+    second: str, judged: bool
+) -> None:
+    rows = [("USD<sup>a</sup>", "100.00"), (second, "200.00")]
+    body = "".join(f"<tr><td>x</td><td>{a}</td><td>{b}</td></tr>" for a, b in rows)
+    html = (
+        "<table><tr><th>Item</th><th>Currency</th><th>Amount</th></tr>"
+        f"{body}<tr><td>Total</td><td></td><td>900.00</td></tr></table>"
+    )
+
+    assert bool(checked(html)) == judged
+
+
+def test_a_footnoted_heading_of_totals_is_still_one() -> None:
+    head = "".join(f"<th>{name}</th>" for name in ("Item", "Q1", "Q2", "Q3"))
+    body = "".join(
+        f"<tr><td>{name}</td><td>1.00</td><td>2.00</td><td>3.00</td>"
+        f"<td>{total}</td></tr>"
+        for name, total in [("a", "6.00"), ("b", "6.00"), ("c", "9.00")]
+    )
+    html = f"<table><tr>{head}<th>Total<sup>a</sup></th></tr>{body}</table>"
+
+    assert [reason for reason, _ in checked(html)] == [Reason.TOTAL_DOES_NOT_ADD_UP]
+
+
+def test_footnotes_hide_no_row_read_as_two() -> None:
+    rows = [("1.00", "2.00"), ("3.00 4.00<sup>a</sup>", "5.00 6.00<sup>a</sup>")]
+    rows += [("7.00", "8.00"), ("15.00", "21.00")]
+    body = "".join(
+        f"<tr><td>{name}</td><td>{a}</td><td>{b}</td></tr>"
+        for name, (a, b) in zip(("x", "y", "z", "Total"), rows, strict=True)
+    )
+    html = f"<table><tr><th>Item</th><th>A</th><th>B</th></tr>{body}</table>"
+
+    assert Reason.TWO_NUMBERS in [reason for reason, _ in checked(html)]
+
+
+def test_a_struck_note_stays_part_of_a_label() -> None:
+    assert cell("5<s><sup>1</sup></s>").plain == "5~~^1~~"
+    assert cell("Total<sup>1</sup>").plain == "Total"

@@ -20,6 +20,7 @@ from slm_ocr.pipeline.numbers import (
     read_number,
 )
 from slm_ocr.pipeline.table_grid import Cell, Table, read_table
+from slm_ocr.pipeline.table_marks import states_amount
 from slm_ocr.result import Element, ElementStatus, ElementType, Result, TextFormat
 
 _log = logging.getLogger(__name__)
@@ -92,6 +93,7 @@ def heading_rows(table: Table) -> int:
         cell.row
         for cell in table.cells
         if _SCALED.search(cell.text)
+        or states_amount(cell.parts)
         or (
             read_number(cell.figure or "") is not None
             and not is_year(cell.figure or "")

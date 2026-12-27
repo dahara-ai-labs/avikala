@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict
 
 from slm_ocr.pipeline.numbers import Ambiguous, Number, is_blank, read_number
 from slm_ocr.pipeline.table_grid import Cell, Table
+from slm_ocr.pipeline.table_marks import states_amount
 from slm_ocr.pipeline.tables import (
     decimal_marks,
     heading_rows,
@@ -432,7 +433,7 @@ class _Reading:
         with_numbers = (
             cell.row
             for cell in self.table.cells
-            if read_number(cell.figure or "") is not None
+            if states_amount(cell.parts) or read_number(cell.figure or "") is not None
         )
         return next(with_numbers, self.table.row_count)
 

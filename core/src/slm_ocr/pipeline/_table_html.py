@@ -32,10 +32,13 @@ _SEPARATORS = _VOID_SEPARATORS | frozenset(
 _MARKS = {"sup": "sup", "sub": "sub", "s": "s", "del": "del", "strike": "s"}
 _MARK_TAG = re.compile("</?(?:sup|sub|s|del)>")
 
+# A pair of them that holds nothing but space and breaks.
+_EMPTY_MARK = re.compile("<(sup|sub|s|del)>([ \t\n\r\f\x00\x01]*)</\\1>")
+
 # Where a dropped tag stood, until it is known what stands on either side. The
-# text of the document is rid of it before.
-_PARTED = "\x00"
-_GAP = re.compile("[ \t\n\r\f\x00]+")
+# text of the document is rid of both before.
+_PARTED, _EMPTIED = "\x00", "\x01"
+_GAP = re.compile("[ \t\n\r\f\x00\x01]+")
 
 # What follows a tag's name, up to its end.
 _REST_OF_TAG = r"""(?:\s(?:"[^"]*"|'[^']*'|[^<>"'])*)? /?>"""
@@ -73,7 +76,10 @@ class _Table(HTMLParser):
         self._open: list[str] = []
         # How many of each are in `_open`.
         self._open_count: Counter[str] = Counter()
-        self._marked: list[str] = []  # The mark tags that are open.
+        # The mark tags that are written and open, outermost first, and how
+        # often each is open in the answer. One is not written inside itself.
+        self._marked: list[str] = []
+        self._depth: Counter[str] = Counter()
         self._dropping = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -84,8 +90,10 @@ class _Table(HTMLParser):
         if tag in _SEPARATORS:
             self.written.append(_PARTED)
         if name := _MARKS.get(tag):
-            self._marked.append(name)
-            self.written.append(f"<{name}>")
+            if not self._depth[name]:
+                self._marked.append(name)
+                self.written.append(f"<{name}>")
+            self._depth[name] += 1
         if tag not in _TABLE_TAGS:
             return
         self._end_marks()
@@ -108,8 +116,10 @@ class _Table(HTMLParser):
             return
         if tag in _SEPARATORS - _VOID_SEPARATORS:
             self.written.append(_PARTED)
-        if (name := _MARKS.get(tag)) in self._marked:
-            self._end_marks(name)
+        if (name := _MARKS.get(tag)) and self._depth[name]:
+            self._depth[name] -= 1
+            if not self._depth[name]:
+                self._end_marks(name)
         if tag in _TABLE_TAGS:
             self._end_marks()
         if self._open_count[tag]:
@@ -119,9 +129,16 @@ class _Table(HTMLParser):
             self._open_count[tag] -= 1
             self.written.append(f"</{tag}>")
 
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # HTML takes ``<sup/>`` for a start tag, and what follows for raised.
+        if tag in _MARKS:
+            self.handle_starttag(tag, attrs)
+        else:
+            super().handle_startendtag(tag, attrs)
+
     def handle_data(self, data: str) -> None:
         if not self._dropping:
-            data = data.replace(_PARTED, " ")
+            data = data.replace(_PARTED, " ").replace(_EMPTIED, " ")
             self.written.append(escape(data, quote=False))
 
     def _end_marks(self, up_to: str | None = None) -> None:
@@ -129,6 +146,7 @@ class _Table(HTMLParser):
         them goes on past a cell."""
         while self._marked:
             name = self._marked.pop()
+            self._depth[name] = 0
             self.written.append(f"</{name}>")
             if name == up_to:
                 return
@@ -143,12 +161,13 @@ def keeping_digits_apart(gap: re.Match[str]) -> str:
     """``gap``, a run of spaces and breaks, as a line break if it breaks a line
     between two digits, so that ``12<br>500`` is not read as ``12500``."""
     found, text = gap[0], gap.string
-    broken = any(mark in found for mark in "\n\r\f\x00")
+    # An emptied pair of mark tags parts only what it stands directly between.
+    broken = any(mark in found for mark in "\n\r\f\x00") or not found.strip("\x01")
     before = text[gap.start() - 1 : gap.start()]
     after = text[gap.end() : gap.end() + 1]
     if broken and before.isdigit() and after.isdigit():
         return "\n"
-    return found.replace(_PARTED, " ")
+    return found.replace(_PARTED, " ").replace(_EMPTIED, "")
 
 
 def reduce_table_html(html: str) -> str:
@@ -158,7 +177,11 @@ def reduce_table_html(html: str) -> str:
     parser = _Table()
     parser.feed(_LONE_LESS_THAN.sub("&lt;", _TEXT_CONTENT_TAG.sub("", html)))
     parser.close()
-    written = _GAP.sub(keeping_digits_apart, "".join(parser.written))
+    written = "".join(parser.written)
+    emptied = 1
+    while emptied:  # A pair may have held only another.
+        written, emptied = _EMPTY_MARK.subn("\x01\\2\x01", written)
+    written = _GAP.sub(keeping_digits_apart, written)
     # A character reference can have made a carriage return.
     written = written.replace("\r", "\n")
     written = re.sub(r"\n\s*\n", "\n", written).strip()

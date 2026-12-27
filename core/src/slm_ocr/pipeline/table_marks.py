@@ -17,6 +17,9 @@ from typing import Literal
 
 Position = Literal["raised", "lowered"]
 
+CURRENCY = r"US\$|A\$|C\$|[$€£¥₹₩₽¢]|USD|EUR|GBP|INR|JPY|CHF|CNY|AUD|CAD|SGD|Rs\.?"
+"""The signs and codes of money, as a pattern."""
+
 
 @dataclass(frozen=True, slots=True)
 class Part:
@@ -53,7 +56,13 @@ _BARE_TOKEN = re.compile(
     + f"|(?P<raised>[{_RAISED_CHARACTERS}]+)|(?P<lowered>[{_LOWERED_CHARACTERS}]+)"
 )
 _DOLLAR = re.compile(r"(?<!\\)\$")
-_ROUND = re.compile(r"\\\(([^\n]*?)\\\)")
+# The two ends of a ``\(…\)``.
+_ROUND = re.compile(r"(?<!\\)\\[()]")
+# What a formula holds and two amounts of money do not.
+_LATEX_SIGN = re.compile(r"[\^_]|\\[A-Za-z]")
+# What begins with an amount and goes on to more, with no command of LaTeX, is
+# money among words and not a formula.
+_SPACED_AMOUNT = re.compile(r"[0-9][^\\]*\s[^\\]*")
 _ESCAPED = re.compile(r"\\([$%&#_])")
 _WRAPPED = re.compile(r"\\(?:text|mathrm|textrm|mathbf|textbf)\{([^{}]*)\}")
 _SIGN_COMMANDS = {"ast": "*", "star": "*", "dagger": "†", "ddagger": "‡"}
@@ -153,15 +162,33 @@ def _unstruck(text: str) -> Iterator[Part]:
     yield Part(text[end:])
 
 
-def _scanned(text: str) -> Iterator[Part]:
-    """The pieces of ``text``: its formulas, and what is between them."""
-    text = _ROUND.sub(r"$\1$", text)
+def _may_pair(text: str, opening: int, closing: int) -> bool:
+    """Whether the dollars at ``opening`` and ``closing`` can be the two ends of
+    a formula, and not the signs of two amounts of money."""
+    if closing - opening > _MAX_FORMULA:
+        return False
+    body = text[opening + 1 : closing]
+    inner = body.strip()
+    if not _LATEX_SIGN.search(inner) or _SPACED_AMOUNT.fullmatch(inner):
+        return False
+    # A closing dollar is before no digit, and before no mark, which would make
+    # it the opening one of the next formula.
+    after = text[closing + 1 : closing + 9].lstrip()
+    if text[closing + 1 : closing + 2].isdigit() or after.startswith(("^", "_")):
+        return False
+    # A mark alone may have a space on one side, as in ``$ ^{2}$``.
+    return inner.startswith(("^", "_")) or body[:1].isspace() == body[-1:].isspace()
+
+
+def _dollared(text: str) -> Iterator[Part]:
+    """The pieces of ``text``: its formulas between dollars, and the rest."""
     dollars = [found.start() for found in _DOLLAR.finditer(text)]
     end = 0
     at = 0
     while at + 1 < len(dollars):
         opening, closing = dollars[at], dollars[at + 1]
-        formula = _formula(text[opening + 1 : closing])
+        pair = _may_pair(text, opening, closing)
+        formula = _formula(text[opening + 1 : closing]) if pair else None
         if formula is None:
             # The closing dollar may open the next formula.
             at += 1
@@ -176,10 +203,33 @@ def _scanned(text: str) -> Iterator[Part]:
     yield from _bare(text[end:])
 
 
+def _scanned(text: str) -> Iterator[Part]:
+    """The pieces of ``text``: its formulas, and what is between them. A
+    ``\\(…\\)`` that marks nothing stays as written."""
+    end = 0
+    opening = None
+    for found in _ROUND.finditer(text):
+        if found[0].endswith("("):
+            opening = found.start()
+            continue
+        if opening is None:
+            continue
+        yield from _dollared(text[end:opening])
+        formula = _formula(text[opening + 2 : found.start()])
+        if isinstance(formula, list):
+            yield from formula
+        else:
+            yield Part(text[opening : found.end()])
+        end = found.end()
+        opening = None
+    yield from _dollared(text[end:])
+
+
 def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
     """``pieces`` of a cell, as its tags give them, with the marks that their
     text writes, pieces printed alike joined. Empty if nothing is marked."""
-    found: list[Part] = []
+    # Each run of pieces printed alike, with their texts.
+    runs: list[tuple[Position | None, bool, list[str]]] = []
     for piece in pieces:
         if (piece.position or piece.struck) and piece.text.strip():
             inner = piece.text.strip().translate(_UNICODE)
@@ -192,14 +242,16 @@ def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
         for part in split:
             if not part.text:
                 continue
-            last = found[-1] if found else None
-            if last and (last.position, last.struck) == (part.position, part.struck):
-                found[-1] = replace(last, text=last.text + part.text)
+            last = runs[-1] if runs else None
+            if last and last[:2] == (part.position, part.struck):
+                last[2].append(part.text)
             else:
-                found.append(part)
-    if not any(part.position or part.struck for part in found):
+                runs.append((part.position, part.struck, [part.text]))
+    if not any(position or struck for position, struck, _ in runs):
         return ()
-    return tuple(found)
+    return tuple(
+        Part("".join(texts), position, struck) for position, struck, texts in runs
+    )
 
 
 _SIGNS = {"raised": "^", "lowered": "_"}
@@ -226,47 +278,127 @@ def written(parts: Sequence[Part]) -> str:
     return "".join(text)
 
 
-# A footnote's mark: stars, daggers or a letter, or a list of them, which stands
-# after any figure, and numbers, which after a whole number may be a power.
-_SIGN = r"(?:\*{1,3}|[†‡§]|[a-h])"
-_SIGN_MARK = re.compile(rf"{_SIGN}(?:\s?,\s?{_SIGN})*")
-_NUMBER_MARK = re.compile(r"[1-9][0-9]?(?:\s?,\s?[1-9][0-9]?)*")
-_FIGURE_END = re.compile(r"[0-9](?:\s?[%)])*\Z")
-_SEPARATED_END = re.compile(r"[0-9][.,][0-9]+(?:\s?[%)])*\Z")
-# A star or a dagger typed after a figure. A text that starts with a star may be
-# in bold.
-_STARS = frozenset("*†‡§")
-_STARRED = re.compile(r"(?!\*)(.*[0-9][%)]?)\s?[*†‡§]{1,3}")
-
-
 def unfootnoted(text: str, parts: Sequence[Part]) -> str:
     """``text`` without what stands raised at its end, as a label, a heading or a
     code is compared: ``Total^1`` is a ``Total``."""
-    kept = list(parts)
-    while kept and kept[-1].position == "raised" and not kept[-1].struck:
-        del kept[-1]
-    return written(kept).rstrip() if len(kept) < len(parts) else text
+    kept = len(parts)
+    while kept and parts[kept - 1].position == "raised" and not parts[kept - 1].struck:
+        kept -= 1
+    return written(parts[:kept]).rstrip() if kept < len(parts) else text
 
 
-def figure_of(text: str, parts: Sequence[Part]) -> str | None:
+# What can be nothing but a footnote's mark: stars, daggers and other such
+# signs, one of the first three letters, and either, or a number, in brackets.
+# Any other letter may be a unit.
+_SIGN = r"[*†‡§#¶]{1,3}"
+_NOTED = rf"(?:{_SIGN}|[0-9]{{1,2}}|[a-z])"
+_NOTE = re.compile(
+    rf"""(?: {_SIGN} (?:\s?,\s?{_SIGN})* | [abc]
+    | \( \s? {_NOTED} (?:\s?,\s?{_NOTED})* \s? \)
+    | \[ \s? {_NOTED} (?:\s?,\s?{_NOTED})* \s? \] )""",
+    re.VERBOSE,
+)
+# A raised digit alone, which may be a note's number or a power.
+_NOTE_DIGIT = re.compile("[1-9]")
+
+# A cell that is a figure, with its signs, money and percent, and no words. No
+# number is longer.
+_FIGURE = re.compile(
+    rf"""[(]? \s? [-+\u2212\u2013]? \s? (?:(?:{CURRENCY})\s?)? [-+\u2212\u2013]?
+    [0-9] (?:[0-9.,'\u2019 \u00a0\u2009\u202f]* [0-9])?
+    (?:\s?%)? (?:\s?(?:{CURRENCY}))? [)]? -? (?:\s?%)? (?:\s?(?:CR|DR|Cr|Dr)\.?)?""",
+    re.VERBOSE,
+)
+_MAX_FIGURE = 40
+# How a figure ends that a note's number can follow: in two decimals, or a
+# group of three; and what else may stand after those.
+_GROUPED_END = re.compile(
+    rf"""(?: [0-9]\.[0-9]{{2}} | [0-9],[0-9]{{2}} | [1-9][0-9]{{0,2}}[.,][0-9]{{3}} )
+    (?<![0-9][0-9]{{4}}) (?:\s?%)? (?:\s?(?:{CURRENCY}))? [)]?
+    (?:\s?(?:CR|DR|Cr|Dr)\.?)? \Z""",
+    re.VERBOSE,
+)
+# A group of thousands, without which a figure in brackets may be a factor.
+_THOUSANDS = re.compile(r"[0-9],[0-9]{3}|[0-9]\.[0-9]{3},")
+_STARS = frozenset("*†‡§")
+# A star or a dagger typed after a figure. A text that starts with a star may be
+# in bold.
+_STARRED = re.compile(r"(?!\*)(.*[0-9][%)]?)\s?[*†‡§]{1,3}")
+
+
+def _figure_shaped(text: str) -> bool:
+    return len(text) <= _MAX_FIGURE and _FIGURE.fullmatch(text) is not None
+
+
+def figure_of(
+    text: str, parts: Sequence[Part], *, among_powers: bool = False
+) -> str | None:
     """The text that a number may be read from in a cell of ``text`` and
     ``parts``: all of it where nothing is marked, what stands before a
-    footnote's mark, and ``None`` where there is doubt: a power, lowered or
-    struck text, or a formula."""
+    footnote's mark, and ``None`` where there is any doubt. ``among_powers``
+    says that the cell's column shows powers or units, where a raised digit may
+    be one."""
     if not parts:
         if _COMMAND.search(text):
             return None
         starred = text[-1:] in _STARS and _STARRED.fullmatch(text)
         return starred[1] if starred else text
-    marks: list[str] = []
-    rest = list(parts)
-    while rest and rest[-1].position == "raised" and not rest[-1].struck:
-        marks.append(rest.pop().text.strip())
-    if not marks or any(part.position or part.struck for part in rest):
+    *rest, last = parts
+    if last.position != "raised" or last.struck:
+        return None
+    if any(part.position or part.struck for part in rest):
         return None
     base = "".join(part.text for part in rest).rstrip()
-    if all(map(_SIGN_MARK.fullmatch, marks)) and _FIGURE_END.search(base):
+    if not _figure_shaped(base.lstrip()):
+        return None
+    mark = last.text.strip()
+    if _NOTE.fullmatch(mark):
         return base
-    if all(map(_NUMBER_MARK.fullmatch, marks)) and _SEPARATED_END.search(base):
-        return base
-    return None
+    if among_powers or not _NOTE_DIGIT.fullmatch(mark) or not _GROUPED_END.search(base):
+        return None
+    return None if ")" in base and not _THOUSANDS.search(base) else base
+
+
+# A raised text that may be an exponent.
+_EXPONENT = re.compile(r"[-+\u2212]?[0-9]+|[nx]")
+# A unit or a variable that takes a power, at the end of what comes before.
+_UNIT_END = re.compile(r"(?<![A-Za-z])(?:mm|cm|km|dm|ft|in|yd|mi|[msxye])\Z")
+_DIGIT_END = re.compile(r"[0-9)]\Z")
+_YEAR_END = re.compile(r"(?<![0-9.,])(?:19|20)[0-9]{2}\Z")
+# A power in a formula that stayed as written.
+_POWER_IN_FORMULA = re.compile(r"\\times|10\^")
+
+
+def shows_power(text: str, parts: Sequence[Part]) -> bool:
+    """Whether a cell of ``text`` and ``parts`` shows a power or a unit with
+    one: among such, a raised digit is not surely a footnote's number."""
+    if not parts:
+        return _POWER_IN_FORMULA.search(text) is not None
+    before = ""  # Its end, which is all that is looked at.
+    for number, part in enumerate(parts):
+        raised = part.position == "raised" and not part.struck
+        if raised and _EXPONENT.fullmatch(part.text):
+            if _UNIT_END.search(before):
+                return True
+            # After a figure, unless it is that figure's note or a year's.
+            after = _DIGIT_END.search(before) and not _YEAR_END.search(before)
+            if after and (number + 1 < len(parts) or figure_of(text, parts) is None):
+                return True
+        before = (before + part.text)[-8:]
+    return False
+
+
+# A figure that says an amount: with decimals or a group, or of three digits.
+_AMOUNT = re.compile(r"[0-9][.,][0-9]{2}|[0-9]{3}")
+_YEAR = re.compile(r"(?:19|20)[0-9]{2}")
+
+
+def states_amount(parts: Sequence[Part]) -> bool:
+    """Whether a marked cell of ``parts`` states an amount, whether or not one
+    can be read from it: such a cell heads no column."""
+    base = "".join(part.text for part in parts if part.position is None).strip()
+    return (
+        _figure_shaped(base)
+        and _AMOUNT.search(base) is not None
+        and _YEAR.fullmatch(base) is None
+    )

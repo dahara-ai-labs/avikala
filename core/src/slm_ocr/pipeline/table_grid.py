@@ -7,9 +7,11 @@ not read at all, and nothing here raises for what a text holds.
 """
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
+from html import unescape
 from html.parser import HTMLParser
 
 from slm_ocr.pipeline._table_html import keeping_digits_apart, reduce_table_html
@@ -18,6 +20,7 @@ from slm_ocr.pipeline.table_marks import (
     Position,
     figure_of,
     parts_of,
+    shows_power,
     unfootnoted,
     written,
 )
@@ -63,14 +66,20 @@ class Cell:
     are every character read, the spaces and line breaks among them, without the
     signs that ``text`` says the marks with. No piece is empty."""
 
+    among_powers: bool = False
+    """Its column shows powers or units, so that a raised digit in it may be
+    one."""
+
     @property
     def figure(self) -> str | None:
         """What a number may be read from: ``text`` where nothing is marked, the
         figure that a footnote's mark stands after, and ``None`` where there is
-        doubt, as for a power or a lowered or struck figure. It is ``None`` for
-        ``~~850.00~~ 900.00`` too, so that a strike wrongly seen never chooses
-        an amount. A number is never read from ``text`` itself."""
-        return figure_of(self.text, self.parts)
+        any doubt, as for a power, raised pence, a unit's letter or a lowered or
+        struck figure. It is ``None`` for ``~~850.00~~ 900.00`` too, so that a
+        strike wrongly seen never chooses an amount. A raised digit is taken for
+        a note's number only in a column that shows no power or unit. A number
+        is never read from ``text`` itself."""
+        return figure_of(self.text, self.parts, among_powers=self.among_powers)
 
     @property
     def plain(self) -> str:
@@ -190,24 +199,46 @@ class _Marks:
     """The mark tags that are open, and what they make of the text in them."""
 
     def __init__(self) -> None:
-        self._open: list[str] = []
+        # Counted, so that any depth of tags takes no longer.
+        self._open: Counter[str] = Counter()
+        self._last = "sup"  # Which of ``sup`` and ``sub`` opened last.
 
     def tag(self, name: str, closing: bool) -> None:
-        if not closing:
-            self._open.append(name)
-        elif name in self._open:
-            del self._open[len(self._open) - 1 - self._open[::-1].index(name)]
+        if closing:
+            if self._open[name]:
+                self._open[name] -= 1
+            return
+        self._open[name] += 1
+        if name in ("sup", "sub"):
+            self._last = name
 
     def piece(self, text: str) -> Part:
+        raised, lowered = self._open["sup"], self._open["sub"]
         position: Position | None = None
-        for name in self._open:
-            if name in ("sup", "sub"):
-                position = "raised" if name == "sup" else "lowered"
-        return Part(text, position, struck=not _STRUCK.isdisjoint(self._open))
+        if raised and (not lowered or self._last == "sup"):
+            position = "raised"
+        elif lowered:
+            position = "lowered"
+        return Part(text, position, struck=any(self._open[name] for name in _STRUCK))
+
+
+# A pair of mark tags that holds nothing but space.
+_EMPTY_MARK = re.compile(r"<(sup|sub|s|del|strike)>(\s*)</\1>", re.IGNORECASE)
+# The tags of emphasis that a mark in a Markdown table may hold.
+_EMPHASIS = re.compile(r"</?(?:b|i|em|strong)>", re.IGNORECASE)
+
+
+def _unmarked_gap(found: re.Match[str]) -> str:
+    """What stands for an empty pair of mark tags: what it held, or between two
+    digits a line break, so that it does not join them."""
+    before = found.string[found.start() - 1 : found.start()]
+    after = found.string[found.end() : found.end() + 1]
+    return "\n" if before.isdigit() and after.isdigit() else found[2]
 
 
 def _tagged(text: str) -> list[Part]:
     """The pieces of a field of a Markdown table, whose tags mark them."""
+    text = _EMPTY_MARK.sub(_unmarked_gap, text)
     marks = _Marks()
     pieces: list[Part] = []
     end = 0
@@ -216,7 +247,13 @@ def _tagged(text: str) -> list[Part]:
         marks.tag(found[2].lower(), closing=bool(found[1]))
         end = found.end()
     pieces.append(marks.piece(text[end:]))
-    return pieces
+    # What a mark holds is read through its entities and its emphasis.
+    return [
+        replace(piece, text=unescape(_EMPHASIS.sub("", piece.text)))
+        if piece.position or piece.struck
+        else piece
+        for piece in pieces
+    ]
 
 
 class _Rows(HTMLParser):
@@ -431,6 +468,22 @@ def _placed(
                 )
             )
             column += column_span
+    powered = {
+        column
+        for cell in cells
+        if shows_power(cell.text, cell.parts)
+        for column in range(cell.column, cell.column + cell.column_span)
+    }
+    if powered:
+        cells = [
+            replace(cell, among_powers=True)
+            if cell.parts
+            and not powered.isdisjoint(
+                range(cell.column, cell.column + cell.column_span)
+            )
+            else cell
+            for cell in cells
+        ]
     header_rows = 0
     for given in rows:
         if not given or not all(cell.header for cell in given):
