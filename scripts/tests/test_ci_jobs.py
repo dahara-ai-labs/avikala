@@ -215,6 +215,8 @@ def test_a_change_of_the_app_s_manifest_runs_every_job(job: str) -> None:
         "contract-suite/pyproject.toml",
         "services/worker/pyproject.toml",
         "targets/modal/pyproject.toml",
+        # A test of the app compares the versions it names with the lock.
+        "NOTICE",
         # The pipeline, which the app runs, and pytest's plugin.
         "core/pyproject.toml",
         "core/src/slm_ocr/pipeline/parsing.py",
@@ -239,7 +241,6 @@ def test_a_path_that_can_affect_the_app_s_job(path: str) -> None:
         ".github/workflows/pages.yml",
         "Cargo.lock",
         "Cargo.toml",
-        "NOTICE",
         "README.md",
         "benchmarks/src/slm_ocr_bench/cli.py",
         "clients/mcp/src/slm_ocr_mcp/server.py",
