@@ -190,7 +190,7 @@ A region whose label mapping has `kind = None` is not sent to the recogniser and
 
 ## Nothing read is a failure
 
-A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read:
+A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read. It reports one too for [text that the page image cannot show](#text-in-a-font-the-pdf-does-not-embed):
 
 - **An empty answer.** A region whose answer is empty, or only space, once normalised, and whose box has ink, is a `failed` element: "the recogniser's answer was empty, although there is ink to read". A figure, chart or seal, and the image of a page header or footer, need hold no lettering, so their empty text stands. A single-stage pipeline judges the whole page.
 - **A page with no region.** A page on which layout detection finds no region, but which has ink, gets one `failed` element of type `other` over the whole page, with no `layout_label`: "layout detection found no region on this page, which has ink on it". The report counts it in `failures`, not in `regions`, with `attempts` 0.
@@ -216,9 +216,43 @@ Neither rule notices print that differs from its ground by less than about a fif
 
 The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
 
+### Text in a font the PDF does not embed
+
+A PDF can name a font without carrying it. PDFium then draws the text from a substitute. It has Latin and symbol fonts of its own, so the standard fonts, and Latin fonts such as Arial or Calibri, are drawn anywhere. For most other scripts, Chinese, Japanese, Korean, Arabic and Hindi among them, it needs one of the system's fonts, and **where there is none it draws nothing**: the page image is blank where the words were, although the file holds them.
+
+**The images of both targets hold no font**, so the worker and the Modal target lose such text, and a machine with its usual fonts mostly does not. Which fonts to add, if any, is not decided ([#240](https://github.com/daharalabs/slm-ocr-pipeline/issues/240)).
+
+Until then the loss is reported. A page of a PDF with text that could not be drawn gets one `failed` element of type `other` over that text: "text in a font that the PDF does not embed could not be drawn on this page". It follows the page's regions in the reading order, what was drawn is read as usual, and the outcome is `partial`, or `failed` when nothing else was read. No font is needed to tell. A character counts when all of this holds:
+
+- its font is not embedded, PDFium's measure of its glyph has no thickness, and nothing is painted for it;
+- it would have been seen. Text that is invisible, off the page or clipped away, that is mostly under opaque paint laid over it later (the picture of a scanned page over its text layer, a box), or that is of the colour of what is under it (white on white) is not a loss. Paint that lets the text show through, such as a highlight by its blend mode, does not hide it.
+
+A glyph placed on its own, as many PDFs place Chinese and Japanese, has no size to PDFium and is left out of its text page. Such glyphs count where three or more of a full-width font follow one another about a character apart, across the page or down it. A space, or another character that draws nothing, such as a zero-width one or a soft hyphen, is not counted.
+
+The work is bounded. A page is not judged if
+
+- it has more than 500,000 objects, or forms nested 16 deep or more;
+- its text could run to more than 4 million characters, or that cannot be told. This is estimated before the text is read, from the bytes of text in the page's content. The estimate is meant to err high and is not a guarantee;
+- it has text in a font that is not embedded and more than 15,000 text objects, or needs more than 64 renders to see what covers it;
+- or it takes more than 4 seconds.
+
+It then gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". A document that cannot be measured at all, as one of more than 400,000 objects, is said once, not page by page: the first page with a font that is not embedded gets "no page of this document could be checked for text that could not be drawn", and the others are not marked. The text is read once, at triage or as the page is rendered, and most pages end the check there.
+
+Not noticed:
+
+- a composite font without a Unicode map (`Identity-H` and no `ToUnicode`), whose glyph numbers PDFium takes from a substitute: it draws something, which may be the wrong characters;
+- glyphs placed one at a time where fewer than three follow one another, or wider or closer apart than a character, and narrower scripts placed this way, such as Arabic or Hindi;
+- missing characters in a line that stands on end and is partly drawn;
+- a line that is mostly clipped away, though what is left of it would show;
+- the text of annotations and form fields.
+
+Still reported although not seen: text on a layer that is switched off, and text clipped only by the frame of the form it is in.
+
+The code is [`_undrawn.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/_undrawn.py).
+
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals (the number of characters in a page's text layer is `null` where it was not counted). It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Watching a parse
 
@@ -245,7 +279,7 @@ The command, the worker and the targets give none. The events are frozen values,
 | `ElementDone` | When an element is read, has failed, or is one that is not sent. | The same fields, and `status`, `text`, `text_format` and `error`. |
 | `PageDone` | When every element of the page is done. | `page`. |
 
-**The order.** `DocumentOpened` comes first. Each page is laid out once, then each element it lists is done once, then the page is done once. Pages are read side by side, so their events come between one another, a later page can be done before an earlier one, and the elements of a page are done in any order. In a two-stage pipeline a blank page is laid out with no element, and a page on which [layout detection found no region](#nothing-read-is-a-failure), and which has ink, with the one element over the whole page, which is then done as failed. A single-stage pipeline lays out every page, a blank one too, with one element over the whole page.
+**The order.** `DocumentOpened` comes first. Each page is laid out once, then each element it lists is done once, then the page is done once. Pages are read side by side, so their events come between one another, a later page can be done before an earlier one, and the elements of a page are done in any order. In a two-stage pipeline a blank page is laid out with no element, and a page on which [layout detection found no region](#nothing-read-is-a-failure), and which has ink, with the one element over the whole page, which is then done as failed. A page with [text that could not be drawn](#text-in-a-font-the-pdf-does-not-embed), or that could not be checked for it, lists one more element after its regions, which is done as failed before any of them. A single-stage pipeline lays out every page, a blank one too, with one element over the whole page.
 
 **What is told stays true.** An element is told once everything that can change it has happened, the look for ink among it, so it is the element of the result, field by field. One field is left out: `reading_order` counts across pages, and is not known until every page before has been laid out. It is the element's place when the elements of all pages are put one after another, in page order, each page's as `PageLaidOut` lists them. The result's `markdown` is made at the end and is not told.
 

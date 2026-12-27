@@ -75,8 +75,8 @@ class RecognitionFailure:
     """Whether the token limit ended the answer before the recogniser had."""
 
     nothing_read: bool = False
-    """Whether there is ink of which nothing was read: the answer was empty, or
-    the page image was never sent. Trying again is expected to give the same."""
+    """Whether there is something of which nothing was read: the answer was
+    empty, or it was never sent. Trying again is expected to give the same."""
 
     attempts: int
     """How often the request was sent; 0 if none was, and only then."""

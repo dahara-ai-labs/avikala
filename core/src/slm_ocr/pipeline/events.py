@@ -67,7 +67,8 @@ class PageLaidOut:
     A single-stage pipeline has one for every page, over the whole of it. In a
     two-stage one a blank page has none, and a page on which layout detection
     found no region, and which has ink on it, has the one element that says
-    so."""
+    so. A page with text that could not be drawn, or checked, has one more
+    element after these."""
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -45,6 +45,7 @@ from slm_ocr.pipeline.recognition import (
     RegionRef,
 )
 from slm_ocr.result import Element, ElementStatus, ElementType, Page
+from unembedded_fonts import HINDI, Pdf, codes, text
 
 pytestmark = pytest.mark.anyio
 
@@ -277,6 +278,48 @@ async def told(
     events: list[ParseEvent] = []
     outcome = await pipeline.parse(data, observer=events.append)
     return events, outcome
+
+
+def with_lost_text() -> bytes:
+    """A line that is drawn, and under it one in a font that nothing can draw."""
+    pdf = Pdf()
+    pdf.identity("H", HINDI)
+    pdf.latin("L", "Helvetica", "Type1")
+    return pdf.page(
+        text("L", (40, 160), "(Total: 42)") + text("H", (40, 60), codes(HINDI, HINDI))
+    )
+
+
+@pytest.mark.parametrize(
+    "regions",
+    [{1: [Region(label="text", box=(30, 20, 140, 50), score=0.9, order=0)]}, {}],
+    ids=["beside what is read", "alone on its page"],
+)
+async def test_text_that_could_not_be_drawn_is_told_as_it_is_in_the_result(
+    regions: dict[int, list[Region]],
+) -> None:
+    answers: dict[RegionRef, Recognition] = {
+        RegionRef(1, 0): RecognisedText(text="Total: 42", attempts=1)
+    }
+
+    events, outcome = await told(with_lost_text(), regions, answers)
+
+    laid_out = events[1]
+    assert isinstance(laid_out, PageLaidOut)
+    done = [event for event in events if isinstance(event, ElementDone)]
+    assert sorted(e.id for e in done) == [e.id for e in laid_out.elements]
+    assert (
+        "text in a font that the PDF does not embed could not be drawn on this page"
+        in [e.error.message for e in done if e.error is not None]
+    )
+    assert isinstance(events[-1], PageDone)
+    if not regions:  # Nothing was read, so there is no result to compare.
+        assert outcome.outcome is Outcome.FAILED
+        return
+    assert outcome.result is not None
+    pages, elements = put_together(events)
+    assert pages == outcome.result.pages
+    assert tuple(elements) == outcome.result.elements
 
 
 async def test_a_page_with_ink_and_no_region_is_told_as_a_failed_element() -> None:

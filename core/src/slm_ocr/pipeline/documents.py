@@ -3,7 +3,8 @@
 ``open_document`` judges a document's bytes by the contract's rules and lists
 its **pages**. A document it refuses raises a ``DocumentError`` that carries the
 contract's error code. ``Document.render`` then makes the image of one page, and
-``Document.page_content`` says what the file holds for one without rendering it.
+says what of its text the image cannot show; ``Document.page_content`` says what
+the file holds for one without rendering it.
 
 Nothing is written to disk, and no PDFium object outlives the call that made it.
 """
@@ -20,7 +21,9 @@ import pypdfium2 as pdfium
 from PIL import ExifTags, Image, ImageFile, JpegImagePlugin, PngImagePlugin
 from pydantic import Field
 
+from slm_ocr.pipeline._content import Content
 from slm_ocr.pipeline._model import ConfigModel
+from slm_ocr.pipeline._undrawn import PageText, UndrawnText, read_text, undrawn_text
 from slm_ocr.result import PageUnit
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
@@ -142,6 +145,13 @@ class PageImage:
     page: DocumentPage
     image: Image.Image
 
+    undrawn: UndrawnText | None = None
+    """The text of a PDF page that is missing from the image, as PDFium has no
+    font for it; ``None`` if it drew all of it, and for an image. It is what a
+    text object in a font that the PDF does not embed holds, where it would have
+    been seen (``_undrawn``). For a page that holds too much to judge, it says
+    that instead."""
+
 
 @dataclass(frozen=True, kw_only=True)
 class PageContent:
@@ -152,10 +162,10 @@ class PageContent:
     page image of a page for which both are 0.
     """
 
-    text_characters: int
+    text_characters: int | None
     """In the text layer of a PDF page, as PDFium counts them: with the spaces
     and line breaks it puts between words and lines, and with text that is
-    invisible or off the page. 0 for an image."""
+    invisible or off the page. 0 for an image. ``None`` where unknown."""
 
     image_coverage: float
     """The share of the page as it shows (its crop box) that the bounding boxes
@@ -193,6 +203,10 @@ class Document:
     _data: bytes = field(repr=False)
     _type: _Type
     _config: DocumentConfig
+    # What reading each page's text gave, by index.
+    _texts: dict[int, PageText] = field(default_factory=dict[int, PageText], repr=False)
+    # What the pages of a PDF are drawn from, for the limit on their text.
+    _drawn: Content = field(default_factory=Content, repr=False)
 
     @property
     def source(self) -> SourceKind:
@@ -207,13 +221,16 @@ class Document:
         Raises ``UnreadableDocumentError`` for a page that cannot be rendered.
         """
         self._check_number(number)
+        undrawn = None
         if self._type is _Type.PDF:
-            image = _render_pdf_page(self._data, number - 1, self._config)
+            image, undrawn = _render_pdf_page(
+                self._data, number - 1, self._config, self._texts, self._drawn
+            )
         else:
             image = _fit(
                 _load_image(self._data, self._type), self._config.max_long_side
             )
-        return PageImage(self.pages[number - 1], image)
+        return PageImage(self.pages[number - 1], image, undrawn)
 
     def page_content(self, number: int) -> PageContent:
         """What page ``number``, counted from 1, holds, read from the file.
@@ -222,7 +239,7 @@ class Document:
         """
         self._check_number(number)
         if self._type is _Type.PDF:
-            return _pdf_page_content(self._data, number - 1)
+            return _pdf_page_content(self._data, number - 1, self._texts, self._drawn)
         return PageContent(text_characters=0, image_coverage=1.0)
 
     def _check_number(self, number: int) -> None:
@@ -299,7 +316,23 @@ def _pdf_pages(data: bytes, config: DocumentConfig) -> tuple[DocumentPage, ...]:
     )
 
 
-def _render_pdf_page(data: bytes, index: int, config: DocumentConfig) -> Image.Image:
+def _page_text(
+    page: pdfium.PdfPage, index: int, texts: dict[int, PageText], drawn: Content
+) -> PageText:
+    """What reading the text of ``page``, at ``index``, gives, kept for later.
+    The caller holds PDFium's lock."""
+    if (text := texts.get(index)) is None:
+        text = texts[index] = read_text(page, index, drawn)
+    return text
+
+
+def _render_pdf_page(
+    data: bytes,
+    index: int,
+    config: DocumentConfig,
+    texts: dict[int, PageText],
+    drawn: Content,
+) -> tuple[Image.Image, UndrawnText | None]:
     try:
         with _PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
             # So that the values of a filled form are drawn. Before any page is
@@ -311,20 +344,25 @@ def _render_pdf_page(data: bytes, index: int, config: DocumentConfig) -> Image.I
                 )
                 with closing(page.render(scale=scale * _SCALE_GUARD)) as bitmap:
                     # A copy, which outlives the bitmap.
-                    return bitmap.to_pil().convert("RGB")
+                    image = bitmap.to_pil().convert("RGB")
+                # After the render, as it changes the page; on the page as
+                # loaded, which for a drawing is most of the work.
+                text = _page_text(page, index, texts, drawn)
+                return image, undrawn_text(page, scale * _SCALE_GUARD, text)
     except pdfium.PdfiumError as error:
         raise UnreadableDocumentError("a page of the PDF cannot be rendered") from error
 
 
-def _pdf_page_content(data: bytes, index: int) -> PageContent:
+def _pdf_page_content(
+    data: bytes, index: int, texts: dict[int, PageText], drawn: Content
+) -> PageContent:
     try:
         with (
             _PDFIUM_LOCK,
             closing(pdfium.PdfDocument(data)) as pdf,
             closing(pdf[index]) as page,
         ):
-            with closing(page.get_textpage()) as textpage:
-                characters = textpage.count_chars()
+            characters = _page_text(page, index, texts, drawn).characters
             boxes = [
                 _box_on_page(item)
                 for item in page.get_objects()

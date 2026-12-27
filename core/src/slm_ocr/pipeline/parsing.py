@@ -13,7 +13,8 @@ observer (``events``).
 
 Nothing read is not the same as nothing there (V5). Where an answer is empty, or
 layout detection finds no region on a page, the page image's ink is asked
-(``ink``), and what has ink is a failed element. Looking for it changes nothing
+(``ink``), and what has ink is a failed element. So is text of a PDF page that is
+missing from its image, for want of a font. Looking for either changes nothing
 that is sent.
 
 What is bounded:
@@ -86,6 +87,11 @@ from slm_ocr.result import ElementType, Result
 
 _EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to read"
 _NO_REGION = "layout detection found no region on this page, which has ink on it"
+_UNDRAWN = "text in a font that the PDF does not embed could not be drawn on this page"
+_UNCHECKED = "this page holds too much to check for text that could not be drawn"
+_DOCUMENT_UNCHECKED = (
+    "no page of this document could be checked for text that could not be drawn"
+)
 
 # The labels of pictures that are not of the type `figure`. A picture need hold
 # no lettering, so an empty answer for one is what was read.
@@ -145,6 +151,15 @@ class _Cut:
         if self.region.label in _PICTURE_LABELS:
             return False
         return self.ink.in_box(self.region.box)
+
+
+# Content of a page that will not be read: its box, in the pixels of the page
+# image, and the failure its element is given.
+type _Loss = tuple[tuple[float, float, float, float], RecognitionFailure]
+
+
+def _lost(message: str) -> RecognitionFailure:
+    return RecognitionFailure(message=message, nothing_read=True, attempts=0)
 
 
 class _Backlog:
@@ -466,20 +481,27 @@ class Pipeline:
 
     async def _read_page(self, parse: _Parse, page: DocumentPage) -> ReadPage:
         try:
-            size, cuts, unread = await self._cut_page(parse, page)
+            size, cuts, losses = await self._cut_page(parse, page)
             parse.backlog.add(sum(cut.reading is not None for cut in cuts))
         finally:
             parse.page_images.release()
         parse.tally.regions += len(cuts)
-        if unread is not None:  # It has no region, so this is its only element.
-            parse.tally.failed(page.number, 1, unread)
-            whole = Region(label=None, box=(0, 0, *size), score=None, order=0)
-            read = ReadRegion(region=whole, recognition=unread)
-            parse.teller.laid_out(page, size, [whole])
-            parse.teller.element_done(page, size, 1, read)
-            parse.teller.page_done(page.number)
-            return ReadPage(page=page, size=size, regions=[read])
-        parse.teller.laid_out(page, size, [cut.region for cut in cuts])
+        # What was lost of the page follows its regions in the reading order.
+        lost: list[ReadRegion] = []
+        order = max((cut.region.order for cut in cuts), default=-1)
+        for position, (box, failure) in enumerate(losses, start=len(cuts) + 1):
+            parse.tally.failed(page.number, position, failure)
+            order += 1
+            region = Region(label=None, box=box, score=None, order=order)
+            lost.append(ReadRegion(region=region, recognition=failure))
+        parse.teller.laid_out(
+            page,
+            size,
+            [cut.region for cut in cuts] + [read.region for read in lost],
+        )
+        # What will not be read is done already.
+        for position, read in enumerate(lost, start=len(cuts) + 1):
+            parse.teller.element_done(page, size, position, read)
         async with asyncio.TaskGroup() as group:
             regions = [
                 group.create_task(self._read_and_tell(parse, page, size, position, cut))
@@ -489,15 +511,15 @@ class Pipeline:
             del cuts
         parse.teller.page_done(page.number)
         return ReadPage(
-            page=page, size=size, regions=[task.result() for task in regions]
+            page=page, size=size, regions=[task.result() for task in regions] + lost
         )
 
     async def _cut_page(
         self, parse: _Parse, page: DocumentPage
-    ) -> tuple[tuple[int, int], list[_Cut], RecognitionFailure | None]:
+    ) -> tuple[tuple[int, int], list[_Cut], list[_Loss]]:
         """The size of the page image of ``page``, its regions cut out of it and
-        prepared, in reading order, and the failure of a page with ink on which
-        no region was found. The page image is let go of on return."""
+        prepared, in reading order, and what of the page will not be read. The
+        page image is let go of on return."""
         tally = parse.tally
         with tally.timing("triage"):
             triage = await asyncio.to_thread(self._triage.triage, parse.document, page)
@@ -517,6 +539,15 @@ class Pipeline:
         with tally.timing("rasterise"):
             page_image = await asyncio.to_thread(parse.document.render, page.number)
         size = page_image.image.size
+        losses: list[_Loss] = []
+        if (undrawn := page_image.undrawn) is not None:
+            x0, y0, x1, y1 = undrawn.box
+            width, height = size
+            box = (x0 * width, y0 * height, x1 * width, y1 * height)
+            message = _UNDRAWN
+            if not undrawn.checked:
+                message = _DOCUMENT_UNCHECKED if undrawn.document else _UNCHECKED
+            losses.append((box, _lost(message)))
         if self._layout is None:
             # The page is its own crop.
             with tally.timing("crop"):
@@ -530,19 +561,16 @@ class Pipeline:
                 (payload, RecognitionKind.PAGE),
                 ink,
             )
-            return size, [cut], None
+            return size, [cut], losses
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
             regions = await asyncio.to_thread(self._detect, self._layout, page_image)
         with tally.timing("crop"):
             ink = await asyncio.to_thread(PageInk.of, page_image.image)
             cuts = await asyncio.to_thread(self._cut, page_image, regions, ink)
-        unread = None
         if not cuts and await asyncio.to_thread(ink.on_page):
-            unread = RecognitionFailure(
-                message=_NO_REGION, nothing_read=True, attempts=0
-            )
-        return size, cuts, unread
+            losses.append(((0, 0, *size), _lost(_NO_REGION)))
+        return size, cuts, losses
 
     def _detect(self, layout: LayoutDetector, page_image: PageImage) -> list[Region]:
         return postprocess(

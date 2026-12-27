@@ -31,7 +31,7 @@ def triaged(name: str, triage: PageTriage | None = None) -> list[Triage]:
 @pytest.mark.parametrize("name", ["text-page.pdf", "sixteen-pages.pdf"])
 def test_a_page_of_text_has_characters_and_next_to_no_picture(name: str) -> None:
     for triage in triaged(name):
-        assert triage.signals.text_characters > 0
+        assert triage.signals.text_characters
         assert triage.signals.image_coverage < 0.01
         assert not triage.signals.from_image
 

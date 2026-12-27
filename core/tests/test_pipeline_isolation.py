@@ -117,7 +117,7 @@ async def test_no_document_text_reaches_a_report_or_a_log(
     # The marker did go through the pipeline.
     if parse.result is not None:
         assert MARKER in parse.result.markdown
-    assert [t.text_characters > len(MARKER) for t in parse.report.triage] == [
+    assert [(t.text_characters or 0) > len(MARKER) for t in parse.report.triage] == [
         True,
         True,
     ]
