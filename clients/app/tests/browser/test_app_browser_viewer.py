@@ -347,14 +347,9 @@ def test_text_of_a_document_is_text(open_tab: Open, tmp_path: Path) -> None:
     _clean(tab)
 
 
-def test_the_mark_is_shown_soon_after_the_key(
-    viewing: tuple[Tab, Page], browser_name: str
-) -> None:
-    """From the key to the frame after the one that shows the mark, the median of
-    twenty presses, over several pages."""
-    _, page = viewing
-    page.evaluate(
-        """() => {
+# Waits, in the page, for the next key press and then for a chosen part other than
+# the one now chosen; its time is taken after the frame that shows the mark.
+_TIME = """() => {
   window.__time = () => new Promise((done) => {
     const before = document.querySelector(".part.chosen");
     let from;
@@ -370,18 +365,41 @@ def test_the_mark_is_shown_soon_after_the_key(
     watch.observe(document.body, { subtree: true, childList: true, attributes: true });
   });
 }"""
-    )
-    times: list[float] = []
-    for _ in range(20):
-        page.evaluate("window.__measured = window.__time(), undefined")
-        page.keyboard.press("ArrowDown")
-        times.append(page.evaluate("window.__measured"))
 
-    print(
-        f"{browser_name}: key to mark, median of {len(times)}: "
-        f"{median(times):.1f} ms, most {max(times):.1f} ms"
-    )
-    assert median(times) <= 100
+
+def _timed(page: Page, key: str) -> float:
+    page.evaluate("window.__measured = window.__time(), undefined")
+    page.keyboard.press(key)
+    return page.evaluate("window.__measured")
+
+
+def test_the_mark_is_shown_soon_after_the_key(
+    viewing: tuple[Tab, Page], browser_name: str
+) -> None:
+    """From the key press to the frame that shows the mark, the median of twenty:
+    going from part to part, and going to a part of a page that holds nothing on
+    the screen yet."""
+    _, page = viewing
+    page.evaluate(_TIME)
+
+    near = [_timed(page, "ArrowDown") for _ in range(20)]
+
+    far: list[float] = []
+    show = page.get_by_role("button", name="Show the first")
+    for _ in range(20):
+        page.keyboard.press("Escape")
+        page.locator('.thumb[data-page="1"]').dispatch_event("click")
+        expect(page.locator('.paper[data-page="25"] *')).to_have_count(0)
+        show.focus()
+        far.append(_timed(page, "Enter"))
+        assert_chosen(page, 25, 3)
+
+    for name, times in [("the next part", near), ("a part 24 pages on", far)]:
+        print(
+            f"{browser_name}: key to mark, {name}: median of {len(times)} "
+            f"{median(times):.1f} ms, most {max(times):.1f} ms"
+        )
+        assert median(times) <= 100
 
 
 def test_a_file_that_goes_away_is_said(open_tab: Open, tmp_path: Path) -> None:

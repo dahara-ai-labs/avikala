@@ -102,7 +102,7 @@
 
   .paper {
     width: calc(100% * var(--zoom, 1));
-    margin-bottom: 24px;
+    margin: 0 auto 24px;
   }
 }
 

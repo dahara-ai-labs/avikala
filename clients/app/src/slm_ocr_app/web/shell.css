@@ -389,6 +389,21 @@ svg.icon {
     font-size: 19vw;
   }
 
+  /* A long command breaks, with its button under it. */
+  .cover .command {
+    flex-direction: column;
+
+    code {
+      line-height: 1.6;
+      padding-block: 10px;
+      white-space: pre-wrap;
+    }
+
+    .button {
+      border-width: 2px 0 0;
+    }
+  }
+
   .cover.refused h1 {
     font-size: 13vw;
   }
