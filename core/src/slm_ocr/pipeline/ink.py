@@ -1,14 +1,20 @@
 """Whether there is **ink** to read on a page image, or in a box of it.
 
-The pipeline asks only where something came back with nothing: a region whose
-answer was empty, and a page on which layout detection found no region. It asks
-for evidence of print: two marks of a letter's size and shape side by side on a
-line, or a word whose letters have run into one, in ink dark enough. A single
-mark of another kind does not count, whatever it is, and nor do paper, grain, a
-faint background or show-through, specks, holes, empty boxes, lines whole or
-broken, or what lies at the edge of the sheet. So it is a guard against a silent
-loss, not a detector of text, and it leaves some print unnoticed
-(``docs/pipeline.md``).
+The pipeline asks only where something came back with nothing, and there are two
+questions, with a rule each. Both are guards against a silent loss and not
+detectors of text (``docs/pipeline.md`` says what each misses).
+
+A box, a region whose answer was empty (``PageInk.in_box``): layout detection has
+already found something there, so little ink is enough. Any mark as large as
+small print counts, unless it is a ruled line.
+
+A page on which layout detection found no region (``PageInk.on_page``): nothing
+says there is anything on it, so it asks for evidence of print. Two marks of a
+letter's size and shape side by side on a line count, or a word whose letters
+have run into one, in ink dark enough. A single mark of another kind does not,
+whatever it is, and nor do paper, grain, a faint background or show-through,
+specks, holes, empty boxes, lines whole or broken, or what lies at the edge of
+the sheet.
 
 The page image is looked at in grey at about 100 DPI. Dark marks and light ones
 are found apart, so that a bar and the white words on it do not become one solid
@@ -39,23 +45,31 @@ _BLOCK, _BLOCKS = 4, 5
 # more than the contrast than what is left when every light stroke narrower than
 # this is taken away (a morphological opening), and the mean of the pixels around
 # it is below _NOT_PAPER, so that white between specks of dirt on white paper is
-# not writing.
+# not writing. For a page with no region the ground must be darker, _DIM.
 _STROKE = 13
 _RADIUS = 8
-_NOT_PAPER = 180
+_NOT_PAPER = 235
+_DIM = 180
+
+# A letter is at least this high and wide, in pixels, with this many of ink. In
+# a box, where layout detection has found something, smaller dark print counts
+# too; not smaller light marks, which crossing ruled lines leave.
+_MIN_HEIGHT, _MIN_WIDTH, _MIN_AREA = 4, 2, 8
+_LEAST_IN_A_BOX = ((3, 6), (_MIN_HEIGHT, _MIN_AREA))  # Dark ink, then light.
+
+# A mark this long is a ruled line or a frame if it is also thin (at most this
+# many pixels wide on average) or sparse (covering this share of its box). In a
+# box it is also a line if it is a solid bar, this many times as long as wide.
+_LINE_LENGTH = 32
+_LINE_WIDTH = 3
+_LINE_SHARE = 0.12
+_BAR_ASPECT = 8
+
+# What follows is asked of a page with no region alone.
 
 # A mark counts only if some pixel of it differs by at least this much: print is
 # darker than that, and show-through of the other side's print is not.
 _STRONG = 100
-
-# A letter is at least this high and wide, in pixels, with this many of ink.
-_MIN_HEIGHT, _MIN_WIDTH, _MIN_AREA = 4, 2, 8
-
-# A mark this long is a ruled line or a frame if it is also thin (at most this
-# many pixels wide on average) or sparse (covering this share of its box).
-_LINE_LENGTH = 32
-_LINE_WIDTH = 3
-_LINE_SHARE = 0.12
 
 # And a mark this long that covers only this much of its box is an arc or a
 # corner, not a letter.
@@ -124,6 +138,10 @@ class PageInk:
     """The dark ink and the light, each as two bit maps: what is ink, and what
     of it is strong."""
 
+    _dim: NDArray[np.uint8] = field(repr=False)
+    """A bit map of where the ground is dark enough for light ink to count on a
+    page with no region."""
+
     _size: tuple[int, int]
     """The width and height of the image that was looked at."""
 
@@ -154,29 +172,38 @@ class PageInk:
             )
             for difference in (darker, lighter)
         )
-        return cls(bits, grey.size, factor)
+        return cls(bits, np.packbits(around < _DIM, axis=1), grey.size, factor)
+
+    def in_box(self, box: tuple[float, float, float, float]) -> bool:
+        """Whether there is a mark inside ``box``, ``(x0, y0, x1, y1)``."""
+        width, height = self._size
+        x0, y0, x1, y1 = (value / self._factor for value in box)
+        inside = (
+            max(int(x0), 0),
+            max(int(y0), 0),
+            min(int(np.ceil(x1)), width),
+            min(int(np.ceil(y1)), height),
+        )
+        return any(
+            _is_mark(mark, *least)
+            for (ink, _), least in zip(self._bits, _LEAST_IN_A_BOX, strict=True)
+            for mark in _marks(_without_rules(self._unpacked(ink, *inside)))[0]
+        )
 
     def on_page(self) -> bool:
         """Whether there is print on the page, its edges aside."""
         width, height = self._size
-        return self._print_in(0, 0, width, height)
-
-    def in_box(self, box: tuple[float, float, float, float]) -> bool:
-        """Whether there is print inside ``box``, ``(x0, y0, x1, y1)``."""
-        x0, y0, x1, y1 = (value / self._factor for value in box)
-        return self._print_in(int(x0), int(y0), int(np.ceil(x1)), int(np.ceil(y1)))
-
-    def _print_in(self, x0: int, y0: int, x1: int, y1: int) -> bool:
-        width, height = self._size
-        # The sheet's edges are left out, of a box as of the whole page.
+        # The sheet's edges are left out.
         across, down = round(width * _MARGIN), round(height * _MARGIN)
-        x0, x1 = max(x0, across), min(x1, width - across)
-        y0, y1 = max(y0, down), min(y1, height - down)
-        if x0 >= x1 or y0 >= y1:
+        inside = (across, down, width - across, height - down)
+        if inside[0] >= inside[2] or inside[1] >= inside[3]:
             return False
-        for ink, strong in self._bits:
-            ink_here = _without_rules(self._unpacked(ink, x0, y0, x1, y1))
-            strong_here = _without_rules(self._unpacked(strong, x0, y0, x1, y1))
+        dim = self._unpacked(self._dim, *inside)
+        for kind, (ink, strong) in enumerate(self._bits):
+            masks = [self._unpacked(bits, *inside) for bits in (ink, strong)]
+            if kind:  # The light ink.
+                masks = [mask & dim for mask in masks]
+            ink_here, strong_here = map(_without_rules, masks)
             # Of the strong ink by itself too, in which letters that fainter ink
             # joins are apart.
             for mask in (ink_here, strong_here):
@@ -186,10 +213,10 @@ class PageInk:
                     for mark in marks
                     # What reaches the margin is taken for part of the edge.
                     if not (
-                        (mark.left == 0 and x0 == across)
-                        or (mark.top == 0 and y0 == down)
-                        or (mark.right == x1 - x0 and x1 == width - across)
-                        or (mark.bottom == y1 - y0 and y1 == height - down)
+                        mark.left == 0
+                        or mark.top == 0
+                        or mark.right == inside[2] - inside[0]
+                        or mark.bottom == inside[3] - inside[1]
                     )
                     and _is_letter(mark, labels)
                 ]
@@ -237,19 +264,38 @@ class _Mark(NamedTuple):
     """Its number in the label map of its mask."""
 
 
+def _is_small_or_thin(
+    mark: _Mark, height: int = _MIN_HEIGHT, area: int = _MIN_AREA
+) -> bool:
+    """Whether ``mark`` is under this height or area, or a line or a frame."""
+    wide, high = mark.right - mark.left, mark.bottom - mark.top
+    if high < height or wide < _MIN_WIDTH or mark.area < area:
+        return True
+    long = max(wide, high)
+    return long >= _LINE_LENGTH and (
+        mark.area / long <= _LINE_WIDTH or mark.area / (wide * high) <= _LINE_SHARE
+    )
+
+
+def _is_mark(mark: _Mark, height: int, area: int) -> bool:
+    """Whether ``mark``, found in a box, is something to read."""
+    wide, high = mark.right - mark.left, mark.bottom - mark.top
+    long, short = max(wide, high), min(wide, high)
+    bar = (
+        long >= _LINE_LENGTH
+        and long >= _BAR_ASPECT * short
+        and mark.area / (wide * high) >= _SOLID
+    )
+    return not (bar or _is_small_or_thin(mark, height, area))
+
+
 def _is_letter(mark: _Mark, labels: NDArray[np.int32]) -> bool:
     """Whether ``mark`` could be a letter, or letters run into one."""
+    if not mark.strong or _is_small_or_thin(mark):
+        return False
     wide, high = mark.right - mark.left, mark.bottom - mark.top
-    if not mark.strong:
-        return False
-    if high < _MIN_HEIGHT or wide < _MIN_WIDTH or mark.area < _MIN_AREA:
-        return False
     long, short = max(wide, high), min(wide, high)
     share = mark.area / (wide * high)
-    if long >= _LINE_LENGTH and (
-        mark.area / long <= _LINE_WIDTH or share <= _LINE_SHARE
-    ):
-        return False
     if long >= _ARC_LENGTH and share <= _ARC_SHARE:
         return False
     if share >= _SOLID and high < _STEM * wide:
@@ -368,10 +414,12 @@ def _runs(
 
 
 def _marks(
-    mask: NDArray[np.bool_], strong: NDArray[np.bool_]
+    mask: NDArray[np.bool_], strong: NDArray[np.bool_] | None = None
 ) -> tuple[list[_Mark], NDArray[np.int32]]:
     """The marks of ``mask``, each strong if a pixel of it is in ``strong``, and
-    the label of the mark each pixel is in, 0 for none."""
+    the label of the mark each pixel is in, 0 for none. Without ``strong``, all
+    are strong."""
+    strong = mask if strong is None else strong
     rows, starts, ends = _runs(mask)
 
     # Union-find over the runs: each run joins the runs of the row above that

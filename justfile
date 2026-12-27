@@ -268,6 +268,15 @@ readme-gifs:
     vhs docs/assets/tapes/parse.tape
     gifsicle --batch -O3 --lossy=50 --colors 64 docs/assets/terminal/check.gif docs/assets/terminal/simulator.gif docs/assets/terminal/contract.gif docs/assets/terminal/parse.gif
 
+# Write the failure set's pages and their answers into a folder
+# (docs/failure-set.md)
+failures-make directory:
+    uv run --locked slm-ocr-bench failures make {{directory}}
+
+# Score a reader's outputs of those pages; no reader is run (docs/failure-set.md)
+failures-score directory *options:
+    @uv run --locked slm-ocr-bench failures score {{directory}} {{options}}
+
 # Draw the accuracy-versus-cost chart and the benchmark page from results/
 bench-chart:
     uv run --locked slm-ocr-bench charts

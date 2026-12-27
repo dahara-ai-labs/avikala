@@ -197,19 +197,22 @@ A failure is never told as empty text. So where something came back with nothing
 
 A blank page is a clean success, as before. Nothing is asked again, and looking for ink changes no request.
 
-**What counts as ink** is evidence of print: two marks of a letter's size and shape side by side on a line, or a word whose letters have run into one, in ink that stands well out from what is around it, dark on light or light on a darker ground. The page image is looked at in grey at about 100 DPI, and one mark alone never counts, whatever it is. Nor do paper and its grain, a faint background or watermark, the show-through of a sheet's other side, a shadow, specks, spots, punched and binder holes, a staple, empty boxes and fields, ruled, dashed, dotted and perforated lines, empty tables and frames, crop and registration marks, corner ornaments, the dark edge a scanner leaves, or what reaches into a margin of 3% of each side.
+**What counts as ink** depends on whether layout detection has found something there. Both rules are guards against a silent loss and not detectors of text. Each looks at the page image in grey at about 100 DPI, at dark ink on a light ground and light on a darker one.
 
-It is a guard against a silent loss and not a detector of text. Where the two pull against each other it prefers not to fail a page with nothing to read, so it misses some things, which are told as blank, as before:
+**In a region**, something has been found, so little ink is enough: any mark as large as small print, unless it is a ruled line. A lone page number, a bullet, a formula's number or a single letter counts. So do marks that are not print, such as a speck, a punched hole, an empty checkbox or the show-through of a sheet's other side. Those fail an element only where layout detection puts a region on them and the recogniser answers it with nothing.
+
+**On a page with no region**, nothing says there is anything to read, so it asks for evidence of print: two marks of a letter's size and shape side by side on a line, or a word whose letters have run into one, in ink that stands well out from what is around it. One mark alone never counts, whatever it is. Nor do paper and its grain, a faint background or watermark, show-through, a shadow, specks, spots, punched and binder holes, a staple, empty boxes and fields, ruled, dashed, dotted and perforated lines, empty tables and frames, crop and registration marks, corner ornaments, the dark edge a scanner leaves, or what reaches into a margin of 3% of each side. Where the two pull against each other it prefers not to fail a page with nothing to read, so such a page is told as blank, as before, when all it holds is:
 
 - a single character on its own, such as a page number of one figure;
-- print that differs little from what is under it, in grey: grey lighter than about 150 of 255, orange, yellow, light blue, white on light grey, or black on a strong red or blue;
-- some print of 5 points and under, and some page numbers set between dashes;
+- pale or light print: grey lighter than about 150 of 255, orange, yellow, light blue, white on light grey, or black on a strong red or blue;
+- print of 5 points and under, at times, or a page number set between dashes;
 - a short word that is underlined, of up to about five letters;
 - print that reaches into the 3% margin;
-- a photograph or a drawing with no lettering, on a page where layout detection finds nothing;
-- ink that layout detection puts in no region, on a page where it finds others.
+- a photograph or a drawing with no lettering.
 
-The other way, a drawing or a stain in several different pieces can count, and now and then a blot with a soft edge, so a page of those on which nothing is found is reported as failed.
+The other way, a drawing or a stain in several different pieces can count, and now and then a blot with a soft edge, and such a page is reported as failed.
+
+Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground, nor ink that layout detection puts in no region on a page where it finds others.
 
 The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
 

@@ -19,6 +19,7 @@ from slm_ocr_bench import (
     runs,
     throughput,
 )
+from slm_ocr_bench.failures import command as failures
 from slm_ocr_bench.results import recorded_command
 
 _PROGRAM = "slm-ocr-bench"
@@ -369,6 +370,32 @@ def _cost(arguments: argparse.Namespace) -> int:
     )
 
 
+def _add_failures(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="action", required=True)
+    purpose = "write each case's document and its answer into a folder"
+    made = actions.add_parser("make", help=purpose, description=purpose)
+    made.add_argument("directory", type=Path, metavar="DIR")
+    purpose = "score a folder of a reader's outputs: <case>.json, .md or .failed"
+    scored = actions.add_parser("score", help=purpose, description=purpose)
+    scored.add_argument("directory", type=Path, metavar="DIR")
+    scored.add_argument(
+        "--all",
+        dest="everything",
+        action="store_true",
+        help="print the expectations that are right too",
+    )
+
+
+def _failures(arguments: argparse.Namespace) -> int:
+    say = _say("failures")
+    directory = cast(Path, arguments.directory)
+    if arguments.action == "make":
+        return failures.make(directory, say)
+    return failures.score_command(
+        directory, say, everything=cast(bool, arguments.everything)
+    )
+
+
 def _draw_charts(root: Path) -> int:
     try:
         written = charts.write(root)
@@ -436,6 +463,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="DIR",
         help="where run directories are kept (default: ~/.cache/slm-ocr/runs)",
     )
+    purpose = "the failure set: our own pages, and what a reader gets wrong on them"
+    failing = commands.add_parser("failures", help=purpose, description=purpose)
+    _add_failures(failing)
     purpose = "draw the charts and the benchmark page"
     charted = commands.add_parser("charts", help=purpose, description=purpose)
     charted.add_argument(
@@ -461,6 +491,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _throughput(arguments, argv)
     if command == "cost":
         return _cost(arguments)
+    if command == "failures":
+        return _failures(arguments)
     return _draw_charts(cast(Path, arguments.root))
 
 
