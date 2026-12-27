@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from slm_ocr.pipeline import numbers
 from slm_ocr.pipeline.numbers import (
     Ambiguous,
     Number,
@@ -170,6 +171,18 @@ def test_the_tables_decimal_mark_settles_an_ambiguous_number(
 
     assert isinstance(number, Number)
     assert str(number.value) == value
+
+
+def test_no_decimal_error_leaves_the_reading_of_a_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Should a form be let through that Decimal refuses.
+    def let_through(body: str) -> tuple[str, None, None]:
+        return "x", None, None
+
+    monkeypatch.setattr(numbers, "_body", let_through)
+
+    assert read_number("314159.2653") is None
 
 
 def column_of(*texts: str, beside: str = "x") -> str:

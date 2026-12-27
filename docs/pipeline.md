@@ -192,6 +192,40 @@ A region whose label mapping has `kind = None` is not sent to the recogniser and
 
 `--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed region and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
+## Tables as a grid, and their checks
+
+Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python:
+
+```python
+from slm_ocr.pipeline.table_check import check_result
+from slm_ocr.pipeline.table_grid import read_table
+
+report = check_result(result)  # a slm_ocr.result.Result
+table = read_table(element.text, element.text_format)  # None if it cannot be read
+```
+
+**A table** (`table_grid.Table`) is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. Rows and columns of the grid count from 0. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`. `numbers.read_number` reads one cell, and `numbers.decimal_mark_of(table, columns)` says which decimal mark those columns show.
+
+**The report** holds `tables` (how many were checked), `not_read` (the IDs of the elements that hold a table that was not), `findings` and `totals`. Rows and columns in both count from 1, and each entry has its `element_id`, `page` and `bounding_box`.
+
+| A finding's field | |
+|---|---|
+| `reason` | The kind: `total_does_not_add_up`, `row_length`, `header_mismatch`, `cut_off`, `span_overlap` or `two_numbers`. |
+| `rows`, `columns` | Where; `columns` is empty for a finding about a row. |
+| `message` | The sentence. It quotes no words of the document. |
+| `expected`, `found` | What would be right, and what is there. |
+
+| A stated total's field | |
+|---|---|
+| `answer` | `holds`, `does_not_hold` (also a finding) or `not_judged`. |
+| `sums` | `rows` for a total of values above or below it, `columns` for one of values beside it. |
+| `row`, `column` | The cell that states it. |
+| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. |
+| `added` | The rows, or columns, of the values in `sum`. |
+| `why_not` | Why it was not judged. |
+
+The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
+
 ## What the Markdown is safe against
 
 Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. They are still elements of the result.

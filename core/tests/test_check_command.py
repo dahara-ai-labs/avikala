@@ -82,7 +82,8 @@ def test_a_total_that_could_not_be_judged_is_listed_only_on_request(
     # A rebate written as a positive figure.
     table = (
         "<table><tr><td>a</td><td>80.00</td></tr><tr><td>b</td><td>10.00</td></tr>"
-        "<tr><td>c</td><td>20.00</td></tr><tr><td>Total</td><td>70.00</td></tr></table>"
+        "<tr><td>Subtotal</td><td>90.00</td></tr><tr><td>c</td><td>20.00</td></tr>"
+        "<tr><td>Total</td><td>70.00</td></tr></table>"
     )
     path = result_file(tmp_path, table)
 
@@ -91,13 +92,14 @@ def test_a_total_that_could_not_be_judged_is_listed_only_on_request(
     assert cli.main(["check", str(path), "--unjudged"]) == 0
     listed = capsys.readouterr()
 
-    assert json.loads(quiet.out)["totals"] == []
+    [held] = json.loads(quiet.out)["totals"]
+    assert held["answer"] == "holds"
     assert quiet.err.endswith("could not be judged: 1\n")
     assert "element p1-1" not in quiet.err
-    [total] = json.loads(listed.out)["totals"]
+    [_, total] = json.loads(listed.out)["totals"]
     assert total["answer"] == "not_judged"
     assert listed.err.splitlines()[0] == (
-        "page 1, element p1-1: the total in row 4, column 2 could not be judged: "
+        "page 1, element p1-1: the total in row 5, column 2 could not be judged: "
         f"{total['why_not']}."
     )
 

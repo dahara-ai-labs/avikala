@@ -629,6 +629,39 @@ def test_a_note_row_narrower_than_the_table() -> None:
     assert reasons(html) == []
 
 
+def test_two_values_taken_from_a_total_explain_it() -> None:
+    html = table_of("a|500.00", "b|400.00", "c|30.00", "d|20.00", "Total|850.00")
+
+    [total] = checked(html).totals
+    assert total.why_not is not None
+    assert total.why_not.startswith("one or two of the values")
+
+
+def test_a_total_that_is_one_value_of_its_row_times_another_is_not_judged() -> None:
+    html = table_of("a|1|2|3", "b|4|5|9", "c|6|7|42", head="x|A|B|Total")
+
+    total = checked(html).totals[-1]
+    assert total.why_not == "it is one value of the row times another"
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        # A label, or a cell, longer than any that is one.
+        table_of("a|1", "b|2", "Total " + "x" * 100 + "|9"),
+        table_of("a|1.00", "b|2.00", "c|" + "3.00 " * 30),
+        # Rows of no common length, none of them with a number.
+        table_of("a|b", "c|d|e", "f|g|h|i"),
+        # A title over part of the headings, two columns out.
+        "<table><tr><th>a</th><th>b</th></tr><tr><th>c</th><th>d</th><th>e</th>"
+        "<th>f</th></tr><tr><td>g</td><td>1</td><td>2</td><td>3</td></tr>"
+        "<tr><td>h</td><td>1</td><td>2</td><td>3</td></tr></table>",
+    ],
+)
+def test_what_is_left_alone(html: str) -> None:
+    assert checked(html) == TableChecked(findings=(), totals=())
+
+
 def test_a_span_over_a_cell_from_above_is_a_finding() -> None:
     html = (
         "<table><tr><td>x</td><td rowspan='2'>b</td></tr>"
