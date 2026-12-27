@@ -8,7 +8,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from slm_ocr_bench import datasets
 from slm_ocr_bench.blind import METHOD, convert, count, draw, materials, offline
@@ -16,6 +16,16 @@ from slm_ocr_bench.blind import METHOD, convert, count, draw, materials, offline
 _READINGS = TypeAdapter(list[count.Reading])
 _LABELS = TypeAdapter(list[count.PageLabels])
 _REGIONS = TypeAdapter(list[count.Region])
+
+
+class Reader(BaseModel):
+    """Who or what did a reading, kept beside it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reader: str
+    # For software, its version and settings; empty for a person.
+    settings: str
 
 
 def scorer_manifest() -> datasets.Manifest:
@@ -100,23 +110,53 @@ def _scorer_model(arguments: argparse.Namespace) -> Any:
     return {"downloaded": fetched.downloaded, "kept": fetched.kept}
 
 
-def _count(arguments: argparse.Namespace) -> Any:
-    run: Path = arguments.run
-    key = _load(run / "key.json")
+def _reading(
+    run: Path, folder: Path
+) -> tuple[Reader, dict[str, dict[str, list[count.Fault]]]]:
+    """Who read, from ``folder/reader.json``, and what they found, from every
+    other JSON file there."""
+    reader = Reader.model_validate_json((folder / "reader.json").read_bytes())
     readings = [
         reading
-        for path in sorted((run / "findings").glob("*.json"))
+        for path in sorted(folder.glob("*.json"))
+        if path.name != "reader.json"
         for reading in _READINGS.validate_json(path.read_bytes())
     ]
-    units = {
-        page: len(_load(run / "content" / f"{page}.json")["units"]) for page in key
+    key = _load(run / "key.json")["pages"]
+    return reader, count.by_converter(key, readings)
+
+
+def _units(run: Path, pages: Sequence[str]) -> dict[str, list[str]]:
+    return {
+        page: [
+            u.get("id", "") for u in _load(run / "content" / f"{page}.json")["units"]
+        ]
+        for page in pages
     }
-    return count.compare(
-        count.by_converter(key, readings),
-        units,
+
+
+def _count(arguments: argparse.Namespace) -> Any:
+    run: Path = arguments.run
+    folders: list[Path] = arguments.findings or [run / "findings"]
+    reader, readings = _reading(run, folders[0])
+    units = _units(run, list(readings))
+    figures = count.compare(
+        readings,
+        {page: len(held) for page, held in units.items()},
         against=arguments.against,
         draws=arguments.draws,
     )
+    return {"reader": reader.model_dump(), **figures}
+
+
+def _agreement(arguments: argparse.Namespace) -> Any:
+    if len(arguments.findings or []) != 2:
+        sys.exit("agreement is between two readings: give --findings twice")
+    (first, a), (second, b) = (_reading(arguments.run, f) for f in arguments.findings)
+    return {
+        "readers": [first.reader, second.reader],
+        **count.agreement(a, b, _units(arguments.run, list(a))),
+    }
 
 
 def _count_regions(arguments: argparse.Namespace) -> Any:
@@ -130,6 +170,7 @@ def _count_regions(arguments: argparse.Namespace) -> Any:
             for region in page.regions:
                 labels[f"{index[page.page]}#{region.i}"] = region.v
     scores = _load(run / "scores.json")
+    silent = _load(run / "silent.json")
     figures = count.region_figures(
         list(index.values()),
         _REGIONS.validate_json((run / "regions.json").read_bytes()),
@@ -144,6 +185,7 @@ def _count_regions(arguments: argparse.Namespace) -> Any:
     }
     return {
         **figures,
+        "pages_with_no_result": sum(s["what"] == "no result" for s in silent),
         "outside_regions": {
             "losses": sum(outside.values()),
             "pages": sum(n > 0 for n in outside.values()),
@@ -183,7 +225,7 @@ def _parser() -> argparse.ArgumentParser:
     hidden.add_argument(
         "--output", action="append", required=True, metavar="NAME=FOLDER"
     )
-    hidden.add_argument("--seed", type=int, default=materials.HIDE_SEED)
+    hidden.add_argument("--seed", type=int, help="only to repeat a run's key")
 
     cut = step("regions", _regions, "number and cut out our pipeline's regions")
     cut.add_argument("--parsed", type=Path, required=True)
@@ -199,6 +241,10 @@ def _parser() -> argparse.ArgumentParser:
 
     counted = step("count", _count, "the figures of the readings")
     counted.add_argument("--against", action="append", default=[], metavar="NAME")
+    agreed = step("agreement", _agreement, "how far two readings agree")
+    agreed.add_argument("--run", type=Path, required=True)
+    for added in (counted, agreed):
+        added.add_argument("--findings", type=Path, action="append", metavar="FOLDER")
     scored = step("count-regions", _count_regions, "the figures of the scores")
     for added, draws in ((counted, 20000), (scored, 4000)):
         added.add_argument("--run", type=Path, required=True)

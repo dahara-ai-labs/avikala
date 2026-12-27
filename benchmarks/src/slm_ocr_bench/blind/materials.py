@@ -6,6 +6,7 @@ import html
 import json
 import random
 import re
+import secrets
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict
@@ -16,7 +17,6 @@ from slm_ocr.pipeline.documents import DocumentConfig, open_document
 from slm_ocr.result import Element, ElementStatus, ElementType, Result
 from slm_ocr_bench.blind.convert import output_base, suffixed
 
-HIDE_SEED = 20261229
 REGION_SEED = 20261230
 _LETTERS = "XYZUVWRST"
 _FURNITURE = {ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER, ElementType.PAGE_NUMBER}
@@ -40,8 +40,15 @@ class Side(TypedDict):
     outputs: dict[str, str]
 
 
+class Key(TypedDict):
+    """What says whose each output is, and the seed that drew it."""
+
+    seed: int
+    pages: dict[str, Side]
+
+
 def assign_sides(
-    pages: Sequence[str], converters: Sequence[str], *, seed: int = HIDE_SEED
+    pages: Sequence[str], converters: Sequence[str], *, seed: int
 ) -> dict[str, Side]:
     """The pages in a hidden order, and for each page which letter is whose."""
     rng = random.Random(seed)  # noqa: S311 - repeatable, not a secret
@@ -67,11 +74,14 @@ def hide(
     pdfs: Path,
     run: Path,
     *,
-    seed: int = HIDE_SEED,
+    seed: int | None = None,
 ) -> list[tuple[str, str]]:
     """Write ``run/reader/`` for the reader and ``run/key.json``, which the reader
     is not given. ``outputs`` is each converter's folder of Markdown. Returns the
-    converters and pages with no output, which the reader is given as empty."""
+    converters and pages with no output, which the reader is given as empty.
+
+    The seed is drawn afresh unless one is given to repeat a run: with a seed in
+    the repository, anybody who read it could work the letters out."""
     if len(outputs) > len(_LETTERS):
         raise ValueError(f"at most {len(_LETTERS)} converters")
     key_file = run / "key.json"
@@ -81,6 +91,7 @@ def hide(
     reader = run / "reader"
     reader.mkdir(parents=True, exist_ok=True)
     missing: list[tuple[str, str]] = []
+    seed = secrets.randbits(63) if seed is None else seed
     key = assign_sides(pages, list(outputs), seed=seed)
     for number, side in key.items():
         page = side["page"]
@@ -95,7 +106,8 @@ def hide(
             (reader / f"{number}.{letter}.md").write_text(
                 neutral_markdown(text), "utf-8"
             )
-    key_file.write_text(json.dumps(key, indent=1), "utf-8")
+    held = Key(seed=seed, pages=key)
+    key_file.write_text(json.dumps(held, indent=1), "utf-8")
     return missing
 
 
@@ -159,29 +171,38 @@ def region_materials(
             draw.rectangle(box, outline=(220, 0, 0), width=3)
             label_at = (box[0] + 2, max(box[1] - 20, 0))
             draw.text(label_at, str(k), fill=(220, 0, 0), font=font)
-            text = element.text or ""
-            if not text.strip():
-                if "EMPTY TEXT" in listing[-1]:
-                    what = f"region {k} ({element.type.value}) has empty text"
-                    silent.append({"page": page, "what": what})
-                continue
-            if box[2] - box[0] <= 2 or box[3] - box[1] <= 2:
-                continue
-            crop = crops / f"{page.removesuffix('.pdf').replace('/', '__')}__{k}.png"
-            picture.crop(box).save(crop)
             kind = element.type
-            category = kind.value if kind.value in ("table", "formula") else "text"
-            regions.append(
-                {
-                    "key": f"{page}#{k}",
-                    "page": page,
-                    "type": kind.value,
-                    "furniture": kind in _FURNITURE,
-                    "category": category,
-                    "text": text,
-                    "crop": str(crop.resolve()),
-                }
-            )
+            text = element.text or ""
+            succeeded = element.status is ElementStatus.SUCCEEDED
+            if succeeded and not text.strip():
+                # A figure with nothing written is as it should be.
+                if kind is ElementType.FIGURE:
+                    continue
+                what = f"region {k} ({kind.value}) has empty text"
+                silent.append({"page": page, "what": what})
+            region: dict[str, object] = {
+                "key": f"{page}#{k}",
+                "page": page,
+                "type": kind.value,
+                "furniture": kind in _FURNITURE,
+            }
+            regions.append(region)
+            if not succeeded:
+                region["unscorable"] = "failed"
+            elif not text.strip():
+                region["unscorable"] = "no text"
+            elif box[2] - box[0] <= 2 or box[3] - box[1] <= 2:
+                region["unscorable"] = "box too small"
+            else:
+                crop = (
+                    crops / f"{page.removesuffix('.pdf').replace('/', '__')}__{k}.png"
+                )
+                picture.crop(box).save(crop)
+                region["category"] = (
+                    kind.value if kind.value in ("table", "formula") else "text"
+                )
+                region["text"] = text
+                region["crop"] = str(crop.resolve())
         boxed.thumbnail((2000, 2000))
         boxed.save(boxes / f"{number}.png")
         picture.save(boxes / f"{number}_clean.png")

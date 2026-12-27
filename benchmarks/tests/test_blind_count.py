@@ -118,6 +118,16 @@ def test_readings_are_matched_to_converters_by_the_key() -> None:
         count.by_converter(key, [reading])
 
 
+def test_the_bootstrap_of_an_even_share_is_the_known_interval() -> None:
+    rows = [1] * 50 + [0] * 50
+
+    low, high = count.bootstrap(rows, lambda s: 100 * sum(s) / len(s), draws=4000)
+
+    # The normal approximation of 50 of 100 gives 40.2 to 59.8.
+    assert 39 <= low <= 41
+    assert 59 <= high <= 61
+
+
 def test_auroc_is_one_when_every_wrong_region_scores_lower() -> None:
     assert count.auroc([0.1, 0.2], [0.8, 0.9]) == 1.0
     assert count.auroc([0.9], [0.1]) == 0.0
@@ -150,6 +160,7 @@ def test_region_figures_count_what_is_left_out_and_what_is_flagged() -> None:
         "cannot tell": 1,
         "not labelled": 1,
     }
+    assert figures["wrong_not_scored"] == 0
     assert figures["auroc"] == 1.0
     (flag,) = figures["flags"]
     assert (flag["flagged"], flag["wrong_found"], flag["recall_percent"]) == (1, 1, 100)

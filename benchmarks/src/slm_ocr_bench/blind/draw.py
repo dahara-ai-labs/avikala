@@ -9,7 +9,7 @@ from slm_ocr_bench.datasets import Manifest
 
 # Where the manifest keeps the pages; a list names a page from here.
 PDFS = "bench_data/pdfs/"
-FIRST_SEED = 20261227
+SET_ASIDE_SEED = 20261227
 NEW_SEED = 20261228
 
 
@@ -35,20 +35,14 @@ def allocate(count: int, sizes: Mapping[str, int]) -> dict[str, int]:
     return shares
 
 
-def draw_first(
-    pages: Mapping[str, Sequence[str]], *, seed: int = FIRST_SEED
-) -> tuple[list[str], list[str]]:
-    """200 pages in proportion to the categories: 50 to build on, 150 to test on."""
-    drawn = allocate(200, {name: len(held) for name, held in pages.items()})
-    build_share = allocate(50, drawn)
+def set_aside(
+    pages: Mapping[str, Sequence[str]], *, seed: int = SET_ASIDE_SEED
+) -> set[str]:
+    """200 pages in proportion to the categories, drawn beforehand and kept out
+    of the comparison."""
+    shares = allocate(200, {name: len(held) for name, held in pages.items()})
     rng = random.Random(seed)  # noqa: S311 - a repeatable draw
-    build: list[str] = []
-    test: list[str] = []
-    for name, held in pages.items():
-        picked = rng.sample(held, drawn[name])
-        build += picked[: build_share[name]]
-        test += picked[build_share[name] :]
-    return sorted(build), sorted(test)
+    return {p for name, held in pages.items() for p in rng.sample(held, shares[name])}
 
 
 def draw_unused(
@@ -69,14 +63,7 @@ def draw_unused(
 
 def draw_lists(pages: Mapping[str, Sequence[str]]) -> dict[str, list[str]]:
     """The committed page lists."""
-    build, test = draw_first(pages)
-    read = random.Random(FIRST_SEED + 1).sample(test, 25)  # noqa: S311
-    return {
-        "build50": build,
-        "test150": test,
-        "read25": sorted(read),
-        "new25": draw_unused(pages, set(build) | set(test)),
-    }
+    return {"new25": draw_unused(pages, set_aside(pages))}
 
 
 def read_list(path: Path) -> list[str]:

@@ -19,16 +19,13 @@ def test_a_share_is_in_proportion_and_adds_up_to_the_count() -> None:
     assert draw.allocate(10, {"c": 1, "b": 1, "a": 1}) == {"c": 3, "b": 3, "a": 4}
 
 
-def test_the_lists_have_their_sizes_and_share_no_page_they_should_not() -> None:
-    lists = draw.draw_lists(_MADE_UP)
+def test_the_list_leaves_out_the_pages_set_aside() -> None:
+    aside = draw.set_aside(_MADE_UP)
+    listed = draw.draw_lists(_MADE_UP)["new25"]
 
-    build, test = set(lists["build50"]), set(lists["test150"])
-    assert (len(build), len(test)) == (50, 150)
-    assert not build & test
-    assert len(lists["read25"]) == 25
-    assert set(lists["read25"]) <= test
-    assert len(lists["new25"]) == 25
-    assert not set(lists["new25"]) & (build | test)
+    assert len(aside) == 200
+    assert len(listed) == 25
+    assert not set(listed) & aside
 
 
 def test_the_same_seeds_give_the_same_pages() -> None:
@@ -45,13 +42,14 @@ def test_a_category_with_too_few_unused_pages_is_refused() -> None:
         draw.draw_unused(_MADE_UP, used, seed=1)
 
 
-@pytest.mark.parametrize("name", ["build50", "test150", "read25", "new25"])
-def test_a_committed_list_is_what_the_draw_gives(name: str) -> None:
+def test_the_committed_list_is_what_the_draw_gives() -> None:
     pages = draw.pages_by_category(load_manifest("olmocrbench"))
 
-    committed = draw.read_list(METHOD / "pages" / f"{name}.txt")
+    committed = {path.stem for path in (METHOD / "pages").iterdir()}
 
-    assert committed == draw.draw_lists(pages)[name]
+    assert committed == {"new25"}
+    listed = draw.read_list(METHOD / "pages" / "new25.txt")
+    assert listed == draw.draw_lists(pages)["new25"]
 
 
 def test_a_list_is_read_one_page_a_line(tmp_path: Path) -> None:

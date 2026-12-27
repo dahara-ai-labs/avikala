@@ -67,3 +67,18 @@ def test_the_compared_converter_writes_where_the_harness_reads() -> None:
     docling = _driver("docling")
 
     assert docling.output_base(Path("out"), "a/b.c.pdf") == Path("out/a/b.c")
+
+
+def test_a_model_that_is_not_the_pinned_one_is_refused(tmp_path: Path) -> None:
+    docling = _driver("docling")
+    held = tmp_path / "model.onnx"
+    held.write_bytes(b"other")
+    ocr = {"model.onnx": "0" * 64}
+
+    with pytest.raises(docling.PinError, match=r"model\.onnx"):
+        docling.check_files(tmp_path, ocr)
+    with pytest.raises(docling.PinError, match=r"missing\.onnx"):
+        docling.check_files(tmp_path, {"missing.onnx": "0" * 64})
+    with pytest.raises(docling.PinError, match="commit"):
+        docling.check_commit(Path("snapshots/abc"), "def")
+    docling.check_commit(Path("snapshots/abc"), "abc")

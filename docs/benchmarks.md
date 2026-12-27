@@ -435,7 +435,7 @@ It stands beside the computed figure and never takes its place.
 
 | Tool | Licence | Notable dependencies and their licences |
 | --- | --- | --- |
-| Docling 2.159.2 (`benchmarks/envs/docling`) | MIT | PyTorch and torchvision (BSD), transformers (Apache-2.0), ONNX Runtime (MIT), RapidOCR (Apache-2.0), opencv-python-headless (Apache-2.0; its wheel carries FFmpeg under the LGPL), certifi and tqdm (MPL-2.0). Its models: `docling-project/docling-layout-heron` (Apache-2.0) and `docling-project/docling-models` (CDLA-Permissive-2.0 and Apache-2.0) |
+| Docling 2.159.2 (`benchmarks/envs/docling`) | MIT | PyTorch and torchvision (BSD), transformers (Apache-2.0), ONNX Runtime (MIT), RapidOCR (Apache-2.0), opencv-python-headless (Apache-2.0; its wheel carries FFmpeg under the LGPL), Shapely (BSD-3-Clause; its wheel carries GEOS under the LGPL-2.1), certifi and tqdm (MPL-2.0). On Linux the lock also brings NVIDIA's CUDA libraries, under NVIDIA's licences. Its models: `docling-project/docling-layout-heron` (Apache-2.0), `docling-project/docling-models` (CDLA-Permissive-2.0 and Apache-2.0), and the PP-OCR models RapidOCR fetches, by PaddlePaddle (Apache-2.0) |
 | MiniCPM-OCR Jev's weights and render code (`benchmarks/envs/jev`) | Apache-2.0 | llama.cpp (MIT), Playwright (Apache-2.0) with its Chromium (BSD-3-Clause and the licences of its parts), Python-Markdown (BSD-3-Clause), Pillow (MIT-CMU), KaTeX (MIT) |
 
 ## Known advisories in benchmark environments

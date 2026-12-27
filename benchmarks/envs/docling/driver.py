@@ -6,17 +6,18 @@ the repository imports nothing of Docling.
 
     driver.py --pages LIST --pdfs DIR --out DIR
 
-The layout model is held to the revision of the first run; Docling itself holds
-its table model to a tag. The first run of this file downloads the models; set
+The models are held to those of ``pins.json``, and a run stops if one of them is
+not. The first run of this file downloads the models; set
 HF_HUB_OFFLINE=1 and run it under the comparison's network rule after that.
 """
 
 import argparse
+import hashlib
 import importlib
 import json
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,45 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["DO_NOT_TRACK"] = "1"
 
-# docling-project/docling-layout-heron
-LAYOUT_REVISION = "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8"
+# The models' commits and the OCR model files' SHA-256.
+_PINS = json.loads(Path(__file__).with_name("pins.json").read_text("utf-8"))
+LAYOUT_REVISION: str = _PINS["layout"]["commit"]
+
+
+class PinError(Exception):
+    """A model that is not the pinned one."""
+
+
+def check_files(folder: Path, pins: Mapping[str, str]) -> None:
+    for name, sha256 in pins.items():
+        path = folder / name
+        if not path.is_file():
+            raise PinError(f"{name} is missing from {folder}")
+        found = hashlib.sha256(path.read_bytes()).hexdigest()
+        if found != sha256:
+            raise PinError(f"{name} has SHA-256 {found}, not {sha256}")
+
+
+def check_commit(snapshot: Path, commit: str) -> None:
+    """A Hub snapshot's folder is named by its commit."""
+    if snapshot.name != commit:
+        raise PinError(f"{snapshot} is not at commit {commit}")
+
+
+def _check_models(converter: Any) -> None:
+    """The layout model is asked for by commit; the table model is held by
+    Docling to a tag, and the OCR files come with RapidOCR, so both are checked
+    once they are loaded."""
+    base = importlib.import_module("docling.datamodel.base_models")
+    converter.initialize_pipeline(base.InputFormat.PDF)
+    hub = importlib.import_module("huggingface_hub")
+    table = _PINS["table"]
+    held = hub.snapshot_download(
+        table["repository"], revision=table["tag"], local_files_only=True
+    )
+    check_commit(Path(held), table["commit"])
+    rapidocr = importlib.import_module("rapidocr")
+    check_files(Path(str(rapidocr.__file__)).parent / "models", _PINS["ocr"])
 
 
 def output_base(folder: Path, page: str) -> Path:
@@ -50,6 +88,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args(argv)
     converter = _converter()
+    _check_models(converter)
     for page in arguments.pages.read_text("utf-8").split():
         base = output_base(arguments.out, page)
         record = base.parent / f"{base.name}.meta.json"

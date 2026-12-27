@@ -1,6 +1,6 @@
 # Rules of the blind page comparison
 
-Fixed on 2026-12-27, before any output of the pages they govern had been produced or looked at. What rested on an earlier test's findings is left out here: a secondary question about faults already known, and the further pages it brought into the region scoring.
+Fixed on 2026-12-27, before any output of the pages they govern had been produced or looked at. A list of further pages may be chosen beforehand for a stated reason, which is recorded with the run.
 
 ## What counts as a loss or change
 
@@ -22,8 +22,6 @@ The reader is told only that converters X and Y wrote the outputs; which is whic
 
 A second figure: the share of content units with a fault. The content list is made for each page from the page picture alone, and the reader judges every output against it.
 
-Secondary: our pipeline's own losses on the pages of `pages/read25.txt`, from a fresh blind full read.
-
 ## Question 2: does the picture model catch what is wrong?
 
 Every region of our pipeline's output that has text is scored. A second, separate reader labels each region wrong or right by looking at the page, without seeing any score (the rules above, applied inside the region).
@@ -33,3 +31,10 @@ Reported: of the wrong regions, the share that falls among the 5 %, 10 % and 20 
 ## Question 3
 
 Seconds a page for each part, as a guide only.
+
+## Added 2026-12-27, after the first run
+
+- Question 2 is asked of the pages of `pages/new25.txt`, with any further list chosen beforehand for a stated reason: the lists given to `regions`.
+- With several comparisons in one reading, "better" goes by the interval adjusted for their number (Bonferroni), and the 95 % interval is shown beside it.
+- A region the pipeline failed, or gave no text, has no score. It is counted and reported by its label, and counts as not caught in the share of all wrong regions.
+- Two readers read independently where they can, each all the outputs of its pages, and how far they agree is reported.

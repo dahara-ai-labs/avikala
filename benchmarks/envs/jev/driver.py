@@ -233,7 +233,7 @@ async def score(files: Path, engine_url: str, run: Path) -> None:
     done: dict[str, dict[str, Any]] = {entry["key"]: entry for entry in held}
     async with Renderer(files) as renderer:
         for n, region in enumerate(regions, 1):
-            if region["key"] in done:
+            if region["key"] in done or "crop" not in region:
                 continue
             entry: dict[str, Any] = {"key": region["key"]}
             started = time.perf_counter()

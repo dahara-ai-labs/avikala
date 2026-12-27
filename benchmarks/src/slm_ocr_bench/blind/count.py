@@ -58,6 +58,8 @@ class Region(BaseModel):
     page: str
     type: str
     furniture: bool
+    # Why it has no crop to score: the pipeline failed it, or it holds nothing.
+    unscorable: str | None = None
 
 
 class Label(BaseModel):
@@ -301,6 +303,66 @@ def compare(
     )
 
 
+class Agreement(TypedDict):
+    judged: int
+    agreement_percent: float
+    # Cohen's kappa; None where either reader gave every item the same verdict.
+    kappa: float | None
+
+
+class Agreements(TypedDict):
+    # Over each page's outputs: did the reader find a loss in it.
+    has_a_loss: Agreement
+    # Over each output's content units: did the reader find it faulty.
+    faulty_unit: Agreement
+    # Each converter's losses per 100 pages, by the first and the second reading.
+    per_100_pages: dict[str, tuple[float, float]]
+
+
+def _agreement(pairs: Sequence[tuple[bool, bool]]) -> Agreement:
+    total = len(pairs)
+    same = sum(a == b for a, b in pairs) / total
+    first = sum(a for a, _ in pairs) / total
+    second = sum(b for _, b in pairs) / total
+    by_chance = first * second + (1 - first) * (1 - second)
+    kappa = None if by_chance == 1 else (same - by_chance) / (1 - by_chance)
+    return Agreement(judged=total, agreement_percent=100 * same, kappa=kappa)
+
+
+def _faulty_units(faults: Sequence[Fault]) -> set[str]:
+    return {u for f in faults if f.kind not in _NOT_LOSSES for u in f.units}
+
+
+def agreement(
+    first: Mapping[str, Mapping[str, Sequence[Fault]]],
+    second: Mapping[str, Mapping[str, Sequence[Fault]]],
+    units: Mapping[str, Sequence[str]],
+) -> Agreements:
+    """How far two independent readings of the same outputs agree."""
+    read = [(page, name) for page in sorted(first) for name in sorted(first[page])]
+    losses = [
+        (page_counts(first[p][n])[0] > 0, page_counts(second[p][n])[0] > 0)
+        for p, n in read
+    ]
+    judged: list[tuple[bool, bool]] = []
+    for page, name in read:
+        a = _faulty_units(first[page][name])
+        b = _faulty_units(second[page][name])
+        judged += [(unit in a, unit in b) for unit in units[page]]
+    names = sorted({name for _, name in read})
+
+    def per_100(
+        reading: Mapping[str, Mapping[str, Sequence[Fault]]], name: str
+    ) -> float:
+        return 100 * sum(page_counts(reading[p][name])[0] for p in first) / len(first)
+
+    return Agreements(
+        has_a_loss=_agreement(losses),
+        faulty_unit=_agreement(judged),
+        per_100_pages={n: (per_100(first, n), per_100(second, n)) for n in names},
+    )
+
+
 def auroc(wrong: Sequence[float], right: Sequence[float]) -> float | None:
     """The chance that a wrong region scores below a right one; a tie is half."""
     if not wrong or not right:
@@ -315,6 +377,8 @@ class Flag(TypedDict):
     wrong_found: int
     recall_percent: float
     recall_95: tuple[float, float]
+    # Of all the wrong regions, those with no score among them.
+    recall_of_all_wrong_percent: float
     precision_percent: float
     flags_per_clean_page: float
 
@@ -324,6 +388,8 @@ class RegionFigures(TypedDict):
     clean_pages: int
     regions: int
     wrong: int
+    # Labelled wrong and with no score: not caught by any budget.
+    wrong_not_scored: int
     left_out: dict[str, int]
     flags: list[Flag]
     auroc: float | None
@@ -357,10 +423,14 @@ def region_figures(
         elif label == "cannot-tell":
             left_out["cannot tell"] += 1
         elif score is None:
-            left_out["not scored"] += 1
+            left_out[f"not scored, labelled {label}"] += 1
         else:
             scored = (score, label == "wrong", region.page, region.type)
             by_page[region.page].append(scored)
+    unmatched = len(set(labels) - {region.key for region in regions})
+    if unmatched:
+        left_out["label with no region"] = unmatched
+    unscored = left_out["not scored, labelled wrong"]
     rows = list(by_page.values())
     flat = [region for row in rows for region in row]
     wrong = sum(r[1] for r in flat)
@@ -385,6 +455,9 @@ def region_figures(
             wrong_found=hit,
             recall_percent=recall(rows, budget),
             recall_95=bootstrap(rows, lambda s: recall(s, budget), draws=draws),
+            recall_of_all_wrong_percent=(
+                100 * hit / (wrong + unscored) if wrong + unscored else 0.0
+            ),
             precision_percent=100 * hit / len(flagged),
             flags_per_clean_page=on_clean / max(len(clean), 1),
         )
@@ -397,7 +470,8 @@ def region_figures(
         clean_pages=len(clean),
         regions=len(flat),
         wrong=wrong,
-        left_out=dict(left_out),
+        wrong_not_scored=unscored,
+        left_out=dict(+left_out),
         flags=[flag(budget) for budget in budgets] if flat else [],
         auroc=of(flat),
         auroc_by_type={

@@ -65,7 +65,8 @@ def test_hiding_gives_the_reader_pictures_and_unnamed_outputs(tmp_path: Path) ->
         f"{n:02}{end}" for n in range(1, 7) for end in (".X.md", ".Y.md", ".png")
     ]
     key = json.loads((run / "key.json").read_text())
-    for number, entry in key.items():
+    assert key["seed"] == 3
+    for number, entry in key["pages"].items():
         for letter, converter in entry["outputs"].items():
             text = (run / "reader" / f"{number}.{letter}.md").read_text()
             if (converter, entry["page"]) == ("beta", _PAGES[0]):
@@ -82,6 +83,28 @@ def test_a_key_is_not_drawn_again_over_readings(tmp_path: Path) -> None:
 
     with pytest.raises(FileExistsError):
         materials.hide(_PAGES, outputs, pdfs, run, seed=4)
+
+
+def test_each_run_draws_its_own_secret_seed(tmp_path: Path) -> None:
+    pdfs = tmp_path / "pdfs"
+    _pdfs(pdfs)
+    outputs = {
+        "alpha": _outputs(tmp_path / "alpha", "one"),
+        "beta": _outputs(tmp_path / "beta", "two"),
+    }
+
+    materials.hide(_PAGES, outputs, pdfs, tmp_path / "first")
+    materials.hide(_PAGES, outputs, pdfs, tmp_path / "second")
+
+    first, second = (
+        json.loads((tmp_path / name / "key.json").read_text())
+        for name in ("first", "second")
+    )
+    assert first["seed"] != second["seed"]
+    # The key is not among what the reader is handed.
+    assert not list((tmp_path / "first" / "reader").glob("*key*"))
+    again = materials.assign_sides(_PAGES, ["alpha", "beta"], seed=first["seed"])
+    assert again == first["pages"]
 
 
 def _result(elements: list[dict[str, object]], markdown: str) -> str:
@@ -128,11 +151,14 @@ def test_regions_are_numbered_cut_out_and_listed(tmp_path: Path) -> None:
     silent = materials.region_materials(_PAGES[:3], parsed, pdfs, run, seed=1)
 
     regions = json.loads((run / "regions.json").read_text())
-    assert [(r["type"], r["furniture"]) for r in regions] == [
-        ("paragraph", False),
-        ("page_footer", True),
+    assert [(r["type"], r.get("unscorable")) for r in regions] == [
+        ("paragraph", None),
+        ("page_footer", None),
+        ("paragraph", "failed"),
+        ("paragraph", "no text"),
     ]
-    assert all(Path(r["crop"]).is_file() for r in regions)
+    assert all(Path(r["crop"]).is_file() for r in regions[:2])
+    assert not any("crop" in r for r in regions[2:])
     index = json.loads((run / "index.json").read_text())
     numbers = {page: n for n, page in index.items()}
     listing = (run / "boxed" / f"{numbers[_PAGES[0]]}.regions.txt").read_text()
