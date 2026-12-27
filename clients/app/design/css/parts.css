@@ -69,7 +69,7 @@ svg.icon { width: 16px; height: 16px; flex: none; display: block; overflow: visi
 .read .nothing { display: inline-flex; gap: 8px; align-items: center; color: var(--ink-2); font-size: var(--text-m); }
 
 .frame { overflow-x: auto; max-width: 100%; border-block: 2px solid var(--ink); }
-.read table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--text-m); font-variant-numeric: tabular-nums lining-nums; }
+.read table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 1rem; font-variant-numeric: tabular-nums lining-nums; }
 .read th, .read td {
   position: relative; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line);
   vertical-align: baseline; cursor: default; white-space: nowrap;

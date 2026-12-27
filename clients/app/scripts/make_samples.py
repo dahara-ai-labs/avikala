@@ -1092,7 +1092,11 @@ def delivery() -> list[Page]:
         total += sacks * each
         rows.append([goods, str(sacks), str(each), str(sacks * each)])
     rows.append(["Total", "25", "", str(total)])
-    with page.region("table", "table", [grid(rows)]):
+    read = [list(row) for row in rows]
+    # PLANTED: an 8 read as a 3, above a total that the table states itself.
+    wrong = next(i for i, row in enumerate(read) if row[0] == "Rye, light")
+    read[wrong][3] = "43"
+    with page.region("table", "table", [grid(read)]) as table:
         draw_table(
             page,
             x,
@@ -1105,6 +1109,18 @@ def delivery() -> list[Page]:
             bold="typed-bold",
             strong=(len(rows) - 1,),
         )
+    page.find(
+        "tables",
+        "does_not_add_up",
+        "The total is stated as 572, and the rows above it add up to 567. A figure "
+        "above may have been misread, or the page may itself be wrong.",
+        element=table,
+        block=1,
+        rows=[len(rows)],
+        columns=[4],
+        found="572",
+        expected="567",
+    )
     # PLANTED: a part under a stain.
     with page.region(
         "paragraph",
@@ -1163,11 +1179,16 @@ def _turn(
     )
 
 
-def _scan(pages: Sequence[Page]) -> bytes:
-    """The page as a scanner made it: askew, stained, noisy and on its side."""
+def askew(pages: Sequence[Page]) -> Image.Image:
+    """The page as it lay on the scanner, before anything else befell it."""
     with closing(pdfium.PdfDocument(write_pdf(pages))) as pdf:
         clean = pdf[0].render(scale=150 / 72).to_pil().convert("L")
-    paper = clean.rotate(SKEW, resample=Image.Resampling.BICUBIC, fillcolor=255)
+    return clean.rotate(SKEW, resample=Image.Resampling.BICUBIC, fillcolor=255)
+
+
+def _scan(pages: Sequence[Page]) -> bytes:
+    """The page as a scanner made it: askew, stained, noisy and on its side."""
+    paper = askew(pages)
     width, height = paper.size
     shade = random.Random(14)  # noqa: S311 - the same noise each time
     noise = Image.frombytes(
@@ -1389,12 +1410,13 @@ def corrections(document: bytes, files: dict[str, Json]) -> Json:
         to_json(value) for name, value in files.items() if name.startswith("pages/")
     ]
     digit = files["pages/1.json"]["findings"][0]
+    lost = files["pages/2.json"]["findings"][0]
     failed = files["pages/3.json"]["findings"][-1]
     return {
         "schema_version": "1.0.0",
         "document": f"sha256:{hashlib.sha256(document).hexdigest()}",
         "result": f"sha256:{hashlib.sha256(''.join(pages).encode()).hexdigest()}",
-        "revision": 2,
+        "revision": 3,
         "corrections": [
             {
                 "place": {
@@ -1406,6 +1428,22 @@ def corrections(document: bytes, files: dict[str, Json]) -> Json:
                 "read": digit["found"],
                 "now": digit["expected"],
                 "at": "2026-12-27T18:12:00Z",
+            },
+            {
+                "row_added": {
+                    "id": "a1",
+                    "element": lost["element"],
+                    "block": 1,
+                    "before": lost["rows"][0],
+                },
+                "now": [
+                    "18 Mar",
+                    "Paper bags, Wick Packaging",
+                    "96.35",
+                    "",
+                    "5,528.88",
+                ],
+                "at": "2026-12-27T18:12:40Z",
             },
             {"finding": failed["id"], "looked_at": True, "at": "2026-12-27T18:13:10Z"},
         ],

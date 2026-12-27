@@ -3,7 +3,8 @@
     just app-design
 
 It listens on 127.0.0.1 and nowhere else, and sends the policy the app itself will
-have (C312), so that the design cannot lean on anything the app may not do.
+have (C312), so that the design cannot lean on anything the app may not do. It
+differs in one thing: the start page may show the screens in frames of its own.
 """
 
 import argparse
@@ -19,14 +20,24 @@ APP = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 
 HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' blob:; font-src 'self'; "
-        # The start page shows the screens in frames of their own.
-        "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; "
-        "base-uri 'none'; "
-        "form-action 'none'; require-trusted-types-for 'script'"
+    "Content-Security-Policy": "; ".join(
+        [
+            "default-src 'none'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "img-src 'self' blob:",
+            "font-src 'self'",
+            "connect-src 'self'",
+            "frame-src 'self'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'self'",
+            "require-trusted-types-for 'script'",
+            "trusted-types lit-html",
+        ]
     ),
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",

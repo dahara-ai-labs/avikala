@@ -18,15 +18,13 @@ const VIEWS = [
 
 const preview = (address, theme, title) => h("div", { class: "preview" }, h("iframe", { src: `${address}&theme=${theme}`, title, tabindex: -1, loading: "lazy", scrolling: "no" }));
 
-const QUESTIONS = [
-  ["The look", "An editor’s desk: red pencil, highlighter, blue pencil, black-out. Is this the magazine you had in mind?"],
-  ["Two views", "A switch at the top, or V. Your place and your corrections go along. Which should open first?"],
-  ["The words", "“Does not add up”, “Doubtful”, “Not read”, “Could not be judged”, “Right as read”, “Change it”. Would you say it so?"],
-  ["Correcting", "Press E, type, Enter. It then waits, so that you see whether the figures hold."],
-  ["A lost row", "It can be added in this design. The plan does not have that yet."],
-  ["The typefaces", "Redaction and Atkinson Hyperlegible Next, both under the SIL Open Font License 1.1, which our licence rules do not name yet."],
-  ["Formulas", "Temml or KaTeX, by eye, in the pictures above."],
-  ["What is missing?", "Anything you looked for and did not find."],
+const ANSWERS = [
+  ["Two views", "Both, with a switch. Side by side opens first."],
+  ["The look", "An editor’s desk: red pencil, highlighter, blue pencil, black-out."],
+  ["Correcting", "It waits after each change, so that one sees whether the figures hold."],
+  ["A lost row", "It can be added."],
+  ["Typefaces", "Redaction for names and headlines, Atkinson Hyperlegible Next for everything with a figure in it."],
+  ["Formulas", "Temml, on the left above."],
 ];
 
 document.body.append(
@@ -40,7 +38,7 @@ document.body.append(
     h("section", null, h("h2", null, "What the colours mean"), h("p", null, "Colour is used for these and for nothing else. Each has a sign and a word of its own as well."), h("ul", { class: "meanings" }, [...Object.entries(KINDS).map(([kind, { word }]) => [kind, word]), ["corrected", "Corrected"]].map(([kind, word]) => h("li", { class: "field", data: { kind } }, sign(kind), h("span", null, word))))),
     h("section", null, h("h2", null, "Every state"), h("div", { class: "states" }, STATES.map(([group, states]) => h("div", null, h("h3", null, group), h("ul", null, states.map(([, name, address]) => h("li", null, h("a", { href: address }, name)))))))),
     h("section", null, h("h2", null, "Formulas"), h("p", null, "The same seven formulas drawn by each library, as pictures."), h("img", { class: "specimen", src: "img/formulas.webp", alt: "Seven formulas drawn by Temml on the left and by KaTeX on the right" })),
-    h("section", null, h("h2", null, "What we would like to know"), h("dl", { class: "questions" }, QUESTIONS.map(([name, text]) => h("div", null, h("dt", null, name), h("dd", null, text))))),
+    h("section", null, h("h2", null, "What was answered"), h("dl", { class: "questions" }, ANSWERS.map(([name, text]) => h("div", null, h("dt", null, name), h("dd", null, text))))),
   ),
 );
 document.documentElement.dataset.ready = "yes";

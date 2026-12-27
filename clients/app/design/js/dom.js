@@ -29,6 +29,16 @@ export function plural(count, one, many) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+/** A small number as a headline says it. */
+export const inWords = (count) => WORDS[count] ?? String(count);
+
+/** A headline. One that holds a figure is not set in the display face, whose 1 looks
+ * like an I. */
+export function headline(text) {
+  return h("h2", { class: /\d/.test(text) ? "counted" : undefined, tabindex: -1 }, text);
+}
+
 const ANNOUNCER = h("div", { class: "away", role: "status" });
 /** Says something to a screen reader. */
 export function announce(text) {

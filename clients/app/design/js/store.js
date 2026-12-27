@@ -116,6 +116,7 @@ export class Store {
 
   /** What can be said of a mark that a correction has settled, and no more. */
   settled(finding) {
+    if (finding.kind === "does_not_add_up" && finding.check === "tables") return "The rows now add up to the stated total.";
     return { failed: "What you typed is kept. Nothing has checked it.", doubtful: "The row is whole again. Its figures were not added up." }[finding.kind] ?? "The figures here now hold together.";
   }
 
@@ -147,8 +148,30 @@ export class Store {
       }
       return Boolean(this.now({ element: finding.element, block: 1, row, column: table.columns }));
     }
+    if (finding.kind === "does_not_add_up" && finding.check === "tables") return this.totalHolds(finding);
     if (finding.kind === "does_not_add_up") return this.rowHolds(finding.element, finding.rows[0]);
     return false;
+  }
+
+  /** Whether the rows above a stated total add up to it. */
+  totalHolds({ element, rows: [row], columns: [column] }) {
+    const { header_rows: heads } = this.element(element).blocks[0].table;
+    const cell = (at) => amount(this.now({ element, block: 1, row: at, column }));
+    let sum = 0;
+    for (let at = heads + 1; at < row; at += 1) sum += cell(at) ?? Number.NaN;
+    return sum === cell(row);
+  }
+
+  /** What can be said when no mark is open, or none was ever made. Never that all is
+   * well: only what was looked at, and first of all what was not. */
+  verdict() {
+    const name = (check) => check.name.charAt(0).toLowerCase() + check.name.slice(1);
+    const { checks } = this.document;
+    const missed = checks.filter((check) => check.state !== "done");
+    const looked = `What was checked: ${checks.filter((check) => check.state === "done").map(name).join("; ")}.`;
+    return missed.length
+      ? { head: "Not everything was checked", text: `${looked} ${missed.map((check) => `Not checked: ${name(check)}. ${check.why}`).join(" ")}` }
+      : { head: "No problem found", text: `${looked} A mistake that these checks cannot see is still possible.` };
   }
 
   /** Whether a statement's row, and any added before it, lead to its balance. */

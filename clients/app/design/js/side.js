@@ -1,10 +1,10 @@
 // Direction one, "Side by side": the page on the left, what was read on the right,
 // and a band across the gap that ties each part to its other half.
 
-import { announce, h, plural, stillness, svg } from "./dom.js";
+import { announce, h, headline, inWords, plural, stillness, svg } from "./dom.js";
 import { drawBoxes, drawPins, drawStrips } from "./paper.js";
 import { drawElement, plainText } from "./read.js";
-import { applyTheme, themeButton, viewLinks } from "./shell.js";
+import { applyTheme, letterKeys, letterToggle, themeButton, viewLinks } from "./shell.js";
 import { icon, KINDS, sign, signOf } from "./signs.js";
 import { prepare, runReading } from "./states.js";
 import { money } from "./store.js";
@@ -33,8 +33,8 @@ function start({ store, about }) {
   let message; // what the last action did
   let zoom = 1;
   let editing = false;
+  let shownPage; // the page on the screen
   let leader; // the pane the person is scrolling
-  let singleKeys = true;
 
   // --- The parts of the screen ---
 
@@ -58,7 +58,8 @@ function start({ store, about }) {
   const findCount = h("span", { class: "found quiet number", role: "status" });
   const sides = ["text", "page"].map((side) => h("button", { type: "button", "aria-pressed": String(side === "text"), data: { side }, on: { click: () => setView(side) } }, side === "page" ? "Page" : "Text"));
   const viewAddress = (view) => {
-    const at = chosen?.finding && chosen.finding.kind !== "could_not_be_judged" ? `&at=${chosen.finding.id}` : "";
+    // From a mark to that mark; else to the first one from this page on.
+    const at = chosen?.finding && chosen.finding.kind !== "could_not_be_judged" ? `&at=${chosen.finding.id}` : `&page=${shownPage?.page.number ?? 1}`;
     return `${view}.html?doc=${store.folder}${at}`;
   };
   const viewSwitch = viewLinks("side", viewAddress, sides);
@@ -295,14 +296,24 @@ function start({ store, about }) {
   }
 
   function findingAt(place) {
-    const open = store.findings.filter((finding) => finding.element === place.element && store.state(finding) === "open");
-    if (place.row) return open.find((finding) => finding.rows?.includes(place.row));
-    return open.find((finding) => !finding.rows);
+    // Open ones first. One that was dealt with is still told of: a part that was left
+    // unread, or a sum kept as read, is not a place with no problem.
+    const all = store.findings.filter((finding) => finding.element === place.element).sort((a, b) => (store.state(b) === "open") - (store.state(a) === "open"));
+    if (place.row) return all.find((finding) => finding.rows?.includes(place.row));
+    return all.find((finding) => !finding.rows);
   }
 
   function choose(next, from) {
-    if (editing) stopEditing();
-    if (from) message = undefined;
+    let said;
+    if (editing) {
+      // To look at the page while typing is part of typing.
+      if (from === "page" && next?.element === chosen?.element) return;
+      // Going elsewhere keeps what was typed, as a table's cell does everywhere.
+      save();
+      if (editing) cancel();
+      said = message;
+    }
+    if (from) message = said;
     chosen = next;
     if (next?.element) {
       const frame = frames.get(store.pageOf(next.element));
@@ -465,7 +476,6 @@ function start({ store, about }) {
 
   // --- The bands across the gap ---
 
-  let shownPage;
   /** Marks, among the small pages, the one that is on the screen. */
   function drawStrip() {
     const line = pageScroll.scrollTop + pageScroll.clientHeight * 0.35;
@@ -602,7 +612,7 @@ function start({ store, about }) {
       parts.push(about.dock());
     } else if (open.length) {
       parts.push(
-        h("div", { class: "head" }, h("h2", null, `${plural(open.length, "place needs", "places need")} a look`), walk),
+        h("div", { class: "head" }, headline(`${inWords(open.length)} ${open.length === 1 ? "place needs" : "places need"} a look`), walk),
         h("p", null, tally(open)),
         h("div", { class: "acts" }, h("button", { class: "button main", type: "button", on: { click: () => move(1) } }, steps.length === open.length ? "Start with the first" : "Go on", h("kbd", null, "J")), h("button", { class: "button plain", type: "button", on: { click: () => toggleOverview(true) } }, "See them all")),
       );
@@ -614,10 +624,10 @@ function start({ store, about }) {
         h("div", { class: "acts" }, downloadNow()),
       );
     } else {
-      const missed = store.document.checks.filter((check) => check.state !== "done");
+      const { head, text } = store.verdict();
       parts.push(
-        h("div", { class: "head" }, h("h2", null, missed.length ? "Not everything was checked" : "No problem found")),
-        h("p", null, "What was checked: ", store.document.checks.filter((check) => check.state === "done").map((check) => lower(check.name)).join("; "), ". ", missed.length ? missed.map((check) => `Not checked: ${lower(check.name)}. ${check.why}`).join(" ") : "A mistake that these checks cannot see is still possible."),
+        h("div", { class: "head" }, headline(head)),
+        h("p", null, text),
         h("div", { class: "acts" }, downloadNow()),
       );
     }
@@ -767,10 +777,13 @@ function start({ store, about }) {
       refresh();
       return targetNode(chosen)?.focus({ preventScroll: true });
     }
+    const before = store.open();
     store.add({ place, read, now });
+    // A figure changed elsewhere in the table can settle a mark: say which.
+    const settled = finding ?? before.find((entry) => entry.element === place.element && store.state(entry) !== "open");
     const short = (text) => (text.length > 30 ? `${text.slice(0, 28)}…` : text);
     message = { sign: "corrected", text: read ? `${short(read)} is now ${short(now) || "empty"}.` : `Added: ${short(now)}`, undo: true };
-    after(finding);
+    after(settled);
   }
 
   /** After a change: on to what is still open here, else it waits. */
@@ -861,7 +874,7 @@ function start({ store, about }) {
 
   function drawStatus() {
     const open = store.open();
-    const [first, words] = about.status ?? (open.length ? [signOf(open), `${plural(open.length, "place needs", "places need")} a look`] : store.steps().length ? [icon("check"), "Every mark dealt with"] : [icon("list"), store.document.checks.every((check) => check.state === "done") ? "No problem found" : "Not everything was checked"]);
+    const [first, words] = about.status ?? (open.length ? [signOf(open), `${plural(open.length, "place needs", "places need")} a look`] : store.steps().length ? [icon("check"), "Every mark dealt with"] : [icon("list"), store.verdict().head]);
     statusButton.setAttribute("aria-label", words);
     statusButton.replaceChildren(...[first, h("span", { class: "long" }, words), h("span", { class: "short number", "aria-hidden": "true" }, about.status ? "" : open.length || ""), icon("down")].filter(Boolean));
   }
@@ -887,13 +900,16 @@ function start({ store, about }) {
       const text = finding.reason;
       return h("li", null, h("button", { class: "found-item", type: "button", "aria-current": chosen?.finding?.id === finding.id ? "true" : undefined, data: { state }, on: { click: () => choose(at(finding), "key") } }, state === "open" ? sign(finding.kind) : state === "cleared" ? sign("corrected") : icon("check"), h("span", null, h("strong", null, state === "open" ? KINDS[finding.kind].word : state === "cleared" ? "Corrected" : finding.kind === "failed" ? "Left unread" : "Left as read"), finding.rows && h("span", { class: "quiet" }, ` ${store.rowName(finding)}`), h("br"), h("span", { class: "why" }, text))));
     };
-    const sums = store.balances();
+      // They run over all the pages, so a part of them says nothing.
+    const partly = pages.filter((page) => page.state !== "done").map((page) => page.number);
+    const sums = partly.length === 0 && !about.nothing && store.balances();
     overview.replaceChildren(
-      h("div", { class: "overhead" }, h("h2", null, store.open().length ? `${new Set(store.open().map((entry) => entry.page)).size} of ${plural(pages.length, "page", "pages")} to look at` : "Nothing left to look at"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => toggleOverview(false) } }, icon("close"))),
+      h("div", { class: "overhead" }, headline(store.open().length ? `${inWords(new Set(store.open().map((entry) => entry.page)).size)} of ${pages.length} pages to look at` : "Nothing left to look at"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => toggleOverview(false) } }, icon("close"))),
       ...(kinds.length > 1 ? [h("div", { class: "kinds", role: "group", "aria-label": "Show only" }, kinds.map((kind) => h("button", { class: "button", type: "button", "aria-pressed": String(only === kind), on: { click: () => { only = only === kind ? undefined : kind; drawOverview(); } } }, sign(kind), `${KINDS[kind].word} `, h("span", { class: "number quiet" }, steps.filter((entry) => entry.kind === kind).length))))] : []),
       ...looked.map((number) => h("section", null, h("h3", null, `Page ${number}`), h("ul", null, shown.filter((entry) => entry.page === number).map(item)))),
       ...(unjudged.length ? [h("section", null, h("h3", null, "Could not be judged"), h("p", { class: "quiet" }, "Nothing is claimed about these. They are not among the marks you step through."), h("ul", null, unjudged.map(item)))] : []),
       ...(sums ? [drawSums(sums)] : []),
+      ...(partly.length && store.document.checks.some((check) => check.id === "statement") ? [h("section", null, h("h3", null, "The sums of this statement"), h("p", null, `They run over all the pages, and ${partly.length === 1 ? "page" : "pages"} ${partly.join(" and ")} ${partly.length === 1 ? "was" : "were"} not read, so they were not worked out.`))] : []),
       h("section", { class: "checks" }, h("h3", null, "What was checked"), h("ul", null, store.document.checks.map((check) => h("li", null, check.state === "done" ? icon("check") : icon("minus"), h("span", null, check.name, check.why && h("span", { class: "quiet" }, h("br"), `Not checked. ${check.why}`)))))),
       h("p", { class: "quiet small" }, "These checks look at sums and at the shape of tables. A mistake they cannot see is still possible, and a sum that fails can be the document’s own."),
     );
@@ -960,7 +976,7 @@ function start({ store, about }) {
       { class: "keys", "aria-label": "Keys" },
       h("div", { class: "overhead" }, h("h2", null, "Keys"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => dialog.close() } }, icon("close"))),
       h("ul", null, line("Next mark, mark before", "J", "K"), line("Next part, part before", "↓", "↑"), line("Cell to cell in a table", "←", "→"), line("Next page, page before", "]", "["), line("Change what is chosen", "E", "Enter"), line("Right as read", "A"), line("Show it larger on the page", "Z"), line("Undo, redo", "U", "⇧U"), line("Everything that was found", "O"), line("Find", "/"), line("Side by side, one at a time", "V"), line("This list", "?")),
-      h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: true, on: { change: (event) => { singleKeys = event.currentTarget.checked; } } }), "Use single letters as keys"),
+      letterToggle(),
     );
     dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());
     return dialog;
@@ -1084,7 +1100,7 @@ function start({ store, about }) {
       ArrowLeft: () => inTable && cellBy(0, -1),
       Enter: correct,
     }[event.key];
-    const letter = singleKeys && {
+    const letter = letterKeys() && {
       j: () => move(1), k: () => move(-1), e: correct, a: accept, z: larger, u: undo, U: redo, o: () => toggleOverview(),
       "]": () => pageBy(1), "[": () => pageBy(-1), "/": () => finder.focus(), v: () => { if (about.views) location.href = viewAddress("one"); }, "?": () => keys.showModal(),
     }[event.key];
