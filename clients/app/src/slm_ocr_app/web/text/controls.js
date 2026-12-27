@@ -16,18 +16,35 @@ const NAMES = new Map([
 
 const REORDERING = /([\u202a-\u202e\u2066-\u2069])/;
 
+// More marks than this are written out in the text itself, in place of one element
+// for each.
+const MOST_MARKS = 50;
+
 /**
- * `text` as the strings between those characters and, for each, its name.
+ * `text` as the strings between those characters and, for each, its name. A text
+ * that holds very many is one string, with their names written where they stood.
  *
  * @param {string} text
  * @returns {(string | { mark: string })[]}
  */
 export function pieces(text) {
-  return text
-    .split(REORDERING)
+  const parts = text.split(REORDERING);
+  // The split puts each character between two strings.
+  if (parts.length > 2 * MOST_MARKS + 1)
+    return [parts.map((part, at) => (at % 2 ? `[${NAMES.get(part)}]` : part)).join("")];
+  return parts
     .map((part) => {
       const mark = NAMES.get(part);
       return mark ? { mark } : part;
     })
     .filter((part) => part !== "");
 }
+
+/** Whether `text` holds a character that reorders it. @param {string} text */
+export const reorders = (text) => REORDERING.test(text);
+
+/** `text` with those characters written out by name. @param {string} text */
+export const named = (text) =>
+  pieces(text)
+    .map((piece) => (typeof piece === "string" ? piece : `[${piece.mark}]`))
+    .join("");

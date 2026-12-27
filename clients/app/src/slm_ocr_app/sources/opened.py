@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 from slm_ocr.result import Result
 from slm_ocr_app import findings
-from slm_ocr_app.content import by_page, page_of
+from slm_ocr_app.content import by_page, page_of, uncollected
 from slm_ocr_app.pictures import NotOpenedError, Pictures
 from slm_ocr_app.pictures import Opened as OpenedDocument
 from slm_ocr_app.shapes import (
@@ -132,7 +132,8 @@ def _result(path: Path, limit: int) -> tuple[Result, str, int]:
     if len(data) > limit:
         raise _RefusedError("result_too_large", _too_large(None, limit, "results"))
     try:
-        result = Result.model_validate_json(data)
+        with uncollected():
+            result = Result.model_validate_json(data)
         return result, hashlib.sha256(data).hexdigest(), len(data)
     except ValidationError as error:
         raise _RefusedError("result_invalid", _invalid(path.name, error)) from None
