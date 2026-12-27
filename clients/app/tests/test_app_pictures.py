@@ -1,0 +1,98 @@
+"""The process that opens documents and draws their pages (C305, C306): what it
+answers, here in the test's own process, and what the server makes of a process
+that does not answer."""
+
+import asyncio
+import os
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from opened_support import plain_pages
+from slm_ocr.pipeline.documents import open_document
+from slm_ocr_app.pictures import NotOpenedError, Pictures, handle
+from slm_ocr_app.sources import PictureError
+
+
+def _ask(do: str, path: Path, **more: Any) -> tuple[dict[str, Any], bytes]:
+    return handle(
+        {"do": do, "path": str(path), "max_bytes": 10**7, "max_pages": 500, **more}
+    )
+
+
+@pytest.fixture
+def document(tmp_path: Path) -> Path:
+    path = tmp_path / "document.pdf"
+    path.write_bytes(plain_pages(2))
+    return path
+
+
+def test_it_opens_a_document_and_draws_its_pages(document: Path) -> None:
+    opened, _ = _ask("open", document)
+    answer, jpeg = _ask(
+        "picture", document, sha256=opened["sha256"], number=2, width=400
+    )
+
+    assert [page["width"] for page in opened["pages"]] == [595, 595]
+    assert answer == {}
+    drawn = Image.open(BytesIO(jpeg))
+    assert (drawn.format, drawn.size) == ("JPEG", (400, 566))
+
+
+def test_at_full_width_it_is_the_picture_that_layout_detection_saw(
+    document: Path,
+) -> None:
+    opened, _ = _ask("open", document)
+    _, jpeg = _ask("picture", document, sha256=opened["sha256"], number=1, width=None)
+
+    seen = open_document(document.read_bytes()).render(1).image
+    written = BytesIO()
+    seen.save(written, "JPEG", quality=90, subsampling=0)
+    assert jpeg == written.getvalue()
+
+
+def test_a_file_that_is_another_or_gone_is_not_drawn(document: Path) -> None:
+    opened, _ = _ask("open", document)
+    request = {"sha256": opened["sha256"], "number": 1, "width": None}
+
+    document.write_bytes(plain_pages(1))
+    assert _ask("picture", document, **request)[0] == {"refused": "changed"}
+    os.truncate(document, 10**7 + 1)
+    assert _ask("picture", document, **request)[0]["refused"] == "changed"
+    document.unlink()
+    assert _ask("picture", document, **request)[0]["refused"] == "gone"
+    assert _ask("open", document)[0]["refused"] == "unreadable_document"
+
+
+def test_what_it_refuses_it_names(tmp_path: Path) -> None:
+    large = tmp_path / "large.pdf"
+    large.write_bytes(b"")
+    os.truncate(large, 10**7 + 1)
+    text = tmp_path / "text.pdf"
+    text.write_bytes(b"words")
+
+    assert _ask("open", large)[0] == {
+        "refused": "document_too_large",
+        "message": "",
+        "size": 10**7 + 1,
+    }
+    assert _ask("open", text)[0]["refused"] == "unsupported_document_type"
+
+
+def test_a_process_that_cannot_be_asked_refuses_the_document_alone(
+    document: Path, tmp_path: Path
+) -> None:
+    async def asked() -> tuple[str, str]:
+        program = str(tmp_path / "no-such-program")
+        pictures = Pictures([program], max_bytes=1, max_pages=1)
+        with pytest.raises(NotOpenedError) as refused:
+            await pictures.open(document)
+        with pytest.raises(PictureError) as failed:
+            await pictures.draw(document, "0" * 64, 1, None)
+        await pictures.close()
+        return refused.value.code, failed.value.reason
+
+    assert asyncio.run(asked()) == ("processing_failed", "failed")

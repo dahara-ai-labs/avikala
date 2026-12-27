@@ -1,7 +1,10 @@
 """The app's local server: the page's files and the app's interface, on
 127.0.0.1 alone and behind the guards of ``guards.py``."""
 
+import asyncio
+import contextlib
 import socket
+from collections.abc import AsyncGenerator, Callable
 from importlib.metadata import version
 from pathlib import Path
 
@@ -16,8 +19,10 @@ from slm_ocr.pipeline.documents import DocumentConfig
 from slm_ocr_app import documents
 from slm_ocr_app import engine as engines
 from slm_ocr_app.guards import AnswerHeaders, Guard
+from slm_ocr_app.pictures import Pictures
 from slm_ocr_app.shapes import Engine, Limits, State
 from slm_ocr_app.sources import Source
+from slm_ocr_app.sources.opened import Files, Opened
 from slm_ocr_app.sources.recording import SAMPLES, recordings
 
 HOST = "127.0.0.1"
@@ -63,10 +68,29 @@ def create_app(
     engine: engines.EngineAddress,
     web: Path = WEB,
     samples: Path = SAMPLES,
+    opened: Files | None = None,
+    say: Callable[[str], None] = lambda line: None,
 ) -> ASGIApp:
-    """The server of one start of the app, at ``port``, whose key is ``token``."""
+    """The server of one start of the app, at ``port``, whose key is ``token``,
+    holding the samples and the document and result of ``opened``, if given.
+    ``say`` is told why a document was not opened."""
     files = page_files(web)
-    sources: dict[str, Source] = {one.id: one for one in recordings(samples)}
+    pictures = Pictures(
+        max_bytes=MAX_DOCUMENT_BYTES, max_pages=DocumentConfig().max_pages
+    )
+    sources: dict[str, Source] = {}
+    given: Opened | None = None
+    if opened is not None:
+        given = Opened(
+            opened,
+            pictures,
+            max_document_bytes=MAX_DOCUMENT_BYTES,
+            max_pages=DocumentConfig().max_pages,
+            max_result_bytes=MAX_RESULT_BYTES,
+            say=say,
+        )
+        sources[given.id] = given
+    sources.update((one.id, one) for one in recordings(samples))
     limits = Limits(
         document_bytes=MAX_DOCUMENT_BYTES,
         pages=DocumentConfig().max_pages,
@@ -100,7 +124,21 @@ def create_app(
         *documents.routes(sources),
         Route("/{path:path}", page),
     ]
-    made = Starlette(routes=routes)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(started: Starlette) -> AsyncGenerator[None]:
+        # Opened as the server starts, so that it is ready when the page asks.
+        opening = None if given is None else given.start()
+        try:
+            yield
+        finally:
+            if opening is not None:
+                opening.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await opening
+            await pictures.close()
+
+    made = Starlette(routes=routes, lifespan=lifespan)
     return AnswerHeaders(Guard(made, port=port, token=token, public=files))
 
 
@@ -120,7 +158,7 @@ def config(app: ASGIApp) -> uvicorn.Config:
         # Nothing stands between the browser and the server whose word to take.
         proxy_headers=False,
         ws="none",
-        lifespan="off",
+        lifespan="on",
         # Requests that are still open at Ctrl-C are not waited for long.
         timeout_graceful_shutdown=2,
     )

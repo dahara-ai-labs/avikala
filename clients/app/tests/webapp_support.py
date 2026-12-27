@@ -24,6 +24,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from slm_ocr_app import server
 from slm_ocr_app.engine import EngineAddress
+from slm_ocr_app.sources.opened import Files
 
 # Stands for the key of one start of the app.
 TOKEN = "test-token-that-is-in-no-real-run-0123456789"  # noqa: S105
@@ -89,7 +90,10 @@ def nothing_listens() -> str:
 
 @contextmanager
 def running(
-    engine: EngineAddress | None = None, *, web: Path = server.WEB
+    engine: EngineAddress | None = None,
+    *,
+    web: Path = server.WEB,
+    opened: tuple[Path, Path] | None = None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port."""
     listening = server.listen(0)
@@ -99,11 +103,15 @@ def running(
         token=TOKEN,
         engine=engine or EngineAddress(nothing_listens()),
         web=web,
+        opened=None if opened is None else Files(*opened),
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []
 
     async def recording(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await made(scope, receive, send)
+            return
         sent = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
         received.append((scope["path"], scope["query_string"].decode(), sent))
 

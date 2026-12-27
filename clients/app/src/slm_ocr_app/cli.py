@@ -8,8 +8,11 @@ writes to a terminal it prints the address with the key, for whoever wants to
 open it by hand; where it writes anywhere else, which may be a log, it names the
 file instead.
 
-Exit status: 0 once stopped by Ctrl-C, 1 if it could not start, 2 for a wrong
-command line or variable.
+``slm-ocr app DOCUMENT --result RESULT.json`` opens a document beside its result
+(C302). Why one is not opened is said in the terminal and in the browser.
+
+Exit status: 0 once stopped by Ctrl-C, 1 if it could not start, such as when a
+file it was given is not there, 2 for a wrong command line or variable.
 """
 
 import argparse
@@ -17,6 +20,7 @@ import html
 import os
 import secrets
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -37,6 +41,7 @@ from slm_ocr.pipeline.settings import (
 )
 from slm_ocr_app import server
 from slm_ocr_app.engine import DEFAULT_URL, EngineAddress
+from slm_ocr_app.sources.opened import Files
 
 # The pipeline's own setting, so that it means here what it means to `parse`.
 _ENGINE_URL = next(setting for setting in SETTINGS if setting.flag == "--engine-url")
@@ -67,11 +72,24 @@ def _port(value: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="slm-ocr app",
-        description="Open the app in a browser. It is served to this computer "
-        "alone, and no document leaves it.",
+        description="Open the app in a browser, with a DOCUMENT and its result if "
+        "given. It is served to this computer alone, and no document leaves it.",
         epilog=f"The engine's headers are read from {HEADERS_VARIABLE}, as "
         "`slm-ocr parse` reads them.",
         allow_abbrev=False,
+    )
+    parser.add_argument(
+        "document",
+        nargs="?",
+        type=Path,
+        metavar="DOCUMENT",
+        help="a PDF, PNG or JPEG to show beside what was read on it",
+    )
+    parser.add_argument(
+        "--result",
+        type=Path,
+        metavar="RESULT.json",
+        help="its result, as `slm-ocr parse` or a target made it",
     )
     parser.add_argument(
         "--port", type=_port, default=0, metavar="N", help="any free one if not given"
@@ -135,6 +153,19 @@ def _stop(number: int, frame: FrameType | None) -> NoReturn:
     raise KeyboardInterrupt
 
 
+def _run(serving: uvicorn.Server, listening: socket.socket) -> None:
+    """Serve until a signal ends it. The server takes Ctrl-C and a stop itself;
+    the closing of its terminal is asked of it the same way, so that it also
+    closes what it opened, the process for documents among it."""
+
+    def close(number: int, frame: FrameType | None) -> None:
+        serving.should_exit = True
+
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, close)
+    serving.run(sockets=[listening])
+
+
 @contextmanager
 def _ending_cleanly() -> Generator[None]:
     """Turn every signal that ends the app into ``KeyboardInterrupt``, so that
@@ -152,7 +183,26 @@ def _say(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def _serve(engine: EngineAddress, port: int, open_browser: bool) -> int:
+def _files(document: Path | None, result: Path | None) -> Files | None:
+    """The two files to open, both there to be read; ``OSError`` with the name of
+    the one that is not."""
+    if document is None or result is None:
+        return None
+    for named, path in (("document", document), ("result", result)):
+        try:
+            if not path.is_file():
+                raise OSError("there is no such file")
+            with path.open("rb"):
+                pass
+        except OSError as error:
+            why = error.strerror or error
+            raise OSError(f"the {named} cannot be opened: {why}") from None
+    return Files(document.resolve(), result.resolve())
+
+
+def _serve(
+    engine: EngineAddress, port: int, open_browser: bool, files: Files | None
+) -> int:
     try:
         listening = server.listen(port)
     except OSError as error:
@@ -161,8 +211,12 @@ def _serve(engine: EngineAddress, port: int, open_browser: bool) -> int:
     with listening:
         port = listening.getsockname()[1]
         token = secrets.token_urlsafe(32)
-        app = server.create_app(port=port, token=token, engine=engine)
+        app = server.create_app(
+            port=port, token=token, engine=engine, opened=files, say=_say
+        )
         address = f"http://{server.HOST}:{port}/#token={token}"
+        if files is not None:
+            address += "&doc=opened"
         with _private_file(address) as path:
             if sys.stdout.isatty():
                 print(f"The app is at {address}")
@@ -175,7 +229,7 @@ def _serve(engine: EngineAddress, port: int, open_browser: bool) -> int:
                 threading.Thread(
                     target=webbrowser.open, args=(path.as_uri(),), daemon=True
                 ).start()
-            uvicorn.Server(server.config(app)).run(sockets=[listening])
+            _run(uvicorn.Server(server.config(app)), listening)
     return 0
 
 
@@ -200,10 +254,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             "a document's regions would be sent to it. Give --remote-engine if "
             "that is meant"
         )
+    document = cast("Path | None", arguments.document)
+    result = cast("Path | None", arguments.result)
+    if document is None and result is not None:
+        parser.error("--result needs the DOCUMENT it was read from")
+    if document is not None and result is None:
+        parser.error(
+            "give --result with the DOCUMENT: this version of the app does not read "
+            "one by itself"
+        )
+    try:
+        files = _files(document, result)
+    except OSError as error:
+        _say(f"slm-ocr app: {error}")
+        return 1
     try:
         with _ending_cleanly():
             return _serve(
-                engine, cast("int", arguments.port), not cast("bool", arguments.no_open)
+                engine,
+                cast("int", arguments.port),
+                not cast("bool", arguments.no_open),
+                files,
             )
     except KeyboardInterrupt:
         return 0

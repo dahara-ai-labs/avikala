@@ -8,6 +8,7 @@ import signal
 import socket
 import stat
 import subprocess
+import time
 import webbrowser
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -17,6 +18,7 @@ from urllib.request import url2pathname
 import httpx
 import pytest
 
+from opened_support import element, files, plain_pages, result_of
 from slm_ocr_app import cli
 from webapp_support import (
     BIN,
@@ -344,3 +346,116 @@ def test_a_port_that_is_taken_exits_1(capsys: pytest.CaptureFixture[str]) -> Non
         assert cli.main(["--port", str(other.port)]) == 1
 
     assert "cannot be used" in capsys.readouterr().err
+
+
+# --- A document with its result ---
+
+
+def _waited_for(port: int, token: str) -> dict[str, object]:
+    until = time.monotonic() + 30
+    while True:
+        found = get(port, "/api/documents/opened", token).json()
+        if found["state"] != "opening":
+            return found
+        assert time.monotonic() < until, "still opening"
+        time.sleep(0.05)
+
+
+def _document_processes() -> str:
+    ps = shutil.which("ps")
+    assert ps
+    return subprocess.run(  # noqa: S603 - ps, on fixed arguments
+        [ps, "-A", "-ww", "-o", "args="], capture_output=True, check=True
+    ).stdout.decode(errors="replace")
+
+
+@pytest.mark.parametrize("by", [signal.SIGINT, signal.SIGHUP])
+def test_a_document_and_its_result_open_at_once(tmp_path: Path, by: int) -> None:
+    document, result = files(tmp_path, plain_pages(2), [element(1)])
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        private = private_file(app.said).read_text(encoding="utf-8")
+        token = token_in(private_file(app.said))
+        found = _waited_for(app.port, token)
+        picture = get(app.port, "/api/documents/opened/pages/1/image", token)
+        server = f"--server-pid={app.process.pid}"
+        assert server in _document_processes()
+        status = app.end(by)
+        written = app.rest()
+
+    # The page it opens at is the document's.
+    assert f"#token={token}&amp;doc=opened" in private
+    assert found["state"] == "finished"
+    assert picture.status_code == 200
+    assert status == 0, written
+    assert "Traceback" not in written
+    # The process that drew the page ends with the app.
+    until = time.monotonic() + 10
+    while server in _document_processes():
+        assert time.monotonic() < until, "the document process is still running"
+        time.sleep(0.05)
+
+
+def test_why_a_document_is_not_opened_is_said_in_the_terminal(tmp_path: Path) -> None:
+    document, result = files(tmp_path, plain_pages(1), [])
+    result.write_bytes(result_of(plain_pages(2), []))
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        _waited_for(app.port, token_in(private_file(app.said)))
+        app.end()
+        written = app.rest()
+
+    assert "slm-ocr app: not opened: The result describes 2 pages" in written
+
+
+@pytest.mark.parametrize(
+    ("arguments", "said"),
+    [
+        (["document.pdf"], "--result"),
+        (["--result", "result.json"], "DOCUMENT"),
+    ],
+)
+def test_a_document_and_a_result_go_together(
+    tmp_path: Path, arguments: list[str], said: str
+) -> None:
+    ran = _run(tmp_path, *arguments)
+
+    assert ran.returncode == 2
+    assert said in ran.stderr
+
+
+@pytest.mark.parametrize("missing", ["document", "result"])
+def test_a_file_that_is_not_there_stops_it_before_it_starts(
+    tmp_path: Path, missing: str
+) -> None:
+    document, result = files(tmp_path, plain_pages(1), [])
+    {"document": document, "result": result}[missing].unlink()
+
+    ran = _run(tmp_path, str(document), "--result", str(result))
+
+    assert ran.returncode == 1
+    assert ran.stderr.startswith(f"slm-ocr app: the {missing} cannot be opened: ")
+    assert "Traceback" not in ran.stderr
+    assert ran.stdout == ""
+
+
+def test_the_command_takes_a_document_in_this_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document, result = files(tmp_path, plain_pages(1), [])
+    found: list[str] = []
+
+    def open_(address: str) -> bool:
+        file = Path(url2pathname(urlsplit(address).path))
+        text = file.read_text(encoding="utf-8")
+        served = SERVED.search(text)
+        assert served
+        found.append(_waited_for(int(served[1]), served[3])["name"])  # type: ignore[arg-type]
+        os.kill(os.getpid(), signal.SIGINT)
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", open_)
+    monkeypatch.delenv("SLM_OCR_ENGINE_HEADERS", raising=False)
+
+    assert cli.main([str(document), "--result", str(result)]) == 0
+
+    assert found == ["statement.pdf"]
+    assert cli.main([str(tmp_path / "none.pdf"), "--result", str(result)]) == 1
