@@ -439,10 +439,12 @@ def test_the_strip_still_works_as_the_file_goes_away(
         expect(third.locator("img")).to_be_visible()
         third.locator("img").hover()
         page.mouse.down()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
 
         document.unlink()
-        # A wider picture is asked for, and the strip stays where it is.
-        page.get_by_role("button", name="Larger").dispatch_event("click")
+        # A wider picture is asked for at 200 %, and the strip stays where it is.
+        for _ in range(3):
+            page.get_by_role("button", name="Larger").dispatch_event("click")
         expect(page.get_by_text("The file is no longer").first).to_be_visible()
         page.mouse.up()
 
