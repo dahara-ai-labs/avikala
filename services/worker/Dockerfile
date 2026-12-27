@@ -24,6 +24,7 @@ WORKDIR /build
 # is here.
 COPY pyproject.toml uv.lock ./
 COPY benchmarks/pyproject.toml benchmarks/
+COPY clients/app/pyproject.toml clients/app/
 COPY clients/mcp/pyproject.toml clients/mcp/
 COPY contract-suite/pyproject.toml contract-suite/
 COPY core/pyproject.toml core/
