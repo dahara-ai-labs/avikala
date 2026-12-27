@@ -307,7 +307,7 @@ function bulleted(element) {
  * @property {(at: number) => boolean} chosen
  * @property {(at: number) => boolean} hovered
  * @property {number | null} stop The part that Tab reaches, if on this page.
- * @property {(at: number) => void} choose
+ * @property {(at: number, from?: "key") => void} choose
  * @property {(at: number | null) => void} hover
  * @property {(at: number) => Cell | null} cell The chosen cell of a part.
  * @property {(at: number, cell: Cell, from: "click" | "key") => void} chooseCell
@@ -379,7 +379,7 @@ function part(page, at, element, choosing, spent) {
       if (!into && event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       if (into) choosing.enter(at);
-      else choosing.choose(at);
+      else choosing.choose(at, "key");
     }}
     @pointerenter=${() => choosing.hover(at)}
     @pointerleave=${() => choosing.hover(null)}>${content(drawing, page, choosing.pictured)}</div>`;

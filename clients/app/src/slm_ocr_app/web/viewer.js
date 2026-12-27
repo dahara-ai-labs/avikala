@@ -910,7 +910,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           chosen: (at) => same(chosen, { page: number, at }),
           hovered: (at) => same(hovered, { page: number, at }),
           stop: chosen ? (chosen.page === number ? chosen.at : null) : 0,
-          choose: (at) => choose(number, at, "text"),
+          choose: (at, from) => choose(number, at, from ?? "text"),
           hover: (at) => hover(at === null ? null : { page: number, at }),
           cell: (at) => (same(chosen, { page: number, at }) && chosen?.cell) || null,
           chooseCell: (at, cell, from) =>

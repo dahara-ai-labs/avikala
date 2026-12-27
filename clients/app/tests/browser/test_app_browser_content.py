@@ -43,12 +43,16 @@ def _golden(name: str, page: int) -> list[dict[str, Any]]:
 
 
 def _cells(table: Locator) -> list[list[tuple[str, str, int, int]]]:
-    """Each row of a table of the page: each cell's tag, text, rows and columns."""
+    """Each row of a table of the page: each cell's tag, text, rows and columns,
+    without the word of a mark that stands before it."""
     return [
         [tuple(cell) for cell in row]
         for row in table.evaluate(
             "(table) => [...table.rows].map((row) => [...row.cells].map((cell) =>"
-            " [cell.localName, cell.textContent.trim(), cell.rowSpan, cell.colSpan]))"
+            " { const own = cell.cloneNode(true);"
+            " own.querySelector('.sign + .away')?.remove();"
+            " return [cell.localName, own.textContent.trim(), cell.rowSpan,"
+            " cell.colSpan]; }))"
         )
     ]
 

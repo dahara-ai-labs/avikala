@@ -100,6 +100,7 @@ def running(
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
     folder: Path | None = None,
+    samples: Path | None = None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port. It keeps in
     ``folder``, or in a folder of its own that is removed afterwards."""
@@ -115,6 +116,7 @@ def running(
         checks=checks,
         check_time_limit=check_time_limit,
         folder=folder or Path(own.name),  # pyright: ignore[reportOptionalMemberAccess]
+        **({} if samples is None else {"samples": samples}),
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []

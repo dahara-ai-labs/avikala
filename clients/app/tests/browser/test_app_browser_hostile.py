@@ -175,14 +175,15 @@ _AUDIT = """() => {
     + "path rect circle g defs pattern bdi strong code pre table caption thead tbody "
     + "tr th td math mi mo mn mtext ms mspace mrow mfrac msqrt mroot mstyle msub msup "
     + "msubsup munder mover munderover mmultiscripts mprescripts none mtable mtr mtd "
-    + "mpadded mphantom menclose semantics").split(" "));
+    + "mpadded mphantom menclose semantics dialog label kbd ol").split(" "));
   const sheets = [...document.querySelectorAll("head link")];
   const found = [];
   for (const node of document.querySelectorAll("*")) {
     if (!tags.has(node.localName)) found.push(`element ${node.localName}`);
     if (node.localName === "script" && node.getAttribute("src") !== "shell.js")
       found.push("a script");
-    if (node.localName === "a" && !node.closest(".masthead"))
+    // The app's own links: back to the list, and the switch between the views.
+    if (node.localName === "a" && !node.closest(".masthead, .switch"))
       found.push(`a link ${node.getAttribute("href")}`);
     for (const { name, value } of node.attributes) {
       const where = `${node.localName} ${name}=${value.slice(0, 80)}`;
@@ -190,7 +191,8 @@ _AUDIT = """() => {
       if (value.includes("zq7")) found.push(`document text in ${where}`);
       if (name === "id" && !/^hatch-\\d+$/.test(value)) found.push(where);
       if (name === "style" && value.includes("url(")) found.push(where);
-      if (name === "href" && !(value === "#" || sheets.includes(node)))
+      const own = /^#doc=[a-z-]+(&view=one)?(&at=\\d+\\.\\d+)?$/.test(value);
+      if (name === "href" && !(value === "#" || own || sheets.includes(node)))
         found.push(where);
       if (name === "src" && !(value === "shell.js" || value.startsWith("blob:")))
         found.push(where);

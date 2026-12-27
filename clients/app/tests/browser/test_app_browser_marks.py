@@ -1,0 +1,843 @@
+"""The marks in a real browser: on the page and in the text, stepped through by key
+and by button, listed, and shown one at a time (task 14.7)."""
+
+import re
+from collections.abc import Callable, Generator
+from pathlib import Path
+
+import pypdfium2 as pdfium
+import pytest
+from playwright.sync_api import Page, expect
+
+import checks_standin
+from browser.conftest import Open, Tab
+from browser.viewer_support import (
+    assert_no_finding_of_axe,
+    median,
+    screenshots,
+    shoot,
+)
+from marks_support import finding, paragraph, recording, table
+from opened_support import element, files, plain_pages
+from slm_ocr_app import findings
+from slm_ocr_app.sources.recording import SAMPLES
+from webapp_support import TOKEN, Running, running
+
+_SIZES = {1440: 900, 1024: 768, 390: 844}
+_CORRECT = re.compile(r"\bcorrect(ly|ness)?\b", re.IGNORECASE)
+
+# The statement's four places, in order: the reason, and what has the focus when
+# each is reached.
+_STATEMENT = [
+    (
+        "178.60 was read as paid out",
+        '.part[data-page="1"][data-at="5"] tr[data-row="10"] td[data-column="3"]',
+    ),
+    (
+        "A row with 96.35 paid out may be missing above it",
+        '.part[data-page="2"][data-at="1"] tr[data-row="7"] td[data-column="1"]',
+    ),
+    (
+        "Two numbers stand in one cell",
+        '.part[data-page="2"][data-at="1"] tr[data-row="13"] td[data-column="3"]',
+    ),
+    (
+        "The answer broke off before its end",
+        '.part[data-page="3"][data-at="4"]',
+    ),
+]
+
+
+def _clean(tab: Tab) -> None:
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+def _open(tab: Tab, app: Running, document: str, rest: str = "") -> Page:
+    page = tab.page
+    page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{rest}")
+    expect(page.locator(".app .masthead")).to_be_visible()
+    return page
+
+
+@pytest.fixture
+def statement(open_tab: Open) -> Generator[tuple[Tab, Page]]:
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "statement")
+        expect(page.locator(".dock h2")).to_have_text("Four places need a look")
+        expect(page.locator(".part").first).to_be_visible()
+        yield tab, page
+    _clean(tab)
+
+
+# Whether the element lies, up and down, inside what holds it.
+_IN_VIEW = """([selector, pane]) => {
+  const found = document.querySelector(selector)?.getBoundingClientRect();
+  const view = document.querySelector(pane).getBoundingClientRect();
+  return Boolean(found) && found.top >= view.top - 1 && found.bottom <= view.bottom + 1;
+}"""
+
+
+def _assert_reached(page: Page, at: int, total: int = 4) -> None:
+    """The statement's place ``at``, from 1: said, focused and in view with its
+    page's box."""
+    reason, selector = _STATEMENT[at - 1]
+    expect(page.locator(".dock .walk .at")).to_have_text(f"{at} of {total}")
+    expect(page.locator(".dock .reason")).to_contain_text(reason)
+    expect(page.locator(".announcer")).to_contain_text(reason)
+    expect(page.locator(selector)).to_be_focused()
+    page.wait_for_function(_IN_VIEW, arg=[selector, ".texts"])
+    chosen = ".boxes g.chosen rect.hit"
+    page.wait_for_function(
+        """() => {
+  const box = document.querySelector(".boxes g.chosen rect.hit")
+    ?.getBoundingClientRect();
+  const view = document.querySelector(".pages").getBoundingClientRect();
+  return Boolean(box) && box.bottom > view.top && box.top < view.bottom;
+}"""
+    )
+    expect(page.locator(chosen)).to_have_count(1)
+
+
+def test_every_mark_is_reached_in_order_by_the_keys(
+    statement: tuple[Tab, Page],
+) -> None:
+    _, page = statement
+
+    for at in range(1, 5):
+        page.keyboard.press("j")
+        _assert_reached(page, at)
+    # Round to the first again: what could not be judged is not among them.
+    page.keyboard.press("j")
+    _assert_reached(page, 1)
+    page.keyboard.press("k")
+    _assert_reached(page, 4)
+    page.keyboard.press("k")
+    _assert_reached(page, 3)
+    # Escape lets go, and the next is then the first from the page on the screen.
+    page.keyboard.press("Escape")
+    expect(page.locator(".dock h2")).to_have_text("Four places need a look")
+
+
+def test_every_mark_is_reached_by_the_buttons_with_letters_off(
+    statement: tuple[Tab, Page],
+) -> None:
+    """With single letters off, a keyboard goes through them by the buttons."""
+    _, page = statement
+    page.get_by_role("button", name="Keys").click()
+    page.get_by_role("checkbox", name="Use single letters").uncheck()
+    page.keyboard.press("Escape")
+    page.keyboard.press("j")
+    expect(page.locator(".dock h2")).to_have_text("Four places need a look")
+    expect(page.locator(".dock kbd")).to_have_count(0)
+
+    start = page.get_by_role("button", name="Start with the first")
+    start.focus()
+    page.keyboard.press("Enter")
+    for at in range(1, 5):
+        _assert_reached(page, at)
+        page.locator(".dock").get_by_role("button", name="Next mark").focus()
+        page.keyboard.press("Enter")
+    _assert_reached(page, 1)
+
+
+def test_the_letters_stay_off_in_both_views_and_over_a_reload(
+    statement: tuple[Tab, Page],
+) -> None:
+    _, page = statement
+    page.keyboard.press("?")
+    dialog = page.get_by_role("dialog", name="Keys")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("checkbox", name="Use single letters").uncheck()
+    dialog.get_by_role("button", name="Close").click()
+
+    page.get_by_role("link", name="One at a time").first.click()
+    expect(page.locator(".stage h2")).to_have_text("Does not add up")
+    page.keyboard.press("j")
+    page.keyboard.press("v")
+    expect(page.locator(".stage .walk .at")).to_have_text("1 of 4")
+    page.evaluate("document.fonts.ready")
+    page.reload()
+    expect(page.locator(".stage h2")).to_have_text("Does not add up")
+    page.keyboard.press("j")
+    expect(page.locator(".stage .walk .at")).to_have_text("1 of 4")
+    page.get_by_role("button", name="Keys").click()
+    expect(page.get_by_role("checkbox", name="Use single letters")).not_to_be_checked()
+
+
+@pytest.fixture(scope="module")
+def marked_far(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """A table with a wrong total on the first of thirty pages, and a part that was
+    not read on the twenty-fifth."""
+    wrong = (
+        "<table><tr><th>Item</th><th>Amount</th></tr><tr><td>Rent</td><td>100</td></tr>"
+        "<tr><td>Paper</td><td>20</td></tr><tr><td>Total</td><td>130</td></tr></table>"
+    )
+    elements = [
+        element(
+            number, page, **({"status": "failed"} if (page, number) == (25, 3) else {})
+        )
+        for page in range(1, 31)
+        for number in range(6)
+        if (page, number) != (1, 2)
+    ]
+    elements.append(element(2, type="table", text=wrong, text_format="html"))
+    elements.sort(key=lambda one: one["reading_order"])
+    return files(tmp_path_factory.mktemp("far"), plain_pages(30), elements)
+
+
+def test_a_mark_on_a_page_not_yet_filled_is_reached(
+    open_tab: Open, marked_far: tuple[Path, Path]
+) -> None:
+    tab = open_tab()
+    with running(opened=marked_far) as app:
+        page = _open(tab, app, "opened")
+        expect(page.locator(".dock h2")).to_have_text("Two places need a look")
+        expect(page.locator('.paper[data-page="25"] *')).to_have_count(0)
+
+        page.keyboard.press("j")
+        cell = '.part[data-page="1"][data-at="2"] tr[data-row="4"] td[data-column="2"]'
+        expect(page.locator(cell)).to_be_focused()
+        expect(page.locator(".announcer")).to_contain_text("Does not add up, 1 of 2")
+        expect(page.locator(".announcer")).to_contain_text("Total")
+        page.keyboard.press("j")
+        failed = '.part[data-page="25"][data-at="3"]'
+        expect(page.locator(failed)).to_be_focused()
+        page.wait_for_function(_IN_VIEW, arg=[failed, ".texts"])
+        page.wait_for_function(
+            _IN_VIEW,
+            arg=['.paper[data-page="25"] g[data-at="3"] rect.hit', ".pages"],
+        )
+        expect(page.locator(".announcer")).to_contain_text("Not read, 2 of 2, page 25")
+    _clean(tab)
+
+
+def test_the_reason_is_announced_once(statement: tuple[Tab, Page]) -> None:
+    _, page = statement
+    page.evaluate(
+        """() => {
+  window.__said = [];
+  const node = document.querySelector(".announcer");
+  new MutationObserver(() => node.textContent && window.__said.push(node.textContent))
+    .observe(node, { childList: true, characterData: true, subtree: true });
+}"""
+    )
+
+    page.keyboard.press("j")
+    _assert_reached(page, 1)
+    # Nothing that only draws the view again says it again.
+    page.get_by_role("button", name="Larger").click()
+    page.get_by_role("button", name=re.compile("Dark|Light")).click()
+    page.locator(".boxes g.chosen rect.hit").click()
+    assert len(page.evaluate("window.__said")) == 1
+
+
+def test_filtering_moving_on_and_switching_keep_the_place_and_the_focus(
+    statement: tuple[Tab, Page],
+) -> None:
+    _, page = statement
+
+    page.keyboard.press("o")
+    panel = page.get_by_role("region", name="What was found")
+    expect(panel.get_by_role("button", name="Close")).to_be_focused()
+    only = panel.get_by_role("button", name=re.compile("^Doubtful"))
+    only.focus()
+    page.keyboard.press("Enter")
+    expect(only).to_be_focused()
+    expect(only).to_have_attribute("aria-pressed", "true")
+    expect(panel.locator(".listed .found-item")).to_have_count(1)
+    panel.locator(".listed .found-item").click()
+    expect(panel).to_have_count(0)
+    _assert_reached(page, 3)
+    # The list, opened again, is as it was left, with the mark at hand in it.
+    page.keyboard.press("o")
+    expect(panel.locator(".listed .found-item")).to_have_attribute(
+        "aria-current", "true"
+    )
+    page.keyboard.press("Escape")
+    expect(page.locator(".masthead .status")).to_be_focused()
+
+    page.keyboard.press("v")
+    headline = page.locator(".stage h2")
+    expect(headline).to_have_text("Doubtful")
+    expect(headline).to_be_focused()
+    page.keyboard.press("j")
+    expect(headline).to_have_text("Not read")
+    expect(headline).to_be_focused()
+    page.keyboard.press("v")
+    _assert_reached(page, 4)
+    page.get_by_role("link", name="One at a time").first.click()
+    expect(headline).to_have_text("Not read")
+    expect(headline).to_be_focused()
+    page.locator(".contents li").nth(1).get_by_role("button").click()
+    expect(headline).to_be_focused()
+    expect(page.locator(".stage .walk .at")).to_have_text("2 of 4")
+    page.get_by_role("link", name="Side by side").first.click()
+    _assert_reached(page, 2)
+    # Back and forward in the browser switch the view, and keep the place.
+    page.go_back()
+    expect(headline).to_have_text("Does not add up")
+    expect(page.locator(".stage .walk .at")).to_have_text("2 of 4")
+
+
+def test_a_page_leads_to_the_first_mark_from_that_page_on(
+    statement: tuple[Tab, Page],
+) -> None:
+    _, page = statement
+    page.locator('.thumb[data-page="3"]').click()
+
+    page.keyboard.press("v")
+
+    expect(page.locator(".stage h2")).to_have_text("Not read")
+    expect(page.locator(".stage .walk .at")).to_have_text("4 of 4")
+
+
+def test_what_could_not_be_judged_is_stepped_through_only_when_asked(
+    statement: tuple[Tab, Page],
+) -> None:
+    _, page = statement
+    expect(page.locator(".dock")).to_contain_text("1 place could not be judged.")
+    page.keyboard.press("o")
+    panel = page.get_by_role("region", name="What was found")
+    expect(panel.locator(".unjudged .found-item")).to_contain_text(
+        "The interest covers the whole year"
+    )
+    panel.get_by_role("checkbox", name="Step through these too").check()
+    page.keyboard.press("Escape")
+
+    seen: list[str] = []
+    for _ in range(5):
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_contain_text("of 5")
+        seen.append(page.locator(".dock h2").inner_text())
+    assert seen == [
+        "Does not add up",
+        "Does not add up",
+        "Doubtful",
+        "Could not be judged",
+        "Not read",
+    ]
+    expect(page.locator(".dock")).to_contain_text("5 of 5")
+
+
+def test_the_view_one_at_a_time_says_what_was_not_checked(open_tab: Open) -> None:
+    """With no marks, as plainly as the other view does."""
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "report-whole")
+        said = [
+            "Not everything was checked",
+            "Not checked: shape and stated totals of tables.",
+            "The page was read whole, and this check does not look into such text.",
+        ]
+        for words in said:
+            expect(page.locator(".dock")).to_contain_text(words)
+        page.get_by_role("link", name="One at a time").first.click()
+        for words in said:
+            expect(page.locator(".stage")).to_contain_text(words)
+        assert "No problem found" not in page.locator("body").inner_text()
+    _clean(tab)
+
+
+def test_what_was_not_checked_is_said_first_beside_marks(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    missed = {
+        "id": "sums",
+        "name": "Sums of a statement",
+        "state": "could_not_run",
+        "why": "No opening balance was found.",
+    }
+    samples = recording(
+        tmp_path,
+        [([paragraph("p1-1", 0)], [finding("f1", "doubtful", element="p1-1")])],
+        [missed],
+    )
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        said = "Not checked: sums of a statement. No opening balance was found."
+        expect(page.locator(".dock p").first).to_contain_text(said)
+        page.keyboard.press("o")
+        panel = page.get_by_role("region", name="What was found")
+        expect(panel.locator(".unchecked")).to_contain_text("No opening balance")
+        page.keyboard.press("Escape")
+        page.get_by_role("link", name="One at a time").first.click()
+        expect(page.locator(".stage > :first-child")).to_contain_text(
+            "Not everything was checked"
+        )
+        expect(page.locator(".stage > :first-child")).to_contain_text(
+            "No opening balance was found."
+        )
+    _clean(tab)
+
+
+def _text_at(sample: str, number: int, words: str) -> float:
+    """How far down page ``number`` of a sample's document ``words`` stand, as a
+    fraction of the page, by the document's own text."""
+    with pdfium.PdfDocument(SAMPLES / sample / "document.pdf") as document:
+        page = document[number - 1]
+        text = page.get_textpage()
+        found = text.search(words).get_next()
+        assert found, words
+        start, _ = found
+        _, bottom, _, top = text.get_charbox(start)
+        height = page.get_height()
+    return 1 - (bottom + top) / 2 / height
+
+
+# The part of a page that is in sight in an enlarged picture, from top to bottom,
+# as fractions of the page: the picture is the whole page, held so that only that
+# part shows, under the headings where they stay above.
+_SEEN = """(holder) => {
+  const node = document.querySelector(holder);
+  const image = node.querySelector(".half.left img") ?? node.querySelector("img");
+  if (!image?.complete || !image.naturalWidth) return null;
+  const view = node.getBoundingClientRect();
+  const page = image.getBoundingClientRect();
+  const crop = image.parentElement.getBoundingClientRect();
+  const heads = node.querySelector(".heads .crop")?.getBoundingClientRect();
+  const top = Math.max(view.top, crop.top, heads?.bottom ?? 0);
+  const bottom = Math.min(view.bottom, crop.bottom);
+  return [(top - page.top) / page.height, (bottom - page.top) / page.height];
+}"""
+
+
+def _assert_shows(page: Page, holder: str, at: float) -> None:
+    fits = f"""() => {{
+      const seen = ({_SEEN})("{holder}");
+      return seen !== null && seen[0] < {at} && {at} < seen[1];
+    }}"""
+    page.wait_for_function(fits)
+
+
+def test_the_picture_above_a_marked_row_shows_that_row(
+    statement: tuple[Tab, Page],
+) -> None:
+    """On all three pages, in both views; nothing says that the row's place is
+    known."""
+    _, page = statement
+    rows = [
+        (1, "Water, Eastmere Supply"),
+        (2, "Card takings, 16 to 17 March"),
+        (2, "Van fuel, Saltby Garage"),
+        (3, "Interest earned this year"),
+    ]
+    page.keyboard.press("o")
+    page.get_by_role("checkbox", name="Step through these too").check()
+    page.keyboard.press("Escape")
+
+    for number, words in rows:
+        page.keyboard.press("j")
+        expect(page.locator(".dock .where")).to_contain_text(f"page {number}")
+        _assert_shows(page, ".dock .half.left", _text_at("statement", number, words))
+        # A box stands around each part, and around no row.
+        boxes = page.locator(f'.paper[data-page="{number}"] .boxes g')
+        parts = page.locator(f'.page[data-page="{number}"] .part')
+        expect(boxes).to_have_count(parts.count())
+
+    page.keyboard.press("j")
+    page.keyboard.press("v")
+    for number, words in rows:
+        expect(page.locator(".stage .where")).to_contain_text(f"page {number}")
+        _assert_shows(page, ".stage .evidence", _text_at("statement", number, words))
+        page.keyboard.press("j")
+
+
+def test_each_kind_of_place_is_shown_sensibly(open_tab: Open, tmp_path: Path) -> None:
+    whole = paragraph(
+        "p2-1",
+        0,
+        type="other",
+        box=[0, 0, 1, 1],
+        whole_page=True,
+        blocks=[
+            {"kind": "text", "runs": [{"text": "A page read whole."}]},
+            table("unused")["blocks"][0],
+        ],
+    )
+    samples = recording(
+        tmp_path,
+        [
+            (
+                [paragraph("p1-1", 0), table("p1-2")],
+                [
+                    finding("page", "doubtful"),
+                    finding("part", "doubtful", element="p1-1"),
+                    finding(
+                        "cell",
+                        "does_not_add_up",
+                        element="p1-2",
+                        block=1,
+                        rows=[3],
+                        columns=[2],
+                    ),
+                    finding("gone", "doubtful", element="p9-9", block=1, rows=[2]),
+                    finding("norow", "doubtful", element="p1-2", block=1, rows=[99]),
+                ],
+            ),
+            (
+                [whole],
+                [
+                    finding(
+                        "inwhole",
+                        "doubtful",
+                        2,
+                        element="p2-1",
+                        block=2,
+                        rows=[2],
+                        columns=[1],
+                    )
+                ],
+            ),
+        ],
+    )
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        expect(page.locator(".dock h2")).to_have_text("Six places need a look")
+        where = page.locator(".dock .where")
+        reason = page.locator(".dock .reason")
+        focused = page.locator(":focus")
+        expected: list[tuple[str, str, str]] = [
+            ("page", "page 1, the whole page", "This is about the page as a whole."),
+            ("part", "page 1, Paragraph", ""),
+            ("cell", "page 1, Entry 3", ""),
+            ("gone", "page 1, a part that is not on this page", "is not among"),
+            ("norow", "page 1, Table", "stands on more of the part"),
+            ("inwhole", "page 2, Entry 2", "read in one go"),
+        ]
+        for at, (name, words, note) in enumerate(expected, 1):
+            page.keyboard.press("j")
+            expect(reason).to_have_text(f"The reason of {name}.")
+            expect(where).to_have_text(words)
+            expect(page.locator(".dock .walk .at")).to_have_text(f"{at} of 6")
+            if note:
+                expect(page.locator(".dock")).to_contain_text(note)
+            expect(focused).to_have_count(1)
+            assert page.evaluate("document.activeElement !== document.body")
+            # Nothing is drawn as the place of what has none.
+            if name in ("page", "gone"):
+                expect(page.locator(".boxes g.chosen")).to_have_count(0)
+                expect(focused).to_have_class(re.compile(r"\bflag\b"))
+                expect(focused).to_contain_text(f"The reason of {name}.")
+            if name == "inwhole":
+                expect(page.locator('.paper[data-page="2"] .boxes g')).to_have_count(0)
+                expect(focused).to_have_text(re.compile("Entry 2"))
+        page.keyboard.press("v")
+        headline = page.locator(".stage h2")
+        expect(headline).to_be_focused()
+        for _ in range(6):
+            expect(page.locator(".stage .why")).to_contain_text("The reason of")
+            expect(page.locator(".evidence img").first).to_be_visible()
+            page.keyboard.press("j")
+    _clean(tab)
+
+
+def test_what_is_not_drawn_for_its_size_is_counted_listed_and_explained(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    many = [paragraph(f"p1-{at}", at) for at in range(600)]
+    samples = recording(
+        tmp_path,
+        [
+            (many, [finding("far", "doubtful", element="p1-550")]),
+            (
+                [table("p2-1", rows=3000)],
+                [
+                    finding(
+                        "deep",
+                        "does_not_add_up",
+                        2,
+                        element="p2-1",
+                        block=1,
+                        rows=[2900],
+                        columns=[2],
+                    )
+                ],
+            ),
+        ],
+    )
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        expect(page.locator(".dock h2")).to_have_text("Two places need a look")
+        page.keyboard.press("j")
+        expect(page.locator(".dock")).to_contain_text(
+            "It is not drawn here, as the page is very large. The result holds it."
+        )
+        page.keyboard.press("j")
+        expect(page.locator(".dock .reason")).to_have_text("The reason of deep.")
+        expect(page.locator(".part[data-page='2']")).to_contain_text(
+            "Rows that are marked and not drawn here: 1."
+        )
+        page.keyboard.press("v")
+        # One at a time shows the rows around the mark, however far down.
+        marked = page.locator(".stage td[data-kind]")
+        expect(marked).to_contain_text("2900.00")
+        expect(page.locator(".stage tbody tr")).to_have_count(3)
+    _clean(tab)
+
+
+def test_thousands_of_marks_stay_quick_and_say_what_is_not_listed(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    pages = [
+        (
+            [paragraph(f"p{number}-{at}", at) for at in range(10)],
+            [
+                finding(
+                    f"f{number}-{at}",
+                    "doubtful",
+                    number,
+                    element=f"p{number}-{at % 10}",
+                )
+                for at in range(150)
+            ],
+        )
+        for number in range(1, 21)
+    ]
+    samples = recording(tmp_path, pages)
+    nodes = "document.getElementsByTagName('*').length"
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        expect(page.locator(".dock h2")).to_have_text("3000 places need a look")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 3,000")
+        expect(page.locator(".part[data-page='1'] .flags").first).to_contain_text(
+            "10 more here."
+        )
+        page.keyboard.press("k")
+        expect(page.locator(".dock .walk .at")).to_have_text("3,000 of 3,000")
+        page.keyboard.press("o")
+        panel = page.get_by_role("region", name="What was found")
+        expect(panel.locator(".listed .found-item")).to_have_count(150)
+        expect(panel).to_contain_text("2,850 more places are not listed yet.")
+        assert page.evaluate(nodes) < 8000
+        panel.get_by_role("button", name="Show more").click()
+        expect(panel.locator(".listed .found-item")).to_have_count(300)
+        page.keyboard.press("Escape")
+        page.keyboard.press("v")
+        expect(page.locator(".contents li")).to_have_count(100)
+        expect(page.locator(".contents")).to_contain_text("2,900 places before")
+        assert page.evaluate(nodes) < 8000
+    _clean(tab)
+
+
+def test_a_check_added_by_registering_one_function_is_shown(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """Nothing in the browser's code knows of it."""
+    checks = findings.checks()
+    checks.register(
+        checks_standin.long_names, identifier="long", name="Long first cells"
+    )
+    html = "<table><tr><th>Name</th></tr><tr><td>A long name</td></tr></table>"
+    opened = files(
+        tmp_path,
+        plain_pages(1),
+        [element(0, type="table", text=html, text_format="html")],
+    )
+    tab = open_tab()
+    with running(opened=opened, checks=checks) as app:
+        page = _open(tab, app, "opened")
+        expect(page.locator(".dock h2")).to_have_text("One place needs a look")
+        page.keyboard.press("j")
+        expect(page.locator(".dock h2")).to_have_text("Doubtful")
+        expect(page.locator(".dock .reason")).to_have_text(
+            "The first cell of this table is long."
+        )
+        cell = page.locator("th[data-kind=doubtful]")
+        expect(cell).to_be_focused()
+        expect(cell).to_contain_text("Doubtful: Name")
+        page.keyboard.press("o")
+        expect(page.get_by_role("region", name="What was found")).to_contain_text(
+            "Long first cells"
+        )
+    _clean(tab)
+
+
+def test_the_four_meanings_differ_without_their_colours(
+    statement: tuple[Tab, Page],
+) -> None:
+    """Each sign has a shape of its own, and each outline a line of its own."""
+    _, page = statement
+    page.keyboard.press("o")
+    page.get_by_role("checkbox", name="Step through these too").check()
+    signs: dict[str, str] = page.evaluate(
+        "Object.fromEntries([...document.querySelectorAll('.found-panel .sign')]"
+        ".map((one) => [one.dataset.kind, one.innerHTML.replace(/<!--.*?-->/g, '')]))"
+    )
+    assert sorted(signs) == [
+        "could_not_be_judged",
+        "does_not_add_up",
+        "doubtful",
+        "failed",
+    ]
+    assert len(set(signs.values())) == 4
+    page.keyboard.press("Escape")
+    lines: list[str] = []
+    for at in range(5):
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text(f"{at + 1} of 5")
+        lines.append(
+            page.evaluate(
+                """() => {
+  const group = document.querySelector(".boxes g.chosen");
+  const edge = getComputedStyle(group.querySelector(".edge"));
+  return [edge.strokeDasharray, group.querySelector(".core") !== null,
+    group.querySelector(".fill") !== null].join(" ");
+}"""
+            )
+        )
+    assert len(set(lines)) == 4, lines
+
+
+# --- Time ---
+
+# The time from the next key press to the frame after the one that shows the mark:
+# the position among the marks has changed, and the focus is on the mark.
+_TIME = """() => {
+  window.__time = () => new Promise((done) => {
+    const at = () => document.querySelector(
+      ".app[data-mode=one] .stage .walk .at, .app[data-mode=side] .dock .walk .at",
+    )?.textContent;
+    const before = at();
+    let from;
+    addEventListener("keydown", (event) => (from = event.timeStamp),
+      { capture: true, once: true });
+    const watch = new MutationObserver(() => {
+      if (!from || !at() || at() === before) return;
+      watch.disconnect();
+      requestAnimationFrame(() => setTimeout(() => done(performance.now() - from), 0));
+    });
+    watch.observe(document.body,
+      { subtree: true, childList: true, characterData: true });
+  });
+}"""
+
+
+def _timed(page: Page, key: str) -> float:
+    page.evaluate("window.__measured = window.__time(), undefined")
+    page.keyboard.press(key)
+    return page.evaluate("window.__measured")
+
+
+@pytest.mark.parametrize("view", ["side", "one"])
+def test_the_next_mark_is_shown_soon_after_the_key(
+    open_tab: Open,
+    marked_far: tuple[Path, Path],
+    browser_name: str,
+    view: str,
+) -> None:
+    """From the key press to the frame that shows the mark, the median of twenty:
+    on one page of the statement and the next, and 24 pages away."""
+    tab = open_tab()
+    times: dict[str, list[float]] = {}
+    rest = "&view=one" if view == "one" else ""
+    with running(opened=marked_far) as app:
+        for name, document in [("near", "statement"), ("24 pages on", "opened")]:
+            page = _open(tab, app, document, rest)
+            walk = page.locator(f".{'stage' if view == 'one' else 'dock'} .walk .at")
+            if view == "side":
+                page.keyboard.press("j")
+            expect(walk).to_contain_text("1 of")
+            page.evaluate(_TIME)
+            times[name] = [
+                _timed(page, "j" if name == "near" or at % 2 == 0 else "k")
+                for at in range(20)
+            ]
+            page.goto("about:blank")
+    for name, measured in times.items():
+        print(
+            f"{browser_name}, {view}: key to mark, {name}: median of {len(measured)} "
+            f"{median(measured):.1f} ms, most {max(measured):.1f} ms"
+        )
+        assert median(measured) <= 100
+    _clean(tab)
+
+
+# --- How each state looks, in both themes and at three widths ---
+
+
+def _press(*keys: str) -> Callable[[Page], None]:
+    def press(page: Page) -> None:
+        for key in keys:
+            page.keyboard.press(key)
+
+    return press
+
+
+def _unjudged(page: Page) -> None:
+    page.keyboard.press("o")
+    page.get_by_role("checkbox", name="Step through these too").check()
+    page.keyboard.press("Escape")
+    for at in range(1, 5):
+        page.keyboard.press("j")
+        expect(page.locator(".walk .at").first).to_have_text(f"{at} of 5")
+
+
+# The sample, whether one at a time, what is done, and what then says it is there.
+_STATES: dict[str, tuple[str, bool, Callable[[Page], None], str]] = {
+    "statement-nothing-chosen": ("statement", False, _press(), ".dock h2"),
+    "statement-sum": ("statement", False, _press("j"), ".dock .reason"),
+    "statement-lost-row": ("statement", False, _press("j", "j"), ".dock .reason"),
+    "statement-doubtful": ("statement", False, _press("j", "j", "j"), ".dock .reason"),
+    "statement-not-read": ("statement", False, _press("k"), ".dock .reason"),
+    "statement-unjudged": ("statement", False, _unjudged, ".dock .reason"),
+    "statement-list": ("statement", False, _press("o"), ".found-panel"),
+    "statement-keys": ("statement", False, _press("?"), "dialog.keys"),
+    "delivery-sum": ("delivery", False, _press("j"), ".dock .reason"),
+    "report-doubtful": ("report", False, _press("j"), ".dock .reason"),
+    "invoice-nothing-found": ("invoice", False, _press(), ".dock h2"),
+    "report-whole-not-checked": ("report-whole", False, _press(), ".dock h2"),
+    "one-sum": ("statement", True, _press(), ".stage .why"),
+    "one-lost-row": ("statement", True, _press("j"), ".stage .why"),
+    "one-doubtful": ("statement", True, _press("j", "j"), ".stage .why"),
+    "one-not-read": ("statement", True, _press("k"), ".stage .why"),
+    "one-whole-page": ("statement", True, _press("z"), ".sheet-picture"),
+    "one-delivery": ("delivery", True, _press(), ".stage .why"),
+    "one-report": ("report", True, _press(), ".stage .why"),
+    "one-nothing-found": ("invoice", True, _press(), ".stage .end"),
+    "one-not-checked": ("report-whole", True, _press(), ".stage .end"),
+}
+
+
+@pytest.mark.parametrize("state", list(_STATES))
+def test_a_state_of_the_marks_shows_as_designed(
+    open_tab: Open, browser_name: str, state: str
+) -> None:
+    sample, one, act, sign = _STATES[state]
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, sample, "&view=one" if one else "")
+        if one:
+            expect(page.locator(".stage h2")).to_be_visible()
+        else:
+            expect(page.locator(".part").first).to_be_visible()
+            expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        act(page)
+        expect(page.locator(sign).first).to_be_visible()
+        words: list[str] = []
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)  # pyright: ignore[reportArgumentType]
+            for width, height in _SIZES.items():
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("document.fonts.ready")
+                page.wait_for_timeout(250)
+                assert page.evaluate(
+                    "document.body.scrollWidth <= window.innerWidth"
+                ), f"sideways scrolling at {width}"
+                shoot(tab, screenshots(browser_name, f"marks-{state}-{theme}-{width}"))
+                assert_no_finding_of_axe(tab)
+                words.append(page.locator("body").inner_text())
+        # Nothing anywhere says that something is correct.
+        words += page.evaluate(
+            "[...document.querySelectorAll('[aria-label], [title], [alt]')].map((n) =>"
+            " ['aria-label', 'title', 'alt'].map((a) => n.getAttribute(a)).join(' '))"
+        )
+        words.append(page.title())
+        assert not _CORRECT.search(" ".join(words))
+    _clean(tab)
