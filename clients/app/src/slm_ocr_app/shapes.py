@@ -63,6 +63,9 @@ class State(Shape):
     version: str
     limits: Limits
     engine: Engine
+    keeps: Literal["until_deleted", "until_stopped"] = "until_deleted"
+    """How long the documents taken in are kept: ``until_stopped`` with
+    ``--forget``."""
 
 
 # --- A document ---
@@ -82,7 +85,14 @@ type ErrorCode = Literal[
     "result_too_large",
     "result_invalid",
     "result_mismatch",
+    # The app's own, for a document read here.
+    "no_engine",
+    "engine_not_answering",
+    "engine_stopped",
+    "engine_wrong_model",
+    "layout_model_missing",
 ]
+type StoppedBy = Literal["person", "app"]
 type FindingKind = Literal[
     "failed", "doubtful", "does_not_add_up", "could_not_be_judged"
 ]
@@ -93,6 +103,8 @@ class Error(Shape):
 
     code: ErrorCode
     message: str
+    command: str | None = None
+    """What to run in a terminal to put it right, where one command does."""
 
 
 class ReadBy(Shape):
@@ -134,6 +146,11 @@ class Document(Shape):
     """There for a sample written by hand."""
     state: DocumentState
     error: Error | None = None
+    stopped_by: StoppedBy | None = None
+    """For ``stopped``: by the person, or by the app's end."""
+    sent_to: str | None = None
+    """The host that pictures of its regions go to, or went to, where that is not
+    this computer."""
     revision: Count
     changed: list[Count]
     """The pages that changed after the revision asked for."""
@@ -154,8 +171,11 @@ class Listed(Shape):
     made_up: Literal[True] | None = None
     state: DocumentState
     error: Error | None = None
+    stopped_by: StoppedBy | None = None
     read_by: ReadBy | None = None
     pages: int
+    pages_read: int | None = None
+    """For a document read here, how many of its pages have been."""
     findings: Counts
     checks: list[Check]
     """So that the list does not say "no problem found" where a check could not

@@ -1,16 +1,26 @@
-"""The calls about documents: the list, a document, its pages and their pictures.
+"""The calls about documents: the list, a document, its pages and their pictures;
+and those that take one in, stop its reading, read it again and delete it.
 
 A document is looked up by the ID in the address among those the app holds, and a
 page by its number, so that no part of a request is ever part of a path."""
 
-from collections.abc import Mapping
+import urllib.parse
+from collections.abc import Awaitable, Callable, Mapping
 
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from slm_ocr_app.shapes import Documents, Shape
+from slm_ocr_app.keep import NotKeptError
+from slm_ocr_app.shapes import Documents, Error, Shape
 from slm_ocr_app.sources import PictureError, Source
+from slm_ocr_app.sources.library import (
+    MAX_NAME,
+    ElsewhereError,
+    Kept,
+    Library,
+    RefusedError,
+)
 
 # Wider than any page is drawn (the pipeline's long side), so any more is a mistake.
 _MAX_WIDTH = 10_000
@@ -24,9 +34,10 @@ def _missing() -> Response:
     return JSONResponse({"error": "there is no such thing here"}, 404)
 
 
-def _count(value: str, at_least: int) -> int | None:
-    """``value`` as a whole number of at least ``at_least``, or ``None``."""
-    if not (value.isascii() and value.isdigit() and len(value) <= 9):
+def _count(value: str, at_least: int, digits: int = 9) -> int | None:
+    """``value`` as a whole number of at least ``at_least`` and at most ``digits``
+    digits, or ``None``."""
+    if not (value.isascii() and value.isdigit() and len(value) <= digits):
         return None
     return int(value) if int(value) >= at_least else None
 
@@ -36,7 +47,73 @@ def _page_number(request: Request) -> int | None:
     return _count(request.path_params["number"], 1)
 
 
-def routes(sources: Mapping[str, Source]) -> list[Route]:
+def _not_taken(status: int, error: Error) -> Response:
+    said = error.model_dump(mode="json", exclude_none=True)
+    return JSONResponse({"error": said}, status)
+
+
+def _length(request: Request) -> int | None:
+    """What the request says its body holds."""
+    value = request.headers.get("content-length", "")
+    return int(value) if value.isascii() and value.isdigit() else None
+
+
+def _changes(library: Library) -> list[Route]:
+    """The calls that change what is kept."""
+
+    async def take(request: Request) -> Response:
+        given = request.headers.get("x-document-name", "")
+        name = urllib.parse.unquote(given, errors="replace")[:MAX_NAME] or "document"
+        try:
+            id_ = await library.take(request.stream(), name, _length(request))
+        except RefusedError as refused:
+            return _not_taken(refused.status, refused.error)
+        except ClientDisconnect:
+            return JSONResponse({"error": "the document did not arrive"}, 400)
+        return JSONResponse({"id": id_}, 201)
+
+    def change(
+        done: Callable[[Kept], Awaitable[None]], status: int
+    ) -> Callable[[Request], Awaitable[Response]]:
+        async def call(request: Request) -> Response:
+            found = library.get(request.path_params["document"])
+            if not isinstance(found, Kept):
+                return _missing()
+            try:
+                await done(found)
+            except ElsewhereError:
+                return _elsewhere()
+            except NotKeptError as error:
+                return JSONResponse({"error": str(error)}, 507)
+            return Response(status_code=status)
+
+        return call
+
+    async def delete_all(request: Request) -> Response:
+        try:
+            await library.delete_all()
+        except ElsewhereError:
+            return _elsewhere()
+        except NotKeptError as error:
+            return JSONResponse({"error": str(error)}, 507)
+        return Response(status_code=204)
+
+    one = "/api/documents/{document}"
+    return [
+        Route("/api/documents", take, methods=["POST"]),
+        Route("/api/documents", delete_all, methods=["DELETE"]),
+        Route(one, change(library.delete, 204), methods=["DELETE"]),
+        Route(one + "/stop", change(library.stop, 200), methods=["POST"]),
+        Route(one + "/read", change(library.read_again, 202), methods=["POST"]),
+    ]
+
+
+def _elsewhere() -> Response:
+    said = "another copy of the app on this computer is reading it"
+    return JSONResponse({"error": said}, 409)
+
+
+def routes(sources: Mapping[str, Source], library: Library) -> list[Route]:
     async def listed(request: Request) -> Response:
         return _answer(
             Documents(documents=[await one.listed() for one in sources.values()])
@@ -46,7 +123,9 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
         source = sources.get(request.path_params["document"])
         if source is None:
             return _missing()
-        since = _count(request.query_params.get("since", "0"), 0)
+        # A revision of a document read here counts from the milliseconds of a
+        # clock.
+        since = _count(request.query_params.get("since", "0"), 0, 15)
         if since is None:
             return JSONResponse({"error": "since is a revision"}, 400)
         return _answer(await source.document(since))
@@ -89,4 +168,5 @@ def routes(sources: Mapping[str, Source]) -> list[Route]:
         Route(one, document),
         Route(one + "/pages/{number}", page),
         Route(one + "/pages/{number}/image", picture),
+        *_changes(library),
     ]

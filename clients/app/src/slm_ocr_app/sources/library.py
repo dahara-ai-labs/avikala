@@ -1,0 +1,1058 @@
+"""The documents the app takes in and reads here (C302, C315).
+
+A document is taken in whole, opened in the pictures' process to be judged, and
+kept under the hash of its content. Documents are read one at a time, in the order
+they were taken, each in a process of its own (``reading``). What that process
+tells is kept as it comes, in a journal, so that what was read before a stop or a
+crash is kept, and shown as not finished. At the end the result and its report are
+kept, and the journal goes.
+
+The app holds a claim on a document while it reads it or means to, so that another
+app on the same folder leaves it alone, and so that a reading whose app is gone is
+known to have stopped with it.
+"""
+
+import asyncio
+import contextlib
+import hashlib
+import itertools
+import re
+import time
+from collections import deque
+from collections.abc import AsyncIterable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from slm_ocr.pipeline.models import FETCH_COMMAND
+from slm_ocr.result import Element as ReadElement
+from slm_ocr.result import Page as ResultPage
+from slm_ocr.result import Result
+from slm_ocr_app import engine as engines
+from slm_ocr_app import reading
+from slm_ocr_app.content import by_page, page_of
+from slm_ocr_app.engine import EngineAddress, ReadSettings
+from slm_ocr_app.keep import ABOUT, Claim, Incoming, Journal, Keep, NotKeptError
+from slm_ocr_app.pictures import NotOpenedError, Opened, Pictures
+from slm_ocr_app.processes import DocumentProcessError, TellingProcess
+from slm_ocr_app.shapes import (
+    Check,
+    Counts,
+    Document,
+    DocumentPage,
+    DocumentState,
+    Element,
+    Error,
+    ErrorCode,
+    Listed,
+    Page,
+    ReadBy,
+    StoppedBy,
+)
+from slm_ocr_app.sources import Picture, PictureError, Wanted
+from slm_ocr_app.sources.opened import refusal_of, too_large
+
+_LIVE: tuple[DocumentState, ...] = ("waiting", "reading")
+_RESULT = "result.json"
+_REPORT = "report.json"
+_DOCUMENT = "document"
+# What is read of a file of the app's own; a larger one was not written by it.
+_MAX_ABOUT = 4 * 1024**2
+_MAX_RESULT = 256 * 1024**2
+_CHUNK = 1024**2
+# The ID of a document given on the command line that is too large to be hashed.
+_GIVEN = "given"
+# A name is only ever shown, and no more of it than this.
+MAX_NAME = 1000
+
+
+@dataclass(frozen=True)
+class Limits:
+    """How long the reading process may take, in seconds."""
+
+    silence: float = 60.0
+    """To say nothing at all, not even that it is there."""
+    step: float = 600.0
+    """To tell the next thing, while nothing is with the engine."""
+    margin: float = 300.0
+    """While something is, beyond the engine's own time limit for one request."""
+
+
+class RefusedError(Exception):
+    """A document that is not taken in: the answer's status, and why."""
+
+    def __init__(self, status: int, error: Error) -> None:
+        super().__init__(error.message)
+        self.status = status
+        self.error = error
+
+
+class ElsewhereError(Exception):
+    """A document that another app on this computer is reading."""
+
+
+class _About(BaseModel):
+    """What the app keeps of a document beside it, as ``about.json``."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    version: Literal[1] = 1
+    name: str
+    added: datetime
+    pages: list[DocumentPage]
+    """As the document was opened, each with the state ``done``."""
+    state: DocumentState
+    stopped_by: StoppedBy | None = None
+    error: Error | None = None
+    read_by: ReadBy | None = None
+    sent_to: str | None = None
+    # What is shown: the journal of a reading that is not finished, or the hash of
+    # the finished one's result. Both name files, so both are held to a form.
+    journal: Annotated[str, Field(pattern=r"^journal-[0-9]+\.jsonl$")] | None = None
+    result: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")] | None = None
+    failed: int = 0
+    pages_read: int = 0
+
+
+def _name_of(path: Path) -> str:
+    return path.name.encode("utf-8", "replace").decode("utf-8")[:MAX_NAME]
+
+
+def expected_id(path: Path, max_bytes: int) -> str:
+    """The ID that the document at ``path`` will have once it is taken in, for
+    the address that the browser is opened at."""
+    with contextlib.suppress(OSError):
+        if path.stat().st_size <= max_bytes:
+            with path.open("rb") as file:
+                return hashlib.file_digest(file, "sha256").hexdigest()
+    return _GIVEN
+
+
+class Kept:
+    """One document of the app's own folder."""
+
+    def __init__(self, library: "Library", key: str, about: _About) -> None:
+        self._library = library
+        self.key = key
+        """``sha256:`` and the hash of its content."""
+        self.id = key.removeprefix("sha256:")
+        self.about = about
+        self.account: reading.Account | None = None
+        """What was told of the reading shown, where it is not finished."""
+        self._result_pages: list[list[ReadElement]] | None = None
+        self.claim: Claim | None = None
+        self.elsewhere = False
+        """Whether another app is reading it."""
+        self.seen = -1
+        """Of one that another app is reading: how much of its journal was read."""
+        self.why_stopped: StoppedBy = "app"
+        self.settled = asyncio.Event()
+        """Set while no reading of it runs."""
+        self.settled.set()
+        self.revision = library.revised()
+        self.page_revisions: dict[int, int] = {}
+        self.changed_all()
+
+    # --- What it holds ---
+
+    @property
+    def state(self) -> DocumentState:
+        return self.about.state
+
+    def changed_all(self) -> None:
+        self.revision = self._library.revised()
+        self.page_revisions = {page.number: self.revision for page in self.about.pages}
+
+    def changed_page(self, number: int) -> None:
+        self.revision = self._library.revised()
+        self.page_revisions[number] = self.revision
+
+    def blank_account(self) -> reading.Account:
+        return reading.Account(
+            [
+                ResultPage.model_validate(
+                    page.model_dump(exclude={"state"}), strict=False
+                )
+                for page in self.about.pages
+            ]
+        )
+
+    def show(self, account: reading.Account | None) -> None:
+        """Show what ``account`` tells, or with ``None`` the finished result."""
+        self.account = account
+        self._result_pages = None
+        self.changed_all()
+
+    def tally(self) -> dict[str, object]:
+        """What a reading that ends without a result leaves to be listed: nothing
+        where it told nothing, as what was there before is what is there."""
+        if self.account is None or not self.account.found:
+            return {}
+        return {"failed": self.account.failed, "pages_read": len(self.account.done)}
+
+    def counts(self) -> tuple[int, int]:
+        """The elements that failed, and the pages that have been read."""
+        if self.account is None:
+            return self.about.failed, self.about.pages_read
+        return self.account.failed, len(self.account.done)
+
+    def _page_state(
+        self, number: int
+    ) -> Literal["waiting", "reading", "done", "failed"]:
+        if self.account is None or number in self.account.done:
+            return "done"
+        if self.state not in _LIVE:
+            return "failed"  # It was not read, and no reading is going to.
+        return "reading" if number in self.account.found else "waiting"
+
+    def _checks(self) -> list[Check]:
+        if self.state == "finished":
+            return [Check(id="reading", name="Every part was read", state="done")]
+        if self.state in _LIVE or self.state == "opening":
+            return []
+        total = len(self.about.pages)
+        pages = "page" if total == 1 else "pages"
+        read = self.counts()[1]
+        why = f"The reading did not finish: {read} of {total} {pages} were read."
+        state = "could_not_run"
+        return [Check(id="reading", name="Every part was read", state=state, why=why)]
+
+    async def listed(self) -> Listed:
+        self._library.refresh(self)
+        failed, pages_read = self.counts()
+        return Listed(
+            id=self.id,
+            name=self.about.name,
+            source="library",
+            state=self.state,
+            error=self.about.error,
+            stopped_by=self.about.stopped_by,
+            read_by=self.about.read_by,
+            pages=len(self.about.pages),
+            pages_read=pages_read,
+            findings=Counts(failed=failed),
+            checks=self._checks(),
+        )
+
+    async def document(self, since: int) -> Document:
+        self._library.refresh(self)
+        return Document(
+            id=self.id,
+            name=self.about.name,
+            source="library",
+            state=self.state,
+            error=self.about.error,
+            stopped_by=self.about.stopped_by,
+            sent_to=self.about.sent_to,
+            revision=self.revision,
+            changed=[
+                number
+                for number, changed in sorted(self.page_revisions.items())
+                if changed > since
+            ],
+            read_by=self.about.read_by,
+            pages=[
+                page.model_copy(update={"state": self._page_state(page.number)})
+                for page in self.about.pages
+            ],
+            findings=Counts(failed=self.counts()[0]),
+            checks=self._checks(),
+        )
+
+    async def page(self, number: int) -> Page | None:
+        self._library.refresh(self)
+        if not 1 <= number <= len(self.about.pages):
+            return None
+        if self.account is not None:
+            return Page(number=number, elements=self._elements(number), findings=[])
+        if self._result_pages is None:
+            try:
+                self._result_pages = await asyncio.to_thread(
+                    self._library.result_pages, self
+                )
+            except NotKeptError as error:
+                self._library.say(f"slm-ocr app: {error}")
+                return Page(number=number, elements=[], findings=[])
+        return await asyncio.to_thread(page_of, number, self._result_pages[number - 1])
+
+    def _elements(self, number: int) -> list[Element]:
+        """What is known of each element of a page that is not finished."""
+        assert self.account is not None  # noqa: S101 - asked only then
+        read = self.account.read.get(number, {})
+        whole = (
+            self.about.read_by is not None
+            and self.about.read_by.shape == "single-stage"
+        )
+        elements: list[Element] = []
+        for found in self.account.found.get(number, []):
+            done = read.get(found.id)
+            if done is not None:
+                elements.extend(page_of(number, [done]).elements)
+                continue
+            elements.append(
+                Element.model_validate(
+                    {
+                        "id": found.id,
+                        "type": found.type,
+                        **({"label": found.layout_label} if found.layout_label else {}),
+                        "box": list(found.box),
+                        "status": "waiting",
+                        **(
+                            {"whole_page": True}
+                            if whole and found.layout_label is None
+                            else {}
+                        ),
+                        "blocks": [],
+                    }
+                )
+            )
+        return elements
+
+    async def picture(
+        self, number: int, width: int | None, wanted: Wanted, again: bool
+    ) -> Picture | None:
+        if not 1 <= number <= len(self.about.pages):
+            return None
+        path = self._library.keep.file(self.key, _DOCUMENT)
+        if not path.is_file():
+            raise PictureError("gone")
+        content = await self._library.pictures.draw(
+            path, self.id, number, width, wanted, again=again
+        )
+        return Picture(content, "image/jpeg")
+
+
+class _Given:
+    """The document of the command line, while it is being taken in, and after if
+    it was refused. It is not kept."""
+
+    def __init__(self, id_: str, path: Path) -> None:
+        self.id = id_
+        self.path = path
+        self.error: Error | None = None
+
+    @property
+    def _state(self) -> DocumentState:
+        return "opening" if self.error is None else "failed"
+
+    async def listed(self) -> Listed:
+        return Listed(
+            id=self.id,
+            name=_name_of(self.path),
+            source="library",
+            state=self._state,
+            error=self.error,
+            pages=0,
+            findings=Counts(),
+            checks=[],
+        )
+
+    async def document(self, since: int) -> Document:
+        return Document(
+            id=self.id,
+            name=_name_of(self.path),
+            source="library",
+            state=self._state,
+            error=self.error,
+            revision=1,
+            changed=[],
+            pages=[],
+            findings=Counts(),
+            checks=[],
+        )
+
+    async def page(self, number: int) -> Page | None:
+        return None
+
+    async def picture(
+        self, number: int, width: int | None, wanted: Wanted, again: bool
+    ) -> Picture | None:
+        return None
+
+
+_LIMITS = Limits()
+
+
+class Library:
+    """The documents of the app's folder, and the one queue they are read in.
+
+    ``start`` it on the server's event loop, and ``close`` it."""
+
+    def __init__(
+        self,
+        keep: Keep,
+        pictures: Pictures,
+        settings: ReadSettings,
+        engine: EngineAddress,
+        *,
+        say: Callable[[str], None],
+        command: Sequence[str] = reading.COMMAND,
+        limits: Limits = _LIMITS,
+    ) -> None:
+        self.keep = keep
+        self.pictures = pictures
+        self.say = say
+        self._settings = settings
+        self._engine = engine
+        self._command = tuple(command)
+        self._limits = limits
+        self._max_bytes = settings.config.documents.max_document_bytes
+        self._max_pages = settings.config.documents.max_pages
+        self._documents: dict[str, Kept] = {}
+        self._given: _Given | None = None
+        self._queue: deque[Kept] = deque()
+        self._queued = asyncio.Event()
+        self._current: tuple[Kept, asyncio.Task[None]] | None = None
+        self._worker: asyncio.Task[None] | None = None
+        self._taking: asyncio.Task[None] | None = None
+        self._changing = asyncio.Lock()
+        # Later than any revision of an app that ran before, whose page may still
+        # be open.
+        self._revisions = itertools.count(time.time_ns() // 1_000_000)
+
+    def revised(self) -> int:
+        return next(self._revisions)
+
+    # --- The start and the end ---
+
+    def expect(self, path: Path) -> None:
+        """Take in the document at ``path`` once the library has started."""
+        self._given = _Given(expected_id(path, self._max_bytes), path)
+
+    async def start(self) -> None:
+        try:
+            self.keep.tidy()
+            self._sync()
+        except NotKeptError as error:
+            self.say(f"slm-ocr app: {error}")
+        self._worker = asyncio.create_task(self._work())
+        if self._given is not None:
+            self._taking = asyncio.create_task(self._take_given(self._given))
+
+    async def close(self) -> None:
+        """Stop the reading and the queue. What was read is kept."""
+        if self._taking is not None:
+            self._taking.cancel()
+            await asyncio.gather(self._taking, return_exceptions=True)
+        for document in [*self._queue]:
+            await self._halt(document, "app")
+        if self._current is not None:
+            await self._halt(self._current[0], "app")
+        if self._worker is not None:
+            self._worker.cancel()
+            await asyncio.gather(self._worker, return_exceptions=True)
+
+    # --- The documents ---
+
+    def get(self, id_: str) -> "Kept | _Given | None":
+        if self._given is not None and id_ == self._given.id:
+            return self._given
+        if not re.fullmatch("[0-9a-f]{64}", id_):
+            return None
+        document = self._documents.get(id_) or self._load(f"sha256:{id_}")
+        if document is not None and not self._there(document):
+            return None
+        return document
+
+    def ids(self) -> list[str]:
+        """The documents' IDs, the last taken first."""
+        try:
+            self._sync()
+        except NotKeptError as error:
+            self.say(f"slm-ocr app: {error}")
+        found = [
+            one.id
+            for one in sorted(
+                self._documents.values(), key=lambda one: one.about.added, reverse=True
+            )
+        ]
+        if self._given is not None and self._given.id not in found:
+            found.insert(0, self._given.id)
+        return found
+
+    def _sync(self) -> None:
+        """Take note of what other apps added to the folder or removed from it."""
+        for key in self.keep.documents():
+            if key.removeprefix("sha256:") not in self._documents:
+                self._load(key)
+        for document in [*self._documents.values()]:
+            self._there(document)
+
+    def _there(self, document: Kept) -> bool:
+        """Whether the document is still kept; one that is not is forgotten."""
+        if document.claim is not None or self.keep.file(document.key, ABOUT).is_file():
+            return True
+        self._documents.pop(document.id, None)
+        return False
+
+    def _about(self, key: str) -> _About | None:
+        data = self.keep.read_file(key, ABOUT, _MAX_ABOUT)
+        if data is None:
+            return None
+        try:
+            return _About.model_validate_json(data)
+        except ValidationError:
+            self.say(
+                f"slm-ocr app: what is kept in {self.keep.file(key, ABOUT)} is not "
+                "the app's, and the document is left out"
+            )
+            return None
+
+    def _load(self, key: str) -> Kept | None:
+        """The document as the folder has it, added to those the app holds."""
+        try:
+            about = self._about(key)
+            if about is None:
+                return None
+            document = Kept(self, key, about)
+            self._restore(document)
+            self._claimed_elsewhere(document)
+        except NotKeptError as error:
+            self.say(f"slm-ocr app: {error}")
+            return None
+        self._documents[document.id] = document
+        return document
+
+    def _claimed_elsewhere(self, document: Kept) -> None:
+        """Note whether another app holds a document that is being read, and where
+        none does, that its reading stopped with the app that ran it."""
+        if document.state not in _LIVE:
+            document.elsewhere = False
+            return
+        claim = self.keep.claim(document.key)
+        if claim is None:
+            document.elsewhere = True
+            return
+        try:
+            document.elsewhere = False
+            self._update(
+                document, state="stopped", stopped_by="app", **document.tally()
+            )
+            document.changed_all()
+        finally:
+            claim.release()
+
+    def refresh(self, document: Kept) -> None:
+        """What another app has read of a document since it was last looked at."""
+        if not document.elsewhere:
+            return
+        try:
+            about = self._about(document.key)
+            if about is None:
+                return
+            journal = about.journal
+            seen = len(self.keep.lines(document.key, journal)) if journal else 0
+            claim = self.keep.claim(document.key)
+            if claim is not None:
+                claim.release()
+            elif about == document.about and seen == document.seen:
+                return
+            document.about, document.seen = about, seen
+            self._restore(document)
+            self._claimed_elsewhere(document)
+        except NotKeptError as error:
+            self.say(f"slm-ocr app: {error}")
+
+    def _restore(self, document: Kept) -> None:
+        """Show what the folder has of the document: its journal where it has one,
+        else its result, else nothing read."""
+        about = document.about
+        if about.journal is None and about.result is not None:
+            document.show(None)
+            return
+        account = document.blank_account()
+        account.apply(reading.Opened(pages=account.pages))
+        if about.journal is not None:
+            for line in self.keep.lines(document.key, about.journal):
+                try:
+                    account.apply(reading.TOLD.validate_json(line))
+                except (ValueError, reading.OutOfOrderError):
+                    break  # What the app did not write, or not all of.
+        document.show(account)
+
+    def result_pages(self, document: Kept) -> list[list[ReadElement]]:
+        """The elements of each page of the finished result; ``NotKeptError``."""
+        hashed = document.about.result
+        assert hashed is not None  # noqa: S101 - asked of a finished one
+        data = self.keep.read(document.key, hashed, _RESULT, _MAX_RESULT)
+        try:
+            result = Result.model_validate_json(data or b"")
+            if len(result.pages) != len(document.about.pages):
+                raise ValueError("pages")
+        except ValueError:
+            raise NotKeptError(
+                "The result kept of a document cannot be read."
+            ) from None
+        return by_page(result)
+
+    def _update(self, document: Kept, **changes: object) -> None:
+        """Change what is kept of the document; ``NotKeptError``."""
+        document.about = document.about.model_copy(update=changes)
+        document.revision = self.revised()
+        self.keep.write_file(
+            document.key,
+            ABOUT,
+            document.about.model_dump_json(exclude_none=True).encode(),
+        )
+
+    def _update_or_say(self, document: Kept, **changes: object) -> None:
+        try:
+            self._update(document, **changes)
+        except NotKeptError as error:
+            self.say(f"slm-ocr app: {error}")
+
+    # --- Taking a document in ---
+
+    async def take(
+        self, chunks: AsyncIterable[bytes], name: str, length: int | None
+    ) -> str:
+        """Take in the document whose bytes are ``chunks``, ``length`` of them if
+        that is known, and give its ID; ``RefusedError``. One that is kept already
+        is not read again where it was read to the end."""
+        if length is not None and length > self._max_bytes:
+            raise self._too_large(length)
+        try:
+            with self.keep.incoming() as incoming:
+                async for chunk in chunks:
+                    if incoming.size + len(chunk) > self._max_bytes:
+                        raise self._too_large(None)
+                    incoming.write(chunk)
+                if not incoming.size:
+                    raise RefusedError(
+                        422,
+                        Error(
+                            code="unsupported_document_type",
+                            message="It is empty: there is nothing in it to read.",
+                        ),
+                    )
+                try:
+                    opened = await self.pictures.open(incoming.path)
+                except NotOpenedError as refused:
+                    raise RefusedError(
+                        422, refusal_of(refused, self._max_bytes, self._max_pages)
+                    ) from None
+                async with self._changing:
+                    return self._keep_it(incoming, name[:MAX_NAME], opened)
+        except NotKeptError as error:
+            message = f"It could not be kept: {error}"
+            raise RefusedError(
+                507, Error(code="processing_failed", message=message)
+            ) from None
+
+    def _too_large(self, size: int | None) -> RefusedError:
+        message = (
+            f"{too_large(size, self._max_bytes, 'documents')} A copy saved with "
+            "smaller pictures, or in parts, may fit."
+        )
+        return RefusedError(413, Error(code="document_too_large", message=message))
+
+    def _keep_it(self, incoming: Incoming, name: str, opened: Opened) -> str:
+        key = incoming.sha256
+        id_ = key.removeprefix("sha256:")
+        document = self._documents.get(id_) or self._load(key)
+        if document is not None and self._there(document):
+            self.refresh(document)
+            if not document.elsewhere:
+                self._update(document, name=name)
+                if document.state != "finished" and document.claim is None:
+                    self._enqueue(document)
+            return id_
+        claim = self.keep.claim(key)
+        if claim is None:
+            raise NotKeptError("another copy of the app is taking it in.")
+        try:
+            incoming.keep_as(_DOCUMENT)
+            about = _About(
+                name=name,
+                added=datetime.now(UTC),
+                pages=opened.pages,
+                state="waiting",
+            )
+            document = Kept(self, key, about)
+            self._enqueue(document, claim)
+        except BaseException:
+            claim.release()
+            raise
+        self._documents[id_] = document
+        return id_
+
+    async def _take_given(self, given: _Given) -> None:
+        async def chunks() -> AsyncIterable[bytes]:
+            with given.path.open("rb") as file:
+                while chunk := await asyncio.to_thread(file.read, _CHUNK):
+                    yield chunk
+
+        try:
+            size = given.path.stat().st_size
+            await self.take(chunks(), _name_of(given.path), size)
+        except RefusedError as refused:
+            given.error = refused.error
+        except OSError as error:
+            given.error = Error(
+                code="processing_failed",
+                message=f"The file cannot be read: {error.strerror}.",
+            )
+        else:
+            self._given = None
+            return
+        said = "".join(one if one.isprintable() else "?" for one in given.error.message)
+        self.say(f"slm-ocr app: not read: {said}")
+
+    # --- The queue ---
+
+    def _enqueue(self, document: Kept, claim: Claim | None = None) -> None:
+        """Put the document at the end of the queue; ``NotKeptError``, or
+        ``ElsewhereError`` where another app holds it."""
+        claim = claim or self.keep.claim(document.key)
+        if claim is None:
+            document.elsewhere = True
+            raise ElsewhereError
+        # What is kept of the reading before stays until this one has something
+        # to show in its place.
+        self._update(
+            document,
+            state="waiting",
+            stopped_by=None,
+            error=None,
+            sent_to=self._sent_to(),
+        )
+        document.claim = claim
+        document.elsewhere = False
+        document.settled.clear()
+        document.show(document.blank_account())
+        self._queue.append(document)
+        self._queued.set()
+
+    def _sent_to(self) -> str | None:
+        return None if self._engine.on_this_computer else self._engine.host
+
+    async def read_again(self, document: Kept) -> None:
+        """Read it from the start; ``ElsewhereError``, ``NotKeptError``."""
+        async with self._changing:
+            self.refresh(document)
+            if document.elsewhere:
+                raise ElsewhereError
+            if document.claim is None:
+                self._enqueue(document)
+
+    async def stop(self, document: Kept) -> None:
+        """Stop its reading, or take it out of the queue; ``ElsewhereError``."""
+        self.refresh(document)
+        if document.elsewhere:
+            raise ElsewhereError
+        await self._halt(document, "person")
+
+    async def _halt(self, document: Kept, why: StoppedBy) -> None:
+        if document in self._queue:
+            self._queue.remove(document)
+            self._ended_early(document, why)
+            return
+        if self._current is not None and self._current[0] is document:
+            document.why_stopped = why
+            self._current[1].cancel()
+            await document.settled.wait()
+
+    def _ended_early(self, document: Kept, why: StoppedBy) -> None:
+        """A reading that was stopped, or never began."""
+        self._update_or_say(
+            document, state="stopped", stopped_by=why, **document.tally()
+        )
+        self._settle(document)
+
+    def _settle(self, document: Kept) -> None:
+        """Show what is kept of a reading that has ended, and let it go."""
+        account = document.account
+        if account is not None and not account.found:
+            # It read nothing, so what there was before is what there is.
+            try:
+                self._restore(document)
+            except NotKeptError as error:
+                self.say(f"slm-ocr app: {error}")
+        document.changed_all()
+        if document.claim is not None:
+            document.claim.release()
+            document.claim = None
+        document.settled.set()
+
+    async def _work(self) -> None:
+        while True:
+            while not self._queue:
+                self._queued.clear()
+                await self._queued.wait()
+            document = self._queue.popleft()
+            document.why_stopped = "app"
+            task = asyncio.create_task(self._read(document))
+            self._current = (document, task)
+            await asyncio.wait({task})
+            self._current = None
+            if task.cancelled():
+                self._ended_early(document, document.why_stopped)
+                continue
+            if (error := task.exception()) is not None:
+                self.say(f"slm-ocr app: reading failed: {type(error).__name__}")
+                self._failed(
+                    document,
+                    "processing_failed",
+                    "The reading failed. The app itself is not affected.",
+                )
+            self._settle(document)
+
+    # --- Reading one ---
+
+    async def _read(self, document: Kept) -> None:
+        config = self._settings.config
+        self._update(
+            document,
+            state="reading",
+            read_by=ReadBy(recogniser=config.engine.model, shape=config.shape.value),
+            sent_to=self._sent_to(),
+        )
+        request = reading.asked(
+            self.keep.file(document.key, _DOCUMENT),
+            document.id,
+            config,
+            wait_ready=self._settings.wait_ready,
+            named=self._engine.named,
+            local=self._engine.on_this_computer,
+        )
+        journal: Journal | None = None
+        try:
+            journal = await self._hear(document, request)
+        except DocumentProcessError as error:
+            self._failed(document, "processing_failed", _process_words(error))
+        except (ValueError, reading.OutOfOrderError):
+            self._failed(
+                document,
+                "processing_failed",
+                "The process that reads it sent what is not an answer.",
+            )
+        except NotKeptError as error:
+            self._failed(
+                document,
+                "processing_failed",
+                f"The reading stopped, as what was read could not be kept: {error}",
+            )
+        finally:
+            if journal is not None:
+                journal.close()
+
+    async def _hear(self, document: Kept, request: bytes) -> Journal | None:
+        """Keep what the process tells until it ends. The journal it opened is
+        the caller's to close."""
+        account = document.account
+        assert account is not None  # noqa: S101 - made as it was queued
+        overall = self._settings.config.engine.overall_timeout
+        journal: Journal | None = None
+        try:
+            async with TellingProcess(
+                self._command, silence=self._limits.silence
+            ) as process:
+                await process.start(request)
+                while True:
+                    within = self._limits.step
+                    if account.outstanding:
+                        within = max(within, overall + self._limits.margin)
+                    frame = await process.next(within)
+                    if frame is None:
+                        raise DocumentProcessError("crashed", "it ended too soon")
+                    told = reading.TOLD.validate_json(frame)
+                    page = account.apply(told)
+                    match told:
+                        case reading.Finished():
+                            await self._finished(document, told)
+                            return journal
+                        case reading.Failed():
+                            self._failed(document, *self._why(told))
+                            return journal
+                        case reading.Opened():
+                            continue
+                        case _:
+                            pass
+                    if journal is None:
+                        journal = self._begin_journal(document)
+                    journal.add(frame)
+                    if isinstance(told, reading.PageRead):
+                        journal.to_disk()
+                    if page is not None:
+                        document.changed_page(page)
+        except BaseException:
+            if journal is not None:
+                journal.close()
+            raise
+
+    def _begin_journal(self, document: Kept) -> Journal:
+        """A journal of this reading, which takes the place of what was shown."""
+        before = document.about.journal
+        name = f"journal-{self.revised()}.jsonl"
+        journal = self.keep.journal(document.key, name)
+        self._update(document, journal=name, result=None, failed=0, pages_read=0)
+        if before is not None:
+            self.keep.remove_file(document.key, before)
+        return journal
+
+    async def _finished(self, document: Kept, told: reading.Finished) -> None:
+        if told.result is None:
+            assert told.error is not None  # noqa: S101 - the account holds it
+            code: ErrorCode = (
+                "unreadable_document"
+                if told.error.code == "unreadable_document"
+                else "processing_failed"
+            )
+            self._failed(
+                document, code, f"Nothing could be read: {told.error.message}."
+            )
+            return
+        data = told.result.model_dump_json().encode()
+        hashed = f"sha256:{hashlib.sha256(data).hexdigest()}"
+        report = told.report.model_dump_json().encode()
+        await asyncio.to_thread(self._write_result, document.key, hashed, data, report)
+        journal = document.about.journal
+        account = document.account
+        assert account is not None  # noqa: S101
+        self._update(
+            document,
+            state="finished",
+            journal=None,
+            result=hashed,
+            failed=account.failed,
+            pages_read=len(account.done),
+        )
+        if journal is not None:
+            self.keep.remove_file(document.key, journal)
+        document.show(None)
+        # Where the checks of a finished reading run (task 14.7): the result is at
+        # ``keep.path(document.key, hashed, "result.json")``.
+
+    def _write_result(
+        self, key: str, hashed: str, result: bytes, report: bytes
+    ) -> None:
+        self.keep.write(key, hashed, _RESULT, result)
+        self.keep.write(key, hashed, _REPORT, report)
+
+    def _failed(
+        self,
+        document: Kept,
+        code: ErrorCode,
+        message: str,
+        command: str | None = None,
+    ) -> None:
+        error = Error(code=code, message=message, command=command)
+        self._update_or_say(document, state="failed", error=error, **document.tally())
+
+    def _why(self, told: reading.Failed) -> tuple[ErrorCode, str, str | None]:
+        """Why a reading could not be run to its end, in the app's words, and what
+        to run about it."""
+        host = self._engine.host
+        profile = self._settings.config.recognition.profile
+        command = engines.command(self._engine, profile)
+        match told.why:
+            case "no_engine":
+                said = (
+                    f"No engine is running at {host}. Start one, then read the "
+                    "document again."
+                )
+                return "no_engine", said, command
+            case "engine_not_answering":
+                said = (
+                    f"Nothing that can read answers at {host}. Once it does, read the "
+                    "document again."
+                )
+                return "engine_not_answering", said, command
+            case "engine_stopped":
+                said = (
+                    f"The engine at {host} stopped answering part-way. What was read "
+                    "before is kept. Start it again, then read the document again."
+                )
+                return "engine_stopped", said, command
+            case "engine_wrong_model":
+                model = self._settings.config.engine.model
+                said = (
+                    f"The engine at {host} serves {told.detail}, and the {profile} "
+                    f"profile reads with {model}. Start the engine for this profile, "
+                    "or start the app again with the --profile and --model of the one "
+                    "it serves."
+                )
+                return "engine_wrong_model", said, command
+            case "layout_model_missing":
+                said = (
+                    "The layout model's weights are not on this computer. Fetch them, "
+                    "then read the document again."
+                )
+                return "layout_model_missing", said, f"uv run {FETCH_COMMAND}"
+            case "no_memory":
+                said = (
+                    "Reading it needed more memory than the app allows. The app "
+                    "itself is not affected."
+                )
+                return "processing_failed", said, None
+            case "fault":
+                said = (
+                    f"The process that reads it failed ({told.detail}). The app "
+                    "itself is not affected."
+                )
+                return "processing_failed", said, None
+
+    # --- Deleting ---
+
+    async def delete(self, document: Kept) -> None:
+        """Remove everything kept of the document, its corrections among it;
+        ``ElsewhereError``, ``NotKeptError``."""
+        async with self._changing:
+            self.refresh(document)
+            if document.elsewhere:
+                raise ElsewhereError
+            await self._halt(document, "person")
+            self._remove(document.key)
+            self._documents.pop(document.id, None)
+            await self.pictures.close()
+
+    async def delete_all(self) -> None:
+        """Remove every document and all that is kept of any; ``ElsewhereError``
+        where another app holds one, which stays."""
+        async with self._changing:
+            for document in [*self._queue]:
+                await self._halt(document, "person")
+            if self._current is not None:
+                await self._halt(self._current[0], "person")
+            held = False
+            # Those with nothing but corrections among them.
+            for key in self.keep.hashes():
+                try:
+                    self._remove(key)
+                except ElsewhereError:
+                    held = True
+                else:
+                    self._documents.pop(key.removeprefix("sha256:"), None)
+            self._given = None
+            await self.pictures.close()
+            if held:
+                raise ElsewhereError
+
+    def _remove(self, key: str) -> None:
+        claim = self.keep.claim(key)
+        if claim is None:
+            raise ElsewhereError
+        try:
+            self.keep.remove(key)
+        finally:
+            claim.release()
+
+
+def _process_words(error: DocumentProcessError) -> str:
+    """What happened to the process that reads, for the person."""
+    match error.reason:
+        case "timed_out":
+            said = "The process that reads it did not answer in time."
+        case "crashed":
+            said = "The process that reads it ended before it had finished."
+        case "not_started":
+            said = "The process that reads it could not be started."
+        case _:
+            said = "The process that reads it sent what is not an answer."
+    return (
+        f"{said} The app itself is not affected. Read the document again to try once "
+        "more."
+    )

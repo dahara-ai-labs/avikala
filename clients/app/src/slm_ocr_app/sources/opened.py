@@ -78,18 +78,29 @@ def _mib(size: int) -> str:
     return f"{size / _MIB:,.1f} MiB"
 
 
-def _too_large(size: int | None, limit: int, what: str) -> str:
+def too_large(size: int | None, limit: int, what: str) -> str:
+    """Why ``what`` of ``size`` bytes, if that is known, is not taken."""
     has = "It is too large" if size is None else f"It has {_mib(size)}"
     return f"{has}, and the app takes {what} of up to {limit // _MIB} MiB."
 
 
-def _refusal(refused: NotOpenedError, max_bytes: int, max_pages: int) -> _RefusedError:
+def refusal_of(refused: NotOpenedError, max_bytes: int, max_pages: int) -> Error:
     """A refusal of the document in the app's words."""
+    return _refusal(refused, max_bytes, max_pages).error
+
+
+def _refusal(refused: NotOpenedError, max_bytes: int, max_pages: int) -> _RefusedError:
+    if refused.password:
+        return _RefusedError(
+            "unreadable_document",
+            "It needs a password, and the app cannot open it as it is. Save a copy "
+            "without the password, and open that.",
+        )
     match refused.code:
         case "document_too_large":
             return _RefusedError(
                 "document_too_large",
-                f"{_too_large(refused.size, max_bytes, 'documents')} A copy saved "
+                f"{too_large(refused.size, max_bytes, 'documents')} A copy saved "
                 "with smaller pictures, or in parts, may fit.",
             )
         case "unsupported_document_type":
@@ -132,7 +143,7 @@ def _result(path: Path, limit: int) -> Result:
     try:
         size = path.stat().st_size
         if size > limit:
-            raise _RefusedError("result_too_large", _too_large(size, limit, "results"))
+            raise _RefusedError("result_too_large", too_large(size, limit, "results"))
         with path.open("rb") as file:
             data = file.read(limit + 1)
     except OSError as error:
@@ -140,7 +151,7 @@ def _result(path: Path, limit: int) -> Result:
             "result_invalid", f"{_name(path)} cannot be read: {error.strerror}."
         ) from None
     if len(data) > limit:
-        raise _RefusedError("result_too_large", _too_large(None, limit, "results"))
+        raise _RefusedError("result_too_large", too_large(None, limit, "results"))
     try:
         return Result.model_validate_json(data)
     except ValidationError as error:

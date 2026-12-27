@@ -4,7 +4,7 @@
 import asyncio
 import contextlib
 import socket
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
 
@@ -15,14 +15,15 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import ASGIApp
 
-from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr_app import documents
+from slm_ocr_app import documents, reading
 from slm_ocr_app import engine as engines
-from slm_ocr_app.engine import MAX_DOCUMENT_BYTES
 from slm_ocr_app.guards import AnswerHeaders, Guard
+from slm_ocr_app.keep import Keep
 from slm_ocr_app.pictures import Pictures
 from slm_ocr_app.shapes import Engine, Limits, State
 from slm_ocr_app.sources import Source
+from slm_ocr_app.sources.library import Library
+from slm_ocr_app.sources.library import Limits as ReadLimits
 from slm_ocr_app.sources.opened import Files, Opened
 from slm_ocr_app.sources.recording import SAMPLES, recordings
 
@@ -59,11 +60,47 @@ def page_files(web: Path) -> dict[str, tuple[bytes, str]]:
     return files
 
 
+_LIMITS = ReadLimits()
+
+
+class _Sources(Mapping[str, Source]):
+    """Every document the app holds, in the order they are listed: the one opened
+    with its result, those it took in, and the samples."""
+
+    def __init__(
+        self, opened: Source | None, library: Library, samples: Sequence[Source]
+    ) -> None:
+        self._opened = {opened.id: opened} if opened is not None else {}
+        self._library = library
+        self._samples = {one.id: one for one in samples}
+
+    def __getitem__(self, id_: str) -> Source:
+        found = self._opened.get(id_) or self._samples.get(id_)
+        found = found or self._library.get(id_)
+        if found is None:
+            raise KeyError(id_)
+        return found
+
+    def __iter__(self) -> Iterator[str]:
+        yield from self._opened
+        yield from self._library.ids()
+        yield from self._samples
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
 def create_app(
     *,
     port: int,
     token: str,
     engine: engines.EngineAddress,
+    folder: Path,
+    settings: engines.ReadSettings | None = None,
+    given: Path | None = None,
+    forget: bool = False,
+    reading_command: Sequence[str] = reading.COMMAND,
+    limits: ReadLimits = _LIMITS,
     web: Path = WEB,
     samples: Path = SAMPLES,
     opened: Files | None = None,
@@ -71,45 +108,59 @@ def create_app(
     stopping: Callable[[], bool] = lambda: False,
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``,
-    holding the samples and the document and result of ``opened``, if given.
-    ``say`` is told why a document was not opened. Once ``stopping`` answers
-    true, pictures still waiting to be drawn are not."""
+    holding the samples, the documents kept under ``folder``, and the document and
+    result of ``opened``, if given.
+
+    A document that is taken in is read with ``settings``, or else with the
+    defaults for ``engine``; ``given`` is one to take in as it starts. ``forget``
+    says that ``folder`` is removed when the app stops. ``say`` is told why a
+    document was not opened. Once ``stopping`` answers true, pictures still
+    waiting to be drawn are not."""
     files = page_files(web)
-    pictures = Pictures(
-        max_bytes=MAX_DOCUMENT_BYTES,
-        max_pages=DocumentConfig().max_pages,
-        stopping=stopping,
+    settings = settings or engines.read_settings(engine, {}, {})
+    config = settings.config
+    max_bytes = config.documents.max_document_bytes
+    max_pages = config.documents.max_pages
+    pictures = Pictures(max_bytes=max_bytes, max_pages=max_pages, stopping=stopping)
+    library = Library(
+        Keep(folder),
+        pictures,
+        settings,
+        engine,
+        say=say,
+        command=reading_command,
+        limits=limits,
     )
-    sources: dict[str, Source] = {}
-    given: Opened | None = None
+    if given is not None:
+        library.expect(given)
+    result: Opened | None = None
     if opened is not None:
-        given = Opened(
+        result = Opened(
             opened,
             pictures,
-            max_document_bytes=MAX_DOCUMENT_BYTES,
-            max_pages=DocumentConfig().max_pages,
+            max_document_bytes=max_bytes,
+            max_pages=max_pages,
             max_result_bytes=MAX_RESULT_BYTES,
             say=say,
         )
-        sources[given.id] = given
-    sources.update((one.id, one) for one in recordings(samples))
-    limits = Limits(
-        document_bytes=MAX_DOCUMENT_BYTES,
-        pages=DocumentConfig().max_pages,
-        result_bytes=MAX_RESULT_BYTES,
+    sources = _Sources(result, library, recordings(samples))
+    page_limits = Limits(
+        document_bytes=max_bytes, pages=max_pages, result_bytes=MAX_RESULT_BYTES
     )
+    profile = config.recognition.profile
     app_version = version("slm-ocr-app")
 
     async def state(request: Request) -> Response:
         found = State(
             version=app_version,
-            limits=limits,
+            limits=page_limits,
+            keeps="until_stopped" if forget else "until_deleted",
             engine=Engine(
                 state=await engines.probe(engine),
                 host=engine.host,
                 on_this_computer=engine.on_this_computer,
-                command=engines.command(engine),
-                command_download_bytes=engines.download_bytes(engine),
+                command=engines.command(engine, profile),
+                command_download_bytes=engines.download_bytes(engine, profile),
             ),
         )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
@@ -124,14 +175,15 @@ def create_app(
 
     routes = [
         Route("/api/state", state),
-        *documents.routes(sources),
+        *documents.routes(sources, library),
         Route("/{path:path}", page),
     ]
 
     @contextlib.asynccontextmanager
     async def lifespan(started: Starlette) -> AsyncGenerator[None]:
         # Opened as the server starts, so that it is ready when the page asks.
-        opening = None if given is None else given.start()
+        opening = None if result is None else result.start()
+        await library.start()
         try:
             yield
         finally:
@@ -139,6 +191,7 @@ def create_app(
                 opening.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await opening
+            await library.close()
             await pictures.close()
 
     made = Starlette(routes=routes, lifespan=lifespan)

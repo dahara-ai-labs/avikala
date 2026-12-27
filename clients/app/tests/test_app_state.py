@@ -41,6 +41,7 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "pages": 500,
             "result_bytes": 67_108_864,
         },
+        "keeps": "until_deleted",
         "engine": {
             "state": "ready",
             "host": f"127.0.0.1:{engine.port}",
