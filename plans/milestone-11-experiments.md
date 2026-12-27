@@ -2,29 +2,27 @@
 
 | | |
 |---|---|
-| Version | v1 — 2026-12-27 |
+| Version | v2 — 2026-12-27 (revised after the review of the pull request of 11.0) |
 | State | Draft, not yet agreed by the owner |
-| Goal | Move our point on the accuracy-versus-cost chart, and show how far: read **digital pages** from the file, measure the reference's serving claims with a before and an after, then try the training-free techniques that milestone 10's errors call for |
-| Exit evidence | One short write-up per experiment with its measured effect, including experiments that did not help (11.7–11.12, and one for each technique that 11.13 chooses); the milestone's release tagged, as the next minor version in the order milestones close |
-| Real GPU | Planned about $14.30, of which $9.30 is for the experiments named here and $5.00 is set aside for at most two techniques not yet chosen. Ceiling $38.71 if every session ran its full 90 minutes; the owner is asked to cap it at $30 (question 7). The estimate of $15–30 in the milestone plan holds: the planned figure is just under its lower end. Working in "What it costs" |
+| Goal | Move our point on the accuracy-versus-cost chart, and show how far: measure the reference's serving claims with a before and an after, find out whether **digital pages** can safely be read from the file, then try the training-free techniques that milestone 10's errors call for |
+| Exit evidence | One short write-up per experiment with its measured effect, including experiments that did not help (11.2 or 11.7, 11.8–11.12, and one for each technique that 11.13 chooses); the milestone's release tagged, as the next minor version in the order milestones close |
+| Real GPU | Planned about $17.57: $11.42 for what is named here and $6.15 set aside for at most two techniques not yet chosen. Ceiling $41.56 if every session ran to its limit; the owner is asked for a cap of $30 (question 4). The milestone plan's $15–30 holds. Working in "What it costs" |
 
-This milestone is track B's last (4 → 5 → 6 → 10 → 11). Six of its tasks (11.1–11.6) spend nothing and can be built now, without any result from another milestone. Six more (11.7–11.12) need a GPU, with milestone 4's **engines** and milestone 5's harness; of those only 11.11 also uses a run of milestone 10. The choice of techniques (11.13) is the one task that cannot be written further until milestone 10's error breakdown exists.
+This milestone is track B's last (4 → 5 → 6 → 10 → 11). Three of its tasks spend nothing and can start now (11.1, 11.2 and 11.6). Its GPU tasks start in February, two of them before milestone 10's main runs, on the schedule that [milestone 10's breakdown](https://github.com/daharalabs/slm-ocr-pipeline/pull/236) sets for both. The choice of techniques (11.13) cannot be written further until milestone 10's error breakdown exists.
 
-Decision IDs (D9, …) refer to [`plans/01-decisions.md`](01-decisions.md), defect IDs (P3, …) to [`plans/00-reference-analysis.md`](00-reference-analysis.md), section 5, row IDs (V4, …) to [`docs/deviations.md`](../docs/deviations.md), C16–C30 to the [milestone 3 breakdown](milestone-03-pipeline.md), C51–C66 to the [milestone 4 breakdown](milestone-04-inference-on-modal.md), C111–C130 to the [milestone 5 breakdown](milestone-05-evaluation-harness.md) and C171–C190 to the [milestone 6 breakdown](milestone-06-modal-target.md).
+Decision IDs (D9, …) refer to [`plans/01-decisions.md`](01-decisions.md), defect IDs (P3, …) to [`plans/00-reference-analysis.md`](00-reference-analysis.md), section 5, row IDs (V4, …) to [`docs/deviations.md`](../docs/deviations.md), C16–C30 to the [milestone 3 breakdown](milestone-03-pipeline.md), C51–C66 to the [milestone 4 breakdown](milestone-04-inference-on-modal.md), C111–C130 to the [milestone 5 breakdown](milestone-05-evaluation-harness.md) and C171–C190 to the [milestone 6 breakdown](milestone-06-modal-target.md). C191–C217 and tasks 10.1–10.21 are milestone 10's.
 
 **How figures are marked here.** *Informal* is a figure from a throwaway script on an Apple M6 while this file was written: it settles a planning question and is never published as a result. *Assumed* is a planning number nobody has measured. Everything else has its source beside it. No figure here is a score of this project.
 
 ## Questions for the owner
 
-1. **Build the digital-page path now, before any GPU result exists?** D9 says it is built "right after baseline numbers exist", which means after January's runs. Recommended: **yes, build it now, switched off**, and change D9's sentence to "is built before the baseline runs, off by default, and measured right after them". Nothing in its design depends on a GPU result, all of it is CPU work, and it is ready when January's engine is up, so its first measurement can share a session already planned. Milestone 10 also compares us with toolkits that read a PDF's own text, and a comparison without this path would have to be run again. What it gives up: some weeks in which code exists that no figure supports yet. Only the switch-on waits for figures (question 3).
-2. **How much may be read from the file?** Recommended: **running text only, region by region**. Layout detection still runs, and tables, formulas, figures, and any text with a formula in it still go to the **recogniser**. The alternative, deciding for whole pages, is simpler and needs no GPU at all, but it would seldom apply: of 48 digital pages sampled, only 14 had nothing but plain text, while about three quarters of all their regions did (informal). What it gives up: most digital pages still need an engine for a few regions.
-3. **When may it be on by default?** A PDF can hold other text than it shows, by accident or on purpose. The checks below catch hidden, covered, misplaced and unmapped text, but not a font whose map gives wrong yet valid letters. Recommended: **off until measured, then your decision** on these terms: every document of our own test set is read correctly or sent to the recogniser, apart from the limit just named; olmOCR-bench's overall score falls by no more than 1.0 and no category by more than 2.0; and at least a fifth of the requests on digital pages is saved. If you then want it on for untrusted uploads, the same task adds a spot check, which has the recogniser read one region per font and compares. What it gives up: until then users get no benefit unless they set the flag.
-4. **Say in the result where a text came from?** Recommended: **yes**, one optional field on an **element**, `text_origin`, `file` or `recogniser`. By the contract's own rule that is a minor version (`result.v1` 1.1.0, HTTP interface 1.3.0). Without it a consumer cannot tell a transcription from a copy. The cost is a contract change that both **targets** and the contract suite follow.
-5. **Run the batching experiment before milestone 10's throughput runs?** The plan puts milestone 11 after 10. Recommended: **yes, this one experiment (11.8, planned $2.40)**. If it changes the engine's settings after milestone 10, every cost figure of milestone 10 describes settings we no longer use. It delays milestone 10 by one or two sessions.
-6. **Share January's throughput session?** Task 5.11 keeps an engine up for a planned 30 minutes in a session that may last 90. Recommended: **yes**: when 5.11's own runs are done and time is left, measure the digital-page path on the same engine. It adds about $0.50 to the planned spend and nothing to January's ceiling, which already counts the full 90 minutes. 5.11 comes first, and if time runs out, 11.7 gets a session of its own in February.
-7. **The money.** Recommended: approve the plan at **$14.30, with a cap of $30** for the milestone, spread over at least two months because the guard allows $25 a month, and with this order of cuts: multi-token prediction on Qwen, then the cache and memory check, then the second technique. Each session is still approved on its day.
-8. **The headline chart cannot show the digital-page path.** It is drawn from OmniDocBench, whose pages are images with no text to read. Recommended: **show the path's effect as its own before-and-after on olmOCR-bench**, in its write-up and on the benchmark page, and leave the chart's axes alone. The alternative, a second headline chart, would need every compared system run for cost on a second page set.
-9. **Extras, off unless you ask.** Compressed (FP8) weights made by vLLM at start-up, about $1.57: worth taking if money is left, since it needs no new download or licence. GPU snapshots for faster cold starts, which C60 left to this milestone: still an alpha feature that Modal makes only for deployed apps, so recommended to **leave out**. The rest are in "Options not planned".
+1. **Test the digital-page path before building it?** A PDF can hold text that its page does not show: words under a redaction box, invisible words, or a replacement text. Copying those into a result would be a real harm. A rough trial for this file caught every such case we made, but it accepted only about a quarter of the text on digital pages, so the saving may be small. Recommended: **start 11.1, 11.2 and 11.6 now, and build the path only if 11.2 passes** (question 2). 11.2 is a free test that touches neither the pipeline nor the contract. Anything that does touch them waits until January's paid comparison is done, which is also what D9 already says, so no decision changes. *What it gives up:* the path is ready in February at the earliest, and may never be built.
+2. **What would be enough to build it?** Recommended, all three: every misleading document of 11.2 is refused; at least a quarter of the characters on digital pages can still be read from the file; and the checks take at most 0.2 s a page. You then decide with the figures in hand, and the contract field that says where a text came from (C237) is part of that decision. **The risk that would remain:** a font can draw a 1 and store a 9. A check of letter shapes catches nearly all of these, not all, and it cannot tell look-alikes such as O and 0 apart. So the path would stay off by default and be described as fit for documents whose source you trust. *If 11.2 fails,* the finding is written up, the path is dropped, and D9 and row V4 are changed with your agreement. The rough trial says it will be close.
+3. **Run two of the experiments before milestone 10's main runs?** Batching (11.8) and concurrency (11.9) can change the settings the engine ships with, and milestone 10's costs should describe the settings we use. Recommended: **yes, both, as milestone 10's draft proposes**, planned $3.56 together. Multi-token prediction and the caches (11.10, 11.12) come after; if one of them changes a default, our own point is measured again, which is in the plan. *What it gives up:* a day or two before milestone 10's runs.
+4. **The money.** Recommended: approve **$17.57 as the plan and $30 as the cap**, over at least three months. At the planned figures everything here fits. If every session ran to its limit, the first two cuts, multi-token prediction on Qwen and then the caches, would only bring $41.56 down to $37.45, so **keeping to $30 would also cost the second technique** ($27.90). The budget guard watches a month, not a milestone, so the running total is kept by hand in this file, and each session is still approved on its day.
+5. **Two extras.** Compressed (FP8) weights, made by vLLM at start-up, about $1.84: recommended if money is left, since it needs no download and no new licence. GPU snapshots for faster cold starts, which C60 left to this milestone: recommended to **leave out**, because Modal still calls them alpha and makes them only for deployed apps.
+
+One thing to know rather than decide: OmniDocBench's pages are images, so the digital-page path can never move the headline chart. Its effect would be shown on olmOCR-bench, as a second, labelled row (C200).
 
 ## Ordering: what can start now, and what waits
 
@@ -32,67 +30,71 @@ Decision IDs (D9, …) refer to [`plans/01-decisions.md`](01-decisions.md), defe
 |---|---|---|---|---|
 | 11.0 Write the milestone 11 task breakdown | #234 | No | Now | — |
 | 11.1 Keep each page's result in the run directory | — | No | **Now, before 5.11 runs** | — |
-| 11.2 What the file says about its text, and documents that mislead | — | No | Now | Question 1 |
-| 11.3 Which regions may be read from the file | — | No | Now | 11.2, question 2 |
-| 11.4 The digital-page path in the pipeline and the contract, off | — | No | Now | 11.3, question 4 |
-| 11.5 Measure the path without an engine | — | No | Now; its figures in January | 11.1, 11.4; 5.11 for the figures |
-| 11.6 Replaying crops, engine variants and the experiment file | — | No | Now | — |
-| 11.7 The digital-page path, before and after | — | GPU, about $0.68 (ceiling $1.68) | January inside 5.11's session, or February | 11.5, 5.11 |
-| 11.8 The reference's batching limits | — | GPU, about $2.40 (ceiling $5.05) | February, before milestone 10's throughput runs | 11.6, 4.5, 4.6 |
-| 11.9 Concurrency | — | GPU, about $1.16 (ceiling $1.68) | February or March | 11.6, 5.11 |
-| 11.10 Multi-token prediction | — | GPU, about $2.54 (ceiling $6.73) | February to April, between milestone 10's sessions | 11.6, 4.5, 4.6 |
-| 11.11 The image budget | — | GPU, about $1.68 (ceiling $5.05) | After milestone 10's run of our pipeline | 11.6, milestone 10 |
-| 11.12 Caches and the memory share | — | GPU, about $0.85 (ceiling $1.68) | When a month has room | 11.6, 4.5 |
-| 11.13 Choose the training-free techniques | — | No; sets aside about $5.00 (ceiling $16.83) | After milestone 10 | Milestone 10's error breakdown |
+| 11.2 Can the file's text be trusted? | — | No | **Now** | Question 1 |
+| 11.3 Which regions may be read from the file | — | No | After 5.11 | 11.2 passing, question 2 |
+| 11.4 The digital-page path in the pipeline and the contract, off | — | No | After 11.3 | 11.3 |
+| 11.5 Measure the path without an engine | — | No | After 11.4 | 11.1, 11.4, 5.11 |
+| 11.6 Replaying crops, engine variants and the experiment file | — | No | **Now** | — |
+| 11.6b A crop-scale setting | — | No | After 5.11, **before 10.14** | — |
+| 11.7 The digital-page path, before and after | — | GPU, about $0.68 (ceiling $1.68) | February, if 11.2 passed; else not at all | 11.5, 11.6 |
+| 11.8 The reference's batching limits | — | GPU, about $2.40 (ceiling $4.11) | February, **before 10.14** | 11.6, 4.5, 4.6 |
+| 11.9 Concurrency | — | GPU, about $1.16 (ceiling $1.68) | February, **before 10.14** | 11.6, 4.5 |
+| 11.10 Multi-token prediction | — | GPU, about $2.54 (ceiling $3.74) | GLM-OCR in March, Qwen in April | 11.6, 10.14 |
+| 11.11 The image budget | — | GPU, about $1.95 (ceiling $4.87) | April | 11.6, 11.6b, 10.14 |
+| 11.12 Caches and the memory share | — | GPU, about $1.27 (ceiling $2.24) | March | 11.6, 10.14 |
+| 11.13 Choose the training-free techniques | — | No; sets aside about $6.15 (ceiling $19.10) | April | 10.10 and 10.14's error breakdown |
 | 11.14 Close the milestone | — | No | Last | All, and milestone 10 |
 
-Each task is one GitHub issue and one pull request, opened once the owner agrees this file. 11.1 has a deadline: it saves a GPU run only if it is merged before 5.11's paid run starts. 11.2 to 11.5 follow each other; 11.1 and 11.6 can run beside them.
+Each task is one GitHub issue and one pull request, opened once the owner agrees this file; those of 11.3 to 11.5 and 11.7 only once 11.2 has passed. 11.1 saves a GPU run only if it is merged before 5.11's paid run starts.
+
+**What lands before January's paid comparison (5.10, 5.11), and what does not.** Only 11.1, 11.2 and 11.6, which change the harness, the tests and the engine definitions' variants. Nothing changes in `core/` or `contracts/`, so the first comparison is made with the pipeline as it stands. 11.6b and everything from 11.3 on wait for it.
 
 ## Where each piece lives
 
-- `core/src/slm_ocr/pipeline/`: `documents` gains the characters of a page with their boxes and flags; a new module `digital` holds the trust rules and turns a region's characters into text; `triage` gains the implementation that decides `READ_DIRECTLY`; `parsing`, `report`, `config` and `settings` carry it (11.2–11.4).
-- `core/scripts/make_documents.py` and `core/tests/documents/`: the documents that mislead, written by the project, so their licence is ours (11.2).
-- `contracts/result.v1.schema.json`, `contracts/openapi.yaml`, their examples, and `core/src/slm_ocr/result.py`: the field of C237 (11.4).
-- `benchmarks/src/slm_ocr_bench/`: `pages` keeps results (11.1); `recompose` (11.5); `replay` and `experiments` (11.6).
+- `benchmarks/src/slm_ocr_bench/`: `pages` keeps results (11.1); `digital_check`, the checks of C232 and C233 as a trial the pipeline does not call (11.2); `replay` and `experiments` (11.6); `recompose` (11.5).
+- `benchmarks/tests/fixtures/digital/` and the script that writes it: the documents that mislead, made by the project, so their licence is ours (11.2).
 - `targets/modal/src/slm_ocr_modal/engines.py`: a closed table of engine variants, apart from the shipped specifications (11.6).
-- `results/schema/experiment.v1.schema.json` and `results/experiments/<experiment>/`: experiment files (C246).
-- `docs/experiments/`: one page per experiment, in the site's navigation; `docs/pipeline.md`: the digital-page path; `docs/adr/0012-…`: C238 (the next free number on 2026-12-27).
+- `core/src/slm_ocr/pipeline/`: a crop-scale setting (11.6b). If 11.2 passes: the checks move here as `digital`, `triage` decides `READ_DIRECTLY`, and `parsing`, `report`, `config` and `settings` carry it (11.3, 11.4).
+- If 11.2 passes: `contracts/result.v1.schema.json`, `contracts/openapi.yaml`, their examples, and `core/src/slm_ocr/result.py` (11.4); `docs/pipeline.md`; `docs/adr/0012-…` for C238 (the next free number on 2026-12-27).
+- `results/schema/experiment.v1.schema.json` and `results/experiments/<experiment>/`: experiment files (C246). `docs/experiments/`: one page per experiment, in the site's navigation.
 
 ## Choices this breakdown assumes
 
-C231–C254, from the block C231–C270 given to this file; milestone 10's breakdown, written at the same time, has C191–C230. One settled decision would change, D9's wording (question 1). **ADR** marks a choice that is hard to reverse, surprising and a real trade-off.
+C231–C254, from the block C231–C270 given to this file. No settled decision changes unless 11.2 fails (question 2). **ADR** marks a choice that is hard to reverse, surprising and a real trade-off.
 
 ### The digital-page path
 
+C231 to C238 and C240 describe the design that 11.2 tests. They bind 11.3 to 11.5 and 11.7 only if it passes.
+
 | ID | Choice | Used by |
 |---|---|---|
-| C231 | **Two decisions, page then region.** Page triage decides `READ_DIRECTLY` for a page whose file text looks usable (C232). On such a page, each region that layout detection finds is then read from the file or sent to the recogniser by the rules of C233. A page is never read from the file as a whole, because most digital pages hold something the text layer cannot give. Informal, on 48 digital pages of olmOCR-bench (12 from each of four categories): 77 % of regions, and 59 % of the area of all regions, could be read from the file; on 14 pages, every region. | 11.3, 11.4 |
-| C232 | **The page gate**, from the file alone and before anything is rendered. A page goes wholly to the recogniser if it is an image document's; if it has fewer than 50 visible characters; or if it looks like a scan with recognised text underneath, that is, pictures cover more than half of it, or more than 1 % of its characters are drawn invisibly (text render mode 3 or 7). C21's three signals cover the first two cases and part of the third. The numbers are starting values, fixed in 11.3 (C239). Informal, over olmOCR-bench's 1,403 single-page PDFs: 1,220 have at least 50 visible characters, but 99 of those lie under a picture over more than 80 % of the page, so a character count alone would trust old scans. | 11.2, 11.3 |
-| C233 | **The region gate.** A region is read from the file only if all of these hold; otherwise it is sent as today, and the parse report counts why. (1) Its recognition kind is text, and it is not a figure, chart, seal, code or vertical text: tables, formulas and lettering in pictures are not read from the file. (2) The layout model found no inline formula inside it, looked for before post-processing drops those boxes. (3) At most 1 % of its characters are marked by PDFium as having no Unicode mapping, or are U+FFFD, private-use or control characters. (4) Its characters are upright as displayed, page rotation included. (5) None is in a right-to-left script, whose order PDFium's text page does not promise; a later task may lift this. (6) Characters do not lie on top of each other, as in a doubled text layer, and none straddles the region's edge. (7) **Ink and characters agree** on the page image, which exists anyway for layout detection: each line of characters covers visible marks, which refuses hidden, white, covered and off-page text; and the region has no marks outside its characters beyond rules and underlines, which sends text drawn as a picture or as outlines to the recogniser. | 11.3 |
-| C234 | **What the text becomes.** The element's type, box, label and place in the reading order come from layout detection, exactly as for a recognised region, so order across columns does not rest on the order in the file. Inside a region, characters are grouped into lines by position, lines are joined with a space, a hyphen that PDFium marks as a line-break hyphen is removed, and only the Latin ligatures are decomposed. The text is plain, with no markup, as the schema asks, and carries no confidence. It goes through the same normalisation and the same Markdown escaping as recognised text (C27, C28), so text in a file gains no way to add HTML or a link. Raised and lowered characters become ordinary ones; 11.5 measures what that costs. | 11.3, 11.4 |
-| C235 | **What still runs.** Rasterising and layout detection run on every page. The path saves recognition requests, not client CPU: layout took about 0.45 s a page and the file's signals about 8 ms (informal, medians or means on an M6). A **single-stage** pipeline has no regions, so it refuses the setting, as it refuses others without effect (P2). | 11.4 |
-| C236 | **Off by default** until the owner decides (question 3). One setting, `read_digital_pages`, with the flag `--read-digital-pages` and the variable `SLM_OCR_READ_DIGITAL_PAGES`, which the worker reads as well. With it off, the requests sent and the Markdown are byte for byte those of today, which a test holds. | 11.4 |
-| C237 | **`text_origin` on an element**: `file` or `recogniser`, optional, present on every succeeded element whose text was read, absent where nothing was read. A new optional field is a minor version ([`contracts/README.md`](../contracts/README.md#versioning)): `result.v1` becomes 1.1.0 and the HTTP interface 1.3.0. Why a region was not trusted stays in the parse report, as C21 keeps the signals. | 11.4 |
-| C238 | **ADR. A file's text is untrusted input that can differ from what a reader sees.** With the pixels read by a recogniser, a result says what the page shows; with the file read, it says what the file claims. The checks of C233 bound the difference; one gap stays, a font that maps its glyphs to wrong but valid characters, and it is documented and has a test that states it. Work on hostile files is bounded: reading happens inside the same calls, lock and process caps as today ([the worker's bounds](../docs/worker.md#its-bounds)); a page with more than 100,000 characters goes to the recogniser without being read; and any PDFium error while reading text sends the page to the recogniser instead of failing the parse. | 11.2–11.4 |
-| C239 | **Thresholds are set on our own documents.** The numbers of C232 and C233 are fixed on documents written by the project, where the right text is known. olmOCR-bench is used to report, not to tune: a rule changed after its scores were seen is a new experiment, and its write-up says so. The informal counts above looked at that benchmark's PDFs, not at any score. | 11.2, 11.3, 11.7 |
-| C240 | **Accuracy is measured without a second GPU run.** The "before" is a run of our pipeline that recognised everything (5.11's on olmOCR-bench). If its run directory holds each page's result (11.1), the "after" is composed on the CPU: the same elements, with the text of every region that C233 accepts replaced by the file's, and the Markdown written again by the same code. All else is identical by construction, so the difference is the path's alone. The official scorer scores both. The result says it was composed, and 11.7 compares it with a real run. | 11.1, 11.5, 11.7 |
-| C241 | **Which data can show it.** OmniDocBench at the pinned revision is 1,651 PNG and JPEG images and no PDF, so the path never applies there. olmOCR-bench is 1,403 single-page PDFs, most with a text layer, scored with tests of text, order, tables and formulas: it is the measuring set. Its limits: English only, and single pages chosen to be hard. Our own document set (D18), which milestone 10 builds, adds digital pages whose source is known, and is scored when it exists. Figures given: the score overall and by category, the share of regions and requests saved, pages per second and engine cost per 1,000 pages. | 11.5, 11.7 |
+| C231 | **Two decisions, page then region.** Page triage decides `READ_DIRECTLY` for a page whose file text looks usable (C232). On such a page, each region that layout detection finds is read from the file only if it passes every check of C233; any doubt sends it to the recogniser. Whole pages are not worth deciding on: of 48 digital pages of olmOCR-bench (12 from each of four categories), none passed whole (informal). | 11.2–11.4 |
+| C232 | **The page gate**, from the file alone. A page goes wholly to the recogniser if it is an image document's; if it has fewer than 50 visible characters; if it has more than 100,000; or if it looks like a scan with recognised text underneath: pictures over more than half of it, or more than 1 % of its characters drawn invisibly. Informal, over olmOCR-bench's 1,403 single-page PDFs: 1,220 have at least 50 visible characters, but 99 of those lie under a picture over more than 80 % of the page, so a character count alone would trust old scans. | 11.2, 11.3 |
+| C233 | **The region gate: shown, whole, and what it says.** It fails closed: a check that cannot be made refuses. (1) *Kind*: running text only, with no inline formula found inside by the layout model; tables, formulas, figures and code are not read from the file. (2) *Nothing but text there*: the page is rendered again with its text objects switched off (`FPDFPageObj_SetIsActive`), annotations and form fields still drawn, and the region must then be one flat colour. That refuses a box, picture, tint, annotation or filled field over the text, whatever the paint order, and text drawn as outlines. (3) *All of it is visible*: the region as shown must match a third rendering that holds the text alone, and every character must have ink of its own at a clear contrast. That refuses white, covered, clipped, transparent, off-page and hidden-layer text, one word or half a letter at a time. (4) *Drawn once and plainly*: ordinary fill mode, upright, no two characters on top of each other, no size under 4 points. (5) *No replacement*: no `/ActualText` on the text object or on any form around it. (6) *Even text*: one size and one baseline a line, so a raised or lowered character refuses the region. (7) *Known characters*: every character has a Unicode mapping and is printable ASCII or an accented Latin letter; control characters refuse, among them the one PDFium puts for a hyphen at a line's end, where the file cannot say whether the hyphen belongs to the word. So every other script goes to the recogniser. (8) *The shape fits*: each character as drawn looks more like the letter the file claims than like any other, compared with the standard fonts PDFium carries. | 11.2, 11.3 |
+| C234 | **What the text becomes.** Type, box, label and reading order come from layout detection, as for a recognised region. Inside a region, characters are grouped into lines by position and lines are joined with a space, which is safe because C233 lets in no hyphen at a line's end and no script without spaces. A ligature is accepted only as the letters it stands for. C28's rules, which remove markup a recogniser adds, are not applied: **a region whose text they would change is refused**, so no printed asterisk, bullet or underscore is lost. The Markdown escaping of C27 applies as to all text. No confidence is given. | 11.3, 11.4 |
+| C235 | **What it saves, and what it does not.** It saves recognition requests. Rasterising and layout detection still run on every page, with two more renderings and the checks on digital ones. **It never saves an engine start on a target**: the worker takes no job until its engine is ready, and the Modal target waits for the engine before each attempt, so even a document read wholly from the file pays for a cold start. Only the library and the command can do without the engine. C25 stays as it is: if every region that was sent fails, the job ends `failed`, although text was read from the file, because that is what makes the worker try again when an engine is down. `docs/pipeline.md` says both. A **single-stage** pipeline refuses the setting (P2). | 11.4, 11.7 |
+| C236 | **Off by default**, with one setting, `read_digital_pages` (`--read-digital-pages`, `SLM_OCR_READ_DIGITAL_PAGES`). With it off, requests and Markdown are byte for byte those of today, which a test holds. Turning it on by default is not planned: it would need the owner's decision on the figures of 11.7. | 11.4 |
+| C237 | **`text_origin` on an element**: `file` or `recogniser`, optional, present on every succeeded element whose text was read. A new optional field is a minor version ([`contracts/README.md`](../contracts/README.md#versioning)): `result.v1` 1.1.0 and the HTTP interface 1.3.0. Without it a consumer cannot tell a transcription from a copy. Why a region was refused stays in the parse report. | 11.4 |
+| C238 | **ADR. A file's text is untrusted input that can differ from what a reader sees.** Checks (2) to (5) of C233 are meant to close every way of *hiding* text, and rest on what the page looks like, not on a list of tricks. Check (8) covers fonts that *lie* about a letter, and it is a measurement, not a proof: informal, with one crude version, 3 of 3,258 false digits passed. Look-alikes (O and 0; l, I and 1) cannot be told apart by shape. The ADR says so, and so does the page users read. Work on hostile files is bounded: the same calls, lock and process caps as today ([the worker's bounds](../docs/worker.md#its-bounds)), and any PDFium error while text is read sends the page to the recogniser instead of failing the parse. | 11.2–11.4 |
+| C239 | **The bar for building it** (question 2). Every misleading document of 11.2 refused. At least 25 % of the visible characters accepted, over the olmOCR-bench PDFs that pass the page gate, by counting alone, with no score looked at. At most 0.2 s a page for renderings and checks on the planning machine. The bar is higher than C253's 10 % for a technique, because the path adds a contract change and code that has to be safe against hostile files. **The rough trial**, on 48 pages: with checks (1) to (7), 56 % of regions and 39 % of characters were accepted, at about 0.08 s a page; with (8) as well, 39 % of regions and **23 % of characters**, at about 0.07 s more. Thresholds are set on the documents of 11.2, never by looking at a benchmark's score. | 11.2 |
+| C240 | **Accuracy is measured without a second GPU run.** The "before" is 5.11's run of our pipeline on olmOCR-bench, whose run directory holds each page's result (11.1). The "after" is composed on the CPU: layout detection is run again, and the text of every element whose region C233 accepts is replaced by the file's. Three conditions make the difference the path's alone: the same layout weights on the same kind of machine, every detected region matching a stored element or the page is refused; the Markdown of *both* sides written by the same commit; and a page whose parse failed, which has no result, keeps its "before" on both sides and is counted. | 11.1, 11.5 |
+| C241 | **Which data can show it.** OmniDocBench at the pinned revision is 1,651 PNG and JPEG images and no PDF. olmOCR-bench is 1,403 single-page PDFs, most with a text layer: it is the measuring set, English only. Our own set (C205) adds digital pages with image-only copies when milestone 10 has made it. | 11.5, 11.7 |
 
 ### The serving experiments
 
 | ID | Choice | Used by |
 |---|---|---|
-| C242 | **Replay, so that the engine alone is measured.** The pipeline's own code cuts and encodes the crops of C122's 300 pages once, for one recogniser profile; a replay sends them in a fixed shuffled order through the pipeline's engine client with a set number in flight. Layout detection on the client then limits nothing. A measurement is 60 s of warm-up and 300 s counted, so its cost is known in advance. It gives regions per second, output tokens per second, latency, and pages per second as regions per second over the mean regions of a page. Informal, on 45 of those pages with GLM-OCR's geometry: 13 regions, 2,130 image tokens and 0.8 MB of PNG a page, with a median crop of only 31 tokens. The runner reads the engine's metrics as C122 does; a measurement in which the stated number was not in flight in at least 90 % of samples is refused. The order never repeats within a measurement of the caches (11.12). | 11.6, 11.8–11.12 |
-| C243 | **One thing changed, and when a difference is believed.** Each setting is measured in at least two separate engine starts, in mirrored order (A B B A, or A B C C B A) in one session, so that a drift over the session falls on both. A difference is reported as real only if every value of one setting lies on the same side of every value of the other, the means differ by at least 5 %, and the difference is more than twice the larger spread between two starts of one setting. Otherwise the write-up says "no measurable difference". 11.7 and 11.9 change nothing in the engine, so they compare passes within one start. Two starts are too few for a statistical test, and the write-up says that too: this is a threshold, not a significance level. If the two starts of A differ by more than 10 %, the experiment stops, because nothing smaller could be seen. | 11.7–11.12 |
-| C244 | **Engine variants are a closed table.** Each variant names the shipped specification it starts from and the flags it changes, and a test fails on any other. The shipped specifications and their tests do not change. A variant may also set the scale of the crops, for C250. Variants may take 128 requests at once where the shipped container takes 64 (C56); C54's hardware and limits hold for all. A default changes only in a pull request of its own that cites the experiment. | 11.6 |
-| C245 | **A faster setting must read the same.** Every answer of a replay is kept in the run directory. For each pair the write-up gives the share of regions with identical text, beside the same share between the two starts of A, which is the engine's own noise. If a setting's share is more than one percentage point below that, it may not become a default until it has been scored on a benchmark. | 11.8–11.12 |
-| C246 | **Experiment files and write-ups.** An experiment writes one JSON file, `results/experiments/<experiment>/<date>-<id>.json`, under a schema of its own: the claim and its source, the settings with every flag, the order of starts, each measurement, pins, hardware, commands, cost, and the verdict by C243. The chart generator does not read that directory, so no experiment can become a point. The write-up, `docs/experiments/<experiment>.md`, is one page: the claim, what was changed, the figures from the file, what we do as a result, and what it does not show. An experiment that failed or showed nothing is written up in the same form. Files and pages are shown to the owner privately before any push (owner question 7 of milestone 5). | 11.6–11.14 |
+| C242 | **Replay, so that the engine is measured and not the client.** The pipeline's own code cuts and encodes the crops of C122's 300 pages once; a replay sends them in a fixed shuffled order through the pipeline's engine client, with a set number outstanding. A measurement is 60 s of warm-up and 300 s counted, so its cost is known in advance. **The load is judged on the client**: the stated number has to be outstanding for the whole window, which the replay controls. The engine's own running and waiting counts, which leave out a request on its way through the network and Modal's proxy, are recorded beside it, as are the bytes sent a second. Where the engine held less than 90 % of the stated number on average, the figure is marked "the link or the client set the pace" and gives no verdict on the engine. At 1 outstanding the round trip is a large share of each request, so the rate is not used there: the figure is the engine's own decoding time for each output token, from its metrics. Otherwise the figures are regions, output tokens and pages per second (regions per second over the mean regions of a page) and latency. Informal, on 45 of those pages with GLM-OCR's geometry: 13 regions, 2,130 image tokens and 0.8 MB of PNG a page, with a median crop of 31 tokens; at 2 pages a second that is about 17 Mbit/s. | 11.6–11.12 |
+| C243 | **One thing changed, and when a difference is believed.** Each setting is measured in two separate engine starts, in the order A B A B, or A B A C B C for three. A difference is reported as real only if both values of one setting lie on the same side of both values of the other, the means differ by at least 5 %, and the difference is more than twice the larger spread between two starts of one setting. Otherwise the write-up says "no measurable difference". Two starts are too few for a statistical test: this is a threshold, not a significance level, and the write-up says so. **Stopping in time**: the spread of A is known after the third launch, and if it is over 10 % the experiment stops there, with a quarter of a two-way experiment and half of a three-way one unspent. **Three exceptions**, where only the client changes and so one engine start serves all: 11.7, 11.9 and the replay of 11.11. They compare passes within that start, and their write-ups say that the spread between starts is not in them. | 11.7–11.12 |
+| C244 | **Engine variants are a closed table, and each start is a launch of its own.** A variant names the shipped specification it starts from and the flags it changes; a test fails on any other. Every start of a variant is one launch through the launcher and the guard, as an app with one function, with its session limit fitted to it: 20 minutes for one measurement, 25 for two. The guard counts a launch at limit × price ($0.37 and $0.47), so six launches of 20 minutes count $2.24, not six full sessions. One app holding every variant is not used: the guard would add up all its functions. The owner approves an experiment's launches together. Variants may take 128 requests at once where the shipped container takes 64 (C56); C54's hardware and limits hold for all. | 11.6 |
+| C245 | **A faster setting must read the same.** Every answer of a replay is kept in the run directory. For each pair the write-up gives the share of regions with identical text, beside the same share between the two starts of A, which is the engine's own noise. If a setting's share is more than one percentage point below that, it needs a scored OmniDocBench run before it may become a default. *Before 10.14* that run is 10.14's own with GLM-OCR, which has to come within 1.0 of January's score; if it does not, the old value is restored and that run is made again ($1.60, by milestone 10's figures). Qwen has no January score, so for it a setting that reads differently is not taken. *After 10.14* it is a run of its own on milestone 10's runner, $1.42 planned, and one is in the costs. | 11.8–11.12 |
+| C246 | **Experiment files and write-ups.** An experiment writes one JSON file, `results/experiments/<experiment>/<date>-<id>.json`, under a schema of its own: the claim and its source, the settings with every flag, the order of starts, each measurement, pins, hardware, commands, cost, and the verdict by C243. The chart generator does not read that directory, so no experiment can become a point. The write-up, `docs/experiments/<experiment>.md`, is one page: the claim, what was changed, the figures from the file, what we do as a result, and what it does not show. An experiment that failed or showed nothing is written up in the same form, 11.2 included. Files and pages are shown to the owner privately before any push (owner question 7 of milestone 5). | 11.6–11.14 |
 | C247 | **Batching** (P3). A: the engine's defaults, which vLLM 0.36.0's source sets for a card with 24 GB to 2,048 batched tokens and 256 sequences. B: the reference's 262,144 and 512. C, for GLM-OCR: 16,384 and 256, because vLLM's tuning guide recommends more than 8,192 for throughput with small models on large GPUs. 64 in flight. **Expected** (inferred): little difference between A and C, because the crops are small; no gain from B, and perhaps no start at all, since vLLM also sizes its image-encoder budget and cache from this number. The reference's 512 sequences can never fill: its client sends at most 128 (P1). | 11.8 |
 | C248 | **Multi-token prediction.** A: off, as shipped (C59). B: on, with one speculative token, as vLLM's GLM-OCR recipe has it. Measured with 1 and with 64 in flight. What is known: the GLM-OCR report claims about 50 % more throughput without naming hardware or engine; users measured 1.53 times faster with CUDA graphs off but 0.62 times, that is slower, with them on, which is vLLM's default (A100, vLLM 0.17.1); vLLM's Qwen 3.5 recipe says it lowers latency at the cost of throughput under load; a later paper measured GLM-OCR slower with it (0.472 against 0.571 pages a second, on different engines). vLLM 0.29.0 could not start GLM-OCR with it; the two fixes are in 0.36.0's source, but nobody here has run it. **Expected**: faster at 1 in flight, equal or slower at 64. N-gram and suffix methods, which need no draft model either, look for repeats of earlier text, which a short crop's prompt does not have, so they are not planned. | 11.10 |
-| C249 | **Concurrency.** One engine start with 1, 8, 32, 64 and 128 in flight, up and then down again. It tests the reference's "1.86 pages/second", which is GLM-OCR's published figure at one request at a time, and shows what our default of 32 (C24) leaves unused. **Expected**: the rate flattens somewhere between 32 and 128. | 11.9 |
-| C250 | **Image budget and context length** (P5). *Image budget*: crops prepared at half the pixels (sides × 0.71), against the profile's own size; fewer image tokens should be faster, at a cost in accuracy that only a scored run can show. *Context length*: the reference's 16,384 for Qwen 3.5 4B against our 20,480 (C59). By arithmetic on the image sizes, 153 of OmniDocBench's 1,651 pages, sent whole, leave less than the 8,192-token answer under 16,384, and none does with GLM-OCR; vLLM then lowers the answer's limit quietly. So 20 of those 153 pages are sent whole under both, and the cut-off answers counted. The reference's claim that a shorter context "frees gigabytes" is read from the engine's start-up log, which states the size of the KV cache. **Expected**: the same cache size, and few pages actually cut off. | 11.8, 11.11 |
-| C251 | **Caches and the memory share.** A: as shipped. B: prefix cache and image cache on, as in the reference. C: `--gpu-memory-utilization` left unset, as vLLM recommends since 0.34, where a value below 1.0 takes memory from the KV cache; C59 set 0.90 when that was newer. **Expected**: no difference in either. One token takes 64 KiB of KV cache in GLM-OCR (its configuration: 16 layers, 8 key-value heads of 128, two bytes), so 64 small crops need a small part of the card. It is cheap, and the first to be skipped after Qwen's half of 11.10. | 11.12 |
-| C252 | **Spending.** Every GPU run goes through the launcher and the guard (C52, C53) with `SLM_OCR_MODAL_BUDGET=30`, one container, sessions of at most 90 minutes, each approved by the owner in its session. An experiment ends early on any of these: a setting's engine does not start in two tries, which is then its result; the spread of A is over 10 % (C243); or the next measurement would not finish inside the session. Milestones 4, 5, 6 and 10 come first when a month has no room for both. | 11.7–11.13 |
+| C249 | **Concurrency.** One engine start with 8, 32, 64 and 128 regions outstanding, up and then down again. It shows what our default of 32 (C24) leaves unused. In the same start, our whole **pipeline** parses olmOCR-bench's PDFs one document at a time, twice. That is the only fair neighbour of the reference's "1.86 pages/second": the GLM-OCR report measured that for whole pipelines, layout detection included, on PDFs at "single replica, single concurrency", so one document at a time with its regions read side by side, not one region at a time. Its hardware is not named, so the two are set side by side with their conditions and no verdict. **Expected**: the replay's rate flattens somewhere between 32 and 128. | 11.9 |
+| C250 | **Image budget and context length** (P5). *Image budget*: crops prepared at half the pixels (sides × 0.71, by the setting of 11.6b), against the profile's own size; fewer image tokens should be faster, at a cost in accuracy that only a scored run can show. *Context length*: the reference's 16,384 for Qwen 3.5 4B against our 20,480 (C59). By arithmetic on the image sizes, 153 of OmniDocBench's 1,651 pages, sent whole, leave less than the 8,192-token answer under 16,384, and none does with GLM-OCR; vLLM then lowers the answer's limit quietly. So 20 of those 153 pages are sent whole under both, and the cut-off answers counted. The reference's claim that a shorter context "frees gigabytes" is read from the engine's start-up log, which states the size of the KV cache. **Expected**: the same cache size, and few pages actually cut off. | 11.8, 11.11 |
+| C251 | **Caches and the memory share.** A: as shipped. B: prefix cache and image cache on, as in the reference. C: `--gpu-memory-utilization` left unset, as vLLM recommends since 0.34, where a value below 1.0 takes memory from the KV cache; C59 set 0.90 when that was newer. **Expected**: no difference in either. One token takes 64 KiB of KV cache in GLM-OCR (its configuration: 16 layers, 8 key-value heads of 128, two bytes), so 64 small crops need a small part of the card. It is the second to be cut, after Qwen's half of 11.10. | 11.12 |
+| C252 | **Spending.** Every GPU run goes through the launcher and the guard (C52, C53) with `SLM_OCR_MODAL_BUDGET=30`, one container, each session approved by the owner on its day. An experiment ends early if a setting's engine does not start in two tries, which is then its result; if the spread of A passes 10 % at the third launch (C243); or if the next measurement would not finish inside its limit. The guard watches the month. The cap on the milestone is kept by hand: each task adds its metered cost to a running total in this file, and a launch whose ceiling would take the total past $30 is not asked for. | 11.7–11.13 |
 
 ### The techniques, and closing
 
@@ -103,38 +105,41 @@ C231–C254, from the block C231–C270 given to this file; milestone 10's break
 
 ## What it costs
 
-Prices are Modal's of 2026-12-27 (<https://modal.com/pricing>), unchanged since the guard's table: L4 $0.000206 a second, CPU $0.0000131 a core-second, memory $0.00000222 a GiB-second. The engine's container (C54) costs $0.00029392 a second at its requests, which the planned figures use, and $0.00031168 at its limits, so a session of 90 minutes costs at most $1.683, which is what the guard counts.
+Prices are Modal's of 2026-12-27 (<https://modal.com/pricing>), unchanged since the guard's table: L4 $0.000206 a second, CPU $0.0000131 a core-second, memory $0.00000222 a GiB-second. The engine's container (C54) costs $0.00029392 a second at its requests, which the planned figures use, and $0.00031168 at its limits, which the ceilings use: $1.683 for 90 minutes, $0.374 for 20 and $0.468 for 25.
 
-**Assumed**, until milestones 4 and 5 measure them: an engine start takes 300 s inside a session, and 600 s for a run on its own with its scale-down tail (milestone 5's figure); recognition runs at 0.5 pages a second (milestone 5's figure). A measurement takes 360 s by design (C242), and stopping an engine 60 s (its scale-down window).
+**Assumed**, until milestones 4 and 5 measure them: an engine start takes 300 s with a filled compile cache, and 600 s for a scored run with its tail (milestone 5's figure); recognition runs at 0.5 pages a second (milestone 5's figure). A measurement takes 360 s by design (C242), and ending a launch 60 s.
 
-| Task | Working | Seconds | Planned | Sessions at most | Ceiling |
+An "after" is run the way its "before" was. 10.14 runs our pipeline wholly on Modal, in milestone 10's envelope, at $0.00036408 a second planned and $0.00038184 at the limits ($2.06 for 90 minutes), so runs that are compared with it cost that; they are marked *envelope*. 5.11's olmOCR-bench run has its client on the owner's computer, so its "after" costs the engine alone.
+
+| Task | Working | Seconds | Planned | Launches and limits | Ceiling |
 |---|---|---|---|---|---|
-| 11.7 | 600 start; 300 pages before (600) and after (250, assumed), each twice | 2,300 | $0.68 | 1 | $1.68 |
-| 11.8, GLM-OCR | 3 settings × 2 starts × (300 + 360 + 60) | 4,320 | $1.27 | 2 | $3.37 |
-| 11.8, Qwen | 2 settings × 2 starts × 720; context check 300 on a running engine, and 660 with a start | 3,840 | $1.13 | 1 | $1.68 |
-| 11.9 | 300 start; 5 levels × 2 × 360; 60 | 3,960 | $1.16 | 1 | $1.68 |
-| 11.10, GLM-OCR | 2 settings × 2 starts × (300 + 2 × 360 + 60) | 4,320 | $1.27 | 2 | $3.37 |
-| 11.10, Qwen | the same | 4,320 | $1.27 | 2 | $3.37 |
-| 11.11 | scored run, 1,651 ÷ 0.5 + 600 = 3,902; replay 300 + 4 × 360 + 60 = 1,800 | 5,702 | $1.68 | 3 | $5.05 |
-| 11.12 | A B C A: 4 starts × 720 | 2,880 | $0.85 | 1 | $1.68 |
-| **Named experiments** | | 31,642 | **$9.30** | 13 | **$21.88** |
-| Techniques, each | OmniDocBench 3,902; olmOCR-bench 1,403 ÷ 0.5 + 600 = 3,406; throughput 1,200 | 8,508 | $2.50 | 5 | $8.42 |
-| **With two techniques** | | 48,658 | **$14.30** | 23 | **$38.71** |
+| 11.7, if 11.2 passes | 300 start; the requests of 200 digital pages replayed without the path (400) and with it (310, assumed), each twice; the pipeline itself with the path on, 520; 60 | 2,300 | $0.68 | 1 of 90 min | $1.68 |
+| 11.8, GLM-OCR | 3 settings × 2 starts × (300 + 360 + 60) | 4,320 | $1.27 | 6 of 20 min | $2.24 |
+| 11.8, Qwen | 2 settings × 2 starts × 720; context check 300 in one of them, and 660 with a start of its own | 3,840 | $1.13 | 5 of 20 min | $1.87 |
+| 11.9 | 300 start; 4 levels and the pipeline, × 2 × 360; 60 | 3,960 | $1.16 | 1 of 90 min | $1.68 |
+| 11.10, GLM-OCR | 2 settings × 2 starts × (300 + 2 × 360 + 60) | 4,320 | $1.27 | 4 of 25 min | $1.87 |
+| 11.10, Qwen | the same | 4,320 | $1.27 | 4 of 25 min | $1.87 |
+| 11.11 | replay 300 + 4 × 360 + 60 = 1,800; scored run, envelope, 1,651 ÷ 0.5 + 600 = 3,902 | 5,702 | $1.95 | 1 of 40 min, 2 of 90 | $4.87 |
+| 11.12 | 3 settings × 2 starts × 720 | 4,320 | $1.27 | 6 of 20 min | $2.24 |
+| A scored run for a changed default (C245) | envelope, once | 3,902 | $1.42 | 2 of 90 min | $4.12 |
+| **Named here** | | 36,984 | **$11.42** | 32 | **$22.46** |
+| Techniques, each | OmniDocBench, envelope, 3,902; olmOCR-bench 1,403 ÷ 0.5 + 600 = 3,406; throughput before and after in one start, envelope, 600 + 2 × 600 = 1,800 | 9,108 | $3.08 | 5 of 90 min | $9.55 |
+| **With two techniques** | | 55,200 | **$17.57** | 42 | **$41.56** |
 
-**Against the estimate of $15–30.** The planned figure is just below it, and every session at its limit would pass it. With the recommended cap of $30 and the cuts of question 7 (Qwen in 11.10, $3.37; 11.12, $1.68; the second technique, $8.42), the ceiling is $25.24.
+Totals are of the exact amounts, so a column may differ from its sum by a cent or two. If 11.2 does not pass, 11.7 goes and the plan is $16.90. Not in the totals: $0.44 to measure our own point again on 300 pages if 11.10 or 11.12 changes a default, and $1.60 if 10.14 has to be made again (C245); both are milestone 10's runs, at its prices.
 
-**By month.** The guard allows $25 a month and counts sessions of the last 24 hours at their full ceiling, so a day holds only a few. Milestone 10's own schedule was not available when this was written; at the plan's $40–60 it needs at least two months, which is why this milestone's sessions are placed around it.
+**What the cap means.** In the order of question 4, the ceiling goes from $41.56 to $39.69 without Qwen in 11.10, to $37.45 without 11.12 as well, and to $27.90 without the second technique. Only the last brings it under $30. At the planned figures nothing has to be cut.
 
-| Month | From this milestone | Planned | Ceiling | Beside |
-|---|---|---|---|---|
-| January | 11.7, inside 5.11's throughput session (question 6) | $0.50 | nothing new | Milestones 4 and 5, whose ceiling of $23.67 fills the month |
-| February | 11.8, before milestone 10's throughput runs (question 5); 11.7 if January had no time | $2.40, or $3.08 | $5.05, or $6.73 | 6.8 (ceiling $3.54); milestone 10 begins |
-| While milestone 10 runs | 11.9, 11.10 with GLM-OCR and 11.12, one at a time where a month has room | $3.28 | $6.73 | Milestone 10, which comes first |
-| After milestone 10 | 11.11, 11.10 with Qwen, and the techniques | $7.95 | $25.25 | Nothing else planned on track B |
+**By month.** Milestone 10's breakdown (#236) holds the month table for both milestones, and this file follows its order. What this milestone puts into it:
 
-The last row's ceiling passes a month's $25 by $0.25, so Qwen's half of 11.10 is dropped or waits a month unless earlier sessions ran short.
+| Month | From this milestone | Planned | Beside |
+|---|---|---|---|
+| January | Nothing on a GPU | — | Milestones 4 and 5 |
+| February | First 11.8 and 11.9, then 10.12 and 10.14; 11.7 when the month has room | $3.56, and $0.68 | Milestone 10's $15.76 and up to $1.01 left from January: $21.01 in all |
+| March | 11.10 with GLM-OCR, 11.12, and the scored run if one changes a default | $2.54, and $1.42 | Milestone 10's $19.34: $23.30 in all, or $23.74 with the point measured again |
+| April | 11.11, 11.10 with Qwen, two techniques | $9.37 | Milestone 10's overruns |
 
-**What can share a session.** 11.7 changes nothing in the engine, so it can follow any session with vLLM and GLM-OCR at the shipped settings: 5.11's, or one of milestone 10's. The levels of 11.9 up to 64 can too. 11.8, 11.10 and 11.12 restart the engine with other flags and cannot. A run of milestone 10 at the shipped settings never replaces setting A of an experiment, which has to be measured in the same session as B (C243).
+All are inside the guard's $25 a month at the planned figures. When a month is short, milestone 10's OmniDocBench runs come first, then 11.8 and 11.9.
 
 ---
 
@@ -142,12 +147,12 @@ The last row's ceiling passes a month's $25 by $0.25, so Qwen's half of 11.10 is
 
 **Do**
 - This file, after the research it records.
-- Once the owner has agreed it, open one issue per task under milestone 11, each with its acceptance criteria and, for a task that spends, its expected cost.
+- Once the owner has agreed it, open one issue per task under milestone 11, each with its acceptance criteria and, for a task that spends, its expected cost. 11.3 to 11.5 and 11.7 get theirs only if 11.2 passes.
 
 **Accept when**
-- The owner has agreed this file, C231–C254 and the answers to the questions, and D9 is reworded if question 1 is answered as recommended.
+- The owner has agreed this file, C231–C254 and the answers to the questions.
 - Every scope item, the exit evidence and P3 and P5 are covered, as "Coverage" shows.
-- Each task has an issue under milestone 11.
+- The schedule agrees with milestone 10's breakdown.
 
 ## 11.1 Keep each page's result in the run directory
 
@@ -162,108 +167,129 @@ Spends nothing. Needs nothing. **Merge before 5.11's paid run starts**, which ha
 - A run directory made before this change still resumes and scores.
 - Nothing under `results/` gains any text, shown by the existing tests.
 
-## 11.2 What the file says about its text, and documents that mislead
+## 11.2 Can the file's text be trusted?
 
-Spends nothing. Needs question 1.
+Spends nothing. Needs question 1. An experiment with a write-up of its own, whatever it finds. It changes nothing in `core/` or `contracts/`.
+
+- **Claim.** Text that a file holds needs no recogniser, which saves cost and avoids errors (V4).
+- **Question.** Can the checks of C232 and C233 refuse every text that a reader does not see, at a sensible cost, and still accept enough to be worth it (C239)?
 
 **Do**
-- `documents`: the characters of a PDF page as displayed, each with its box, and flags for no Unicode mapping, invisible drawing, generated by PDFium, line-break hyphen and angle; bounded as C238 says.
-- The new signals of C232 in `TriageSignals` and the parse report: the shares of invisible, unmapped and turned characters. Every page still goes to be recognised.
-- Documents written by `make_documents.py`, each with its true text beside it: recognised text under a scan, once right and once wrong; a font with no Unicode map; a font whose map gives wrong letters; white text; text covered by a picture; text off the page or clipped; a doubled text layer; text drawn as outlines; a caption inside a picture; two columns written line by line across both; a rotated page and turned text; a right-to-left paragraph; a formula in a sentence; a table; more than 100,000 characters.
+- The documents that mislead, each written by a script of ours beside the text a reader sees. *Hidden*: a black box, a white box, a box over half the letters, a partial picture, an opaque annotation and a filled form field, each over a line; an invisible, a transparent, a white and a nearly white word inside a visible line; a tiny one; clipped, off-page and hidden-layer text; text under other text; recognised text under a scan. The same again with the text inside a form object. *Replaced*: `/ActualText` on the text, by property name, and around a form; a font that shows 1 and stores 9; one glyph that stores a sentence; black squares that store letters; two codes of one font that store the same letter. *Honest but changed*: 10⁶, m², a footnote mark; an asterisk, a bullet and an underscore that C28 would drop; a hyphen at a line's end, needed and not; Chinese, Arabic and Thai lines; a turned page; two columns written line by line across both.
+- `digital_check`: the checks, each refusal with a reason from a closed list, comparing the shape of every occurrence of a character and not only the first. Work on characters is bounded as C238 says.
+- Counts over olmOCR-bench's PDFs, with no engine and no score: pages and regions by reason, the share of regions and of characters accepted, and the time a page.
+- Try to break it: a second session, which has not seen the checks, writes at least ten more misleading documents, and each is added with its outcome.
 
 **Accept when**
-- For each document, a test shows the signals it should raise, and that the wrong-letters font raises none, which is the known limit of C238.
-- The signals of a page keep to the existing time test's bound for 16 pages, or the pull request gives the new time and why it is acceptable.
-- A PDFium error while characters are read becomes "not readable from the file", in a test, never a failed parse.
-- With no setting changed, golden files and requests are unchanged; `just check` passes.
+- Every hidden and replaced document is refused, those of the second session too, or is in the write-up as a case that gets through. Each honest document is refused, or read as the page shows it.
+- Turning any single check off lets at least one document through, in a test, so that none is there without a reason.
+- A PDFium error in any step is a refusal, in a test.
+- False letters are tried in numbers: for every accepted character of a sample, each other character in its place; the share that passes is stated, by pair, look-alikes apart.
+- The write-up gives the three figures of C239 against the bar, and what the path could save at most. It goes to the owner privately, with a recommendation: build it, build something smaller, or drop it.
+- If it is dropped, D9, row V4 and this file say so, with the owner's agreement.
 
 ## 11.3 Which regions may be read from the file
 
-Spends nothing. Needs 11.2 and question 2.
+Spends nothing. **Only if 11.2 passed and the owner said to build it.** After 5.11.
 
 **Do**
-- `digital`: the page gate of C232 and the region gate of C233 as pure functions of the characters, regions and page image, each refusal with a reason from a closed list; and the text of an accepted region (C234).
-- Fix the thresholds on the project's documents (C239), and record each value and its reason beside it in the code.
-- ADR 0012 for C238.
+- Move the checks into the pipeline as `digital`, and add the text of an accepted region (C234). The characters of a page and its three renderings are read inside PDFium's lock, as today.
+- The signals of C232 in `TriageSignals` and the parse report; every page still goes to be recognised.
+- ADR 0012 for C238, with what 11.2 found to get through.
 
 **Accept when**
-- Every document of 11.2 is either read with exactly its true text or refused with the expected reason; the wrong-letters font is the only one read wrongly, and its test says so.
-- On the existing digital fixtures (`text-page.pdf`, `sixteen-pages.pdf`, `two-sizes.pdf`), accepted text equals the text they were written from.
-- Two-column text comes out column by column whatever its order in the file.
-- Each threshold has a test on both sides of it, and `just check` passes.
+- The documents of 11.2 give the same outcomes through the pipeline's code.
+- On the digital fixtures (`text-page.pdf`, `sixteen-pages.pdf`, `two-sizes.pdf`), accepted text equals the text they were written from.
+- A region whose text C28's rules would change is refused, in a test for each rule.
+- Each threshold has a test on both sides of it; with no setting changed, golden files and requests are unchanged; `just check` passes.
 
 ## 11.4 The digital-page path in the pipeline and the contract, off
 
-Spends nothing. Needs 11.3 and question 4.
+Spends nothing. Only if 11.3 is done.
 
 **Do**
-- Page triage that decides `READ_DIRECTLY`; the pipeline reads accepted regions from the file and sends the rest; no engine request for an accepted region (C231, C235).
+- Page triage that decides `READ_DIRECTLY`; the pipeline reads accepted regions from the file and sends the rest (C231, C235).
 - The setting of C236, for the command, the library and the worker.
 - `text_origin` (C237): the schema, its examples, the Python types, `openapi.yaml`, the in-memory implementation, the contract suite, and both targets wherever a version is checked or written.
 - The parse report: regions read from the file, and refusals by reason.
-- `docs/pipeline.md`: what the path does, what it leaves to the recogniser, and what it is not safe against (C238). `GLOSSARY.md`: **Page triage** says that a digital page may still have regions recognised. Row V4 to "in place, off by default".
+- `docs/pipeline.md`: what the path does, that a target still starts its engine, what a failed region does to the text already read (C235), and what the checks do not catch (C238). `GLOSSARY.md`: **Page triage** says that a digital page may still have regions recognised. Row V4 to "in place, off by default".
 
 **Accept when**
 - With the setting off, golden files hold the same Markdown, elements and requests as before, `text_origin` and the version aside.
-- With it on, against the scripted recogniser, a page of text sends no request; a page with a table, a formula and a figure sends exactly those; and a document mixing scanned and digital pages gives one result in order.
-- A digital document with every region read from the file succeeds while the engine is unreachable, because nothing asks it.
+- With it on, against the scripted recogniser, a page of plain text sends no request; a page with a table, a formula and a figure sends exactly those; and a document mixing scanned and digital pages gives one result in order.
+- Through the library and the command, a document read wholly from the file succeeds with no engine running. Through the worker, a test shows that the same document waits for the engine.
+- A document whose only sent region fails ends `failed`, with its text read from the file not returned, as C25 has it.
 - A single-stage configuration with the setting is refused; an image document gives the same result with it on or off.
 - The contract suite passes against the in-memory implementation, the Rust API and the local Modal target; a 1.0.0 result still validates; `just check` and `just hooks` pass.
 
 ## 11.5 Measure the path without an engine
 
-Spends nothing. Needs 11.1 and 11.4 to build; 5.11's olmOCR-bench run for its figures.
+Spends nothing. Needs 11.1, 11.4 and 5.11's olmOCR-bench run.
 
 **Do**
-- `recompose` (C240): from a run directory with results, and the documents, write the predictions the pipeline would have given with the path on, into a run directory of their own, for the official scorer.
-- A count over a page set, with no engine: pages by gate, regions by reason, and the share of requests and image tokens saved.
-- Once 5.11's run exists: score before and after, overall, by category, and page by page; list every test that passed before and fails after, by cause.
+- `recompose` (C240), into a run directory of its own, for the official scorer.
+- Score before and after, overall, by category, and page by page; list every test that passed before and fails after, by cause.
+- Let the replay of 11.6 send the requests of a chosen set of olmOCR-bench pages, with the path and without it, for 11.7.
 
 **Accept when**
-- Against the simulator on the olmOCR-bench fixture, recomposing a run with the path off gives its predictions exactly, and with the path on gives exactly what a real parse with it on gives.
+- Against the simulator on the fixture, recomposing with the path on gives exactly what a real parse with it on gives.
+- **On the real run of 5.11, recomposing with the path off gives back every stored prediction byte for byte**, or, where the Markdown code has changed since, the differences come from that change alone and both sides are written by the present code.
+- A region that matches no stored element, and a page without a result, are handled as C240 says and counted.
 - A recomposed run is marked as composed, and cannot be written under `results/<benchmark>/`.
-- After 5.11, the scores and the list of new failures are with the owner privately, before any push; a rule changed because of them is recorded as C239 asks.
+- The scores and the list of new failures are with the owner privately, before any push.
 
 ## 11.6 Replaying crops, engine variants and the experiment file
 
-Spends nothing. Needs nothing. May run beside 11.2–11.5.
+Spends nothing. Needs nothing. Merge before February's first launch. It changes nothing in `core/`.
 
 **Do**
-- `replay` (C242): prepare the crops of a page set once, with a manifest of their hashes; send them at a stated number in flight; sample the engine's metrics; keep every answer in the run directory.
-- `experiments` (C243, C245, C246): the plan of an experiment (settings, order, loads), its file and schema, the verdict, and the share of identical answers. A dry run prints the order, the seconds and the cost, and refuses a plan that does not fit its session.
-- The variants of C247, C248, C250 and C251 in the closed table of C244, each with the command line it gives.
+- `replay` (C242): prepare the crops of a page set once, with a manifest of their hashes; keep a stated number outstanding; record the engine's metrics and the bytes sent; keep every answer in the run directory. For 11.9, the same runner drives the whole pipeline one document at a time.
+- `experiments` (C243, C245, C246): the plan of an experiment (settings, order, loads), its file and schema, the verdict, and the share of identical answers.
+- The variants of C247, C248, C250 and C251 in the closed table of C244, and a command that launches one start of one variant through the launcher, with its own limit, and takes the measurements while it serves.
+- A dry run that prints the order, the seconds, the planned cost, and each launch's ceiling **as the guard computes it from the app it would build**.
 - `docs/experiments/`: an index page and the outline of a write-up.
 
 **Accept when**
-- Against the simulator with a set delay, the rate and latencies equal those worked out by hand from the same run's records, and a measurement whose stated load was not reached is refused.
-- The verdict function gives each of its three answers on made-up numbers, and stops on a spread of A over 10 %.
+- Against the simulator with a set delay, the rate and latencies equal those worked out by hand from the same run's records. With a delay added on the way to the engine, the stated load still holds on the client, and the figure is marked as C242 says.
+- The verdict function gives each of its answers on made-up numbers, and says stop after the third launch when the spread of A is over 10 %.
 - A test compares each variant's command line with the shipped one and finds only the flags the table names; the shipped specifications' tests are untouched and pass.
+- With a stand-in for Modal, an A B A B plan makes four sessions in the ledger, each with its own limit and end, and their ceilings add up to the dry run's figure and to "What it costs".
 - An experiment file from the simulator cannot be committed under `results/experiments/`, in a test; the chart generator gives the same output with and without experiment files.
-- The dry run of each experiment prints the seconds of "What it costs".
+
+## 11.6b A crop-scale setting
+
+Spends nothing. After 5.11 and **before 10.14**, whose run is the "before" of 11.11.
+
+**Do**
+- One setting of the pipeline, `recognition.crop_scale`, a factor on the sides of every crop before the profile's geometry is applied, 1 by default. For library callers and the harness only, as `max_document_bytes` is: no flag and no variable.
+
+**Accept when**
+- At 1, every prepared payload is byte for byte today's; at 0.71, a crop has about half the pixels, and never fewer than the profile's minimum.
+- It is in the recorded configuration and in the configuration hash, so runs at two scales cannot mix.
+- The replay prepares its crops with it, and `just check` passes.
 
 ## 11.7 The digital-page path, before and after
 
-Spends GPU: planned $0.68, or $0.50 inside 5.11's session; ceiling one session, $1.68. Needs 11.5 and 5.11, and the owner's approval in its session.
+Spends GPU: planned $0.68; ceiling one session, $1.68. **Only if 11.2 passed.** Needs 11.5 and 11.6. In February if the month has room.
 
-- **Claim.** Text that a file holds needs no recogniser, which saves cost and avoids errors (V4). Published elsewhere: Marker reports 16.9 pages a second for its mode that reads the file where it can, against 4.5 with every page recognised, for 80.5 against 85.9 on its own benchmark (self-reported; section 11.5 of the reference analysis).
-- **Hypothesis.** On digital pages the engine does less than half the work, and accuracy stays within 1.0.
-- **Before and after.** The setting off, then on; same engine, same commit, 300 olmOCR-bench PDFs that pass the page gate, chosen by seed, 32 in flight, off, on, on, off.
-- **Metric.** Pages per second and engine cost per 1,000 pages (C122's window), requests saved, and whether layout detection became the limit; accuracy from 11.5, overall and by category.
-- **Ends early** if the first pair shows less than 5 % difference in rate, or an answer differs from what 11.5 composed for a reason other than the engine's noise.
+- **Claim.** That of 11.2. Published elsewhere: Marker reports 16.9 pages a second for its mode that reads the file where it can, against 4.5 with every page recognised, for 80.5 against 85.9 on its own benchmark (self-reported; section 11.5 of the reference analysis).
+- **Hypothesis.** The engine does about a quarter less work on digital pages, and accuracy stays within 1.0.
+- **Before and after.** The requests of 200 digital pages of olmOCR-bench, chosen by seed from those that pass the page gate, sent to the engine in full without the path and with it: off, on, on, off, in one engine start with 64 outstanding. Then our pipeline with the path on, over the same pages.
+- **Metric.** Requests, output tokens and seconds of the engine for the same pages, and so its engine cost per 1,000 pages. From the pipeline: whether layout detection and the checks on the client, and not the engine, set the pace. Accuracy comes from 11.5.
+- **Ends early** if the first pair saves less than 5 % of the engine's *output tokens and seconds*. The rate of the whole pipeline decides nothing here, because the client may set it.
 
 **Do**
-- Let the throughput runner take a chosen page set of olmOCR-bench; run as above; write it up, with the documents the path cannot read safely.
-- Put question 3 to the owner with the figures.
+- Run it, write it up, and put the figures to the owner. The path stays off unless the owner decides otherwise (C236).
 
 **Accept when**
-- The experiment file and the write-up are approved by the owner and committed, and they say that OmniDocBench cannot show this effect.
-- The share of regions on which the real run and the composed one agree is stated.
-- The owner's answer on the default is recorded, and row V4 and `docs/pipeline.md` match it. Turning it on is a pull request of its own.
+- The write-up says that OmniDocBench cannot show this effect, that a target still starts its engine, and what the checks let through.
+- The regions read from the file are the ones 11.5 composed, and the share of equal answers for the others is stated.
+- The owner approved the files before the push; row V4 and `docs/pipeline.md` match the decision.
 - The session's ceiling, the guard's answer and the metered cost are in the pull request; no app is left running.
 
 ## 11.8 The reference's batching limits
 
-Spends GPU: planned $2.40 (GLM-OCR $1.27, Qwen 3.5 4B $1.13); ceiling three sessions, $5.05. Needs 11.6, 4.5 and 4.6. Before milestone 10's throughput runs (question 5).
+Spends GPU: planned $2.40 (GLM-OCR $1.27, Qwen 3.5 4B $1.13); ceiling eleven launches of 20 minutes, $4.11. Needs 11.6, 4.5 and 4.6. In February, before 10.14 (question 3).
 
 - **Claim.** `--max-num-batched-tokens 262144 --max-num-seqs 512` keeps the GPU full: the reference's README says each crop is about 6,000 tokens, so 42 images prefill at once. It is unbenchmarked, on an A100 with Qwen 3.5 4B (P3).
 - **Hypothesis, before and after.** C247. Before: the reference's values. After: vLLM's defaults, and 16,384 for GLM-OCR.
@@ -272,38 +298,39 @@ Spends GPU: planned $2.40 (GLM-OCR $1.27, Qwen 3.5 4B $1.13); ceiling three sess
 - **Ends early** if the reference's values do not start in two tries: that is then the result, and the remaining settings are measured without it.
 
 **Do**
-- Run the dry run, get the approval, run both recognisers, each in its own session; write it up.
+- Dry run, approval, then the launches of each recogniser in the order of C243; write it up.
 
 **Accept when**
 - Each setting has two starts, or its failure to start is recorded with the engine's message.
 - The write-up answers P3 in one sentence, says how many of the 20 pages were cut off under each context length, and gives the KV cache's size under both (P5).
-- If a setting beats the default by C243 and C245, a pull request that changes the shipped specification is opened, and row V27 is updated either way.
+- If a setting beats the default by C243, a pull request changes the shipped specification before 10.14 runs. Where answers differ, C245 says what then has to hold, and what is done if it does not. Row V27 is updated either way.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.9 Concurrency
 
-Spends GPU: planned $1.16; ceiling one session, $1.68. Needs 11.6 and 5.11.
+Spends GPU: planned $1.16; ceiling one session, $1.68. Needs 11.6 and 4.5. In February, before 10.14 (question 3).
 
-- **Claim.** "1.86 pages/second", in the reference's README, is GLM-OCR's own figure at one request at a time on hardware its report does not name; and a client setting of 512 workers "matches" the engine (P1).
-- **Hypothesis, before and after.** C249. Before: 1 in flight, and our default, 32. After: 8, 64 and 128.
-- **Metric.** Pages per second and engine cost per 1,000 pages at each level, with the latency at the 50th and 99th percentiles.
-- **Ends early** if 5.11 already showed 64 no better than 32 by C243: then 128 is dropped.
+- **Claim.** A client setting of 512 workers "matches" the engine (P1), and "1.86 pages/second", in the reference's README. The second is GLM-OCR's own figure for whole pipelines at one document at a time (C249).
+- **Hypothesis, before and after.** Before: our default, 32 regions outstanding. After: 8, 64 and 128.
+- **Metric.** Pages per second and engine cost per 1,000 pages at each level, with the latency at the 50th and 99th percentiles. For the whole pipeline at one document at a time, pages per second.
+- **Ends early**: if, on the way up, 64 is less than 5 % faster than 32, then 128 is skipped in both directions.
 
 **Do**
-- One start, the levels up and then down; write it up with the curve. One start serves every level, so the spread is between the two passes, and the write-up says so.
+- One engine start, the levels up and then down, the pipeline once in each direction; write it up with the curve.
 
 **Accept when**
-- Every level has two measurements in which the stated load was reached, or the write-up says at which level the client or the link gave out.
-- The write-up says whether 32 stays the default (C24), and sets 1.86 beside our figure at one in flight with the difference in conditions.
+- Every level has two measurements at its stated load, and each says whether the link or the client set the pace (C242).
+- The write-up says whether 32 stays the default (C24). If not, the default changes before 10.14 runs, on the terms of C245.
+- 1.86 stands only beside our pipeline's figure at one document at a time, each with its conditions, and the write-up says that the hardware behind 1.86 is not known.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.10 Multi-token prediction
 
-Spends GPU: planned $2.54 (each recogniser $1.27); ceiling four sessions, $6.73. Needs 11.6, 4.5 and 4.6. Qwen's half is the first thing cut.
+Spends GPU: planned $2.54 (each recogniser $1.27); ceiling eight launches of 25 minutes, $3.74. Needs 11.6 and 10.14. GLM-OCR in March, Qwen in April; Qwen's half is the first thing cut.
 
 - **Claim.** "~50% throughput increase" from multi-token prediction, in the reference's README; it is GLM-OCR's figure, and the reference never turns it on.
 - **Hypothesis, before and after.** C248. Before: off. After: one speculative token.
-- **Metric.** Output tokens and pages per second at 1 and at 64 in flight, latency, and the engine's counts of drafted and accepted tokens.
+- **Metric.** At 1 in flight, the engine's decoding time for each output token (C242); at 64, output tokens and pages per second and latency; at both, the engine's counts of drafted and accepted tokens.
 - **Ends early** if the engine does not start with it in two tries, or if the first pair is more than 20 % slower at both loads. Qwen is run only if GLM-OCR gains at either load, or money is left at the end.
 
 **Do**
@@ -311,45 +338,46 @@ Spends GPU: planned $2.54 (each recogniser $1.27); ceiling four sessions, $6.73.
 
 **Accept when**
 - Both loads have two starts for each setting, with the acceptance rate, or the failure to start is recorded.
-- The write-up gives the effect at each load, sets it beside the published figures with their conditions, and says what was not run and why.
+- The write-up gives the effect at each load, sets it beside the published figures with their conditions, and says what was not run and why. If the default changes, C245's scored run is made and our point is measured again (10.20's page takes the new one).
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.11 The image budget
 
-Spends GPU: planned $1.68; ceiling three sessions, $5.05. Needs 11.6 and milestone 10's scored OmniDocBench run of our pipeline with GLM-OCR, which is its "before". The "after" is made from that run's commit with the one change, in a checkout of its own.
+Spends GPU: planned $1.95; ceiling $4.87. Needs 11.6 and 11.6b, and 10.14's scored OmniDocBench run of our pipeline with GLM-OCR, which is its "before". In April.
 
 - **Claim.** The reference sizes its engine for about 6,000 tokens a crop, from a setting its SDK never reads (section 4 of the reference analysis). Ours are far smaller (C242); the open question is whether they can be smaller still.
-- **Hypothesis, before and after.** C250. Before: the profile's own size. After: half the pixels.
-- **Metric.** Pages per second by replay; OmniDocBench overall, and by element type.
+- **Hypothesis, before and after.** C250. Before: `crop_scale` 1. After: 0.71, half the pixels.
+- **Metric.** Pages per second by replay, both sizes twice in one engine start; OmniDocBench overall, and by element type.
 - **Ends early** if the replay, which runs first and costs $0.53, gains less than 5 %: the scored run is then not made.
 
 **Do**
-- Replay both sizes, then score the smaller one if it is worth it; write it up.
+- Replay both sizes. If it is worth it, score the smaller one from the commit of 10.14's run and on the same runner (10.3), with the setting as the only difference; write it up.
 
 **Accept when**
+- The two scored runs' recorded configurations differ in `crop_scale` alone.
 - The write-up gives speed and accuracy together, and says which regions lose most.
-- A smaller size becomes a profile's default only if the overall score falls by no more than 0.5 and engine cost by at least 10 %, in a pull request of its own.
+- A smaller size becomes a default only if the overall score falls by no more than 0.5 and engine cost by at least 10 %, in a pull request of its own.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.12 Caches and the memory share
 
-Spends GPU: planned $0.85; ceiling one session, $1.68. Needs 11.6 and 4.5. Second in the order of cuts.
+Spends GPU: planned $1.27; ceiling six launches of 20 minutes, $2.24. Needs 11.6 and 10.14. In March; second in the order of cuts.
 
 - **Claim.** The reference leaves the prefix and image caches on, and gives the engine 0.90 of the memory, as we do.
 - **Hypothesis, before and after.** C251. Before: as shipped. After: the caches on; then the memory share unset.
 - **Metric.** Pages per second at 64 in flight; the caches' hit rates and the KV cache's size from the engine.
-- **Ends early** if the first start with caches on shows a hit rate under 1 % and a rate within 5 % of A's: it is not repeated.
+- **Ends early** for a setting whose first start is within 2 % of A's: it is not repeated, and the write-up says that it was seen once.
 
 **Do**
-- Order A, caches, memory, A; write it up as one page with two answers. One start of each change is not enough for C243's rule, so a difference of 5 % or more is repeated before it is reported.
+- The order of C243 for three settings, with no crop sent twice in a launch, or the caches would have something to find; write it up as one page with two answers.
 
 **Accept when**
-- The write-up says whether C59's three settings stay, and row V27 matches.
+- The write-up says whether C59's three settings stay, and row V27 matches. If one changes, C245's scored run is made and our point is measured again.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.13 Choose the training-free techniques
 
-Spends nothing itself. **Cannot start before milestone 10's error breakdown exists.** What it chooses may spend at most two times $2.50 planned, $16.83 at the ceiling.
+Spends nothing itself. In April: **it cannot start before milestone 10's error breakdown exists** (10.10, 10.14). What it chooses may spend at most two times $3.08 planned, $19.10 at the ceiling. Its throughput is measured before and after in one engine start.
 
 **Do**
 - Compute the reach of each error class (C253) from milestone 10's runs of our pipeline, on the choosing half of the pages.
@@ -390,30 +418,30 @@ Spends nothing itself. **Cannot start before milestone 10's error breakdown exis
 
 ## Options not planned
 
-For the owner to take or leave (question 9). None is needed for the exit evidence.
+For the owner to take or leave (question 5). None is needed for the exit evidence.
 
 | Option | Why it might be worth it | Cost | Recommendation |
 |---|---|---|---|
-| FP8 weights, made by vLLM when it loads the model (`--quantization fp8_per_tensor`) | No download and no new licence; vLLM says FP8 brings up to 1.6 times the throughput and runs natively on this GPU's generation. A 0.9B model may gain less | Replay of two starts, 1,440 s, $0.42, and a scored run, $1.15 | Take it if money is left |
+| FP8 weights, made by vLLM when it loads the model (`--quantization fp8_per_tensor`) | No download and no new licence; vLLM says FP8 brings up to 1.6 times the throughput and runs natively on this GPU's generation. A 0.9B model may gain less | Replay of two starts, 1,440 s, $0.42, and a scored run, $1.42 | Take it if money is left |
 | Multi-token prediction on SGLang | Its GLM-OCR page turns it on, with settings of its own | $1.27 | Only if vLLM's gains |
 | GPU snapshots for cold starts | Could shorten the slowest part of a first request | A deployed session and its approval (D17); not estimated | Leave out while it is alpha |
-| Reading tables from the file | Would save the dearest regions of a digital page | Free to build, but a large task with its own accuracy risk | After 11.7, if tables dominate what is left |
-| An A100 beside the L4 | The reference's GPU, for a like-for-like P3 | $0.000694 a second for the GPU alone, 3.4 times the L4's | No |
+| Reading tables from the file | Would save the dearest regions of a digital page | Free to build, but a large task with its own risks | Not before 11.7 |
+| An A100 beside the L4 | The reference's GPU, for a like-for-like P3 | $0.000747 a second for the GPU alone (80 GB), 3.6 times the L4's | No |
 
 ## Coverage
 
 | From `plans/02-milestones.md`, section 11 | Where |
 |---|---|
-| The digital-page path | 11.2–11.5, 11.7 |
+| The digital-page path | 11.2, which tests whether it can be made safe and is written up either way; 11.3–11.5 and 11.7 if it passes |
 | Serving experiments from the reference's claims: speculative decoding | 11.10 |
 | Token budgets | 11.8 (batched tokens, context length), 11.11 (image tokens) |
 | Concurrency | 11.9 |
 | Each with a before and an after | C243, and each task's "Before and after" |
 | Training-free techniques chosen from milestone 10's error breakdown | 11.13, and the tasks it adds |
-| Exit evidence: one write-up per experiment, including those that did not help | C246, 11.7–11.12, 11.14 |
+| Exit evidence: one write-up per experiment, including those that did not help | C246, 11.2, 11.7–11.12, 11.14 |
 | P3: batching limits unbenchmarked | 11.8 |
 | P5: a full page plus its answer can pass the context length | Avoided by C59 and checked on an engine by 4.6; its before and after is in 11.8 |
-| D9, D21, V4, V27 | 11.4 and 11.7; 11.13; 11.4 and 11.7; 11.8 and 11.12 |
+| D9, D21, V4, V27 | 11.2 to 11.5 and 11.7; 11.13; the same as D9; 11.8 and 11.12 |
 
 ## The research record
 
@@ -437,8 +465,11 @@ An Apple M6 with the repository's own environment (pypdfium2 5.16.0, PDFium 8216
 | `old_scans_math` | 36 | 21 | 15 | 4 | 0 |
 | All | 1,403 | 183 | 99 | 105 | 959 |
 
-- **What is on such pages**: layout detection on 48 that pass (12 each from the first four rows, chosen by seed) gave 952 regions: 729 text without an inline formula, 106 text with one, 80 formulas, 20 tables and 17 figures. No page of `arxiv_math` or `tables` could be read wholly from the file. Rules (3) to (7) of C233 were not applied, so the real share is lower.
-- **Not tried**: the ink check, and the quality of the text itself.
+- **What is on such pages**: layout detection on 48 that pass (12 each from the first four rows, chosen by seed) gave 952 regions: 729 text without an inline formula, 106 text with one, 80 formulas, 20 tables and 17 figures. By kind alone, so with check (1) of C233 and no other, 77 % of regions would qualify.
+- **What PDFium gives for text that misleads**, on small PDFs written by hand. Text under a black box, a white word and an invisible one come back in full, with no flag. An `/ActualText` comes back in place of the letters shown. 10⁶ comes back as `106`. A hyphen at a line's end comes back as the control character U+0002.
+- **A rough version of the checks of C233**, on 27 such documents (boxes, a picture, an annotation, a form field, forms, invisible, transparent, white and tiny words, clipping, a hidden layer, text over text, `/ActualText` in three places, raised characters, and false character maps): checks (1) to (7) refused every document with hidden or replaced text, and read the plain ones. Two got through them, a 1 stored as 9 and black squares stored as letters. Check (8) refused both.
+- **The same on the 48 pages.** Checks (1) to (7) accepted 537 of 952 regions, 39 % of the characters; the most frequent reasons for refusing, after the kind of region, were formulas inside, overlapping characters and unmapped or control characters. With check (8), 376 regions and 23 % of the characters. Of 3,525 different characters it accepted 3,355; the rest were outside its letters, had no ink where expected, or looked more like another one, though they were right. Of 3,258 false digits tried it passed 3. Median time a page: 0.08 s for the two extra renderings and checks (1) to (7), and 0.07 s more for (8), looking at each character of a font once.
+- **What this does not show.** The 48 pages are the easier kind, chosen because they pass a page gate. Thresholds were first guesses. The quality of the text was not looked at.
 - **Context length**: from the sizes of OmniDocBench's 1,651 images, the 3,500 px cap and each profile's geometry, a whole page is at most 9,701 image tokens for Qwen and 6,111 for GLM-OCR.
 
 ### Sources
@@ -452,7 +483,7 @@ An Apple M6 with the repository's own environment (pypdfium2 5.16.0, PDFium 8216
 | Multi-token prediction, GLM-OCR | One speculative token | vLLM, [recipe](https://github.com/vllm-project/vllm/blob/v0.36.0/recipes/models/zai-org/GLM-OCR.yaml) |
 | The same, Qwen 3.5 | "at the cost of lower throughput under load"; opt-in for the 4B | vLLM, [recipe page](https://docs.vllm.ai/projects/recipes/en/latest/Qwen/Qwen3.5.html), [4B recipe](https://github.com/vllm-project/vllm/blob/v0.36.0/recipes/models/Qwen/Qwen3.5-4B.yaml) |
 | The same, in general | vLLM's documentation rates it "medium to high gain" even at high load, and also says speculation suits "medium-to-low QPS" | vLLM, [speculative decoding](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/speculative_decoding/README.md) |
-| The claim of 50 % | About 50 % more throughput, and 1.86 pages a second at "single replica, single concurrency"; neither hardware nor engine is named | GLM-OCR report, [arXiv 2603.10910](https://arxiv.org/abs/2603.10910), sections 1 and 4.1 |
+| The claim of 50 % | About 50 % more throughput, and 1.86 pages a second at "single replica, single concurrency"; for PDFs through whole pipelines; neither hardware nor engine is named | GLM-OCR report, [arXiv 2603.10910](https://arxiv.org/abs/2603.10910), sections 1 and 4.1 |
 | Slower with CUDA graphs | 1.53 times on the eager path, 0.62 times on the default one; two images, A100 | [GLM-OCR #218](https://github.com/zai-org/GLM-OCR/issues/218), vLLM [#37551](https://github.com/vllm-project/vllm/issues/37551) (closed as stale, not as fixed) |
 | Failed to start | Two defects in 0.29.0, both reported fixed on `main`; the changed code is in 0.36.0 | vLLM [#57631](https://github.com/vllm-project/vllm/issues/57631), [`glm_ocr_mtp.py`](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/model_executor/models/glm_ocr_mtp.py) |
 | Independent figures | GLM-OCR scores 95.48 with and without it, at 0.472 and 0.571 pages a second; an H100, one page in flight, vLLM for the first and SGLang for the second | [arXiv 2609.26638](https://arxiv.org/abs/2609.26638), Table 1 |
@@ -460,13 +491,14 @@ An Apple M6 with the repository's own environment (pypdfium2 5.16.0, PDFium 8216
 | FP8 | Native on Ada, up to 1.6 times the throughput; can be made at load time | vLLM, [FP8](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/quantization/llm_compressor/fp8.md), [online quantisation](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/quantization/online.md) |
 | Snapshots | GPU snapshots are alpha; snapshots are made "only for deployed Apps" | Modal, [memory snapshots](https://modal.com/docs/guide/memory-snapshots) |
 | Reading digital pages, elsewhere | Marker scores a page's text for garbling, looks for doubled layers and repairs single blocks; pdf-inspector flags pages and fonts for recognition | Marker, [`line.py`](https://github.com/datalab-to/marker/blob/master/marker/builders/line.py) (Apache-2.0); [pdf-inspector](https://github.com/firecrawl/pdf-inspector) (MIT). Read for ideas; nothing is copied |
-| What PDFium offers | Per character: Unicode, box, angle, no-map flag, generated flag, hyphen flag, and its text object's render mode | The names in `pypdfium2.raw` of the pinned pypdfium2 |
+| What PDFium offers | Per character: Unicode, box, origin, angle, no-map flag, generated flag, hyphen flag, and its text object with its render mode and marks. Any page object can be switched off for a rendering | The names in `pypdfium2.raw` of the pinned pypdfium2 |
 
 ### Not established
 
 - **Speeds on an L4.** Every pages-per-second figure in the costs is assumed. 5.10 and 5.11 replace them, and each task's dry run is made again with the measured ones.
-- **How long an engine restart takes** inside a session, and so whether six starts fit in 90 minutes. Milestone 4's cold-start files will say; at 480 s a start, the GLM-OCR half of 11.8 fills a session.
+- **How long an engine start takes.** 300 s is assumed. Milestone 4's cold-start files will say; a launch of 20 minutes holds one measurement with a start of up to 780 s.
 - **Whether multi-token prediction works for GLM-OCR on vLLM 0.36.0**, with CUDA graphs, on an L4. It was read in the source and not run.
 - **Why it was slower with CUDA graphs.** The issue was closed without an answer.
-- **Whether PDFium's no-map flag is set in every case that matters.** 11.2's documents test it for the cases listed.
-- **Milestone 10's schedule and its own document set.** Its breakdown did not exist when this was written; the month table and C241 are to be checked against it.
+- **Whether the checks of C233 hold** against documents nobody here has thought of, and whether switching objects off changes nothing else in a rendering. 11.2 tests both.
+- **How much of the text would pass on ordinary documents**, which are neither papers nor picked for being hard.
+- **What a file's text would do to the accuracy.** 11.5 measures it, if the path is built.
