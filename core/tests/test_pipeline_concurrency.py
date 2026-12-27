@@ -20,6 +20,7 @@ from pipeline_support import (
 from slm_ocr.pipeline import parsing
 from slm_ocr.pipeline.config import PipelineConfig, Shape
 from slm_ocr.pipeline.documents import Document, DocumentConfig, PageImage
+from slm_ocr.pipeline.events import Observer, ParseEvent
 from slm_ocr.pipeline.layout import Region
 from slm_ocr.pipeline.parsing import Outcome, Pipeline
 from slm_ocr.pipeline.recognition import (
@@ -215,14 +216,27 @@ async def workers() -> Workers:
     return workers
 
 
+def watching(watched: bool) -> Observer | None:
+    """An observer that does nothing, or none, for the limits to hold with."""
+
+    def observer(event: ParseEvent) -> None:
+        pass
+
+    return observer if watched else None
+
+
+WATCHED = pytest.mark.parametrize("watched", [False, True], ids=["", "watched"])
+
+
+@WATCHED
 @pytest.mark.parametrize("limit", [1, 32, 512])
 async def test_the_requests_in_flight_reach_the_limit_and_never_pass_it(
-    limit: int,
+    limit: int, watched: bool
 ) -> None:
     recogniser = GatedRecogniser()
     pipeline = pipeline_of(recogniser, every_page(12), concurrency=limit)
 
-    parse = asyncio.create_task(pipeline.parse(FIFTY_PAGES))
+    parse = asyncio.create_task(pipeline.parse(FIFTY_PAGES, observer=watching(watched)))
     await until(lambda: recogniser.in_flight >= limit)
     await settle(lambda: recogniser.calls)
     assert recogniser.in_flight == limit
@@ -285,13 +299,14 @@ def crops(monkeypatch: pytest.MonkeyPatch) -> Alive:
     return alive
 
 
+@WATCHED
 async def test_while_recognition_is_blocked_few_pages_are_rasterised(
-    page_images: Alive, crops: Alive, workers: Workers
+    page_images: Alive, crops: Alive, workers: Workers, watched: bool
 ) -> None:
     recogniser = GatedRecogniser()
     pipeline = pipeline_of(recogniser, every_page(3), concurrency=8, page_images=2)
 
-    parse = asyncio.create_task(pipeline.parse(FIFTY_PAGES))
+    parse = asyncio.create_task(pipeline.parse(FIFTY_PAGES, observer=watching(watched)))
     await workers.at_rest()
 
     assert recogniser.in_flight == 8
@@ -398,15 +413,24 @@ def whole_page_parses(
     )
 
 
+@WATCHED
 @pytest.mark.parametrize("parses", [1, 4])
 @pytest.mark.parametrize("shape", list(Shape))
 async def test_a_request_that_waits_holds_no_pixels(
-    shape: Shape, parses: int, page_images: Alive, crops: Alive, workers: Workers
+    shape: Shape,
+    parses: int,
+    watched: bool,
+    page_images: Alive,
+    crops: Alive,
+    workers: Workers,
 ) -> None:
     recogniser = GatedRecogniser()
     pipeline = whole_page_parses(recogniser, shape, concurrency=8)
 
-    running = [asyncio.create_task(pipeline.parse(FIFTY_PAGES)) for _ in range(parses)]
+    running = [
+        asyncio.create_task(pipeline.parse(FIFTY_PAGES, observer=watching(watched)))
+        for _ in range(parses)
+    ]
     await workers.at_rest()
 
     # Requests reach their limit, far past the limit on page images, and what
