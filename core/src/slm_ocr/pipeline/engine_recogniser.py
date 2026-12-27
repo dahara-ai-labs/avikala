@@ -7,6 +7,7 @@ from PIL import Image
 
 from slm_ocr.engine import EngineClient, EngineError
 from slm_ocr.pipeline.normalisation import normalise
+from slm_ocr.pipeline.otsl import OtslError, otsl_to_html
 from slm_ocr.pipeline.profiles import RecogniserProfile
 from slm_ocr.pipeline.recognition import (
     RecognisedText,
@@ -85,11 +86,22 @@ class EngineRecogniser:
                 cut_off=True,
                 attempts=completion.attempts,
             )
+        answer, asked_for = completion.text, self._profile.table_format
+        if asked_for == "otsl":
+            asked_for = "html"
+            if kind is RecognitionKind.TABLE:
+                try:
+                    answer = otsl_to_html(answer)
+                except OtslError as error:
+                    return RecognitionFailure(
+                        message=f"the recogniser's table cannot be read: {error}",
+                        attempts=completion.attempts,
+                    )
         text, text_format = normalise(
-            completion.text,
+            answer,
             element_type=element_type,
             kind=kind,
-            table_format=TextFormat(self._profile.table_format),
+            table_format=TextFormat(asked_for),
         )
         return RecognisedText(
             text=text, text_format=text_format, attempts=completion.attempts

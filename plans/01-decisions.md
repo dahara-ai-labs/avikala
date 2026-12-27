@@ -33,7 +33,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 
 | ID | Decision |
 |---|---|
-| D12 | Tier 1, measured in full: Qwen 3.5 4B (the reference's choice, as **baseline**), GLM-OCR, PaddleOCR-VL-1.6, OvisOCR2. |
+| D12 | Tier 1, measured in full: Qwen 3.5 4B (the reference's choice, as **baseline**), GLM-OCR, PaddleOCR-VL-1.6, OvisOCR2. On 2026-12-27 the owner chose PaddleOCR-VL-1.8 as the default **recogniser**, to be confirmed by a run on a GPU, and GLM-OCR stays the default until then ([issue #244](https://github.com/daharalabs/slm-ocr-pipeline/issues/244)). |
 | D13 | Tier 2, only if budget remains: MiniCPM-OCR 1.0, LightOnOCR-3 0.8B, Unlimited-OCR-2, Qwen 3.5 2B. Plus one classical CPU method as a floor. |
 | D14 | **Engines**: vLLM for every recogniser; SGLang additionally for GLM-OCR and PaddleOCR-VL-1.6 only. |
 | D15 | GPU-free development and CI use a **simulator** in place of an engine. |

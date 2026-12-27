@@ -78,9 +78,10 @@ def check_marker(directory: Path, manifest: Manifest) -> None:
 
 
 # Sizes, and the SHA-256 of the large files, are the Hugging Face API's at the
-# revision (2026-12-26); the SHA-256 of each other file was computed from the
-# file at that revision, whose Git blob ID matched the API's. The repository's
-# card, .gitattributes, its licence file and evaluation results are left out.
+# revision (2026-12-26, and 2026-12-27 for PaddleOCR-VL-1.8); the SHA-256 of
+# each other file was computed from the file at that revision, whose Git blob ID
+# matched the API's. The repository's card, .gitattributes, its licence file and
+# evaluation results are left out.
 GLM_OCR = Manifest(
     repository="zai-org/GLM-OCR",
     revision="2e85a62840ccac27daa451df36c736c4636b8628",
@@ -186,6 +187,71 @@ QWEN3_5_4B = Manifest(
             "vocab.json",
             6_722_759,
             "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+        ),
+    ),
+)
+
+# Its Python files (the remote code, which nothing here runs), card,
+# .gitattributes, evaluation results, training arguments (args.json) and
+# Paddle's inference.yml are left out.
+PADDLEOCR_VL_1_8 = Manifest(
+    repository="PaddlePaddle/PaddleOCR-VL-1.8",
+    revision="7ce6ff8e4aac449e61f6086641912161b09216ae",
+    files=(
+        WeightFile(
+            "added_tokens.json",
+            25_435,
+            "d6c4f5455c5a5f4fe27fc12fcb48e1823829ace3cf43c64fd9f08199e0c91a73",
+        ),
+        WeightFile(
+            "chat_template.jinja",
+            1_474,
+            "2f27812dab7f333e471884e0c803d807f11953d5453140dfb1aaba234f872bc8",
+        ),
+        WeightFile(
+            "config.json",
+            2_155,
+            "7dc0128ff592e66934f0894d894fef61a960a9446995801ff98c895b77c0c7f3",
+        ),
+        WeightFile(
+            "generation_config.json",
+            133,
+            "f688e88f7f102d267e2d4b774b521f019f92ad279ad4b9cfbf7d1fd9f6abd28c",
+        ),
+        WeightFile(
+            "model.safetensors",
+            1_917_255_968,
+            "f81de9c1db9fa5efcc0e7b330ae139303293706c071bbaeea2b0e8cd21c66b61",
+        ),
+        WeightFile(
+            "preprocessor_config.json",
+            641,
+            "111872ab1e8bb7fd040ac5087bfced7ab8f011f02139b088cba294964c3b1d0e",
+        ),
+        WeightFile(
+            "processor_config.json",
+            137,
+            "1568858960a9760c54431dae693a6152e601ff55cdf6d2eab97a4a99958faea0",
+        ),
+        WeightFile(
+            "special_tokens_map.json",
+            1_152,
+            "215bf3a1b155fafe3497f8790bedf280af92d29c2f0286c2f87a5c78baff8f7c",
+        ),
+        WeightFile(
+            "tokenizer.json",
+            11_189_060,
+            "c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d",
+        ),
+        WeightFile(
+            "tokenizer.model",
+            1_614_363,
+            "34ef7db83df785924fb83d7b887b6e822a031c56e15cff40aaf9b982988180df",
+        ),
+        WeightFile(
+            "tokenizer_config.json",
+            186_948,
+            "60a639c9e6933f4b4f14fa53a57bc15eb3d14ea6909637577582c27975d37c23",
         ),
     ),
 )

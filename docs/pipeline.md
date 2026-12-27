@@ -66,7 +66,7 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 |---|---|---|---|
 | `--engine-url` | `SLM_OCR_ENGINE_URL` | required | Where the engine is, `http` or `https`, without `/v1`. |
 | `--model` | `SLM_OCR_MODEL` | required | The name the engine serves the **recogniser** under. |
-| `--profile` | `SLM_OCR_PROFILE` | required | The recogniser profile: `glm-ocr` or `qwen3.5-4b`. |
+| `--profile` | `SLM_OCR_PROFILE` | required | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. |
 | `--shape` | `SLM_OCR_SHAPE` | `two-stage` | `two-stage` or `single-stage`. |
 | `--concurrency` | `SLM_OCR_CONCURRENCY` | 32 | The most recognition requests in flight. |
 | `--dpi` | `SLM_OCR_DPI` | 200 | The resolution a PDF page is rendered at. |
@@ -153,7 +153,7 @@ Keep `--concurrency 2`: the engine takes two requests at once, and a third would
 
 ### What differs from the measured engines
 
-The shipped [recogniser profiles](#recogniser-profiles) run unchanged, and the engine is set to match them: served under the recogniser's repository name, with a context that holds the largest page and the longest answer (never lowered to fit the memory there is), image sizes bounded as the profile bounds them, prompt caching off, no speculative decoding and, for Qwen 3.5, thinking off. What stays different:
+The [recogniser profiles](#recogniser-profiles) of the two run unchanged (there is no Mac engine for `paddleocr-vl-1.8` yet), and the engine is set to match them: served under the recogniser's repository name, with a context that holds the largest page and the longest answer (never lowered to fit the memory there is), image sizes bounded as the profile bounds them, prompt caching off, no speculative decoding and, for Qwen 3.5, thinking off. What stays different:
 
 - **The weights.** GLM-OCR's text model is cast from bfloat16 to float16 and its vision projector is quantised to 8 bits, the only projector that repository offers. Qwen 3.5 4B is converted at bfloat16. The measured engines run the original weights.
 - **Where GLM-OCR's conversion comes from.** Its repository records no source revision. That it was converted from the weights of the pinned revision is inferred, because they have not changed since the first upload.
@@ -163,14 +163,32 @@ The shipped [recogniser profiles](#recogniser-profiles) run unchanged, and the e
 
 ## Recogniser profiles
 
-A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for and the token limit. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
+A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit and the pictures it is not sent. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
 
 | Profile | Image sides a multiple of | Pixels | Sampling | Token limit |
 |---|---|---|---|---|
 | `glm-ocr` | 28 | 12,544 to 4,816,896 | greedy | 8,192 |
+| `paddleocr-vl-1.8` | 28 | 112,896 to 1,003,520 | greedy | 4,096 |
 | `qwen3.5-4b` | 32 | 65,536 to 16,777,216 | greedy, thinking off | 8,192 |
 
-Neither is tuned: that waits for real recognisers (milestones 4 and 5).
+None is tuned: that waits for real recognisers (milestones 4 and 5).
+
+`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. The owner chose it as the default after a local trial, to be confirmed on a GPU; until then nothing uses it unless it is named. It reads elements and not whole pages, so use it in the two-stage shape.
+
+### Pictures a recogniser is not sent
+
+`paddleocr-vl-1.8` leaves regions labelled `image`, `header_image`, `footer_image`, `chart` and `seal` unread, as its makers' toolkit does by default. In a local trial, what it answered for pictures held text that was not on them. Such an element is `succeeded` with empty `text`, keeps its box, and is not counted as a request. **Lettering inside a picture is therefore lost, and the result does not say so.** Two cases are read all the same:
+
+- a page on which nothing else would be read, since it may be text that was taken for a picture, such as a handwritten letter;
+- a label whose mapping you change in `layout.label_mappings`.
+
+The other profiles are sent every picture.
+
+### Tables in OTSL
+
+PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
+
+The tokens reach the client with no request field and no engine flag, so the requests carry none. In the model's tokenizer they are not special tokens, so vLLM and SGLang, whose `skip_special_tokens` drops only those, keep them (checked by decoding them with Transformers 5.18.0 and 5.25.0 from the pinned tokenizer, not yet on a running engine). In the makers' GGUF file they are user-defined tokens, which llama.cpp writes out. The makers' toolkit sends `skip_special_tokens: false` for tables; if a real engine drops the tokens, every table fails with "it has no table token", and that field is what to send.
 
 ## Outcomes and exit codes
 

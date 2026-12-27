@@ -55,7 +55,12 @@ from slm_ocr.pipeline.documents import (
     too_large,
 )
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
-from slm_ocr.pipeline.layout import LayoutDetector, Region, postprocess
+from slm_ocr.pipeline.layout import (
+    LABEL_TABLE,
+    LayoutDetector,
+    Region,
+    postprocess,
+)
 from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.recognition import (
     Recogniser,
@@ -203,9 +208,9 @@ class Pipeline:
     ``layout``, ``recogniser`` and ``triage`` take the place of the layout model,
     of the engine-backed recogniser and of page triage. The fields that configure
     what one of them replaces then do nothing: ``layout.threads`` and
-    ``models_dir``; ``engine``, ``recognition.profile`` and
-    ``recognition.max_tokens``. ``transport`` takes the place of the network in
-    tests.
+    ``models_dir``; ``engine``, ``recognition.profile`` (with it the pictures it
+    leaves unread) and ``recognition.max_tokens``. ``transport`` takes the place
+    of the network in tests.
 
     Raises ``models.MissingWeightsError`` if a two-stage pipeline has no weights
     for the layout model. Nothing is downloaded.
@@ -236,7 +241,16 @@ class Pipeline:
         # After the weights are loaded, so that nothing is left open if they are
         # not there.
         self._client: EngineClient | None = None
+        # The labels the profile leaves unread, if its recogniser is the reader.
+        self._unread: frozenset[str] = frozenset()
         if recogniser is None:
+            profile = load_profile(config.recognition.profile)
+            mappings = config.layout.label_mappings
+            self._unread = frozenset(
+                label
+                for label in profile.unread_labels
+                if mappings[label] == LABEL_TABLE[label]
+            )
             self._client = EngineClient(
                 config.engine.base_url,
                 config.engine.model,
@@ -252,7 +266,7 @@ class Pipeline:
             )
             recogniser = EngineRecogniser(
                 self._client,
-                load_profile(config.recognition.profile),
+                profile,
                 max_tokens=config.recognition.max_tokens,
             )
         self._recogniser = recogniser
@@ -462,13 +476,23 @@ class Pipeline:
         )
 
     def _cut(self, page_image: PageImage, regions: Sequence[Region]) -> list[_Cut]:
+        mappings = self._config.layout.label_mappings
+        unread = self._unread
+        # A page on which nothing else would be read is read whole: it may be
+        # text that was taken for a picture.
+        if all(
+            region.label in unread or mappings[region.label].kind is None
+            for region in regions
+            if region.label is not None
+        ):
+            unread = frozenset[str]()
         cuts: list[_Cut] = []
         for region in regions:
             if region.label is None:
                 raise ValueError("a region that was detected has a label")
-            mapping = self._config.layout.label_mappings[region.label]
+            mapping = mappings[region.label]
             reading = None
-            if mapping.kind is not None:
+            if mapping.kind is not None and region.label not in unread:
                 # The crop is not named, so that it is gone once it is prepared.
                 payload = self._recogniser.prepare(
                     crop_region(
@@ -485,7 +509,7 @@ class Pipeline:
         self, parse: _Parse, page: int, position: int, cut: _Cut
     ) -> ReadRegion:
         if cut.reading is None:
-            return ReadRegion(region=cut.region, recognition=None)
+            return ReadRegion(region=cut.region, recognition=None, not_sent=True)
         payload, kind = cut.reading
         try:
             async with self._slots:

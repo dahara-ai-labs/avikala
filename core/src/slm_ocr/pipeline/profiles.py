@@ -1,7 +1,8 @@
 """**Recogniser profiles**: what depends on the recogniser (C23).
 
 A profile holds one prompt per recognition kind, the sampling fields, the crop
-geometry, the image encoding, the table format asked for and the token limit.
+geometry, the image encoding, the table format asked for, the token limit and
+the pictures the recogniser is not sent.
 They ship as TOML files in ``recogniser_profiles/``, each naming the model card
 it was written from. Every key is read, and an unknown one is refused (P2).
 """
@@ -46,9 +47,12 @@ class CropGeometry(ConfigModel):
         area = new[0] * new[1]
         if area > self.max_pixels:
             scale = math.sqrt(self.max_pixels / (width * height))
+            # The longest a side can be beside one of a single multiple: a strip
+            # whose other side was raised to that is over the maximum otherwise.
+            longest = self.max_pixels // (m * m) * m
             new = (
-                max(1, math.floor(width * scale / m)) * m,
-                max(1, math.floor(height * scale / m)) * m,
+                min(longest, max(1, math.floor(width * scale / m)) * m),
+                min(longest, max(1, math.floor(height * scale / m)) * m),
             )
         elif area < self.min_pixels:
             scale = math.sqrt(self.min_pixels / (width * height))
@@ -78,6 +82,10 @@ class Sampling(ConfigModel):
     chat_template_kwargs: ChatTemplateArguments | None = None
 
 
+Picture = Literal["chart", "footer_image", "header_image", "image", "seal"]
+"""The layout labels of pictures."""
+
+
 class Prompts(ConfigModel):
     """One prompt for each recognition kind, under the kind's name."""
 
@@ -91,12 +99,19 @@ class RecogniserProfile(ConfigModel):
     max_tokens: int = Field(ge=1)
     """The token limit of a response."""
 
-    table_format: Literal["html", "markdown"]
+    table_format: Literal["html", "markdown", "otsl"]
     """What the table prompt asks for, and so what a table is that comes back as
-    neither."""
+    neither. ``otsl`` is a cell-token notation that is turned into HTML
+    (``otsl``); a table answer that does not convert is a failed element."""
 
     image_format: Literal["png", "jpeg"]
     """How a crop is encoded."""
+
+    unread_labels: list[Picture] = Field(default_factory=list[Picture])
+    """The layout labels of pictures whose regions are not sent to this
+    recogniser. Their elements have no text, as for a label mapping with no
+    recognition kind. A page on which nothing else would be read is read whole,
+    and so is a label that is mapped otherwise than the shipped table has it."""
 
     geometry: CropGeometry
     sampling: Sampling

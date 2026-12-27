@@ -38,7 +38,7 @@ from slm_ocr.result import ElementType, TextFormat
 pytestmark = pytest.mark.anyio
 
 DOCUMENTS = Path(__file__).resolve().parent / "documents"
-PROFILES = ["glm-ocr", "qwen3.5-4b"]
+PROFILES = ["glm-ocr", "paddleocr-vl-1.8", "qwen3.5-4b"]
 
 
 @pytest.fixture(scope="module")
@@ -198,9 +198,12 @@ KINDS = [
     (RecognitionKind.PAGE, ElementType.OTHER),
 ]
 
-# What each profile sends besides the model, the image and the prompt.
+# What each profile sends besides the model, the image and the prompt: these
+# fields and no other, so that a field one recogniser needs, such as one for its
+# special tokens, cannot reach another's requests.
 FIELDS: dict[str, dict[str, object]] = {
     "glm-ocr": {"temperature": 0.0, "max_tokens": 8192},
+    "paddleocr-vl-1.8": {"temperature": 0.0, "max_tokens": 4096},
     "qwen3.5-4b": {
         "temperature": 0.0,
         "presence_penalty": 0.0,
@@ -211,6 +214,12 @@ FIELDS: dict[str, dict[str, object]] = {
 }
 
 PROMPTS = {
+    "paddleocr-vl-1.8": {
+        "text": "OCR:",
+        "table": "Table Recognition:",
+        "formula": "Formula Recognition:",
+        "page": "OCR:",
+    },
     "glm-ocr": {
         "text": "Text Recognition:",
         "table": "Table Recognition:",
@@ -248,7 +257,12 @@ async def test_a_request_carries_what_its_profile_says(
 
 
 @pytest.mark.parametrize(
-    ("name", "size"), [("glm-ocr", (392, 56)), ("qwen3.5-4b", (672, 128))]
+    ("name", "size"),
+    [
+        ("glm-ocr", (392, 56)),
+        ("paddleocr-vl-1.8", (868, 140)),
+        ("qwen3.5-4b", (672, 128)),
+    ],
 )
 async def test_a_crop_is_sent_at_the_size_of_the_profiles_geometry(
     name: str, size: tuple[int, int], page: Image.Image
@@ -323,11 +337,15 @@ def keys_of(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
             yield prefix + name
 
 
+# The pipeline acts on this one, not the recogniser: ``test_pipeline_unread``.
+READ_BY_THE_PIPELINE = "unread_labels"
+
+
 def test_every_key_of_a_profile_has_a_case() -> None:
-    assert sorted(keys_of(RecogniserProfile)) == sorted(CASES)
+    assert sorted(keys_of(RecogniserProfile)) == sorted([*CASES, READ_BY_THE_PIPELINE])
 
 
-@pytest.mark.parametrize("key", list(keys_of(RecogniserProfile)))
+@pytest.mark.parametrize("key", list(CASES))
 async def test_changing_a_key_of_a_profile_changes_what_it_does(key: str) -> None:
     case = CASES[key]
     keys = load_profile("qwen3.5-4b").model_dump()
@@ -507,6 +525,74 @@ async def test_an_answer_the_simulator_cuts_off_is_a_failure(
     async with EngineClient(simulator.url, MODEL) as to_engine:
         found = await recognise(
             EngineRecogniser(to_engine, load_profile("glm-ocr"), max_tokens=4), crop
+        )
+
+    assert isinstance(found, RecognitionFailure)
+    assert found.cut_off
+
+
+OTSL_TABLE = "<fcel>Item<fcel>Cost<nl><fcel>Nails<fcel>4<nl>"
+
+
+async def test_a_table_answered_in_otsl_is_html(page: Image.Image) -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+
+    _, found = await ask(
+        profile, page, RecognitionKind.TABLE, ElementType.TABLE, answer=OTSL_TABLE
+    )
+
+    assert found == RecognisedText(
+        text="<table><tr><td>Item</td><td>Cost</td></tr>"
+        "<tr><td>Nails</td><td>4</td></tr></table>",
+        text_format=TextFormat.HTML,
+        attempts=1,
+    )
+
+
+async def test_a_table_that_cannot_be_converted_is_a_failure_with_its_reason(
+    page: Image.Image,
+) -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+
+    _, found = await ask(
+        profile,
+        page,
+        RecognitionKind.TABLE,
+        ElementType.TABLE,
+        answer="Item Cost Nails 4",
+    )
+
+    assert found == RecognitionFailure(
+        message="the recogniser's table cannot be read: it has no table token",
+        attempts=1,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "element_type"),
+    [pair for pair in KINDS if pair[0] is not RecognitionKind.TABLE],
+)
+async def test_only_a_table_is_read_as_otsl(
+    kind: RecognitionKind, element_type: ElementType, page: Image.Image
+) -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+
+    _, found = await ask(profile, page, kind, element_type, answer="Total <nl>")
+
+    assert isinstance(found, RecognisedText)
+    assert found.text == "Total <nl>"
+
+
+async def test_a_cut_off_table_is_a_failure_whatever_it_holds(
+    page: Image.Image,
+) -> None:
+    def engine(request: httpx.Request) -> httpx.Response:
+        return completion(OTSL_TABLE, finish_reason="length")
+
+    async with client(engine) as to_engine:
+        recogniser = EngineRecogniser(to_engine, load_profile("paddleocr-vl-1.8"))
+        found = await recognise(
+            recogniser, page, RecognitionKind.TABLE, ElementType.TABLE
         )
 
     assert isinstance(found, RecognitionFailure)

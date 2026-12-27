@@ -182,6 +182,18 @@ VLLM_QWEN3_5_4B = EngineSpec(
     thinking_off=True,
 )
 
+# The card's own command for vLLM passes --trust-remote-code, on vLLM 0.19.0.
+# vLLM 0.36.0 serves the architecture itself, on Transformers' own classes, so no
+# code of the repository's is run, and none is downloaded.
+VLLM_PADDLEOCR_VL_1_8 = EngineSpec(
+    name="vllm-paddleocr-vl-1.8",
+    software="vllm",
+    image=VLLM,
+    profile="paddleocr-vl-1.8",
+    weights=weights.PADDLEOCR_VL_1_8,
+    context_length=8_192,
+)
+
 SGLANG_GLM_OCR = EngineSpec(
     name="sglang-glm-ocr",
     software="sglang",
@@ -192,7 +204,15 @@ SGLANG_GLM_OCR = EngineSpec(
 )
 
 ENGINES: Mapping[str, EngineSpec] = MappingProxyType(
-    {spec.name: spec for spec in (VLLM_GLM_OCR, VLLM_QWEN3_5_4B, SGLANG_GLM_OCR)}
+    {
+        spec.name: spec
+        for spec in (
+            VLLM_GLM_OCR,
+            VLLM_QWEN3_5_4B,
+            VLLM_PADDLEOCR_VL_1_8,
+            SGLANG_GLM_OCR,
+        )
+    }
 )
 
 # One image and no video in a prompt: each request is one crop or one page.
