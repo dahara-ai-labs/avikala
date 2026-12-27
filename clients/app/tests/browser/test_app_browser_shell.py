@@ -1,0 +1,263 @@
+"""The frame of the app in a real browser: how it is opened, that the key stays
+out of sight, what it says of the engine, and how it looks."""
+
+import platform
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import expect
+
+from browser.conftest import RESULTS, Open, Tab
+from slm_ocr_app.engine import EngineAddress
+from webapp_support import (
+    TOKEN,
+    Running,
+    listening,
+    nothing_listens,
+    opened_with,
+    private_file,
+    running,
+    started,
+    token_in,
+)
+
+HERE = "Everything is read on this computer, and nothing leaves it."
+
+
+@pytest.fixture
+def mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The command that starts the local engine is shown on a Mac."""
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+
+
+def _open(tab: Tab, app: Running, key: str | None = TOKEN) -> None:
+    fragment = "" if key is None else f"#token={key}"
+    tab.page.goto(f"{app.origin}/{fragment}")
+
+
+def test_the_command_s_file_opens_the_app_and_the_key_stays_out_of_sight(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with started(tmp_path, "--engine-url", nothing_listens()) as app:
+        [address] = opened_with(tmp_path)
+        token = token_in(private_file(app.said))
+        origin = f"http://127.0.0.1:{app.port}"
+
+        # The refresh replaces the file's page before WebKit says it has loaded,
+        # so only its start is waited for, and then the app's address.
+        tab.page.goto(address, wait_until="commit")
+        tab.page.wait_for_url(f"{origin}/")
+        status = tab.page.get_by_role("status")
+        expect(status).to_have_text("The engine does not answer.")
+
+        assert tab.page.url == f"{origin}/"
+        assert tab.page.evaluate("location.href") == f"{origin}/"
+        assert tab.page.evaluate("document.referrer") == ""
+        calls = [r for r in tab.requests if urlsplit(r.url).scheme == "http"]
+        assert {urlsplit(r.url).netloc for r in calls} == {f"127.0.0.1:{app.port}"}
+        # The fragment is the browser's own: it is not sent.
+        assert not [r for r in calls if token in r.url.partition("#")[0]]
+
+        # The tab keeps the key.
+        tab.page.reload()
+        expect(status).to_have_text("The engine does not answer.")
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+def test_the_key_reaches_the_server_in_the_one_header_alone(open_tab: Open) -> None:
+    """Not in an address, a query or a referrer, and not for the page's files."""
+    tab = open_tab()
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        _open(tab, app)
+        expect(tab.page.get_by_role("status")).to_have_text(HERE)
+        tab.page.reload()
+        expect(tab.page.get_by_role("status")).to_have_text(HERE)
+
+    assert [path for path, _, _ in app.received].count("/api/state") == 2
+    for path, query, headers in app.received:
+        assert "referer" not in headers, path
+        assert TOKEN not in path + query
+        with_key = {name for name, value in headers.items() if TOKEN in value}
+        assert with_key == ({"authorization"} if path == "/api/state" else set()), path
+    assert tab.page.url == f"{app.origin}/"
+
+
+# Each thing the shell can say, with its headline.
+_STATES = {
+    "ready": "Engine ready.",
+    "no-engine": "No engine yet.",
+    "not-answering": "No answer.",
+    "remote": "Engine ready.",
+    "no-key": "No key here.",
+    "stopped": "Stopped.",
+}
+_SIZES = {1440: 900, 1024: 768, 390: 844}
+# tokens.css's --panel, the page's ground.
+_PANEL = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 27, 27)"}
+
+
+@pytest.mark.parametrize("state", _STATES)
+@pytest.mark.usefixtures("mac")
+def test_a_state_shows_as_designed_in_both_themes(
+    open_tab: Open, browser_name: str, state: str
+) -> None:
+    with listening(503 if state == "not-answering" else 200) as engine:
+        address = EngineAddress(engine.url)
+        if state == "no-engine":
+            address = EngineAddress(nothing_listens())
+        elif state == "remote":
+            # Not a loopback address, and yet nothing leaves this computer.
+            address = EngineAddress(f"http://0.0.0.0:{engine.port}", named=True)
+        tab = open_tab()
+        with running(address) as app:
+            _open(tab, app, None if state == "no-key" else TOKEN)
+            if state != "stopped":
+                _look(tab, browser_name, state)
+        if state == "stopped":
+            # The page asks again, and there is no server any more.
+            tab.page.evaluate(f"location.hash = 'token={TOKEN}x'")
+            _look(tab, browser_name, state)
+            tab.errors.clear()  # The browser's own word of the failed call.
+    assert tab.errors == []
+
+
+def _shoot(tab: Tab, path: Path) -> None:
+    """A screenshot, without what taking it makes the page complain of: to take
+    one, Playwright's WebKit adds a style to the page, which the policy refuses."""
+    violations = len(tab.violations())
+    errors = len(tab.errors)
+    tab.page.screenshot(path=path)
+    tab.page.evaluate(f"window.__violations.length = {violations}")
+    del tab.errors[errors:]
+
+
+def _look(tab: Tab, browser_name: str, state: str) -> None:
+    page = tab.page
+    expect(page.get_by_role("heading", name=_STATES[state])).to_be_visible()
+    for theme in ("light", "dark"):
+        page.emulate_media(color_scheme=theme)  # pyright: ignore[reportArgumentType]
+        for width, height in _SIZES.items():
+            page.set_viewport_size({"width": width, "height": height})
+            page.evaluate("document.fonts.ready")
+            overflow = page.evaluate(
+                "(() => { const home = document.querySelector('.home');"
+                " return home.scrollWidth - home.clientWidth; })()"
+            )
+            assert overflow <= 0, f"sideways scrolling at {width}"
+            _shoot(
+                tab,
+                RESULTS / "screenshots" / browser_name / f"{state}-{theme}-{width}.png",
+            )
+        ground = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        assert ground == _PANEL[theme]
+    # And at the narrowest width that has to work (DESIGN.md).
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert page.evaluate(
+        "document.querySelector('.home').scrollWidth <= window.innerWidth"
+    )
+    assert tab.violations() == []
+    assert not [e for e in tab.errors if "Content Security Policy" in e]
+    if state == "no-key":
+        tab.errors.clear()
+
+
+def test_the_engine_elsewhere_is_named_all_the_time_and_asked_once(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with listening(503) as engine:
+        address = EngineAddress(f"http://0.0.0.0:{engine.port}", named=True)
+        with running(address) as app:
+            _open(tab, app)
+            banner = tab.page.get_by_text(
+                f"Pictures of the regions of a document go to 0.0.0.0:{engine.port}."
+            )
+            expect(banner).to_be_visible()
+            expect(tab.page.get_by_text("nothing leaves it")).to_have_count(0)
+            tab.page.wait_for_timeout(4500)
+
+        # Asking an engine elsewhere again could start a machine that costs money.
+        assert len(engine.asked) == 1
+        assert [c for c in app.answered if c[1] == "/api/state"] == [
+            ("GET", "/api/state", 200)
+        ]
+
+
+def test_the_page_notices_an_engine_that_starts(open_tab: Open) -> None:
+    url = nothing_listens()
+    port = urlsplit(url).port
+    assert port
+    tab = open_tab()
+    with running(EngineAddress(url)) as app:
+        _open(tab, app)
+        status = tab.page.get_by_role("status")
+        expect(status).to_have_text("No engine is running.")
+        with listening(200, port=port):
+            expect(status).to_have_text(HERE)
+
+
+def test_the_theme_follows_the_system_until_it_is_switched(
+    open_tab: Open, browser_name: str
+) -> None:
+    tab = open_tab(color_scheme="dark")
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        _open(tab, app)
+        page = tab.page
+        expect(page.get_by_role("status")).to_have_text(HERE)
+        ground = "getComputedStyle(document.body).backgroundColor"
+        assert page.evaluate(ground) == "rgb(27, 27, 27)"
+
+        # By keyboard: the switch is the first thing to reach, and shows it. Safari
+        # reaches a button with Option and Tab unless set otherwise.
+        page.keyboard.press("Alt+Tab" if browser_name == "webkit" else "Tab")
+        light = page.get_by_role("button", name="Light")
+        expect(light).to_be_focused()
+        assert light.evaluate("node => getComputedStyle(node).outlineStyle") == "solid"
+        page.keyboard.press("Enter")
+
+        assert page.evaluate(ground) == "rgb(255, 255, 255)"
+        expect(page.get_by_role("button", name="Dark")).to_be_focused()
+        page.reload()
+        expect(page.get_by_role("button", name="Dark")).to_be_visible()
+        assert page.evaluate(ground) == "rgb(255, 255, 255)"
+
+
+def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
+    tab = open_tab()
+    with running() as app:
+        _open(tab, app)
+        expect(tab.page.get_by_role("heading")).to_be_visible()
+        # A letter beyond the first Latin set brings in the second file.
+        tab.page.evaluate("document.fonts.load('16px \"Atkinson Next\"', 'ő')")
+        loaded = tab.page.evaluate(
+            "[...document.fonts].filter((face) => face.status === 'loaded')"
+            ".map((face) => face.family.replaceAll('\"', ''))"
+        )
+        files = {urlsplit(r.url).path for r in tab.requests if "/fonts/" in r.url}
+
+    assert {"Atkinson Next", "Redaction", "Redaction 70"} <= set(loaded)
+    assert "/fonts/atkinson-hyperlegible-next-latin-ext-400-normal.woff2" in files
+
+
+def test_the_command_to_start_an_engine_can_be_copied(
+    open_tab: Open, browser_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if browser_name != "chromium":
+        pytest.skip("only Chromium lets a test grant the clipboard")
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    tab = open_tab()
+    tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    with running(EngineAddress(nothing_listens())) as app:
+        _open(tab, app)
+        expect(tab.page.get_by_text("just mac-engine glm-ocr")).to_be_visible()
+        tab.page.get_by_role("button", name="Copy").click()
+        expect(tab.page.get_by_role("button", name="Copied")).to_be_visible()
+
+        copied = tab.page.evaluate("navigator.clipboard.readText()")
+
+    assert copied == "just mac-engine glm-ocr"

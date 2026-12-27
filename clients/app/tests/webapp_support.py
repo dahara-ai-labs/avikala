@@ -2,15 +2,23 @@
 with any headers, a browser's or not."""
 
 import http.client
+import os
+import pty
+import re
+import select
+import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
@@ -34,6 +42,8 @@ class Running:
     port: int
     # The method, path and status of each request answered, in order.
     answered: list[tuple[str, str, int]]
+    # Each request's path, query and headers, as the server received them.
+    received: list[tuple[str, str, dict[str, str]]]
 
     @property
     def origin(self) -> str:
@@ -91,8 +101,12 @@ def running(
         web=web,
     )
     answered: list[tuple[str, str, int]] = []
+    received: list[tuple[str, str, dict[str, str]]] = []
 
     async def recording(scope: Scope, receive: Receive, send: Send) -> None:
+        sent = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        received.append((scope["path"], scope["query_string"].decode(), sent))
+
         async def noted(message: Message) -> None:
             if message["type"] == "http.response.start":
                 answered.append((scope["method"], scope["path"], message["status"]))
@@ -109,7 +123,7 @@ def running(
             assert thread.is_alive(), "the server ended as it started"
             assert time.monotonic() < until, "the server did not start"
             time.sleep(0.005)
-        yield Running(port, answered)
+        yield Running(port, answered, received)
     finally:
         serving.should_exit = True
         thread.join(10)
@@ -134,6 +148,7 @@ def listening(
     headers: Sequence[tuple[str, str]] = (),
     delay: float = 0.0,
     pages: dict[str, tuple[str, str]] | None = None,
+    port: int = 0,
 ) -> Generator[Listener]:
     """A server on this computer. Each path of ``pages`` answers with its type and
     content; every other with ``status``, ``headers`` and no body."""
@@ -161,7 +176,7 @@ def listening(
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             pass
 
-    server_ = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server_ = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     thread = threading.Thread(target=server_.serve_forever, args=(0.01,))
     thread.start()
     try:
@@ -172,3 +187,120 @@ def listening(
         server_.shutdown()
         thread.join()
         server_.server_close()
+
+
+# --- The command, as a person runs it ---
+
+BIN = Path(sys.executable).parent
+SLM_OCR = str(BIN / "slm-ocr")
+SERVED = re.compile(r"http://127\.0\.0\.1:(\d+)/(#token=([A-Za-z0-9_-]+))?")
+
+
+def environment_of(tmp_path: Path, extra: Mapping[str, str] = {}) -> dict[str, str]:
+    """What the command is given: no Node on the path, and no browser of this
+    computer to open."""
+    record = tmp_path / "browser.py"
+    record.write_text(
+        "import pathlib, sys\n"
+        f"opened = pathlib.Path({str(tmp_path / 'opened')!r})\n"
+        "opened.write_text(chr(10).join(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    return {
+        "PATH": str(BIN),
+        "HOME": str(tmp_path),
+        "TMPDIR": str(tmp_path),
+        "BROWSER": f"{sys.executable} {record} %s",
+        **extra,
+    }
+
+
+@dataclass
+class Started:
+    process: "subprocess.Popen[bytes]"
+    said: str
+    port: int
+    # The end of a pipe or of a terminal that the command writes to.
+    output: int
+
+    def rest(self) -> str:
+        """What it writes from now until it ends."""
+        chunks = [self.said.encode()]
+        while select.select([self.output], [], [], 10)[0]:
+            try:
+                chunk = os.read(self.output, 65536)
+            except OSError:  # A terminal whose program has ended.
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode()
+
+    def end(self, by: int = signal.SIGINT) -> int:
+        self.process.send_signal(by)
+        return self.process.wait(10)
+
+
+def _read_until(end: int, mark: str) -> str:
+    said = b""
+    until = time.monotonic() + 30
+    while mark.encode() not in said:
+        ready = select.select([end], [], [], max(0.0, until - time.monotonic()))[0]
+        assert ready, f"the command said only {said.decode()!r}"
+        chunk = os.read(end, 65536)
+        assert chunk, f"the command ended, having said {said.decode()!r}"
+        said += chunk
+    return said.decode()
+
+
+@contextmanager
+def started(
+    tmp_path: Path,
+    *arguments: str,
+    environment: Mapping[str, str] = {},
+    terminal: bool = False,
+) -> Generator[Started]:
+    read, write = pty.openpty() if terminal else os.pipe()
+    process = subprocess.Popen(  # noqa: S603 - the command under test
+        [SLM_OCR, "app", *arguments],
+        stdin=subprocess.DEVNULL,
+        stdout=write,
+        stderr=write,
+        env=environment_of(tmp_path, environment),
+    )
+    os.close(write)
+    try:
+        said = _read_until(read, "Ctrl-C")
+        served = SERVED.search(said)
+        assert served, said
+        yield Started(process, said, int(served[1]), read)
+    finally:
+        process.kill()
+        process.wait()
+        os.close(read)
+
+
+def private_file(said: str) -> Path:
+    named = re.search(r"(\S+open\.html)", said)
+    assert named, said
+    return Path(named[1])
+
+
+def token_in(file: Path) -> str:
+    found = re.search(r"#token=([A-Za-z0-9_-]+)", file.read_text(encoding="utf-8"))
+    assert found
+    return found[1]
+
+
+def get(port: int, path: str, token: str | None = None) -> httpx.Response:
+    headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+    return httpx.get(f"http://127.0.0.1:{port}{path}", headers=headers, trust_env=False)
+
+
+def opened_with(tmp_path: Path) -> list[str]:
+    until = time.monotonic() + 10
+    while not (tmp_path / "opened").exists():
+        assert time.monotonic() < until, "no browser was opened"
+        time.sleep(0.02)
+    time.sleep(0.1)
+    return (tmp_path / "opened").read_text(encoding="utf-8").splitlines()
