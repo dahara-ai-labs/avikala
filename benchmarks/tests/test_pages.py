@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from slm_ocr.pipeline.config import PipelineConfig
 from slm_ocr.pipeline.documents import DocumentConfig
@@ -250,6 +250,39 @@ def test_a_page_only_cut_off_by_the_token_limit_is_terminal(
         "cut_off",
     )
     assert record.exit_code == 1  # Its only region failed.
+
+
+def written_page(directory: Path, colour: str) -> Page:
+    """A page of ``colour`` with a word on it, so that it has ink to read."""
+    image = Image.new("RGB", (64, 64), colour)
+    ImageDraw.Draw(image).text(
+        (16, 20), "ab", font=ImageFont.load_default(20), fill="black"
+    )
+    path = directory / f"{colour}.png"
+    image.save(path, format="PNG")
+    return Page(f"{colour}.png", path, f"{colour}.md")
+
+
+def test_a_page_of_which_nothing_was_read_is_terminal(
+    documents: Path, tmp_path: Path
+) -> None:
+    engine = Engine(red="")
+    pages = [written_page(documents, "red")]
+
+    run(engine, pages, tmp_path / "run")
+    run(engine, pages, tmp_path / "run")
+
+    assert engine.asked == ["red"]
+    (record,) = RunDirectory(tmp_path / "run").records()
+    assert (record.outcome, record.terminal, record.kind) == (
+        "failed",
+        True,
+        "nothing_read",
+    )
+    assert record.retried == ()
+    assert record.message is not None
+    assert "empty" in record.message
+    assert (tmp_path / "run" / "predictions" / "red.md").read_bytes() == b""
 
 
 def test_a_retried_page_is_given_up_after_three_runs(

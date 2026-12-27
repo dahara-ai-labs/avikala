@@ -1,0 +1,314 @@
+"""What counts as ink on a page image (#239): writing and pictures, not paper,
+ruled lines, dirt, the edge of a scan or a faint background."""
+
+import hashlib
+from collections.abc import Callable
+
+import pytest
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+from slm_ocr.pipeline.ink import PageInk
+
+# An A4 page at 200 DPI, as a PDF page is rendered.
+SIZE = (1654, 2339)
+
+
+def sheet(background: str | int = "white", size: tuple[int, int] = SIZE) -> Image.Image:
+    return Image.new("RGB", size, background)
+
+
+def words(
+    image: Image.Image,
+    text: str,
+    *,
+    at: tuple[int, int] = (200, 300),
+    size: float = 28,
+    fill: str | tuple[int, int, int] = "black",
+) -> Image.Image:
+    ImageDraw.Draw(image).text(at, text, font=ImageFont.load_default(size), fill=fill)
+    return image
+
+
+def blank() -> Image.Image:
+    return sheet()
+
+
+def coloured_paper() -> Image.Image:
+    return sheet("#e8dfc8")
+
+
+def ruled() -> Image.Image:
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    for y in range(200, 2200, 90):
+        draw.line((100, y, 1550, y), fill="black", width=3)
+    draw.line((150, 100, 150, 2250), fill="red", width=3)
+    return image
+
+
+def crooked_rules() -> Image.Image:
+    """Lines of a page scanned a degree off."""
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    for y in range(300, 2000, 200):
+        draw.line((100, y, 1550, y + 25), fill="black", width=3)
+    return image
+
+
+def thick_separator() -> Image.Image:
+    image = sheet()
+    ImageDraw.Draw(image).rectangle((200, 1100, 1450, 1118), fill="black")
+    return image
+
+
+def border() -> Image.Image:
+    image = sheet()
+    ImageDraw.Draw(image).rectangle((90, 90, 1560, 2250), outline="black", width=5)
+    return image
+
+
+def empty_grid() -> Image.Image:
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    for y in range(400, 1001, 100):
+        draw.line((150, y, 1500, y), fill="black", width=3)
+    for x in range(150, 1501, 270):
+        draw.line((x, 400, x, 1000), fill="black", width=3)
+    return image
+
+
+def scanner_edges() -> Image.Image:
+    """The black a scanner leaves where the sheet did not cover the glass."""
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 70, 2338), fill="black")
+    draw.polygon([(0, 2339), (1654, 2339), (1654, 2285)], fill="black")
+    return image
+
+
+def dirt() -> Image.Image:
+    """Specks of up to 4 pixels all over, about one in every 4,000 pixels."""
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    digest = hashlib.shake_256(b"slm-ocr dirt").digest(5 * 900)
+    for n in range(900):
+        x = int.from_bytes(digest[5 * n : 5 * n + 2]) % SIZE[0]
+        y = int.from_bytes(digest[5 * n + 2 : 5 * n + 4]) % SIZE[1]
+        side = digest[5 * n + 4] % 4
+        draw.rectangle((x, y, x + side, y + side), fill="black")
+    return image
+
+
+def punch_holes() -> Image.Image:
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    for y in (700, 1600):
+        draw.ellipse((75, y, 122, y + 47), fill="black")
+    return image
+
+
+def blots() -> Image.Image:
+    """Round spots of ink, from 1.5 to 4 mm across."""
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    for n, side in enumerate((12, 18, 24, 32)):
+        draw.ellipse((300 + 250 * n, 900, 300 + 250 * n + side, 900 + side), "black")
+    return image
+
+
+def watermark() -> Image.Image:
+    return words(sheet(), "CONFIDENTIAL", size=180, fill=(225, 225, 225))
+
+
+def shadow() -> Image.Image:
+    """A photographed sheet, darker to one side."""
+    ramp = Image.linear_gradient("L").rotate(90).resize(SIZE)
+    # Black to white becomes white to a third darker.
+    return ramp.point([255 - value // 3 for value in range(256)]).convert("RGB")
+
+
+def grain() -> Image.Image:
+    """Paper grain: every pixel a little off white."""
+    noise = hashlib.shake_256(b"slm-ocr grain").digest(SIZE[0] * SIZE[1])
+    grey = Image.frombytes("L", SIZE, noise).point(
+        [225 + value % 31 for value in range(256)]
+    )
+    return grey.convert("RGB")
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        blank,
+        coloured_paper,
+        ruled,
+        crooked_rules,
+        thick_separator,
+        border,
+        empty_grid,
+        scanner_edges,
+        dirt,
+        punch_holes,
+        blots,
+        watermark,
+        shadow,
+        grain,
+    ],
+)
+def test_a_page_with_nothing_written_on_it_has_no_ink(
+    page: Callable[[], Image.Image],
+) -> None:
+    assert not PageInk.of(page()).on_page()
+
+
+def page_number() -> Image.Image:
+    return words(sheet(), "7", at=(820, 2180), size=24)
+
+
+def one_word() -> Image.Image:
+    return words(sheet(), "Approved", size=22)
+
+
+def heading() -> Image.Image:
+    return words(sheet(), "ANNUAL REPORT", size=130)
+
+
+def grey_print() -> Image.Image:
+    return words(sheet(), "printed in light grey", fill=(150, 150, 150))
+
+
+def inverted() -> Image.Image:
+    return words(sheet("black"), "white on black", fill="white")
+
+
+def white_on_a_bar() -> Image.Image:
+    """A page header set in white on a black bar."""
+    image = sheet()
+    ImageDraw.Draw(image).rectangle((150, 200, 1500, 262), fill="black")
+    return words(image, "INVESTIGATIONS / RESEARCH", at=(170, 212), fill="white")
+
+
+def white_on_grey() -> Image.Image:
+    """A watermark of a preprint: white on a light grey band."""
+    image = sheet()
+    ImageDraw.Draw(image).rectangle((150, 200, 1500, 262), fill=(195, 195, 195))
+    return words(image, "ARTICLE IN PRESS", at=(170, 212), size=40, fill="white")
+
+
+def a_bold_letter() -> Image.Image:
+    image = words(sheet(), "B", at=(800, 1000), size=36)
+    ImageDraw.Draw(image).text(
+        (800, 1000), "B", font=ImageFont.load_default(36), stroke_width=2, fill="black"
+    )
+    return image
+
+
+def words_beside_a_dark_picture() -> Image.Image:
+    """A figure's label, close under the dark picture it labels."""
+    image = sheet()
+    ImageDraw.Draw(image).rectangle((150, 300, 1500, 900), fill=(40, 40, 40))
+    return words(image, "(b)", at=(800, 912), size=26, fill=(90, 90, 90))
+
+
+def words_on_ruled_paper() -> Image.Image:
+    return words(ruled(), "a note on a line", at=(200, 255))
+
+
+def words_in_a_grid() -> Image.Image:
+    return words(empty_grid(), "42.00", at=(180, 430))
+
+
+def words_on_a_dirty_scan() -> Image.Image:
+    return words(ImageChops.darker(dirt(), scanner_edges()), "Total due: 42 EUR")
+
+
+def words_in_a_shadow() -> Image.Image:
+    return words(shadow(), "Total due: 42 EUR")
+
+
+def solid_block() -> Image.Image:
+    """A filled square 2 cm a side: too large to be a punched hole."""
+    image = sheet()
+    ImageDraw.Draw(image).rectangle((700, 1000, 860, 1160), fill="black")
+    return image
+
+
+def picture() -> Image.Image:
+    image = sheet()
+    draw = ImageDraw.Draw(image)
+    for n in range(12):
+        left, top = 300 + 80 * (n % 4), 700 + 90 * (n // 4)
+        draw.ellipse((left, top, left + 60, top + 50), outline="black", width=8)
+    return image
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        page_number,
+        one_word,
+        heading,
+        grey_print,
+        inverted,
+        white_on_a_bar,
+        white_on_grey,
+        a_bold_letter,
+        words_on_ruled_paper,
+        words_in_a_grid,
+        words_on_a_dirty_scan,
+        words_in_a_shadow,
+        solid_block,
+        picture,
+    ],
+)
+def test_a_page_with_something_written_on_it_has_ink(
+    page: Callable[[], Image.Image],
+) -> None:
+    assert PageInk.of(page()).on_page()
+
+
+@pytest.mark.parametrize("scale", [0.25, 0.5, 1.0, 1.5], ids=str)
+def test_words_are_ink_at_any_size_of_page_image(scale: float) -> None:
+    size = (round(SIZE[0] * scale), round(SIZE[1] * scale))
+    image = words(
+        sheet(size=size),
+        "Total due: 42 EUR",
+        at=(size[0] // 8, size[1] // 8),
+        size=max(28 * scale, 12),
+    )
+
+    assert PageInk.of(image).on_page()
+    assert not PageInk.of(sheet(size=size)).on_page()
+
+
+def test_a_box_is_looked_at_on_its_own() -> None:
+    ink = PageInk.of(words(sheet(), "Total due: 42 EUR"))
+
+    assert ink.in_box((190, 290, 520, 345))
+    assert not ink.in_box((190, 1000, 520, 1100))
+
+
+def test_a_box_as_tight_as_its_word_has_ink() -> None:
+    image = words(sheet(), "42", size=28)
+    box = ImageChops.invert(image.convert("L")).getbbox()
+    assert box is not None
+
+    assert PageInk.of(image).in_box(box)
+
+
+@pytest.mark.parametrize(
+    ("page", "box"),
+    [
+        (white_on_a_bar, (150, 200, 1500, 262)),
+        (words_beside_a_dark_picture, (795, 910, 845, 946)),
+    ],
+    ids=["white-on-a-bar", "beside-a-dark-picture"],
+)
+def test_writing_beside_something_dark_is_ink_in_its_box(
+    page: Callable[[], Image.Image], box: tuple[int, int, int, int]
+) -> None:
+    assert PageInk.of(page()).in_box(box)
+
+
+def test_a_box_of_one_pixel_has_no_ink() -> None:
+    assert not PageInk.of(words(sheet(), "42")).in_box((200, 300, 201, 301))

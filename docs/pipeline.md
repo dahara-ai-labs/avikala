@@ -9,7 +9,7 @@ The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
 4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped.
 5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says.
-6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type.
+6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
 
 Pages go through as a stream: at most two page images are held at once, and no file is written. A parse contacts no host but the engine, and follows a redirect only to the engine's own scheme, host and port (see [an engine on Modal](#against-an-engine-on-modal)). No proxy is taken from the environment, and the engine's certificate is checked against `certifi`'s bundle only, so an engine behind a private certificate authority cannot be reached from the command.
@@ -176,21 +176,38 @@ Neither is tuned: that waits for real recognisers (milestones 4 and 5).
 
 | Exit code | Outcome | What is written |
 |---|---|---|
-| 0 | `succeeded`: no element failed. A document with no region is one, with no elements. | The result. |
+| 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
 | 3 | `partial`: at least one element failed and at least one that was sent was read. | The result, in which a failed element has `status` `failed`, a message and no text. |
-| 1 | `failed`: the document was refused, or every element sent to the recogniser failed. | The code and a message on standard error, and no result. |
+| 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
 | 1 | The parse could not be made: the file could not be read or written, the weights are missing, or the engine was not ready in time. | A message on standard error, and no result. |
 | 2 | A wrong command line or variable. | The usage and what is wrong, on standard error. |
 
 The codes of a `failed` parse are the contract's: `document_too_large`, `unsupported_document_type`, `unreadable_document`, `too_many_pages` and `processing_failed`.
 
-An element fails when its request to the engine fails or its answer is cut off by the token limit, and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
+An element fails when its request to the engine fails, its answer is cut off by the token limit, or [nothing was read of ink](#nothing-read-is-a-failure), and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
 
 A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it.
 
+## Nothing read is a failure
+
+A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read:
+
+- **An empty answer.** A region whose answer is empty, or only space, once normalised, and whose box has ink, is a `failed` element: "the recogniser's answer was empty, although there is ink to read". A figure, chart or seal, and the image of a page header or footer, need hold no lettering, so their empty text stands. A single-stage pipeline judges the whole page.
+- **A page with no region.** A page on which layout detection finds no region, but which has ink, gets one `failed` element of type `other` over the whole page, with no `layout_label`: "layout detection found no region on this page, which has ink on it". The report counts it in `failures`, not in `regions`, with `attempts` 0.
+
+A blank page is a clean success, as before. Nothing is asked again, and looking for ink changes no request.
+
+**What counts as ink** is a mark the size of writing that stands out from the paper around it, dark on light or light on a darker band. The page image is looked at in grey at about 100 DPI, and these do not count: the paper and its grain, a faint background or watermark, a shadow, specks under about 1 mm, ruled lines and empty grids, a punched hole or a round spot up to 1 cm, and on a whole page a margin of 3% of each side and the long dark edge a scanner leaves. It is a guard against a silent loss and not a detector of text, so:
+
+- a photograph, a drawing or a stain that is not round counts, and a page of one on which nothing is found is reported as failed;
+- print that differs from its ground by less than about a fifth of the grey range, faint or coloured, does not count, and is told as blank, as it was before;
+- ink that layout detection puts in no region, on a page where it finds others, is not noticed.
+
+The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
+
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed region and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## What the Markdown is safe against
 
