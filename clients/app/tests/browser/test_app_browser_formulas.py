@@ -219,3 +219,13 @@ def test_a_line_over_or_under_is_drawn_once(open_tab: Open, tmp_path: Path) -> N
             ]
             starts = [y for y in range(height) if lines[y] and not (y and lines[y - 1])]
             assert len(starts) == 1, starts
+
+
+def test_a_formula_in_brackets_stands_apart_from_the_text(show: Show) -> None:
+    text = "Above.\n\n\\[x^2 + 1\\]\n\nBelow."
+    page = show([
+        element(0, type="other", bounding_box=[0, 0, 1, 1], text=text,
+                text_format="markdown"),
+    ])  # fmt: skip
+
+    expect(page.locator("div.tex.display.is-drawn")).to_have_count(1)

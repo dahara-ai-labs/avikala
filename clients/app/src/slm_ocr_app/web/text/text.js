@@ -122,6 +122,10 @@ function runs(block, spent) {
 function drawBlock(block, number, { element, spent, table }) {
   switch (block.kind) {
     case "text": {
+      // A formula set apart in brackets: one run of math, kept with its source.
+      const [run, ...others] = block.runs;
+      if (block.source?.startsWith("\\[") && others.length === 0 && "math" in run)
+        return formula(run.math, true, spent);
       const { made, left } = runs(block, spent);
       const note = cutNote(left, "characters are");
       // A heading of a page read whole says its level itself (C325). Each is

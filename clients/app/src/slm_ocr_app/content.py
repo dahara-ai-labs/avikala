@@ -353,7 +353,11 @@ def _part(part: Part) -> Block:
             return text_block(text, level)
         case Code(text=text):
             return CodeBlock(kind="code", text=text)
-        case Formula(latex=latex):
+        case Formula(source, latex):
+            # A formula block holds its LaTeX alone, which stands for `$$`: one in
+            # brackets is a text of one run of math, which keeps its source.
+            if source.lstrip().startswith("\\["):
+                return text_block(source.strip())
             return FormulaBlock(kind="formula", latex=latex)
         case TableText(source, text_format):
             table = read_table(source, text_format)

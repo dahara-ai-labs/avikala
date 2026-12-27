@@ -541,7 +541,7 @@ def test_the_blocks_of_the_sample_read_whole_give_its_text_again() -> None:
         ("#1 in sales\n   # indented", ["text"]),
         ("One\ntwo\n\nThree", ["text", "text"]),
         ("Text\n$$\nx = 1\n$$\nmore", ["text", "formula", "text"]),
-        ("\\[ x \\]", ["formula"]),
+        ("\\[ x \\]", ["text"]),
         ("$$a$$ and $$b$$", ["text"]),
         ("$$x\n\ny$$", ["text", "text"]),
         ("```python\nif a:\n\n    b()\n```", ["code"]),
@@ -573,6 +573,15 @@ def test_a_formula_of_a_page_read_whole_keeps_its_lines() -> None:
     (block,) = _whole("$$\nx = 1\n$$")
 
     assert block == {"kind": "formula", "latex": "\nx = 1\n"}
+
+
+@pytest.mark.parametrize("text", ["\\[x^2\\]", "\\[\nx^2\n\\]"])
+def test_a_formula_in_brackets_keeps_them_in_its_source(text: str) -> None:
+    """A correction and the download give the text as read, not dollars for it."""
+    (block,) = _whole(text)
+
+    assert block["source"] == text
+    assert [run["math"].strip() for run in block["runs"]] == ["x^2"]
 
 
 def test_every_golden_result_has_its_pages() -> None:
