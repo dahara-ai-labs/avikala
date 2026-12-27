@@ -1,7 +1,7 @@
 // What the app says of a document that is being read, or was not read to its end.
 // Nothing here touches the page, so that it can be tested by itself.
 
-import { inWords, verdict } from "../state.js";
+import { inWords, limitWords, verdict } from "../state.js";
 
 /** @typedef {import("../types.js").DocumentShape} DocumentShape */
 
@@ -163,23 +163,21 @@ export function announcement(before, after) {
   return quarter(done) > quarter(was) ? `${done} of ${total} pages read.` : null;
 }
 
-const MIB = 1024 ** 2;
-
 /**
  * Why a document of `size` bytes is not taken, in the words the app uses, so that
- * none of it has to be sent.
+ * none of it has to be sent. Its size is in millions of bytes, rounded up, so that
+ * what is refused never reads as under the limit.
  *
  * @param {number} size
  * @param {number} limit
  */
 export function tooLarge(size, limit) {
-  // Rounded up, so that what is over the limit does not read as at it.
-  const has = (Math.ceil((size * 10) / MIB) / 10).toLocaleString("en-US", {
+  const has = (Math.ceil(size / 100_000) / 10).toLocaleString("en-US", {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
   return (
-    `It has ${has} MiB, and the app takes documents of up to ${Math.floor(limit / MIB)} MiB. ` +
+    `It has ${has} MB, and the app takes documents of up to ${limitWords(limit)}. ` +
     "A copy saved with smaller pictures, or in parts, may fit."
   );
 }

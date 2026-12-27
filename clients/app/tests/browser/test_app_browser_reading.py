@@ -484,7 +484,7 @@ def test_a_file_too_large_is_refused_before_it_is_sent(
 
         alert = page.get_by_role("alert")
         expect(alert).to_contain_text("annual-accounts.pdf is too large")
-        expect(alert).to_contain_text("up to 100 MiB")
+        expect(alert).to_contain_text("up to 100 MB")
         shoot(tab, screenshots(browser_name, "refused-too-large-1440-light"))
     assert not any(
         request.method == "POST" and request.url.endswith("/api/documents")

@@ -272,7 +272,7 @@ def test_a_document_too_large_is_refused_before_its_bytes_are_taken_in() -> None
     assert answer.status == 413
     error = answered(answer)["error"]
     assert error["code"] == "document_too_large"
-    assert "documents of up to 100 MiB" in error["message"]
+    assert "documents of up to 100 MB" in error["message"]
 
 
 @pytest.mark.parametrize(

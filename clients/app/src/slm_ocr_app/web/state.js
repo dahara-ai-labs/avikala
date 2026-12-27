@@ -54,6 +54,13 @@ export function headline(title) {
 /** How long it waits before it asks again for an engine that is not ready. */
 const AGAIN = 2000;
 
+// A limit is said as the round number it was chosen as, "100 MB", and is that many
+// MiB, a little more.
+const MIB = 1024 ** 2;
+
+/** A limit on a file's size, as it is said. @param {number} limit */
+export const limitWords = (limit) => `${Math.floor(limit / MIB)} MB`;
+
 /** A download's size, as a person reads it. @param {number} bytes */
 export const sized = (bytes) =>
   bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
@@ -102,7 +109,7 @@ function dropHere(limits) {
     ],
     lead: "",
     choose: true,
-    note: `PDF, PNG or JPEG, up to ${Math.floor(limits.document_bytes / 1024 ** 2)} MiB and ${limits.pages.toLocaleString("en-US")} pages.`,
+    note: `PDF, PNG or JPEG, up to ${limitWords(limits.document_bytes)} and ${limits.pages.toLocaleString("en-US")} pages.`,
   };
 }
 

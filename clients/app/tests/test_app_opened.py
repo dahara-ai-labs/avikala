@@ -178,8 +178,8 @@ def test_a_document_that_cannot_be_opened_is_refused(
 @pytest.mark.parametrize(
     ("name", "code", "size", "said"),
     [
-        ("statement.pdf", "document_too_large", 100 * 1024**2 + 1, "up to 100 MiB"),
-        ("result.json", "result_too_large", 64 * 1024**2 + 1, "up to 64 MiB"),
+        ("statement.pdf", "document_too_large", 100 * 1024**2 + 1, "up to 100 MB"),
+        ("result.json", "result_too_large", 64 * 1024**2 + 1, "up to 64 MB"),
     ],
 )
 def test_a_file_over_its_limit_is_refused_before_it_is_read(

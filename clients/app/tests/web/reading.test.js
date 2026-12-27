@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { intake } from "../../src/slm_ocr_app/web/reading/intake.js";
 import {
   announcement,
   panel,
@@ -181,14 +182,36 @@ test("of a long document only each quarter is told", () => {
 
 test("a document too large is refused in the words the app uses", () => {
   assert.equal(
-    tooLarge(192_937_984, 104_857_600),
-    "It has 184.0 MiB, and the app takes documents of up to 100 MiB. A copy saved " +
+    tooLarge(184_000_000, 104_857_600),
+    "It has 184.0 MB, and the app takes documents of up to 100 MB. A copy saved " +
       "with smaller pictures, or in parts, may fit.",
   );
 });
 
 test("one that is a byte over is not said to be at the limit", () => {
-  assert.match(tooLarge(104_857_601, 104_857_600), /^It has 100\.1 MiB,/);
+  assert.match(tooLarge(104_857_601, 104_857_600), /^It has 104\.9 MB,/);
+});
+
+test("a file just over 100 MB is under the limit, and is sent", async () => {
+  const sent = [];
+  const send = async (path) => {
+    sent.push(path);
+    return new Response(JSON.stringify({ id: "abc" }), { status: 201 });
+  };
+  const opened = new Promise((open) => {
+    const taking = intake({
+      key: () => "key",
+      send,
+      limit: async () => 104_857_600,
+      changed: () => {},
+      open,
+      noKey: () => {},
+    });
+    taking.give([/** @type {any} */ ({ name: "scan.pdf", size: 101_000_000 })]);
+  });
+
+  assert.equal(await opened, "abc");
+  assert.deepEqual(sent, ["/api/documents"]);
 });
 
 test("the list says where each document stands", () => {

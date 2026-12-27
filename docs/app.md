@@ -37,7 +37,7 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | `--remote-engine` | | Allow an engine on another computer. |
 | | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). No flag takes them, as others on the computer can read a command line. |
 
-What a document is read with are the settings of [`slm-ocr parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `slm-ocr app --help`. The model's name is by default the one `just mac-engine` serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MiB.
+What a document is read with are the settings of [`slm-ocr parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `slm-ocr app --help`. The model's name is by default the one `just mac-engine` serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MB.
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken or a file it was given is not there, and 2 for a wrong command line or variable.
 
@@ -64,7 +64,7 @@ uv run slm-ocr parse statement.pdf --engine-url http://127.0.0.1:18080 -o statem
 uv run slm-ocr app statement.pdf --result statement.json
 ```
 
-The browser opens at the document. Nothing of either file is copied or kept: the app reads them where they are. It is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
+The browser opens at the document. Nothing of either file is copied or kept: the app reads them where they are. It is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MB or has more than 500 pages, or when the result is over 64 MB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
 
 ## Looking at it
 

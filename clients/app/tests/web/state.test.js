@@ -43,7 +43,7 @@ test("with an engine here, nothing leaves the computer", () => {
   // No engine has to be started: what is left is to give it a document.
   assert.equal(cover.choose, true);
   assert.equal(cover.command, undefined);
-  assert.equal(cover.note, "PDF, PNG or JPEG, up to 100 MiB and 500 pages.");
+  assert.equal(cover.note, "PDF, PNG or JPEG, up to 100 MB and 500 pages.");
 });
 
 for (const state of ["ready", "not_answering"]) {

@@ -8,6 +8,7 @@ them is copied or kept.
 """
 
 import asyncio
+import math
 import os
 import re
 from collections.abc import Callable
@@ -33,7 +34,11 @@ from slm_ocr_app.shapes import (
 )
 from slm_ocr_app.sources import Picture, PictureError, Wanted
 
+# A limit is said as the round number it was chosen as, "100 MB", and is that
+# many MiB, a little more. A size is said in millions of bytes, rounded up, so
+# that what is refused never reads as under the limit.
 _MIB = 1024**2
+_TENTH_OF_A_MB = 100_000
 
 # A string as ``repr`` writes it, its own quotes and backslashes escaped.
 _QUOTED = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""", re.DOTALL)
@@ -74,14 +79,14 @@ def _name(path: Path) -> str:
     return os.fsencode(path.name).decode("utf-8", "replace")
 
 
-def _mib(size: int) -> str:
-    return f"{size / _MIB:,.1f} MiB"
+def _mb(size: int) -> str:
+    return f"{math.ceil(size / _TENTH_OF_A_MB) / 10:,.1f} MB"
 
 
 def too_large(size: int | None, limit: int, what: str) -> str:
     """Why ``what`` of ``size`` bytes, if that is known, is not taken."""
-    has = "It is too large" if size is None else f"It has {_mib(size)}"
-    return f"{has}, and the app takes {what} of up to {limit // _MIB} MiB."
+    has = "It is too large" if size is None else f"It has {_mb(size)}"
+    return f"{has}, and the app takes {what} of up to {limit // _MIB} MB."
 
 
 def refusal_of(refused: NotOpenedError, max_bytes: int, max_pages: int) -> Error:
