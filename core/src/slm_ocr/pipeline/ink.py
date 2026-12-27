@@ -1,22 +1,23 @@
 """Whether there is **ink** to read on a page image, or in a box of it.
 
 The pipeline asks only where something came back with nothing: a region whose
-answer was empty, and a page on which layout detection found no region. What
-counts is a mark the size of writing that stands out from the paper around it.
-Paper, grain, a faint background, a shadow, specks of dirt, ruled lines, the
-black edge a scanner leaves, a punched hole and a round blot do not count. It is a guard
-against a silent loss and not a detector of text: a photograph or a drawing
-counts too.
+answer was empty, and a page on which layout detection found no region. It asks
+for evidence of print: two marks of a letter's size and shape side by side on a
+line, or a word whose letters have run into one, in ink dark enough. A single
+mark of another kind does not count, whatever it is, and nor do paper, grain, a
+faint background or show-through, specks, holes, empty boxes, lines whole or
+broken, or what lies at the edge of the sheet. So it is a guard against a silent
+loss, not a detector of text, and it leaves some print unnoticed
+(``docs/pipeline.md``).
 
-The page image is looked at in grey at about 100 DPI. Dark marks and light
-ones are found apart, so that a bar and the white words on it do not become one
-solid mark. ``PageInk`` keeps one bit a pixel of each, so that a box can still be
-asked about once the page image is gone.
+The page image is looked at in grey at about 100 DPI. Dark marks and light ones
+are found apart, so that a bar and the white words on it do not become one solid
+mark. ``PageInk`` keeps the ink as bits, so that a box can still be asked about
+once the page image is gone.
 """
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Self
+from typing import NamedTuple, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -41,26 +42,74 @@ _BLOCK, _BLOCKS = 4, 5
 # not writing.
 _STROKE = 13
 _RADIUS = 8
-_NOT_PAPER = 235
+_NOT_PAPER = 180
 
-# A mark smaller than this is dirt: under 4 high, 2 wide or 8 pixels in all.
+# A mark counts only if some pixel of it differs by at least this much: print is
+# darker than that, and show-through of the other side's print is not.
+_STRONG = 100
+
+# A letter is at least this high and wide, in pixels, with this many of ink.
 _MIN_HEIGHT, _MIN_WIDTH, _MIN_AREA = 4, 2, 8
 
-# A mark this long is a ruled line or a frame, not writing, if it is also thin
-# (at most this many pixels wide on average), or sparse (covering this share of
-# its box), or a solid bar.
+# A mark this long is a ruled line or a frame if it is also thin (at most this
+# many pixels wide on average) or sparse (covering this share of its box).
 _LINE_LENGTH = 32
 _LINE_WIDTH = 3
 _LINE_SHARE = 0.12
-_BAR_ASPECT = 8
-_SOLID = 0.8
 
-# A solid round mark, no larger than 10 mm, is a punched hole or a blot: about as
-# wide as it is tall, and with nothing in the corners of its box, where the
-# strokes of most solid letters reach.
+# And a mark this long that covers only this much of its box is an arc or a
+# corner, not a letter.
+_ARC_LENGTH = 10
+_ARC_SHARE = 0.24
+
+# A mark this solid is a speck, a hole, a dash or a piece of a broken line: not
+# one that stands upright, several times as high as wide, as a letter's stem.
+_SOLID = 0.8
+_STEM = 3
+
+# A round mark this solid, no larger than 10 mm, is a dot, a punched hole or a
+# blot: about as wide as it is tall, and with nothing in the corners of its box.
 _BLOT_MOST = 40
 _BLOT_ASPECT = 1.35
-_BLOT_SHARE = 0.65
+_BLOT_SHARE = 0.6
+
+# An empty box to be ticked or written in: a mark at least this large, about as
+# wide as it is tall, with ink along most of each side and none in the middle.
+_FRAME_SIDE = 6
+_FRAME_ASPECT = 1.6
+_FRAME_EDGE = 0.85
+
+# Two letters are side by side on a line if they overlap by this share of the
+# lower one's height and by at most this share of the narrower one's width, if
+# the gap between them is at most this many times the higher one's height, and if
+# neither is more than this many times as high as the other. Two marks of one
+# shape, or of one and its mirror image, are a pattern, such as a dashed line, a
+# row of boxes or the two halves of a ring, and not two letters. One shape is
+# one size, to a pixel or this share of it, and pixels that differ in no more
+# than this share of the box.
+_SAME_LINE = 0.5
+_OVERLAP = 0.5
+_GAP = 1.0
+_HEIGHTS = 2
+_SAME_SIZE = 0.07
+_SAME_SHAPE = 0.15
+
+# A ruled line is a run of ink at least this long, in a row or a column. It is
+# taken away before the marks are, so that writing on it is left.
+_RULE_LENGTH = 64
+
+# The letters of a pair have at least this much ink between them.
+_PRINT_AREA = 24
+
+# Small or heavy print runs together into one mark: a word, at least this many
+# times as wide as it is high, with this much ink, covering this share of its
+# box, crossed by this many strokes in one row, and with no row ruled across it.
+_WORD_ASPECT = 1.8
+_WORD_AREA = 40
+_WORD_SHARE = (0.2, 0.75)
+_WORD_STROKES = 6
+_WORD_RULED = 0.9
+_WORD_HIGH = 60
 
 # Of a whole page, the share of each side that is left out: the edge of the
 # sheet.
@@ -71,8 +120,9 @@ _MARGIN = 0.03
 class PageInk:
     """The ink of one page image. Boxes are in the page image's pixels."""
 
-    _bits: tuple[NDArray[np.uint8], ...] = field(repr=False)
-    """The dark ink and the light, one bit a pixel."""
+    _bits: tuple[tuple[NDArray[np.uint8], NDArray[np.uint8]], ...] = field(repr=False)
+    """The dark ink and the light, each as two bit maps: what is ink, and what
+    of it is strong."""
 
     _size: tuple[int, int]
     """The width and height of the image that was looked at."""
@@ -93,37 +143,67 @@ class PageInk:
             .resize(grey.size, Image.Resampling.BILINEAR)
         )
         values = np.asarray(grey, dtype=np.uint8)
-        dark = np.asarray(paper, dtype=np.int16) - values > _CONTRAST
+        darker = np.asarray(paper, dtype=np.int16) - values
         around = np.asarray(grey.filter(ImageFilter.BoxBlur(_RADIUS)))
-        light = (values - _opened(values).astype(np.int16) > _CONTRAST) & (
-            around < _NOT_PAPER
+        lighter = values - _opened(values).astype(np.int16)
+        lighter[around >= _NOT_PAPER] = 0
+        bits = tuple(
+            (
+                np.packbits(difference > _CONTRAST, axis=1),
+                np.packbits(difference >= _STRONG, axis=1),
+            )
+            for difference in (darker, lighter)
         )
-        bits = tuple(np.packbits(mask, axis=1) for mask in (dark, light))
         return cls(bits, grey.size, factor)
 
     def on_page(self) -> bool:
-        """Whether the page has ink, its edges aside."""
+        """Whether there is print on the page, its edges aside."""
         width, height = self._size
-        across, down = round(width * _MARGIN), round(height * _MARGIN)
-        box = (across, down, width - across, height - down)
-        return any(_holds_writing(mask, edges=True) for mask in self._masks(*box))
+        return self._print_in(0, 0, width, height)
 
     def in_box(self, box: tuple[float, float, float, float]) -> bool:
-        """Whether there is ink inside ``box``, ``(x0, y0, x1, y1)``."""
-        width, height = self._size
+        """Whether there is print inside ``box``, ``(x0, y0, x1, y1)``."""
         x0, y0, x1, y1 = (value / self._factor for value in box)
-        inside = (
-            max(int(x0), 0),
-            max(int(y0), 0),
-            min(int(np.ceil(x1)), width),
-            min(int(np.ceil(y1)), height),
-        )
-        return any(_holds_writing(mask, edges=False) for mask in self._masks(*inside))
+        return self._print_in(int(x0), int(y0), int(np.ceil(x1)), int(np.ceil(y1)))
 
-    def _masks(self, x0: int, y0: int, x1: int, y1: int) -> Iterator[NDArray[np.bool_]]:
-        for bits in self._bits:
-            rows = np.unpackbits(bits[y0:y1], axis=1, count=self._size[0])
-            yield rows[:, x0:x1].astype(np.bool_)
+    def _print_in(self, x0: int, y0: int, x1: int, y1: int) -> bool:
+        width, height = self._size
+        # The sheet's edges are left out, of a box as of the whole page.
+        across, down = round(width * _MARGIN), round(height * _MARGIN)
+        x0, x1 = max(x0, across), min(x1, width - across)
+        y0, y1 = max(y0, down), min(y1, height - down)
+        if x0 >= x1 or y0 >= y1:
+            return False
+        for ink, strong in self._bits:
+            ink_here = _without_rules(self._unpacked(ink, x0, y0, x1, y1))
+            strong_here = _without_rules(self._unpacked(strong, x0, y0, x1, y1))
+            # Of the strong ink by itself too, in which letters that fainter ink
+            # joins are apart.
+            for mask in (ink_here, strong_here):
+                marks, labels = _marks(mask, strong_here)
+                letters = [
+                    mark
+                    for mark in marks
+                    # What reaches the margin is taken for part of the edge.
+                    if not (
+                        (mark.left == 0 and x0 == across)
+                        or (mark.top == 0 and y0 == down)
+                        or (mark.right == x1 - x0 and x1 == width - across)
+                        or (mark.bottom == y1 - y0 and y1 == height - down)
+                    )
+                    and _is_letter(mark, labels)
+                ]
+                if _side_by_side(letters, labels) or any(
+                    _is_word(mark, labels) for mark in letters
+                ):
+                    return True
+        return False
+
+    def _unpacked(
+        self, bits: NDArray[np.uint8], x0: int, y0: int, x1: int, y1: int
+    ) -> NDArray[np.bool_]:
+        rows = np.unpackbits(bits[y0:y1], axis=1, count=self._size[0])
+        return rows[:, x0:x1].astype(np.bool_)
 
 
 def _opened(values: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -144,40 +224,155 @@ def _opened(values: NDArray[np.uint8]) -> NDArray[np.uint8]:
     return values
 
 
-def _holds_writing(mask: NDArray[np.bool_], *, edges: bool) -> bool:
-    """Whether a mark of ``mask`` is writing. With ``edges``, a long mark that
-    reaches the edge of the mask is the edge of the sheet, and is not."""
-    height, width = mask.shape
-    for left, top, right, bottom, area in _marks(mask):
-        wide, high = right - left, bottom - top
-        if high < _MIN_HEIGHT or wide < _MIN_WIDTH or area < _MIN_AREA:
-            continue
-        long, short = max(wide, high), min(wide, high)
-        share = area / (wide * high)
-        if long >= _LINE_LENGTH:
-            if area / long <= _LINE_WIDTH or share <= _LINE_SHARE:
-                continue
-            if long >= _BAR_ASPECT * short and share >= _SOLID:
-                continue
-            if edges and (left == 0 or top == 0 or right == width or bottom == height):
-                continue
-        corners = mask[[top, top, bottom - 1, bottom - 1], [left, right - 1] * 2]
-        squarish = short <= _BLOT_MOST and long <= _BLOT_ASPECT * short
-        if squarish and share >= _BLOT_SHARE and not corners.any():
-            continue
-        return True
+class _Mark(NamedTuple):
+    """A set of ink pixels that touch, corners counting."""
+
+    left: int
+    top: int
+    right: int
+    bottom: int
+    area: int
+    strong: bool
+    label: int
+    """Its number in the label map of its mask."""
+
+
+def _is_letter(mark: _Mark, labels: NDArray[np.int32]) -> bool:
+    """Whether ``mark`` could be a letter, or letters run into one."""
+    wide, high = mark.right - mark.left, mark.bottom - mark.top
+    if not mark.strong:
+        return False
+    if high < _MIN_HEIGHT or wide < _MIN_WIDTH or mark.area < _MIN_AREA:
+        return False
+    long, short = max(wide, high), min(wide, high)
+    share = mark.area / (wide * high)
+    if long >= _LINE_LENGTH and (
+        mark.area / long <= _LINE_WIDTH or share <= _LINE_SHARE
+    ):
+        return False
+    if long >= _ARC_LENGTH and share <= _ARC_SHARE:
+        return False
+    if share >= _SOLID and high < _STEM * wide:
+        return False
+    shape = _shape(mark, labels)
+    if (
+        short <= _BLOT_MOST
+        and long <= _BLOT_ASPECT * short
+        and share >= _BLOT_SHARE
+        and not shape[[0, 0, -1, -1], [0, -1, 0, -1]].any()
+    ):
+        return False
+    return not _is_frame(shape)
+
+
+def _is_frame(shape: NDArray[np.bool_]) -> bool:
+    """Whether the one mark in ``shape`` is the outline of an empty box."""
+    high, wide = shape.shape
+    if min(high, wide) < _FRAME_SIDE or max(high, wide) > _FRAME_ASPECT * min(
+        high, wide
+    ):
+        return False
+    edge = max(1, min(high, wide) // 6)
+    sides = (
+        shape[:edge].any(axis=0),
+        shape[-edge:].any(axis=0),
+        shape[:, :edge].any(axis=1),
+        shape[:, -edge:].any(axis=1),
+    )
+    middle = shape[high // 3 : high - high // 3, wide // 3 : wide - wide // 3]
+    return all(side.mean() >= _FRAME_EDGE for side in sides) and not middle.any()
+
+
+def _is_word(mark: _Mark, labels: NDArray[np.int32]) -> bool:
+    """Whether ``mark``, one that could be a letter, is letters run into one."""
+    wide, high = mark.right - mark.left, mark.bottom - mark.top
+    least, most = _WORD_SHARE
+    if (
+        high > _WORD_HIGH
+        or wide < _WORD_ASPECT * high
+        or mark.area < _WORD_AREA
+        or not least <= mark.area / (wide * high) <= most
+    ):
+        return False
+    shape = _shape(mark, labels)
+    strokes = np.diff(shape.astype(np.int8), axis=1, prepend=0) == 1
+    return bool(
+        strokes.sum(axis=1).max() >= _WORD_STROKES
+        and shape.mean(axis=1).max() < _WORD_RULED
+    )
+
+
+def _differ(one: _Mark, other: _Mark, labels: NDArray[np.int32]) -> bool:
+    """Whether two marks are of two shapes."""
+    wide, high = one.right - one.left, one.bottom - one.top
+    other_wide, other_high = other.right - other.left, other.bottom - other.top
+    for size, other_size in ((wide, other_wide), (high, other_high)):
+        if abs(size - other_size) > max(1, round(_SAME_SIZE * max(size, other_size))):
+            return True
+    wide, high = min(wide, other_wide), min(high, other_high)
+    first = _shape(one, labels)[:high, :wide]
+    second = _shape(other, labels)[:high, :wide]
+    return all(
+        float((first != other_way).mean()) > _SAME_SHAPE
+        for other_way in (second, second[:, ::-1])
+    )
+
+
+def _side_by_side(letters: list[_Mark], labels: NDArray[np.int32]) -> bool:
+    """Whether two of ``letters`` are side by side on a line."""
+    letters = sorted(letters, key=lambda mark: mark.top)
+    for index, one in enumerate(letters):
+        high = one.bottom - one.top
+        for position in range(index + 1, len(letters)):
+            other = letters[position]
+            if other.top >= one.bottom:
+                break  # This one and all after it are lower down.
+            other_high = other.bottom - other.top
+            overlap = min(one.bottom, other.bottom) - other.top
+            across = min(one.right, other.right) - max(one.left, other.left)
+            narrow = min(one.right - one.left, other.right - other.left)
+            if (
+                overlap >= _SAME_LINE * min(high, other_high)
+                and across <= _OVERLAP * narrow
+                and -across <= _GAP * max(high, other_high)
+                and max(high, other_high) <= _HEIGHTS * min(high, other_high)
+                and one.area + other.area >= _PRINT_AREA
+                and _differ(one, other, labels)
+            ):
+                return True
     return False
 
 
-def _marks(mask: NDArray[np.bool_]) -> list[list[int]]:
-    """The marks of ``mask``, each a set of pixels that touch, corners counting:
-    ``[left, top, right, bottom, pixels]``."""
-    # The runs of ink in each row, in row order: where each starts and ends.
+def _without_rules(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """``mask`` without its long runs of ink, across and down."""
+    left = mask.copy()
+    # Across, then, turned, down.
+    for ink, cleared in ((mask, left), (mask.T, left.T)):
+        rows, starts, ends = _runs(ink)
+        for run in np.nonzero(ends - starts >= _RULE_LENGTH)[0]:
+            cleared[rows[run], starts[run] : ends[run]] = False
+    return left
+
+
+def _runs(
+    mask: NDArray[np.bool_],
+) -> tuple[NDArray[np.intp], NDArray[np.intp], NDArray[np.intp]]:
+    """The runs of ink in each row, in row order: the row of each, where it
+    starts and where it ends."""
     padded = np.zeros((mask.shape[0], mask.shape[1] + 2), dtype=np.int8)
     padded[:, 1:-1] = mask
     steps = np.diff(padded, axis=1)
     rows, starts = np.nonzero(steps == 1)
     _, ends = np.nonzero(steps == -1)
+    return rows, starts, ends
+
+
+def _marks(
+    mask: NDArray[np.bool_], strong: NDArray[np.bool_]
+) -> tuple[list[_Mark], NDArray[np.int32]]:
+    """The marks of ``mask``, each strong if a pixel of it is in ``strong``, and
+    the label of the mark each pixel is in, 0 for none."""
+    rows, starts, ends = _runs(mask)
 
     # Union-find over the runs: each run joins the runs of the row above that
     # it touches.
@@ -201,12 +396,30 @@ def _marks(mask: NDArray[np.bool_]) -> list[list[int]]:
             parents[root(other)] = root(run)
             other += 1
 
+    # The strong pixels before each column of each row, to count a run's.
+    before = np.zeros((mask.shape[0], mask.shape[1] + 1), dtype=np.int32)
+    before[:, 1:] = strong.cumsum(axis=1, dtype=np.int32)
+    has_strong = (before[rows, ends] > before[rows, starts]).tolist()
+
+    labels = np.zeros(mask.shape, dtype=np.int32)
     marks: dict[int, list[int]] = {}
     for run, row in enumerate(lines):
         left, right = lefts[run], rights[run]
-        mark = marks.setdefault(root(run), [left, row, right, row + 1, 0])
+        number = root(run)
+        labels[row, left:right] = number + 1
+        mark = marks.setdefault(number, [left, row, right, row + 1, 0, 0])
         mark[0] = min(mark[0], left)
         mark[2] = max(mark[2], right)
         mark[3] = row + 1
         mark[4] += right - left
-    return list(marks.values())
+        mark[5] |= has_strong[run]
+    found = [
+        _Mark(left, top, right, bottom, area, bool(seen), number + 1)
+        for number, (left, top, right, bottom, area, seen) in marks.items()
+    ]
+    return found, labels
+
+
+def _shape(mark: _Mark, labels: NDArray[np.int32]) -> NDArray[np.bool_]:
+    """The pixels of ``mark`` in its box, without those of other marks."""
+    return labels[mark.top : mark.bottom, mark.left : mark.right] == mark.label
