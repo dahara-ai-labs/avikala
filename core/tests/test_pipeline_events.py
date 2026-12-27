@@ -40,11 +40,23 @@ from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
 from slm_ocr.pipeline.recognition import (
     RecognisedText,
     Recognition,
+    RecognitionConfig,
     RecognitionFailure,
     RecognitionKind,
     RegionRef,
 )
 from slm_ocr.result import Element, ElementStatus, ElementType, Page
+from test_pipeline_pictures import (
+    BOTTOM,
+    IN_PICTURE,
+    LOWER_IN_PICTURE,
+    LOWEST_IN_PICTURE,
+    PICTURE,
+    THREE_QUARTERS,
+    TOP,
+    Engine,
+    page,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -95,11 +107,17 @@ def put_together(events: list[ParseEvent]) -> tuple[tuple[Page, ...], list[Eleme
                     for element in laid_out[event.page].elements
                     if element.id == event.id
                 ]
-                assert (place.page, place.type, place.layout_label) == (
+                assert (place.page, place.layout_label) == (
                     event.page,
-                    event.type,
                     event.layout_label,
                 )
+                # A picture read as the page is laid out as a figure, and its
+                # type is settled by what was read in it.
+                assert place.type == event.type or (
+                    place.type,
+                    event.type,
+                    place.layout_label,
+                ) == (ElementType.FIGURE, ElementType.OTHER, "image")
                 assert place.bounding_box == event.bounding_box
                 done[event.id] = event
             case PageDone():
@@ -803,3 +821,70 @@ async def test_later_pages_are_told_as_done_while_the_first_is_being_read() -> N
     assert outcome.result is not None
     _, elements = put_together(events)
     assert tuple(elements) == outcome.result.elements
+
+
+async def told_of_pictures(
+    data: bytes, found: list[tuple[str, tuple[float, float, float, float]]]
+) -> tuple[list[ParseEvent], ParseOutcome]:
+    """What a parse with a profile that leaves pictures unsent tells and gives,
+    for the regions ``found`` on the page of ``data``."""
+    events: list[ParseEvent] = []
+    async with Pipeline(
+        pipeline_config(recognition=RecognitionConfig(profile="paddleocr-vl-1.8")),
+        layout=StandInLayout(
+            {
+                1: [
+                    Region(label=label, box=box, score=0.9, order=order)
+                    for order, (label, box) in enumerate(found)
+                ]
+            }
+        ),
+        transport=httpx.MockTransport(Engine()),
+    ) as pipeline:
+        outcome = await pipeline.parse(data, observer=events.append)
+    assert outcome.result is not None
+    pages, elements = put_together(events)
+    assert pages == outcome.result.pages
+    assert tuple(elements) == outcome.result.elements
+    return events, outcome
+
+
+def laid_out_of(events: list[ParseEvent]) -> list[tuple[str, str | None, ElementType]]:
+    (laid_out,) = [event for event in events if isinstance(event, PageLaidOut)]
+    return [(e.id, e.layout_label, e.type) for e in laid_out.elements]
+
+
+def done_of(events: list[ParseEvent]) -> list[tuple[str, ElementType, str | None]]:
+    done = [event for event in events if isinstance(event, ElementDone)]
+    return sorted((e.id, e.type, e.text) for e in done)
+
+
+async def test_a_picture_that_is_not_sent_is_told_as_the_result_has_it() -> None:
+    events, outcome = await told_of_pictures(
+        page(TOP, IN_PICTURE), [("text", TOP), ("chart", PICTURE)]
+    )
+
+    assert done_of(events) == [
+        ("p1-1", ElementType.PARAGRAPH, "read"),
+        ("p1-2", ElementType.FIGURE, ""),
+    ]
+    assert outcome.report.pictures_not_read == 1
+
+
+async def test_what_gives_way_to_a_page_is_never_told() -> None:
+    events, outcome = await told_of_pictures(
+        page(IN_PICTURE, LOWER_IN_PICTURE, LOWEST_IN_PICTURE, BOTTOM),
+        [("image", THREE_QUARTERS), ("text", IN_PICTURE), ("number", BOTTOM)],
+    )
+
+    # The text region inside the picture is not laid out, and the picture that
+    # was read as the page is done as `other`, having been laid out as a figure.
+    assert laid_out_of(events) == [
+        ("p1-1", "image", ElementType.FIGURE),
+        ("p1-2", "number", ElementType.PAGE_NUMBER),
+    ]
+    assert done_of(events) == [
+        ("p1-1", ElementType.OTHER, "read"),
+        ("p1-2", ElementType.PAGE_NUMBER, "read"),
+    ]
+    assert outcome.report.regions == 2
