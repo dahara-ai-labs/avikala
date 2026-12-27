@@ -13,7 +13,7 @@ import argparse
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from pathlib import Path
 from typing import TextIO
@@ -31,6 +31,7 @@ from slm_ocr_modal.budget import (
     Session,
     check_clock,
     create_ledger,
+    default_ledger_path,
     end_session,
     guard_from_environment,
     modal_summary,
@@ -99,6 +100,16 @@ def main(
     def say(line: str) -> None:
         print(line, file=out, flush=True)
 
+    # Before the settings are read: a session that is over has to be ended
+    # however the budget is set.
+    if options.end_session is not None:
+        now = clock() if clock else datetime.now(UTC)
+        try:
+            _end_by_hand(ledger or default_ledger_path(), options.end_session, now, say)
+        except (RefusedError, OSError) as error:
+            say(str(error))
+            return 1
+
     try:
         guard = guard_from_environment(environment, ledger=ledger)
     except RefusedError as error:
@@ -113,20 +124,34 @@ def main(
         if options.outside_spend is not None:
             record_outside_spend(guard.ledger, options.outside_spend, now)
             say(f"recorded the outside spend of {month_of(now)}")
-        if options.end_session is not None:
-
-            def latest_end(session: Session) -> datetime:
-                # It cannot have run past its limit.
-                limit = timedelta(seconds=session.limit_seconds)
-                return min(now, session.started + limit)
-
-            end_session(guard.ledger, options.end_session, latest_end)
-            say(f"ended session {options.end_session}")
     except (RefusedError, OSError) as error:
         say(str(error))
         return 1
 
     return _report(guard, now, say, summary, rates)
+
+
+def _end_by_hand(
+    ledger: Path, session_id: str, now: datetime, say: Callable[[str], None]
+) -> None:
+    """Record that an open session ended now. Not at its limit: a session is left
+    open when its app may have outlived that, and the billing data may not hold
+    its last hours yet, so its ceiling is to count for 24 hours more (C53). The
+    guard errs on the side of refusing."""
+    overran: list[bool] = []
+
+    def end(session: Session) -> datetime:
+        overran.append(now - session.started > timedelta(seconds=session.limit_seconds))
+        return now
+
+    end_session(ledger, session_id, end)
+    say(f"ended session {session_id} as of now: its ceiling counts for 24 hours more")
+    if any(overran):
+        say(
+            "it was open past its limit: check Modal's billing for what its app "
+            "cost, and with the ledger reader add what passed the ceiling to "
+            "--outside-spend"
+        )
 
 
 def _report(

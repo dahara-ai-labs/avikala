@@ -154,6 +154,7 @@ def test_the_app_list_of_the_pinned_client_is_read_and_holds_this_project_s_apps
 
     assert control.app_list() == [
         AppRow("ap-ours", "slm-ocr-target", "deployed", "2"),
+        AppRow("ap-running", "slm-ocr-sglang-glm-ocr", "ephemeral", "1"),
         AppRow("ap-engine", "slm-ocr-vllm-glm-ocr", "stopped", "0"),
     ]
 
@@ -174,7 +175,8 @@ def test_the_app_list_is_read_whatever_the_terminal_s_colours(
 
     control = ModalControlPlane(cli=(sys.executable, str(STUB_CLI)))
 
-    assert [row.app_id for row in control.app_list()] == ["ap-ours", "ap-engine"]
+    ids = [row.app_id for row in control.app_list()]
+    assert ids == ["ap-ours", "ap-running", "ap-engine"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no process sessions")

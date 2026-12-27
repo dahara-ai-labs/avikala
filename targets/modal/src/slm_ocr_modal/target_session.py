@@ -444,11 +444,12 @@ class TargetSession:
             f"The deploy did not return ({failure}), and nothing it published was "
             "found. A deploy that fails before it publishes, as on an image build, "
             "leaves nothing running, but that cannot be told apart from a publish "
-            f"still on its way. Run `{LIST_APPS}` after a few minutes. If it shows "
-            f"no deployed {self.name}, end the session with `just modal-spend "
-            f"--end-session {session.id}`; if it shows one, first stop it with "
-            f"`uv run modal app stop {self.name}`. Until then its ceiling counts "
-            "against the budget."
+            f"still on its way. Run `{LIST_APPS}` after a few minutes. If every "
+            f"{self.name} row is stopped, or there is none, end the session with "
+            f"`just modal-spend --end-session {session.id}`; otherwise first stop "
+            f"it with `uv run modal app stop {self.name}`, as a deployed app can "
+            "still start a billed container until it is stopped. Until the session "
+            "is ended its ceiling counts against the budget."
         )
 
     def _delete(self, jobs_dict: str, say: Callable[[str], None]) -> None:
@@ -469,17 +470,22 @@ class TargetSession:
     def _confirm_stopped(self, say: Callable[[str], None]) -> None:
         """Confirm from the app list that nothing of this session runs. Raises
         ``NotStoppedError`` if an app was asked for and that is not confirmed."""
-        confirmation = confirm_stopped(
-            self._control.app_list,
-            lambda row: self._started and self._running(row),
-            say,
-            self._sleep,
-        )
-        if not confirmation.read:
-            self.left_behind = True
-        if self._started and not confirmation.stopped:
-            stop = self.name if self._deploying else self._app_id
-            raise _not_stopped(stop or "<the ID in the app list>")
+        # As for an engine's app: not stopped unless the list says so.
+        stopped = False
+        try:
+            confirmation = confirm_stopped(
+                self._control.app_list,
+                lambda row: self._started and self._running(row),
+                say,
+                self._sleep,
+            )
+            stopped = confirmation.stopped
+            if not confirmation.read:
+                self.left_behind = True
+        finally:
+            if self._started and not stopped:
+                stop = self.name if self._deploying else self._app_id
+                raise _not_stopped(stop or "<the ID in the app list>")
 
     def _running(self, row: AppRow) -> bool:
         """Whether ``row`` is, or may be, an app of this session that is not

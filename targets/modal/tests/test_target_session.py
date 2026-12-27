@@ -489,10 +489,11 @@ def test_a_deploy_that_did_not_return_and_left_nothing_to_see_stays_open(
         "way."
     ) in sessions.printed
     assert (
-        f"Run `{LIST_APPS}` after a few minutes. If it shows no deployed {APP}, end "
-        f"the session with `just modal-spend --end-session {session}`; if it shows "
-        f"one, first stop it with `{STOP_APP}`. Until then its ceiling counts "
-        "against the budget."
+        f"Run `{LIST_APPS}` after a few minutes. If every {APP} row is stopped, or "
+        "there is none, end the session with `just modal-spend --end-session "
+        f"{session}`; otherwise first stop it with `{STOP_APP}`, as a deployed app "
+        "can still start a billed container until it is stopped. Until the session "
+        "is ended its ceiling counts against the budget."
     ) in sessions.printed
     assert "may still be running" not in sessions.printed
     assert "image build failed" not in sessions.printed
@@ -1361,3 +1362,34 @@ def test_a_first_ctrl_c_as_a_failed_deploy_is_cleaned_up_is_dropped(
     assert sessions.run("--deploy") == 1, sessions.printed
 
     assert not sessions.modal.deployed
+
+
+class Cut(BaseException):
+    """What is no ``Exception``, and so is not tried again."""
+
+
+@pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
+def test_a_confirmation_that_is_cut_short_leaves_the_session_open(
+    sessions: Sessions, kind: tuple[str, ...]
+) -> None:
+    sessions.modal.fail["app_list"] = [Cut()]
+
+    assert sessions.run(*kind) == 1, sessions.printed
+
+    assert sessions.session().ended is None
+
+
+def test_a_list_that_cannot_be_read_is_an_error_with_no_app_started(
+    sessions: Sessions,
+) -> None:
+    """An interrupt while the Dict is made ends the session well, but for what is
+    then unknown."""
+    sessions.modal.during["create_dict"] = interrupt
+    sessions.modal.fail["app_list"] = [ConnectionError("lost")] * 4
+
+    assert sessions.run() == 1, sessions.printed
+
+    assert "start" not in sessions.modal.events
+    assert f"run `{LIST_APPS}`" in sessions.printed
+    # Nothing was started, so nothing keeps the session open.
+    assert sessions.session().ended is not None

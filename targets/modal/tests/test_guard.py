@@ -74,7 +74,7 @@ def test_a_session_that_fits_is_recorded_before_it_starts(ledger: Path) -> None:
 @pytest.mark.parametrize(
     ("spend", "ceiling", "fits"),
     [
-        # The default budget of $50 less the reserve of $5 leaves $45.
+        # A budget of $50 less the reserve of $5 leaves $45.
         ("43", "2", True),
         ("43", "2.000001", False),
         ("45", "0.01", False),

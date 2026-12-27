@@ -213,9 +213,61 @@ def test_it_ends_a_session_whose_launcher_is_gone(
 
     assert run.status == 0
     [ended] = read_ledger(ledger).sessions
-    # It cannot have run past its limit.
-    assert ended.ended == NOW + LIMIT
-    assert "a ceiling of up to $32.66" in run.output
+    # Its app may have run until now, so that is when it is taken to have ended,
+    # and its ceiling counts for 24 hours more: 50 - 5 - 12.34 - 2.
+    assert ended.ended == NOW + timedelta(days=2)
+    assert "a ceiling of up to $30.66" in run.output
+    assert "open past its limit" in run.output
+
+
+def test_a_session_ended_within_its_limit_says_nothing_of_an_overrun(
+    modal_spend: Callable[..., Run], ledger: Path
+) -> None:
+    modal_spend("--create-ledger")
+    guard = Guard(
+        ledger,
+        BillingSpendReader(summary),
+        budget=Budget(Decimal(50)),
+        clock=lambda: NOW,
+    )
+    session = guard.admit("engine", Decimal("2"), LIMIT)
+
+    run = modal_spend("--end-session", session, now=NOW + timedelta(minutes=5))
+
+    [ended] = read_ledger(ledger).sessions
+    assert ended.ended == NOW + timedelta(minutes=5)
+    assert "past its limit" not in run.output
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("SLM_OCR_MODAL_BUDGET", "0"),
+        ("SLM_OCR_MODAL_BUDGET", "thirty"),
+        ("SLM_OCR_MODAL_RESERVE", "-1"),
+        ("SLM_OCR_MODAL_SPEND_READER", "billing-or-ledger"),
+    ],
+)
+def test_a_session_is_ended_by_hand_whatever_the_settings(
+    modal_spend: Callable[..., Run], ledger: Path, variable: str, value: str
+) -> None:
+    modal_spend("--create-ledger")
+    guard = Guard(
+        ledger,
+        BillingSpendReader(summary),
+        budget=Budget(Decimal(50)),
+        clock=lambda: NOW,
+    )
+    session = guard.admit("engine", Decimal("2"), LIMIT)
+
+    run = modal_spend("--end-session", session, environment={variable: value})
+
+    [ended] = read_ledger(ledger).sessions
+    assert ended.ended == NOW
+    assert f"ended session {session}" in run.output
+    # The setting is still wrong, and said so.
+    assert run.status == 2
+    assert variable in run.output
 
 
 def test_a_change_that_cannot_be_made_is_an_error(

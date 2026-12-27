@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from typing import cast
 import modal
 import pytest
 
+from slm_ocr_modal import session as session_module
 from slm_ocr_modal.budget import (
     Budget,
     FunctionResources,
@@ -35,6 +37,7 @@ from slm_ocr_modal.session import (
 )
 
 LAUNCHER = Path(__file__).with_name("launcher_process.py")
+STUB_CLI = Path(__file__).with_name("app_list_cli.py")
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 ENGINE = FunctionResources(
     name="serve", gpu="L4", cpu_limit=4, memory_limit_mib=24_576, max_containers=1
@@ -453,6 +456,19 @@ def test_a_function_with_no_ceiling_names_the_figure_that_is_missing(
     assert "reserve $5.00" in message
 
 
+def test_without_a_budget_that_is_said_before_a_ceiling_that_is_missing(
+    ledger: Path,
+) -> None:
+    at = Time()
+    app = StandInApp(ledger, (replace(ENGINE, memory_limit_mib=None),))
+    unset = replace(guard(ledger, at), budget=None)
+
+    with pytest.raises(RefusedError, match="SLM_OCR_MODAL_BUDGET is not set"):
+        launch(app, unset, sleep=at.sleep, out=io.StringIO())
+
+    assert app.events == []
+
+
 def test_the_longest_limit_and_scaledown_window_are_allowed(ledger: Path) -> None:
     at = Time()
     app = StandInApp(ledger, (replace(ENGINE, scaledown_window=300),))
@@ -593,9 +609,9 @@ def serve() -> None:
     """A function for the apps below. It is never run."""
 
 
-def modal_app() -> tuple[modal.App, object]:
+def modal_app(name: str = "slm-ocr-test") -> tuple[modal.App, object]:
     """An app built locally: nothing is sent to Modal until it runs."""
-    app = modal.App("slm-ocr-test")
+    app = modal.App(name)
     function = cast("object", app.function(serialized=True, name="serve")(serve))
     return app, function
 
@@ -630,8 +646,14 @@ class EngineRun:
     """An engine's app as ``ModalApp`` runs it: a real ``modal.App`` whose run,
     app list and stop by ID stand in for Modal's."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.app, function = modal_app()
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str = "slm-ocr-test",
+        app_id: str = APP_ID,
+    ) -> None:
+        self.app, function = modal_app(name)
+        self.waiting: Callable[[], None] = lambda: None
         self.running = False
         self.events: list[str] = []
         self.entering: Callable[[], None] = lambda: None
@@ -640,8 +662,8 @@ class EngineRun:
         self.list_failure: Exception | None = None
         self.listed: list[AppRow] | None = None
 
-        def app_id(app: modal.App) -> str:
-            return APP_ID
+        def its_id(app: modal.App) -> str:
+            return app_id
 
         @contextmanager
         def run() -> Generator[modal.App]:
@@ -660,7 +682,7 @@ class EngineRun:
             self.events.append("left")
 
         # The client's ID is a property that only a run sets.
-        monkeypatch.setattr(modal.App, "app_id", property(app_id))
+        monkeypatch.setattr(modal.App, "app_id", property(its_id))
         monkeypatch.setattr(self.app, "run", run)
         monkeypatch.setattr(function, "get_web_url", lambda: "https://served.modal.run")
 
@@ -680,9 +702,19 @@ class EngineRun:
         state = "ephemeral" if self.running else "stopped"
         return [AppRow(APP_ID, "slm-ocr-test", state, "0")]
 
-    def launch(self, ledger: Path, at: Time, out: io.StringIO) -> str:
-        app = ModalApp(
-            self.app, [ENGINE], listing=self.rows, stop=self.stop, sleep=at.sleep
+    def launch(
+        self, ledger: Path, at: Time, out: io.StringIO, *, default_list: bool = False
+    ) -> str:
+        def sleep(seconds: float) -> None:
+            self.waiting()
+            at.sleep(seconds)
+
+        app = (
+            ModalApp(self.app, [ENGINE], stop=self.stop, sleep=sleep)
+            if default_list
+            else ModalApp(
+                self.app, [ENGINE], listing=self.rows, stop=self.stop, sleep=sleep
+            )
         )
         try:
             return launch(
@@ -754,6 +786,33 @@ def test_an_engine_app_whose_exit_fails_and_is_then_stopped_is_ended(
     assert session.ended is not None
 
 
+def test_an_engine_app_is_stopped_by_its_id_with_modal_s_own_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An app built as a command would build it, with no stop given."""
+    stopped: list[str] = []
+
+    class Found:
+        def __init__(self, app_id: str) -> None:
+            self.app_id = app_id
+
+        def stop(self) -> None:
+            stopped.append(self.app_id)
+
+    monkeypatch.setattr(modal.App, "lookup", Found)
+    engine, at = EngineRun(monkeypatch), Time()
+    engine.leaving = raising(ConnectionError("lost"))
+    app = ModalApp(engine.app, [ENGINE], listing=lambda: [], sleep=at.sleep)
+    session = Admitted(
+        "one", at.clock(), say=lambda line: None, hold_interrupts=lambda: None
+    )
+
+    with app.run(session):
+        pass
+
+    assert stopped == [APP_ID]
+
+
 @pytest.mark.parametrize("state", ["ephemeral", "stopping...", "disabled"])
 def test_an_engine_app_the_list_does_not_show_stopped_stays_open(
     ledger: Path, monkeypatch: pytest.MonkeyPatch, state: str
@@ -810,16 +869,20 @@ def test_an_error_while_an_engine_starts_is_recorded_as_ended(
     assert "did not start" in out.getvalue()
 
 
+@pytest.mark.parametrize("state", ["ephemeral", "initializing...", "stopping..."])
 @pytest.mark.parametrize(
     "starting", [raising(RuntimeError("lost")), ctrl_c], ids=["error", "interrupt"]
 )
 def test_a_start_that_leaves_an_app_listed_stays_open(
-    ledger: Path, monkeypatch: pytest.MonkeyPatch, starting: Callable[[], None]
+    ledger: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    starting: Callable[[], None],
+    state: str,
 ) -> None:
     engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
     engine.entering = starting
-    # Its ID is not known, so any ephemeral app of the name may be it.
-    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "ephemeral", "1")]
+    # Its ID is not known, so any such app of the name may be it.
+    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", state, "1")]
 
     with pytest.raises(NotStoppedError):
         engine.launch(ledger, at, out)
@@ -840,6 +903,117 @@ def test_another_app_s_row_does_not_keep_a_failed_start_open(
 
     [session] = read_ledger(ledger).sessions
     assert session.ended == NOW
+
+
+def once(action: Callable[[], None]) -> Callable[[], None]:
+    """``action``, the first time it is asked for alone."""
+    done: list[bool] = []
+
+    def act() -> None:
+        if not done:
+            done.append(True)
+            action()
+
+    return act
+
+
+def test_a_ctrl_c_after_a_failed_start_does_not_record_a_listed_app_as_ended(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error is no signal, so nothing before the reading of the list has held
+    the signals."""
+    engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
+    engine.entering = raising(RuntimeError("image build failed"))
+    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "ephemeral", "1")]
+    engine.waiting = once(ctrl_c)
+
+    with pytest.raises(NotStoppedError):
+        engine.launch(ledger, at, out)
+
+    assert_left_open(ledger, out, "uv run modal app stop <the ID in the app list>")
+
+
+def test_a_ctrl_c_after_a_failed_start_does_not_cut_the_confirmation_short(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, at = EngineRun(monkeypatch), Time()
+    engine.entering = raising(RuntimeError("image build failed"))
+    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "stopping...", "1")]
+
+    def interrupted() -> None:
+        # The app has stopped by the next read of the list.
+        engine.listed = None
+        ctrl_c()
+
+    engine.waiting = once(interrupted)
+
+    with pytest.raises(RuntimeError, match="image build failed"):
+        engine.launch(ledger, at, io.StringIO())
+
+    [session] = read_ledger(ledger).sessions
+    assert session.ended is not None
+
+
+class Cut(BaseException):
+    """What is no ``Exception``, and so is not tried again."""
+
+
+def test_a_confirmation_that_is_cut_short_stays_open(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
+
+    def cut() -> list[AppRow]:
+        raise Cut
+
+    engine.rows = cut
+
+    with pytest.raises(NotStoppedError):
+        engine.launch(ledger, at, out)
+
+    assert_left_open(ledger, out)
+
+
+def test_an_engine_app_is_confirmed_from_modal_s_own_app_list(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An app built as a command would build it, with no list given: Modal's
+    command line is read, here the pinned client's with its connection
+    replaced."""
+    monkeypatch.setattr(session_module, "MODAL_CLI", (sys.executable, str(STUB_CLI)))
+    engine = EngineRun(monkeypatch, "slm-ocr-sglang-glm-ocr", "ap-running")
+    at, out = Time(), io.StringIO()
+
+    with pytest.raises(NotStoppedError):
+        engine.launch(ledger, at, out, default_list=True)
+
+    assert "ap-running slm-ocr-sglang-glm-ocr ephemeral" in out.getvalue()
+
+
+@pytest.mark.parametrize("name", ["weights-download", None], ids=["other", "none"])
+def test_an_app_whose_end_could_not_be_confirmed_is_refused(name: str | None) -> None:
+    """The app list is read for this project's names alone, so another app would
+    always be taken for stopped."""
+    app = modal.App(name)
+    app.function(serialized=True, name="serve")(serve)
+
+    with pytest.raises(RefusedError, match="slm-ocr-"):
+        ModalApp(app, [ENGINE])
+
+
+def test_what_modal_said_is_not_chained_to_the_error(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that lets the error through must not print it."""
+    engine, at = EngineRun(monkeypatch), Time()
+    engine.entering = raising(RuntimeError("someone's workspace"))
+    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "ephemeral", "1")]
+
+    with pytest.raises(NotStoppedError) as stopped:
+        engine.launch(ledger, at, io.StringIO())
+
+    printed = "".join(traceback.format_exception(stopped.value))
+    assert "someone" not in printed
 
 
 def test_an_interrupt_while_an_engine_starts_is_recorded_as_ended(

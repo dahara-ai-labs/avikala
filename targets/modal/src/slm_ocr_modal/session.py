@@ -110,7 +110,7 @@ class AppRow:
     tasks: str
 
 
-def list_apps(cli: Sequence[str] = MODAL_CLI) -> list[AppRow]:
+def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
     """This project's apps, as ``modal app list`` has them."""
     # Without what makes the client colour its JSON, which then cannot be read.
     environment = {
@@ -119,7 +119,7 @@ def list_apps(cli: Sequence[str] = MODAL_CLI) -> list[AppRow]:
         if name not in ("FORCE_COLOR", "TTY_COMPATIBLE")
     }
     done = subprocess.run(  # noqa: S603 - a fixed command
-        [*cli, "app", "list", "--json"],
+        [*(cli or MODAL_CLI), "app", "list", "--json"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -228,12 +228,12 @@ class ModalApp:
         app: modal.App,
         functions: Sequence[FunctionResources],
         *,
-        listing: Callable[[], Sequence[AppRow]] = list_apps,
+        listing: Callable[[], Sequence[AppRow]] | None = None,
         stop: Callable[[str], object] | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """``listing``, ``stop`` (by the app's ID) and ``sleep`` are what ``run``
-        ends a session with."""
+        ends a session with: Modal's app list and stop, unless given."""
         self._listing = listing
         self._stop_by_id = stop
         self._sleep = sleep
@@ -243,7 +243,15 @@ class ModalApp:
         self._check()
 
     def _check(self) -> None:
-        """Refuse an app that holds anything ``functions`` does not price."""
+        """Refuse an app that holds anything ``functions`` does not price, or
+        whose end could not be confirmed."""
+        # The app list is read for these names alone, so another app would
+        # always be taken for stopped.
+        if not self.name.startswith(APP_PREFIX):
+            raise RefusedError(
+                f"the app is named {self.name!r}; a session's end is confirmed "
+                f"from the apps whose names start with {APP_PREFIX!r}"
+            )
         registered, classes = _registered(self._app)
         if classes:
             raise RefusedError(
@@ -283,14 +291,23 @@ class ModalApp:
                 yield urls
         finally:
             session.hold_interrupts()
-            confirmation = confirm_stopped(
-                self._listing,
-                lambda row: may_be_running(row, self.name, app_id),
-                session.say,
-                self._sleep,
-            )
-            if not confirmation.stopped:
-                raise not_stopped(self.name, app_id or "<the ID in the app list>")
+            # Not stopped unless the list says so: the launcher records the end
+            # for anything but this error, so what cuts the reading short must
+            # not read as stopped.
+            stopped = False
+            try:
+                stopped = confirm_stopped(
+                    self._listing or list_apps,
+                    lambda row: may_be_running(row, self.name, app_id),
+                    session.say,
+                    self._sleep,
+                ).stopped
+            finally:
+                if not stopped:
+                    # Not chained: what Modal answered can name the workspace.
+                    raise not_stopped(
+                        self.name, app_id or "<the ID in the app list>"
+                    ) from None
 
     @contextmanager
     def running(self) -> Generator[list[str]]:

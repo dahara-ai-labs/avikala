@@ -57,7 +57,7 @@ The limit runs from when the start is asked for, so a slow start shortens the ti
 
 SIGTERM and SIGHUP take the same path as Ctrl-C. After the first of the three, and once the launcher has begun to stop the app, a further one is dropped, so that it does not cut the stop short; end a launcher whose stop hangs with `kill -9`. One that is ignored, as under `nohup`, stays ignored. Windows has no SIGHUP, and ending a process from outside it there runs none of this.
 
-A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. If that cannot be confirmed, the list cannot be read or a start failed with an app still listed, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero.
+A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. If that cannot be confirmed, because the list cannot be read or still shows the app, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero. A session whose app could not be stopped by its ID stays open too, even if the list then shows it stopped.
 
 A launcher that is killed (SIGKILL), or whose machine stops, leaves its session open in the ledger. Its app is ephemeral, which Modal ties to the launching client, so Modal should stop it; this has not been observed on Modal yet, so check with `uv run modal app list`.
 
@@ -197,7 +197,7 @@ In both, the session is in the ledger before the app starts. Each has a Dict of 
 
 #### The exit status
 
-The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. So does every deploy that fails before it publishes anything, such as one whose image does not build: nothing is deployed when a deployed session starts, so there is nothing to find. The command then says so: check `uv run modal app list` after a few minutes, and if it shows no deployed `slm-ocr-target`, end the session with `just modal-spend --end-session <session>`.
+The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. So does every deploy that fails before it publishes anything, such as one whose image does not build: nothing is deployed when a deployed session starts, so there is nothing to find. The command then says so: check `uv run modal app list` after a few minutes. If every `slm-ocr-target` row is `stopped`, or there is none, end the session with `just modal-spend --end-session <session>`; otherwise first stop it with `uv run modal app stop slm-ocr-target`, as a deployed app can still start a billed container until it is stopped.
 
 A Dict that cannot be deleted, the session's own or an earlier one's, or Dicts that cannot be listed, also make it exit with 1; an app confirmed stopped is recorded as ended all the same.
 
@@ -250,7 +250,7 @@ What only Modal can show is left to tasks 6.7 and 6.8: its image builder, proxy 
 | --- | --- |
 | `just modal-spend --create-ledger` | Creates an empty ledger. An existing one is left as it is. |
 | `just modal-spend --outside-spend 1.50` | Records what this month has cost outside the ledger's sessions, for the `ledger` reader. |
-| `just modal-spend --end-session <id>` | Records that an open session has ended, at its limit if that has passed. Use it for a session whose launcher was killed, once `uv run modal app list` shows its app stopped. |
+| `just modal-spend --end-session <id>` | Records that an open session ended now, so that its ceiling counts for 24 hours more: its app may have run until now, and the billing data may not hold it yet. It does this whatever the budget settings are. Use it once `uv run modal app list` shows the session's app stopped. For a session open past its limit, check Modal's billing too, and with the `ledger` reader add what passed the ceiling to `--outside-spend`. |
 
 An open session is counted, with the `billing` reader in every month, until it is ended.
 
