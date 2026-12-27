@@ -95,7 +95,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Open the app in a browser, to read documents on this "
         "computer. A DOCUMENT is taken in and read; with --result it is shown "
         "beside that result instead. The app is served to this computer alone, and "
-        "no document leaves it.",
+        "nothing of a document goes anywhere but to the engine.",
         epilog=f"The engine's headers are read from {HEADERS_VARIABLE}, as "
         "`slm-ocr parse` reads them.",
         allow_abbrev=False,

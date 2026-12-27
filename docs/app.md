@@ -2,44 +2,75 @@
 
 `slm-ocr app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/app/) (`slm_ocr_app`) and is being built in [milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
-**What it does today:** it shows a **document** beside what was read on it: one you give it with its result, or a sample. It does not read a document itself yet, and it does not yet mark sums and doubtful places, correct or download anything; those follow, task by task.
+**What it does today:** you drop a **document** on it, it reads it with your **engine**, and you watch it being read: the page on the left, what was read on the right. It also shows a document beside a result you already have, and the samples. It does not yet mark sums and doubtful places, correct or download anything; those follow, task by task.
 
 ## Running it
 
 It needs [uv](https://docs.astral.sh/uv/) and a checkout of the [repository](https://github.com/daharalabs/slm-ocr-pipeline); no package is published. It does not need Node.
 
+To read documents it needs the layout model's weights and an engine. On a Mac with Apple silicon:
+
 ```sh
-uv run slm-ocr app                                        # the samples
-uv run slm-ocr app statement.pdf --result statement.json  # a document and its result
+uv run slm-ocr models fetch      # the layout model, once
+just mac-engine glm-ocr          # in a terminal of its own: the engine
+uv run slm-ocr app               # then drop a document on the page
+```
+
+[Try it on a Mac](pipeline.md#try-it-on-a-mac) says what the engine needs and downloads. Any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
+
+```sh
+uv run slm-ocr app statement.pdf                          # read this one
+uv run slm-ocr app statement.pdf --result statement.json  # show a result you have
+uv run slm-ocr app --forget                               # keep nothing
 ```
 
 It listens on a free port of `127.0.0.1`, opens your browser and prints the address. Ctrl-C stops it.
 
 | Option | Variable | What it does |
 | --- | --- | --- |
-| `DOCUMENT --result RESULT.json` | | Open a PDF, PNG or JPEG beside its [`result.v1`](contract.md), as [`slm-ocr parse`](pipeline.md) or a target made it. The two go together. |
+| `DOCUMENT` | | Take in a PDF, PNG or JPEG and read it, as dropping it on the page does. |
+| `DOCUMENT --result RESULT.json` | | Show the document beside a [`result.v1`](contract.md) of it, as [`slm-ocr parse`](pipeline.md) or a target made it. Nothing is read or kept. |
+| `--forget` | | Keep what is taken in only until the app stops, in a temporary folder that it then removes. |
 | `--port N` | | Listen on this port instead of a free one. |
 | `--no-open` | | Open no browser; only say where the app is. |
 | `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens. |
 | `--remote-engine` | | Allow an engine on another computer. |
-| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). |
+| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). No flag takes them, as others on the computer can read a command line. |
+
+What a document is read with are the settings of [`slm-ocr parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `slm-ocr app --help`. The model's name is by default the one `just mac-engine` serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MiB.
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken or a file it was given is not there, and 2 for a wrong command line or variable.
 
-## A document and its result
+## Reading a document
 
-To make a result and look at it, with an engine running and the layout model fetched ([the pipeline](pipeline.md)):
+Drop a file anywhere on the page, or choose one. A file that is too large, has too many pages, needs a password, is empty or is not a PDF, PNG or JPEG is refused at once, with the reason.
+
+The pages appear in the strip as soon as the document is opened, as blank sheets. A page shows its picture and the outlines of its parts once layout detection has found them, and the text fills in part by part. Pages finish in any order, each in its own place, and what you are looking at does not move as text arrives. A reading says which page it is at and has a button to stop it.
+
+One document is read at a time. Another waits its turn and says which is being read. Closing the tab does not stop a reading; reloading the page shows it where it is. Stopping the app does stop it: the next start shows it as stopped, with what had been read. A reading that was stopped, or that failed, keeps every page already read, says that it is not finished, and can be read again from the start. Reading again takes the place of what was read before once it has something to show.
+
+A reading that cannot run says why and what to do: no engine is running, the engine does not answer or stopped part-way, it serves another model than the profile names, or the layout model's weights are not there.
+
+## What is kept
+
+The documents you give it, and what was read on them, are kept in `SLM_OCR_APP_DIR`, or `~/.local/share/slm-ocr/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder: a document that one is reading is left alone by the other.
+
+With `--forget` they are kept in a temporary folder, which is removed when the app stops. A process that is killed outright cannot remove it.
+
+## A result you already have
 
 ```sh
 uv run slm-ocr parse statement.pdf --engine-url http://127.0.0.1:18080 -o statement.json
 uv run slm-ocr app statement.pdf --result statement.json
 ```
 
-The browser opens at the document. The page is on the left and what was read on the right. Choosing a part on either side, by pointer or by keyboard, marks it on both and brings the other into view; the arrow keys go from part to part, and Escape lets go. A part that was not read says why, with that part of the page enlarged beside it. On a narrow screen the two sides are two tabs.
+The browser opens at the document. Nothing of either file is copied or kept: the app reads them where they are. It is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
+
+## Looking at it
+
+Choosing a part on either side, by pointer or by keyboard, marks it on both and brings the other into view; the arrow keys go from part to part, and Escape lets go. A part that was not read says why, with that part of the page enlarged beside it. On a narrow screen the two sides are two tabs.
 
 What was read is shown as text, never as markup. A table and a formula are shown as their source for now, a page read whole as one block, and a character that would reorder the text as a mark.
-
-Nothing of either file is copied or kept: the app reads them where they are. A document or result is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
 
 If the app is stopped, the page it opened says so, keeps what it shows and how far you had come, and says how to go on: start the app again and open the address it prints, which has a new key.
 
@@ -60,9 +91,9 @@ Measured on an Apple M6 with macOS 27.3.1, Python 3.12.16 and Pillow 13.0.0, the
 
 ## What leaves your computer
 
-The one host the app contacts is the engine. It asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect. The headers of `SLM_OCR_ENGINE_HEADERS`, which can hold a secret, go only to an engine that you named: where you named none, whatever listens at the default address gets no header, and the app says in one line that they are not sent. The page loads nothing from anywhere but the app: the typefaces and the one library it uses are part of the package. It checks for no update and sends no usage figures.
+The one host the app contacts is the engine. As the page opens it asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect; to read a document it asks which models the engine serves and sends it pictures of the document's parts, or of its pages where a page is read whole. The headers of `SLM_OCR_ENGINE_HEADERS`, which can hold a secret, go only to an engine that you named, and only the server and the process that reads hold them: where you named none, whatever listens at the default address gets no header, and the app says in one line that they are not sent. The page loads nothing from anywhere but the app: the typefaces and the one library it uses are part of the package. It checks for no update and sends no usage figures.
 
-An engine that is not on your computer, by `localhost` or a loopback address, is refused unless you give `--remote-engine`, and then the page names it all the time: pictures of the regions of a document that the app reads go there. A document opened with its result, and a sample, are not read again, and nothing of them goes anywhere. Opening the page asks such an engine once whether it is ready, and the page does not ask again by itself, since each request can start a machine that was stopped to save money.
+An engine that is not on your computer, by `localhost` or a loopback address, is refused unless you give `--remote-engine`, and then the page names it all the time, beside each document it reads or has read: pictures of its regions go there. A document opened with its result, and a sample, are not read, and nothing of them goes anywhere. Opening the page asks such an engine once whether it is ready, and the page does not ask again by itself, since each request can start a machine that was stopped to save money.
 
 ## Who else can reach it
 
@@ -83,14 +114,14 @@ Every answer carries a content security policy that lets the page load only the 
 
 ## Documents are opened apart
 
-The server never decodes a document. That is done in processes of their own, one of which draws the pictures of the pages. They cap themselves as the [document check](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) do, serve one document each, have a time limit for each request and a bound on each answer, and are ended and replaced when they pass one, crash, send what is not an answer or are refused memory. A document can fail, but cannot stop the app. macOS refuses the cap on address space, so on a Mac the time limits are what holds.
+The server never decodes a document. That is done in processes of their own: one draws the pictures of the pages, and each reading has one. They cap themselves as the [document check](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) do, serve one document each, have time limits and a bound on what they send, and are ended when they pass one, crash, send what is not an answer or are refused memory. A reading that ends so is shown as not finished, and the next one starts with a new process. A document can fail, but cannot stop the app. macOS refuses the cap on address space, so on a Mac the time limits are what holds.
 
 ## Changing it
 
 The files in `clients/app/src/slm_ocr_app/web/` are the files the browser runs: plain JavaScript modules and CSS, with no build step. Their types are written as JSDoc.
 
 - `just check-app` checks types (TypeScript), format and lint (Biome) and runs Node's tests. It needs [Node.js](https://nodejs.org/) 22 or later.
-- `just app-browsers` downloads the browsers for the tests, and `just test-app` runs all of the app's tests, in Chromium, WebKit and Firefox. `SLM_OCR_APP_BROWSERS` names fewer. Screenshots of each state, in both themes and at three widths, the browser's traces and a drawing of any box that does not fit are written to `clients/app/test-results/`. The accessibility check there uses [axe-core](https://github.com/dequelabs/axe-core) (MPL-2.0, unmodified, in tests only), which `just check-app` installs.
+- `just app-browsers` downloads the browsers for the tests, and `just test-app` runs all of the app's tests, in Chromium, WebKit and Firefox. `SLM_OCR_APP_BROWSERS` names fewer. Those that read documents use the layout model's weights and are skipped without them; the engine is always a stand-in. `just test-app-loopback` reads one in a network namespace with only a loopback interface, on Linux. Screenshots of each state, in both themes and at three widths, the browser's traces and a drawing of any box that does not fit are written to `clients/app/test-results/`. The accessibility check there uses [axe-core](https://github.com/dequelabs/axe-core) (MPL-2.0, unmodified, in tests only), which `just check-app` installs.
 - The shapes of the interface are the models of `slm_ocr_app.shapes`; the browser's types of them are in `web/types.js`, and the sample recordings are held to both. A recording is a folder with `document.json`, `pages/1.json` and so on, and a picture beside each page.
 - `vendor/` and `fonts/` hold files of the packages that [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) names, byte for byte. To take a new version, change it in `package.json`, run `npm install --ignore-scripts` in `clients/app/`, copy the files again and update `NOTICE`; a test fails until they agree.
 
