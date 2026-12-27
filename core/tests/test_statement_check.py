@@ -415,8 +415,10 @@ def test_the_summary_is_short_and_says_what_sums_cannot_find() -> None:
         "statement: 1 account, 8 transaction lines",
         "running balances: 7 hold, 1 does not add up, 0 could not be judged",
         "closing balance: 1 holds",
+        "not checked, as none was found: total of money in, total of money out",
         "Sums do not find two faults that cancel out, nor a wrong date or "
-        "description. This is not accounting advice.",
+        "description, and no finding does not mean that the statement is right. "
+        "This is not accounting advice.",
     ]
 
 

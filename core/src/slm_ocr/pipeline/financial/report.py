@@ -47,6 +47,9 @@ class Why(StrEnum):
     TOTAL_ROW = "row_that_may_be_a_total"
     ANOTHER_ACCOUNT = "perhaps_another_account"
     BALANCES_HOLD = "total_differs_while_balances_hold"
+    SOMETHING_ELSE = "perhaps_of_something_else"
+    LISTED_APART = "perhaps_listed_twice"
+    NO_MARK = "a_mark_is_missing"
 
 
 WHY_NOT = {
@@ -64,6 +67,9 @@ WHY_NOT = {
     Why.AMBIGUOUS: "the balances add up under more than one reading of its columns",
     Why.TOTAL_ROW: "a row that may be a total stands between",
     Why.ANOTHER_ACCOUNT: "what follows may be of another account",
+    Why.SOMETHING_ELSE: "it differs, and may be a figure of something else",
+    Why.LISTED_APART: "a later list may show the same money again",
+    Why.NO_MARK: "a figure has no mark of its side, where others have one",
     Why.BALANCES_HOLD: "it differs while the balances add up, so it may be the total "
     "of something else",
 }
@@ -149,7 +155,8 @@ class StatementReport(_Model):
 
 LIMITS = (
     "Sums do not find two faults that cancel out, nor a wrong date or "
-    "description. This is not accounting advice."
+    "description, and no finding does not mean that the statement is right. This "
+    "is not accounting advice."
 )
 
 _NAMES = {
@@ -158,6 +165,12 @@ _NAMES = {
     Rule.PAGE_CARRY: "carried between pages",
     Rule.TOTAL_IN: "stated total of money in",
     Rule.TOTAL_OUT: "stated total of money out",
+}
+# What a statement often states, and a reader expects to have been checked.
+_SOUGHT = {
+    Rule.CLOSING_BALANCE: "closing balance",
+    Rule.TOTAL_IN: "total of money in",
+    Rule.TOTAL_OUT: "total of money out",
 }
 
 
@@ -217,6 +230,9 @@ def summary_lines(report: StatementReport) -> list[str]:
         for rule, name in _NAMES.items()
         if rule in by_rule
     )
+    checked = {made.rule for made in report.checks}
+    if unfound := [name for rule, name in _SOUGHT.items() if rule not in checked]:
+        said.append(f"not checked, as none was found: {', '.join(unfound)}")
     whys = Counter(made.why_not for made in report.checks if made.why_not)
     said += (f"could not be judged: {why} ({number})" for why, number in whys.items())
     if report.not_read:

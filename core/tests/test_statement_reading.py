@@ -871,11 +871,14 @@ def test_balances_with_their_side_in_a_column_of_its_own(headings: list[str]) ->
 
 
 @pytest.mark.parametrize(
-    ("date", "placed"),
-    [("28.02.", Rule.RUNNING_BALANCE), ("31.03.", Rule.CLOSING_BALANCE)],
+    ("date", "placed", "slip"),
+    [
+        ("28.02.", Rule.RUNNING_BALANCE, "109,00"),
+        ("31.03.", Rule.CLOSING_BALANCE, "91,00"),
+    ],
 )
 def test_one_balance_on_a_date_before_or_after_every_line(
-    date: str, placed: Rule
+    date: str, placed: Rule, slip: str
 ) -> None:
     def statement(stated: str) -> StatementReport:
         return check(
@@ -893,7 +896,9 @@ def test_one_balance_on_a_date_before_or_after_every_line(
 
     right = "100,00" if placed is Rule.RUNNING_BALANCE else "97,00"
     assert statement(right).findings == ()
-    assert [found.rule for found in statement("5,00").findings] == [placed]
+    assert [found.rule for found in statement(slip).findings] == [placed]
+    # One date alone does not say what a balance far from the lines is.
+    assert statement("5,00").findings == ()
 
 
 @pytest.mark.parametrize(

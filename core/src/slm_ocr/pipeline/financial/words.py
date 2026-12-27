@@ -59,13 +59,35 @@ PENDING = re.compile(
     r"|\bpróxim",
     re.IGNORECASE,
 )
-# A heading over a kind of transaction, which starts no other account.
-SECTION = re.compile(
+# A heading over a kind of transaction, or over the statement's own summary: the
+# figures under it are still the account's.
+OWN_HEADING = re.compile(
     r"\b(?:payments?|purchases?|credits?|debits?|deposits?|withdrawals?|fees?"
     r"|interest|charges?|checks?|transactions?|activity|history|details?"
-    r"|continued|suite|umsätze|zahlungen|entgelte|opérations|paiements|achats)\b",
+    r"|summary|balances?|statement|account|overview|umsätze|zahlungen|entgelte"
+    r"|übersicht|opérations|relevé|résumé|achats|movimientos|extracto)\b"
+    r"|auszug\b",
     re.IGNORECASE,
 )
+# A heading over something else that a bank prints beside the account.
+OTHER_HEADING = re.compile(
+    r"\b(?:rewards?|points|miles|cashback|loyalty|savings? (?:pot|goal)|pot|isa|loan"
+    r"|mortgage|invest\w*|pension|insurance|bonus)\b",
+    re.IGNORECASE,
+)
+# A heading that names an account, and so no other thing.
+NAMES_AN_ACCOUNT = re.compile(
+    r"\b(?:account|statement|compte|cuenta|conta|conto|rekening)\b|konto",
+    re.IGNORECASE,
+)
+# A heading that only goes on with the one before.
+CONTINUED = re.compile(
+    r"\bcontinued\b|\bcont(?:'d|\.)|\bcontinuation\b|\(suite\)|\bfortsetzung\b"
+    r"|\bcontinuación\b|\bvervolg\b",
+    re.IGNORECASE,
+)
+# Words that state a balance and do not say that it opens or closes the account.
+VAGUE_BALANCE = re.compile(r"\bstatement balance\b|\btotal (?:amount )?dues?\b")
 # A balance that is not the account's, so that its column is left alone.
 NOT_THE_BALANCE = re.compile(r"\b(?:available|average|minimum|disponible|verfügbar)\b")
 # Headings of tables whose balances do not follow from one amount a line.
@@ -123,7 +145,7 @@ CARRY = (
     r"|(?:zwischen)?saldo|solde"
 )
 CLOSING = (
-    r"(?:closing|ending|end|new|final|current)(?: statement)? bal(?:ance)?"
+    r"(?:closing|ending|end|new|final)(?: statement)? bal(?:ance)?"
     r"|statement balance|total (?:amount )?dues?"
     r"|balance at (?:the )?(?:end|close)(?: of (?:the )?period)?"
     r"|(?:(?:dein|ihr) )?(?:neuer|end|schluss) ?(?:konto)?(?:stand|saldo)"

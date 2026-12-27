@@ -160,6 +160,12 @@ class StatedBalance:
     place: Place
     row: int | None = None
     column: int | None = None
+    tied: bool = True
+    """It can be of no account or thing but the one it is given to."""
+
+    vague: bool = False
+    """Its words do not say for certain that it opens or closes the account, as
+    a balance on a date does not."""
 
 
 @dataclass(frozen=True)
@@ -172,7 +178,13 @@ class StatedTotal:
     table: int | None = None
     row: int | None = None
     column: int | None = None
-    """From 0."""
+    """The column of the lines' table that it is the total of, from 0; ``None``
+    for one stated apart, which its words place."""
+
+    stated_column: int | None = None
+    """Where it is written, from 1."""
+
+    tied: bool = True
 
 
 @dataclass
@@ -350,6 +362,22 @@ class _Dated:
     balance: Balance
     place: Place
     account: Account
+    tied: bool
+
+    def stated(self, which: Stated, *, vague: bool) -> StatedBalance:
+        return StatedBalance(
+            which, self.balance, self.place, tied=self.tied, vague=vague
+        )
+
+
+def _kind_of_heading(text: str) -> str:
+    """``own`` for a heading of the statement's own, ``other`` for one of
+    something beside it, and ``unknown`` for any other."""
+    line = text[:_MAX_TEXT_LINE]
+    named = bool(words.NAMES_AN_ACCOUNT.search(line))
+    if words.OTHER_HEADING.search(line) and not named:
+        return "other"
+    return "own" if named or words.OWN_HEADING.search(line) else "unknown"
 
 
 def _side_of_lines(date: tuple[int, int, int], account: Account) -> Stated | None:
@@ -380,6 +408,15 @@ class _Reader:
         self.dated: list[_Dated] = []
         self.headings: set[str] = set()
         self.boundary = False
+        self.headed = False
+        """A heading has been read; the first is the document's title."""
+
+        self.apart = False
+        """The last heading was of something else, or of no known thing."""
+
+        self.box_apart = False
+        """The table being read is headed as something else."""
+
         self.pending = False
         """The last heading was over transactions still to come."""
 
@@ -427,19 +464,27 @@ class _Reader:
             self.reading.card = True
 
     def heading(self, text: str) -> None:
-        """A heading that may name another account: one not met before, as a
-        page's repeated one is, and over no kind of transaction."""
-        self.pending = bool(words.PENDING.search(text[:_MAX_TEXT_LINE]))
-        if self.pending or words.SECTION.search(text[:_MAX_TEXT_LINE]):
+        """A heading: it may start a part of the document that is of something
+        else, or name another account."""
+        line = text[:_MAX_TEXT_LINE]
+        self.pending = bool(words.PENDING.search(line))
+        if self.pending or words.CONTINUED.search(line):
             return
-        name = words.normalised(text[:_MAX_TEXT_LINE])
-        if name and name not in self.headings and len(self.headings) < _MAX_STATED:
-            self.headings.add(name)
-            self.boundary = True
+        name = words.normalised(line)
+        # One met before is a page's repeated one.
+        if not name or name in self.headings or len(self.headings) >= _MAX_STATED:
+            return
+        self.headings.add(name)
+        self.boundary = True
+        kind = _kind_of_heading(line)
+        self.apart = kind == "other" or (kind == "unknown" and self.headed)
+        self.headed = True
 
     def text(self, place: Place, text: str, *, heading: bool) -> None:
         self.note(text)
-        if heading:
+        # A line of a few words over a box heads it, however it was taken.
+        short = len(text) <= 60 and "\n" not in text and not any(map(str.isdigit, text))
+        if heading or (short and _kind_of_heading(text) == "other"):
             self.heading(text)
         for line in text.split("\n"):
             if len(line) <= _MAX_TEXT_LINE and (
@@ -456,7 +501,7 @@ class _Reader:
             if label is _Label.DATED:
                 self.on_date(written[1], written[0], place)
             else:
-                self.stated(label, written[0], place)
+                self.stated(label, written[0], place, under=written[1])
 
     def stated(
         self,
@@ -465,6 +510,8 @@ class _Reader:
         place: Place,
         row: int | None = None,
         column: int | None = None,
+        *,
+        under: str = "",
     ) -> None:
         """A figure that the text or a summary states under a label."""
         amount = read_amount(written, self.mark)
@@ -474,16 +521,19 @@ class _Reader:
             return
         self.reading.figures.append(written)
         balance = _balance_of(amount)
+        tied = not (self.apart or self.box_apart)
+        vague = bool(words.VAGUE_BALANCE.search(words.normalised(under)))
         if label is _Label.OPENING:
-            self.opening(balance)
+            if tied:
+                self.opening(balance)
             self.account.stated.append(
-                StatedBalance(Stated.OPENING, balance, place, row, column)
+                StatedBalance(Stated.OPENING, balance, place, row, column, tied, vague)
             )
         elif label is _Label.CLOSING:
             if self.account.lines:
                 self.account.ended = True
             self.account.stated.append(
-                StatedBalance(Stated.CLOSING, balance, place, row, column)
+                StatedBalance(Stated.CLOSING, balance, place, row, column, tied, vague)
             )
         elif label is _Label.CARRY:
             self.add(
@@ -504,7 +554,8 @@ class _Reader:
                     abs(amount.value),
                     place,
                     row=row,
-                    column=column,
+                    stated_column=column,
+                    tied=tied,
                 )
             )
 
@@ -515,7 +566,10 @@ class _Reader:
         amount = read_amount(written, self.mark)
         if date and amount and len(self.dated) < _MAX_STATED:
             self.reading.figures.append(written)
-            self.dated.append(_Dated(date, _balance_of(amount), place, self.account))
+            tied = not (self.apart or self.box_apart)
+            self.dated.append(
+                _Dated(date, _balance_of(amount), place, self.account, tied)
+            )
 
     def place_dated(self) -> None:
         """Of the balances an account states for two dates or more, the earliest
@@ -527,19 +581,21 @@ class _Reader:
                 continue
             if len({each.date for each in found}) < 2:
                 if which := _side_of_lines(found[0].date, account):
-                    account.stated.append(
-                        StatedBalance(which, found[0].balance, found[0].place)
-                    )
+                    # One date alone does not say what the balance is.
+                    account.stated.append(found[0].stated(which, vague=True))
                 continue
             for which, each in (
                 (Stated.OPENING, min(found, key=lambda each: each.date)),
                 (Stated.CLOSING, max(found, key=lambda each: each.date)),
             ):
-                account.stated.append(StatedBalance(which, each.balance, each.place))
+                account.stated.append(each.stated(which, vague=False))
 
     def summary(self, place: Place, table: Table, rows: list[list[Cell]]) -> None:
         """A table of labels and their figures, side by side or one under the
         other."""
+        head = [cell for cell in rows[0] if not is_blank(cell.text)] if rows else []
+        title = head[0].text if len(head) == 1 else table.caption
+        self.box_apart = _kind_of_heading(title) == "other"
         for row in rows:
             for cell in row:
                 label = _label_of(cell.text)
@@ -572,8 +628,10 @@ class _Reader:
                                 place,
                                 value.row + 1,
                                 value.column + 1,
+                                under=cell.text,
                             )
                         break
+        self.box_apart = False
 
     def table(self, place: Place, table: Table) -> None:
         rows = rows_of(table)
@@ -847,7 +905,19 @@ def read_statement(content: Sequence[Content], mark: str | None) -> Reading:
     reader.place_dated()
     for account in reader.reading.accounts:
         _set_aside(account, reader.reading.not_read)
+    _tie(reader.reading.accounts)
     return reader.reading
+
+
+def _tie(accounts: list[Account]) -> None:
+    """With more than one account, a figure stated apart can be of any."""
+    if sum(bool(account.lines) for account in accounts) <= 1:
+        return
+    for account in accounts:
+        account.stated = [replace(each, tied=False) for each in account.stated]
+        account.totals = [
+            replace(each, tied=each.table is not None) for each in account.totals
+        ]
 
 
 def _set_aside(account: Account, not_read: list[str]) -> None:

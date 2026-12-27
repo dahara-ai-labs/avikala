@@ -14,7 +14,8 @@ page 1, table p1-3, row 6: The balance does not add up: 2415.75 less 273.35 is 2
 statement: 1 account, 8 transaction lines
 running balances: 7 hold, 1 does not add up, 0 could not be judged
 closing balance: 1 holds
-Sums do not find two faults that cancel out, nor a wrong date or description. This is not accounting advice.
+not checked, as none was found: total of money in, total of money out
+Sums do not find two faults that cancel out, nor a wrong date or description, and no finding does not mean that the statement is right. This is not accounting advice.
 ```
 
 Those sentences go to standard error and the report, as JSON, to standard output unless `--output` names a file.
@@ -26,7 +27,7 @@ Those sentences go to standard error and the report, as JSON, to standard output
 | 1 | Nothing could be judged, as for a document that is not a statement, or the file cannot be read or is not a result. |
 | 2 | A wrong command line. |
 
-**No finding never means that the statement is right.** It is checked for its sums, and only for those of them that could be judged. **This is not accounting advice.** Invoices are not checked yet.
+**No finding never means that the statement is right.** It is checked for its sums, and only for those of them that could be judged. The summary says what held, what could not be judged and why, and names a closing balance or a total that it found none of, so that nothing is taken as checked that was not. **This is not accounting advice.** Invoices are not checked yet.
 
 ## What is judged a statement
 
@@ -62,6 +63,17 @@ A balance that does not follow from the line above, while the line below does no
 
 Where there is no balance between an opening and a closing one, a sum that fails cannot say which line is wrong, and the finding is at the closing balance.
 
+### Figures stated apart from the lines
+
+Statements print other money beside the account: rewards, a savings pot, a loan, the balance on the day of download. A balance or total written outside the transaction table is compared with the lines, and one that agrees **holds**. One that differs is a finding only if its words and its place tie it to this account:
+
+- the document has one account with lines;
+- it does not stand under a heading of something else, or of a kind the check does not know;
+- where the lines carry running balances that hold, the figure for the other end, stated in the same place, does not differ as well;
+- where those balances hold and its words are not certain (*statement balance*, *total due*, a balance on a single date), it is a wrong sign or digit away from what the lines give.
+
+Else it could not be judged, as something that may be of something else. A lost mark is treated alike: where balances are marked `Cr` and `Dr`, or `H` and `S`, or amounts carry a mark, and one figure has none, no sum that needs its side is judged.
+
 ## When it does not speak
 
 A false mark costs more than a missed fault. A sum is **not judged** when:
@@ -74,27 +86,26 @@ A false mark costs more than a missed fault. A sum is **not judged** when:
 - a row between may be a total: it names one, has money on both sides, has no date and no words, or is the sum of the rows above it;
 - what follows a heading, a closing balance or another opening balance may be of another account;
 - charges or payments stated apart from the lines are the size of the difference;
-- another closing balance is stated too, which may be of another account.
+- another closing balance is stated too, which may be of another account;
+- a balance stated apart may be of something else, as above;
+- with no running balances, the sum works without a later table and not with it, as when a list of direct debits shows the same money again;
+- a figure lacks the mark of its side where others have one.
 
-A statement is not judged at all when no amount shows whether a mark parts thousands or decimals, as when it is written without cents, or when it has more than 20,000 lines. Tables under a heading of *pending* transactions are left out. Failed elements, and the tables inside the text of a whole page from a single-stage recogniser, are not read and are named in `not_read`.
+A statement is not judged at all when no amount shows whether a mark parts thousands or decimals, as when it is written without cents, or when it has more than 20,000 lines. Nor, as a rule, are sections headed *Credits* and *Debits* whose amounts carry no sign, beside a table of daily balances: nothing there shows which way an amount goes. Tables under a heading of *pending* transactions are left out. Failed elements, and the tables inside the text of a whole page from a single-stage recogniser, are not read and are named in `not_read`.
 
 ## How far to trust it
 
-It has been tried only on made-up statements written as tables and paragraphs: **not a recogniser's output, and no real bank's documents**. Real statements differ, in layout, wording and in what a recogniser makes of them, and what share of them it can judge, or gets wrong, has not been measured.
+It has been tried only on made-up statements written as tables and paragraphs: **not a recogniser's output, and no real bank's documents**. They cover British, North American, European, Indian and Brazilian layouts. Real statements differ, in layout, wording and in what a recogniser makes of them. How often the check is silent on them, or wrong, has not been measured, and no rate is claimed.
 
-Three sets were written apart from the rules, of British, American, Canadian, European, Indian and Brazilian statements. Each, on its first run, had more sound statements marked than the bar of 1 in 50 allows (5 of 60, 4 of 65, 16 of 164). The rules were changed after each, and then rewritten. **They have not been run since on statements they had not met**, so no rate is claimed for yours.
+The rules were written against sets of made-up statements, sound and with planted faults, and changed for what failed on them. Sets written by someone who had not read the rules have each time found sound statements marked that the earlier sets did not. Expect that of your own documents too. The tests keep what has been learnt: on those sets no sound statement is marked and most planted faults are found.
 
-On the sets as they are now, which the rules have met, `uv run pytest core/tests/test_statement_check_sets.py --no-cov` repeats:
+It is built to prefer silence, so a fault can go by. In particular:
 
-| Set | Sound statements marked | Faults caught | Located | Statements where nothing was judged to hold |
-|---|---|---|---|---|
-| First | 0 of 60 | 263 of 310 | 222 | 2 of 60 |
-| Second | 0 of 65 | 248 of 327 | 210 | 9 of 65 |
-| Third | 0 of 164 | 702 of 819 | 606 | 8 of 164 |
+- a total that differs while every balance holds is not judged;
+- a closing balance or total under words or headings that are not known is not read, and the summary says that none was found, or that it may be of something else;
+- a mistake in a figure that no sum uses changes nothing.
 
-A statement counts as marked if it has any finding; a faulty one counts as caught if it has one, and as located if a finding is at the fault. Faults that no sum can show are left out. It also stays silent in part: 16 of the first set's, 17 of the second's and 8 of the third's sound statements had at least one sum that could not be judged.
-
-**No finding is not a sign that a statement is right.** Read the report's count of what held and what could not be judged.
+**No finding is not a sign that a statement is right.** Read what the summary says was checked, what could not be judged and what was not found.
 
 ## What sums cannot find
 

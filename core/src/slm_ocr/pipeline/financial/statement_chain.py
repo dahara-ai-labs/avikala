@@ -45,6 +45,10 @@ class Seen:
     column: int | None = None
     entry: Entry | None = None
     which: Stated | None = None
+    tied: bool = True
+    """It can be a balance of this account only."""
+
+    vague: bool = False
 
     @property
     def closing(self) -> bool:
@@ -67,6 +71,8 @@ def _seen_stated(stated: StatedBalance) -> Seen:
         row=stated.row,
         column=stated.column,
         which=stated.which,
+        tied=stated.tied,
+        vague=stated.vague,
     )
 
 
@@ -114,6 +120,9 @@ class Segment:
     lines: list[Entry]
     boundary: bool = False
     """A heading stands between its balances."""
+
+    unmarked: bool = False
+    """A figure of it lacks the mark of its side, where the others have one."""
 
     def __post_init__(self) -> None:
         self.sure = _Sums()
@@ -201,10 +210,58 @@ class Chain:
     unjudged: list[tuple[Entry, Why]] = field(default_factory=list[tuple[Entry, Why]])
 
 
+def _marks(account: Account) -> tuple[bool, set[int]]:
+    """Whether a balance with no mark has no known side, and the columns whose
+    amounts with no mark have none: where marks are the rule, or go both ways."""
+    balances = [e.balance for e in account.entries if e.balance]
+    written = [each for each in balances if each.written]
+    marked = [each.signed > 0 for each in written if each.signed is not None]
+    unsure = len(set(marked)) == 2 or 2 * len(marked) > len(written)
+    sides: dict[int, list[int]] = {}
+    for line in account.lines:
+        for figure in line.figures:
+            sides.setdefault(figure.column, []).append(figure.side)
+    columns = {
+        column
+        for column, found in sides.items()
+        if 2 * sum(map(bool, found)) > len(found)
+    }
+    return bool(marked) and unsure, columns
+
+
 def chain_of(account: Account, *, reverse: bool) -> Chain:
     chain = Chain()
-    openings = [_seen_stated(s) for s in account.balances(Stated.OPENING)]
-    closings = [_seen_stated(s) for s in account.balances(Stated.CLOSING)]
+    # Those that can be of this account only come first: they are what a
+    # balance is compared with where none holds.
+    openings, closings = (
+        sorted(map(_seen_stated, account.balances(which)), key=lambda s: not s.tied)
+        for which in (Stated.OPENING, Stated.CLOSING)
+    )
+    unsure_balance, unsure_columns = _marks(account)
+
+    def unmarked(seen: Seen) -> bool:
+        balance = seen.balance
+        in_table = seen.entry is not None
+        return (
+            in_table
+            and unsure_balance
+            and balance.signed is None
+            and bool(balance.written)
+        )
+
+    def segment(
+        starts: list[Seen], ends: list[Seen], lines: list[Entry], boundary: bool
+    ) -> Segment:
+        # A heading parts accounts only between balances of the tables.
+        between = starts[0].entry is not None and ends[0].entry is not None
+        lost = unmarked(starts[0]) or unmarked(ends[0])
+        lost |= any(
+            figure.column in unsure_columns and not figure.side
+            for line in lines
+            for figure in line.figures
+        )
+        return Segment(starts, ends, lines, boundary and between, lost)
+
     entries = account.entries[::-1] if reverse else account.entries
     before: list[Seen] = []
     pending: list[Entry] = []
@@ -230,14 +287,14 @@ def chain_of(account: Account, *, reverse: bool) -> Chain:
         end = _seen_entry(entry, entry.balance)
         starts = before or openings
         if starts:
-            chain.segments.append(Segment(starts, [end], pending, boundary))
+            chain.segments.append(segment(starts, [end], pending, boundary))
         else:
             unjudged(Why.NOT_ALL_READ if gap else Why.NOTHING_BEFORE)
         before, pending, boundary = [end], [], False
 
     starts = before or openings
     if starts and closings:
-        chain.segments.append(Segment(starts, closings, pending, boundary))
+        chain.segments.append(segment(starts, closings, pending, boundary))
     else:
         unjudged(Why.NOTHING_AFTER)
     return chain
@@ -346,7 +403,7 @@ def _score(chain: Chain, reading: Reading) -> _Scored:
     pairs: list[tuple[int, int]] = []
     undone = None
     for segment in chain.segments:
-        if not segment.lines or segment.unreadable:
+        if not segment.lines or segment.unreadable or segment.unmarked:
             continue
         outcome = reading.outcome(segment)
         if not outcome.difference:
