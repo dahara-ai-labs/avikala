@@ -408,6 +408,11 @@
     visibility: hidden;
   }
 
+  /* The boxes take presses even when unseen (pointer-events: all). */
+  .app[data-view="text"] .pagepane .boxes .hit {
+    pointer-events: none;
+  }
+
   .dock {
     grid-area: 2 / 1 / 3 / 2;
     max-height: 46dvh;

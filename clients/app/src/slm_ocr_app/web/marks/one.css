@@ -3,8 +3,14 @@
 /* "One at a time" (DESIGN.md): a list of contents, and one story after another: the
    mark as a headline, the page's own picture, and what was read right below it. */
 
+/* The view side by side is kept under this one, unseen. Its boxes take presses
+   even when unseen (pointer-events: all), so they are told not to. */
 .app[data-mode="one"] .desk {
   visibility: hidden;
+
+  .boxes .hit {
+    pointer-events: none;
+  }
 }
 
 .one-view {
@@ -14,6 +20,8 @@
 .sheet {
   grid-row: -2 / -1;
   grid-column: 1;
+  position: relative;
+  z-index: 5;
   min-height: 0;
   display: grid;
   grid-template: minmax(0, 1fr) / 316px minmax(0, 1fr);

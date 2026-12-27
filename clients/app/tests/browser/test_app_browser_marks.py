@@ -902,3 +902,28 @@ def test_on_a_phone_the_third_tab_is_one_at_a_time_and_the_page_keeps_its_side(
         expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
         assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
     _clean(tab)
+
+
+@pytest.mark.parametrize("width", [1440, 1024, 390])
+def test_nothing_of_the_other_view_takes_a_press(open_tab: Open, width: int) -> None:
+    """The view side by side is kept, hidden, under the one that is shown, and no
+    press anywhere lands in it."""
+    tab = open_tab(width=width, height=_SIZES[width])
+    with running() as app:
+        page = _open(tab, app, "statement", "&view=one")
+        expect(page.locator(".stage h2")).to_be_visible()
+        expect(page.locator(".desk .boxes g").first).to_be_attached()
+        hit = page.evaluate(
+            """() => {
+  const found = [];
+  for (let x = 5; x < innerWidth; x += 13) {
+    for (let y = 5; y < innerHeight; y += 13) {
+      const node = document.elementFromPoint(x, y);
+      if (node?.closest(".desk")) found.push(`${x},${y} ${node.localName}`);
+    }
+  }
+  return found.slice(0, 5);
+}"""
+        )
+        assert hit == []
+    _clean(tab)
