@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from enum import IntEnum
 
 from slm_ocr.pipeline.financial import words
-from slm_ocr.pipeline.financial.money import read_amount
+from slm_ocr.pipeline.financial.money import figure_of, read_amount
 from slm_ocr.pipeline.numbers import is_blank
 from slm_ocr.pipeline.table_grid import Cell, Table
 
@@ -44,9 +44,10 @@ class Columns:
 
 
 class NotAStatementTableError(Exception):
-    def __init__(self, *, schedule: bool) -> None:
+    def __init__(self, *, schedule: bool = False, quantities: bool = False) -> None:
         super().__init__()
         self.schedule = schedule
+        self.quantities = quantities
 
 
 _ROLES = {"out": Heading.OUT, "in": Heading.IN, "amount": Heading.AMOUNT}
@@ -112,7 +113,7 @@ def heading_roles(row: Sequence[Cell], mark: str | None) -> dict[int, str]:
     """The roles that the cells of a row name, if it is a row of headings."""
     # One cell across the columns names a section, not what they hold.
     section = len(row) == 1 and row[0].column_span > 1
-    if section or any(read_amount(cell.text, mark) for cell in row):
+    if section or any(read_amount(figure_of(cell), mark) for cell in row):
         return {}
     return {
         column: role
@@ -154,7 +155,7 @@ def columns_of(
     if "interest" in headings and ("principal" in headings or "capital" in headings):
         raise NotAStatementTableError(schedule=True)
     if words.NOT_A_STATEMENT.search(headings):
-        raise NotAStatementTableError(schedule=False)
+        raise NotAStatementTableError(quantities=True)
 
     def of(role: str) -> list[int]:
         return sorted(column for column, held in roles.items() if held == role)
@@ -191,7 +192,7 @@ def columns_of(
     if balance is not None and not columns:
         # A list of balances, as of each day's end, with no transaction of its
         # own.
-        raise NotAStatementTableError(schedule=False)
+        raise NotAStatementTableError
     if not columns or not (named or balance is not None):
         return None
     return Columns(
@@ -235,7 +236,7 @@ def _contents(
             if is_blank(cell.text):
                 continue
             filled[cell.column] += 1
-            money[cell.column] += is_money(cell.text, mark)
+            money[cell.column] += is_money(figure_of(cell), mark)
             side[cell.column] += _SIDE.fullmatch(cell.text.strip()) is not None
     return filled, money, side
 
@@ -278,7 +279,7 @@ def looks_like_transactions(rows: list[list[Cell]], mark: str | None) -> bool:
     dated = sum(
         any(is_date(cell.text) for cell in row)
         and any(
-            not is_date(cell.text) and read_amount(cell.text, mark) is not None
+            not is_date(cell.text) and read_amount(figure_of(cell), mark) is not None
             for cell in row
         )
         for row in rows

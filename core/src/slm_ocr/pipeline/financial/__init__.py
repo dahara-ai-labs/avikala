@@ -5,6 +5,8 @@ uses no model. ``check_statement_result`` takes a result; ``check_statement``
 takes its content (``content_of``), so that a caller can put what a person
 corrected in place of what was read. ``summary_lines`` says a report in words.
 
+Only the lines can be marked: a balance of a table that does not follow from the
+row before it and its amount. Any other figure is at most compared, as a note.
 A document that is not certainly a statement is not judged.
 """
 
@@ -19,9 +21,11 @@ from slm_ocr.pipeline.financial.report import (
     AccountFigures,
     Answer,
     Fits,
+    NoteKind,
     Rule,
     StatementCheck,
     StatementFinding,
+    StatementNote,
     StatementReport,
     Why,
     summary_lines,
@@ -36,10 +40,12 @@ __all__ = [
     "Answer",
     "Content",
     "Fits",
+    "NoteKind",
     "Place",
     "Rule",
     "StatementCheck",
     "StatementFinding",
+    "StatementNote",
     "StatementReport",
     "TableBlock",
     "TextBlock",

@@ -1,72 +1,61 @@
-"""Whether a statement adds up, and where it does not.
+"""Whether a statement's lines add up, and what else can be compared with them.
 
-Every balance is compared with the one before it and the amounts between, so that
-a fault shows where it is; a balance that is stated apart takes its place at the
-start or the end. ``statement_chain`` reads the columns, and proves the reading
-by the balances.
+**A mark comes only from the lines.** A balance of a table, proven on that table,
+that does not follow from the row before it and its amount is a finding. Nothing
+else is. A figure from anywhere else, whether an opening or closing balance, a
+total, or the balance of another page, is at most compared, and a difference is
+a note.
 
-**It speaks only about what it fully understands.** A balance that does not
-follow is a finding only if the reading is proven, every figure between is
-accounted for, and no row there may be a total. Everything else could not be
-judged, with why. A hint names a cause only if it is the one that fits.
-
-The sums are ``Decimal``, of what was read; the text is never changed. A check
-says that something *does not add up*: the document itself may be wrong.
+The sums are ``Decimal``, of what was read; the text is never changed.
 """
 
 import logging
-from bisect import bisect_left
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal
-from itertools import accumulate, combinations
 
+from slm_ocr.pipeline.financial import words
 from slm_ocr.pipeline.financial.content import Content, Place, content_of
 from slm_ocr.pipeline.financial.money import one_digit_apart
 from slm_ocr.pipeline.financial.report import (
+    NAMES,
     WHY_NOT,
     AccountFigures,
     Answer,
     Fits,
+    NoteKind,
     Rule,
     StatementCheck,
     StatementFinding,
+    StatementNote,
     StatementReport,
     Why,
 )
 from slm_ocr.pipeline.financial.statement_chain import (
     Outcome,
     Proof,
-    Seen,
+    Reading,
     Segment,
     informational,
     movement_of,
     prove,
     unexplained,
 )
-from slm_ocr.pipeline.financial.statement_dates import newest_first
-from slm_ocr.pipeline.financial.statement_kind import is_statement
-from slm_ocr.pipeline.financial.statement_reading import (
-    Account,
-    Entry,
-    Kind,
-    Reading,
-    Stated,
-    StatedTotal,
-    reading_of,
-)
+from slm_ocr.pipeline.financial.statement_columns import Heading
+from slm_ocr.pipeline.financial.statement_figures import Stated, of_something_else
+from slm_ocr.pipeline.financial.statement_reading import Document, Sheet, reading_of
+from slm_ocr.pipeline.financial.statement_rows import Balance, Row, RowKind
 from slm_ocr.result import Result
 
 _log = logging.getLogger(__name__)
 
 _ZERO = Decimal(0)
 
-# The charges stated apart that are tried against a difference.
-_MAX_CHARGES = 6
-
 _MAY_BE = (
-    "The document may itself be wrong, or a figure may not have been read as printed."
+    "The document may itself be wrong, a figure may not have been read as "
+    "printed, or rows that do not belong together may stand in one table."
 )
+_COMPARE = "They may belong to different things: compare them."
 
 
 def check_statement_result(result: Result) -> StatementReport:
@@ -93,118 +82,276 @@ def _not_judged(reason: str, not_read: Sequence[str]) -> StatementReport:
         lines=0,
         checks=(),
         findings=(),
+        notes=(),
+        agreed=(),
+        not_looked_at=(),
         not_read=tuple(not_read),
     )
 
 
-def _report(reading: Reading) -> StatementReport:
-    decision = is_statement(reading)
-    if not decision.statement:
-        return _not_judged(decision.reason, reading.not_read)
-    if reading.unproven_mark:
+def _report(document: Document) -> StatementReport:
+    if document.too_large:
+        return _not_judged("the document is too large to be judged", document.not_read)
+    running = [sheet for sheet in document.sheets if sheet.running]
+    alone = [
+        sheet
+        for sheet in document.sheets
+        if not sheet.running and _opens_and_closes(sheet)
+    ]
+    if not running and not alone:
+        reason = (
+            "no table of transactions with a running balance was found, nor one with "
+            "its opening and closing balance among its rows"
+        )
+        if document.schedule:
+            reason = (
+                "a table of it is a schedule of interest and principal, whose balance "
+                "does not move by each row's figures"
+            )
+        elif document.quantities:
+            reason = "a table of it is of quantities or shares"
+        return _not_judged(reason, document.not_read)
+    if document.unproven_mark:
         return _not_judged(
             "nothing shows whether a mark in its amounts parts thousands or decimals",
-            reading.not_read,
+            document.not_read,
         )
     checker = _Checker()
-    for account in reading.accounts:
-        # A balance stated twice with no lines, as in a list of accounts, is not
-        # a sum.
-        if account.lines:
-            checker.account(account, card=reading.card)
+    for sheet in running:
+        checker.sheet(sheet)
+    for sheet in alone:
+        checker.alone(sheet)
+    checker.unused(set(document.sheets) - {*running, *alone})
+    checker.outside(document)
     return StatementReport(
         statement=True,
-        reason=decision.reason,
-        accounts=tuple(checker.accounts),
-        lines=sum(figures.lines for figures in checker.accounts),
+        reason="a table of transactions with a balance"
+        if running
+        else "a table of transactions between an opening and a closing balance",
+        accounts=tuple(checker.accounts()),
+        lines=sum(run.lines for run in checker.runs),
         checks=tuple(checker.checks),
         findings=tuple(checker.findings),
-        not_read=tuple(reading.not_read),
+        notes=tuple(checker.notes),
+        agreed=tuple(sorted(checker.agreed)),
+        not_looked_at=tuple(dict.fromkeys(checker.not_looked_at)),
+        not_read=tuple(document.not_read),
     )
 
 
-@dataclass(frozen=True)
-class _Break:
-    """A segment that does not add up, and what of it is said to be wrong."""
+def _opens_and_closes(sheet: Sheet) -> bool:
+    kinds = {row.kind for row in sheet.rows if row.balance}
+    return {RowKind.START, RowKind.CLOSE} <= kinds and any(
+        row.kind is RowKind.LINE for row in sheet.rows
+    )
 
-    fits: Fits | None
-    message: str
-    at: Seen
-    """Where it is said to be."""
 
-    rows: tuple[int, ...]
-    columns: tuple[int, ...]
+@dataclass
+class _Run:
+    """Tables whose balances follow one another."""
+
+    sheet: Sheet
+    """The last of them."""
+
+    reading: Reading
+    proven: bool
+    first: Decimal | None
+    last: Decimal | None
+    brought: bool
+    """It starts with a balance brought from before."""
+
+    start: Balance | None
+    end: Balance | None
+    lines: int = 0
+    money_in: Decimal = _ZERO
+    money_out: Decimal = _ZERO
+    complete: bool = True
+    sums: dict[int, Decimal] = field(default_factory=dict[int, Decimal])
+    """What each column of its lines adds up to."""
+
+    def shown(self, held: Decimal) -> str:
+        balance = self.end or Balance(None, held)
+        return balance.shown(held, self.reading.view)
 
 
 @dataclass(frozen=True)
 class _Judgement:
     segment: Segment
     outcome: Outcome
-    rule: Rule
     answer: Answer
     why: Why | None = None
     column: int | None = None
     """The column that has figures which are not understood."""
 
 
-@dataclass(frozen=True)
-class _Counted:
-    """The transaction lines of an account, once the balances have said which
-    rows that may be totals are lines."""
-
-    lines: list[Entry]
-    undecided: bool
-    """A row among them may be a total, and no balance settles it."""
-
-    @classmethod
-    def of(cls, account: Account, judged: Sequence[_Judgement]) -> "_Counted":
-        counted: set[int] = set()
-        totals: set[int] = set()
-        for made in judged:
-            if made.answer is Answer.HOLDS and made.segment.has_doubt:
-                decided = counted if made.outcome.with_doubtful else totals
-                decided.update(id(line) for line in made.segment.lines if line.doubtful)
-        lines = [line for line in account.lines if id(line) not in totals]
-        undecided = any(line.doubtful and id(line) not in counted for line in lines)
-        return cls(lines, undecided)
-
-
 class _Checker:
     def __init__(self) -> None:
-        self.accounts: list[AccountFigures] = []
         self.checks: list[StatementCheck] = []
         self.findings: list[StatementFinding] = []
+        self.notes: list[StatementNote] = []
+        self.agreed: set[NoteKind] = set()
+        self.not_looked_at: list[str] = []
+        self.runs: list[_Run] = []
+        self.alone_figures: list[AccountFigures] = []
 
-    def account(self, account: Account, *, card: bool) -> None:
-        backwards = newest_first([line.date for line in account.lines])
-        proof = prove(account, card=card, backwards=backwards)
-        judged = _judged(account, proof)
-        found = len(self.findings)
-        self._balances(account, proof, judged)
-        for other in _other_closings(proof):
-            self._check(
-                Rule.CLOSING_BALANCE,
-                Answer.NOT_JUDGED,
-                other.place,
-                () if other.row is None else (other.row,),
-                () if other.column is None else (other.column,),
-                stated=_shown(other, proof.reading.held(other.balance), proof),
-                why=Why.ANOTHER_CLOSING,
+    def accounts(self) -> Iterable[AccountFigures]:
+        for run in self.runs:
+            whole = run.proven and run.complete
+            yield AccountFigures(
+                lines=run.lines,
+                opening=None
+                if run.start is None or run.first is None
+                else run.start.shown(run.first, run.reading.view),
+                closing=None if run.last is None else run.shown(run.last),
+                money_in=str(run.money_in) if whole else None,
+                money_out=str(run.money_out) if whole else None,
             )
-        for entry, why in proof.chain.unjudged:
-            self._unjudged(entry, why)
-        lines = _Counted.of(account, judged)
-        self._totals(account, proof, lines, broken=len(self.findings) > found)
-        self.accounts.append(_figures(account, proof, lines, judged))
+        yield from self.alone_figures
 
-    def _check(
+    def note(
         self,
-        rule: Rule,
-        answer: Answer,
+        kind: NoteKind,
         place: Place,
         rows: tuple[int, ...],
         columns: tuple[int, ...],
+        stated: str,
+        lines_give: str,
+        message: str,
+    ) -> None:
+        self.notes.append(
+            StatementNote(
+                kind=kind,
+                element_id=place.element_id,
+                page=place.page,
+                bounding_box=place.bounding_box,
+                rows=rows,
+                columns=columns,
+                stated=stated,
+                lines_give=lines_give,
+                message=f"{message} {_COMPARE}",
+            )
+        )
+
+    def sheet(self, sheet: Sheet) -> None:
+        headings = dict(sheet.columns.money)
+        proof = prove(sheet.rows, headings)
+        judged = _judged(proof)
+        self._lines(sheet, proof, judged)
+        counted, undecided = _counted(sheet, judged)
+        run = self._run(sheet, proof)
+        complete = (
+            proof.why_not is None
+            and not undecided
+            and not proof.chain.unjudged
+            and all(made.answer is Answer.HOLDS for made in judged)
+        )
+        run.complete &= complete
+        run.lines += len(counted)
+        readable = proof.why_not is None and not undecided
+        readable &= not any(line.unreadable for line in counted)
+        self._stated_in_rows(sheet, run, counted, readable, proof.chain.trailing)
+        for line in counted:
+            moved = movement_of(line, run.reading.parts)
+            run.money_in += max(moved, _ZERO)
+            run.money_out += max(-moved, _ZERO)
+            for figure in line.figures:
+                run.sums[figure.column] = run.sums.get(figure.column, _ZERO) + abs(
+                    figure.value
+                )
+
+    def _run(self, sheet: Sheet, proof: Proof) -> _Run:
+        """The run that a table goes on with, or a new one."""
+        before = self.runs[-1] if self.runs else None
+        alike = before is not None and _alike(before.sheet, sheet)
+        reading = proof.reading
+        if before is not None and alike and proof.why_not is not None:
+            reading = before.reading
+        first, last, start, end, brought = _ends(sheet, proof, reading)
+        if before is not None and alike and before.last is not None:
+            if first == before.last:
+                before.sheet, before.last, before.end = sheet, last, end
+                before.proven |= proof.why_not is None
+                return before
+            page = sheet.place.page
+            if before.proven and first is not None and page > before.sheet.place.page:
+                stated = before.shown(first)
+                gave = before.shown(before.last)
+                self.note(
+                    NoteKind.PAGE_CARRY,
+                    sheet.place,
+                    (),
+                    (),
+                    stated,
+                    gave,
+                    f"The last line's balance on page {before.sheet.place.page} is "
+                    f"{gave}; page {page} starts with {stated}.",
+                )
+        run = _Run(
+            sheet, reading, proof.why_not is None, first, last, brought, start, end
+        )
+        self.runs.append(run)
+        return run
+
+    def _lines(self, sheet: Sheet, proof: Proof, judged: Sequence[_Judgement]) -> None:
+        explained = False
+        for at, made in enumerate(judged):
+            end = made.segment.end
+            column = sheet.columns.balance
+            assert column is not None  # noqa: S101
+            rows = tuple(sorted(line.number for line in made.segment.lines))
+            self._check(
+                sheet,
+                made.answer,
+                rows,
+                (column + 1,),
+                lines=len(made.segment.lines),
+                stated=_shown(end, made.outcome.after, proof),
+                worked_out=None
+                if made.answer is Answer.NOT_JUDGED
+                else _shown(end, made.outcome.expected, proof),
+                why=made.why,
+                column=made.column,
+            )
+            if made.answer is not Answer.DOES_NOT_HOLD or explained:
+                # The other side of a balance already named is no second fault.
+                explained = False
+                continue
+            after = judged[at + 1] if at + 1 < len(judged) else None
+            if (
+                after is not None
+                and after.segment.start is end
+                and after.answer is Answer.DOES_NOT_HOLD
+                and after.outcome.difference == -made.outcome.difference
+            ):
+                explained = True
+                found = _balance_break(sheet, made, proof)
+            else:
+                found = _amount_break(sheet, made, proof)
+                before = judged[at - 1].segment if at else None
+                # The balance of a line with nothing before it stands alone.
+                if (
+                    before is None or before.end is not made.segment.start
+                ) and made.segment.start.kind is RowKind.LINE:
+                    found = _unconfirmed(found, made, proof)
+            self.findings.append(found)
+        for row, why in proof.chain.unjudged:
+            self._check(
+                sheet,
+                Answer.NOT_JUDGED,
+                (row.number,),
+                tuple(figure.column + 1 for figure in row.figures),
+                lines=1,
+                why=why,
+            )
+
+    def _check(
+        self,
+        sheet: Sheet,
+        answer: Answer,
+        rows: tuple[int, ...],
+        columns: tuple[int, ...],
         *,
+        lines: int,
         stated: str | None = None,
         worked_out: str | None = None,
         why: Why | None = None,
@@ -214,15 +361,17 @@ class _Checker:
         if why is not None:
             named = "a column" if column is None else f"column {column}"
             why_not = WHY_NOT[why].format(column=named)
+        place = sheet.place
         self.checks.append(
             StatementCheck(
-                rule=rule,
+                rule=Rule.RUNNING_BALANCE,
                 answer=answer,
                 element_id=place.element_id,
                 page=place.page,
                 bounding_box=place.bounding_box,
                 rows=rows,
                 columns=columns,
+                lines=lines,
                 stated=stated,
                 worked_out=worked_out,
                 why=why,
@@ -230,656 +379,467 @@ class _Checker:
             )
         )
 
-    def _unjudged(self, entry: Entry, why: Why) -> None:
-        assert entry.place is not None  # noqa: S101
-        self._check(
-            Rule.RUNNING_BALANCE,
-            Answer.NOT_JUDGED,
-            entry.place,
-            () if entry.row is None else (entry.row,),
-            tuple(figure.column + 1 for figure in entry.figures),
-            why=why,
-        )
-
-    def _balances(
-        self, account: Account, proof: Proof, judged: Sequence[_Judgement]
+    def _stated_in_rows(
+        self,
+        sheet: Sheet,
+        run: _Run,
+        counted: Sequence[Row],
+        readable: bool,
+        trailing: Sequence[Row],
     ) -> None:
-        lines = account.lines
-        positions = {id(line): number for number, line in enumerate(lines)}
-        explained = False
-        for number, made in enumerate(judged):
-            segment, outcome = made.segment, made.outcome
-            rows = _rows_of(segment.lines, outcome.end.table)
-            if outcome.end.row is not None and outcome.end.row not in rows:
-                rows = tuple(sorted((*rows, outcome.end.row)))
-            self._check(
-                made.rule,
-                made.answer,
-                outcome.end.place,
-                rows,
-                () if outcome.end.column is None else (outcome.end.column,),
-                stated=_shown(outcome.end, outcome.after, proof),
-                worked_out=None
-                if made.answer is Answer.NOT_JUDGED
-                else _shown(outcome.end, outcome.expected, proof),
-                why=made.why,
-                column=made.column,
-            )
-            if made.answer is not Answer.DOES_NOT_HOLD:
-                explained = False
+        """Compare what a table's own rows state, a closing or carried balance
+        or a row of totals, with its lines."""
+        headings = dict(sheet.columns.money)
+        since: dict[int, Decimal] = {}
+        here: dict[int, Decimal] = {}
+        lines = {line.number for line in counted}
+        carried_out = {row.number for row in trailing}
+        for row in sheet.rows:
+            if row.number in lines:
+                for figure in row.figures:
+                    amount = abs(figure.value)
+                    since[figure.column] = since.get(figure.column, _ZERO) + amount
+                    here[figure.column] = here.get(figure.column, _ZERO) + amount
                 continue
-            if explained:  # The other side of a balance already named.
-                explained = False
-                continue
-            after = judged[number + 1] if number + 1 < len(judged) else None
-            if (
-                after is not None
-                and outcome.end.entry is not None
-                and after.outcome.start is outcome.end
-                and after.answer is Answer.DOES_NOT_HOLD
-                and after.outcome.difference == -outcome.difference
-            ):
-                explained = True
-                found = _balance_break(made, proof)
-            elif not segment.lines:
-                found = _no_lines_break(made, proof)
-            else:
-                found = _amount_break(made, proof, lines, positions)
-                before = judged[number - 1].outcome.end if number else None
-                start = outcome.start.entry
-                # The balance of a line with nothing before it stands alone.
-                if before is not outcome.start and start and start.kind is Kind.LINE:
-                    found = _unconfirmed(found, made, proof)
-            self._finding(made.rule, found, outcome, proof)
-
-    def _finding(
-        self, rule: Rule, made: _Break, outcome: Outcome, proof: Proof
-    ) -> None:
-        end = outcome.end
-        self.findings.append(
-            StatementFinding(
-                rule=rule,
-                element_id=made.at.place.element_id,
-                page=made.at.place.page,
-                bounding_box=made.at.place.bounding_box,
-                rows=made.rows,
-                columns=made.columns,
-                message=f"{made.message} {_MAY_BE}",
-                expected=_shown(end, outcome.expected, proof),
-                found=_shown(end, outcome.after, proof),
-                fits=made.fits,
-            )
-        )
-
-    def _totals(
-        self, account: Account, proof: Proof, lines: _Counted, *, broken: bool
-    ) -> None:
-        """The totals the statement states. One that differs says something only
-        where a balance does not add up too, and where it can be of no account
-        or thing but this one."""
-        sums = _Lines(account, proof, lines)
-        previous: dict[int, int] = {}
-        for total in account.totals:
-            money_in = total.money_in
-            column = total.column
-            if money_in is None and column is not None:
-                part = proof.reading.parts.get(column, 0)
-                money_in = part > 0 if part else None
-            place = total.stated_column if column is None else column + 1
-            rows = () if total.row is None else (total.row,)
-            columns = () if place is None else (place,)
-            rule = Rule.TOTAL_IN if money_in else Rule.TOTAL_OUT
-            answer, why, found = Answer.NOT_JUDGED, sums.why_not, []
-            if money_in is None:
-                why = Why.OTHER_FIGURE
-            if why is None:
-                assert money_in is not None  # noqa: S101
-                found = sums.of(total, money_in=money_in, previous=previous)
-                if total.value in found:
-                    answer = Answer.HOLDS
-                elif not total.tied:
-                    why = Why.SOMETHING_ELSE
-                elif not broken:
-                    why = Why.BALANCES_HOLD
-                else:
-                    answer = Answer.DOES_NOT_HOLD
-            worked_out = None
-            if answer is not Answer.NOT_JUDGED:
-                worked_out = str(total.value if answer is Answer.HOLDS else found[0])
-            self._check(
-                rule,
-                answer,
-                total.place,
-                rows,
-                columns,
-                stated=str(total.value),
-                worked_out=worked_out,
-                why=why,
-                column=place,
-            )
-            if answer is not Answer.DOES_NOT_HOLD:
-                continue
-            side = "in" if money_in else "out"
-            self.findings.append(
-                StatementFinding(
-                    rule=rule,
-                    element_id=total.place.element_id,
-                    page=total.place.page,
-                    bounding_box=total.place.bounding_box,
-                    rows=rows,
-                    columns=columns,
-                    message=f"The total of money {side} does not add up: "
-                    f"{total.value} is stated, but the lines give {found[0]}. "
-                    f"{_MAY_BE}",
-                    expected=str(found[0]),
-                    found=str(total.value),
-                    fits=None,
+            if row.kind is RowKind.CLOSE or row.number in carried_out:
+                kind = (
+                    NoteKind.CLOSING_BALANCE
+                    if row.kind is RowKind.CLOSE
+                    else NoteKind.PAGE_CARRY
                 )
-            )
+                if row.balance and run.proven:
+                    self._compare_balance(kind, sheet, row, run)
+            elif row.kind is RowKind.TOTAL:
+                if not readable:
+                    self.not_looked_at.append(
+                        f"a row of totals on page {sheet.place.page}"
+                    )
+                    continue
+                for figure in row.figures:
+                    column = figure.column
+                    part = int(headings.get(column, Heading.UNKNOWN))
+                    if headings.get(column) is Heading.UNKNOWN:
+                        part = run.reading.parts.get(column, 0)
+                    if part not in (1, -1):
+                        continue
+                    kind = NoteKind.TOTAL_IN if part > 0 else NoteKind.TOTAL_OUT
+                    # Since the total before, of the table, or of the run.
+                    totals = [
+                        since.get(column, _ZERO),
+                        here.get(column, _ZERO),
+                        run.sums.get(column, _ZERO) + here.get(column, _ZERO),
+                    ]
+                    if abs(figure.value) in totals:
+                        self.agreed.add(kind)
+                        continue
+                    self.note(
+                        kind,
+                        sheet.place,
+                        (row.number,),
+                        (column + 1,),
+                        str(abs(figure.value)),
+                        str(totals[0]),
+                        f"The lines give {totals[0]}; the row of totals on page "
+                        f"{sheet.place.page} says {abs(figure.value)}.",
+                    )
+                since = {}
 
-
-def _other_closings(proof: Proof) -> list[Seen]:
-    """The closing balances stated besides the one compared, that differ."""
-    segments = proof.chain.segments
-    if not segments or len(segments[-1].ends) < 2:
-        return []
-    chosen = proof.reading.outcome(segments[-1]).end
-    held = proof.reading.held(chosen.balance)
-    return [
-        other
-        for other in segments[-1].ends
-        if proof.reading.held(other.balance) != held
-    ]
-
-
-class _Lines:
-    """The sums of an account's lines, added up once, so that each total is
-    looked up and not added again."""
-
-    def __init__(self, account: Account, proof: Proof, lines: _Counted) -> None:
-        self.lines = lines.lines
-        self.parts = proof.reading.parts
-        self.why_not: Why | None = None
-        if any(entry.kind is Kind.GAP for entry in account.entries):
-            self.why_not = Why.NOT_ALL_READ
-        elif any(line.unreadable for line in self.lines):
-            self.why_not = Why.AMOUNT_UNREAD
-        elif lines.undecided:
-            self.why_not = Why.TOTAL_ROW
-        elif proof.why_not is not None:
-            self.why_not = proof.why_not
-        self.places = [(line.table or 0, line.row or 0) for line in self.lines]
-        self.pages = [line.place.page if line.place else 0 for line in self.lines]
-        self._added: dict[tuple[int | None, bool], list[Decimal]] = {}
-
-    def _amount(self, line: Entry, column: int | None, money_in: bool) -> Decimal:
-        """What a line adds to a total: to one of a column, its figure there; to
-        one stated in words, what it moved that way."""
-        if column is not None:
-            return sum(
-                (abs(f.value) for f in line.figures if f.column == column), _ZERO
-            )
-        moved = movement_of(line, self.parts)
-        return max(moved if money_in else -moved, _ZERO)
-
-    def added(self, column: int | None, *, money_in: bool) -> list[Decimal]:
-        key = (column, money_in)
-        if key not in self._added:
-            amounts = (self._amount(line, column, money_in) for line in self.lines)
-            self._added[key] = list(accumulate(amounts, initial=_ZERO))
-        return self._added[key]
-
-    def of(
-        self, total: StatedTotal, *, money_in: bool, previous: dict[int, int]
-    ) -> list[Decimal]:
-        """What a stated total may be the total of: the lines of its table, since
-        the total before it, of its page, up to it, or all."""
-        added = self.added(total.column, money_in=money_in)
-        everything = added[-1]
-        page = total.place.page
-        of_page = (
-            added[bisect_left(self.pages, page + 1)]
-            - added[bisect_left(self.pages, page)]
+    def _compare_balance(
+        self, kind: NoteKind, sheet: Sheet, row: Row, run: _Run
+    ) -> None:
+        assert row.balance is not None  # noqa: S101
+        if run.last is None:
+            return
+        held = run.reading.held(row.balance)
+        if held == run.last:
+            self.agreed.add(kind)
+            return
+        stated = row.balance.shown(held, run.reading.view)
+        gave = run.shown(run.last)
+        column = sheet.columns.balance
+        assert column is not None  # noqa: S101
+        self.note(
+            kind,
+            sheet.place,
+            (row.number,),
+            (column + 1,),
+            stated,
+            gave,
+            f"The last balance of the lines is {gave}; the row on page "
+            f"{sheet.place.page} says {stated}.",
         )
-        if total.table is None or total.row is None or total.column is None:
-            return [everything, of_page]
-        here = bisect_left(self.places, (total.table, total.row))
-        table = added[here] - added[bisect_left(self.places, (total.table, 0))]
-        since = added[here] - added[previous.get(total.column, 0)]
-        previous[total.column] = here
-        return [table, since, of_page, added[here], everything]
+
+    def alone(self, sheet: Sheet) -> None:
+        """A table with no balance on its lines, and its opening and closing
+        balance among its rows: compare them with what the lines come to."""
+        opening = next(r for r in sheet.rows if r.kind is RowKind.START and r.balance)
+        closing = next(r for r in sheet.rows if r.kind is RowKind.CLOSE and r.balance)
+        assert opening.balance is not None  # noqa: S101
+        assert closing.balance is not None  # noqa: S101
+        lines = [row for row in sheet.rows if row.kind is RowKind.LINE]
+        first, last = opening.balance.written, closing.balance.written
+        self.alone_figures.append(
+            AccountFigures(
+                lines=len(lines),
+                opening=str(first),
+                closing=str(last),
+                money_in=None,
+                money_out=None,
+            )
+        )
+        net = _net(sheet, lines)
+        if net is None:
+            self.not_looked_at.append(f"the balances on page {sheet.place.page}")
+            return
+        # What is owed rises by what is taken, and what is held falls by it.
+        either = (first + net, first - net)
+        # A balance in the holder's favour is often written with no sign.
+        if abs(last) in map(abs, either):
+            self.agreed.add(NoteKind.CLOSING_BALANCE)
+            return
+        gave = min(either, key=lambda each: abs(each - last))
+        self.note(
+            NoteKind.CLOSING_BALANCE,
+            sheet.place,
+            (closing.number,),
+            (),
+            str(last),
+            str(gave),
+            f"'{opening.label}' and the lines give {gave}; '{closing.label}' on page "
+            f"{sheet.place.page} says {last}.",
+        )
+
+    def unused(self, sheets: Iterable[Sheet]) -> None:
+        for sheet in sorted(sheets, key=lambda sheet: sheet.place.page):
+            self.not_looked_at.append(
+                f"a table of amounts with no balance on page {sheet.place.page}"
+            )
+
+    def outside(self, document: Document) -> None:
+        """Compare the figures stated apart, where there is one run of lines that
+        they can reasonably be of."""
+        one = len(self.runs) == 1 and not self.alone_figures
+        one &= len(document.numbers) <= 1
+        headings = {"", document.title, *(sheet.heading for sheet in document.sheets)}
+        for stated in document.stated:
+            own = stated.heading in headings or (
+                bool(words.OWN_FIGURES.search(stated.heading))
+                and not of_something_else(stated.heading)
+            )
+            name = (
+                "a balance whose words do not say which"
+                if stated.kind is None
+                else NAMES[stated.kind]
+            )
+            compared = None
+            if one and own and not stated.apart and stated.kind is not None:
+                compared = self._compare(stated, self.runs[0])
+            if not compared:
+                self.not_looked_at.append(f"{name} on page {stated.place.page}")
+
+    def _compare(self, stated: Stated, run: _Run) -> bool:
+        """Whether ``stated`` could be compared with the lines of ``run``."""
+        kind = stated.kind
+        assert kind is not None  # noqa: S101
+        value = Balance(
+            {"CR": abs(stated.value), "DR": -abs(stated.value)}.get(stated.mark),
+            stated.value,
+        )
+        if kind in (NoteKind.TOTAL_IN, NoteKind.TOTAL_OUT):
+            if not (run.proven and run.complete):
+                return False
+            money_in = kind is NoteKind.TOTAL_IN
+            gave = run.money_in if money_in else run.money_out
+            said, lines_give = str(abs(stated.value)), str(gave)
+            agrees = abs(stated.value) == gave
+            start = f"The lines give {gave} of money {'in' if money_in else 'out'}"
+        else:
+            opening = kind is NoteKind.OPENING_BALANCE
+            held = run.first if opening else run.last
+            # A balance brought from a page before is not the statement's first.
+            if not run.proven or held is None or (opening and run.brought):
+                return False
+            said = value.shown(value.held(run.reading.view), run.reading.view)
+            lines_give = run.shown(held)
+            agrees = value.held(run.reading.view) == held
+            which = "first" if opening else "last"
+            start = f"The {which} balance of the lines is {lines_give}"
+        if agrees:
+            self.agreed.add(kind)
+        else:
+            self.note(
+                kind,
+                stated.place,
+                () if stated.row is None else (stated.row,),
+                () if stated.column is None else (stated.column,),
+                said,
+                lines_give,
+                f"{start}; '{stated.label}' on page {stated.place.page} says {said}.",
+            )
+        return True
 
 
-def _figures(
-    account: Account, proof: Proof, counted: _Counted, judged: Sequence[_Judgement]
-) -> AccountFigures:
-    """The opening and closing balances of an account and what was paid in and
-    out, as far as they are known."""
+def _alike(one: Sheet, other: Sheet) -> bool:
+    """Whether two tables may be of one account: laid out alike, under the same
+    heading and account number."""
+    return (one.columns.count, one.columns.balance, one.heading, one.number) == (
+        other.columns.count,
+        other.columns.balance,
+        other.heading,
+        other.number,
+    )
+
+
+def _ends(
+    sheet: Sheet, proof: Proof, reading: Reading
+) -> tuple[Decimal | None, Decimal | None, Balance | None, Balance | None, bool]:
+    """What the holder had before a table's first line and after its last, the
+    balances that show it, and whether the first is brought from before."""
     segments = proof.chain.segments
-    lines = counted.lines
-    opening = closing = money_in = money_out = None
     if segments:
-        start = proof.reading.outcome(segments[0]).start
-        end = proof.reading.outcome(segments[-1]).end
-        if start.which is Stated.OPENING or (
-            start.entry is not None and start.entry.kind is Kind.BALANCE
-        ):
-            opening = _shown(start, proof.reading.held(start.balance), proof)
-        closing = _shown(end, proof.reading.held(end.balance), proof)
-    complete = (
-        proof.why_not is None
-        and not counted.undecided
-        and not proof.chain.unjudged
-        and all(made.answer is Answer.HOLDS for made in judged if made.segment.lines)
-        and not any(
-            entry.kind is Kind.GAP or entry.unreadable for entry in account.entries
+        start, end = segments[0].start, segments[-1].end
+    else:
+        start = end = next(
+            row for row in sheet.rows if row.kind is RowKind.LINE and row.balance
         )
+    assert start.balance is not None  # noqa: S101
+    assert end.balance is not None  # noqa: S101
+    first = reading.held(start.balance)
+    if start.kind is RowKind.LINE:
+        first -= movement_of(start, reading.parts)
+    lost = any(why is Why.NOTHING_BEFORE for _, why in proof.chain.unjudged[1:])
+    # Lines after the last balance, as on a page that prints one a day, move it
+    # all the same.
+    open_lines = [row for row, why in proof.chain.unjudged if why is Why.NOTHING_AFTER]
+    last = reading.held(end.balance) + sum(
+        (movement_of(row, reading.parts) for row in open_lines), _ZERO
     )
-    if complete:
-        moved = [movement_of(line, proof.reading.parts) for line in lines]
-        money_in = str(sum((m for m in moved if m > 0), _ZERO))
-        money_out = str(sum((-m for m in moved if m < 0), _ZERO))
-    return AccountFigures(
-        lines=len(lines),
-        opening=opening,
-        closing=closing,
-        money_in=money_in,
-        money_out=money_out,
+    opening = start.balance if start.kind is RowKind.START else None
+    return (
+        None if lost else first,
+        None if any(row.unreadable for row in open_lines) else last,
+        opening,
+        end.balance,
+        start.brought,
     )
 
 
-def _shown(seen: Seen, held: Decimal, proof: Proof) -> str:
-    return seen.balance.shown(held, proof.reading.view)
+def _net(sheet: Sheet, lines: Sequence[Row]) -> Decimal | None:
+    """What the lines of a table come to, as its headings and marks say; ``None``
+    if they do not say."""
+    headings = dict(sheet.columns.money)
+    # Where only the credits are marked, the others are debits.
+    marked = {figure.side for row in lines for figure in row.figures if figure.side}
+    unmarked = -marked.pop() if len(marked) == 1 else 1
+    net = _ZERO
+    for row in lines:
+        if row.unreadable or row.doubtful:
+            return None
+        for figure in row.figures:
+            heading = headings.get(figure.column, Heading.UNKNOWN)
+            if heading is Heading.UNKNOWN:
+                return None
+            if heading is Heading.AMOUNT:
+                net += (
+                    figure.side * abs(figure.value)
+                    if figure.side
+                    else unmarked * figure.value
+                )
+            else:
+                net += int(heading) * figure.value
+    return net
 
 
-def _judged(account: Account, proof: Proof) -> list[_Judgement]:
+def _judged(proof: Proof) -> list[_Judgement]:
     """What each segment says, and nothing where it is not fully understood."""
     known = informational(proof)
-    openings = {
-        proof.reading.held(stated.balance)
-        for stated in account.balances(Stated.OPENING)
-    }
-    outcomes = [
-        (segment, proof.reading.outcome(segment)) for segment in proof.chain.segments
-    ]
-    # Balances of the tables that hold bear out what the lines say.
-    running = any(
-        segment.lines
-        and not outcome.difference
-        and outcome.start.entry is not None
-        and outcome.end.entry is not None
-        for segment, outcome in outcomes
-    )
     judged: list[_Judgement] = []
-    for segment, outcome in outcomes:
-        rule = _rule_of(segment, outcome)
-        if rule is None:
-            continue
-        judged.append(
-            _judgement(account, proof, segment, outcome, rule, known, openings, running)
-        )
+    for segment in proof.chain.segments:
+        outcome = proof.reading.outcome(segment)
+        judged.append(_judgement(proof, segment, outcome, known))
     return judged
 
 
 def _judgement(
-    account: Account,
-    proof: Proof,
-    segment: Segment,
-    outcome: Outcome,
-    rule: Rule,
-    known: set[int],
-    openings: set[Decimal],
-    running: bool,
+    proof: Proof, segment: Segment, outcome: Outcome, known: set[int]
 ) -> _Judgement:
     def unjudged(why: Why, column: int | None = None) -> _Judgement:
-        return _Judgement(segment, outcome, rule, Answer.NOT_JUDGED, why, column)
+        return _Judgement(segment, outcome, Answer.NOT_JUDGED, why, column)
 
     if segment.unreadable:
         return unjudged(Why.AMOUNT_UNREAD)
     if segment.unmarked:
         return unjudged(Why.NO_MARK)
     if not outcome.difference:
-        return _Judgement(segment, outcome, rule, Answer.HOLDS)
-    if segment.boundary:
-        return unjudged(Why.ANOTHER_ACCOUNT)
-    if rule is Rule.CLOSING_BALANCE and _charged(account, outcome.difference):
-        return unjudged(Why.CHARGES)
-    if _something_else(account, proof, outcome, running=running):
-        return unjudged(Why.SOMETHING_ELSE)
-    if _listed_twice(account, proof, segment, outcome):
-        return unjudged(Why.LISTED_APART)
+        return _Judgement(segment, outcome, Answer.HOLDS)
     if proof.why_not is not None:
         return unjudged(proof.why_not)
     if unknown := unexplained(proof, segment, known):
         return unjudged(Why.OTHER_FIGURE, unknown[0] + 1)
     if segment.has_doubt:
         return unjudged(Why.TOTAL_ROW)
-    # Lines in another table, after a balance that closed an account, or that
-    # another stated opening would account for: another account's lines.
-    if (
-        segment.lines
-        and outcome.start.closing
-        and outcome.start.table != outcome.end.table
-    ):
-        return unjudged(Why.ANOTHER_ACCOUNT)
-    if (
-        segment.lines
-        and outcome.start.table != outcome.end.table
-        and outcome.after - outcome.movement in openings
-    ):
-        return unjudged(Why.ANOTHER_ACCOUNT)
-    return _Judgement(segment, outcome, rule, Answer.DOES_NOT_HOLD)
+    return _Judgement(segment, outcome, Answer.DOES_NOT_HOLD)
 
 
-def _something_else(
-    account: Account, proof: Proof, outcome: Outcome, *, running: bool
-) -> bool:
-    """Whether a balance stated apart from the lines, that differs from them, may
-    be of something else. It is not held against them unless its place ties it to
-    this account; nor, where the lines' own balances hold, if the figure stated
-    with it for the other end differs too, or if its words are not certain and it
-    is not a slip away from them."""
-    apart = [seen for seen in (outcome.start, outcome.end) if seen.entry is None]
-    if not apart:
-        return False
-    if not all(seen.tied for seen in apart):
-        return True
-    if not running:
-        return False
-    if any(seen.vague and not _a_slip(outcome, seen) for seen in apart):
-        return True
-    return any(_pair_differs(account, proof, seen) for seen in apart)
-
-
-def _a_slip(outcome: Outcome, seen: Seen) -> bool:
-    """Whether the figure is a wrong sign or digit away from the one that the
-    lines give."""
-    wanted, said = outcome.expected, outcome.after
-    if seen is outcome.start:
-        wanted, said = outcome.after - outcome.movement, outcome.before
-    return _fits_a_balance(said, wanted) is not None
-
-
-def _pair_differs(account: Account, proof: Proof, seen: Seen) -> bool:
-    """Whether the balance for the other end, stated in the same place, differs
-    from the lines as well: then both are likely of something else."""
-    other = Stated.CLOSING if seen.which is Stated.OPENING else Stated.OPENING
-    pair = [
-        each
-        for each in account.balances(other)
-        if each.place.element_id == seen.place.element_id
+def _counted(sheet: Sheet, judged: Sequence[_Judgement]) -> tuple[list[Row], bool]:
+    """The transaction lines of a table, once the balances have said which rows
+    that may be totals are lines, and whether one is left in doubt."""
+    lines: set[int] = set()
+    totals: set[int] = set()
+    for made in judged:
+        if made.answer is Answer.HOLDS and made.segment.has_doubt:
+            decided = lines if made.outcome.with_doubtful else totals
+            decided.update(row.number for row in made.segment.lines if row.doubtful)
+    counted = [
+        row
+        for row in sheet.rows
+        if row.kind is RowKind.LINE and row.number not in totals
     ]
-    balances = [entry for entry in account.entries if entry.balance is not None]
-    if not pair or not balances:
-        return False
-    if newest_first([line.date for line in account.lines]):
-        balances = balances[::-1]
-    end = balances[-1] if other is Stated.CLOSING else balances[0]
-    assert end.balance is not None  # noqa: S101
-    held = proof.reading.held(end.balance)
-    if other is Stated.OPENING and end.kind is Kind.LINE:
-        held -= movement_of(end, proof.reading.parts)
-    return all(proof.reading.held(each.balance) != held for each in pair)
+    return counted, any(row.doubtful and row.number not in lines for row in counted)
 
 
-def _listed_twice(
-    account: Account, proof: Proof, segment: Segment, outcome: Outcome
-) -> bool:
-    """Whether, with no running balances to say what the lines are, a later table
-    may list money again: without it the sum works."""
-    if not segment.lines or any(entry.balance for entry in account.entries):
-        return False
-    moved: dict[int, Decimal] = {}
-    for line in segment.lines:
-        table = line.table or 0
-        moved[table] = moved.get(table, _ZERO) + movement_of(line, proof.reading.parts)
-    del moved[min(moved)]
-    return any(outcome.difference == -amount for amount in moved.values() if amount)
+def _shown(row: Row, held: Decimal, proof: Proof) -> str:
+    assert row.balance is not None  # noqa: S101
+    return row.balance.shown(held, proof.reading.view)
 
 
-def _rule_of(segment: Segment, outcome: Outcome) -> Rule | None:
-    """Which rule a segment is, or ``None`` for one that says nothing: two rows
-    of a page that give the same balance with no amount between."""
-    if outcome.end.closing:
-        return Rule.CLOSING_BALANCE
-    if segment.lines:
-        return Rule.RUNNING_BALANCE
-    if outcome.start.which is Stated.OPENING:
-        return Rule.OPENING_BALANCE
-    if outcome.start.place.page != outcome.end.place.page:
-        return Rule.PAGE_CARRY
-    return Rule.RUNNING_BALANCE if outcome.difference else None
-
-
-def _charged(account: Account, difference: Decimal) -> bool:
-    """Whether charges stated apart from the lines make up the difference."""
-    charges = account.charges[:_MAX_CHARGES]
-    return any(
-        sum(some, _ZERO) == abs(difference)
-        for size in range(1, len(charges) + 1)
-        for some in combinations(charges, size)
+def _finding(
+    sheet: Sheet,
+    made: _Judgement,
+    proof: Proof,
+    rows: tuple[int, ...],
+    message: str,
+    fits: Fits | None,
+) -> StatementFinding:
+    end = made.segment.end
+    column = sheet.columns.balance
+    assert column is not None  # noqa: S101
+    amounts = (f.column + 1 for line in made.segment.lines for f in line.figures)
+    place = sheet.place
+    return StatementFinding(
+        rule=Rule.RUNNING_BALANCE,
+        element_id=place.element_id,
+        page=place.page,
+        bounding_box=place.bounding_box,
+        rows=rows,
+        columns=tuple(sorted({*amounts, column + 1})),
+        message=f"{message} {_MAY_BE}",
+        expected=_shown(end, made.outcome.expected, proof),
+        found=_shown(end, made.outcome.after, proof),
+        fits=fits,
     )
-
-
-def _by(change: Decimal) -> str:
-    return f"{'plus' if change >= 0 else 'less'} {abs(change)}"
-
-
-def _sense(made: _Judgement, proof: Proof) -> int:
-    """1 if the balances are written rising as money comes in, and -1 if they are
-    written as what is owed."""
-    return proof.reading.view if made.outcome.end.balance.signed is None else 1
-
-
-def _rows_of(lines: Sequence[Entry], table: int | None) -> tuple[int, ...]:
-    """The rows of those ``lines`` that are of ``table``, from the top."""
-    return tuple(sorted(line.row for line in lines if line.table == table and line.row))
 
 
 def _sum_said(made: _Judgement, proof: Proof) -> str:
     """``x less y is z, but w is stated``, for the balances of a segment."""
     outcome, lines = made.outcome, made.segment.lines
-    start = _shown(outcome.start, outcome.before, proof)
-    expected = _shown(outcome.end, outcome.expected, proof)
-    found = _shown(outcome.end, outcome.after, proof)
-    change = _sense(made, proof) * outcome.movement
-    if not lines:
-        return (
-            f"{expected} comes before it with no amount between, but {found} is stated"
-        )
+    start = _shown(made.segment.start, outcome.before, proof)
+    expected = _shown(made.segment.end, outcome.expected, proof)
+    found = _shown(made.segment.end, outcome.after, proof)
+    # Balances written as what is owed rise as money goes out.
+    end = made.segment.end.balance
+    sense = proof.reading.view if end and end.signed is None else 1
+    change = sense * outcome.movement
     if len(lines) == 1:
-        return f"{start} {_by(change)} is {expected}, but {found} is stated"
-    said = f"the {len(lines)} lines before it"
-    if len({line.table for line in lines}) == 1:
-        rows = sorted(line.row for line in lines if line.row is not None)
-        said = f"the {len(lines)} lines of rows {rows[0]} to {rows[-1]}"
-    return f"{start} and {said} give {expected}, but {found} is stated"
-
-
-def _columns_of(made: _Judgement) -> tuple[int, ...]:
-    end = () if made.outcome.end.column is None else (made.outcome.end.column,)
-    amounts = (f.column + 1 for line in made.segment.lines for f in line.figures)
-    return tuple(sorted({*amounts, *end}))
+        by = f"{'plus' if change >= 0 else 'less'} {abs(change)}"
+        return f"{start} {by} is {expected}, but {found} is stated"
+    rows = sorted(line.number for line in lines)
+    return (
+        f"{start} and the {len(lines)} lines of rows {rows[0]} to {rows[-1]} give "
+        f"{expected}, but {found} is stated"
+    )
 
 
 def _unclear(difference: Decimal) -> str:
     return f" The difference is {abs(difference)}; what causes it is not clear."
 
 
-def _fits_a_balance(found: Decimal, expected: Decimal) -> Fits | None:
+def _balance_break(sheet: Sheet, made: _Judgement, proof: Proof) -> StatementFinding:
+    """The balance is the odd one: the next follows from the one worked out."""
+    found, expected = made.outcome.after, made.outcome.expected
+    fits, hint = None, _unclear(made.outcome.difference)
     if found == -expected:
-        return Fits.SIGN
-    if (
+        fits, hint = Fits.SIGN_OR_COLUMN, " This fits a wrong sign of the balance."
+    elif (
         found
         and expected
         and (found < 0) == (expected < 0)
         and one_digit_apart(found, expected)
     ):
-        return Fits.WRONG_DIGIT
-    return None
-
-
-_OF_A_BALANCE = {
-    Fits.SIGN: " This fits a wrong sign of the balance.",
-    Fits.WRONG_DIGIT: " This fits a wrong digit in the balance.",
-}
-
-
-def _balance_hint(made: _Judgement, fits: Fits | None) -> str:
-    return _unclear(made.outcome.difference) if fits is None else _OF_A_BALANCE[fits]
-
-
-def _at_end(made: _Judgement, fits: Fits | None, message: str) -> _Break:
-    end = made.outcome.end
-    rows = () if end.row is None else (end.row,)
-    columns = () if end.column is None else (end.column,)
-    return _Break(fits, message, end, rows, columns)
-
-
-def _balance_break(made: _Judgement, proof: Proof) -> _Break:
-    """The balance is the odd one: the next follows from the one worked out."""
-    fits = _fits_a_balance(made.outcome.after, made.outcome.expected)
-    expected = _shown(made.outcome.end, made.outcome.expected, proof)
+        fits, hint = Fits.WRONG_DIGIT, " This fits a wrong digit in the balance."
+    end = made.segment.end
     message = (
-        f"The balance does not add up: {_sum_said(made, proof)}. The balance "
-        f"after it follows from {expected}.{_balance_hint(made, fits)}"
+        f"The balance does not add up: {_sum_said(made, proof)}. The balance after "
+        f"it follows from {_shown(end, expected, proof)}.{hint}"
     )
-    return _at_end(made, fits, message)
+    return _finding(sheet, made, proof, (end.number,), message, fits)
 
 
-def _no_lines_break(made: _Judgement, proof: Proof) -> _Break:
-    """Two balances with no amount between that are not the same."""
-    fits = _fits_a_balance(made.outcome.after, made.outcome.expected)
-    expected = _shown(made.outcome.end, made.outcome.expected, proof)
-    found = _shown(made.outcome.end, made.outcome.after, proof)
-    said = {
-        Rule.CLOSING_BALANCE: "The closing balance does not add up: "
-        f"{found} is stated, but the balance before it is {expected}.",
-        Rule.OPENING_BALANCE: "The opening balance does not agree: "
-        f"{expected} is stated apart, and the table starts with {found}.",
-        Rule.PAGE_CARRY: "The balance does not add up across the page: "
-        f"{expected} is left at the end of one page, and {found} starts the next.",
-        Rule.RUNNING_BALANCE: f"The balance does not add up: {found} follows "
-        f"{expected} with no amount between.",
-    }[made.rule]
-    return _at_end(made, fits, f"{said}{_balance_hint(made, fits)}")
-
-
-def _alike(line: Entry, before: Entry) -> bool:
+def _alike_lines(line: Row, before: Row) -> bool:
     return line.label == before.label and line.figures == before.figures
 
 
-def _amount_break(
-    made: _Judgement,
-    proof: Proof,
-    lines: Sequence[Entry],
-    positions: dict[int, int],
-) -> _Break:
+def _amount_break(sheet: Sheet, made: _Judgement, proof: Proof) -> StatementFinding:
     """An amount is the odd one, or a line is missing or read twice."""
-    segment, outcome = made.segment, made.outcome
-    end = outcome.end
-    what = "closing balance" if made.rule is Rule.CLOSING_BALANCE else "balance"
-    opening = f"The {what} does not add up: {_sum_said(made, proof)}."
-    rows = _rows_of(segment.lines, end.table)
-    at = end
-    if len(segment.lines) == 1:
-        position = positions[id(segment.lines[0])]
-        fits, hint = _one_line(made, proof, lines, position)
-    else:
-        fits, hint, line = _among_lines(made, proof)
-        if line is not None and line.row is not None and line.place is not None:
-            rows = (line.row,)
-            at = replace(end, place=line.place, table=line.table, row=line.row)
-        elif made.rule is Rule.CLOSING_BALANCE:
-            # Of a whole statement's lines, none is singled out: the figure that
-            # does not agree with them is.
-            rows = () if end.row is None else (end.row,)
-    if not rows and end.row is not None:
-        rows = (end.row,)
-    columns = () if at.row is None else _columns_of(made)
-    return _Break(fits, f"{opening}{hint}", at, rows, columns)
-
-
-def _one_line(
-    made: _Judgement, proof: Proof, lines: Sequence[Entry], position: int
-) -> tuple[Fits | None, str]:
-    """What fits a break over a single line."""
-    [line] = made.segment.lines
-    amount = made.outcome.movement
-    needed = amount + made.outcome.difference
-    neighbours = lines[max(position - 1, 0) : position + 2]
-    change = _sense(made, proof) * (made.outcome.after - made.outcome.before)
-    if not needed and any(
-        other is not line and _alike(line, other) and other.balance == line.balance
-        for other in neighbours
-    ):
-        return Fits.LINE_TWICE, (
-            " This line is like the one next to it: this fits a line read twice."
-        )
-    if amount and needed == -amount:
-        return Fits.SIGN, (
-            " It would add up with the amount the other way: this fits a wrong sign "
-            "or column."
-        )
-    if (
-        amount
-        and needed
-        and (needed < 0) == (amount < 0)
-        and one_digit_apart(needed, amount)
-    ):
-        return Fits.WRONG_DIGIT, (
-            f" The balance {'rises' if change >= 0 else 'falls'} by {abs(change)} and "
-            f"the amount read is {abs(amount)}: this fits a wrong digit."
-        )
-    return None, _unclear(made.outcome.difference)
-
-
-def _among_lines(
-    made: _Judgement, proof: Proof
-) -> tuple[Fits | None, str, Entry | None]:
-    """What fits a break over several lines, and the one line it singles out."""
-    difference = made.outcome.difference
-    lines = made.segment.lines
+    lines, difference = made.segment.lines, made.outcome.difference
+    message = f"The balance does not add up: {_sum_said(made, proof)}."
+    rows = tuple(sorted(line.number for line in lines))
+    fits, hint = None, _unclear(difference)
     moved = [movement_of(line, proof.reading.parts) for line in lines]
+    before = [made.segment.start, *lines[:-1]]
+    twice = [
+        line
+        for earlier, line, amount in zip(before, lines, moved, strict=True)
+        if amount == -difference
+        and earlier.kind is RowKind.LINE
+        and _alike_lines(line, earlier)
+    ]
     turned = [
         line
         for line, amount in zip(lines, moved, strict=True)
         if amount and -2 * amount == difference
     ]
-    doubled = [
-        line
-        for before, line, amount in zip(lines, lines[1:], moved[1:], strict=False)
-        if amount == -difference and _alike(line, before)
-    ]
-    if len(turned) == 1 and not doubled:
-        return (
-            Fits.SIGN,
-            f" Row {turned[0].row} the other way round would make it add up: this "
-            "fits a wrong sign or column.",
-            turned[0],
+    if len(twice) == 1 and not turned:
+        fits, rows = Fits.LINE_TWICE, (twice[0].number,)
+        hint = (
+            f" Row {twice[0].number} is like the one before it: this fits a line "
+            "read twice."
         )
-    if len(doubled) == 1 and not turned:
-        return (
-            Fits.LINE_TWICE,
-            f" Row {doubled[0].row} is like the one before it: this fits a line "
-            "read twice.",
-            doubled[0],
+    elif len(turned) == 1 and not twice:
+        fits, rows = Fits.SIGN_OR_COLUMN, (turned[0].number,)
+        hint = (
+            f" Row {turned[0].number} the other way round would make it add up: this "
+            "fits a wrong sign or column."
         )
-    return None, _unclear(difference), None
+    elif len(lines) == 1:
+        amount, needed = moved[0], moved[0] + difference
+        if (
+            amount
+            and needed
+            and (needed < 0) == (amount < 0)
+            and one_digit_apart(needed, amount)
+        ):
+            fits = Fits.WRONG_DIGIT
+            change = made.outcome.after - made.outcome.before
+            hint = (
+                f" The balance moves by {abs(change)} and the amount read is "
+                f"{abs(amount)}: this fits a wrong digit."
+            )
+    return _finding(sheet, made, proof, rows, message + hint, fits)
 
 
-def _unconfirmed(found: _Break, made: _Judgement, proof: Proof) -> _Break:
+def _unconfirmed(
+    found: StatementFinding, made: _Judgement, proof: Proof
+) -> StatementFinding:
     """The same, where nothing before the balance it starts from confirms that
     one: it may be the wrong one."""
-    start = made.outcome.start
+    start = made.segment.start
     shown = _shown(start, made.outcome.before, proof)
-    rows = found.rows
-    if start.table == found.at.table and start.row is not None and rows:
-        rows = tuple(sorted({start.row, *rows}))
-    return replace(
-        found,
-        fits=None,
-        rows=rows,
-        message=f"{found.message} Nothing before the {shown} confirms it, so that "
-        "balance may be the wrong one.",
+    return found.model_copy(
+        update={
+            "fits": None,
+            "rows": tuple(sorted({start.number, *found.rows})),
+            "message": f"{found.message} Nothing before the {shown} confirms it, so "
+            "that balance may be the wrong one.",
+        }
     )

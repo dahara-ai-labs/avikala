@@ -1,10 +1,10 @@
-"""An account as a chain of balances, and the readings of its columns.
+"""One table's balances in the order they run, and the reading of its columns.
 
 A segment is two balances and the lines between them. A reading says which side
 an unmarked balance is on and what each column of figures does to the balance:
-adds, takes away or nothing. The headings suggest one; the running balances prove
-it. It is proven if nearly all balances hold under it, and under no other
-reading does one hold that does not hold under it.
+adds, takes away or nothing. The running balances prove it. It is proven if
+nearly all balances of the table follow under it, and under no other reading
+does one follow that does not follow under it.
 """
 
 from collections import Counter
@@ -13,89 +13,19 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import product
 
-from slm_ocr.pipeline.financial.content import Place
 from slm_ocr.pipeline.financial.report import Why
 from slm_ocr.pipeline.financial.statement_columns import Heading
-from slm_ocr.pipeline.financial.statement_reading import (
-    Account,
-    Balance,
-    Entry,
-    Kind,
-    Stated,
-    StatedBalance,
-)
+from slm_ocr.pipeline.financial.statement_rows import Balance, Row, RowKind
 
 _ZERO = Decimal(0)
-
 # Columns whose part is looked for; of a table with more, those with most figures.
 _MAX_SEARCHED = 4
-# The balances on which the readings are compared, so that a long statement takes
-# no longer to understand than a short one.
+# The balances on which the readings are compared, so that a long table takes no
+# longer to understand than a short one.
 _SAMPLE = 500
 
 
-@dataclass(frozen=True)
-class Seen:
-    """A balance at its place in the order the account ran."""
-
-    balance: Balance
-    place: Place
-    table: int | None = None
-    row: int | None = None
-    column: int | None = None
-    entry: Entry | None = None
-    which: Stated | None = None
-    tied: bool = True
-    """It can be a balance of this account only."""
-
-    vague: bool = False
-
-    @property
-    def closing(self) -> bool:
-        return self.which is Stated.CLOSING or (
-            self.entry is not None and self.entry.closing
-        )
-
-
-def _seen_entry(entry: Entry, balance: Balance) -> Seen:
-    assert entry.place is not None  # noqa: S101
-    return Seen(
-        balance, entry.place, entry.table, entry.row, entry.balance_column, entry
-    )
-
-
-def _seen_stated(stated: StatedBalance) -> Seen:
-    return Seen(
-        stated.balance,
-        stated.place,
-        row=stated.row,
-        column=stated.column,
-        which=stated.which,
-        tied=stated.tied,
-        vague=stated.vague,
-    )
-
-
-@dataclass
-class _Sums:
-    """What the lines of a segment add up to, column by column."""
-
-    unmarked: dict[int, Decimal] = field(default_factory=dict[int, Decimal])
-    marked: dict[int, Decimal] = field(default_factory=dict[int, Decimal])
-
-    def add(self, line: Entry) -> None:
-        for figure in line.figures:
-            into = self.marked if figure.side else self.unmarked
-            value = figure.side * abs(figure.value) if figure.side else figure.value
-            into[figure.column] = into.get(figure.column, _ZERO) + value
-
-    def under(self, parts: Mapping[int, int]) -> Decimal:
-        return sum(
-            (parts.get(c, 0) * value for c, value in self.unmarked.items()), _ZERO
-        ) + sum((v for c, v in self.marked.items() if parts.get(c, 0)), _ZERO)
-
-
-def movement_of(line: Entry, parts: Mapping[int, int]) -> Decimal:
+def movement_of(line: Row, parts: Mapping[int, int]) -> Decimal:
     """What a line adds to the holder's money under ``parts``."""
     return sum(
         (
@@ -109,17 +39,32 @@ def movement_of(line: Entry, parts: Mapping[int, int]) -> Decimal:
     )
 
 
+@dataclass
+class _Sums:
+    """What some lines add up to, column by column."""
+
+    unmarked: dict[int, Decimal] = field(default_factory=dict[int, Decimal])
+    marked: dict[int, Decimal] = field(default_factory=dict[int, Decimal])
+
+    def add(self, line: Row) -> None:
+        for figure in line.figures:
+            into = self.marked if figure.side else self.unmarked
+            value = figure.side * abs(figure.value) if figure.side else figure.value
+            into[figure.column] = into.get(figure.column, _ZERO) + value
+
+    def under(self, parts: Mapping[int, int]) -> Decimal:
+        return sum(
+            (parts.get(c, 0) * value for c, value in self.unmarked.items()), _ZERO
+        ) + sum((v for c, v in self.marked.items() if parts.get(c, 0)), _ZERO)
+
+
 @dataclass(eq=False)
 class Segment:
     """Two balances and the lines between them."""
 
-    starts: list[Seen]
-    """The balance it starts from; several where several openings are stated."""
-
-    ends: list[Seen]
-    lines: list[Entry]
-    boundary: bool = False
-    """A heading stands between its balances."""
+    start: Row
+    lines: list[Row]
+    """The last of them has the balance the segment ends with."""
 
     unmarked: bool = False
     """A figure of it lacks the mark of its side, where the others have one."""
@@ -135,13 +80,15 @@ class Segment:
         self.unreadable = any(line.unreadable for line in self.lines)
         self.has_doubt = any(line.doubtful for line in self.lines)
 
+    @property
+    def end(self) -> Row:
+        return self.lines[-1]
+
 
 @dataclass(frozen=True)
 class Outcome:
     """A segment under a reading."""
 
-    start: Seen
-    end: Seen
     before: Decimal
     """What the holder had at the start, and at the end."""
 
@@ -159,6 +106,11 @@ class Outcome:
         return self.after - self.expected
 
 
+def _balance(row: Row) -> Balance:
+    assert row.balance is not None  # noqa: S101
+    return row.balance
+
+
 @dataclass(frozen=True)
 class Reading:
     view: int
@@ -173,53 +125,36 @@ class Reading:
         return balance.held(self.view)
 
     def outcome(self, segment: Segment) -> Outcome:
+        before = self.held(_balance(segment.start))
+        after = self.held(_balance(segment.end))
         movement = segment.sure.under(self.parts)
         with_doubtful = False
-        start, end = segment.starts[0], segment.ends[0]
-        for start in segment.starts:
-            for end in segment.ends:
-                gap = self.held(end.balance) - self.held(start.balance)
-                if gap == movement:
-                    break
-                if segment.has_doubt and gap == movement + segment.doubtful.under(
-                    self.parts
-                ):
-                    movement += segment.doubtful.under(self.parts)
-                    with_doubtful = True
-                    break
-            else:
-                continue
-            break
-        else:
-            start, end = segment.starts[0], segment.ends[0]
-        return Outcome(
-            start,
-            end,
-            self.held(start.balance),
-            self.held(end.balance),
-            movement,
-            with_doubtful,
-        )
+        if segment.has_doubt and after - before != movement:
+            every = movement + segment.doubtful.under(self.parts)
+            if after - before == every:
+                movement, with_doubtful = every, True
+        return Outcome(before, after, movement, with_doubtful)
 
 
 @dataclass
 class Chain:
-    """An account's balances in the order it ran."""
+    """A table's balances in the order they run."""
 
     segments: list[Segment] = field(default_factory=list[Segment])
-    unjudged: list[tuple[Entry, Why]] = field(default_factory=list[tuple[Entry, Why]])
+    unjudged: list[tuple[Row, Why]] = field(default_factory=list[tuple[Row, Why]])
+    trailing: list[Row] = field(default_factory=list[Row])
+    """Balances carried out of the table, with no line after them."""
 
 
-def _marks(account: Account) -> tuple[bool, set[int]]:
+def _unsure(rows: Sequence[Row]) -> tuple[bool, set[int]]:
     """Whether a balance with no mark has no known side, and the columns whose
     amounts with no mark have none: where marks are the rule, or go both ways."""
-    balances = [e.balance for e in account.entries if e.balance]
-    written = [each for each in balances if each.written]
-    marked = [each.signed > 0 for each in written if each.signed is not None]
-    unsure = len(set(marked)) == 2 or 2 * len(marked) > len(written)
+    balances = [row.balance for row in rows if row.balance and row.balance.written]
+    marked = [each.signed > 0 for each in balances if each.signed is not None]
+    unsure = len(set(marked)) == 2 or 2 * len(marked) > len(balances)
     sides: dict[int, list[int]] = {}
-    for line in account.lines:
-        for figure in line.figures:
+    for row in rows:
+        for figure in row.figures:
             sides.setdefault(figure.column, []).append(figure.side)
     columns = {
         column
@@ -229,82 +164,52 @@ def _marks(account: Account) -> tuple[bool, set[int]]:
     return bool(marked) and unsure, columns
 
 
-def chain_of(account: Account, *, reverse: bool) -> Chain:
+def chain_of(rows: Sequence[Row], *, reverse: bool) -> Chain:
     chain = Chain()
-    # Those that can be of this account only come first: they are what a
-    # balance is compared with where none holds.
-    openings, closings = (
-        sorted(map(_seen_stated, account.balances(which)), key=lambda s: not s.tied)
-        for which in (Stated.OPENING, Stated.CLOSING)
-    )
-    unsure_balance, unsure_columns = _marks(account)
+    unsure_balance, unsure_columns = _unsure(rows)
 
-    def unmarked(seen: Seen) -> bool:
-        balance = seen.balance
-        in_table = seen.entry is not None
-        return (
-            in_table
-            and unsure_balance
-            and balance.signed is None
-            and bool(balance.written)
-        )
+    def lost(row: Row) -> bool:
+        balance = _balance(row)
+        return unsure_balance and balance.signed is None and bool(balance.written)
 
-    def segment(
-        starts: list[Seen], ends: list[Seen], lines: list[Entry], boundary: bool
-    ) -> Segment:
-        # A heading parts accounts only between balances of the tables.
-        between = starts[0].entry is not None and ends[0].entry is not None
-        lost = unmarked(starts[0]) or unmarked(ends[0])
-        lost |= any(
-            figure.column in unsure_columns and not figure.side
-            for line in lines
-            for figure in line.figures
-        )
-        return Segment(starts, ends, lines, boundary and between, lost)
-
-    entries = account.entries[::-1] if reverse else account.entries
-    before: list[Seen] = []
-    pending: list[Entry] = []
-    gap = boundary = False
-
-    def unjudged(why: Why) -> None:
-        chain.unjudged += ((line, why) for line in pending)
-
-    for entry in entries:
-        if entry.kind is Kind.GAP:
-            unjudged(Why.NOT_ALL_READ)
-            before, pending, openings, gap = [], [], [], True
+    before: Row | None = None
+    pending: list[Row] = []
+    carried: list[Row] = []
+    for row in rows[::-1] if reverse else rows:
+        if row.kind is RowKind.START:
+            if row.balance:
+                chain.unjudged += ((line, Why.NOTHING_AFTER) for line in pending)
+                before, pending = row, []
+                carried.append(row)
             continue
-        if entry.kind is Kind.BOUNDARY:
-            boundary = True
+        if row.kind is not RowKind.LINE:
             continue
-        if entry.kind is Kind.LINE:
-            pending.append(entry)
-        if entry.balance is None:
-            if entry.balance_unreadable:
-                chain.unjudged.append((entry, Why.BALANCE_UNREAD))
+        carried = []
+        pending.append(row)
+        if row.balance is None:
+            if row.balance_unreadable:
+                chain.unjudged.append((row, Why.BALANCE_UNREAD))
             continue
-        end = _seen_entry(entry, entry.balance)
-        starts = before or openings
-        if starts:
-            chain.segments.append(segment(starts, [end], pending, boundary))
+        if before is None:
+            chain.unjudged += ((line, Why.NOTHING_BEFORE) for line in pending)
         else:
-            unjudged(Why.NOT_ALL_READ if gap else Why.NOTHING_BEFORE)
-        before, pending, boundary = [end], [], False
-
-    starts = before or openings
-    if starts and closings:
-        chain.segments.append(segment(starts, closings, pending, boundary))
-    else:
-        unjudged(Why.NOTHING_AFTER)
+            unmarked = lost(before) or lost(row)
+            unmarked |= any(
+                figure.column in unsure_columns and not figure.side
+                for line in pending
+                for figure in line.figures
+            )
+            chain.segments.append(Segment(before, pending, unmarked))
+        before, pending = row, []
+    chain.unjudged += ((line, Why.NOTHING_AFTER) for line in pending)
+    chain.trailing = carried if chain.segments else []
     return chain
 
 
-def _views(account: Account) -> tuple[int, ...]:
+def _views(rows: Sequence[Row]) -> tuple[int, ...]:
     """The sides that an unmarked balance can be on. Where the balances of one
     side are marked, those with no mark are on the other."""
-    balances = [entry.balance for entry in account.entries if entry.balance]
-    balances += (stated.balance for stated in account.stated)
+    balances = [row.balance for row in rows if row.balance]
     unmarked = [each.written for each in balances if each.signed is None]
     marked = {each.signed > 0 for each in balances if each.signed}
     if len(marked) == 1 and unmarked and min(unmarked) >= 0:
@@ -312,42 +217,31 @@ def _views(account: Account) -> tuple[int, ...]:
     return (1, -1)
 
 
-def _suggested(heading: Heading, usual: int) -> int:
-    return usual if heading is Heading.AMOUNT else int(heading)
-
-
-def _columns(account: Account) -> list[int]:
-    """The columns with figures, those with most first."""
-    counted = Counter(f.column for line in account.lines for f in line.figures)
+def _columns(rows: Sequence[Row]) -> list[int]:
+    """The columns with figures on the lines, those with most first."""
+    counted = Counter(
+        f.column for row in rows if row.kind is RowKind.LINE for f in row.figures
+    )
     return [column for column, _ in counted.most_common()]
 
 
-def suggested(account: Account, *, card: bool) -> Reading:
-    """The reading that the headings and the statement's words suggest."""
-    usual = -1 if card else 1
-    # Where only the credits of a column of amounts are marked, the others are
-    # debits and the balance is owed, as on a card; and the other way round.
-    figures = [f for line in account.lines for f in line.figures]
-    marked = {f.side for f in figures if f.side}
-    if len(marked) == 1 and any(not f.side and f.value > 0 for f in figures):
-        usual = -marked.pop()
-    views = _views(account)
-    parts: dict[int, int] = {}
-    amounts = 0
-    for column in _columns(account):
-        heading = account.headings.get(column, Heading.UNKNOWN)
-        # Of two columns of amounts the one filled on more lines is the
-        # account's own.
-        amounts += heading is Heading.AMOUNT
-        second = heading is Heading.AMOUNT and amounts > 1
-        parts[column] = 0 if second else _suggested(heading, usual)
-    return Reading(usual if usual in views else views[0], parts)
+def suggested(rows: Sequence[Row], headings: Mapping[int, Heading]) -> Reading:
+    """The reading that the headings suggest. A column of amounts is as written."""
+    parts = {
+        column: 1
+        if headings.get(column) is Heading.AMOUNT
+        else int(headings.get(column, Heading.UNKNOWN))
+        for column in _columns(rows)
+    }
+    return Reading(_views(rows)[0], parts)
 
 
-def _readings(account: Account, *, card: bool) -> Iterable[Reading]:
+def _readings(
+    rows: Sequence[Row], headings: Mapping[int, Heading]
+) -> Iterable[Reading]:
     """Every reading, the suggested one first and those near it before those far
     from it."""
-    base = suggested(account, card=card)
+    base = suggested(rows, headings)
     searched = list(base.parts)[:_MAX_SEARCHED]
     fixed = dict.fromkeys(list(base.parts)[_MAX_SEARCHED:], 0)
     choices = [
@@ -355,7 +249,7 @@ def _readings(account: Account, *, card: bool) -> Iterable[Reading]:
         for column in searched
     ]
     combined = sorted(
-        product(sorted(_views(account), key=lambda view: view != base.view), *choices),
+        product(_views(rows), *choices),
         key=lambda found: (
             sum(
                 part != base.parts[column]
@@ -368,17 +262,6 @@ def _readings(account: Account, *, card: bool) -> Iterable[Reading]:
         yield Reading(view, {**fixed, **dict(zip(searched, parts, strict=True))})
 
 
-@dataclass
-class Proof:
-    """A chain read one way, and how far its balances bear it out."""
-
-    chain: Chain
-    reading: Reading
-    why_not: Why | None
-    """Why a balance that does not hold under it says nothing; ``None`` if the
-    reading is proven."""
-
-
 @dataclass(frozen=True)
 class _Scored:
     held: int
@@ -388,65 +271,34 @@ class _Scored:
     one."""
 
     pairs: frozenset[tuple[int, int]]
-    """The balances that hold, each with the one before."""
+    """The balances that follow, each with the one before."""
 
     @property
     def proves(self) -> bool:
-        """Nearly all hold: about nine in ten, or all but one of a few."""
+        """Nearly all follow: about nine in ten, or all but one of a few."""
         return self.held >= max(2, 2 * self.breaks) and self.breaks <= max(
             1, (self.held + self.failed) // 10
         )
 
 
-def _score(chain: Chain, reading: Reading) -> _Scored:
+def _score(segments: Sequence[Segment], reading: Reading) -> _Scored:
     held = failed = breaks = 0
     pairs: list[tuple[int, int]] = []
     undone = None
-    for segment in chain.segments:
-        if not segment.lines or segment.unreadable or segment.unmarked:
+    for segment in segments:
+        if segment.unreadable or segment.unmarked:
             continue
         outcome = reading.outcome(segment)
         if not outcome.difference:
             held += 1
-            ends = sorted((id(outcome.start.entry), id(outcome.end.entry)))
-            pairs.append((ends[0], ends[1]))
+            first, second = sorted((segment.start.number, segment.end.number))
+            pairs.append((first, second))
             undone = None
-        elif not segment.boundary:
+        else:
             failed += 1
             breaks += outcome.difference != undone
             undone = -outcome.difference
     return _Scored(held, failed, breaks, frozenset(pairs))
-
-
-def prove(account: Account, *, card: bool, backwards: bool) -> Proof:
-    """The reading under which most balances hold, if the balances are enough to
-    tell, and else the one that the headings suggest."""
-    chains = [
-        chain_of(account, reverse=reverse) for reverse in (backwards, not backwards)
-    ]
-    if max(sum(bool(s.lines) for s in chain.segments) for chain in chains) < 2:
-        reading = suggested(account, card=card)
-        return Proof(chains[0], reading, _unsupported(account))
-    samples = [Chain(chain.segments[:_SAMPLE]) for chain in chains]
-    scored = [
-        (_score(sample, reading), number, reading)
-        for number, sample in enumerate(samples)
-        for reading in _readings(account, card=card)
-    ]
-    best, number, reading = max(
-        scored, key=lambda each: (each[0].held, -each[0].failed, -each[1])
-    )
-    chain = chains[number]
-    everything = _score(chain, reading)
-    why_not = None
-    if not everything.proves:
-        why_not = Why.UNPROVEN
-    elif any(
-        other.proves and other.pairs - best.pairs and not _only_drops(said, reading)
-        for other, _, said in scored
-    ):
-        why_not = Why.AMBIGUOUS
-    return Proof(chain, reading, why_not)
 
 
 def _only_drops(other: Reading, best: Reading) -> bool:
@@ -462,26 +314,46 @@ def _only_drops(other: Reading, best: Reading) -> bool:
     return bool(differ) and not any(other.parts.get(column) for column in differ)
 
 
-def _unsupported(account: Account) -> Why | None:
-    """Where there are no running balances to prove a reading, the headings and
-    the figures have to say it all."""
-    used = _columns(account)
-    headings = [account.headings.get(column, Heading.UNKNOWN) for column in used]
-    if Heading.UNKNOWN in headings or headings.count(Heading.AMOUNT) > 1:
-        return Why.OTHER_FIGURE
-    if any(line.doubtful for line in account.lines):
-        return Why.TOTAL_ROW
-    signed = {Heading.OUT, Heading.IN} <= set(account.headings.values()) or any(
-        figure.side or figure.value < 0
-        for line in account.lines
-        for figure in line.figures
+@dataclass
+class Proof:
+    """A chain read one way, and how far its balances bear it out."""
+
+    chain: Chain
+    reading: Reading
+    why_not: Why | None
+    """Why a balance that does not follow under it says nothing; ``None`` if the
+    reading is proven."""
+
+
+def prove(rows: Sequence[Row], headings: Mapping[int, Heading]) -> Proof:
+    """The reading under which most balances follow, oldest or newest line first,
+    and whether they are enough to tell."""
+    chains = [chain_of(rows, reverse=reverse) for reverse in (False, True)]
+    scored = [
+        (_score(chain.segments[:_SAMPLE], reading), number, reading)
+        for number, chain in enumerate(chains)
+        for reading in _readings(rows, headings)
+    ]
+    # Where as many follow, the order that joins more balances is the likelier.
+    best, number, reading = max(
+        scored,
+        key=lambda each: (each[0].held, len(chains[each[1]].segments), -each[1]),
     )
-    return None if signed else Why.DIRECTION
+    chain = chains[number]
+    why_not = None
+    if not _score(chain.segments, reading).proves:
+        why_not = Why.UNPROVEN
+    elif any(
+        other.proves and other.pairs - best.pairs and not _only_drops(said, reading)
+        for other, _, said in scored
+    ):
+        why_not = Why.AMBIGUOUS
+    return Proof(chain, reading, why_not)
 
 
 def informational(proof: Proof) -> set[int]:
     """The columns that the balances show to play no part: figures of theirs
-    stand between balances that hold without them, twice or more."""
+    stand between balances that follow without them, twice or more."""
     seen = Counter(
         column
         for segment in proof.chain.segments

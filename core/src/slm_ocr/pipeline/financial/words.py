@@ -42,10 +42,6 @@ REFERENCE_COLUMN = re.compile(
     r"\b(?:no|number|nr|ref|reference|details|description|narration|particulars"
     r"|type|libellé|concepto|verwendungszweck|buchungstext)\b"
 )
-BALANCE_WORD = re.compile(
-    r"\b(?:balance|[a-zäöü]*saldo|solde|report|übertrag|kontostand|forward"
-    r"|[bc] ?/ ?f)\b"
-)
 # A label that names a total, so that its row may be one and not a transaction.
 NAMES_A_TOTAL = re.compile(
     r"\b(?:sub[ -]?|sous[ -]?)?totals?\b|\btotaux\b|\btotale?s?\b|summe|total\b"
@@ -59,25 +55,17 @@ PENDING = re.compile(
     r"|\bpróxim",
     re.IGNORECASE,
 )
-# A heading over a kind of transaction, or over the statement's own summary: the
-# figures under it are still the account's.
-OWN_HEADING = re.compile(
-    r"\b(?:payments?|purchases?|credits?|debits?|deposits?|withdrawals?|fees?"
-    r"|interest|charges?|checks?|transactions?|activity|history|details?"
-    r"|summary|balances?|statement|account|overview|umsätze|zahlungen|entgelte"
-    r"|übersicht|opérations|relevé|résumé|achats|movimientos|extracto)\b"
-    r"|auszug\b",
+# A heading over the statement's own figures, and one that says they are of
+# something else: a figure is compared only under the first and never the second.
+OWN_FIGURES = re.compile(
+    r"\b(?:summary|balances?|statement|account|overview|compte|cuenta)\b|konto"
+    r"|auszug|übersicht|relevé|résumé|resumen",
     re.IGNORECASE,
 )
-# A heading over something else that a bank prints beside the account.
-OTHER_HEADING = re.compile(
-    r"\b(?:rewards?|points|miles|cashback|loyalty|savings? (?:pot|goal)|pot|isa|loan"
-    r"|mortgage|invest\w*|pension|insurance|bonus)\b",
-    re.IGNORECASE,
-)
-# A heading that names an account, and so no other thing.
-NAMES_AN_ACCOUNT = re.compile(
-    r"\b(?:account|statement|compte|cuenta|conta|conto|rekening)\b|konto",
+SOMETHING_ELSE = re.compile(
+    r"\b(?:rewards?|points|miles|cashback|loyalty|savers?|savings|deposits?|pot|isa"
+    r"|loan|mortgage|invest\w*|pension|insurance|bonus|card|interest|fees?|charges?"
+    r"|other|another)\b",
     re.IGNORECASE,
 )
 # A heading that only goes on with the one before.
@@ -86,8 +74,6 @@ CONTINUED = re.compile(
     r"|\bcontinuación\b|\bvervolg\b",
     re.IGNORECASE,
 )
-# Words that state a balance and do not say that it opens or closes the account.
-VAGUE_BALANCE = re.compile(r"\bstatement balance\b|\btotal (?:amount )?dues?\b")
 # A balance that is not the account's, so that its column is left alone.
 NOT_THE_BALANCE = re.compile(r"\b(?:available|average|minimum|disponible|verfügbar)\b")
 # Headings of tables whose balances do not follow from one amount a line.
@@ -146,7 +132,6 @@ CARRY = (
 )
 CLOSING = (
     r"(?:closing|ending|end|new|final)(?: statement)? bal(?:ance)?"
-    r"|statement balance|total (?:amount )?dues?"
     r"|balance at (?:the )?(?:end|close)(?: of (?:the )?period)?"
     r"|(?:(?:dein|ihr) )?(?:neuer|end|schluss) ?(?:konto)?(?:stand|saldo)"
     r"|(?:kontostand|saldo) neu"
@@ -167,21 +152,12 @@ TOTAL_OUT = (
     r"|summe (?:ausgänge|soll|belastungen)|ausgehende transaktionen"
 )
 
-# A balance on a date, which by its words is neither the first nor the last: of two
-# such, the earlier is the opening one.
-DATED = (
-    r"balance (?:on|at|as at|as of|as on)"
-    r"|(?:konto)?(?:stand|saldo) (?:am|vom|zum|per)"
-    r"|solde(?: (?:créditeur|débiteur|dû))? au|solde (?:créditeur|débiteur|dû)"
-)
-
-# Figures that a summary may state apart from the lines, which then do not give
-# the closing balance by themselves.
-CHARGES = (
-    r"(?:total )?(?:fees|interest|charges)(?: charged| and charges| charges)?"
-    r"|(?:fees|interest) and (?:interest|charges)"
-    r"|(?:total )?(?:payments(?: and (?:other )?credits| received)?|credits"
-    r"|cash advances|balance transfers)|entgelte|zahlungen|remboursements"
+# Words that state a balance and do not say that it opens or closes the account:
+# nothing is compared with one.
+VAGUE = (
+    r"(?:statement|current) balance|total (?:amount )?dues?"
+    r"|balance (?:on|at|as at|as of|as on) [0-9][0-9a-z ,./-]{0,20}"
+    r"|(?:konto)?(?:stand|saldo) (?:am|vom|zum|per) [0-9][0-9./ a-zäöü]{0,20}"
 )
 
 # The label of a row of totals: a word for a total, and then only these.
@@ -200,13 +176,6 @@ TOTAL_ROW = re.compile(
 FILLER = re.compile(
     r"(?: ?\b(?:on|as of|as at|as on|at|is|am|vom|zum|per|au|le|al|del|dated|for"
     r"|of|your|the|dein|ihr|auszug(?: nr)? [0-9]+)\b)*"
-)
-
-CARD = re.compile(
-    r"\b(?:credit card|charge card|card statement|card ending|card number|credit limit"
-    r"|minimum payment|kreditkarte[a-zäöü]*|carte de crédit|tarjeta"
-    r"|carta di credito)\b",
-    re.IGNORECASE,
 )
 
 ACCOUNT_NUMBER = re.compile(

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from slm_ocr.pipeline.numbers import Ambiguous, read_number
+from slm_ocr.pipeline.table_grid import Cell
 
 # Longer than any amount of money, and short enough that no sum of them is
 # rounded.
@@ -63,6 +64,11 @@ def _without_mark(text: str) -> tuple[str, str]:
     return body, ""
 
 
+def figure_of(cell: Cell) -> str:
+    """What of a cell a number may be read from. The one place that says so."""
+    return cell.text
+
+
 def read_amount(text: str, decimal_mark: str | None) -> Amount | None:
     """``text`` as an amount; ``None`` if it is not certainly one.
 
@@ -83,6 +89,12 @@ def read_amount(text: str, decimal_mark: str | None) -> Amount | None:
     return Amount(number.value, mark, number.currency)
 
 
+def decimals_of(amount: Amount) -> int:
+    """How many decimals it is written with."""
+    exponent = amount.value.as_tuple().exponent
+    return max(-exponent, 0) if isinstance(exponent, int) else 0
+
+
 def is_ambiguous(text: str) -> bool:
     """Whether ``text`` is an amount with one mark before three digits, which
     can part thousands or decimals."""
@@ -97,8 +109,6 @@ def decimal_mark_in(texts: Iterable[str]) -> str | None:
     none shows one."""
     counts = {".": 0, ",": 0}
     for text in texts:
-        if len(text) > _MAX_CHARACTERS:
-            continue
         body = _without_mark(text)[0]
         number = read_number(body)
         if number is None or isinstance(number, Ambiguous):
@@ -122,8 +132,6 @@ def one_digit_apart(first: Decimal, second: Decimal) -> bool:
         f"{abs(value):.{places}f}".replace(".", "").lstrip("0")
         for value in (first, second)
     )
-    if a == b:
-        return False
     if len(a) == len(b):
         differ = [at for at, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
         if len(differ) == 1:
