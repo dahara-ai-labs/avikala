@@ -2,8 +2,8 @@
 interface; behind it is a source for each way a document got here: an opened
 result, a recording, and from 14.5 the library that reads here."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from slm_ocr_app.shapes import Document, Listed, Page
@@ -34,12 +34,8 @@ class AsRead:
     result: str
     """``sha256:`` and the hash of its result: another reading has another."""
     pages: Sequence[Page]
-    """In order, with their elements and findings."""
-    sources: Mapping[tuple[str, int], str] = field(
-        default_factory=dict[tuple[str, int], str]
-    )
-    """By element ID and block, the source form of a block of text whose runs do
-    not give it, as of one with math in it."""
+    """In order, with their elements and findings. Each block holds what was read
+    at it in its source form, in which it is corrected."""
 
 
 class Source(Protocol):

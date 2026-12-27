@@ -23,6 +23,7 @@ it (downloads, and the checks on corrected figures, task 14.9).
 
 import asyncio
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -94,7 +95,7 @@ def _block(element: Element, number: int) -> Block | None:
     return element.blocks[number - 1] if 1 <= number <= len(element.blocks) else None
 
 
-def _source(read: AsRead, element: Element, number: int) -> str | None:
+def _source(element: Element, number: int) -> str | None:
     """What was read at a block, in its source form: ``None`` where there is
     nothing to correct as a whole."""
     if not element.blocks:
@@ -102,7 +103,7 @@ def _source(read: AsRead, element: Element, number: int) -> str | None:
         return "" if element.status == "failed" and number == 1 else None
     match _block(element, number):
         case TextBlock() as block:
-            return read.sources.get((element.id, number), block.written())
+            return block.written()
         case FormulaBlock() as block:
             return block.latex
         case CodeBlock() as block:
@@ -132,6 +133,9 @@ class _Document:
     _cells: dict[tuple[str, int], dict[tuple[int, int], Cell]] = field(
         default_factory=dict[tuple[str, int], dict[tuple[int, int], Cell]]
     )
+    _merged: dict[tuple[str, int], list[Cell]] = field(
+        default_factory=dict[tuple[str, int], list[Cell]]
+    )
 
     def __post_init__(self) -> None:
         for page in self.read.pages:
@@ -154,6 +158,14 @@ class _Document:
             raise ValueError("That place is part of a merged cell.")
         return ""
 
+    def merged(self, element: str, block: int, table: Table) -> list[Cell]:
+        """The cells of a table that span rows, looked for once: most have
+        none, and a row can be added at very many places."""
+        found = self._merged.get((element, block))
+        if found is None:
+            found = self._merged[element, block] = _spanning_rows(table)
+        return found
+
 
 def _read_at(document: _Document, place: Place) -> str:
     """What was read at ``place``; ``ValueError`` with why if it is no place
@@ -164,7 +176,7 @@ def _read_at(document: _Document, place: Place) -> str:
     if place.row is None or place.column is None:
         if isinstance(_block(element, place.block), TableBlock):
             raise ValueError("A table is corrected cell by cell.")
-        read = _source(document.read, element, place.block)
+        read = _source(element, place.block)
         if read is None:
             raise ValueError("There is nothing there that was read.")
         return read
@@ -180,13 +192,17 @@ def _read_at(document: _Document, place: Place) -> str:
     return document.cell(place.element, place.block, table, place.row, place.column)
 
 
-def _through(table: Table, before: int) -> set[int]:
+def _spanning_rows(table: Table) -> list[Cell]:
+    return [cell for cell in table.cells if cell.row_span]
+
+
+def _through(merged: Sequence[Cell], before: int) -> set[int]:
     """The columns that a merged cell covers on both sides of where a row before
     ``before`` would stand."""
     return {
         column
-        for cell in table.cells
-        if cell.row < before < cell.row + (cell.row_span or 1)
+        for cell in merged
+        if cell.row_span and cell.row < before < cell.row + cell.row_span
         for column in range(cell.column, cell.column + (cell.column_span or 1))
     }
 
@@ -205,7 +221,8 @@ def _row_fits(document: _Document, row: AddedRow, now: Sequence[str]) -> None:
         raise ValueError("A row is added among the rows below the headings.")
     if len(now) != table.columns:
         raise ValueError(f"A row of this table has {table.columns} cells.")
-    if any(now[column - 1] for column in _through(table, row.before)):
+    merged = document.merged(row.element, row.block, table)
+    if any(now[column - 1] for column in _through(merged, row.before)):
         raise ValueError(
             "A merged cell runs through there, so the new row's cell under it is "
             "left empty."
@@ -391,10 +408,10 @@ class Corrected:
 def _with_rows(table: Table, added: Sequence[RowAdded]) -> Table:
     """``table`` with these rows before those they name, those before the same
     one in the order given."""
-    befores = [row.row_added.before for row in added]
+    befores = sorted(row.row_added.before for row in added)
 
     def moved(row: int) -> int:
-        return row + sum(before <= row for before in befores)
+        return row + bisect_right(befores, row)
 
     cells: list[Cell] = []
     for cell in table.cells:
@@ -405,9 +422,10 @@ def _with_rows(table: Table, added: Sequence[RowAdded]) -> Table:
                 update={"row": moved(cell.row), "row_span": span if span > 1 else None}
             )
         )
+    merged = _spanning_rows(table)
     for at, row in enumerate(sorted(added, key=lambda one: one.row_added.before)):
         before = row.row_added.before
-        covered = _through(table, before)
+        covered = _through(merged, before)
         cells += (
             Cell(row=before + at, column=column, text=text)
             for column, text in enumerate(row.now, 1)
@@ -418,9 +436,12 @@ def _with_rows(table: Table, added: Sequence[RowAdded]) -> Table:
 
 
 def _row_names(rows: int, added: Sequence[RowAdded]) -> list[int | str]:
+    before: dict[int, list[str]] = {}
+    for row in added:
+        before.setdefault(row.row_added.before, []).append(row.row_added.id)
     names: list[int | str] = []
     for number in range(1, rows + 2):
-        names += (row.row_added.id for row in added if row.row_added.before == number)
+        names += before.get(number, [])
         if number <= rows:
             names.append(number)
     return names

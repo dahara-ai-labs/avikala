@@ -27,9 +27,7 @@ from slm_ocr_app.shapes import (
     Error,
     ErrorCode,
     Listed,
-    MathRun,
     Page,
-    TextBlock,
 )
 from slm_ocr_app.sources import AsRead, Picture, PictureError
 
@@ -66,8 +64,6 @@ class _Ready:
     marked: findings.Marked
     result: str
     """``sha256:`` and the hash of the result."""
-    sources: dict[tuple[str, int], str]
-    """See ``AsRead``."""
 
 
 def _mib(size: int) -> str:
@@ -171,22 +167,6 @@ def _read_pages(result: Result) -> list[Page]:
     return [page_of(number, one) for number, one in enumerate(by_page(result), 1)]
 
 
-def _sources(result: Result, pages: list[Page]) -> dict[tuple[str, int], str]:
-    """The text of each element whose block of runs does not give it: one with
-    math, whose delimiters the runs leave out. An element's text is that of its
-    block only where it has one."""
-    texts = {element.id: element.text for element in result.elements}
-    return {
-        (element.id, 1): text
-        for page in pages
-        for element in page.elements
-        if len(element.blocks) == 1
-        and isinstance(block := element.blocks[0], TextBlock)
-        and any(isinstance(run, MathRun) for run in block.runs)
-        and (text := texts[element.id]) is not None
-    }
-
-
 def _pages(count: int) -> str:
     return f"{count} page" if count == 1 else f"{count} pages"
 
@@ -244,9 +224,7 @@ class Opened:
             self._say(f"slm-ocr app: not opened: {said}")
             return refused.error
         marked = await self._checker.run(self._files.result, sha256, size, pages)
-        return _Ready(
-            document, pages, marked, f"sha256:{sha256}", _sources(result, pages)
-        )
+        return _Ready(document, pages, marked, f"sha256:{sha256}")
 
     async def _found(self, patience: float | None = None) -> _Ready | Error | None:
         """What opening it came to, or ``None`` if it has not yet."""
@@ -308,9 +286,7 @@ class Opened:
             page.model_copy(update={"findings": found.marked.of_page(page.number)})
             for page in found.pages
         ]
-        return AsRead(
-            f"sha256:{found.document.sha256}", found.result, pages, found.sources
-        )
+        return AsRead(f"sha256:{found.document.sha256}", found.result, pages)
 
     async def picture(self, number: int, width: int | None) -> Picture | None:
         found = await self._found()

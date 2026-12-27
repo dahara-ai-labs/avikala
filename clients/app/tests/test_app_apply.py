@@ -2,6 +2,7 @@
 corrected figures are to take it: what was read is left as it is."""
 
 import asyncio
+import time
 from typing import Any
 
 from findings_support import added, change, looked_at
@@ -11,12 +12,12 @@ from slm_ocr_app.sources import AsRead
 from slm_ocr_app.sources.recording import SAMPLES, Recording
 
 
-def _read(*elements: dict[str, Any], sources: Any = None) -> AsRead:
+def _read(*elements: dict[str, Any]) -> AsRead:
     """A document of one page, as read."""
     page = Page.model_validate(
         {"number": 1, "elements": list(elements), "findings": []}
     )
-    return AsRead("sha256:d", "sha256:r", [page], sources or {})
+    return AsRead("sha256:d", "sha256:r", [page])
 
 
 def _element(identifier: str, *blocks: dict[str, Any], **fields: Any) -> dict[str, Any]:
@@ -276,3 +277,28 @@ def test_the_statement_with_its_corrections_is_ready_to_be_checked_again() -> No
         "",
         "5,528.88",
     ]
+
+
+def test_very_many_added_rows_and_elements_are_applied_quickly() -> None:
+    """Thousands of parts, and the most rows one file may add to a long table."""
+    rows = [["Item", "Amount"], *([f"Row {at}", "1"] for at in range(1_999))]
+    read = _read(
+        *(
+            _element(f"t{at}", {"kind": "text", "runs": [{"text": "x"}]})
+            for at in range(20_000)
+        ),
+        _table("g", rows),
+    )
+    entries = _entries(
+        *(change(f"t{at}", "x", "y") for at in range(10_000)),
+        *(added(f"a{at}", "g", 2 + at % 1_999, "Ink", "1") for at in range(10_000)),
+    )
+
+    began = time.perf_counter()
+    made = apply(read, entries)
+    took = time.perf_counter() - began
+
+    assert made.not_applied == []
+    assert len(made.rows["g", 1]) == 12_000
+    # Seconds where a step grows with rows times rows.
+    assert took < 5

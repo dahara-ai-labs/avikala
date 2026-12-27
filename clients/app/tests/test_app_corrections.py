@@ -28,8 +28,16 @@ from findings_support import (
     put,
 )
 from opened_support import element, files, plain_pages
+from slm_ocr_app.corrections import Corrected, apply
 from slm_ocr_app.keep import Keep, folder_of
-from slm_ocr_app.shapes import CorrectionsFile
+from slm_ocr_app.shapes import (
+    Block,
+    CorrectionsFile,
+    SourceBlock,
+    TableBlock,
+    TextBlock,
+)
+from slm_ocr_app.sources import AsRead
 from slm_ocr_app.sources.recording import SAMPLES
 from webapp_support import (
     TOKEN,
@@ -775,3 +783,151 @@ def test_a_save_cut_off_half_way_keeps_nothing_and_says_nothing(
         said.removeHandler(caplog.handler)
 
     assert [record.getMessage() for record in caplog.records] == []
+
+
+# A table with spans, and a line of text after it.
+_HTML = (
+    "<table><thead><tr><th rowspan='2'>Area</th><th colspan='2'>Sold</th></tr>"
+    "<tr><th>Count</th><th>Amount</th></tr></thead>"
+    "<tr><td rowspan='2'>North</td><td>2</td><td>12.00</td></tr>"
+    "<tr><td>3</td><td>24.50</td></tr></table>\n"
+    "Without tax."
+)
+_WHOLE = (
+    "# Rates at \\(r\\)\n\nPaid at $ r $ a month.\n\n"
+    "| Item | Amount |\n|---|---|\n| Pens | 12 |"
+)
+
+
+def _saved_and_applied(
+    tmp_path: Path, elements: list[dict[str, Any]], *entries: dict[str, Any]
+) -> Corrected:
+    """Save these corrections of an opened result, and give the document with
+    what the app then keeps."""
+    opened = files(tmp_path, plain_pages(1), elements)
+    with running(opened=opened, folder=tmp_path / "app") as app:
+        opened_document(app)
+        status, said = put(app, corrected(app, *entries))
+        assert status == 200, said
+        saved = CorrectionsFile.model_validate_json(json.dumps(kept(app)), strict=True)
+        page = opened_page(app)
+    read = AsRead(saved.document, saved.result, [page])
+    made = apply(read, saved.corrections)
+    assert made.not_applied == []
+    return made
+
+
+def _texts(block: Block) -> dict[tuple[int, int], str]:
+    assert isinstance(block, TableBlock)
+    return {(cell.row, cell.column): cell.text for cell in block.table.cells}
+
+
+def test_a_cell_and_an_added_row_of_an_opened_table_are_saved_and_applied(
+    tmp_path: Path,
+) -> None:
+    table = element(1, type="table", text=_HTML, text_format="html")
+
+    made = _saved_and_applied(
+        tmp_path,
+        [table],
+        change("p1-1", "24.50", "34.50", row=4, column=3),
+        added("a1", "p1-1", 4, "", "1", "5.00"),
+        change("p1-1", "3", "4", row=4, column=2),
+    )
+
+    grid, after = made.pages[0].elements[0].blocks
+    assert _texts(grid)[5, 3] == "34.50"
+    assert _texts(grid)[4, 3] == "5.00"
+    assert made.rows == {("p1-1", 1): [1, 2, 3, "a1", 4]}
+    assert isinstance(after, TextBlock)
+    assert after.written() == "Without tax."
+
+
+def test_the_parts_of_a_page_read_whole_are_corrected_each_on_its_own(
+    tmp_path: Path,
+) -> None:
+    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text=_WHOLE)
+
+    made = _saved_and_applied(
+        tmp_path,
+        [whole],
+        # Each in its source form: a heading's without its marks.
+        {
+            **change("p1-1", "Rates at \\(r\\)", "Rates at \\(s\\)"),
+            "place": {"element": "p1-1", "block": 1},
+        },
+        {
+            **change("p1-1", "Paid at $ r $ a month.", "Paid at $ s $ a year."),
+            "place": {"element": "p1-1", "block": 2},
+        },
+        {
+            **change("p1-1", "12", "13", row=2, column=2),
+            "place": {"element": "p1-1", "block": 3, "row": 2, "column": 2},
+        },
+        {
+            **added("a1", "p1-1", 3, "Ink", "10"),
+            "row_added": {"id": "a1", "element": "p1-1", "block": 3, "before": 3},
+        },
+    )
+
+    heading, text, table = made.pages[0].elements[0].blocks
+    assert isinstance(heading, TextBlock)
+    assert isinstance(text, TextBlock)
+    assert (heading.written(), heading.heading) == ("Rates at \\(s\\)", 1)
+    assert text.written() == "Paid at $ s $ a year."
+    assert _texts(table) == {
+        (1, 1): "Item",
+        (1, 2): "Amount",
+        (2, 1): "Pens",
+        (2, 2): "13",
+        (3, 1): "Ink",
+        (3, 2): "10",
+    }
+
+
+def test_a_page_read_whole_that_is_one_heading_is_corrected_without_its_mark(
+    tmp_path: Path,
+) -> None:
+    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text="# At \\(r\\)")
+
+    made = _saved_and_applied(
+        tmp_path, [whole], change("p1-1", "At \\(r\\)", "At \\(s\\)")
+    )
+
+    (heading,) = made.pages[0].elements[0].blocks
+    assert isinstance(heading, TextBlock)
+    assert (heading.written(), heading.heading) == ("At \\(s\\)", 1)
+
+
+def test_a_table_shown_as_it_was_read_is_corrected_as_its_text(tmp_path: Path) -> None:
+    text = "<table><tr><td><a href='x'>Pens</a></td><td>12</td></tr></table>"
+    table = element(1, type="table", text=text, text_format="html")
+
+    made = _saved_and_applied(
+        tmp_path, [table], change("p1-1", text, text.replace("12", "13"))
+    )
+
+    (block,) = made.pages[0].elements[0].blocks
+    assert isinstance(block, SourceBlock)
+    assert block.text == text.replace("12", "13")
+
+
+def test_a_cell_past_what_the_browser_draws_is_corrected(tmp_path: Path) -> None:
+    rows = "".join(f"<tr><td>{at}</td><td>1</td></tr>" for at in range(2_000 - 1))
+    table = element(
+        1,
+        type="table",
+        text=f"<table><tr><th>A</th><th>B</th></tr>{rows}</table>",
+        text_format="html",
+    )
+
+    made = _saved_and_applied(
+        tmp_path,
+        [table],
+        change("p1-1", "1", "7", row=2_000, column=2),
+        added("a1", "p1-1", 2_001, "last", "8"),
+    )
+
+    (block,) = made.pages[0].elements[0].blocks
+    assert _texts(block)[2_000, 2] == "7"
+    assert _texts(block)[2_001, 1] == "last"
