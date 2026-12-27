@@ -2,6 +2,7 @@
 document could make the real one fail. It runs the real loop, `processes.serve`,
 under the caps the server gives."""
 
+import ctypes
 import os
 import signal
 import subprocess
@@ -50,6 +51,10 @@ def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         case "bytes":
             return {}, bytes(request["count"])
         case "hang":
+            _wait()
+        case "hold_the_interpreter":
+            # As native code that keeps the interpreter's lock while it works.
+            ctypes.PyDLL(None).sleep(3600)
             _wait()
         case "spin":
             _spin()
