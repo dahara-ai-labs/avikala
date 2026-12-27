@@ -483,6 +483,7 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - Tables, written as HTML or as Markdown, through #251's `read_table` (C310), as real tables with their spans and header cells, wide ones scrolling in their frame, a cell that can be chosen; a table it cannot read shown as its text, saying so.
 - A page read whole split into blocks (C325): tables where they stand, code kept together, the rest by blank lines.
 - Formulas and math in text as answered in 14.1 (C311, with its two macros), loaded at the first one. Code, lists, captions, footnotes, headers and footers as designed.
+- **Graphs, pictures and seals are shown** (asked for by the owner on 2026-12-28). A figure's picture, cut from the page's picture by its box, stands in the text at its place in the reading order, with what was not read of it (all of what it shows, or all but its lettering, which follows as text) and its caption as the reading order has it. It is cut in the browser from the picture that is already there; the server decodes nothing.
 - A set of hostile documents and results: script and event handlers in text, in a table's HTML, in Markdown and in a file name; links and bare addresses; LaTeX with `\href`, `\includegraphics`, `\class`, endless macros and huge sizes; a table with a million spans; reversing control characters; a text of a million characters; every one through each kind of element, through a page read whole, and through the free strings of an opened result (`id`, `layout_label`, `error.message`), with a result of a hundred thousand elements.
 
 **Accept when**
@@ -491,9 +492,11 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - The tables of the golden documents and of the samples, HTML and Markdown, show the right rows, columns and spans, and read well with a screen reader, headers included.
 - Put together again, with a heading's marks written from its level, the blocks of a page read whole give its text but for blank lines and spaces at the ends of lines, by a test on the single-stage golden document and the samples.
 - A formula that cannot be drawn shows its source and says why; the licence of every file added is in `NOTICE`.
+- Every figure of the samples and the golden documents shows the part of the page inside its box and nothing else, at no more than its size on the page, sharp on a screen of two pixels to one, with a text alternative that claims nothing about its content; its room is kept before the picture arrives; it counts among C321's pictures; in the dark theme it is as the page has it; and a figure that was not sent to be read is not shown as a failure or counted as a mark (asked for by the owner on 2026-12-28).
 
 **Notes**
 - Needs 14.3 and #251's `read_table` (pull request #281). If that is still open, its `table_grid.py`, which uses none of the checks, goes to `main` first in a pull request of its own. Can run beside 14.5.
+- As built: #281 was merged, so `read_table` came from `main`. Temml is vendored as `dist/temml.mjs` (484 KB), an ES module, as a classic script such as `temml.min.js` cannot be loaded late under Trusted Types. Its font file `Temml.woff2` is left out: its name table says it may not be used commercially.
 
 ## 14.7 Marks, stepping through them, and the second view
 
