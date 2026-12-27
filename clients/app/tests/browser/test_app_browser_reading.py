@@ -226,6 +226,41 @@ def test_a_reading_is_stopped_and_read_again(
     assert tab.errors == []
 
 
+def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder=folder) as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        document = page.url.rsplit("doc=", 1)[1]
+    tab.errors.clear()  # The browser's own word of the calls that failed.
+
+    with app_with(folder=folder) as app:
+        again = open_tab()
+        page = again.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
+
+        expect(dock_heading(page)).to_have_text("The app was closed while it was read")
+        expect(page.locator(".dock")).to_contain_text("Page 1 was read and is kept.")
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+        # What was not read can still be looked at.
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator(".thumb img").first).to_be_visible()
+        shoot(again, screenshots(browser_name, "stopped-with-the-app-1440-light"))
+        for made in tmp_path.glob("go.*"):
+            made.unlink()
+        gate.touch()
+        page.get_by_role("button", name="Read it again").click()
+        expect(dock_heading(page)).to_have_text(READ)
+        assert again.errors == []
+
+
 def test_a_page_loaded_again_in_the_middle_shows_the_same(
     open_tab: Open, tmp_path: Path
 ) -> None:
@@ -362,11 +397,13 @@ def test_a_file_dropped_while_a_document_is_shown_is_taken(
 def test_a_refusal_is_said_in_words(
     open_tab: Open,
     browser_name: str,
+    request: pytest.FixtureRequest,
     name: str,
     content: bytes,
     heading: str,
     said: str,
 ) -> None:
+    request_id = request.node.callspec.id.split("-", 1)[-1].replace(" ", "-")
     tab = open_tab()
     with app_with(flags={"--max-pages": "2"}) as app:
         page = home(tab, app)
@@ -380,13 +417,16 @@ def test_a_refusal_is_said_in_words(
         assert page.locator(".cover img").count() == 0
         if name == "payslip.pdf":
             assert_no_finding_of_axe(tab)
-            shoot(tab, screenshots(browser_name, "refused-1440-light"))
+        page.evaluate("document.fonts.ready")
+        shoot(tab, screenshots(browser_name, f"refused-{request_id}-1440-light"))
     # A refused upload is an answer of the app, which the browser notes.
     assert [one for one in tab.errors if "status of" not in one] == []
     assert tab.violations() == []
 
 
-def test_a_file_too_large_is_refused_before_it_is_sent(open_tab: Open) -> None:
+def test_a_file_too_large_is_refused_before_it_is_sent(
+    open_tab: Open, browser_name: str
+) -> None:
     tab = open_tab()
     with app_with() as app:
         page = home(tab, app)
@@ -405,6 +445,7 @@ def test_a_file_too_large_is_refused_before_it_is_sent(open_tab: Open) -> None:
         alert = page.get_by_role("alert")
         expect(alert).to_contain_text("annual-accounts.pdf is too large")
         expect(alert).to_contain_text("up to 100 MiB")
+        shoot(tab, screenshots(browser_name, "refused-too-large-1440-light"))
     assert not any(
         request.method == "POST" and request.url.endswith("/api/documents")
         for request in tab.requests
@@ -415,7 +456,9 @@ def test_a_file_too_large_is_refused_before_it_is_sent(open_tab: Open) -> None:
     ("why", "heading", "command"),
     [
         ("no_engine", "No engine is running", True),
+        ("engine_not_answering", "The engine does not answer", True),
         ("engine_stopped", "The engine stopped", True),
+        ("engine_wrong_model", "The engine serves another model", True),
         ("layout_model_missing", "The layout model is not here", True),
     ],
 )
@@ -511,6 +554,8 @@ def test_each_state_is_drawn(
 
     def shot(name: str) -> None:
         tab.page.evaluate("document.fonts.ready")
+        # Past the longest of what moves, which is under 200 ms.
+        tab.page.wait_for_timeout(300)
         shoot(tab, screenshots(browser_name, f"{name}-{width}-{theme}"))
 
     with app_with() as app:
@@ -526,6 +571,8 @@ def test_each_state_is_drawn(
         laid_out, read = steps_of(1)
         step(gate, *range(laid_out, laid_out + 6))
         expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        if width > 1000:
+            expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
         shot("reading-midway")
         if width < 1000:
             page.get_by_role("button", name="Page", exact=True).click()
@@ -537,6 +584,12 @@ def test_each_state_is_drawn(
         page.get_by_role("button", name="Stop").click()
         expect(dock_heading(page)).to_have_text("You stopped the reading")
         shot("stopped")
+        for made in tmp_path.glob("go.*"):
+            made.unlink()
+        gate.touch()
+        page.get_by_role("button", name="Read it again").click()
+        expect(dock_heading(page)).to_have_text(READ)
+        shot("read")
         page.get_by_role("link", name="Documents").click()
         expect(page.get_by_role("region", name="Your documents")).to_be_visible()
         shot("home-with-documents")
@@ -545,4 +598,10 @@ def test_each_state_is_drawn(
         drop(page, ("payslip.pdf", locked_pdf()))
         expect(page.get_by_role("alert")).to_be_visible()
         shot("refused")
+
+        fails = scripted([{"open": True}, {"fail": "no_engine"}], text_pages(2))
+        drop(page, ("letter.pdf", fails))
+        expect(dock_heading(page)).to_have_text("No engine is running")
+        expect(page.locator(".dock code")).to_be_visible()
+        shot("no-engine")
     assert [one for one in tab.errors if "status of" not in one] == []

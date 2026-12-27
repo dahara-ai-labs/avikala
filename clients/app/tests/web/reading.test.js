@@ -187,6 +187,10 @@ test("a document too large is refused in the words the app uses", () => {
   );
 });
 
+test("one that is a byte over is not said to be at the limit", () => {
+  assert.match(tooLarge(104_857_601, 104_857_600), /^It has 100\.1 MiB,/);
+});
+
 test("the list says where each document stands", () => {
   const listed = (state, more = {}) =>
     listedWords(

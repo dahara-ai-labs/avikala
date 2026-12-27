@@ -969,8 +969,9 @@ class Library:
                 return "engine_stopped", said, command
             case "engine_wrong_model":
                 model = self._settings.config.engine.model
+                served = told.detail or "another model"
                 said = (
-                    f"The engine at {host} serves {told.detail}, and the {profile} "
+                    f"The engine at {host} serves {served}, and the {profile} "
                     f"profile reads with {model}. Start the engine for this profile, "
                     "or start the app again with the --profile and --model of the one "
                     "it serves."

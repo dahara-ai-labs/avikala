@@ -173,7 +173,8 @@ const MIB = 1024 ** 2;
  * @param {number} limit
  */
 export function tooLarge(size, limit) {
-  const has = (size / MIB).toLocaleString("en-US", {
+  // Rounded up, so that what is over the limit does not read as at it.
+  const has = (Math.ceil((size * 10) / MIB) / 10).toLocaleString("en-US", {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
