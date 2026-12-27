@@ -99,6 +99,25 @@ const neutralised = Object.entries(macros())
   .filter(([, body]) => body === "")
   .map(([name]) => name.slice(1));
 
+// The environments, which are not commands: all of them are drawn.
+const ENVIRONMENTS = [
+  "array darray matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix matrix* pmatrix*",
+  "bmatrix* Bmatrix* vmatrix* Vmatrix* bordermatrix smallmatrix subarray cases",
+  "dcases rcases drcases align align* aligned split alignat alignat* alignedat",
+  "gathered gather gather* equation equation* multline multline* CD",
+].flatMap((line) => line.split(" "));
+
+test("every environment of Temml is one that was looked at", () => {
+  const source = readFileSync(SOURCE, "utf8");
+  const lists = /defineEnvironment\(\{[\s\S]*?names:\s*(\[[\s\S]*?\])\s*,/g;
+  const known = [...source.matchAll(lists)]
+    .flatMap(([, list]) => strings(list))
+    // What starts with a backslash is inside a diagram, and cannot be written.
+    .filter((name) => !name.startsWith("\\"));
+
+  assert.deepEqual(known.sort(), [...ENVIRONMENTS].sort());
+});
+
 test("every command of Temml is sorted, and in one list only", () => {
   const known = commands();
   const lists = [...DRAWN, ...neutralised, ...REFUSED.keys()];

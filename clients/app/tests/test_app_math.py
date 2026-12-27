@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_app.content import runs
-from slm_ocr_app.shapes import MathRun, TextRun
+from slm_ocr.result import Element
+from slm_ocr_app.content import page_of, runs
+from slm_ocr_app.shapes import MathRun, TableBlock, TextRun
 
 _GOLDEN = Path(__file__).resolve().parents[3] / "core" / "tests" / "golden"
 
@@ -135,3 +136,23 @@ def test_the_math_of_the_golden_results_is_drawn() -> None:
 )
 def test_some_math_is_left_as_its_source(text: str) -> None:
     assert _drawn(text) in ([], ["\\triangle"])
+
+
+@pytest.mark.parametrize("cell", ["$5", "$ 1,000.00 $", "US$ 5 - US$ 9", "$x$"])
+def test_a_price_in_a_table_is_its_cell_s_text(cell: str) -> None:
+    """Cells are never drawn as math: each is its text."""
+    element = {
+        "id": "p1-1",
+        "type": "table",
+        "page": 1,
+        "bounding_box": [0, 0, 1, 1],
+        "status": "succeeded",
+        "text": f"<table><tr><td>{cell}</td></tr></table>",
+        "text_format": "html",
+        "reading_order": 1,
+    }
+
+    (block,) = page_of(1, [Element.model_validate(element)]).elements[0].blocks
+
+    assert isinstance(block, TableBlock)
+    assert [one.text for one in block.table.cells] == [cell]
