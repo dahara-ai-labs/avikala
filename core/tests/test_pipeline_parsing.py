@@ -152,8 +152,8 @@ async def test_the_reports_failures_are_in_reading_order() -> None:
     ]
 
 
-async def test_a_document_with_no_region_succeeded_with_no_element() -> None:
-    outcome = await parsed(scripted(), regions={})
+async def test_a_blank_document_with_no_region_succeeded_with_no_element() -> None:
+    outcome = await parsed(scripted(), data=small_pdf(["", ""]), regions={})
 
     assert outcome.outcome is Outcome.SUCCEEDED
     assert outcome.result is not None
@@ -330,8 +330,12 @@ TEXT_AND_A_PICTURE = {1: [*grid_of_regions(2), grid_of_regions(3, label="image")
 async def test_an_element_that_was_not_sent_does_not_save_a_parse(
     failing: list[tuple[int, int]], outcome: Outcome
 ) -> None:
+    # The second page is blank, so that only page 1 has anything to fail.
     parse = await parsed(
-        scripted(*failing), regions=TEXT_AND_A_PICTURE, layout=PICTURES_UNREAD
+        scripted(*failing),
+        data=small_pdf(["page one", ""]),
+        regions=TEXT_AND_A_PICTURE,
+        layout=PICTURES_UNREAD,
     )
 
     assert parse.outcome is outcome
@@ -430,7 +434,7 @@ async def test_closing_a_pipeline_leaves_a_recogniser_it_was_given_alone() -> No
     ) as pipeline:
         pass
 
-    assert (await pipeline.parse(TWO_PAGES)).outcome is Outcome.SUCCEEDED
+    assert (await pipeline.parse(small_pdf([""]))).outcome is Outcome.SUCCEEDED
 
 
 async def test_a_pipeline_given_a_recogniser_has_no_engine_to_wait_for() -> None:
