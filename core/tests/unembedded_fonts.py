@@ -7,7 +7,7 @@ from the page image wherever a test runs. Chinese text by a predefined CMap is
 drawn where the system has a Chinese font, and nowhere else.
 
 Run as a program, it takes the fonts away from PDFium, which only a process of
-its own can do, and writes what ``Document.undrawn_text`` says of the PDF on its
+its own can do, and writes what ``Document.render`` says is undrawn of the PDF on its
 standard input::
 
     python unembedded_fonts.py EMPTY_DIRECTORY < document.pdf
@@ -62,6 +62,8 @@ class Pdf:
         # The catalogue, the page tree and the page.
         self._objects: list[bytes] = [b""] * 3
         self._fonts: dict[str, int] = {}
+        self._images: dict[str, int] = {}
+        self._states: dict[str, int] = {}
 
     def _add(self, content: bytes | str) -> int:
         if isinstance(content, str):
@@ -100,6 +102,20 @@ class Pdf:
             "STSong-Light", encoding, "CIDFontType0", "GB1", None
         )
 
+    def picture(self, name: str) -> None:
+        """A grey picture of one pixel. Draw it with ``placed``."""
+        self._images[name] = self._add(
+            _stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                "/ColorSpace /DeviceGray /BitsPerComponent 8",
+                b"\x80",
+            )
+        )
+
+    def see_through(self, name: str, opacity: float) -> None:
+        """A graphics state, ``name``, under which paint is this opaque."""
+        self._states[name] = self._add(f"<< /Type /ExtGState /ca {opacity} >>")
+
     def _composite(
         self,
         base: str,
@@ -134,8 +150,14 @@ class Pdf:
     ) -> bytes:
         """The PDF. ``form``, if given, is the content of a form XObject that
         the page's ``content`` draws with ``/Fm Do``."""
-        fonts = " ".join(f"/{name} {n} 0 R" for name, n in self._fonts.items())
-        resources = f"/Font << {fonts} >>"
+
+        def named(objects: dict[str, int]) -> str:
+            return " ".join(f"/{name} {n} 0 R" for name, n in objects.items())
+
+        resources = f"/Font << {named(self._fonts)} >>"
+        if self._states:
+            resources += f" /ExtGState << {named(self._states)} >>"
+        drawn = dict(self._images)
         if form is not None:
             number = self._add(
                 _stream(
@@ -144,7 +166,9 @@ class Pdf:
                     form.encode("latin-1"),
                 )
             )
-            resources += f" /XObject << /Fm {number} 0 R >>"
+            drawn["Fm"] = number
+        if drawn:
+            resources += f" /XObject << {named(drawn)} >>"
         stream = self._add(_stream("", content.encode("latin-1")))
         box = "" if crop is None else f"/CropBox [{' '.join(map(str, crop))}] "
         self._objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
@@ -155,6 +179,11 @@ class Pdf:
             f"/Contents {stream} 0 R >>"
         ).encode("ascii")
         return _file(self._objects)
+
+
+def placed(name: str, x: float, y: float, width: float, height: float) -> str:
+    """The picture ``name``, stretched over this box."""
+    return f"q {width} 0 0 {height} {x} {y} cm /{name} Do Q\n"
 
 
 def codes(characters: str, of: str) -> str:
@@ -188,7 +217,7 @@ def take_away_system_fonts(empty_directory: str) -> None:
 
 def main() -> None:
     take_away_system_fonts(sys.argv[1])
-    found = open_document(sys.stdin.buffer.read()).undrawn_text(1)
+    found = open_document(sys.stdin.buffer.read()).render(1).undrawn
     json.dump(
         None if found is None else {"box": found.box, "characters": found.characters},
         sys.stdout,

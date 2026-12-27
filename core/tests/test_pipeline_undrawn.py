@@ -4,6 +4,7 @@ reported and never told as a blank page (#240)."""
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from PIL import Image
 
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
+from slm_ocr.pipeline import _undrawn  # pyright: ignore[reportPrivateUsage]
 from slm_ocr.pipeline._undrawn import (  # pyright: ignore[reportPrivateUsage]
     UndrawnText,
 )
@@ -28,6 +30,7 @@ from unembedded_fonts import (
     WIDTH,
     Pdf,
     codes,
+    placed,
     text,
     ucs2,
 )
@@ -42,6 +45,7 @@ DOCUMENTS = [
 SEEN = 4
 
 UNDRAWN = "text in a font that the PDF does not embed could not be drawn on this page"
+UNCHECKED = "this page holds too much to check for text that could not be drawn"
 
 
 def hindi(
@@ -64,7 +68,7 @@ def word(at: tuple[float, float] = (40, 100), font: str = "H") -> str:
 
 
 def undrawn(data: bytes) -> UndrawnText | None:
-    return open_document(data).undrawn_text(1)
+    return open_document(data).render(1).undrawn
 
 
 def without_fonts(data: bytes, tmp_path: Path) -> dict[str, object] | None:
@@ -192,7 +196,7 @@ def test_no_fixture_is_reported_with_or_without_fonts(
     except Exception:  # The fixtures that are to be refused.
         pytest.skip("not a document that can be opened")
     for page in opened.pages:
-        assert opened.undrawn_text(page.number) is None
+        assert opened.render(page.number).undrawn is None
     if document.suffix == ".pdf":
         assert without_fonts(data, tmp_path) is None
 
@@ -210,6 +214,179 @@ def test_chinese_text_with_no_font_for_it_is_found(
 
     assert found is not None
     assert found["characters"] == len(CHINESE)
+
+
+def layered(content: str) -> bytes:
+    """A page whose ``content`` can also draw ``Im``, a picture, and set ``GS``,
+    half transparent, or ``Z``, wholly."""
+    pdf = Pdf()
+    pdf.identity("H", HINDI)
+    pdf.picture("Im")
+    pdf.see_through("GS", 0.5)
+    pdf.see_through("Z", 0)
+    return pdf.page(content)
+
+
+# Boxes around ``word()``, which is from (40, 100) to about (140, 118).
+OVER = "20 80 180 60 re f"
+STRIPS = "".join(placed("Im", 0, y, 300, 4) for y in range(0, 200, 4))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        word() + placed("Im", 0, 0, 300, 200),
+        word() + STRIPS,
+        word() + "1 g " + OVER,
+        word() + "0 g " + OVER,
+        "q 200 0 80 60 re W n\n" + word() + "Q",
+        "1 g " + word(),
+        "1 g 0 0 300 200 re f\n" + word().replace("BT", "BT 1 g"),
+        "0.9 g 0 0 300 200 re f\n" + word().replace("BT", "BT 0.93 g"),
+        "q /Z gs " + word() + "Q",
+    ],
+    ids=[
+        "under-a-picture",
+        "under-a-picture-in-strips",
+        "under-a-white-box",
+        "under-a-black-box",
+        "clipped-away",
+        "white-on-the-paper",
+        "white-on-a-white-box",
+        "pale-on-pale",
+        "fully-see-through",
+    ],
+)
+def test_text_that_would_not_have_been_seen_is_not_reported(content: str) -> None:
+    assert undrawn(layered(content)) is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "0 g 20 80 180 60 re f\n" + word().replace("BT", "BT 1 g"),
+        placed("Im", 0, 0, 300, 200) + word(),
+        word() + "q /GS gs 1 g " + OVER + " Q",
+        word() + "1 g 20 80 180 8 re f",
+        "q 0 0 300 200 re W n\n" + word() + "Q",
+        word() + "1 g 200 0 100 80 re f",
+    ],
+    ids=[
+        "white-on-a-black-bar",
+        "over-a-picture",
+        "under-a-see-through-box",
+        "a-box-below-it",
+        "clipped-to-the-page",
+        "a-box-beside-it",
+    ],
+)
+def test_text_that_would_have_been_seen_is_reported(content: str) -> None:
+    found = undrawn(layered(content))
+
+    assert found is not None
+    assert found.characters == SEEN
+    assert found.checked
+
+
+def test_only_the_text_that_would_have_been_seen_is_in_the_box() -> None:
+    # A line under a picture, and a line below the picture's edge.
+    content = word((40, 150)) + placed("Im", 0, 100, 300, 100) + word((40, 40))
+
+    found = undrawn(layered(content))
+
+    assert found is not None
+    assert found.characters == SEEN
+    assert found.box[1] > 0.6
+
+
+def test_hidden_text_in_a_form_is_not_reported() -> None:
+    pdf = Pdf()
+    pdf.identity("H", HINDI)
+
+    assert undrawn(pdf.page("/Fm Do 1 g " + OVER, form=word())) is None
+    assert undrawn(pdf.page("/Fm Do", form="200 0 80 60 re W n\n" + word())) is None
+
+
+def test_a_form_counts_where_it_is_drawn() -> None:
+    # The form's two boxes are over the first word, and under the second.
+    pdf = Pdf()
+    pdf.identity("H", HINDI)
+    content = word((40, 150)) + "/Fm Do\n" + word((40, 40))
+
+    found = undrawn(pdf.page(content, form="1 g " + OVER + " 20 140 180 40 re f"))
+
+    assert found is not None
+    assert found.characters == SEEN
+    assert found.box[1] > 0.6
+
+
+def words_on_a_page(count: int) -> bytes:
+    """``count`` text objects, none of which can be drawn."""
+    one = codes(HINDI * 3, HINDI)
+    return hindi(
+        "".join(
+            text("H", (5 + n % 70 * 4, 5 + n // 70 % 40 * 4), one, size=4)
+            for n in range(count)
+        )
+    )
+
+
+def test_the_time_to_check_grows_with_the_number_of_objects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_undrawn, "_MOST_SECONDS", 600.0)
+
+    def seconds_each(count: int) -> float:
+        document = open_document(words_on_a_page(count))
+        taken: list[float] = []
+        for _ in range(3):
+            started = time.perf_counter()
+            found = document.render(1).undrawn
+            taken.append(time.perf_counter() - started)
+            assert found is not None
+            assert found.checked
+        return min(taken) / count
+
+    assert seconds_each(4_000) < 3 * seconds_each(500)
+
+
+@pytest.mark.parametrize(
+    ("limit", "value"),
+    [
+        ("_MOST_OBJECTS", 3),
+        ("_MOST_CHARACTERS", 3),
+        ("_MOST_SECONDS", 0.0),
+    ],
+    ids=["objects", "characters", "time"],
+)
+def test_a_page_with_too_much_to_check_says_so(
+    limit: str, value: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_undrawn, limit, value)
+
+    found = undrawn(hindi(word() * 8))
+
+    assert found is not None
+    assert not found.checked
+    assert (found.box, found.characters) == ((0.0, 0.0, 1.0, 1.0), 0)
+
+
+@pytest.mark.anyio
+async def test_a_page_that_could_not_be_checked_has_a_failed_element(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_undrawn, "_MOST_OBJECTS", 0)
+
+    outcome = await parsed(hindi(LATIN), [LATIN_REGION], read())
+
+    assert outcome.outcome is Outcome.PARTIAL
+    assert outcome.result is not None
+    latin, unchecked = outcome.result.elements
+    assert latin.text == "Total: 42"
+    assert unchecked.status is ElementStatus.FAILED
+    assert unchecked.error is not None
+    assert unchecked.error.message == UNCHECKED
+    assert unchecked.bounding_box == (0.0, 0.0, 1.0, 1.0)
 
 
 def test_an_image_has_no_text_to_draw() -> None:

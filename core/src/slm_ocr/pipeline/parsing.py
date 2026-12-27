@@ -86,6 +86,7 @@ from slm_ocr.result import ElementType, Result
 _EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to read"
 _NO_REGION = "layout detection found no region on this page, which has ink on it"
 _UNDRAWN = "text in a font that the PDF does not embed could not be drawn on this page"
+_UNCHECKED = "this page holds too much to check for text that could not be drawn"
 
 # The labels of pictures that are not of the type `figure`. A picture need hold
 # no lettering, so an empty answer for one is what was read.
@@ -495,14 +496,14 @@ class Pipeline:
         await parse.backlog.wait_for_room()
         with tally.timing("rasterise"):
             page_image = await asyncio.to_thread(parse.document.render, page.number)
-            undrawn = await asyncio.to_thread(parse.document.undrawn_text, page.number)
         size = page_image.image.size
         losses: list[_Loss] = []
-        if undrawn is not None:
+        if (undrawn := page_image.undrawn) is not None:
             x0, y0, x1, y1 = undrawn.box
             width, height = size
             box = (x0 * width, y0 * height, x1 * width, y1 * height)
-            losses.append((box, _lost(_UNDRAWN)))
+            message = _UNDRAWN if undrawn.checked else _UNCHECKED
+            losses.append((box, _lost(message)))
         if self._layout is None:
             # The page is its own crop.
             with tally.timing("crop"):

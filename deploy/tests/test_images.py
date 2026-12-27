@@ -324,7 +324,7 @@ def test_the_workers_image_cannot_draw_chinese_text_and_says_so() -> None:
         "-c",
         "import sys\n"
         "from slm_ocr.pipeline.documents import open_document\n"
-        "found = open_document(sys.stdin.buffer.read()).undrawn_text(1)\n"
+        "found = open_document(sys.stdin.buffer.read()).render(1).undrawn\n"
         "print(found and found.characters)",
         stdin=pdf.page(text("C", (100, 150), ucs2(CHINESE))),
     )

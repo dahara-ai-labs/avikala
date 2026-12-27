@@ -219,13 +219,21 @@ A PDF can name a font without carrying it. PDFium then draws the text from a sub
 
 **The images of both targets hold no font**, so the worker and the Modal target lose such text, and a machine with its usual fonts mostly does not. Which fonts to add, if any, is not decided ([#240](https://github.com/daharalabs/slm-ocr-pipeline/issues/240)).
 
-Until then the loss is reported. A page of a PDF with text that could not be drawn gets one `failed` element of type `other` over that text: "text in a font that the PDF does not embed could not be drawn on this page". It follows the page's regions in the reading order, what was drawn is read as usual, and the outcome is `partial`, or `failed` when nothing else was read. No font is needed to tell: a character counts when its font is not embedded, PDFium's measure of its glyph has no thickness, and nothing is painted for it.
+Until then the loss is reported. A page of a PDF with text that could not be drawn gets one `failed` element of type `other` over that text: "text in a font that the PDF does not embed could not be drawn on this page". It follows the page's regions in the reading order, what was drawn is read as usual, and the outcome is `partial`, or `failed` when nothing else was read. No font is needed to tell. A character counts when all of this holds:
+
+- its font is not embedded, PDFium's measure of its glyph has no thickness, and nothing is painted for it;
+- it would have been seen. Text that is invisible, off the page or clipped away, that is mostly under opaque paint laid over it later (the picture of a scanned page over its text layer, a box), or that is of the colour of what is under it (white on white) is not a loss.
+
+The check is bounded. A page with more than 500,000 objects or characters, that needs more than 64 renders to see what covers its text, or that takes more than 5 seconds, is not judged: it gets a `failed` element over the whole page, "this page holds too much to check for text that could not be drawn". It runs as the page is rendered, on the page as loaded, and most pages end it at the list of their objects.
 
 Not noticed:
 
 - a composite font without a Unicode map (`Identity-H` and no `ToUnicode`), whose glyph numbers PDFium takes from a substitute: it draws something, which may be the wrong characters;
+- a character that stands alone in its text object, which PDFium gives no size at all;
 - missing characters in a line that stands on end and is partly drawn;
 - the text of annotations and form fields.
+
+Still reported although not seen: text on a layer that is switched off, and text clipped only by the frame of the form it is in.
 
 The code is [`_undrawn.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/_undrawn.py).
 

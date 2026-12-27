@@ -5,14 +5,20 @@ has none, from nothing: the text is in the file and not on the page image. PDFiu
 has Latin and symbol fonts of its own. For most other scripts it needs one of the
 system's, and an image with no fonts has none.
 
-A character counts only if both show it. PDFium's measure of its glyph has no
-thickness, and nothing is painted where it should be when its text object is
-rendered. The first alone is not enough: a glyph that a fallback font paints can
-measure nothing too.
+A character counts only if all of this holds. PDFium's measure of its glyph has
+no thickness. Nothing is painted where it should be when its text object is
+rendered; the first alone is not enough, as a glyph that a fallback font paints
+can measure nothing too. And it would have been seen: its text is not clipped
+away, not under paint laid over it later, such as the picture of a scanned page,
+and not of the colour of what is under it.
 
 Not noticed: a character that is drawn, but wrongly, from a substitute that
 takes its number for another glyph's; and missing characters in a line that
 stands on end and is partly drawn.
+
+The page's objects and characters are each gone through once, and the work is
+bounded: past a limit on either, or on time, the page is not judged, and that is
+said instead.
 """
 
 # pypdfium2 ships no types for its raw bindings, nor for much of its helpers.
@@ -21,21 +27,52 @@ stands on end and is partly drawn.
 
 import ctypes
 import math
+import time
 import unicodedata
-from collections.abc import Iterator
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, NamedTuple, cast
 
 import numpy as np
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
+from numpy.typing import NDArray
 
 # A measure this small, of the size of the text, is none.
 _NONE = 0.01
 
+# A glyph this wide and high, in points, has a shape, whatever its size.
+_SHAPED = 0.5
+
 # The resolution the text is painted at to see what is there, in pixels a point:
 # 144 DPI.
 _SCALE = 2.0
+
+# The limits, past which a page is not judged: its objects, those inside forms
+# counted; its characters; how often paint over or under its text is rendered;
+# and the time, in seconds.
+_MOST_OBJECTS = 500_000
+_MOST_CHARACTERS = 500_000
+_MOST_RENDERS = 64
+_MOST_SECONDS = 5.0
+
+# The clock is read once in this many objects or characters.
+_EVERY = 1024
+
+# Forms inside forms are followed this deep, as pypdfium2 does.
+_DEPTH = 15
+
+# Text is under other paint, or cut by a clip path, if this much of its box is.
+_MOSTLY = 0.5
+
+# Paint this opaque, of 255, hides what is under it.
+_OPAQUE = 250
+
+# Text can be seen if its colour, as opaque as it is, differs by this much, of
+# 255, from what is under it: the contrast that makes ink (``ink``).
+_CONTRAST = 48
 
 # Characters that show nothing of their own, beside spaces, controls and marks:
 # the blank Braille pattern and the Hangul fillers.
@@ -44,22 +81,62 @@ _BLANK = frozenset("\u2800\u115f\u1160\u3164\uffa0")
 _UNSEEN_MODES = frozenset(
     {pdfium_raw.FPDF_TEXTRENDERMODE_INVISIBLE, pdfium_raw.FPDF_TEXTRENDERMODE_CLIP}
 )
+_STROKE_MODES = frozenset(
+    {
+        pdfium_raw.FPDF_TEXTRENDERMODE_STROKE,
+        pdfium_raw.FPDF_TEXTRENDERMODE_STROKE_CLIP,
+    }
+)
+_BOTH_MODES = frozenset(
+    {
+        pdfium_raw.FPDF_TEXTRENDERMODE_FILL_STROKE,
+        pdfium_raw.FPDF_TEXTRENDERMODE_FILL_STROKE_CLIP,
+    }
+)
+
+# What can be painted over or under text: not other text, and not a form, whose
+# objects count each on their own.
+_PAINT = frozenset(
+    {
+        pdfium_raw.FPDF_PAGEOBJ_PATH,
+        pdfium_raw.FPDF_PAGEOBJ_IMAGE,
+        pdfium_raw.FPDF_PAGEOBJ_SHADING,
+    }
+)
 
 type _Point = tuple[float, float]
 
-# A page object, as pypdfium2 wraps it, without the types it does not give.
-type _Object = Any
+# ``(x0, y0, x1, y1)`` in the page's coordinates.
+type _Box = tuple[float, float, float, float]
+
+# A page object, as PDFium hands it out.
+type _Handle = Any
 
 
 @dataclass(frozen=True, kw_only=True)
 class UndrawnText:
-    """Text of a page that is not on its page image."""
+    """Text of a page that is not on its page image, or a page that holds too
+    much to tell."""
 
     box: tuple[float, float, float, float]
     """Around all of it: ``(x0, y0, x1, y1)`` as fractions of the page as
-    displayed, origin top left."""
+    displayed, origin top left. The whole page if it was not judged."""
 
     characters: int
+
+    checked: bool = True
+    """``False`` if the page was not judged."""
+
+
+class _TooMuch(Exception):  # noqa: N818 - not an error: the page is not judged
+    pass
+
+
+class _Object(NamedTuple):
+    handle: _Handle
+    type: int
+    forms: tuple[_Handle, ...]
+    """The forms around it, from the nearest one out."""
 
 
 class _Cell(NamedTuple):
@@ -68,140 +145,469 @@ class _Cell(NamedTuple):
     owner: int
     """The index of their text object among the page's objects."""
 
-    corners: tuple[_Point, _Point]
-    """Two opposite corners, in the page's coordinates."""
+    box: _Box
 
     characters: int
 
 
+class _Clock:
+    def __init__(self) -> None:
+        self._until = time.monotonic() + _MOST_SECONDS
+
+    def check(self) -> None:
+        if time.monotonic() >= self._until:
+            raise _TooMuch
+
+    def over[Item](self, items: Iterable[Item]) -> Iterator[Item]:
+        """``items``, with the time checked as they are gone through."""
+        for index, item in enumerate(items):
+            if index % _EVERY == 0:
+                self.check()
+            yield item
+
+
 def undrawn_text(page: pdfium.PdfPage, scale: float) -> UndrawnText | None:
     """The undrawn text of ``page``, or ``None``. ``scale`` is the largest the
-    page may be painted at. The caller holds PDFium's lock."""
-    objects = list(page.get_objects())
-    suspects = {
-        index: item for index, item in enumerate(objects) if _may_be_missing(item)
-    }
+    page may be painted at. The caller holds PDFium's lock. The page is left
+    changed, so it must not be rendered after."""
+    try:
+        return _undrawn(page, min(scale, _SCALE), _Clock())
+    except _TooMuch:
+        return UndrawnText(box=(0.0, 0.0, 1.0, 1.0), characters=0, checked=False)
+
+
+def _undrawn(page: pdfium.PdfPage, scale: float, clock: _Clock) -> UndrawnText | None:
+    suspects = _suspects(page, clock)
     if not suspects:
         return None
-    cells = list(_cells(page, suspects))
+    cells = _cells(page, suspects, clock)
     if not cells:
         return None
-    return _unpainted(page, objects, cells, min(scale, _SCALE))
+    # Listed only now: most pages never get here, and a drawing has very many.
+    objects = _objects(page, clock)
+    painter = _Painter(page, objects, scale, clock)
+    lost = painter.bare(cells)
+    lost = _unclipped(objects, lost, clock)
+    lost = painter.uncovered(lost)
+    lost = painter.standing_out(lost)
+    return painter.around(lost) if lost else None
+
+
+def _suspects(page: pdfium.PdfPage, clock: _Clock) -> dict[int, _Object]:
+    """The text objects of ``page`` that may be missing from its image, each
+    under its place in the order that ``_objects`` lists."""
+    found: dict[int, _Object] = {}
+    seen = 0
+
+    def scan(start: int, count: int, get: Any, forms: tuple[_Handle, ...]) -> int:
+        """Look at the ``count`` objects that ``get`` gives, the first of which
+        is at ``start``, and at those inside them; how many they are."""
+        nonlocal seen
+        clock.check()
+        seen += count
+        if seen > _MOST_OBJECTS:
+            raise _TooMuch
+        inside = 0
+        kinds = map(pdfium_raw.FPDFPageObj_GetType, map(get, range(count)))
+        for index, kind in enumerate(kinds):
+            if index % _EVERY == 0:
+                clock.check()
+            if kind == pdfium_raw.FPDF_PAGEOBJ_TEXT:
+                item = _Object(get(index), kind, forms)
+                if _may_be_missing(item):
+                    found[start + index + inside] = item
+            elif kind == pdfium_raw.FPDF_PAGEOBJ_FORM and len(forms) < _DEPTH:
+                form = get(index)
+                inside += scan(
+                    start + index + inside + 1,
+                    pdfium_raw.FPDFFormObj_CountObjects(form),
+                    partial(pdfium_raw.FPDFFormObj_GetObject, form),
+                    (form, *forms),
+                )
+        return count + inside
+
+    scan(
+        0,
+        pdfium_raw.FPDFPage_CountObjects(page),
+        partial(pdfium_raw.FPDFPage_GetObject, page),
+        (),
+    )
+    return found
+
+
+def _objects(page: pdfium.PdfPage, clock: _Clock) -> list[_Object]:
+    """The objects of ``page`` in the order they are painted in, each form
+    before the objects inside it."""
+    found: list[_Object] = []
+
+    def add(handle: _Handle, forms: tuple[_Handle, ...]) -> None:
+        if len(found) % _EVERY == 0:
+            clock.check()
+        kind = pdfium_raw.FPDFPageObj_GetType(handle)
+        found.append(_Object(handle, kind, forms))
+        if kind == pdfium_raw.FPDF_PAGEOBJ_FORM and len(forms) < _DEPTH:
+            inner = (handle, *forms)
+            for index in range(pdfium_raw.FPDFFormObj_CountObjects(handle)):
+                add(pdfium_raw.FPDFFormObj_GetObject(handle, index), inner)
+
+    for index in range(pdfium_raw.FPDFPage_CountObjects(page)):
+        add(pdfium_raw.FPDFPage_GetObject(page, index), ())
+    return found
 
 
 def _may_be_missing(item: _Object) -> bool:
-    """Whether ``item`` is text to be seen, in a font the PDF does not embed."""
-    if item.type != pdfium_raw.FPDF_PAGEOBJ_TEXT:
-        return False
-    if pdfium_raw.FPDFTextObj_GetTextRenderMode(item) in _UNSEEN_MODES:
-        return False
-    colour = [ctypes.c_uint() for _ in range(4)]
-    if pdfium_raw.FPDFPageObj_GetFillColor(item, *colour) and colour[3].value == 0:
-        return False
-    return pdfium_raw.FPDFFont_GetIsEmbedded(pdfium_raw.FPDFTextObj_GetFont(item)) == 0
+    """Whether ``item``, a text object, is text meant to be seen, in a font the
+    PDF does not embed. Its colour is judged later, against what is under it."""
+    handle = item.handle
+    # The font first: most text has its font embedded.
+    font = pdfium_raw.FPDFTextObj_GetFont(handle)
+    return (
+        pdfium_raw.FPDFFont_GetIsEmbedded(font) == 0
+        and pdfium_raw.FPDFTextObj_GetTextRenderMode(handle) not in _UNSEEN_MODES
+    )
 
 
-def _cells(page: pdfium.PdfPage, suspects: dict[int, _Object]) -> Iterator[_Cell]:
+def _colours(handle: _Handle) -> list[tuple[int, int, int, int]]:
+    """The colours a text object is painted in, as red, green, blue and alpha;
+    empty if PDFium does not give them."""
+    mode = pdfium_raw.FPDFTextObj_GetTextRenderMode(handle)
+    getters: list[Any] = []
+    if mode not in _STROKE_MODES:
+        getters.append(pdfium_raw.FPDFPageObj_GetFillColor)
+    if mode in _STROKE_MODES or mode in _BOTH_MODES:
+        getters.append(pdfium_raw.FPDFPageObj_GetStrokeColor)
+    found: list[tuple[int, int, int, int]] = []
+    for get in getters:
+        colour = [ctypes.c_uint() for _ in range(4)]
+        if get(handle, *colour):
+            red, green, blue, alpha = (part.value for part in colour)
+            found.append((red, green, blue, alpha))
+    return found
+
+
+def _cells(
+    page: pdfium.PdfPage, suspects: dict[int, _Object], clock: _Clock
+) -> list[_Cell]:
     # An object none of whose glyphs has a shape has no thickness. Its cell is
     # taken from where it stands, and it is laid flat so that PDFium's text page
     # holds its characters: it leaves out those of a line that stands on end and
     # measures nothing.
     flat: dict[int, tuple[float, list[_Point]]] = {}
-    for index, item in suspects.items():
+    for index, item in clock.over(suspects.items()):
         corners = _corners(item)
         if (angle := _angle_if_flat(corners)) is not None:
             flat[index] = angle, corners
     for index, (angle, _) in flat.items():
-        _turn(suspects[index], -angle)
+        _turn(suspects[index].handle, -angle)
     textpage = page.get_textpage()
     try:
-        for index, (_, corners) in flat.items():
-            item = suspects[index]
-            if characters := sum(map(_shows, _object_text(item, textpage))):
-                yield _Cell(index, _around(corners, _size(item)), characters)
-        # The rest are partly drawn at least, so they are asked one by one.
-        owners = {
-            _address(item.raw): index
-            for index, item in suspects.items()
-            if index not in flat
-        }
-        if owners:
-            yield from _character_cells(textpage, owners)
+        return list(_read(textpage, suspects, flat, clock))
     finally:
         textpage.close()
         for index, (angle, _) in flat.items():
-            _turn(suspects[index], angle)
+            _turn(suspects[index].handle, angle)
 
 
-def _character_cells(
-    textpage: pdfium.PdfTextPage, owners: dict[int | None, int]
+def _read(
+    textpage: pdfium.PdfTextPage,
+    suspects: dict[int, _Object],
+    flat: dict[int, tuple[float, list[_Point]]],
+    clock: _Clock,
 ) -> Iterator[_Cell]:
-    for position in range(textpage.count_chars()):
+    """The cells of the ``suspects``, from one pass over the characters."""
+    count = textpage.count_chars()
+    if count > _MOST_CHARACTERS:
+        raise _TooMuch
+    owners = {_address(item.handle): index for index, item in suspects.items()}
+    unshaped: Counter[int] = Counter()
+    """The characters of each flat object."""
+    left, right, bottom, top = (ctypes.c_double() for _ in range(4))
+    for position in range(count):
+        if position % _EVERY == 0:
+            clock.check()
+        measured = pdfium_raw.FPDFText_GetCharBox(
+            textpage, position, left, right, bottom, top
+        )
+        wide, high = right.value - left.value, top.value - bottom.value
+        shaped = measured and wide > _SHAPED and high > _SHAPED
+        # With no flat object to count the characters of, most are done here.
+        if shaped and not flat:
+            continue
         if not _shows(chr(pdfium_raw.FPDFText_GetUnicode(textpage, position))):
             continue
-        left, right, bottom, top = (ctypes.c_double() for _ in range(4))
-        if not pdfium_raw.FPDFText_GetCharBox(
-            textpage, position, left, right, bottom, top
-        ):
-            continue
-        # The box the font's ascent and descent give it, glyph or no glyph.
-        loose = pdfium_raw.FS_RECTF()
-        if not pdfium_raw.FPDFText_GetLooseCharBox(textpage, position, loose):
-            continue
-        if right.value - left.value > _NONE * (
-            loose.right - loose.left
-        ) and top.value - bottom.value > _NONE * (loose.top - loose.bottom):
-            continue
         item = pdfium_raw.FPDFText_GetTextObject(textpage, position)
-        if (owner := owners.get(_address(item))) is not None:
-            corners = (loose.left, loose.bottom), (loose.right, loose.top)
-            yield _Cell(owner, corners, 1)
+        if (owner := owners.get(_address(item))) is None:
+            continue
+        if owner in flat:
+            unshaped[owner] += 1
+        elif (
+            measured
+            and not shaped
+            and (box := _missing_box(textpage, position, wide, high))
+        ):
+            yield _Cell(owner, box, 1)
+    for owner, characters in unshaped.items():
+        margin = _size(suspects[owner])
+        yield _Cell(owner, _around(flat[owner][1], margin), characters)
 
 
-def _unpainted(
-    page: pdfium.PdfPage,
-    objects: list[_Object],
-    cells: list[_Cell],
-    scale: float,
-) -> UndrawnText | None:
-    """What of ``cells`` is left bare when only their text objects are painted."""
-    owners = {cell.owner for cell in cells}
-    for index, item in enumerate(objects):
-        if index not in owners and item.type != pdfium_raw.FPDF_PAGEOBJ_FORM:
-            pdfium_raw.FPDFPageObj_SetIsActive(item, False)
-    bitmap = cast("Any", page).render(
-        scale=scale, fill_color=(0, 0, 0, 0), may_draw_forms=False
-    )
-    try:
-        painted = bitmap.to_numpy()[:, :, 3] > 0
-        height, width = painted.shape
-        # sums[y, x] is the number of painted pixels above and left of (x, y).
-        sums = np.zeros((height + 1, width + 1), dtype=np.int32)
-        sums[1:, 1:] = painted.cumsum(axis=0, dtype=np.int32).cumsum(axis=1)
-        positions = bitmap.get_posconv(page)
-        lost: list[tuple[int, int, int, int]] = []
-        characters = 0
-        for cell in cells:
-            (xa, ya), (xb, yb) = (positions.to_bitmap(*at) for at in cell.corners)
-            x0, x1 = max(min(xa, xb), 0), min(max(xa, xb), width)
-            y0, y1 = max(min(ya, yb), 0), min(max(ya, yb), height)
-            if x0 >= x1 or y0 >= y1:
-                continue  # Off the page as it shows, so not to be seen.
-            if sums[y1, x1] - sums[y0, x1] - sums[y1, x0] + sums[y0, x0] == 0:
-                lost.append((x0, y0, x1, y1))
-                characters += cell.characters
-    finally:
-        bitmap.close()
-    if not lost:
+def _missing_box(
+    textpage: pdfium.PdfTextPage, position: int, wide: float, high: float
+) -> _Box | None:
+    """Where the character at ``position`` should be, if its glyph, ``wide`` by
+    ``high``, measures nothing."""
+    # The box the font's ascent and descent give it, glyph or no glyph.
+    loose = pdfium_raw.FS_RECTF()
+    if not pdfium_raw.FPDFText_GetLooseCharBox(textpage, position, loose):
         return None
-    lefts, tops, rights, bottoms = zip(*lost, strict=True)
-    box = (
-        min(lefts) / width,
-        min(tops) / height,
-        max(rights) / width,
-        max(bottoms) / height,
-    )
-    return UndrawnText(box=box, characters=characters)
+    if wide > _NONE * (loose.right - loose.left) and high > _NONE * (
+        loose.top - loose.bottom
+    ):
+        return None
+    return _around([(loose.left, loose.bottom), (loose.right, loose.top)], 0)
+
+
+def _unclipped(
+    objects: list[_Object], cells: list[_Cell], clock: _Clock
+) -> list[_Cell]:
+    """The ``cells`` that are mostly inside what their text is clipped to."""
+    left: list[_Cell] = []
+    for owner, theirs in clock.over(_by_owner(cells).items()):
+        outers = list(_clips(objects[owner], clock))
+        left.extend(
+            cell
+            for cell in clock.over(theirs)
+            if all(_shared(cell.box, o) >= _MOSTLY * _area(cell.box) for o in outers)
+        )
+    return left
+
+
+def _clips(item: _Object, clock: _Clock) -> Iterator[_Box]:
+    """The box around each clip path of ``item`` and of the forms around it."""
+    for depth, handle in enumerate((item.handle, *item.forms)):
+        clip = pdfium_raw.FPDFPageObj_GetClipPath(handle)
+        if not clip:
+            continue
+        for path in range(pdfium_raw.FPDFClipPath_CountPaths(clip)):
+            if points := list(clock.over(_points(clip, path))):
+                # A clip path is in the coordinates its object is drawn in.
+                yield _around(_placed(points, item.forms[depth:]), 0)
+
+
+def _points(clip: Any, path: int) -> Iterator[_Point]:
+    for index in range(pdfium_raw.FPDFClipPath_CountPathSegments(clip, path)):
+        segment = pdfium_raw.FPDFClipPath_GetPathSegment(clip, path, index)
+        across, up = ctypes.c_float(), ctypes.c_float()
+        if pdfium_raw.FPDFPathSegment_GetPoint(segment, across, up):
+            yield across.value, up.value
+
+
+class _Painter:
+    """Renders chosen objects of a page, to see what paint is where. Forms stay
+    on throughout, so that the objects inside them can be painted."""
+
+    def __init__(
+        self,
+        page: pdfium.PdfPage,
+        objects: list[_Object],
+        scale: float,
+        clock: _Clock,
+    ) -> None:
+        self._page, self._objects = page, objects
+        self._scale, self._clock = scale, clock
+        self._renders = 0
+        self._size = (1, 1)
+        self._positions: Any = None
+        self._switch(range(len(objects)), on=False)
+
+    def bare(self, cells: list[_Cell]) -> list[_Cell]:
+        """The ``cells`` that are left bare when their text objects alone are
+        painted. Those off the page as it shows are not to be seen."""
+        owners = {cell.owner for cell in cells}
+        self._switch(owners, on=True)
+        painted = _sums(self._render((0, 0, 0, 0))[:, :, 3] > 0)
+        self._switch(owners, on=False)
+        return [
+            cell
+            for cell in self._clock.over(cells)
+            if (at := self._pixels(cell.box)) and _count(painted, at) == 0
+        ]
+
+    def uncovered(self, cells: list[_Cell]) -> list[_Cell]:
+        """The ``cells`` that are not mostly under paint laid after their text."""
+        left: list[_Cell] = []
+        by_owner = _by_owner(cells)
+        for owner, under, painted in self._layers(
+            by_owner, down=True, clear=(0, 0, 0, 0)
+        ):
+            if not under:
+                left.extend(by_owner[owner])
+                continue
+            opaque = _sums(painted[:, :, 3] >= _OPAQUE)
+            for cell in self._clock.over(by_owner[owner]):
+                x0, y0, x1, y1 = at = self._shown(cell.box)
+                if _count(opaque, at) < _MOSTLY * (x1 - x0) * (y1 - y0):
+                    left.append(cell)
+        return left
+
+    def standing_out(self, cells: list[_Cell]) -> list[_Cell]:
+        """The ``cells`` whose text is not of the colour of what is under it."""
+        left: list[_Cell] = []
+        by_owner = _by_owner(cells)
+        for owner, over, painted in self._layers(
+            by_owner, down=False, clear=(255, 255, 255, 255)
+        ):
+            colours = _colours(self._objects[owner].handle)
+            for cell in self._clock.over(by_owner[owner]):
+                ground = (255.0, 255.0, 255.0)
+                if over:
+                    x0, y0, x1, y1 = self._shown(cell.box)
+                    middle = np.median(painted[y0:y1, x0:x1, :3], axis=(0, 1))
+                    ground = tuple(middle.tolist())
+                if not colours or any(_stands_out(c, ground) for c in colours):
+                    left.append(cell)
+        return left
+
+    def around(self, cells: list[_Cell]) -> UndrawnText:
+        lefts, tops, rights, bottoms = zip(
+            *(self._shown(cell.box) for cell in cells), strict=True
+        )
+        width, height = self._size
+        box = (
+            min(lefts) / width,
+            min(tops) / height,
+            max(rights) / width,
+            max(bottoms) / height,
+        )
+        return UndrawnText(box=box, characters=sum(cell.characters for cell in cells))
+
+    def _layers(
+        self,
+        by_owner: dict[int, list[_Cell]],
+        *,
+        down: bool,
+        clear: tuple[int, int, int, int],
+    ) -> Iterator[tuple[int, bool, NDArray[np.uint8]]]:
+        """For each of ``owners``, taken from one end of the page's objects,
+        the pictures, paths and shadings between it and that end: those painted
+        after it if ``down``, and before it if not. With each, whether any of
+        that paint is near its cells; only then is the image of it of use. A
+        render is made again only when paint has been added."""
+        owners = sorted(by_owner, reverse=down)
+        next_index = len(self._objects) - 1 if down else 0
+        near = np.empty((len(self._objects), 4))
+        count = 0
+        image: NDArray[np.uint8] = np.zeros((1, 1, 4), dtype=np.uint8)
+        stale = True
+        for owner in owners:
+            self._clock.check()
+            added: list[int] = []
+            step = -1 if down else 1
+            while (next_index > owner) if down else (next_index < owner):
+                if next_index % _EVERY == 0:
+                    self._clock.check()
+                item = self._objects[next_index]
+                if item.type in _PAINT and (bounds := _bounds(item)):
+                    added.append(next_index)
+                    near[count] = bounds
+                    count += 1
+                next_index += step
+            if added:
+                self._switch(added, on=True)
+                stale = True
+            touched = False
+            if count:
+                x0, y0, x1, y1 = _union(cell.box for cell in by_owner[owner])
+                left, bottom, right, top = near[:count].T
+                touched = bool(
+                    np.any((left < x1) & (right > x0) & (bottom < y1) & (top > y0))
+                )
+            if touched and stale:
+                self._renders += 1
+                if self._renders > _MOST_RENDERS:
+                    raise _TooMuch
+                image = self._render(clear)
+                stale = False
+            yield owner, touched, image
+        self._switch(range(len(self._objects)), on=False)
+
+    def _switch(self, indices: Iterable[int], *, on: bool) -> None:
+        for index in indices:
+            item = self._objects[index]
+            if item.type != pdfium_raw.FPDF_PAGEOBJ_FORM:
+                pdfium_raw.FPDFPageObj_SetIsActive(item.handle, on)
+
+    def _render(self, clear: tuple[int, int, int, int]) -> NDArray[np.uint8]:
+        self._clock.check()
+        bitmap = cast("Any", self._page).render(
+            scale=self._scale,
+            fill_color=clear,
+            may_draw_forms=False,
+            rev_byteorder=True,
+        )
+        try:
+            self._positions = bitmap.get_posconv(self._page)
+            image = np.array(bitmap.to_numpy())
+            self._size = (image.shape[1], image.shape[0])
+            return image
+        finally:
+            bitmap.close()
+
+    def _shown(self, box: _Box) -> tuple[int, int, int, int]:
+        """The pixels of a box that is known to be on the page."""
+        return cast("tuple[int, int, int, int]", self._pixels(box))
+
+    def _pixels(self, box: _Box) -> tuple[int, int, int, int] | None:
+        """``box`` in the pixels of the last render, ``None`` if off it."""
+        (xa, ya), (xb, yb) = (
+            self._positions.to_bitmap(box[0], box[1]),
+            self._positions.to_bitmap(box[2], box[3]),
+        )
+        width, height = self._size
+        x0, x1 = max(min(xa, xb), 0), min(max(xa, xb), width)
+        y0, y1 = max(min(ya, yb), 0), min(max(ya, yb), height)
+        return (x0, y0, x1, y1) if x0 < x1 and y0 < y1 else None
+
+
+def _stands_out(colour: tuple[int, int, int, int], ground: tuple[float, ...]) -> bool:
+    """Whether paint of ``colour`` can be seen on ``ground``."""
+    *parts, alpha = colour
+    apart = max(abs(part - under) for part, under in zip(parts, ground, strict=True))
+    return alpha / 255 * apart >= _CONTRAST
+
+
+def _by_owner(cells: list[_Cell]) -> dict[int, list[_Cell]]:
+    found: defaultdict[int, list[_Cell]] = defaultdict(list)
+    for cell in cells:
+        found[cell.owner].append(cell)
+    return found
+
+
+def _sums(mask: NDArray[np.bool_]) -> NDArray[np.int32]:
+    """At ``[y, x]``, the number of set pixels above and left of ``(x, y)``."""
+    sums = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), dtype=np.int32)
+    sums[1:, 1:] = mask.cumsum(axis=0, dtype=np.int32).cumsum(axis=1)
+    return sums
+
+
+def _count(sums: NDArray[np.int32], at: tuple[int, int, int, int]) -> int:
+    x0, y0, x1, y1 = at
+    return int(sums[y1, x1] - sums[y0, x1] - sums[y1, x0] + sums[y0, x0])
+
+
+def _area(box: _Box) -> float:
+    return (box[2] - box[0]) * (box[3] - box[1])
+
+
+def _shared(one: _Box, other: _Box) -> float:
+    across = min(one[2], other[2]) - max(one[0], other[0])
+    up = min(one[3], other[3]) - max(one[1], other[1])
+    return max(across, 0) * max(up, 0)
+
+
+def _union(boxes: Iterable[_Box]) -> _Box:
+    lefts, bottoms, rights, tops = zip(*boxes, strict=True)
+    return min(lefts), min(bottoms), max(rights), max(tops)
 
 
 def _shows(character: str) -> bool:
@@ -212,19 +618,40 @@ def _shows(character: str) -> bool:
     )
 
 
-def _matrices(item: _Object) -> Iterator[Any]:
-    """The matrices of the forms around ``item``, from the nearest one out."""
-    form = item.container
-    while form is not None:
-        yield form.get_matrix()
-        form = form.container
+def _matrix(handle: _Handle) -> Any:
+    matrix = pdfium_raw.FS_MATRIX()
+    pdfium_raw.FPDFPageObj_GetMatrix(handle, matrix)
+    # pypdfium2 gives its matrix class no types.
+    return cast("Any", pdfium.PdfMatrix).from_raw(matrix)
+
+
+def _placed(points: list[_Point], forms: tuple[_Handle, ...]) -> list[_Point]:
+    """``points`` of the space inside ``forms``, in the page's coordinates."""
+    for form in forms:
+        matrix = _matrix(form)
+        points = [matrix.on_point(*point) for point in points]
+    return points
+
+
+def _bounds(item: _Object) -> _Box | None:
+    """The box around ``item`` on the page."""
+    left, bottom, right, top = (ctypes.c_float() for _ in range(4))
+    if not pdfium_raw.FPDFPageObj_GetBounds(item.handle, left, bottom, right, top):
+        return None
+    corners = [
+        (left.value, bottom.value),
+        (right.value, bottom.value),
+        (right.value, top.value),
+        (left.value, top.value),
+    ]
+    return _around(_placed(corners, item.forms), 0)
 
 
 def _corners(item: _Object) -> list[_Point]:
     """The corners of the box around ``item`` that turns with it, in order, in
     the page's coordinates."""
     quad = pdfium_raw.FS_QUADPOINTSF()
-    if not pdfium_raw.FPDFPageObj_GetRotatedBounds(item, quad):
+    if not pdfium_raw.FPDFPageObj_GetRotatedBounds(item.handle, quad):
         return []
     corners = [
         (quad.x1, quad.y1),
@@ -232,9 +659,7 @@ def _corners(item: _Object) -> list[_Point]:
         (quad.x3, quad.y3),
         (quad.x4, quad.y4),
     ]
-    for matrix in _matrices(item):
-        corners = [matrix.on_point(*corner) for corner in corners]
-    return corners
+    return _placed(corners, item.forms)
 
 
 def _angle_if_flat(corners: list[_Point]) -> float | None:
@@ -250,43 +675,31 @@ def _angle_if_flat(corners: list[_Point]) -> float | None:
     return math.atan2(long[1], long[0])
 
 
-def _turn(item: _Object, angle: float) -> None:
+def _turn(handle: _Handle, angle: float) -> None:
     cos, sin = math.cos(angle), math.sin(angle)
-    pdfium_raw.FPDFPageObj_Transform(item, cos, sin, -sin, cos, 0, 0)
+    pdfium_raw.FPDFPageObj_Transform(handle, cos, sin, -sin, cos, 0, 0)
 
 
 def _size(item: _Object) -> float:
     """The height of the type of the text object ``item``, on the page."""
     size = ctypes.c_float()
-    if not pdfium_raw.FPDFTextObj_GetFontSize(item, size):
+    if not pdfium_raw.FPDFTextObj_GetFontSize(item.handle, size):
         return 0.0
     scale = 1.0
-    nearest: Any = item.get_matrix()
-    for matrix in (nearest, *_matrices(item)):
-        a, b, c, d, _, _ = matrix.get()
+    for handle in (item.handle, *item.forms):
+        a, b, c, d, _, _ = _matrix(handle).get()
         scale *= math.sqrt(abs(a * d - b * c))
     return size.value * scale
 
 
-def _around(corners: list[_Point], margin: float) -> tuple[_Point, _Point]:
-    across, up = zip(*corners, strict=True)
-    return (min(across) - margin, min(up) - margin), (
+def _around(points: list[_Point], margin: float) -> _Box:
+    across, up = zip(*points, strict=True)
+    return (
+        min(across) - margin,
+        min(up) - margin,
         max(across) + margin,
         max(up) + margin,
     )
-
-
-def _object_text(item: _Object, textpage: pdfium.PdfTextPage) -> str:
-    # In bytes of UTF-16, with its terminating zero.
-    length = pdfium_raw.FPDFTextObj_GetText(item, textpage, None, 0)
-    buffer = ctypes.create_string_buffer(max(length, 2))
-    pdfium_raw.FPDFTextObj_GetText(
-        item,
-        textpage,
-        ctypes.cast(buffer, ctypes.POINTER(pdfium_raw.FPDF_WCHAR)),
-        length,
-    )
-    return buffer.raw.decode("utf-16-le", "replace").rstrip("\0")
 
 
 def _address(pointer: object) -> int | None:

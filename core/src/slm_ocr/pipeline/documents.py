@@ -2,9 +2,9 @@
 
 ``open_document`` judges a document's bytes by the contract's rules and lists
 its **pages**. A document it refuses raises a ``DocumentError`` that carries the
-contract's error code. ``Document.render`` then makes the image of one page,
-``Document.page_content`` says what the file holds for one without rendering it,
-and ``Document.undrawn_text`` what of its text the image cannot show.
+contract's error code. ``Document.render`` then makes the image of one page, and
+says what of its text the image cannot show; ``Document.page_content`` says what
+the file holds for one without rendering it.
 
 Nothing is written to disk, and no PDFium object outlives the call that made it.
 """
@@ -144,6 +144,13 @@ class PageImage:
     page: DocumentPage
     image: Image.Image
 
+    undrawn: UndrawnText | None = None
+    """The text of a PDF page that is missing from the image, as PDFium has no
+    font for it; ``None`` if it drew all of it, and for an image. It is what a
+    text object in a font that the PDF does not embed holds, where it would have
+    been seen (``_undrawn``). For a page that holds too much to judge, it says
+    that instead."""
+
 
 @dataclass(frozen=True, kw_only=True)
 class PageContent:
@@ -209,13 +216,14 @@ class Document:
         Raises ``UnreadableDocumentError`` for a page that cannot be rendered.
         """
         self._check_number(number)
+        undrawn = None
         if self._type is _Type.PDF:
-            image = _render_pdf_page(self._data, number - 1, self._config)
+            image, undrawn = _render_pdf_page(self._data, number - 1, self._config)
         else:
             image = _fit(
                 _load_image(self._data, self._type), self._config.max_long_side
             )
-        return PageImage(self.pages[number - 1], image)
+        return PageImage(self.pages[number - 1], image, undrawn)
 
     def page_content(self, number: int) -> PageContent:
         """What page ``number``, counted from 1, holds, read from the file.
@@ -226,19 +234,6 @@ class Document:
         if self._type is _Type.PDF:
             return _pdf_page_content(self._data, number - 1)
         return PageContent(text_characters=0, image_coverage=1.0)
-
-    def undrawn_text(self, number: int) -> UndrawnText | None:
-        """The text of page ``number``, counted from 1, that ``render`` cannot
-        draw, as PDFium has no font for it; ``None`` if it draws all of it, and
-        for an image. It is what a text object in a font that the PDF does not
-        embed holds (``_undrawn``).
-
-        Raises ``UnreadableDocumentError`` for a page that cannot be read.
-        """
-        self._check_number(number)
-        if self._type is not _Type.PDF:
-            return None
-        return _pdf_undrawn_text(self._data, number - 1, self._config)
 
     def _check_number(self, number: int) -> None:
         if not 1 <= number <= len(self.pages):
@@ -314,7 +309,9 @@ def _pdf_pages(data: bytes, config: DocumentConfig) -> tuple[DocumentPage, ...]:
     )
 
 
-def _render_pdf_page(data: bytes, index: int, config: DocumentConfig) -> Image.Image:
+def _render_pdf_page(
+    data: bytes, index: int, config: DocumentConfig
+) -> tuple[Image.Image, UndrawnText | None]:
     try:
         with _PDFIUM_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
             # So that the values of a filled form are drawn. Before any page is
@@ -326,25 +323,12 @@ def _render_pdf_page(data: bytes, index: int, config: DocumentConfig) -> Image.I
                 )
                 with closing(page.render(scale=scale * _SCALE_GUARD)) as bitmap:
                     # A copy, which outlives the bitmap.
-                    return bitmap.to_pil().convert("RGB")
+                    image = bitmap.to_pil().convert("RGB")
+                # After the render, as it changes the page; on the page as
+                # loaded, which for a drawing is most of the work.
+                return image, undrawn_text(page, scale * _SCALE_GUARD)
     except pdfium.PdfiumError as error:
         raise UnreadableDocumentError("a page of the PDF cannot be rendered") from error
-
-
-def _pdf_undrawn_text(
-    data: bytes, index: int, config: DocumentConfig
-) -> UndrawnText | None:
-    try:
-        with (
-            _PDFIUM_LOCK,
-            closing(pdfium.PdfDocument(data)) as pdf,
-            closing(pdf[index]) as page,
-        ):
-            # No larger than the page image.
-            scale = config.max_long_side / max(page.get_size())
-            return undrawn_text(page, scale * _SCALE_GUARD)
-    except pdfium.PdfiumError as error:
-        raise UnreadableDocumentError("a page of the PDF cannot be read") from error
 
 
 def _pdf_page_content(data: bytes, index: int) -> PageContent:
