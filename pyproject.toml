@@ -50,6 +50,9 @@ src = [
   "benchmarks/scripts",
   "benchmarks/src",
   "benchmarks/tests",
+  "clients/app/design",
+  "clients/app/scripts",
+  "clients/app/tests",
   "clients/mcp/src",
   "clients/mcp/tests",
   "core/src",
@@ -98,6 +101,9 @@ select = [
 # The README figure generator is mostly SVG markup in f-strings, which reads
 # better whole than split to fit 88 columns.
 "docs/assets/readme_assets.py" = ["E501"]
+# The app's sample documents, which are mostly the text and places of what is drawn,
+# with the minus and times signs that a formula has.
+"clients/app/scripts/make_samples.py" = ["E501", "RUF001"]
 
 [tool.pyright]
 include = [
@@ -105,6 +111,7 @@ include = [
   "benchmarks/scripts",
   "benchmarks/src",
   "benchmarks/tests",
+  "clients/app",
   "clients/mcp",
   "core",
   "contract-suite",
@@ -122,6 +129,8 @@ venv = ".venv"
 extraPaths = [
   "benchmarks/scripts",
   "benchmarks/tests",
+  "clients/app/design",
+  "clients/app/scripts",
   "clients/mcp/tests",
   "core/scripts",
   "core/tests",
@@ -139,6 +148,7 @@ typeCheckingMode = "strict"
 minversion = "9.2"
 testpaths = [
   "benchmarks/tests",
+  "clients/app/tests",
   "clients/mcp/tests",
   "core/tests",
   "contract-suite/tests",
@@ -153,6 +163,8 @@ testpaths = [
 pythonpath = [
   "benchmarks/scripts",
   "benchmarks/tests",
+  "clients/app/design",
+  "clients/app/scripts",
   "clients/mcp/tests",
   "core/scripts",
   "core/tests",
