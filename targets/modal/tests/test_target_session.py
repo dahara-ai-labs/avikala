@@ -21,6 +21,7 @@ import slm_ocr
 import slm_ocr_modal
 import slm_ocr_worker
 from app_support import files
+from rates_support import rates
 from slm_ocr_modal import target_session
 from slm_ocr_modal.apps import target as apps
 from slm_ocr_modal.budget import (
@@ -285,6 +286,7 @@ class Sessions:
             uploads=lambda: commit or git(self.checkout, "rev-parse", "HEAD"),
             ledger=self.ledger,
             summary=lambda cycle: Summary(),
+            rates=rates,
             clock=self.time.clock,
             sleep=sleep or self.time.sleep,
             monotonic=self.time.monotonic,
@@ -463,7 +465,7 @@ def test_a_deploy_that_published_and_failed_is_stopped(sessions: Sessions) -> No
 
     left_nothing(sessions)
     assert "stop" in sessions.modal.events
-    assert sessions.session().ceiling == Decimal("0.884637")
+    assert sessions.session().ceiling == Decimal("0.8859033")
     assert "failed: RuntimeError" in sessions.printed
 
 
@@ -977,6 +979,7 @@ def test_a_session_outside_an_export_is_refused(
         repository=sessions.checkout,
         ledger=sessions.ledger,
         summary=lambda cycle: Summary(),
+        rates=rates,
     )
 
     assert code == 1
@@ -1158,7 +1161,7 @@ def test_the_next_deployed_session_starts_once_the_first_has_ended(
 def test_of_two_sessions_that_together_pass_the_budget_one_starts(
     sessions: Sessions,
 ) -> None:
-    # A session's ceiling is $0.884637, so $1 holds one and not two.
+    # A session's ceiling is $0.8859033, so $1 holds one and not two.
     sessions.environment["SLM_OCR_MODAL_BUDGET"] = "6"
     second = io.StringIO()
     codes: list[int] = []
@@ -1230,10 +1233,10 @@ def test_an_engine_header_that_is_not_a_test_s_is_refused_without_its_value(
 def test_the_simulator_s_session_is_priced_as_the_simulator(
     sessions: Sessions,
 ) -> None:
-    """1,800 x $0.000195105, not the real engine's price."""
+    """1,800 x $0.0001956195, not the real engine's price."""
     assert sessions.run(engine="simulator") == 0, sessions.printed
 
-    assert sessions.session().ceiling == Decimal("0.351189")
+    assert sessions.session().ceiling == Decimal("0.3521151")
 
 
 @pytest.mark.parametrize("kind", KINDS, ids=KIND_IDS)
