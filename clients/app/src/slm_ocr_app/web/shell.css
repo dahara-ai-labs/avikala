@@ -1,0 +1,207 @@
+/* The frame of the app, as the design draws the first screen (DESIGN.md). The
+   colours, type and spacing are tokens.css's. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--panel);
+  color: var(--ink);
+  font: var(--text-m) / 1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+p {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+
+  &:hover {
+    background: var(--hover);
+  }
+
+  &:active {
+    background: var(--line);
+  }
+
+  &.plain {
+    border-color: transparent;
+    font-weight: 500;
+  }
+
+  &.icon {
+    width: 36px;
+    padding: 0;
+  }
+}
+
+svg.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: block;
+  overflow: visible;
+}
+
+.home {
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.masthead {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 68px;
+  padding: 0 16px 0 clamp(16px, 4vw, 56px);
+  border-bottom: 2px solid var(--ink);
+
+  .engine {
+    flex: 1;
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* Its own line, as wide as the masthead: it is never to be missed. */
+  .remote {
+    order: 9;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 7px 12px;
+    background: var(--ink);
+    color: var(--panel);
+    font-size: var(--text-s);
+    overflow-wrap: anywhere;
+  }
+}
+
+.cover {
+  flex: 1 0 auto;
+  display: grid;
+  align-content: center;
+  gap: 22px;
+  padding: 34px clamp(16px, 4vw, 56px);
+
+  h1 {
+    font-size: clamp(3.25rem, min(12.4vw, 25dvh), 13rem);
+    line-height: 0.88;
+    letter-spacing: -0.04em;
+  }
+
+  h1 span {
+    white-space: pre;
+  }
+
+  .cut-70 {
+    font-family: "Redaction 70", var(--display);
+  }
+
+  .cut-50 {
+    font-family: "Redaction 50", var(--display);
+  }
+
+  .cut-35 {
+    font-family: "Redaction 35", var(--display);
+  }
+
+  .cut-0 {
+    font-family: var(--display);
+  }
+
+  .lead {
+    font-size: clamp(1.125rem, 1.5vw, 1.375rem);
+    line-height: 1.42;
+    max-width: 40em;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .how {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 22px;
+    font-size: var(--text-l);
+  }
+
+  .command {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    border: 2px solid var(--ink);
+    max-width: 100%;
+
+    code {
+      font: 1.0625rem / 46px var(--mono);
+      padding: 0 18px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .button {
+      flex: 1 0 auto;
+      border-width: 0 0 0 2px;
+      min-height: 46px;
+    }
+  }
+}
+
+@media (max-width: 899px) {
+  .masthead {
+    min-height: 56px;
+
+    .engine {
+      font-size: var(--text-s);
+    }
+  }
+
+  .cover h1 {
+    font-size: 19vw;
+  }
+}
