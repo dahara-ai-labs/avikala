@@ -28,6 +28,7 @@ import re
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -49,10 +50,18 @@ from slm_ocr.pipeline.table_check import (
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.pipeline.tables import tables_of
 from slm_ocr.result import Result
-from slm_ocr_app.content import by_page, page_of
+from slm_ocr_app.content import by_page, page_of, uncollected
 from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
 from slm_ocr_app.shapes import Check as CheckShape
-from slm_ocr_app.shapes import Counts, Element, Finding, FindingKind, Page, TableBlock
+from slm_ocr_app.shapes import (
+    Counts,
+    Element,
+    Finding,
+    FindingKind,
+    Page,
+    SourceBlock,
+    TableBlock,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -63,7 +72,9 @@ TIME_LIMIT = 30.0
 the result included."""
 
 MAX_FINDINGS = 5_000
-"""Of one check. More are not listed, and the check counts as not run."""
+"""Of one check that is run apart. More are not listed, and the check counts as
+not run. A check run ``here`` is the app's own and is not bounded: the parts that
+failed are all listed, however many, so that their count is true."""
 
 # Why a check that was run apart gave no answer, in words.
 _NOT_RUN: dict[Reason, str] = {
@@ -196,8 +207,15 @@ class Marked:
     findings: Sequence[Finding] = ()
     checks: Sequence[CheckShape] = ()
 
+    @cached_property
+    def _by_page(self) -> Mapping[int, Sequence[Finding]]:
+        pages: dict[int, list[Finding]] = {}
+        for finding in self.findings:
+            pages.setdefault(finding.page, []).append(finding)
+        return pages
+
     def of_page(self, number: int) -> list[Finding]:
-        return [finding for finding in self.findings if finding.page == number]
+        return list(self._by_page.get(number, ()))
 
     def counts(self) -> Counts:
         counts: dict[str, int] = {}
@@ -374,6 +392,42 @@ def _pages_not_looked_at(subject: Subject) -> Iterator[str]:
         yield f"{which} not read, so no table on {them} was checked."
 
 
+def _among_other_text(element: Element) -> bool:
+    """Whether the element holds a table beside other things, and is not itself
+    one."""
+    alone = len(element.blocks) == 1 and isinstance(element.blocks[0], SourceBlock)
+    return element.type != "table" and not alone
+
+
+def _not_checked(grid: Grid, element: Element) -> Found:
+    """That the table, or tables, of an element were not looked at."""
+    among = _among_other_text(element)
+    return Found(
+        kind="could_not_be_judged",
+        rule="table_among_text" if among else "table_not_read",
+        reason="The tables in this part were not checked: the check does not look "
+        "into a table that stands among other text."
+        if among
+        else "This table was not checked: it could not be read as rows and columns.",
+        page=grid.page,
+        element=grid.element,
+        block=None if among or not element.blocks else grid.block,
+    )
+
+
+def _tables_not_looked_at(unread: int, among: int, checked: int) -> Iterator[str]:
+    """How many tables were not looked at, and why, in words."""
+    if unread:
+        those = "1 table" if unread == 1 else f"{unread} tables"
+        was = "it was" if unread == 1 else "they were"
+        yield f"{those} could not be read, so {was} not checked."
+    if among:
+        parts = "1 part holds" if among == 1 else f"{among} parts hold"
+        yield f"{parts} tables among other text, and they were not checked."
+    if (unread or among) and checked:
+        yield "The other tables were checked."
+
+
 def table_shapes_and_totals(subject: Subject) -> Answer:
     """The pipeline's checks of tables (``docs/table-check.md``), their answers as
     findings. A table that was not looked at is never passed over: it is named at
@@ -382,7 +436,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         element.id: element for page in subject.pages for element in page.elements
     }
     found: list[Found] = []
-    unread = read = 0
+    unread = among = read = 0
     for grid in subject.tables:
         element = elements[grid.element]
         if element.whole_page:
@@ -395,30 +449,21 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
                 # The type alone: a message could quote the document.
                 _log.warning("a table could not be checked: %s", type(error).__name__)
         if checked is None or grid.table is None:
-            unread += 1
+            if element.status != "failed" and _among_other_text(element):
+                among += 1
+            else:
+                unread += 1
             if element.status != "failed":  # A failed one is already a finding.
-                found.append(
-                    Found(
-                        kind="could_not_be_judged",
-                        rule="table_not_read",
-                        reason="This table was not checked: it could not be read "
-                        "as rows and columns.",
-                        page=grid.page,
-                        element=grid.element,
-                        block=grid.block if element.blocks else None,
-                    )
-                )
+                found.append(_not_checked(grid, element))
             continue
         read += 1
         found += _of_shape(grid, checked)
         found += _of_totals(grid, grid.table, checked)
 
-    not_looked_at = list(_pages_not_looked_at(subject))
-    if unread:
-        those = "1 table" if unread == 1 else f"{unread} tables"
-        was = "it was" if unread == 1 else "they were"
-        rest = " The other tables were checked." if read else ""
-        not_looked_at.append(f"{those} could not be read, so {was} not checked.{rest}")
+    not_looked_at = [
+        *_pages_not_looked_at(subject),
+        *_tables_not_looked_at(unread, among, read),
+    ]
     return Answer(found, " ".join(not_looked_at) or None)
 
 
@@ -476,51 +521,53 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
     )
 
 
-def _placed(found: Found, subject: Subject) -> Found | None:
-    """``found`` at a place that is there: a row or column, a block or an element
+def _placed(
+    found: Found, pages: int, elements: Mapping[tuple[int, str], Element]
+) -> Found | None:
+    """``found`` at a place that is shown: a row or column, a block or an element
     that is not is left out of it, so that what remains is true. ``None`` for a
     page the document does not have."""
-    if not 1 <= found.page <= len(subject.pages):
+    if not 1 <= found.page <= pages:
         return None
-    elements = subject.pages[found.page - 1].elements
-    element = next((one for one in elements if one.id == found.element), None)
+    element = elements.get((found.page, found.element or ""))
     nowhere: dict[str, Any] = {"rows": (), "columns": (), "rows_added": ()}
     if element is None:
         return replace(found, element=None, block=None, **nowhere)
-    size = next(
-        (
-            (grid.table.row_count, grid.table.column_count)
-            for grid in subject.tables
-            if (grid.element, grid.block) == (element.id, found.block)
-            and grid.table is not None
-        ),
-        None,
-    )
     block = found.block
-    shown = None
-    if block is not None and 1 <= block <= len(element.blocks):
-        shown = element.blocks[block - 1]
-    if size is None and isinstance(shown, TableBlock):
-        size = (shown.table.rows, shown.table.columns)
-    if size is None and shown is None:
+    if block is None or not 1 <= block <= len(element.blocks):
         return replace(found, block=None, **nowhere)
+    shown = element.blocks[block - 1]
+    # A table that is shown as it was read has no cells to point at.
     if (
-        size is None
-        or any(not 1 <= row <= size[0] for row in found.rows)
-        or any(not 1 <= column <= size[1] for column in found.columns)
+        not isinstance(shown, TableBlock)
+        or any(not 1 <= row <= shown.table.rows for row in found.rows)
+        or any(not 1 <= column <= shown.table.columns for column in found.columns)
     ):
         return replace(found, **nowhere)
     return replace(found, rows_added=())
+
+
+def _answered_uncollected(check: Check, subject: Subject) -> Answer:
+    """``_answered``, without the collector of reference cycles, which over a
+    hundred thousand elements takes most of the time."""
+    with uncollected():
+        return _answered(check, subject)
 
 
 def _answered(check: Check, subject: Subject) -> Answer:
     """What ``check`` says of ``subject``, each finding held to a place and to the
     shape the browser takes; whatever it raises."""
     answer = check.run(subject)
+    listed = len(answer.findings) if check.here else MAX_FINDINGS
+    elements = {
+        (page.number, element.id): element
+        for page in subject.pages
+        for element in page.elements
+    }
     findings: list[Found] = []
     elsewhere = False
-    for one in answer.findings[:MAX_FINDINGS]:
-        placed = _placed(one, subject)
+    for one in answer.findings[:listed]:
+        placed = _placed(one, len(subject.pages), elements)
         if placed is None:
             elsewhere = True
             continue
@@ -529,7 +576,7 @@ def _answered(check: Check, subject: Subject) -> Answer:
     why = [answer.could_not_run]
     if elsewhere:
         why.append("It named a page that the document does not have.")
-    if len(answer.findings) > MAX_FINDINGS:
+    if len(answer.findings) > listed:
         why.append(
             f"It gave more than {MAX_FINDINGS:,} findings, and only the first "
             f"{MAX_FINDINGS:,} are listed."
@@ -617,7 +664,7 @@ class Checker:
 
     async def _here(self, check: Check, subject: Subject) -> Answer:
         try:
-            return await asyncio.to_thread(_answered, check, subject)
+            return await asyncio.to_thread(_answered_uncollected, check, subject)
         except Exception as error:
             return self._not_run(check, type(error).__name__, _NOT_RUN["failed"])
 
@@ -671,6 +718,11 @@ def _subject_of(request: dict[str, Any]) -> Subject | None:
 
 def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     """One request of the server's: one check over one result."""
+    with uncollected():
+        return _handle(request)
+
+
+def _handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     looked_at = _subject_of(request)
     if looked_at is None:
         return {"changed": True}, b""

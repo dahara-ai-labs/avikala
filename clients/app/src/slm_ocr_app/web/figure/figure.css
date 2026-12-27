@@ -1,0 +1,15 @@
+/* The picture of a figure in the text, as the page has it in either theme. */
+
+.read .picture {
+  .crop {
+    max-width: 100%;
+    outline: 1px solid var(--line);
+    background: #fff;
+  }
+
+  .why {
+    margin-bottom: 0;
+    padding-top: 2px;
+    max-width: 62ch;
+  }
+}

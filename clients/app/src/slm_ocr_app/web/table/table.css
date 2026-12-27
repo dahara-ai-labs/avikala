@@ -1,0 +1,181 @@
+/* A table of what was read: ruled rows, header cells, figures of equal width to the
+   right, a wide one scrolling in its frame with its first column kept (DESIGN.md). */
+
+.read .frame {
+  max-width: 100%;
+  overflow-x: auto;
+  border-block: 2px solid var(--ink);
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+/* Said beside a table that does not fit, as a scrollbar may not show until used. */
+.read .frame + .more {
+  display: none;
+  margin-top: 4px;
+  font-size: var(--text-s);
+  color: var(--ink-2);
+  white-space: normal;
+}
+
+.read .frame.wide + .more {
+  display: block;
+}
+
+.read table.grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums lining-nums;
+
+  caption {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    font-size: var(--text-m);
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  th,
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    vertical-align: baseline;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  th {
+    font-weight: 600;
+  }
+
+  thead th,
+  thead td {
+    border-bottom-color: var(--ink);
+    vertical-align: bottom;
+  }
+
+  /* A long name of a column may take two lines, so that more columns fit. */
+  thead th.named {
+    min-width: 8ch;
+    white-space: normal;
+  }
+
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  /* A figure is never broken, and no character of it is changed. */
+  .figures {
+    text-align: right;
+  }
+
+  .words {
+    min-width: 11ch;
+    white-space: normal;
+  }
+
+  /* What is no one figure may break at its spaces, so that the rest fits. */
+  .split {
+    white-space: normal;
+  }
+
+  .long {
+    min-width: 24ch;
+    overflow-wrap: anywhere;
+  }
+
+  .absent {
+    background: var(--ground);
+  }
+
+  .current {
+    box-shadow: inset 0 0 0 2px var(--selected);
+  }
+
+  th:focus-visible,
+  td:focus-visible {
+    outline: 2.5px solid var(--ink);
+    outline-offset: -3px;
+  }
+
+  /* biome-ignore lint/style/noDescendingSpecificity: another property's. */
+  tr.current-row > * {
+    background: color-mix(in srgb, var(--ink) 9%, var(--panel));
+  }
+}
+
+/* However far a wide table is scrolled, its rows keep their names. */
+.read .frame.pinned table.grid {
+  .first {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 2;
+    background: var(--panel);
+  }
+
+  tr.current-row > .first {
+    background: color-mix(in srgb, var(--ink) 9%, var(--panel));
+  }
+}
+
+/* Of a part that is chosen or pointed at, so as not to stand out from it. */
+.read .part.chosen .frame.pinned table.grid tr:not(.current-row) > .first,
+.read .part.hover .frame.pinned table.grid tr:not(.current-row) > .first {
+  background: var(--hover);
+}
+
+@media (max-width: 1240px) {
+  /* The text's side is narrow: its margins give their room to the tables. */
+  .texts.read {
+    padding-inline: 4px 14px;
+  }
+
+  .read table.grid {
+    th,
+    td {
+      padding-inline: 5px;
+    }
+
+    .words {
+      min-width: 9ch;
+    }
+  }
+}
+
+@media (max-width: 899px) {
+  /* A phone's width goes to the figures. */
+  .read .part:has(.frame) {
+    padding-inline: 4px;
+  }
+
+  .read table.grid {
+    font-size: 0.8125rem;
+
+    th,
+    td {
+      padding-inline: 3px;
+    }
+
+    .words {
+      min-width: 7ch;
+    }
+
+    .long {
+      min-width: 16ch;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .read table.grid .current {
+    outline: 2px solid;
+    outline-offset: -3px;
+  }
+}

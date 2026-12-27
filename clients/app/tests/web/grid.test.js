@@ -1,0 +1,164 @@
+// A table's grid as the browser draws it: each row's places in order, the figures
+// that stand to the right, the cut of a very large table, and the cell that an
+// arrow key leads to.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  covering,
+  figureColumns,
+  isFigure,
+  layout,
+  move,
+} from "../../src/slm_ocr_app/web/table/grid.js";
+
+/** @param {number} row @param {number} column @param {string} text */
+const cell = (row, column, text, more = {}) => ({ row, column, text, ...more });
+
+const TABLE = {
+  rows: 3,
+  columns: 3,
+  header_rows: 1,
+  cells: [
+    cell(1, 1, "Item", { header: true }),
+    cell(1, 2, "Count", { header: true, column_span: 2 }),
+    cell(2, 1, "Crates", { header: true, row_span: 2 }),
+    cell(2, 2, "3"),
+    cell(3, 2, "4"),
+  ],
+};
+
+/** Each row as `column:text`, a place that nothing was read for as `column:-`. */
+const said = (rows) =>
+  rows.map((row) =>
+    row.places.map((place) => `${place.column}:${place.absent ? "-" : place.text}`),
+  );
+
+test("each row holds its cells, and a place that nothing was read for", () => {
+  const { rows, cut } = layout(TABLE);
+
+  assert.deepEqual(said(rows), [
+    ["1:Item", "2:Count"],
+    ["1:Crates", "2:3", "3:-"],
+    ["2:4", "3:-"],
+  ]);
+  assert.equal(cut, 0);
+});
+
+test("a header cell is scoped by where it is and what it covers", () => {
+  const { rows } = layout(TABLE);
+
+  assert.deepEqual(
+    rows.map((row) => row.places.filter((p) => p.header).map((p) => p.scope)),
+    [["col", "colgroup"], ["rowgroup"], []],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.head),
+    [true, false, false],
+  );
+});
+
+test("a cell that does not fit the table is left out, and none covers another", () => {
+  const { rows } = layout({
+    rows: 2,
+    columns: 2,
+    header_rows: 0,
+    cells: [
+      cell(1, 1, "a", { row_span: 5, column_span: 5 }),
+      cell(1, 2, "b"),
+      cell(3, 1, "c"),
+      cell(1, 3, "d"),
+    ],
+  });
+
+  assert.deepEqual(said(rows), [["1:a"], []]);
+  assert.equal(rows[0].places[0].rowSpan, 2);
+  assert.equal(rows[0].places[0].columnSpan, 2);
+});
+
+test("a very large table is cut at whole rows, by its places", () => {
+  const cells = Array.from({ length: 2000 }, (_, at) => cell(at + 1, 1, "x"));
+
+  const { rows, cut } = layout(
+    { rows: 2000, columns: 200, header_rows: 0, cells },
+    1000,
+  );
+
+  assert.equal(rows.length, 5);
+  assert.equal(cut, 1995);
+});
+
+test("the columns of figures are found, headers and empty cells aside", () => {
+  const rows = [
+    ["Date", "Paid", "Note"],
+    ["2 Mar", "1,284.70", "ok"],
+    ["3 Mar", "", "3"],
+    ["4 Mar", "(12.00)", "late"],
+  ];
+  const cells = rows.flatMap((row, r) =>
+    row.map((text, c) => cell(r + 1, c + 1, text, r === 0 ? { header: true } : {})),
+  );
+
+  const found = figureColumns({ rows: 4, columns: 3, header_rows: 1, cells });
+
+  assert.deepEqual([...found], [2]);
+});
+
+test("figures are told apart from words", () => {
+  for (const text of [
+    "0",
+    "1,284.70",
+    "1.265,30",
+    "1 265,30",
+    "1'265.30",
+    "−5",
+    "-5.00",
+    "(120.00)",
+    "€ 0,05",
+    "12 %",
+    "250.00 CR",
+    "EUR 4.00",
+    "£1,000",
+  ]) {
+    assert.ok(isFigure(text), text);
+  }
+  const not = ["", "2 Mar", "a1", "Week 9", "1.2.x", "3 March 2026 to 4"];
+  // Two figures in one cell: a space in a figure parts thousands only.
+  for (const text of [...not, "61.20 6,953.72", "12 4"]) {
+    assert.ok(!isFigure(text), text);
+  }
+  // A very long run of digits and marks costs no more than a short one.
+  const long = `${"1 ".repeat(100_000)}x`;
+  const start = performance.now();
+  assert.ok(!isFigure(long));
+  assert.ok(performance.now() - start < 100);
+});
+
+test("a place in the grid is covered by the cell that spans it", () => {
+  const found = covering(layout(TABLE).rows, 3, 1);
+
+  assert.equal(found?.text, "Crates");
+  assert.equal(covering(layout(TABLE).rows, 1, 3)?.text, "Count");
+  assert.equal(covering(layout(TABLE).rows, 2, 3)?.absent, true);
+  assert.equal(covering(layout(TABLE).rows, 4, 1), undefined);
+});
+
+test("the arrows go from cell to cell, past what a cell covers", () => {
+  const { rows } = layout(TABLE);
+  const go = (row, column, key, ctrl = false) => move(rows, { row, column }, key, ctrl);
+
+  assert.deepEqual(go(1, 1, "ArrowRight"), { row: 1, column: 2 });
+  // Past both columns that "Count" covers: there is no more, so it stays.
+  assert.deepEqual(go(1, 2, "ArrowRight"), { row: 1, column: 2 });
+  assert.deepEqual(go(2, 1, "ArrowDown"), { row: 2, column: 1 });
+  assert.deepEqual(go(1, 2, "ArrowDown"), { row: 2, column: 2 });
+  // Into the cell that spans, the row kept, so that the way back is the same.
+  assert.deepEqual(go(3, 2, "ArrowLeft"), { row: 3, column: 1 });
+  assert.deepEqual(go(3, 1, "ArrowRight"), { row: 3, column: 2 });
+  assert.deepEqual(go(3, 1, "ArrowUp"), { row: 1, column: 1 });
+  assert.deepEqual(go(2, 3, "Home"), { row: 2, column: 1 });
+  assert.deepEqual(go(2, 1, "End"), { row: 2, column: 3 });
+  assert.deepEqual(go(2, 2, "Home", true), { row: 1, column: 1 });
+  assert.deepEqual(go(1, 1, "End", true), { row: 3, column: 3 });
+  assert.equal(go(1, 1, "a"), null);
+});
