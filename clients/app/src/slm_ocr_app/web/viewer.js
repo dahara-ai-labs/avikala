@@ -860,17 +860,8 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** @returns {import("./page/ribbon.js").Tie[]} */
   function ties() {
     if (one(".gutter").offsetParent === null || problem) return [];
-    /** @type {[Spot, "now" | "hover" | "open"][]} */
+    /** @type {[Spot, "now" | "hover"][]} */
     const spots = [];
-    if (!chosen) {
-      for (const frame of frames) {
-        if (!frame.paperFilled || !frame.textFilled) continue;
-        for (const [at, element] of data.get(frame.number)?.elements.entries() ?? []) {
-          if (element.status === "failed")
-            spots.push([{ page: frame.number, at }, "open"]);
-        }
-      }
-    }
     if (hovered && !(chosen && same(chosen, hovered))) spots.push([hovered, "hover"]);
     if (chosen) spots.push([chosen, "now"]);
     return spots.flatMap(([spot, how]) => {

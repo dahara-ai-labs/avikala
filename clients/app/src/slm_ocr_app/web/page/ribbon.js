@@ -9,7 +9,8 @@ import { nothing, render, svg } from "../vendor/lit-html/lit-html.js";
  * @property {[number, number, number, number]} box The part's, as fractions.
  * @property {Element} node What was read there.
  * @property {string} [kind] Its meaning, if it has one.
- * @property {"now" | "hover" | "open"} how Chosen, hovered, or marked and waiting.
+ * @property {"now" | "hover"} how Chosen, or pointed at. A part that is neither has
+ *   no ribbon: one drawn from the pane's edge would hang short of its box.
  */
 
 /**
@@ -37,7 +38,10 @@ export function drawRibbon(bands, desk, left, right, ties) {
       Math.min(pane.bottom, Math.max(pane.top, value)) - frame.top;
     const [a0, a1] = from.map((value) => clamp(value, view));
     const [b0, b1] = to.map((value) => clamp(value, words));
-    const startX = Math.min(view.right, sheet.left + x1 * sheet.width) - frame.left;
+    // Held inside the pane: a page enlarged and scrolled sideways can have the
+    // box beyond either edge.
+    const edge = sheet.left + x1 * sheet.width;
+    const startX = Math.min(view.right, Math.max(view.left, edge)) - frame.left;
     const [gx0, gx1] = [view.right - frame.left, words.left - frame.left];
     const endX = Math.max(words.left, target.left) - frame.left;
     const bend = (gx1 - gx0) * 0.55;
@@ -47,12 +51,11 @@ export function drawRibbon(bands, desk, left, right, ties) {
       `C${gx1 - bend} ${z} ${gx0 + bend} ${y} ${gx0} ${y}`;
     // Over the page's picture, which is never dark, in the page's own colours.
     const over = Math.max(startX, Math.min(gx0, sheet.right - frame.left));
-    const open = how === "open" ? gx0 : over;
-    const body = `M${open} ${a0}H${gx0}${across(a0, b0)}H${endX}V${b1}H${gx1}${back(b1, a1)}H${open}Z`;
-    return svg`<g class=${`tie ${how === "open" ? "" : how}`} data-kind=${kind ?? nothing}>
+    const body = `M${over} ${a0}H${gx0}${across(a0, b0)}H${endX}V${b1}H${gx1}${back(b1, a1)}H${over}Z`;
+    return svg`<g class=${`tie ${how}`} data-kind=${kind ?? nothing}>
       <path class="body" d=${body} />
       ${
-        over > startX && open < gx0
+        over > startX
           ? [
               svg`<path class="over" d=${`M${startX} ${a0}H${over}V${a1}H${startX}Z`} />`,
               svg`<path class="over-rim" d=${`M${startX} ${a0}H${over}M${startX} ${a1}H${over}`} />`,

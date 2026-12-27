@@ -3,6 +3,7 @@ answers, here in the test's own process, and what the server makes of a process
 that does not answer."""
 
 import asyncio
+import hashlib
 import os
 from io import BytesIO
 from pathlib import Path
@@ -17,10 +18,17 @@ from slm_ocr_app.pictures import NotOpenedError, Pictures, handle
 from slm_ocr_app.sources import PictureError
 
 
+def _named(path: Path) -> str:
+    """The SHA-256 of what the file holds, by which the server names a document."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def _ask(do: str, path: Path, **more: Any) -> tuple[dict[str, Any], bytes]:
-    return handle(
-        {"do": do, "path": str(path), "max_bytes": 10**7, "max_pages": 500, **more}
-    )
+    request = {"do": do, "path": str(path), "max_bytes": 10**7, "max_pages": 500}
+    return handle({"sha256": _named(path), **request, **more})
 
 
 @pytest.fixture
@@ -65,6 +73,18 @@ def test_a_file_that_is_another_or_gone_is_not_drawn(document: Path) -> None:
     document.unlink()
     assert _ask("picture", document, **request)[0]["refused"] == "gone"
     assert _ask("open", document)[0]["refused"] == "unreadable_document"
+
+
+def test_it_opens_only_the_content_it_is_named_for(document: Path) -> None:
+    """A file replaced since it was named is not opened at all, by a process that
+    has served the content before it."""
+    named = _named(document)
+    document.write_bytes(b"words")
+
+    for do in ("open", "picture"):
+        answer, _ = _ask(do, document, sha256=named, number=1, width=None)
+
+        assert answer["refused"] == ("processing_failed" if do == "open" else "changed")
 
 
 def test_what_it_refuses_it_names(tmp_path: Path) -> None:
