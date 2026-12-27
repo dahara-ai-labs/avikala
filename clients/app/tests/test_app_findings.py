@@ -17,7 +17,7 @@ from slm_ocr.pipeline.table_check import TableChecked, check_table
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.result import Result
 from slm_ocr_app import findings
-from slm_ocr_app.shapes import Document, Page
+from slm_ocr_app.shapes import Document, Finding, Page, SourceBlock, TableBlock
 from webapp_support import running
 
 
@@ -582,8 +582,8 @@ def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> No
         ("doubtful", "p1-6"),
     ]
     assert answer["could_not_run"] == (
-        "3 tables could not be read, so they were not checked. The other tables "
-        "were checked."
+        "2 tables could not be read, so they were not checked. 1 part holds tables "
+        "among other text, and they were not checked. The other tables were checked."
     )
     result.write_bytes(data + b" ")
     # A process that has read it keeps what it read; a new one reads the file.
@@ -695,3 +695,133 @@ def test_a_sum_says_which_figures_it_is_of(
 
     (finding,) = [one for one in answer.findings if one.kind == "does_not_add_up"]
     assert said in finding.reason
+
+
+def _shown_at(page: Page, finding: Finding) -> str:
+    """The text of the cell that a finding names, in the table the page shows."""
+    (element,) = [one for one in page.elements if one.id == finding.element]
+    assert finding.block
+    block = element.blocks[finding.block - 1]
+    assert isinstance(block, TableBlock)
+    ((row,), (column,)) = (finding.rows or [], finding.columns or [])
+    (cell,) = [
+        one for one in block.table.cells if (one.row, one.column) == (row, column)
+    ]
+    return cell.text
+
+
+# A table with a heading over two columns, a label over two rows and a note ahead.
+_SPANNED_HTML = (
+    "Sales in March<table><thead>"
+    "<tr><th rowspan='2'>Area</th><th rowspan='2'>Item</th>"
+    "<th colspan='2'>Sold</th></tr>"
+    "<tr><th>Count</th><th>Amount</th></tr></thead>"
+    "<tr><td rowspan='2'>North</td><td>Pens</td><td>2</td><td>12.00</td></tr>"
+    "<tr><td>Paper</td><td>3</td><td>24.50</td></tr>"
+    "<tr><td colspan='3'>Total</td><td>46.50</td></tr></table>"
+)
+_MARKDOWN = (
+    "| Item | Amount |\n|---|---|\n| Pens | 12.00 |\n| Paper | 24.50 |\n"
+    "| Total | 46.50 |\n\nPrices without tax."
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "text_format", "cell"),
+    [(_SPANNED_HTML, "html", (5, 4)), (_MARKDOWN, "markdown", (4, 2))],
+    ids=["HTML with spans", "Markdown"],
+)
+def test_a_finding_lands_on_the_cell_that_is_shown(
+    tmp_path: Path, text: str, text_format: str, cell: tuple[int, int]
+) -> None:
+    table = element(1, type="table", text=text, text_format=text_format)
+
+    _, page = _findings(tmp_path, table)
+
+    (finding,) = page.findings
+    assert (finding.kind, finding.block) == ("does_not_add_up", 1)
+    assert (finding.rows, finding.columns) == ([cell[0]], [cell[1]])
+    assert _shown_at(page, finding) == finding.found == "46.50"
+    assert finding.expected == "36.50"
+
+
+def test_a_table_shown_as_it_was_read_is_checked_and_marked_as_a_whole(
+    tmp_path: Path,
+) -> None:
+    """Markup that is no table's is not drawn as a grid, so no cell of it can be
+    named; the check still reads the table."""
+    text = _table(*_GOODS, ("Total", "46.50"))["text"].replace(
+        "Pens", "<a href='x'>Pens</a>"
+    )
+    table = element(1, type="table", text=text, text_format="html")
+
+    document, page = _findings(tmp_path, table)
+
+    (block,) = page.elements[0].blocks
+    assert isinstance(block, SourceBlock)
+    (finding,) = page.findings
+    assert (finding.kind, finding.element, finding.block) == (
+        "does_not_add_up",
+        "p1-1",
+        1,
+    )
+    assert (finding.rows, finding.columns) == (None, None)
+    assert finding.found == "46.50"
+    assert [one.state for one in document.checks] == ["done", "done"]
+
+
+def test_a_table_among_other_text_is_shown_and_said_not_to_be_checked(
+    tmp_path: Path,
+) -> None:
+    """A part of no known type read as Markdown is split as a page read whole is,
+    and its tables are not looked into."""
+    part = element(
+        1, type="other", text=f"Totals\n\n{_MARKDOWN}", text_format="markdown"
+    )
+
+    document, page = _findings(tmp_path, part)
+
+    assert [block.kind for block in page.elements[0].blocks] == [
+        "text",
+        "table",
+        "text",
+    ]
+    (finding,) = page.findings
+    assert (finding.kind, finding.block, finding.rows) == (
+        "could_not_be_judged",
+        None,
+        None,
+    )
+    assert finding.reason == (
+        "The tables in this part were not checked: the check does not look into a "
+        "table that stands among other text."
+    )
+    assert document.checks[-1].why == (
+        "1 part holds tables among other text, and they were not checked."
+    )
+
+
+def test_a_table_past_what_is_drawn_is_checked_whole(tmp_path: Path) -> None:
+    rows = [[f"Row {at}", "1", "1", "1"] for at in range(900)]
+    head = ["Item", "A", "B", "C"]
+
+    _, page = _findings(tmp_path, _table(head, *rows, ["Total", "900", "900", "901"]))
+
+    (finding,) = page.findings
+    assert (finding.rows, finding.columns) == ([902], [4])
+    assert _shown_at(page, finding) == "901"
+
+
+def test_every_part_that_was_not_read_is_listed_however_many(tmp_path: Path) -> None:
+    """The bound on a check's findings is not for the parts that failed: their
+    count stays true."""
+    elements = [
+        element(number, status="failed", reading_order=number)
+        for number in range(1, 6_001)
+    ]
+
+    document, page = _findings(tmp_path, *elements)
+
+    assert document.findings.failed == len(page.findings) == 6_000
+    assert [one.state for one in document.checks] == ["done", "done"]
+    assert len({one.id for one in page.findings}) == 6_000
