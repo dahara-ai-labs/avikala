@@ -57,11 +57,111 @@ _SPANS = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 
+# Core's rule of which text is math decides only how it is escaped. To draw it drops
+# the dollars and joins the words, so a span is drawn only where it reads as math.
+# Money and prose read as they were written; some math is then left as its source.
+_COMMAND = re.compile(r"\\[a-zA-Z]+")
+# Where words are part of the math: what a command sets as text, and what is
+# written under or over.
+_SET_APART = re.compile(
+    r"\\(?:text[a-z]*|mathrm|operatorname|mbox|hbox)\s*\{[^{}]*\}|[_^]\s*\{[^{}]*\}"
+)
+_WORD = re.compile(r"[^\W\d_]+")
+# Short words of prose, which math would set as letters run together.
+_PROSE = re.compile(
+    "am|an|and|are|as|at|be|by|for|from|if|in|is|it|not|of|on|or|per|than|the|to|us|vs"
+    "|was|we|with"
+)
+# Functions that are written as words.
+_FUNCTIONS = re.compile(
+    "arg|cos|cosh|cot|csc|deg|det|dim|exp|gcd|inf|ker|lim|log|max|min|mod|sec|sin"
+    "|sinh|sup|tan|tanh"
+)
+# Signs of money of other kinds; a number of nothing but money's marks; and, after a
+# number, what names the currency of the dollar that would close the span.
+_CURRENCIES = re.compile("[\u00a2-\u00a5\u20a0-\u20bf]")
+_AMOUNT = re.compile(
+    r"(?=.*\d)[\d.,'\u2019\s+\-\u2013\u2014/]*(?:k|m|b|bn|mn|tn|K|M|B|T)?\s*"
+)
+_PREFIX = re.compile(r"(?:^|[\s=(,/\-])(?:A|C|R|S|US|HK|NZ|AU|CA|SG|NT|MX)$")
+_REFERENCE = re.compile(r"[\d\s,;.\-\u2013]*")
+# What makes it math: a command, a sign of raising or lowering, a comparison, a
+# sign that no amount of money has, or an operator beside letters.
+_SIGNALS = re.compile(
+    r"\\[a-zA-Z%{}|,;:!]|[\^_=<>\u2264\u2265\u2260\u2248\u00b1\u00d7\u00f7\u00b7]"
+)
+_OPERATORS = re.compile(r"[+\-\u2212*/|]")
+# Or all of it: a letter, a function of something, a tuple or a list of letters and
+# numbers, a factorial, or a number of times a letter that names no sum of money.
+_WHOLE = re.compile(
+    r"""
+      [^\W\d_]'*!?
+    | [^\W\d_]{1,3}'*\(.*\)
+    | [\(\[] \s* (?:-?\d+|[^\W\d_]) (?: \s*,\s* (?:-?\d+|[^\W\d_]) )+ \s* [\)\]]
+    | [^\W\d_] (?: \s*,\s* [^\W\d_] )+
+    | \d+ \s? (?![kmbtKMBT]) [^\W\d_]
+    | d[a-zA-Z]
+    """,
+    re.VERBOSE,
+)
+
+
+def _prose(math: str) -> bool:
+    """Whether the span holds words, as prose does and math does not."""
+    for word in _WORD.finditer(_COMMAND.sub(" ", _SET_APART.sub(" ", math))):
+        said = word[0]
+        if _PROSE.fullmatch(said.lower()):
+            return True
+        if len(said) > 2 and not said.isupper() and not _FUNCTIONS.fullmatch(said):
+            return True
+    return False
+
+
+def _reads_as_math(math: str) -> bool:
+    """Whether what stands between two dollars reads as math, and not as money or
+    prose."""
+    said = math.strip()
+    bare = _COMMAND.sub("\u00a4", said)
+    if (
+        not said
+        or _prose(said)
+        or _CURRENCIES.search(bare.replace("\u00a4", ""))
+        or _AMOUNT.fullmatch(said)
+        or (any(c.isdigit() for c in said) and _PREFIX.search(said))
+    ):
+        return False
+    # Begun or ended as no math is: punctuation before it, or a sign that waits for
+    # what comes after.
+    if said[0] in ",.;:!?)]/%&" or said[-1] in ",;:([":
+        return False
+    if bare[-1] in "+-=<>*/\u2212\u00d7\u00f7\u00b7" and bare[-2:-1] not in "^_{":
+        return False
+    pairs = re.sub(r"\\.", "", said)
+    if "\\left" not in said and sum(map(pairs.count, "([")) != sum(
+        map(pairs.count, ")]")
+    ):
+        return False
+    return bool(
+        _SIGNALS.search(said)
+        or (_OPERATORS.search(said) and _WORD.search(said))
+        or _WHOLE.fullmatch(said)
+    )
+
+
 _NO_GRID = "This table cannot be read as a grid, so it is shown as it was read."
 _TOO_LARGE = (
     "This table is too large to be drawn as a grid, so it is shown as it was read."
 )
 _MORE = "This table holds more than its cells, so it is shown as it was read."
+
+
+def _money_before(text: str, at: int, math: str) -> bool:
+    """Whether the dollar at ``at``, before ``math``, belongs to what stands before
+    it."""
+    if at and text[at - 1].isalnum():
+        return True
+    before = text[max(0, at - 40) : at].rstrip()
+    return math[:1].isspace() and before[-1:].isdigit()
 
 
 def runs(text: str) -> list[TextRun | MathRun]:
@@ -70,12 +170,27 @@ def runs(text: str) -> list[TextRun | MathRun]:
     if "$" not in text and "\\" not in text:
         return [TextRun(text=text)] if text else []
     made: list[TextRun | MathRun] = []
-    written = 0
-    for span in _SPANS.finditer(text):
-        math = span["round"] or span["square"] or span["double"]
+    written = at = 0
+    while span := _SPANS.search(text, at):
+        at = span.end()
+        bracketed = span["round"] or span["square"]
+        math = bracketed or span["double"]
         if span["single"]:
             math = span["single"][1:-1]
         if math is None:
+            continue
+        if bracketed:
+            # Written to be math, but for a reference or a note in escaped
+            # brackets.
+            if _REFERENCE.fullmatch(math) or (
+                _prose(math) and not _COMMAND.search(math)
+            ):
+                continue
+        # A dollar straight after a letter or a number is money's, as in US$, and so
+        # is one that a space parts from a number where the span has spaces too.
+        elif _money_before(text, span.start(), math) or not _reads_as_math(math):
+            # Its last dollar may open a span of its own.
+            at = span.end() - 1
             continue
         if span.start() > written:
             made.append(TextRun(text=text[written : span.start()]))
