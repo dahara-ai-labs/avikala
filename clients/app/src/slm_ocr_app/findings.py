@@ -117,6 +117,8 @@ class Found:
     rows_added: tuple[str, ...] = ()
     found: str | None = None
     expected: str | None = None
+    missing_above: bool = False
+    """A row may be missing above the first of ``rows``."""
 
 
 @dataclass(frozen=True)
@@ -576,6 +578,7 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
         reason=found.reason,
         found=found.found,
         expected=found.expected,
+        missing_above=True if found.missing_above and found.rows else None,
     )
 
 
@@ -588,7 +591,12 @@ def _placed(
     if not 1 <= found.page <= pages:
         return None
     element = elements.get((found.page, found.element or ""))
-    nowhere: dict[str, Any] = {"rows": (), "columns": (), "rows_added": ()}
+    nowhere: dict[str, Any] = {
+        "rows": (),
+        "columns": (),
+        "rows_added": (),
+        "missing_above": False,
+    }
     if element is None:
         return replace(found, element=None, block=None, **nowhere)
     block = found.block

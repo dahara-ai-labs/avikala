@@ -285,6 +285,8 @@ class Finding(Shape):
     reason: str
     found: str | None = None
     expected: str | None = None
+    missing_above: Literal[True] | None = None
+    """A row may be missing above the first of ``rows``."""
 
 
 class Page(Shape):

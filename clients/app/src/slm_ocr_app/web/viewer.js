@@ -5,7 +5,7 @@
 // The view keeps what is chosen and which mark is at hand, for both views.
 
 import { ask, documentPath, fetchPicture } from "./api.js";
-import { dockContent, placeCrop } from "./dock.js";
+import { dockContent, padded, placeCrop } from "./dock.js";
 import { figures } from "./figure/figure.js";
 import { pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
@@ -16,6 +16,7 @@ import {
   KINDS,
   kindOf,
   marksOf,
+  needing,
   neighbour,
   places,
   position,
@@ -773,10 +774,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const frame = frames[number - 1];
     if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
-    const count = places(findingsOf(number) ?? []).length;
-    if (count) {
-      const words = count === 1 ? "1 place needs" : `${count} places need`;
-      frame.thumb.setAttribute("aria-label", `Page ${number}, ${words} a look`);
+    const found = places(findingsOf(number) ?? []);
+    if (found.length) {
+      const unread = found.filter((one) => kindOf(one) === "failed").length;
+      const words = needing(found.length, unread);
+      frame.thumb.setAttribute("aria-label", `Page ${number}, ${words}`);
     }
     if (frame.thumbFilled) drawThumb(frame);
     if (listing || current || view === "one") refreshSoon();
@@ -1582,8 +1584,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       const block =
         target?.block === undefined ? undefined : element.blocks[target.block - 1];
       const row = current && block?.kind === "table" ? target?.row : undefined;
+      // A table's picture is cut to whole rows, by its box as it is.
+      const tabled = element.blocks.some((one) => one.kind === "table");
+      const box = tabled ? element.box : padded(element.box, frame);
       for (const image of images) {
-        placeCrop(image, element.box, frame);
+        const holder = /** @type {HTMLElement} */ (image.parentElement?.parentElement);
+        holder.style.removeProperty("height");
+        holder.scrollTop = 0;
+        placeCrop(image, box, frame);
         want(image, chosen.page, width(frame.paper));
         if (row !== undefined && block?.kind === "table")
           nearRow(image, row, block.table.rows);

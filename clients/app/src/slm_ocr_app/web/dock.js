@@ -200,6 +200,27 @@ export function dockContent(told) {
   return chosen ? ofElement(told, chosen) : ofNothing(told);
 }
 
+// What is shown around a part, as a share of the page's longer side.
+const AROUND = 0.006;
+
+/**
+ * The box with a little of the page around it, as far as the page goes.
+ *
+ * @param {[number, number, number, number]} box
+ * @param {{ width: number, height: number }} page
+ * @returns {[number, number, number, number]}
+ */
+export function padded([x0, y0, x1, y1], { width, height }) {
+  const by = AROUND * Math.max(width, height);
+  const [x, y] = [by / width, by / height];
+  return [
+    Math.max(0, x0 - x),
+    Math.max(0, y0 - y),
+    Math.min(1, x1 + x),
+    Math.min(1, y1 + y),
+  ];
+}
+
 /**
  * Put the page's picture so that its holder shows the part at `box` alone. Its
  * styles are set here, as the policy allows none in markup.

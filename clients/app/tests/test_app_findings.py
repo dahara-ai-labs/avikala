@@ -846,3 +846,16 @@ def test_a_page_read_whole_that_is_one_table_is_not_checked_either(
     assert document.checks[-1].why == (
         "The page was read whole, and this check does not look into such text."
     )
+
+
+def test_a_row_that_may_be_missing_is_said_only_above_a_row_that_is_there(
+    tmp_path: Path,
+) -> None:
+    opened = files(tmp_path, plain_pages(1), [_table(*_GOODS)])
+    with running(opened=opened, checks=_with(checks_standin.missing_rows)) as app:
+        page = opened_page(app)
+
+    assert [(one.reason, one.rows, one.missing_above) for one in page.findings] == [
+        ("Above row 9.", None, None),
+        ("Above row 2.", [2], True),
+    ]

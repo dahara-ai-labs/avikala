@@ -1,7 +1,7 @@
 // What the page knows, and what the app says for it. Nothing here touches the page,
 // so that it can be tested by itself.
 
-import { summary } from "./marks/model.js";
+import { needing, summary } from "./marks/model.js";
 
 /**
  * `GET /api/state`, as `slm_ocr_app.shapes.State` writes it. A field that does not
@@ -205,11 +205,13 @@ export function verdict({ findings, checks }) {
     : "";
   const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
   if (count > 0) {
-    const head = `${inWords(count)} ${count === 1 ? "place needs" : "places need"} a look`;
+    const head = needing(count, findings.failed, inWords(count));
+    // Where all of them are parts not read, the headline has said so.
+    const told = count === findings.failed ? "" : `${summary(findings)}.`;
     const not = missed.length
       ? `Not everything was checked: ${notLooked(missed).join(" ")}`
       : "";
-    return { head, text: join(not, `${summary(findings)}.`, judged), first: true };
+    return { head, text: join(not, told, judged), first: true };
   }
   const done = checks.filter((check) => check.state === "done");
   const looked = done.length
@@ -244,7 +246,7 @@ export function listedWords(listed) {
   if (listed.state === "failed") return "Not opened";
   if (listed.state !== "finished") return "Opening";
   const count = places(listed.findings);
-  if (count) return `${count} ${count === 1 ? "place needs" : "places need"} a look`;
+  if (count) return needing(count, listed.findings.failed);
   return listed.checks.some((check) => check.state !== "done")
     ? "Not everything was checked"
     : "No problem found";

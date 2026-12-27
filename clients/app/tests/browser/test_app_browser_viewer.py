@@ -170,7 +170,7 @@ def test_a_part_on_a_page_not_yet_filled_is_brought_into_view(
 ) -> None:
     _, page = viewing
     expect(page.locator('.paper[data-page="25"] img')).to_have_count(0)
-    expect(page.locator(".dock h2")).to_have_text("One place needs a look")
+    expect(page.locator(".dock h2")).to_have_text("One part was not read")
 
     show = page.get_by_role("button", name="Start with the first")
     show.focus()

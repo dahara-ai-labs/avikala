@@ -6,10 +6,11 @@ import { test } from "node:test";
 import {
   announcement,
   beyond,
-  gapAbove,
+  expectation,
   kindOf,
   lookFirst,
   marksOf,
+  needing,
   neighbour,
   places,
   position,
@@ -249,15 +250,6 @@ test("a row's name is cut where its words run long", () => {
   assert.ok(rowName(long, [2], []).length < 70);
 });
 
-test("a row is said to lack one above it only where a balance leads to it", () => {
-  const lost = { check: "statement", kind: "does_not_add_up", rows: [7] };
-
-  assert.equal(gapAbove(lost), true);
-  assert.equal(gapAbove({ ...lost, columns: [3] }), false);
-  assert.equal(gapAbove({ ...lost, check: "tables" }), false);
-  assert.equal(gapAbove({ ...lost, kind: "doubtful" }), false);
-});
-
 test("the pages to look at first are those with most places, then the worse", () => {
   const found = [
     finding("a", "doubtful", 1),
@@ -289,6 +281,8 @@ test("what was found is told by kind", () => {
 
 test("a mark is announced with its kind, its place and its reason", () => {
   const found = finding("a", "does_not_add_up", 1, {
+    rows: [2],
+    columns: [3],
     found: "178.60",
     expected: "118.60",
   });
@@ -326,4 +320,56 @@ test("from a part with no mark, stepping goes on from where it is", () => {
   assert.equal(from(0, 3, -1), "row2");
   assert.equal(from(0, 2, -1), "page");
   assert.equal(from(2, 0, 1), undefined);
+});
+
+// A finding that names a cell, with what was read there and what was expected.
+const figure = (more) => ({
+  ...finding("a", "does_not_add_up", 1),
+  element: "t",
+  block: 1,
+  rows: [2],
+  columns: [3],
+  reason: "The balance falls by less on this row.",
+  found: "178.60",
+  expected: "118.60",
+  ...more,
+});
+
+test("what was read and expected is said of a figure whose reason lacks them", () => {
+  assert.equal(expectation(figure({})), "Read as 178.60, expected 118.60.");
+  assert.equal(
+    expectation(figure({ expected: undefined, found: "61.20 6,953.72" })),
+    "Read as 61.20 6,953.72.",
+  );
+  // One of the two is not enough, and a longer figure is another figure.
+  assert.notEqual(expectation(figure({ reason: "178.60 was read as paid out." })), "");
+  assert.notEqual(
+    expectation(figure({ reason: "1178.60 was read, and 2,118.60 expected." })),
+    "",
+  );
+  assert.notEqual(expectation(figure({ reason: "178.605 and 118.60." })), "");
+});
+
+test("it is not said again, or of anything but a figure that was read", () => {
+  const both = "178.60 was read as paid out, but it falls by 118.60.";
+  assert.equal(expectation(figure({ reason: both })), "");
+  assert.equal(expectation(figure({ reason: "Read 178.60; expected 118.60" })), "");
+  assert.equal(
+    expectation(figure({ expected: undefined, reason: "Read as 178.60." })),
+    "",
+  );
+  // No cell is named: a row, a part, a page.
+  assert.equal(expectation(figure({ columns: undefined })), "");
+  assert.equal(expectation(figure({ rows: undefined, columns: undefined })), "");
+  assert.equal(expectation(figure({ found: undefined, expected: undefined })), "");
+  // A row may be missing: the figure that stands there was read as it is.
+  assert.equal(expectation(figure({ missing_above: true })), "");
+});
+
+test("places that are all parts not read are called so", () => {
+  assert.equal(needing(1, 1), "1 part was not read");
+  assert.equal(needing(3, 3), "3 parts were not read");
+  assert.equal(needing(1, 0), "1 place needs a look");
+  assert.equal(needing(4, 1), "4 places need a look");
+  assert.equal(needing(2, 2, "Two"), "Two parts were not read");
 });

@@ -351,6 +351,13 @@
     font-size: 1.5rem;
   }
 
+  /* The headline takes the focus where the text cannot, and does nothing when
+   pressed, so no ring is drawn round it. */
+  .dock h2:focus,
+  .dock h2:focus-visible {
+    outline: 0;
+  }
+
   .dock .head h2 {
     font-size: var(--head-m);
   }

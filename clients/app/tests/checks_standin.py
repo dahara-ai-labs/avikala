@@ -84,6 +84,26 @@ def everywhere(subject: Subject) -> Answer:
     )
 
 
+def missing_rows(subject: Subject) -> Answer:
+    """A row that may be missing above a row that is there, and above one that is
+    not."""
+    return Answer(
+        [
+            Found(
+                kind="does_not_add_up",
+                rule=f"{row}",
+                reason=f"Above row {row}.",
+                page=1,
+                element="p1-1",
+                block=1,
+                rows=(row,),
+                missing_above=True,
+            )
+            for row in (2, 9)
+        ]
+    )
+
+
 def too_many(subject: Subject) -> Answer:
     return Answer(
         [

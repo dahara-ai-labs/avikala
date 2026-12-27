@@ -272,20 +272,6 @@ export function rowName(table, rows, columns) {
 }
 
 /**
- * Whether a row may be missing above the first row of a finding: a balance that does
- * not lead from the row above to this one. The shapes of a finding have no field
- * that says so, so it is read from the check of a statement's balances, which the
- * samples write by hand.
- *
- * @param {Finding} finding
- */
-export const gapAbove = (finding) =>
-  finding.check === "statement" &&
-  finding.kind === "does_not_add_up" &&
-  Boolean(finding.rows?.length) &&
-  !finding.columns;
-
-/**
  * The pages with places, those with the most first, then those with the more
  * pressing kind.
  *
@@ -326,16 +312,46 @@ export function summary(counts) {
     .join(", ");
 }
 
-/** What was read and what was expected, as a sentence, or nothing.
- * @param {Finding} finding */
-export function expectation({ found, expected }) {
-  const words = [
+// Whether `reason` holds `figure` as it is, and not as a part of a longer number.
+const holds = (/** @type {string} */ reason, /** @type {string} */ figure) =>
+  new RegExp(
+    `(?<!\\d|\\d[.,])${figure.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![.,]?\\d)`,
+  ).test(reason);
+
+/**
+ * What was read and what was expected, as a sentence: only of a finding about a
+ * figure that was read, which names a cell, and whose reason does not hold both
+ * already. Nothing where a row may be missing, as what stands there was read.
+ *
+ * @param {Finding} finding
+ */
+export function expectation(finding) {
+  const { found, expected, reason, rows, rows_added, columns } = finding;
+  const cell = columns?.length && (rows?.length || rows_added?.length);
+  const figures = [found, expected].filter((figure) => figure !== undefined);
+  if (finding.missing_above || !cell) return "";
+  if (figures.every((figure) => holds(reason, figure))) return "";
+  const said = [
     found === undefined ? "" : `read as ${short(found)}`,
     expected === undefined ? "" : `expected ${short(expected)}`,
-  ].filter(Boolean);
-  if (!words.length) return "";
-  const said = words.join(", ");
+  ]
+    .filter(Boolean)
+    .join(", ");
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+}
+
+/**
+ * What is said of `count` places to look at, `unread` of which are parts that were
+ * not read.
+ *
+ * @param {number} count
+ * @param {number} unread
+ * @param {string} [said] The count as it is written.
+ */
+export function needing(count, unread, said = String(count)) {
+  const one = count === 1;
+  if (unread === count) return `${said} ${one ? "part was" : "parts were"} not read`;
+  return `${said} ${one ? "place needs" : "places need"} a look`;
 }
 
 /**

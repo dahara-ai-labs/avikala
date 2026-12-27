@@ -78,7 +78,7 @@ The keys of a single letter or sign can be turned off, in the list of the keys, 
 
 What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 150 places at a time and says how many more there are, and a mark on a part or row that is not drawn is still counted, listed and explained.
 
-The browser knows the four kinds and nothing of any check, so a new check is added on the server alone. One thing is read from a check's name, until the findings have a field that says it: a finding of the sample's check of a statement's balances that names a row and no cell is drawn with a dashed line above the row, where a row may be missing.
+The browser knows the four kinds and nothing of any check, so a new check is added on the server alone. A finding that says a row may be missing above its first row has a dashed line drawn there.
 
 ## What is checked
 

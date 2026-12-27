@@ -286,7 +286,7 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 ]
 ```
 
-- `kind`: `failed`, `doubtful`, `does_not_add_up`, `could_not_be_judged`. `id` stays the same when the check runs again and finds the same thing. A finding with no `element` is about the page.
+- `kind`: `failed`, `doubtful`, `does_not_add_up`, `could_not_be_judged`. `id` stays the same when the check runs again and finds the same thing. A finding with no `element` is about the page. `missing_above: true`, set by whoever makes the finding and left out otherwise, says that a row may be missing above the first of its `rows`.
 
 **Corrections**, `corrections.json`, and the body of the `PUT`:
 

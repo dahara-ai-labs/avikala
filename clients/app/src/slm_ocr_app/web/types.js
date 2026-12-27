@@ -115,6 +115,7 @@
  * @property {string} reason
  * @property {string} [found]
  * @property {string} [expected]
+ * @property {true} [missing_above] A row may be missing above the first of `rows`.
  *
  * @typedef {object} PageShape `GET /api/documents/{id}/pages/{n}`.
  * @property {number} number

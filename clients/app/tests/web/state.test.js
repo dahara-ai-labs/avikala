@@ -176,14 +176,21 @@ test("where a check could not run, that is said first", () => {
 });
 
 test("places to look at are counted in words, and told by kind", () => {
-  const one = verdict(read({ failed: 1 }));
+  const one = verdict(read({ doubtful: 1 }));
   assert.equal(one.head, "One place needs a look");
-  assert.equal(one.text, "1 not read.");
+  assert.equal(one.text, "1 doubtful.");
   assert.equal(one.first, true);
 
   const four = verdict(read({ failed: 1, doubtful: 1, does_not_add_up: 2 }));
   assert.equal(four.head, "Four places need a look");
   assert.equal(four.text, "1 not read, 2 that do not add up, 1 doubtful.");
+});
+
+test("where all that was found is parts not read, that is what is said", () => {
+  const two = verdict(read({ failed: 2, could_not_be_judged: 1 }));
+  assert.equal(two.head, "Two parts were not read");
+  assert.equal(two.text, "1 place could not be judged.");
+  assert.equal(two.first, true);
 });
 
 test("with places to look at, a check that could not run is still said first", () => {
@@ -220,8 +227,12 @@ test("a document of the list says where it stands", () => {
     "Not everything was checked",
   );
   assert.equal(
-    listedWords(listed({ findings: { ...NONE, failed: 1 } })),
+    listedWords(listed({ findings: { ...NONE, doubtful: 1 } })),
     "1 place needs a look",
+  );
+  assert.equal(
+    listedWords(listed({ findings: { ...NONE, failed: 2 } })),
+    "2 parts were not read",
   );
   assert.equal(listedWords(listed({ state: "failed" })), "Not opened");
   assert.equal(listedWords(listed({ state: "opening" })), "Opening");

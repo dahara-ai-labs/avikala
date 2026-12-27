@@ -17,7 +17,7 @@
   display: contents;
 }
 
-.sheet {
+.one-sheet {
   grid-row: -2 / -1;
   grid-column: 1;
   position: relative;
@@ -170,13 +170,11 @@
       text-wrap: balance;
     }
 
-    h2:focus {
-      outline: 0;
-    }
-
-    /* The focus on a headline is a rule under it, as an editor marks one. */
+    /* A headline takes the focus after a step and does nothing when pressed, so
+       no rule or ring is drawn, which would read as a link or a control. */
+    h2:focus,
     h2:focus-visible {
-      box-shadow: 0 6px 0 0 var(--on-field);
+      outline: 0;
     }
 
     .where {
@@ -358,7 +356,7 @@
 }
 
 @media (max-width: 1240px) {
-  .sheet {
+  .one-sheet {
     grid-template-columns: 236px minmax(0, 1fr);
   }
 
@@ -377,7 +375,7 @@
 }
 
 @media (max-width: 899px) {
-  .sheet {
+  .one-sheet {
     grid-template-columns: minmax(0, 1fr);
   }
 

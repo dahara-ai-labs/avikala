@@ -1,6 +1,7 @@
 """The marks in a real browser: on the page and in the text, stepped through by key
 and by button, listed, and shown one at a time (task 14.7)."""
 
+import json
 import re
 from collections.abc import Callable, Generator
 from contextlib import closing
@@ -929,4 +930,185 @@ def test_nothing_of_the_other_view_takes_a_press(open_tab: Open, width: int) -> 
 }"""
         )
         assert hit == []
+    _clean(tab)
+
+
+# The strip is shown from 1241 px.
+@pytest.mark.parametrize("width", [1440, 1280])
+def test_the_signs_on_the_strip_are_whole(open_tab: Open, width: int) -> None:
+    tab = open_tab(width=width, height=800)
+    with running() as app:
+        page = _open(tab, app, "statement")
+        for number in (1, 2, 3):
+            expect(
+                page.locator(f'.thumb[data-page="{number}"] .sign').first
+            ).to_be_visible()
+        # Each sign is the topmost thing at its middle and towards its sides.
+        covered = page.evaluate(
+            """() => [...document.querySelectorAll(".thumb .sign")].flatMap((sign) => {
+  const { left, top, width, height } = sign.getBoundingClientRect();
+  return [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]]
+    .map(([x, y]) => document.elementFromPoint(left + x * width, top + y * height))
+    .filter((node) => !sign.contains(node))
+    .map((node) => `${sign.closest(".thumb").dataset.page}: ${node?.localName}`);
+})"""
+        )
+        assert covered == []
+    _clean(tab)
+
+
+# How the focused element is drawn beyond its own words.
+_DRAWN_FOCUS = """() => {
+  const drawn = getComputedStyle(document.activeElement);
+  const none = drawn.outlineStyle === "none" || drawn.outlineWidth === "0px";
+  return {
+    name: document.activeElement.localName,
+    outline: none ? "none" : drawn.outlineStyle,
+    boxShadow: drawn.boxShadow,
+    textDecorationLine: drawn.textDecorationLine,
+    borderBottomStyle: drawn.borderBottomStyle,
+  };
+}"""
+_PLAIN = {
+    "name": "h2",
+    "outline": "none",
+    "boxShadow": "none",
+    "textDecorationLine": "none",
+    "borderBottomStyle": "none",
+}
+
+
+def test_a_headline_with_the_focus_does_not_look_like_a_link(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "statement", "&view=one")
+        expect(page.locator(".stage h2")).to_be_visible()
+        page.keyboard.press("j")
+        expect(page.locator(".stage h2")).to_be_focused()
+        assert page.evaluate(_DRAWN_FOCUS) == _PLAIN
+        # On a phone that shows the page, the panel's headline takes the focus.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.keyboard.press("v")
+        page.get_by_role("button", name="Page", exact=True).click()
+        page.keyboard.press("j")
+        expect(page.locator(".dock h2")).to_be_focused()
+        assert page.evaluate(_DRAWN_FOCUS) == _PLAIN
+    _clean(tab)
+
+
+# What of the page's picture a holder shows, as fractions of the page.
+_SHOWN = """([holder, picture]) => {
+  const view = document.querySelector(holder).getBoundingClientRect();
+  const page = document.querySelector(picture).getBoundingClientRect();
+  return [
+    (view.left - page.left) / page.width, (view.top - page.top) / page.height,
+    (view.right - page.left) / page.width, (view.bottom - page.top) / page.height,
+  ];
+}"""
+
+
+def _assert_little_around(page: Page, holder: str, box: list[float]) -> None:
+    """The holder shows the part at ``box`` with a little around it: no less than
+    the part, and no more than a fiftieth of the page beyond it."""
+    picture = f"{holder} img"
+    expect(page.locator(picture)).to_be_visible()
+    page.wait_for_function(
+        """([holder, picture, box]) => {
+  const view = document.querySelector(holder).getBoundingClientRect();
+  const page = document.querySelector(picture).getBoundingClientRect();
+  const shown = [
+    (view.left - page.left) / page.width, (view.top - page.top) / page.height,
+    (view.right - page.left) / page.width, (view.bottom - page.top) / page.height,
+  ];
+  const beyond = [
+    box[0] - shown[0], box[1] - shown[1], shown[2] - box[2], shown[3] - box[3],
+  ];
+  return beyond.every((by) => by > 0.002 && by < 0.02);
+}""",
+        arg=[holder, picture, box],
+        timeout=5000,
+    )
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_enlarged_picture_shows_the_part_and_a_little_around_it(
+    open_tab: Open, width: int
+) -> None:
+    result = json.loads((SAMPLES / "delivery" / "pages" / "1.json").read_text("utf-8"))
+    (part,) = [one for one in result["elements"] if one["status"] == "failed"]
+    tab = open_tab(width=width, height=_SIZES[width])
+    with running() as app:
+        page = _open(tab, app, "delivery")
+        expect(page.locator(".part").first).to_be_visible()
+        # From a table's mark, whose picture is cut to whole rows.
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 2")
+        expect(page.locator(".dock .half.left img")).to_be_visible()
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 2")
+        _assert_little_around(page, ".dock .half.left", part["box"])
+        page.keyboard.press("v")
+        expect(page.locator(".stage h2")).to_have_text("Not read")
+        _assert_little_around(page, ".stage .evidence", part["box"])
+    _clean(tab)
+
+
+def test_a_row_that_may_be_missing_is_drawn_where_the_finding_says_so(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    place: dict[str, Any] = {"element": "p1-0", "block": 1, "found": "12.00"}
+    samples = recording(
+        tmp_path,
+        [
+            (
+                [table("p1-0")],
+                [
+                    finding(
+                        "said", "does_not_add_up", rows=[2], missing_above=True, **place
+                    ),
+                    # The same from the check of a statement, with nothing said.
+                    finding("unsaid", "does_not_add_up", rows=[3], **place)
+                    | {"check": "statement"},
+                ],
+            )
+        ],
+    )
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        expect(page.locator('.part tr[data-row="3"][data-kind]')).to_be_visible()
+        expect(page.locator(".part tr.gap")).to_have_count(1)
+        expect(page.locator('.part tr[data-row="2"]')).to_have_class(
+            re.compile(r"\bgap\b")
+        )
+        page.keyboard.press("j")
+        expect(page.locator(".dock .reason")).to_have_text("The reason of said.")
+        expect(page.locator(".dock .figures")).to_have_count(0)
+    _clean(tab)
+
+
+def test_places_that_are_all_parts_not_read_are_called_so(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    elements = [
+        paragraph(f"p1-{at}", at, status="failed", error="Nothing.", blocks=[])
+        for at in range(2)
+    ]
+    found = [finding(f"f{at}", "failed", element=f"p1-{at}") for at in range(2)]
+    samples = recording(tmp_path, [(elements, found)])
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        said = "Two parts were not read"
+        expect(page.locator(".dock h2")).to_have_text(said)
+        expect(
+            page.get_by_role("button", name="2 parts were not read", exact=True)
+        ).to_be_visible()
+        expect(page.locator('.thumb[data-page="1"]')).to_have_attribute(
+            "aria-label", "Page 1, 2 parts were not read"
+        )
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        expect(page.locator(".state").first).to_have_text("2 parts were not read")
     _clean(tab)

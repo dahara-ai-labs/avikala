@@ -5,7 +5,7 @@ import { figureView } from "../figure/figure.js";
 import { kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
-import { gapAbove, kindOf, places, WORDS, worst } from "../marks/model.js";
+import { kindOf, places, WORDS, worst } from "../marks/model.js";
 import { icon, sign } from "../signs.js";
 import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -175,7 +175,11 @@ export function tableMarks(marks, block) {
           found.cells.push({ row, column, kind });
       }
       if (rows.length)
-        found.rows.push({ row, kind, gap: gapAbove(finding) && row === rows[0] });
+        found.rows.push({
+          row,
+          kind,
+          gap: Boolean(finding.missing_above) && row === Math.min(...rows),
+        });
     }
   }
   return found;

@@ -2,7 +2,7 @@
 // contents, and the one at hand as a headline, with the page's own picture above
 // what was read right below it.
 
-import { hint, placeCrop, walk } from "../dock.js";
+import { hint, padded, placeCrop, walk } from "../dock.js";
 import { place } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { verdict } from "../state.js";
@@ -256,7 +256,7 @@ export function oneView(told) {
   const { desk } = told;
   const list = places(desk.findings, desk.unjudged);
   const current = desk.current;
-  return html`<div class=${list.length || current ? "sheet" : "sheet alone"}>
+  return html`<div class=${list.length || current ? "one-sheet" : "one-sheet alone"}>
     ${list.length || current ? contents(desk, list) : nothing}
     <main class="stage" tabindex="-1">
       ${
@@ -298,7 +298,8 @@ export function arrangeOne(stage, told, page, want) {
   for (const image of images) {
     const heads = image.closest(".heads");
     const share = table ? (table.header_rows / table.rows) * (y1 - y0) : 0;
-    placeCrop(image, heads ? [x0, y0, x1, y0 + share] : element.box, page);
+    const box = table ? element.box : padded(element.box, page);
+    placeCrop(image, heads ? [x0, y0, x1, y0 + share] : box, page);
     want(image, (holder.clientWidth / (x1 - x0)) * devicePixelRatio);
   }
   const row = told.target?.row;

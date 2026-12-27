@@ -5,7 +5,7 @@ import { provide } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { places as counted, unchecked, verdict } from "../state.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { KINDS } from "./model.js";
+import { KINDS, needing } from "./model.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
 
@@ -28,9 +28,7 @@ function found(desk) {
   if (state !== "finished") return nothing;
   const count = counted(findings);
   const missed = unchecked(checks).length > 0;
-  const words = count
-    ? `${count} ${count === 1 ? "place needs" : "places need"} a look`
-    : verdict(desk.document).head;
+  const words = count ? needing(count, findings.failed) : verdict(desk.document).head;
   const kinds = KINDS.filter(
     (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
   );

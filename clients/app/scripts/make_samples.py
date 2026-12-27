@@ -283,7 +283,11 @@ class Page:
                     if key in place
                 },
                 "reason": reason,
-                **{key: place[key] for key in ("found", "expected") if key in place},
+                **{
+                    key: place[key]
+                    for key in ("found", "expected", "missing_above")
+                    if key in place
+                },
             }
         )
 
@@ -603,6 +607,7 @@ def statement() -> list[Page]:
                 rows=[row],
                 found="884.60",
                 expected="788.25",
+                missing_above=True,
             )
             row = (
                 next(
