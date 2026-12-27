@@ -79,6 +79,11 @@ status = "planned"
 number = 14
 status = "planned"
 
+# Added by the owner on 2026-12-27, at the end of track A.
+[[milestone]]
+number = 15
+status = "planned"
+
 # After milestone 3 the work runs as two tracks that do not depend on each
 # other, agreed by the owner on 2026-12-23 (issues #64 and #65); milestone 13
 # comes after both.
@@ -89,7 +94,7 @@ after = [13]
 [[tracks.parallel]]
 name = "Track A"
 note = "no GPU"
-milestones = [7, 8, 9, 12, 14]
+milestones = [7, 8, 9, 12, 14, 15]
 
 [[tracks.parallel]]
 name = "Track B"

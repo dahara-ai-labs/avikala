@@ -64,6 +64,18 @@ _Avoid_: OCR (names the whole field, not this step), inference, transcription
 What a region or a whole page is to be read as: text, a table, a formula or a page. It chooses the prompt.
 _Avoid_: task, mode, prompt type
 
+**Decision**:
+A typed question about a document, page, region or table with a fixed set of answers, answered with a probability for each, and what the pipeline then does about it. In `plans/`, a numbered decision (D8) is a choice about the project, and is always named with its number or its file.
+_Avoid_: classification, prediction, judgement
+
+**Decider**:
+What answers a decision: a plain rule, a decision model, or one after the other.
+_Avoid_: classifier, judge, agent, router
+
+**Cascade**:
+Recognition in two steps: one recogniser reads everything, and a second, different one reads again only the regions that a decision calls doubtful.
+_Avoid_: fallback, ensemble, retry (reading again after a failure)
+
 **Two-stage**:
 A pipeline shape in which layout detection runs first and recognition runs once per region.
 _Avoid_: layout-first, hybrid
