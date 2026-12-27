@@ -59,7 +59,7 @@ The words are a list in a few languages and cannot be complete, which is why the
 
 `1,265.30`, `1.265,30`, `1 265,30`, `1'265.30`, `1,23,456`, `(120.00)`, `−5`, `€ 0,05`, `12 %` and `250.00 CR` are read as decimal numbers, and summed as `Decimal`. `000123` is an identifier. A number with a word after it that multiplies it, such as `12k`, `5 lakh` or `₹5 Cr`, is not read; `Cr` is a credit only after an amount with its cents, and never after a sum in rupees. A circled, superscript or subscript digit is not a digit; a raised or bracketed figure is taken as a footnote's mark only after a number written with a mark, such as `1,200.00¹`.
 
-`1,265` alone can be either of two numbers. Only the other cells of its column decide which mark is the decimal one, so a date or a position number elsewhere says nothing. Where they do not decide, a total holds if it does under either reading and does not add up only if it does so under neither.
+`1,265` alone can be either of two numbers. Only a number of its column that leaves no doubt decides which mark is the decimal one: one with both marks, with a mark before other than three digits, or with a mark written twice. Whole numbers decide nothing, and nor does a date or a position number in another column. Where nothing decides, a total holds if it does under either reading and does not add up only if it does so under neither.
 
 ## What it catches
 
@@ -67,18 +67,18 @@ Measured on tables of our own, as HTML: **not a recogniser's output**. A faulty 
 
 | Set | Sound tables marked | Planted faults caught |
 |---|---|---|
-| A review's tables, 90 of them awkward on purpose, with one fault of each kind planted in each | 0 of 155 | 182 of 860 |
-| Tables with 120 awkward sound ones among them | 0 of 160 | 26 of 60 |
-| Earlier sets and a first review's tables | 1 of 157 | 32 of 80 |
+| A review's tables, 90 of them awkward on purpose, with one fault of each kind planted in each | 0 of 155 | 175 of 860 |
+| Tables with 120 awkward sound ones among them | 0 of 160 | 24 of 60 |
+| Earlier sets and a first review's tables | 0 of 157 | 30 of 80 |
 
 On the first set, by kind of fault:
 
 | Planted fault | Caught | How well it is found |
 |---|---|---|
 | A table cut off inside a row | 87 of 155 | Best: the short row shows. |
-| A dropped row | 34 of 155 | Only where a total shows it. |
-| A value in the wrong column | 22 of 92 | Only where a total shows it. |
-| A wrong digit | 30 of 148 | Only where a total shows it, and not if rounding could. |
+| A dropped row | 31 of 155 | Only where a total shows it. |
+| A value in the wrong column | 21 of 92 | Only where a total shows it. |
+| A wrong digit | 27 of 148 | Only where a total shows it, and not if rounding could. |
 | Two rows read as one | 9 of 155 | Hardly. |
 | A table cut off between two rows | 0 of 155 | Not at all. |
 

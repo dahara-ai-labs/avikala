@@ -63,11 +63,53 @@ def test_a_mark_that_the_column_does_not_settle_is_ambiguous() -> None:
     assert {cell.certainty for cell in column.cells} == {Certainty.AMBIGUOUS}
 
 
-def test_places_settle_a_mark_as_in_the_checks() -> None:
-    column = column_reading(table_of("a|1.265", "b|980"), 1)
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("1.250", "2"),
+        ("1.125", "3", "7"),
+        ("1,250", "2"),
+        ("1.265", "980"),
+        ("123456789012345", "1,265"),
+        # Each has a mark before three digits, so neither proves the other.
+        ("1,265", "2,000"),
+        ("$1.250", "$2"),
+        ("1.250 %", "2 %"),
+    ],
+)
+def test_whole_numbers_and_places_prove_no_decimal_mark(
+    texts: tuple[str, ...],
+) -> None:
+    rows = (f"{n}|{text}" for n, text in enumerate(texts))
+    column = column_reading(table_of(*rows, head="x|y"), 1)
 
-    assert column.decimal_mark == ","
-    assert readings(column)[0] == ("1.265", Certainty.CERTAIN, "1265")
+    assert column.decimal_mark is None
+    for cell in column.cells:
+        unsure = "," in cell.text or "." in cell.text
+        assert cell.certainty is (Certainty.AMBIGUOUS if unsure else Certainty.CERTAIN)
+        assert (cell.number is None) is unsure
+
+
+@pytest.mark.parametrize(
+    ("proof", "value"),
+    [
+        # Both marks, the other mark before one or two digits, a mark before
+        # other than three digits, and a mark written twice.
+        ("1,000.00", "1.250"),
+        ("1.000,00", "1250"),
+        ("2.5", "1.250"),
+        ("2,50", "1250"),
+        ("0.125", "1.250"),
+        ("1,000,000", "1.250"),
+        ("1.000.000", "1250"),
+    ],
+)
+def test_a_mark_is_proved_by_another_number_of_the_column(
+    proof: str, value: str
+) -> None:
+    column = column_reading(table_of("a|1.250", f"b|{proof}", head="x|y"), 1)
+
+    assert readings(column)[0] == ("1.250", Certainty.CERTAIN, value)
 
 
 @pytest.mark.parametrize(

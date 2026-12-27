@@ -36,7 +36,7 @@ A cell is made a number only where [the reading of its column](pipeline.md#a-num
 | Dates, as `12.03.2024` or `2024-03-12`, and times | Text. No date is ever made. A month and year such as `12.2024` reads as a number with those digits. |
 | Percentages, as `12 %` | A number, 0.12, shown as a percentage. |
 | `CR` or `DR` amounts | Text: whether they count up or down is not certain. |
-| A number in two readings, as `1,265` alone in its column | Text. |
+| A mark before exactly three digits, as `1.250` or `1,265`, with no number in its column that proves which mark is the decimal one | Text. Whole numbers beside it prove nothing. |
 | A plus sign with digits in groups parted by spaces, as `+49 170 123 456` | Text, as a telephone number. |
 | A number with a mark of a footnote, as `1,200.00*` | A number; the mark is in the text as read. |
 | A heading that says `in thousands` | Numbers as printed, not multiplied. |

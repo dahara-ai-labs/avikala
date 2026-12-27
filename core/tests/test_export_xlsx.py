@@ -299,6 +299,25 @@ def test_a_column_settles_what_an_ambiguous_number_is() -> None:
     assert sheets["Table 1"].cells["A2"].number_format == "#,##0"
 
 
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("1.250", "2"),
+        ("1.125", "3", "7"),
+        ("1,250", "2"),
+        ("123456789012345", "1,265"),
+    ],
+)
+def test_a_number_never_changes_beside_whole_numbers(
+    texts: tuple[str, ...],
+) -> None:
+    table = one_column(*texts)["Table 1"]
+
+    for row, text in enumerate(texts, start=2):
+        if "," in text or "." in text:
+            assert table.value(f"A{row}") == text
+
+
 def test_heading_rows_stay_text_and_the_scale_is_not_applied() -> None:
     scaled = html(["2024"], ["5"], head=1, caption="in thousands")
 

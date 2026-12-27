@@ -98,31 +98,20 @@ def heading_rows(table: Table) -> int:
 
 def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
     """The decimal marks to read the ambiguous numbers of ``column`` with: the
-    one its numbers show, or ``.`` if none is ambiguous, or else both ``.`` and
-    ``,``. One under which the column would be written to different numbers of
-    places, where the other writes it to one, is not a reading of it."""
+    one that its numbers prove (``numbers.decimal_mark_of``), or ``.`` if none
+    is ambiguous, or else both ``.`` and ``,``.
+
+    Whole numbers prove nothing, and nor does the number of places that each
+    mark would give: ``1.250`` above ``2`` can be either of two numbers.
+    """
     if shown := decimal_mark_of(table, [column]):
         return (shown,)
-    texts = [
-        cell.text
+    ambiguous = any(
+        isinstance(read_number(cell.text), Ambiguous)
         for cell in table.cells
         if cell.column == column and cell.row >= table.header_rows
-    ]
-    if not any(isinstance(read_number(text), Ambiguous) for text in texts):
-        return (".",)
-    even = tuple(
-        mark
-        for mark in (".", ",")
-        if len(
-            {
-                number.places
-                for text in texts
-                if isinstance(number := read_number(text, decimal_mark=mark), Number)
-            }
-        )
-        == 1
     )
-    return even or (".", ",")
+    return (".", ",") if ambiguous else (".",)
 
 
 class Certainty(StrEnum):
@@ -253,19 +242,10 @@ def column_reading(table: Table, column: int) -> Column:
         column=column,
         heading=heading,
         cells=cells,
-        decimal_mark=decimal_mark_of(table, [column])
-        or (marks[0] if len(marks) == 1 and _has_ambiguous(table, column) else None),
+        decimal_mark=decimal_mark_of(table, [column]),
         currency=None if len(currencies) > 1 else "".join(currencies),
         percent=bool(numbers) and all(number.percent for number in numbers),
         scale=scale,
-    )
-
-
-def _has_ambiguous(table: Table, column: int) -> bool:
-    return any(
-        isinstance(read_number(cell.text), Ambiguous)
-        for cell in table.cells
-        if cell.column == column
     )
 
 

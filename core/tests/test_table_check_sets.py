@@ -37,7 +37,7 @@ class Case(TypedDict):
 @pytest.mark.parametrize(
     ("name", "sound", "marked", "planted", "caught"),
     [
-        ("review_sound", 77, ["top_n"], 0, {}),
+        ("review_sound", 77, [], 0, {}),
         (
             "tuning",
             40,
@@ -45,7 +45,7 @@ class Case(TypedDict):
             40,
             {
                 "dropped_row": 5,
-                "shifted_value": 2,
+                "shifted_value": 1,
                 "merged_rows": 0,
                 "cut_off": 8,
                 "wrong_digit": 5,
@@ -61,7 +61,7 @@ class Case(TypedDict):
                 "shifted_value": 4,
                 "merged_rows": 2,
                 "cut_off": 2,
-                "wrong_digit": 2,
+                "wrong_digit": 1,
             },
         ),
         (
@@ -71,7 +71,7 @@ class Case(TypedDict):
             60,
             {
                 "dropped_row": 5,
-                "shifted_value": 5,
+                "shifted_value": 3,
                 "merged_rows": 4,
                 "cut_off": 6,
                 "wrong_digit": 6,
@@ -83,12 +83,12 @@ class Case(TypedDict):
             [],
             860,
             {
-                "dropped_row": 34,
-                "shifted_value": 22,
+                "dropped_row": 31,
+                "shifted_value": 21,
                 "merged_rows": 9,
                 "cut_off_between_rows": 0,
                 "cut_off_in_a_row": 87,
-                "wrong_digit": 30,
+                "wrong_digit": 27,
             },
         ),
     ],

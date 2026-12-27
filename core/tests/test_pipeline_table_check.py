@@ -382,13 +382,13 @@ def test_a_total_that_adds_up_under_one_decimal_mark_holds(rows: list[str]) -> N
 
 
 def test_a_total_that_adds_up_under_no_decimal_mark_does_not_hold() -> None:
-    html = table_of("a|1,265", "b|980", "Total|2,345")
+    html = table_of("a|1,265", "b|1,980", "Total|3,345")
 
     [total] = checked(html).totals
     assert (total.answer, total.stated, total.sum) == (
         Answer.DOES_NOT_HOLD,
-        "2345",
-        "2245",
+        "3345",
+        "3245",
     )
 
 
@@ -399,11 +399,13 @@ def test_the_columns_own_decimal_mark_settles_it() -> None:
     assert (total.answer, total.stated) == (Answer.HOLDS, "3.765")
 
 
-def test_a_decimal_mark_that_would_write_a_column_unevenly_is_not_read() -> None:
+def test_a_whole_number_does_not_say_which_mark_another_uses() -> None:
+    # 1.265 and 980 can be 1265 and 980, or 1.265 and 980: under the second the
+    # column is written unevenly, which is not judged and is not called wrong.
     html = table_of("a|1.265", "b|980", "Total|2.345")
 
     [total] = checked(html).totals
-    assert (total.answer, total.stated) == (Answer.DOES_NOT_HOLD, "2345")
+    assert total.answer is Answer.NOT_JUDGED
 
 
 def test_only_a_stated_number_is_checked() -> None:
