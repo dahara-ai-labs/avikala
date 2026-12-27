@@ -155,6 +155,13 @@ export function pictureStore({
       if (closed) return;
       const state = holders.get(holder) ?? {};
       holders.set(holder, state);
+      // What it shows of another page would now be shown as this one's.
+      const stale = state.shown;
+      if (stale && stale.page !== page) {
+        state.shown = undefined;
+        on(null);
+        detach(stale, holder);
+      }
       // A wider picture of the page serves as well.
       let entry = [...entries.values()].find(
         (one) =>

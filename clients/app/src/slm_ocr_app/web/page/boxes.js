@@ -27,7 +27,7 @@ const rect = ([x0, y0, x1, y1]) => ({ x: x0, y: y0, width: x1 - x0, height: y1 -
 export function boxes(number, ratio, elements, marking) {
   const hatch = `hatch-${number}`;
   const step = 0.014;
-  return svg`<svg class="boxes" viewBox="0 0 1 1" preserveAspectRatio="none"
+  return html`<svg class="boxes" viewBox="0 0 1 1" preserveAspectRatio="none"
     aria-hidden="true">
     <defs>
       <pattern id=${hatch} width=${step} height=${step * ratio}

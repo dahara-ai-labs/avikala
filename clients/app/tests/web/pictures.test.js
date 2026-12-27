@@ -156,3 +156,18 @@ test("why a picture cannot be had is said, and it can be asked for again", async
   pictures.show(paper, { page: 1, width: 600 }, paper.on);
   assert.equal(pictures.asked.length, 2);
 });
+
+test("asked to show another page, it lets go of the one it showed at once", async () => {
+  const pictures = store();
+  const crop = holder();
+  pictures.show(crop, { page: 1, width: 800 }, crop.on);
+  await pictures.arrive();
+
+  pictures.show(crop, { page: 3, width: 800 }, crop.on);
+
+  // Never the old page's pixels in the new part's place.
+  assert.equal(crop.shown.url, null);
+  assert.equal(pictures.made.size, 0);
+  await pictures.arrive();
+  assert.equal(crop.shown.url, "blob:2");
+});
