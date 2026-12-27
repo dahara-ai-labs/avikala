@@ -734,3 +734,46 @@ def test_an_app_s_cost_that_is_not_there_is_not_known(
     assert cost["app_cost_usd"] is None
     assert "the app's in the billing report so far not known" in paid.printed
     assert "workspace" not in paid.printed.split("cost: ")[1].split("\n")[0]
+
+
+def _nvidia_smi_fails(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch, times: int
+) -> list[str]:
+    execute = paid.parts.cloud.execute
+    failed: list[str] = []
+
+    def failing(container_id: str, command: Sequence[str]) -> str:
+        if command[0] == "nvidia-smi" and len(failed) < times:
+            failed.append(container_id)
+            raise CloudError("`modal container exec`: 1")
+        return execute(container_id, command)
+
+    monkeypatch.setattr(paid.parts.cloud, "execute", failing)
+    return failed
+
+
+def test_a_gpu_that_is_not_read_at_first_is_asked_again(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failed = _nvidia_smi_fails(paid, monkeypatch, times=1)
+
+    assert paid.run("session", GLM, "--only", "cold-starts") == 0, paid.printed
+
+    assert len(failed) == 1
+    runs = paid.record("cold-starts")["detail"]["runs"]
+    assert [run["gpu_read_in_the_container"] for run in runs] == [True] * 3
+    assert all("gpu_not_read_because" not in run for run in runs)
+
+
+def test_why_a_gpu_was_not_read_is_recorded(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failed = _nvidia_smi_fails(paid, monkeypatch, times=99)
+
+    paid.run("session", GLM, "--only", "cold-starts")
+
+    assert len(failed) == 6  # Twice for each of the three.
+    runs = paid.record("cold-starts")["detail"]["runs"]
+    assert [run["gpu_not_read_because"] for run in runs] == [
+        "`modal container exec`: 1"
+    ] * 3

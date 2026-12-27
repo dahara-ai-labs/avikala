@@ -102,7 +102,7 @@ results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of i
 | `job_started` and `job_finished`, as the job says | | required | target |
 | `result_received` | | required | client |
 
-A point is never estimated: one that is not known is absent. The models refuse a file whose points are out of order, which a schema cannot say. Points of one clock never go backwards; two clocks, each NTP-synchronised, may differ by up to one second. The 202 and the job's start are not ordered, as a job may start before the client has its answer.
+A point is never estimated: one that is not known is absent. The models refuse a file whose points are out of order, which a schema cannot say. One order is not every engine's: SGLang answers requests while its warm-up runs, and its `/health` answers 200 only after that, so in the file of an `sglang-` engine `engine_ready` may follow the client's tokens. Points of one clock never go backwards; two clocks, each NTP-synchronised, may differ by up to one second. The 202 and the job's start are not ordered, as a job may start before the client has its answer.
 
 **The engine container's points.** A wrapper in the engine's container hands them to the client through the `modal.Dict` `slm-ocr-cold-start`, one entry for each engine:
 
