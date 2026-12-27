@@ -77,8 +77,9 @@ jobs:
 
   python:
     runs-on: ubuntu-24.04
-    # The tests take 12 to 16 minutes, by the runner's speed.
-    timeout-minutes: 25
+    # The job has taken 14 to 21 minutes, by the runner's speed and as the tests
+    # have grown.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
