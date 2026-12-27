@@ -46,6 +46,16 @@ Version 2.0; the code is our own:
 
 ---
 
+XlsxWriter, copyright John McNamara, BSD 2-Clause License:
+
+    https://github.com/jmcnamara/XlsxWriter
+
+The package slm-ocr's `excel` extra installs it from PyPI (3.3.7 in uv.lock), to
+write the Excel files of `--tables`; it is not included here, and the project's
+images do not carry it. It only writes, and needs no other package.
+
+---
+
 PP-DocLayoutV3, the layout model, published by PaddlePaddle. The project uses
 the official ONNX export, not included here: `slm-ocr models fetch` downloads
 it.

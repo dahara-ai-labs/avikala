@@ -1,0 +1,432 @@
+"""What is exported of a result's tables: the tables, the findings and the
+corrections, made ready for ``export_xlsx`` and ``export_csv``.
+
+The tables are those of ``tables.tables_of``, so that an export and the checks
+read the same cells. A caller may give tables of its own instead, as
+``SheetTable``s, with its findings. Rows and columns of a finding or a correction
+count from 1. The place of a cell on the page is its table's page and box with
+the row and column: there is no box for a cell.
+"""
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from enum import StrEnum
+
+from slm_ocr.pipeline.table_check import Answer, Reason, check_table
+from slm_ocr.pipeline.table_grid import Cell, Table
+from slm_ocr.pipeline.tables import tables_of
+from slm_ocr.result import BoundingBox, ElementStatus, ElementType, Result
+
+_log = logging.getLogger(__name__)
+
+APPLIED = "yes"
+"""The ``outcome`` of a correction that is in the tables."""
+
+
+class ExportError(Exception):
+    """Why a file could not be written. It names places and limits, and quotes no
+    words of the document."""
+
+
+class Kind(StrEnum):
+    """What a finding says about its place."""
+
+    FAILED = "failed"
+    DOUBTFUL = "doubtful"
+    DOES_NOT_ADD_UP = "does_not_add_up"
+    COULD_NOT_BE_JUDGED = "could_not_be_judged"
+
+    @property
+    def words(self) -> str:
+        return self.value.replace("_", " ").capitalize()
+
+
+@dataclass(frozen=True)
+class SheetTable:
+    """A table and where it is."""
+
+    element_id: str
+    page: int
+    bounding_box: BoundingBox
+
+    table: Table | None
+    """``None`` if it was not read."""
+
+    block: int | None = None
+    """Which block of its element, where one element holds several tables."""
+
+    not_read: str = ""
+    """Why ``table`` is ``None``."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class ExportFinding:
+    """What a check says about one place."""
+
+    kind: Kind
+    page: int
+    reason: str
+    """In words."""
+
+    element_id: str = ""
+    """Empty for a finding about a page."""
+
+    block: int | None = None
+    rows: tuple[int, ...] = ()
+    columns: tuple[int, ...] = ()
+    """With no columns the whole of each row is meant, and with no rows the
+    whole of each column."""
+
+    check: str = ""
+    found: str = ""
+    expected: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Correction:
+    """What a person put in place of what was read."""
+
+    element_id: str
+    read: str
+    now: str
+
+    row: int | None = None
+    column: int | None = None
+    """Both ``None`` for a text or a formula, which is not of a table."""
+
+    block: int | None = None
+    at: str = ""
+    """When, as written by whoever made it."""
+
+
+@dataclass(frozen=True)
+class ExtraSheet:
+    """A further sheet, or CSV file, of a caller's own. Its cells are text."""
+
+    name: str
+    rows: Sequence[Sequence[str]]
+
+
+@dataclass(frozen=True)
+class NumberedTable:
+    number: int
+    """From 1, over all tables, read or not."""
+
+    source: SheetTable
+
+    table: Table | None
+    """With the corrections in it."""
+
+    read: dict[tuple[int, int], str]
+    """For each corrected cell, by its row and column from 0, what was read."""
+
+    @property
+    def status(self) -> str:
+        if self.table is not None:
+            return "read"
+        return self.source.not_read or "not read"
+
+
+@dataclass(frozen=True)
+class Placed:
+    """A finding with its table, if it is of one."""
+
+    finding: ExportFinding
+    table: NumberedTable | None
+
+    cells: tuple[tuple[int, int], ...]
+    """The cells it is about, by their row and column from 0."""
+
+    @property
+    def marks(self) -> bool:
+        """Whether its cells are marked: what could not be judged claims
+        nothing."""
+        return self.finding.kind is not Kind.COULD_NOT_BE_JUDGED
+
+
+@dataclass(frozen=True)
+class AppliedCorrection:
+    correction: Correction
+    table: NumberedTable | None
+    page: int | None
+
+    outcome: str
+    """``APPLIED``, or ``no:`` and why it is not in the tables."""
+
+
+@dataclass(frozen=True)
+class Prepared:
+    tables: tuple[NumberedTable, ...]
+    findings: tuple[Placed, ...]
+    corrections: tuple[AppliedCorrection, ...] | None
+    """``None`` if none were given."""
+
+    other_failed: int
+    """The failed elements of a result that are not listed as tables, and may
+    have held one."""
+
+    def note(self) -> str:
+        """What a file says of the corrections in it."""
+        given = self.corrections or ()
+        made = sum(applied.outcome == APPLIED for applied in given)
+        words = (
+            f"{_count(made, 'correction is', 'corrections are')} in these tables."
+            if made
+            else "No corrections are in these tables."
+        )
+        if left := len(given) - made:
+            words += (
+                f" {_count(left, 'correction is', 'corrections are')} not in them: "
+                "see the corrections."
+            )
+        return words
+
+
+def _count(number: int, one: str, more: str) -> str:
+    return f"{number} {one if number == 1 else more}"
+
+
+def sheet_tables(result: Result) -> list[SheetTable]:
+    """The tables of ``result``, as ``tables.tables_of`` finds them."""
+    found: list[SheetTable] = []
+    for each in tables_of(result):
+        element = each.element
+        not_read = ""
+        if each.table is None:
+            if element.status is ElementStatus.FAILED and element.error is not None:
+                not_read = f"failed: {element.error.message}"
+            elif element.type is ElementType.OTHER:
+                not_read = "not read: a table inside the text of a whole page"
+            else:
+                not_read = (
+                    "not read: it is empty, past the size limits or not a table "
+                    "that can be read"
+                )
+        found.append(
+            SheetTable(
+                element.id,
+                element.page,
+                element.bounding_box,
+                each.table,
+                not_read=not_read,
+            )
+        )
+    return found
+
+
+def prepare(
+    source: Result | Sequence[SheetTable],
+    findings: Sequence[ExportFinding] | None = None,
+    corrections: Sequence[Correction] | None = None,
+) -> Prepared:
+    """What to write of ``source``.
+
+    The corrections are put into the tables. With ``findings`` ``None``, the
+    checks of ``table_check`` run on the tables as corrected, and the failed
+    elements of a result are findings too; otherwise the findings are those
+    given.
+    """
+    result = source if isinstance(source, Result) else None
+    tables = sheet_tables(source) if isinstance(source, Result) else list(source)
+    numbered = [
+        NumberedTable(number, table, table.table, {})
+        for number, table in enumerate(tables, start=1)
+    ]
+    applied = None if corrections is None else _corrected(numbered, corrections, result)
+    if findings is None:
+        findings = _checked(numbered, result)
+    held = {table.source.element_id for table in numbered}
+    other_failed = sum(
+        element.status is ElementStatus.FAILED and element.id not in held
+        for element in (result.elements if result else ())
+    )
+    by_place = {(t.source.element_id, t.source.block): t for t in numbered}
+    placed: list[Placed] = []
+    for finding in findings:
+        table = by_place.get((finding.element_id, finding.block))
+        placed.append(Placed(finding, table, _cells(table, finding)))
+    return Prepared(tuple(numbered), tuple(placed), applied, other_failed)
+
+
+def _cells(
+    numbered: NumberedTable | None, finding: ExportFinding
+) -> tuple[tuple[int, int], ...]:
+    """The cells of the table at the finding's rows and columns."""
+    if numbered is None or (table := numbered.table) is None:
+        return ()
+    if not finding.rows and not finding.columns:
+        return ()
+    rows = finding.rows or range(1, table.row_count + 1)
+    columns = finding.columns or range(1, table.column_count + 1)
+    cells = {
+        (cell.row, cell.column)
+        for row in rows
+        if 0 < row <= table.row_count
+        for column in columns
+        if (cell := table.at(row - 1, column - 1)) is not None
+    }
+    return tuple(sorted(cells))
+
+
+def _corrected(
+    tables: list[NumberedTable],
+    corrections: Sequence[Correction],
+    result: Result | None,
+) -> tuple[AppliedCorrection, ...]:
+    """Put ``corrections`` into ``tables``, which are changed in place, and say
+    of each whether it is in them."""
+    elements = {element.id: element for element in result.elements} if result else {}
+    by_place = {(t.source.element_id, t.source.block): n for n, t in enumerate(tables)}
+    cells = [
+        None
+        if t.table is None
+        else {(cell.row, cell.column): cell for cell in t.table.cells}
+        for t in tables
+    ]
+    outcomes: list[tuple[Correction, int | None, str]] = []
+    for correction in corrections:
+        number = by_place.get((correction.element_id, correction.block))
+        outcome = _apply(
+            correction,
+            None if number is None else tables[number],
+            None if number is None else cells[number],
+            known=correction.element_id in elements,
+            of_result=result is not None,
+        )
+        outcomes.append((correction, number, outcome))
+    for number, numbered in enumerate(tables):
+        held = cells[number]
+        if numbered.table is not None and held is not None and numbered.read:
+            table = replace(numbered.table, cells=tuple(held.values()))
+            tables[number] = replace(numbered, table=table)
+    applied: list[AppliedCorrection] = []
+    for correction, number, outcome in outcomes:
+        table = None if number is None else tables[number]
+        element = elements.get(correction.element_id)
+        page = table.source.page if table else element.page if element else None
+        applied.append(AppliedCorrection(correction, table, page, outcome))
+    return tuple(applied)
+
+
+def _apply(
+    correction: Correction,
+    numbered: NumberedTable | None,
+    cells: dict[tuple[int, int], Cell] | None,
+    *,
+    known: bool,
+    of_result: bool,
+) -> str:
+    if numbered is None and not known:
+        return (
+            "no: the result has no such element"
+            if of_result
+            else "no: it is of none of these tables"
+        )
+    if correction.row is None or correction.column is None:
+        return "no: it is not of a table's cell"
+    if numbered is None:
+        return "no: it is of no table"
+    if numbered.table is None or cells is None:
+        return "no: the table was not read"
+    cell = numbered.table.at(correction.row - 1, correction.column - 1)
+    if cell is None:
+        return "no: the table has no such cell"
+    place = (cell.row, cell.column)
+    now = cells[place].text
+    read = numbered.read.get(place, now)
+    if now != correction.now and correction.read not in (now, read):
+        return "no: the cell does not read as the correction says"
+    # A cell that holds the correction already was read as the correction says.
+    if place not in numbered.read:
+        read = correction.read if now == correction.now else now
+    if read != correction.now:
+        numbered.read[place] = read
+    cells[place] = replace(cells[place], text=correction.now)
+    return APPLIED
+
+
+_KINDS = {Reason.TOTAL_DOES_NOT_ADD_UP: Kind.DOES_NOT_ADD_UP}
+
+
+def _checked(
+    tables: Sequence[NumberedTable], result: Result | None
+) -> list[ExportFinding]:
+    """The findings of the checks on ``tables``, and the failed elements of
+    ``result``, in the order of the elements."""
+    found: list[ExportFinding] = []
+    for element in result.elements if result else ():
+        if element.status is ElementStatus.FAILED and element.error is not None:
+            found.append(
+                ExportFinding(
+                    kind=Kind.FAILED,
+                    page=element.page,
+                    element_id=element.id,
+                    check="reading",
+                    reason=f"This part of the page ({element.type.value}) could not "
+                    f"be read: {element.error.message}",
+                )
+            )
+    for numbered in tables:
+        if numbered.table is not None:
+            found += _table_findings(numbered.source, numbered.table)
+    if result:
+        order = {element.id: element.reading_order for element in result.elements}
+        found.sort(key=lambda finding: order[finding.element_id])
+    return found
+
+
+def _table_findings(source: SheetTable, table: Table) -> list[ExportFinding]:
+    def finding(
+        kind: Kind,
+        reason: str,
+        *,
+        rows: tuple[int, ...] = (),
+        columns: tuple[int, ...] = (),
+        found: str = "",
+        expected: str = "",
+    ) -> ExportFinding:
+        return ExportFinding(
+            kind=kind,
+            page=source.page,
+            element_id=source.element_id,
+            block=source.block,
+            rows=rows,
+            columns=columns,
+            check="table",
+            reason=reason,
+            found=found,
+            expected=expected,
+        )
+
+    try:
+        checked = check_table(table)
+    except Exception as error:
+        # The type alone: a message could quote the document.
+        _log.warning("a table could not be checked: %s", type(error).__name__)
+        return [finding(Kind.COULD_NOT_BE_JUDGED, "This table could not be checked.")]
+    return [
+        *(
+            finding(
+                _KINDS.get(each.reason, Kind.DOUBTFUL),
+                each.message,
+                rows=each.rows,
+                columns=each.columns,
+                found=each.found,
+                expected=each.expected,
+            )
+            for each in checked.findings
+        ),
+        *(
+            finding(
+                Kind.COULD_NOT_BE_JUDGED,
+                f"The total in row {total.row}, column {total.column} could not be "
+                f"judged: {total.why_not}.",
+                rows=(total.row,),
+                columns=(total.column,),
+                found=total.stated,
+            )
+            for total in checked.totals
+            if total.answer is Answer.NOT_JUDGED
+        ),
+    ]

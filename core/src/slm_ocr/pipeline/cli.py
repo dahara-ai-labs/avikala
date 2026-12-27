@@ -1,16 +1,17 @@
 """The ``slm-ocr`` command.
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
-(C16), ``check`` checks the tables of a result, and ``models fetch`` downloads
-the layout model's weights.
+(C16), ``check`` checks the tables of a result, ``tables`` writes them as an
+Excel file or CSV files, and ``models fetch`` downloads the layout model's
+weights.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
 exit codes are 0 for a result with no failed element, 3 for one with some, 1 for
 a failed parse or a command that could not run, and 2 for a wrong command line
 or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
-it could not be made and 2 for a wrong command line. ``models fetch`` exits with
-0, 1 or 2.
+it could not be made and 2 for a wrong command line. ``tables`` and ``models
+fetch`` exit with 0, 1 or 2.
 """
 
 import argparse
@@ -27,8 +28,9 @@ import httpx
 from pydantic import ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
-from slm_ocr.pipeline import models
+from slm_ocr.pipeline import export_command, models
 from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.export import ExportError
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
     HEADERS_VARIABLE,
@@ -144,6 +146,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_check)
 
+    tables = commands.add_parser(
+        "tables",
+        help="write the tables of a result as an Excel file or CSV files",
+        description="Write the tables of a result, with what the check finds in "
+        "them, as an Excel file, CSV files or both.",
+        epilog="Exit status: 0 written, whatever the findings, 1 it could not be "
+        "written, 2 a wrong command line.",
+        allow_abbrev=False,
+    )
+    tables.add_argument("result", type=Path, help="a result, as parse writes it")
+    export_command.add_arguments(tables)
+    tables.set_defaults(run=_tables, parser=tables)
+
     model_commands = commands.add_parser(
         "models", help="manage model weights", allow_abbrev=False
     ).add_subparsers(required=True, metavar="subcommand")
@@ -176,6 +191,7 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="also write the result's Markdown there",
     )
+    export_command.add_arguments(parse)
     for setting in SETTINGS:
         parse.add_argument(
             setting.flag,
@@ -206,15 +222,39 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return 0
 
 
-def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+def _saved_result(path: Path) -> Result | None:
+    """The result in the file at ``path``, or ``None`` with what is wrong said."""
     try:
-        result = Result.model_validate_json(arguments.result.read_bytes())
+        return Result.model_validate_json(path.read_bytes())
     except OSError as error:
         _say(f"slm-ocr: the result cannot be read: {error.strerror or 'an error'}")
-        return 1
     except ValidationError:
         # Its message would quote the file, which holds a document's text.
         _say("slm-ocr: the file is not a result of result.v1")
+    return None
+
+
+def _tables(
+    arguments: argparse.Namespace, transport: httpx.BaseTransport | None
+) -> int:
+    parser: argparse.ArgumentParser = arguments.parser
+    if arguments.tables is None and arguments.tables_csv is None:
+        parser.error("give --tables FILE.xlsx, --tables-csv FOLDER or both")
+    if why := export_command.cannot_write(arguments, parser):
+        _say(f"slm-ocr: {why}")
+        return 1
+    if (result := _saved_result(arguments.result)) is None:
+        return 1
+    try:
+        export_command.write(arguments, result, _say)
+    except (ExportError, OSError) as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+    return 0
+
+
+def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    if (result := _saved_result(arguments.result)) is None:
         return 1
     report = check_result(result)
     _say_findings(report, unjudged=arguments.unjudged)
@@ -347,6 +387,9 @@ async def _parsed(
 
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     options = _options(arguments)
+    if why := export_command.cannot_write(arguments, arguments.parser):
+        _say(f"slm-ocr: {why}")
+        return 1
     try:
         document = _document(arguments.file)
     except OSError as error:
@@ -357,7 +400,12 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     try:
         outcome = asyncio.run(_parsed(_pipeline(), options, document))
         _write(arguments, options, outcome)
-    except (_CannotParseError, models.ModelError, OSError) as error:
+    except (
+        _CannotParseError,
+        models.ModelError,
+        ExportError,
+        OSError,
+    ) as error:
         _say(f"slm-ocr: {error}")
         return 1
     return _EXIT_CODES[outcome.outcome]
@@ -366,8 +414,9 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
 def _write(
     arguments: argparse.Namespace, options: Options, outcome: "ParseOutcome"
 ) -> None:
-    """Write what was asked for of ``outcome``: the report, and the result and
-    its Markdown, or for a failed parse, which has no result, the error."""
+    """Write what was asked for of ``outcome``: the report, and the result, its
+    Markdown and its tables, or for a failed parse, which has no result, the
+    error."""
     if options.report:
         _say(outcome.report.model_dump_json())
     if outcome.error is not None:
@@ -378,6 +427,8 @@ def _write(
         arguments.markdown.write_bytes(outcome.result.markdown.encode())
     written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
     _write_json(written, arguments.output)
+    # Last, so that tables that cannot be written leave the result.
+    export_command.write(arguments, outcome.result, _say)
 
 
 def main(

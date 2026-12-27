@@ -33,6 +33,7 @@ nav:
   - Home: index.md
   - The pipeline: pipeline.md
   - Checking the tables: table-check.md
+  - Tables to Excel and CSV: export.md
   - Kubernetes target:
       - kubernetes.md
       - api.md

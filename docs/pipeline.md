@@ -260,6 +260,8 @@ It holds `tables` (how many were checked), `not_read` (the IDs of the elements t
 
 The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
 
+The same tables and findings are written to a spreadsheet by [`slm-ocr tables`](export.md).
+
 ## What the Markdown is safe against
 
 Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. They are still elements of the result.
