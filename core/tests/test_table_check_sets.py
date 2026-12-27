@@ -2,12 +2,15 @@
 The figures of ``docs/table-check.md`` are those asserted here.
 
 - ``tuning.json`` and ``held_out.json``: the sets the first rules were fixed and
-  measured on. Both have been read since.
+  measured on.
 - ``review_sound.json``: sound tables that a review of the first rules wrote to
   look wrong. The rules were changed on them.
-- ``fresh.json``: written without sight of the checks, and first run once the
-  present rules were fixed. It has now been read: a rule changed after that is
-  not measured by it any more.
+- ``fresh.json`` and ``second_review.json``: written separately from the rules,
+  and run once on the rules as they then were. The second is a review's sound
+  tables with one fault of each kind planted in each, chosen at random.
+
+The rules have changed since each of these was first run, so none of them
+measures them on tables they have not met.
 """
 
 import json
@@ -43,7 +46,7 @@ class Case(TypedDict):
             {
                 "dropped_row": 5,
                 "shifted_value": 2,
-                "merged_rows": 1,
+                "merged_rows": 0,
                 "cut_off": 8,
                 "wrong_digit": 5,
             },
@@ -56,7 +59,7 @@ class Case(TypedDict):
             {
                 "dropped_row": 2,
                 "shifted_value": 4,
-                "merged_rows": 4,
+                "merged_rows": 2,
                 "cut_off": 2,
                 "wrong_digit": 2,
             },
@@ -69,9 +72,23 @@ class Case(TypedDict):
             {
                 "dropped_row": 5,
                 "shifted_value": 5,
-                "merged_rows": 6,
+                "merged_rows": 4,
                 "cut_off": 6,
                 "wrong_digit": 6,
+            },
+        ),
+        (
+            "second_review",
+            155,
+            [],
+            860,
+            {
+                "dropped_row": 34,
+                "shifted_value": 22,
+                "merged_rows": 9,
+                "cut_off_between_rows": 0,
+                "cut_off_in_a_row": 87,
+                "wrong_digit": 30,
             },
         ),
     ],

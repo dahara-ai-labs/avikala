@@ -79,7 +79,7 @@ def test_a_number_is_read(text: str, value: str) -> None:
 def test_what_a_number_says_besides_its_value() -> None:
     assert read_number("12 %") == Number(Decimal("12"), places=0, percent=True)
     assert read_number("€ 0,05") == Number(Decimal("0.05"), places=2, currency="€")
-    assert read_number("2 Cr") == Number(Decimal("2"), places=0, marker="CR")
+    assert read_number("2.00 Cr") == Number(Decimal("2.00"), places=2, marker="CR")
     assert read_number("2.5 DR.") == Number(Decimal("2.5"), places=1, marker="DR")
 
 
@@ -126,6 +126,15 @@ def test_what_a_number_says_besides_its_value() -> None:
         "10\u2076",
         "10 $^2$",
         "12 (1)",
+        # A crore, or a credit: ten million apart.
+        "2 Cr",
+        "2.5 Cr",
+        "\u20b95 Cr",
+        "\u20b9 2.50 Cr",
+        "Rs. 1,200.00 CR",
+        "5 lakh",
+        "12k",
+        "1.2bn",
     ],
 )
 def test_what_is_not_certainly_a_number_is_not_read(text: str) -> None:

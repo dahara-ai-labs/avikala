@@ -10,6 +10,7 @@ from slm_ocr.pipeline.table_check import (
     Reason,
     Sums,
     TableChecked,
+    Why,
     check_result,
     check_table,
 )
@@ -155,13 +156,12 @@ def test_rows_of_text_above_an_unmarked_table_are_its_heading() -> None:
     assert answers(html) == [(4, 2, Answer.DOES_NOT_HOLD)]
 
 
-def rows_of_two(*doubled: str) -> str:
-    return table_of(
-        "a|10.00|1.00", "b|20.00|2.00", "c|30.00|3.00", *doubled, head="x|EUR|VAT"
-    )
+def rows_of_two(*doubled: str, total: str = "Total|150.00|15.00") -> str:
+    rows = ["a|10.00|1.00", "b|20.00|2.00", "c|30.00|3.00", *doubled]
+    return table_of(*rows, *([total] if total else []), head="x|EUR|VAT")
 
 
-def test_a_row_whose_every_number_is_two_is_two_rows_read_as_one() -> None:
+def test_a_row_of_two_numbers_that_a_total_counts_is_two_rows_read_as_one() -> None:
     [found] = checked(rows_of_two("d e|40.00 50.00|4.00 5.00")).findings
 
     assert (found.reason, found.rows, found.columns) == (
@@ -172,9 +172,34 @@ def test_a_row_whose_every_number_is_two_is_two_rows_read_as_one() -> None:
 
 
 def test_two_amounts_in_brackets_are_two_numbers() -> None:
-    html = rows_of_two("d e|(40.00) (50.00)|(4.00) (5.00)")
+    html = rows_of_two("d e|(40.00) (50.00)|(4.00) (5.00)", total="Total|-30.00|-3.00")
 
     assert reasons(html) == [(Reason.TWO_NUMBERS, (5,))]
+
+
+def test_the_total_that_counts_both_can_follow_a_subtotal() -> None:
+    html = table_of(
+        "a|1.00|1.00",
+        "b|2.00|2.00",
+        "Subtotal|3.00|3.00",
+        "c d|40.00 50.00|4.00 5.00",
+        "e|6.00|6.00",
+        "f|7.00|7.00",
+        "Total|103.00|22.00",
+    )
+
+    assert (Reason.TWO_NUMBERS, (4,)) in reasons(html)
+
+
+@pytest.mark.parametrize(
+    "total",
+    # No total, one that counts neither pair, and one above the row.
+    ["", "Total|999.00|99.00", "Total|x|y"],
+)
+def test_a_lone_row_of_pairs_is_not_judged(total: str) -> None:
+    html = rows_of_two("d|40.00 50.00|4.00 5.00", total=total)
+
+    assert Reason.TWO_NUMBERS not in [reason for reason, _ in reasons(html)]
 
 
 @pytest.mark.parametrize(
@@ -193,11 +218,13 @@ def test_two_amounts_in_brackets_are_two_numbers() -> None:
     ],
 )
 def test_a_row_that_is_not_two_rows_read_as_one(row: str) -> None:
-    assert reasons(rows_of_two(row)) == []
+    assert Reason.TWO_NUMBERS not in [reason for reason, _ in reasons(rows_of_two(row))]
 
 
 def test_two_amounts_where_most_of_a_column_holds_two_are_not_marked() -> None:
-    assert reasons(rows_of_two("d|1.00 2.00|1.00 2.00", "e|3.00 4.00|3.00 4.00")) == []
+    html = rows_of_two("d|1.00 2.00|1.00 2.00", "e|3.00 4.00|3.00 4.00")
+
+    assert Reason.TWO_NUMBERS not in [reason for reason, _ in reasons(html)]
 
 
 # Totals of rows.
@@ -215,6 +242,7 @@ def test_a_total_that_adds_up() -> None:
         "stated": "1265.30",
         "sum": "1265.30",
         "added": (1, 2),
+        "why": None,
         "why_not": None,
     }
     assert checked(html).findings == ()
@@ -296,7 +324,7 @@ def test_a_total_at_the_top_holds_or_is_not_judged() -> None:
         (["a|40%", "b|50%", "Total|100%"], "x|Share", "percentages"),
         (["a|40", "b|50", "Total|100"], "x|Share %", "heading"),
         (["a|$10", "b|€20", "Total|$40"], "x|y", "several currencies"),
-        (["a|10 CR", "b|20 DR", "Total|10"], "x|y", "CR or DR"),
+        (["a|10.00 CR", "b|20.00 DR", "Total|10.00"], "x|y", "CR or DR"),
         (["a|10", "b|25", "c|n/a", "Total|60"], "x|y", "could not be read"),
         (["a|10", "of which b|5", "Total|10.5"], "x|y", "not one to add"),
         (["a|10", "b|20", "Net total|25"], "x|y", "not a plain sum"),
@@ -337,7 +365,7 @@ def test_a_table_with_a_column_of_currencies_has_no_sum_found_wrong() -> None:
     html = table_of("a|USD|10", "b|EUR|20", "Total||40")
 
     [total] = checked(html).totals
-    assert total.why_not == "the table lists several currencies"
+    assert total.why_not == "the values are in several currencies"
 
 
 @pytest.mark.parametrize(
@@ -468,7 +496,7 @@ def test_a_total_column_that_no_columns_add_up_to_is_not_judged(
 @pytest.mark.parametrize(
     ("last", "head", "why"),
     [
-        ("c|6|n/a|18", "Item|Q1|Q2|Total", "could be read"),
+        ("c|6|n/a|18", "Item|Q1|Q2|Total", "could not be read"),
         ("c|6|7|$18", "Item|Q1|Q2|Total", None),
         ("c|6|7|18%", "Item|Q1|Q2|Total", "percentages"),
         ("Average|6|7|18", "Item|Q1|Q2|Total", "not one to add"),
@@ -677,23 +705,28 @@ def test_markup_that_does_not_end_is_no_finding() -> None:
     assert reasons("<table><tr><td>a</td><td>1</td></tr>") == []
 
 
-def test_a_large_table_within_the_limits_is_judged_quickly() -> None:
-    cells = "<td>1" * 128
-    html = (
-        "<table>"
-        + f"<tr><td>a{cells}" * 2
-        + "<tr><td>b" * 1890
-        + "".join(f"<tr><td>Total{f'<td>{100 + at}' * 128}" for at in range(100))
-        + "</table>"
-    )
+@pytest.mark.parametrize(
+    ("rows", "cell"),
+    [
+        # The largest whose totals are judged: many total rows over ambiguous
+        # numbers, and many total columns.
+        (1899, "<td>(1,265)" * 4),
+        (889, "<td>1" * 9),
+    ],
+)
+def test_a_table_at_the_limits_is_judged_quickly(rows: int, cell: str) -> None:
+    head = "<tr><th>x" + "<th>Total" * cell.count("<td>")
+    total = "<tr><td>Total" + "<td>3" * cell.count("<td>")
+    html = f"<table>{head}{f'<tr><td>a{cell}' * rows}{total * 100}</table>"
     table = read_table(html, TextFormat.HTML)
     assert table is not None
     started = time.process_time()
 
-    check_table(table)
+    checked_table = check_table(table)
 
-    # Under a second on a developer's machine, and with coverage a few.
+    # About a second on a developer's machine at most, and with coverage a few.
     assert time.process_time() - started < 8
+    assert Why.TOO_LARGE not in {total.why for total in checked_table.totals}
 
 
 def test_a_check_that_fails_leaves_the_table_unread(
@@ -713,3 +746,48 @@ def test_a_circled_footnote_mark_fails_nothing() -> None:
     html = table_of("a|1,234.5\u2460", "b|2.00", "Total|3.00")
 
     assert answers(html) == [(3, 2, Answer.NOT_JUDGED)]
+
+
+# What adds up in another base, and what is too large.
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # Hours and minutes, overs, innings and feet and inches.
+        ["a|1.45", "b|2.30", "c|3.50", "Total|8.05"],
+        ["a|4.3", "b|5.4", "c|3.5", "Total|14.0"],
+        ["a|5.11", "b|6.08", "c|2.10", "Total|15.05"],
+    ],
+)
+def test_a_total_that_counts_in_another_base_is_not_judged(rows: list[str]) -> None:
+    [total] = checked(table_of(*rows)).totals
+
+    assert total.why is Why.OTHER_BASE
+    assert total.answer is Answer.NOT_JUDGED
+
+
+@pytest.mark.parametrize("head", ["x|Overs", "x|IP", "x|Length (ft.in)", "x|h:mm"])
+def test_a_column_that_counts_in_another_base_is_not_judged(head: str) -> None:
+    [total] = checked(table_of("a|6.2", "b|1.2", "Total|9.0", head=head)).totals
+
+    assert total.why is Why.HEADING
+
+
+def test_a_table_too_large_to_judge_lists_its_totals_as_not_judged() -> None:
+    head = "|".join(["x", "Total", *["y"] * 198])
+    rows = ["|".join(["1"] * 9)] * 150 + ["Total|9"]
+
+    checked_table = checked(table_of(*rows, head=head))
+
+    assert {total.why for total in checked_table.totals} == {Why.TOO_LARGE}
+    assert {total.sums for total in checked_table.totals} == {Sums.ROWS, Sums.COLUMNS}
+    # Those of the total column, and the total row's own.
+    assert len(checked_table.totals) == 152
+
+
+def test_no_more_totals_than_are_judged_are_listed_of_a_large_table() -> None:
+    head = "|".join(["x", "Total", *["y"] * 198])
+    rows = ["|".join(["1"] * 9)] * 300
+
+    assert len(checked(table_of(*rows, head=head)).totals) == 200

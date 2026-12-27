@@ -6,8 +6,9 @@ Numbers are written in many forms: ``1,265.30``, ``1.265,30``, ``1 265,30``,
 thousands or decimals. Such a number is ``Ambiguous`` unless the other cells of
 its column say which mark they use for decimals. A number with a zero in front,
 such as ``000123``, is an identifier and not a number. Only the digits 0 to 9 are
-digits: a circled, superscript or subscript one is not. The text is never
-changed.
+digits: a circled, superscript or subscript one is not. A number with a word
+after it that multiplies it, such as ``12k`` or ``5 lakh``, is not read. The text
+is never changed.
 """
 
 import re
@@ -55,6 +56,7 @@ _CURRENCY = r"US\$|A\$|C\$|[$€£¥₹₩₽¢]|USD|EUR|GBP|INR|JPY|CHF|CNY|AUD
 _CURRENCY_FIRST = re.compile(rf"\A(?:{_CURRENCY})\s*")
 _CURRENCY_LAST = re.compile(rf"\s*(?:{_CURRENCY})\Z")
 _MARKER = re.compile(r"\s*\b(?P<marker>CR|DR|Cr|Dr)\.?\Z")
+_RUPEES = frozenset({"₹", "Rs", "Rs.", "INR"})
 _MINUS = "-\u2212\u2013"  # A hyphen, a minus sign and an en dash.
 
 # The body of a number, its signs and words taken off.
@@ -87,7 +89,7 @@ class Number:
     """The sign or code written with it; empty if none."""
 
     marker: str = ""
-    """``CR`` or ``DR``, if written with it."""
+    """``CR`` or ``DR``, if written with it. It does not sign the value."""
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,10 @@ def _read_short(text: str) -> tuple[Number | Ambiguous, str | None] | None:
         value = -value if negative and value else value
         return Number(value, places, percent, currency, marker)
 
+    # ``Cr`` is also a crore, ten million: it is a credit only after an amount
+    # written with its cents, and never after a sum in rupees.
+    if marker == "CR" and (currency in _RUPEES or len(digits.partition(".")[2]) != 2):
+        return None
     try:
         if ambiguous_mark is None:
             return number(digits), shown

@@ -16,6 +16,8 @@ Each finding is written to standard error as a sentence with its page and elemen
 | 1 | The check could not be made: the file cannot be read or is not a result. |
 | 2 | A wrong command line. |
 
+**The check finds only a part of the faults, and no finding never means that a table is right.** It is a way to catch some mistakes for nothing, not a way to leave a table unread. [How much it finds](#what-it-catches) is below.
+
 ## Two levels
 
 - **A finding** says that something is wrong. For a sum it reads *does not add up*. **This can be the document's own mistake**, and the sentence says so.
@@ -32,7 +34,7 @@ A false mark costs more than a missed fault, so the rules mark only what the tab
 | `header_mismatch` | The row of headings directly over the body is one column out. |
 | `cut_off` | The last row holds numbers and is short, or is the label of a total with no value; or a cell spans past the last row. |
 | `span_overlap` | A cell spans columns that a cell from above covers. |
-| `two_numbers` | Every number of one row is two numbers, in two columns or more, where those columns have one. |
+| `two_numbers` | Every number of one row is two numbers, in two columns or more, where those columns have one, and a stated total counts both. |
 
 A row of one cell is taken as a section or note row and is not judged.
 
@@ -45,6 +47,7 @@ A total is checked only where the table states one: a row labelled, or a column 
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;
+- the figures add up counting in sixties, twelves, sixes or threes, or a heading names such a unit;
 - rounding of the printed figures can explain the difference;
 - one or two of the values left out of the sum, or taken from it in place of added, explain it.
 
@@ -54,22 +57,36 @@ The words are a list in a few languages and cannot be complete, which is why the
 
 ### Numbers
 
-`1,265.30`, `1.265,30`, `1 265,30`, `1'265.30`, `1,23,456`, `(120.00)`, `−5`, `€ 0,05`, `12 %` and `250.00 CR` are read as decimal numbers, and summed as `Decimal`. `000123` is an identifier. A circled, superscript or subscript digit is not a digit; a raised or bracketed figure is taken as a footnote's mark only after a number written with a mark, such as `1,200.00¹`.
+`1,265.30`, `1.265,30`, `1 265,30`, `1'265.30`, `1,23,456`, `(120.00)`, `−5`, `€ 0,05`, `12 %` and `250.00 CR` are read as decimal numbers, and summed as `Decimal`. `000123` is an identifier. A number with a word after it that multiplies it, such as `12k`, `5 lakh` or `₹5 Cr`, is not read; `Cr` is a credit only after an amount with its cents, and never after a sum in rupees. A circled, superscript or subscript digit is not a digit; a raised or bracketed figure is taken as a footnote's mark only after a number written with a mark, such as `1,200.00¹`.
 
 `1,265` alone can be either of two numbers. Only the other cells of its column decide which mark is the decimal one, so a date or a position number elsewhere says nothing. Where they do not decide, a total holds if it does under either reading and does not add up only if it does so under neither.
 
 ## What it catches
 
-Measured on tables of our own, written by hand or by a model as HTML: **not a recogniser's output**. A faulty table counts as caught if it has any finding. `uv run pytest core/tests/test_table_check_sets.py --no-cov` repeats these figures.
+Measured on tables of our own, as HTML: **not a recogniser's output**. A faulty table counts as caught if it has any finding. `uv run pytest core/tests/test_table_check_sets.py --no-cov` repeats these figures.
 
 | Set | Sound tables marked | Planted faults caught |
 |---|---|---|
-| Written without sight of the checks, and run once after the rules were fixed | 0 of 160, of them 120 awkward on purpose | 28 of 60 |
-| Read while the rules were being changed: two earlier sets and a review's tables | 1 of 157 | 35 of 80 |
+| A review's tables, 90 of them awkward on purpose, with one fault of each kind planted in each | 0 of 155 | 182 of 860 |
+| Tables with 120 awkward sound ones among them | 0 of 160 | 26 of 60 |
+| Earlier sets and a first review's tables | 1 of 157 | 32 of 80 |
 
-The first row is the one that says anything about new tables, and only about tables like those. Caught in it, by fault: two rows read as one 6 of 12, a wrong digit 6 of 12, a table cut off 6 of 12, a value in the wrong column 5 of 12, a dropped row 5 of 12.
+On the first set, by kind of fault:
 
-**Expect more false marks on your tables than these figures show.** A first version of these rules marked none of 40 sound tables of one set and then 29 of 67 written by a reviewer to look wrong. The present rules were changed on those 67. The earlier held-out figures published for that first version were also not clean: the set had been read, to decide that one check should not ship, before the figures were written up.
+| Planted fault | Caught | How well it is found |
+|---|---|---|
+| A table cut off inside a row | 87 of 155 | Best: the short row shows. |
+| A dropped row | 34 of 155 | Only where a total shows it. |
+| A value in the wrong column | 22 of 92 | Only where a total shows it. |
+| A wrong digit | 30 of 148 | Only where a total shows it, and not if rounding could. |
+| Two rows read as one | 9 of 155 | Hardly. |
+| A table cut off between two rows | 0 of 155 | Not at all. |
+
+In the tables of that set that state no total, nothing but a row cut short was found: 25 of 267 faults.
+
+The first two sets were written separately from the rules and first run on the rules as they then were, which gave 0 of 155 marked and 192 of 860 caught, and 0 of 160 and 28 of 60. The rules were changed afterwards, so the figures above are not from tables the present rules have never met.
+
+**Expect more false marks on your tables than these figures show.** A first version of the rules marked none of 40 sound tables of one set and then 29 of 67 written by a reviewer to look wrong.
 
 **How often a recogniser makes each fault, and what share of its faults is caught, has not been measured.**
 
@@ -78,9 +95,10 @@ The first row is the one that says anything about new tables, and only about tab
 - A table that states no total is checked for its shape alone, where a lost row or a wrong digit leaves no trace.
 - **A table cut off between two rows is not seen**, unless it states a total that comes before the cut. A recogniser's table whose markup does not end is closed before it is stored, so the result cannot say that it stopped early. To keep that, the pipeline would have to record it for the element, which needs a field that `result.v1` does not have.
 - A lost row where the total has a count, a tax or a deduction among its rows is usually not judged.
+- Two rows read as one are a finding only in a table with two columns of amounts or more and a total that counts both, because a row of pairs can be how a table is written.
+- Totals of hours and minutes, overs, or feet and inches are not judged.
 - A column that goes empty part-way down is not a finding: a budget beside what was spent so far this year has exactly that shape.
 - Two faults that cancel out leave the totals right.
-- Two rows read as one in a table of one column of amounts are not seen by `two_numbers`.
 - The tables inside the text of a whole page, from a single-stage recogniser, are not checked; their element is listed in `not_read`, as are failed elements and tables past the size limits of [`table_grid.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/table_grid.py).
-- In one table at most 200 stated totals and 8 total columns are judged; the rest could not be judged.
+- In one table at most 200 stated totals of total rows, and 8 total columns, are judged, and none in a table of more than 10,000 rows times columns. The rest could not be judged.
 - It checks shape and sums. It is not accounting advice.

@@ -194,19 +194,53 @@ A region whose label mapping has `kind = None` is not sent to the recogniser and
 
 ## Tables as a grid, and their checks
 
-Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python:
+Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
 
 ```python
 from slm_ocr.pipeline.table_check import check_result
-from slm_ocr.pipeline.table_grid import read_table
+from slm_ocr.pipeline.tables import column_reading, tables_of
 
 report = check_result(result)  # a slm_ocr.result.Result
-table = read_table(element.text, element.text_format)  # None if it cannot be read
+
+for found in tables_of(result):
+    if found.table is not None:
+        for number in range(found.table.column_count):
+            column = column_reading(found.table, number)
 ```
 
-**A table** (`table_grid.Table`) is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. Rows and columns of the grid count from 0. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`. `numbers.read_number` reads one cell, and `numbers.decimal_mark_of(table, columns)` says which decimal mark those columns show.
+| Function | Gives |
+|---|---|
+| `tables.tables_of(result)` | An `ElementTable` for each element that is a table or holds one, in reading order: the `element` (its `id`, `page` and `bounding_box`) and its `table`, `None` if it was not read. A table is an element of type `table`, or one of HTML that starts with a table's tag. |
+| `table_grid.read_table(text, text_format)` | The `Table` of an HTML or Markdown text, or `None`. |
+| `tables.column_reading(table, column)` | The `Column`: what one column holds, read as numbers. |
+| `tables.heading_rows(table)` | How many rows at the top head the columns. |
+| `numbers.read_number(text)` | A `Number`, an `Ambiguous` one, or `None`. |
+| `numbers.decimal_mark_of(table, columns)` | `.` or `,` if the numbers of those columns show which is the decimal mark. |
+| `table_check.check_result(result)`, `check_table(table)` | The findings and totals, for a result or one table. |
 
-**The report** holds `tables` (how many were checked), `not_read` (the IDs of the elements that hold a table that was not), `findings` and `totals`. Rows and columns in both count from 1, and each entry has its `element_id`, `page` and `bounding_box`.
+Rows and columns of a table count from 0, and those of a finding or a total from 1. None of these raises for what a table holds.
+
+### A table
+
+`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
+
+### A number, and a column
+
+A `Number` has its `value` (a `Decimal`, as written: `12 %` is 12), `places`, `percent`, `currency` (the sign or code, or empty) and `marker` (`CR` or `DR`, which does not sign the value). An `Ambiguous` one has the two readings, `grouped` and `decimal`, and its `mark`.
+
+| A column's field | |
+|---|---|
+| `heading` | The texts of the heading rows over it. |
+| `cells` | Each cell that starts in it below the headings: `row`, `text`, `certainty` and `number`. |
+| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
+| `decimal_mark` | `.` or `,` if the column settles it. |
+| `currency` | The sign or code written with the numbers, or else in the heading; empty if none, `None` if several. |
+| `percent` | Whether the numbers are all percentages. |
+| `scale` | What the heading or the caption says to multiply the values by: `1`, `1000`, `1000000` and so on, as for *in thousands*, `€m` or `₹ Cr`; `None` if they say something that is not understood. The values are as written, not multiplied. |
+
+### The report
+
+It holds `tables` (how many were checked), `not_read` (the IDs of the elements that hold a table that was not), `findings` and `totals`. Each entry has its `element_id`, `page` and `bounding_box`.
 
 | A finding's field | |
 |---|---|
@@ -222,7 +256,7 @@ table = read_table(element.text, element.text_format)  # None if it cannot be re
 | `row`, `column` | The cell that states it. |
 | `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. |
 | `added` | The rows, or columns, of the values in `sum`. |
-| `why_not` | Why it was not judged. |
+| `why`, `why_not` | Why it was not judged, as a code of `table_check.Why` and as a sentence; `null` otherwise. |
 
 The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
 
