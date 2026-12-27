@@ -1,0 +1,65 @@
+// The ribbon, the one thing to remember (DESIGN.md): a band in the mark's colour
+// from a part of the page, across the fold, to what was read there.
+
+import { nothing, render, svg } from "../vendor/lit-html/lit-html.js";
+
+/**
+ * @typedef {object} Tie
+ * @property {Element} paper The page's picture.
+ * @property {[number, number, number, number]} box The part's, as fractions.
+ * @property {Element} node What was read there.
+ * @property {string} [kind] Its meaning, if it has one.
+ * @property {"now" | "hover" | "open"} how Chosen, hovered, or marked and waiting.
+ */
+
+/**
+ * @param {Element} bands The SVG over the desk.
+ * @param {Element} desk
+ * @param {Element} left The pane of the page.
+ * @param {Element} right The pane of what was read.
+ * @param {Tie[]} ties
+ */
+export function drawRibbon(bands, desk, left, right, ties) {
+  const frame = desk.getBoundingClientRect();
+  const view = left.getBoundingClientRect();
+  const words = right.getBoundingClientRect();
+  const made = ties.map(({ paper, box, node, kind, how }) => {
+    const sheet = paper.getBoundingClientRect();
+    const target = node.getBoundingClientRect();
+    const [, y0, x1, y1] = box;
+    const from = [sheet.top + y0 * sheet.height, sheet.top + y1 * sheet.height];
+    const to = [target.top, target.bottom];
+    const seenLeft = from[1] > view.top && from[0] < view.bottom;
+    const seenRight = to[1] > words.top && to[0] < words.bottom;
+    if (how === "now" ? !seenLeft && !seenRight : !seenLeft || !seenRight)
+      return nothing;
+    const clamp = (/** @type {number} */ value, /** @type {DOMRect} */ pane) =>
+      Math.min(pane.bottom, Math.max(pane.top, value)) - frame.top;
+    const [a0, a1] = from.map((value) => clamp(value, view));
+    const [b0, b1] = to.map((value) => clamp(value, words));
+    const startX = Math.min(view.right, sheet.left + x1 * sheet.width) - frame.left;
+    const [gx0, gx1] = [view.right - frame.left, words.left - frame.left];
+    const endX = Math.max(words.left, target.left) - frame.left;
+    const bend = (gx1 - gx0) * 0.55;
+    const across = (/** @type {number} */ y, /** @type {number} */ z) =>
+      `C${gx0 + bend} ${y} ${gx1 - bend} ${z} ${gx1} ${z}`;
+    const back = (/** @type {number} */ z, /** @type {number} */ y) =>
+      `C${gx1 - bend} ${z} ${gx0 + bend} ${y} ${gx0} ${y}`;
+    // Over the page's picture, which is never dark, in the page's own colours.
+    const over = Math.max(startX, Math.min(gx0, sheet.right - frame.left));
+    const open = how === "open" ? gx0 : over;
+    const body = `M${open} ${a0}H${gx0}${across(a0, b0)}H${endX}V${b1}H${gx1}${back(b1, a1)}H${open}Z`;
+    return svg`<g class=${`tie ${how === "open" ? "" : how}`} data-kind=${kind ?? nothing}>
+      <path class="body" d=${body} />
+      ${
+        over > startX && open < gx0
+          ? [
+              svg`<path class="over" d=${`M${startX} ${a0}H${over}V${a1}H${startX}Z`} />`,
+              svg`<path class="over-rim" d=${`M${startX} ${a0}H${over}M${startX} ${a1}H${over}`} />`,
+            ]
+          : nothing
+      }
+    </g>`;
+  });
+  render(svg`${made}`, /** @type {HTMLElement} */ (bands));
+}

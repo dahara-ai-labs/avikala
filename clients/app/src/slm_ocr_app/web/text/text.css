@@ -1,0 +1,211 @@
+/* What was read: set for reading, not to imitate the page. */
+
+.read {
+  font-size: var(--text-l);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+
+  p {
+    max-width: 68ch;
+    white-space: pre-wrap;
+  }
+
+  .title {
+    font-size: 1.75rem;
+    line-height: 1.14;
+    font-weight: 600;
+    letter-spacing: -0.018em;
+    text-wrap: balance;
+  }
+
+  .heading {
+    font-size: 1.25rem;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  bdi,
+  [dir] {
+    unicode-bidi: isolate;
+  }
+
+  .math {
+    font: 0.92em var(--mono);
+    white-space: pre-wrap;
+  }
+
+  pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  pre.code,
+  pre.formula {
+    font: var(--text-s) / 1.5 var(--mono);
+  }
+
+  /* A line for each row: it scrolls rather than breaks. */
+  pre.rows {
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  pre.whole {
+    font: inherit;
+    max-width: 68ch;
+  }
+
+  .why {
+    font-size: var(--text-s);
+    color: var(--ink-2);
+    margin-bottom: 4px;
+  }
+
+  .nothing {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    color: var(--ink-2);
+    font-size: var(--text-m);
+    white-space: normal;
+
+    svg.icon {
+      margin-top: 3px;
+    }
+  }
+
+  .whole-note {
+    padding: 0 12px 10px;
+    max-width: 62ch;
+    white-space: normal;
+  }
+
+  .unread {
+    height: 1.1em;
+    max-width: 34ch;
+    margin: 6px 12px;
+    background: var(--line);
+  }
+
+  .part-failed {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 14px 16px;
+    font-size: var(--text-m);
+    font-weight: 600;
+
+    .sign {
+      --kind: var(--on-field);
+      --knock: var(--field);
+    }
+  }
+}
+
+.texts {
+  padding: 0 32px 72px 12px;
+
+  .page {
+    padding: 18px 0 40px;
+  }
+
+  .folio {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    max-width: none;
+    padding: 0 12px;
+    margin-bottom: 14px;
+    white-space: normal;
+
+    strong {
+      font: 5.5rem / 0.82 var(--display);
+      letter-spacing: -0.04em;
+    }
+
+    .quiet {
+      font-size: var(--text-m);
+    }
+  }
+}
+
+.part {
+  position: relative;
+  margin: 1px 0;
+  padding: 6px 12px;
+  cursor: default;
+
+  /* The blocks of a part that holds several, such as a page read whole. */
+  & > * + * {
+    margin-top: 12px;
+  }
+
+  &.title {
+    padding-block: 10px 8px;
+  }
+
+  & + .part.section_heading {
+    margin-top: 16px;
+  }
+
+  &.caption,
+  &.footnote {
+    font-size: var(--text-m);
+  }
+
+  &.caption {
+    font-weight: 600;
+  }
+
+  &.page_header,
+  &.page_footer,
+  &.page_number {
+    font-size: var(--text-s);
+    color: var(--ink-2);
+  }
+
+  &:focus {
+    outline: 0;
+  }
+
+  &:focus-visible {
+    outline: 2.5px solid var(--ink);
+    outline-offset: -1px;
+  }
+
+  &.hover {
+    background: var(--hover);
+  }
+
+  &.chosen {
+    background: var(--hover);
+    box-shadow: inset 0 0 0 2px var(--selected);
+  }
+
+  &.chosen[data-kind="failed"],
+  &.hover[data-kind="failed"] {
+    background: none;
+    box-shadow: none;
+  }
+
+  &.chosen[data-kind="failed"] .part-failed {
+    outline: 2px solid var(--field);
+    outline-offset: 2px;
+  }
+
+  &.chosen[data-kind="failed"]:focus-visible {
+    outline: 0;
+  }
+}
+
+@media (max-width: 899px) {
+  .texts {
+    padding: 0 4px 40px;
+
+    .folio strong {
+      font-size: 3.5rem;
+    }
+  }
+}

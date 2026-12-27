@@ -1,0 +1,243 @@
+/* The page's side: the strip of small pages, the pages with their boxes, and the
+   size of the page. */
+
+.strip {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  overflow-y: auto;
+  padding: var(--s3) 0;
+  background: var(--ground);
+  scrollbar-width: none;
+}
+
+.thumb {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: 1.0625rem / 1.2 var(--display);
+  cursor: pointer;
+
+  .sheet {
+    display: block;
+    width: 50px;
+    background: #fff;
+    overflow: hidden;
+  }
+
+  img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  &:hover .sheet {
+    box-shadow: 0 0 0 2px var(--line-strong);
+  }
+
+  .signs {
+    position: absolute;
+    top: 1px;
+    right: 8px;
+
+    .sign {
+      background: var(--panel);
+      border-radius: 50%;
+      padding: 2px;
+
+      svg {
+        width: 14px;
+        height: 14px;
+      }
+    }
+  }
+
+  &[aria-current] {
+    color: var(--ink);
+
+    .sheet {
+      box-shadow: 0 0 0 3px var(--ink);
+    }
+  }
+}
+
+.paper {
+  position: relative;
+  background: #fff;
+  box-shadow: var(--paper);
+
+  & > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  & > svg.boxes {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .blank {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: 14%;
+    font: var(--head-s) / 1.2 var(--display);
+    color: #111111;
+    text-wrap: balance;
+  }
+}
+
+.pages {
+  padding: 24px 20px 76px;
+
+  .paper {
+    width: calc(100% * var(--zoom, 1));
+    margin-bottom: 24px;
+  }
+}
+
+/* The outlines, each with a shape of its own, and a white halo under it so that it
+   is seen on a dark scan as well. */
+.boxes {
+  g {
+    pointer-events: none;
+  }
+
+  rect {
+    vector-effect: non-scaling-stroke;
+  }
+
+  rect:not(.fill) {
+    fill: transparent;
+  }
+
+  .hit {
+    cursor: pointer;
+    pointer-events: all;
+  }
+
+  .halo {
+    stroke: rgb(255 255 255 / 0.9);
+  }
+
+  .edge {
+    stroke: var(--page-kind);
+  }
+
+  .edge.plain {
+    stroke: var(--page-selected);
+    stroke-width: 1;
+    opacity: 0;
+  }
+
+  g.hover .edge.plain {
+    opacity: 0.75;
+  }
+
+  g.waiting .edge.plain {
+    opacity: 0.4;
+    stroke-dasharray: 3 3;
+  }
+
+  g[data-kind="failed"] .halo {
+    stroke-width: 5;
+  }
+
+  g[data-kind="failed"] .edge {
+    stroke-width: 2.5;
+  }
+
+  .ring,
+  .ring-halo {
+    stroke: transparent;
+    stroke-width: 0;
+  }
+
+  g.chosen:not([data-kind]) .ring {
+    stroke: var(--page-selected);
+    stroke-width: 3;
+  }
+
+  g.chosen:not([data-kind]) .ring-halo {
+    stroke: #fff;
+    stroke-width: 6;
+  }
+
+  g.chosen[data-kind] .halo {
+    stroke-width: 7;
+  }
+
+  g.chosen[data-kind] .edge {
+    stroke-width: 4;
+  }
+}
+
+.pin {
+  --knock: #fff;
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin: -13px 0 0 -13px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  /* Its sign is in the page's own colour: a page is never dark. */
+  --failed: var(--page-failed);
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+.zoom {
+  position: absolute;
+  left: 20px;
+  bottom: 16px;
+  z-index: 4;
+  display: flex;
+  background: var(--raised);
+  box-shadow: var(--lift);
+
+  .button {
+    min-height: 34px;
+  }
+
+  .icon {
+    width: 34px;
+  }
+
+  .fit {
+    min-width: 60px;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (max-width: 1240px) {
+  .strip {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .pages {
+    padding: 10px 10px 64px;
+  }
+}
+
+@media (forced-colors: active) {
+  .pin {
+    forced-color-adjust: none;
+  }
+}
