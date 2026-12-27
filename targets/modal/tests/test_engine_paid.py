@@ -170,6 +170,11 @@ def _no_budget(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return {"environment": {"SLM_OCR_ENGINE_HEADERS": HEADERS}}
 
 
+def _token_nowhere(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    monkeypatch.setattr(paid.parts.cloud, "token_allowed", lambda token_id: False)
+    return {}
+
+
 def _no_headers(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return {"environment": {"SLM_OCR_MODAL_BUDGET": "30"}}
 
@@ -182,8 +187,9 @@ def _no_headers(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         (_moved, 1, "moved"),
         (_no_budget, 1, "SLM_OCR_MODAL_BUDGET"),
         (_no_headers, 2, "Modal-Key"),
+        (_token_nowhere, 1, "proxy-tokens allow"),
     ],
-    ids=["weights", "running", "moved", "budget", "headers"],
+    ids=["weights", "running", "moved", "budget", "headers", "token"],
 )
 def test_a_session_is_refused_before_anything_starts(
     paid: Paid,
@@ -196,6 +202,7 @@ def test_a_session_is_refused_before_anything_starts(
 
     assert paid.run("session", GLM, **given) == code, paid.printed
     assert said in paid.printed
+    assert engine_dry_run.HEADERS["Modal-Key"] not in paid.printed
     assert paid.built == []
     assert read_ledger(paid.ledger).sessions == []
 
@@ -592,3 +599,67 @@ def test_a_refused_file_names_the_field_and_the_facts_are_kept(
     assert facts["commit"] == COMMIT
     assert facts["client"]["architecture"]
     assert len(run["points"]) == 7
+
+
+def test_a_list_of_tokens_that_cannot_be_read_is_a_warning(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(token_id: str) -> bool:
+        raise ConnectionError("someone's workspace")
+
+    monkeypatch.setattr(paid.parts.cloud, "token_allowed", unreadable)
+
+    assert paid.run("session", GLM, "--only", "unauthorised") == 0, paid.printed
+    assert "warning: whether the proxy token is allowed" in paid.printed
+    assert "workspace" not in paid.printed.split("warning:")[1].split("\n")[0]
+
+
+def _refusing(status: int) -> httpx.MockTransport:
+    answer = {"error": "invalid credentials for proxy authorization"}
+    return httpx.MockTransport(lambda request: httpx.Response(status, json=answer))
+
+
+def test_a_401_to_the_first_request_says_what_to_allow() -> None:
+    engine = Engine(
+        "http://engine.test", {"Modal-Key": "wk-secret"}, transport=_refusing(401)
+    )
+
+    with pytest.raises(ProbeError) as refused:
+        engine.stream({}, timeout=5)
+
+    assert "modal workspace proxy-tokens allow <token ID>" in str(refused.value)
+    assert "wk-secret" not in str(refused.value)
+
+
+def test_an_engine_that_refuses_the_token_ends_the_session(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(url: str, headers: Mapping[str, str]) -> Engine:
+        return Engine(url, {})
+
+    def asks(context: Context, report: Report) -> None:
+        context.ready()
+
+    _steps(monkeypatch, Step("first", 1, asks), Step("second", 1, _passes))
+
+    assert paid.run("session", GLM, connect=refused) == 1, paid.printed
+    assert paid.statuses() == {"first": "failed", "second": "not run"}
+    assert "proxy-tokens allow" in paid.record("first")["error"]
+
+
+def test_another_app_of_the_name_is_shown_and_left(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apps = paid.parts.cloud.apps
+    theirs = AppRow("ap-theirs", "slm-ocr-someone-elses", "deployed", "1")
+    monkeypatch.setattr(paid.parts.cloud, "apps", lambda: [*apps(), theirs])
+
+    assert paid.run("session", GLM, "--only", "unauthorised") == 0, paid.printed
+
+    assert f"still running: nothing of this session (slm-ocr-{GLM})" in paid.printed
+    assert "not this session's" in paid.printed
+    assert "slm-ocr-someone-elses (deployed, tasks 1)" in paid.printed
+    assert "ap-theirs" not in paid.printed
+    summary = json.loads((paid.tmp / "run/summary.json").read_text("utf-8"))
+    assert summary["still_running"] == []
+    assert len(summary["also_running"]) == 1

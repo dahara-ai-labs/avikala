@@ -201,3 +201,30 @@ def test_the_cost_is_the_month_s_metered() -> None:
 
     assert ModalCloud(summary=summary).metered(SINCE) == Decimal("1.5")
     assert months == [datetime(2027, 1, 1, tzinfo=UTC)]
+
+
+_ASK = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import app_list_cli
+from slm_ocr_modal.engine_cloud import ModalCloud
+cloud = ModalCloud()
+for token in ("wk-allowed", "wk-nowhere", "wk-unscoped", "wk-unknown"):
+    print(token, cloud.token_allowed(token))
+"""
+
+
+def test_a_token_is_looked_up_in_the_environment_with_the_pinned_client() -> None:
+    done = subprocess.run(  # noqa: S603 - fixed commands, no shell
+        [sys.executable, "-c", _ASK, str(STUB_CLI.parent)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert done.stdout.split("\n")[:4] == [
+        "wk-allowed True",
+        "wk-nowhere False",
+        "wk-unscoped True",
+        "wk-unknown False",
+    ], done.stderr

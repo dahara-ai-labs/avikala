@@ -54,6 +54,35 @@ class Stub:
         sys.stderr.write("asked: AppGetLifecycle\n")
         raise SystemExit(7)
 
+    async def WorkspaceNameLookup(  # noqa: N802
+        self, request: object
+    ) -> api_pb2.WorkspaceNameLookupResponse:
+        return api_pb2.WorkspaceNameLookupResponse(username="stand-in")
+
+    async def WorkspaceSettings(  # noqa: N802
+        self, request: object
+    ) -> api_pb2.WorkspaceSettingsResponse:
+        return api_pb2.WorkspaceSettingsResponse(default_environment_name="main")
+
+    async def WebhookTokenList(  # noqa: N802
+        self, request: object
+    ) -> api_pb2.WebhookTokenListResponse:
+        return api_pb2.WebhookTokenListResponse(
+            tokens=[
+                api_pb2.WebhookToken(token_id="wk-allowed", scoped=True),  # noqa: S106
+                api_pb2.WebhookToken(token_id="wk-nowhere", scoped=True),  # noqa: S106
+                api_pb2.WebhookToken(token_id="wk-unscoped", scoped=False),  # noqa: S106
+            ]
+        )
+
+    async def WebhookTokenListForEnvironment(  # noqa: N802
+        self, request: api_pb2.WebhookTokenListForEnvironmentRequest
+    ) -> api_pb2.WebhookTokenListResponse:
+        allowed = "wk-allowed" if request.environment_name == "main" else "wk-other"
+        return api_pb2.WebhookTokenListResponse(
+            tokens=[api_pb2.WebhookToken(token_id=allowed, scoped=True)]
+        )
+
     async def AppList(self, request: object) -> api_pb2.AppListResponse:  # noqa: N802
         return api_pb2.AppListResponse(
             apps=[
@@ -71,6 +100,8 @@ class Stub:
 
 class StubClient:
     _stub = Stub()
+    # What the client's objects ask of it before they are looked up.
+    _snapshotted = False
 
     @property
     def stub(self) -> Stub:
