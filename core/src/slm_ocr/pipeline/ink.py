@@ -324,7 +324,7 @@ def _against_the_paper(
 
 
 def line_boxes(image: Image.Image) -> list[tuple[float, float, float, float]]:
-    """The box of each line of ink on ``image``: marks side by side, taken
+    """The box of the ink of each line on ``image``: marks side by side, taken
     together, at the image's full size. Where two lines touch, they are one.
     Rules, and marks too tall to be letters, are no line's."""
     grey = image.convert("L")
@@ -355,15 +355,8 @@ def line_boxes(image: Image.Image) -> list[tuple[float, float, float, float]]:
         edge = np.full(count, max(width, height) if first else 0, dtype=np.int64)
         (np.minimum if first else np.maximum).at(edge, of, places)
         edges.append(edge if first else edge + 1)
-    # A letter's faint fringe lies just past what is taken for its ink.
-    pad = factor + 1
     return [
-        (
-            float(max(x0 - pad, 0)),
-            float(max(y0 - pad, 0)),
-            float(min(x1 + pad, width)),
-            float(min(y1 + pad, height)),
-        )
+        (float(x0), float(y0), float(x1), float(y1))
         for x0, y0, x1, y1, ink_in in zip(*edges, area, strict=True)
         if ink_in >= _LEAST_OF_A_LINE
     ]

@@ -363,7 +363,16 @@ def written(
     boxes: list[Box] = []
     for place in at:
         draw.text(place, words, font=font, fill="black")
-        boxes.append(draw.textbbox(place, words, font=font))
+        x0, y0, x1, y1 = (int(side) for side in draw.textbbox(place, words, font=font))
+        # The box of what is dark enough to be ink, without the faint fringe.
+        found = (
+            image.convert("L")
+            .crop((x0, y0, x1, y1))
+            .point([255 if value < 207 else 0 for value in range(256)])
+            .getbbox()
+        )
+        assert found is not None
+        boxes.append((x0 + found[0], y0 + found[1], x0 + found[2], y0 + found[3]))
     return image, boxes
 
 

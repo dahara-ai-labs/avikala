@@ -116,8 +116,13 @@ _LEAST_IN_LONG_LINES = 300
 _CAPTION_LABELS = frozenset({"figure_title", "vision_footnote"})
 _KEPT_IN_A_PAGE = _CAPTION_LABELS | {"table"}
 
-# A line is a region's own where this much of it lies in the region's box.
-_OF_A_LINE = 0.9
+# A line is another region's where this much of it lies in that region's box,
+# and belongs to what gave way to a picture where this much of it lay there.
+_OF_A_LINE, _OF_WHAT_GAVE_WAY = 0.9, 0.5
+
+# A letter's faint fringe lies just past what is taken for its ink: the pixels
+# added around a line that is kept in a crop or painted out of it.
+_FRINGE = 3
 
 # A caption beside a picture is no farther from it than this share of the page's
 # height, and lies across at least half of its own width.
@@ -251,10 +256,20 @@ def _cuts(crop: Box, line: Box, box: Box) -> bool:
     )
 
 
+def _padded(line: Box) -> Box:
+    return (
+        line[0] - _FRINGE,
+        line[1] - _FRINGE,
+        line[2] + _FRINGE,
+        line[3] + _FRINGE,
+    )
+
+
 def _whole_lines(region: Region, lines: Sequence[Box], margin: int) -> Region:
     """``region``, a picture that something gave way to or that holds a region
     read on its own, with its crop grown so that it cuts no line of its own, and
-    with the lines that it leaves out.
+    with the lines that it leaves out. ``lines`` are the boxes of the page's
+    lines of ink.
 
     A line is another region's where nearly all of it lies in that region's box,
     and the picture's own otherwise. The crop grows to hold each of its own lines
@@ -275,13 +290,14 @@ def _whole_lines(region: Region, lines: Sequence[Box], margin: int) -> Region:
     wanted = [
         line
         for line in own
-        if any(_meets(line, box) for box in region.taken) and not _within(line, shown)
+        if not _within(line, shown)
+        and any(inside(line, box) >= _OF_WHAT_GAVE_WAY for box in region.taken)
     ]
-    extent = _around((shown, *wanted))
+    extent = _around((shown, *map(_padded, wanted)))
     while cut := [line for line in own if _cuts(extent, line, shown)]:
-        extent = _around((extent, *cut))
+        extent = _around((extent, *map(_padded, cut)))
     blank = tuple(
-        line
+        _padded(line)
         for line in theirs
         if _meets(line, extent)
         and (
@@ -291,7 +307,7 @@ def _whole_lines(region: Region, lines: Sequence[Box], margin: int) -> Region:
                 and any(_within(line, box, 1) for box in region.apart)
             )
         )
-        and not any(_meets(line, mine) for mine in own)
+        and not any(_meets(_padded(line), mine) for mine in own)
     )
     taken = () if extent == shown else (extent,)
     return replace(region, taken=taken, apart=(), blank=blank)
