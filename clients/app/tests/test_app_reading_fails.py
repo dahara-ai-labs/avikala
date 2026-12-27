@@ -106,6 +106,33 @@ def test_what_is_read_is_shown_as_it_comes(tmp_path: Path) -> None:
     assert changed == [1, 2]
 
 
+def test_an_element_ends_as_the_type_it_was_done_with(tmp_path: Path) -> None:
+    """What layout calls a part is not yet what it is: a photographed page is laid
+    out as a picture and done as text, as its answer says."""
+    go = tmp_path / "go"
+    steps = [
+        {"open": True},
+        {"lay": 1, "parts": 1, "type": "figure"},
+        {"gate": str(go)},
+        {"read": 1, "part": 1, "type": "other"},
+        {"done": 1},
+        {"finish": True},
+    ]
+
+    with running(command=_COMMAND) as app:
+        id_ = taken(app, scripted(steps))
+        until(app, id_, lambda one: page_states(one) == ["reading"])
+        [waiting] = page(app, id_, 1)["elements"]
+        go.touch()
+        ended = read(app, id_)
+        [done] = page(app, id_, 1)["elements"]
+
+    assert waiting["status"] == "waiting"
+    assert ended["state"] == "finished"
+    assert (done["type"], done["status"]) == ("other", "succeeded")
+    assert done["blocks"] == [{"kind": "text", "runs": [{"text": "Part 1 of page 1."}]}]
+
+
 def test_a_reading_that_ends_before_it_read_anything_keeps_what_was_there(
     tmp_path: Path,
 ) -> None:

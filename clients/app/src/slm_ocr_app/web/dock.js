@@ -96,8 +96,10 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live
           : element.blocks.length === 0
             ? "Nothing was read here."
             : "No problem found here.";
+  // What a part is, is known once it is read.
+  const kind = element.status === "waiting" ? "Part" : TYPES[kindOfType(element)];
   return html`<div class="head">
-      <h2>${whole ? "Page" : TYPES[kindOfType(element)]}</h2>
+      <h2>${whole ? "Page" : kind}</h2>
       <span class="quiet">page ${page}</span>
     </div>
     <p class="quiet">${said}</p>

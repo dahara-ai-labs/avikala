@@ -325,6 +325,39 @@ def test_what_is_looked_at_does_not_move_as_text_arrives(
         assert abs(after[1] - before[1]) <= 2, (before, after)
 
 
+def test_a_part_that_is_waiting_is_not_said_to_be_anything(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """What layout calls it is not yet what it is: laid out as a picture, it may
+    be done as text."""
+    go = tmp_path / "go"
+    steps = [
+        {"open": True},
+        {"lay": 1, "parts": 1, "type": "figure"},
+        {"gate": str(go)},
+        {"read": 1, "part": 1, "type": "other"},
+        {"done": 1},
+        {"finish": True},
+    ]
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("photograph.pdf", scripted(steps)))
+        part = page.locator('.part[data-page="1"]')
+        expect(part).to_have_attribute("aria-label", "Part, page 1, not read yet")
+        assert "figure" not in (part.get_attribute("class") or "")
+        part.click()
+        expect(dock_heading(page)).to_have_text("Part")
+        expect(page.locator(".dock")).to_contain_text("Not read yet.")
+
+        go.touch()
+
+        expect(part).to_have_attribute("aria-label", "Other text, page 1")
+        expect(part).to_contain_text("Part 1 of page 1.")
+        expect(dock_heading(page)).to_have_text("Other text")
+    assert tab.errors == []
+
+
 def test_one_document_waits_for_another_and_says_so(
     open_tab: Open, browser_name: str, tmp_path: Path
 ) -> None:

@@ -8,6 +8,7 @@ The steps, one after another:
 ``{"open": true}``             the document was opened
 ``{"lay": 1, "parts": 3}``     page 1 has three parts, ``p1-1`` to ``p1-3``
 ``{"read": 1, "part": 2}``     the second is read; with ``"failed": true``, not
+                               (both steps take ``"type"``, else a paragraph)
 ``{"done": 1}``                page 1 is done
 ``{"finish": true}``           the result, of what was told
 ``{"replay": "statement"}``    a sample recording, page by page
@@ -209,10 +210,11 @@ def _do(step: dict[str, Any], into: Reading, parts: dict[int, int]) -> None:
             into.tell(reading.Opened(pages=into.pages))
         case {"lay": int(page), "parts": int(count)}:
             parts[page] = count
+            type_ = step.get("type", "paragraph")
             into.lay(
                 page,
                 [
-                    {"id": f"p{page}-{one}", "type": "paragraph", "box": _box(one)}
+                    {"id": f"p{page}-{one}", "type": type_, "box": _box(one)}
                     for one in range(1, count + 1)
                 ],
             )
@@ -224,7 +226,7 @@ def _do(step: dict[str, Any], into: Reading, parts: dict[int, int]) -> None:
             )
             into.element(
                 id=f"p{page}-{part}",
-                type="paragraph",
+                type=step.get("type", "paragraph"),
                 page=page,
                 bounding_box=_box(part),
                 **said,

@@ -116,17 +116,22 @@ function content(element, live) {
  * @param {Choosing} choosing
  */
 function part(page, at, element, choosing) {
-  const type = kindOfType(element);
+  // What a part is, is known once it is read: until then only its place is.
+  const waiting = element.status === "waiting";
+  const type = waiting ? undefined : kindOfType(element);
   const failed = element.status === "failed";
+  let name = `${type ? TYPES[type] : "Part"}, page ${page}`;
+  if (waiting) name += choosing.live ? ", not read yet" : ", not read";
+  else if (failed) name += ", not read";
   const classes = [
     "part",
-    type,
+    type ?? "",
     choosing.chosen(at) ? "chosen" : "",
     choosing.hovered(at) ? "hover" : "",
     choosing.fresh?.(at) ? "fresh" : "",
   ].join(" ");
   return html`<div class=${classes} role="group" tabindex=${choosing.stop === at ? "0" : "-1"}
-    aria-label=${`${TYPES[type]}, page ${page}${failed ? ", not read" : ""}`}
+    aria-label=${name}
     aria-current=${choosing.chosen(at) ? "true" : nothing}
     data-page=${page} data-at=${at} data-kind=${failed ? "failed" : nothing}
     @click=${() => choosing.choose(at)}
