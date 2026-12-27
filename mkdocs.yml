@@ -32,6 +32,7 @@ exclude_docs: |
 nav:
   - Home: index.md
   - The pipeline: pipeline.md
+  - Checking the tables: table-check.md
   - Kubernetes target:
       - kubernetes.md
       - api.md
