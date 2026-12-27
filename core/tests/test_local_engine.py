@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import AbstractContextManager, suppress
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -194,6 +195,8 @@ def test_on_linux_the_engine_dies_with_its_supervisor_whoever_else_is_gone(
 
     supervisor.kill()
     supervisor.wait()
+    assert supervisor.stdin is not None
+    supervisor.stdin.close()
 
     assert_ended(written)
 
@@ -377,9 +380,13 @@ def test_each_reason_there_is_no_local_engine_here(
     assert reason is not None
     assert "an Apple-silicon Mac" in reason
     assert "Linux on x86_64" in reason
-    reason = engine.unsupported(local, "glm-ocr")
+    # Files made for a computer that this is not, whatever this one is.
+    elsewhere = Local(
+        cache=local.cache, pins=replace(local.pins, platform=("Plan9", "vax"))
+    )
+    reason = engine.unsupported(elsewhere, "glm-ocr")
     assert reason is not None
-    assert "Linux on x86_64" in reason
+    assert "for Plan9 on vax only" in reason
 
     monkeypatch.setattr("platform.system", lambda: "Darwin")
     monkeypatch.setattr("platform.machine", lambda: "arm64")
