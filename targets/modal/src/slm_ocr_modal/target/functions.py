@@ -105,14 +105,20 @@ def sweep_jobs(
     clock: Callable[[], datetime] = _now,
 ) -> None:
     """Delete the expired jobs, and, from the session's deadline on, stop the
-    app: one that is deployed outlives a launcher that dies (C181)."""
+    app, whether or not the jobs could be swept: one that is deployed outlives a
+    launcher that dies (C181)."""
     logs.configure()
     options = Options.from_env(environ)
     store = Store(jobs_dictionary(options.jobs_dict), clock=clock)
     delivery = ModalDelivery(parse) if calls is None else ModalDelivery(parse, calls)
-    sweep(store, delivery)
-    if clock() < options.stop_at:
-        return
+    try:
+        sweep(store, delivery)
+    finally:
+        if clock() >= options.stop_at:
+            _stop(stop_app)
+
+
+def _stop(stop_app: Callable[[], object]) -> None:
     _logger.warning("the session's deadline has passed: stopping the app")
     try:
         stop_app()

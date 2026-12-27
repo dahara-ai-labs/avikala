@@ -41,11 +41,11 @@ WHEELS_DIR = "/wheels"
 PACKAGES = ("slm-ocr", "slm-ocr-worker", "slm-ocr-modal")
 """The workspace's packages in the target's image."""
 
-# The checkout, where these are read from to build an image. In a container,
-# which builds none, the paths name nothing.
-_CHECKOUT = Path(__file__).resolve().parent.parent.parent.parent.parent.parent
-REQUIREMENTS = _CHECKOUT / "targets" / "modal" / "requirements.txt"
-SIMULATOR_CONFIG_SOURCE = _CHECKOUT / "simulator" / "config.yaml"
+# The checkout, or a session's export of its commit, where these are read from to
+# build an image. In a container, which builds none, the paths name nothing.
+CHECKOUT = Path(__file__).resolve().parent.parent.parent.parent.parent.parent
+REQUIREMENTS = CHECKOUT / "targets" / "modal" / "requirements.txt"
+SIMULATOR_CONFIG_SOURCE = CHECKOUT / "simulator" / "config.yaml"
 
 EXPORT = (
     "uv",
@@ -85,7 +85,7 @@ class _Images(Protocol):
 def export_requirements() -> str:
     """The export of ``uv.lock`` that ``requirements.txt`` holds."""
     done = subprocess.run(  # noqa: S603 - a fixed command
-        EXPORT, cwd=_CHECKOUT, capture_output=True, text=True, check=True
+        EXPORT, cwd=CHECKOUT, capture_output=True, text=True, check=True
     )
     return done.stdout
 
@@ -104,7 +104,7 @@ def build_wheels(directory: Path) -> tuple[Path, ...]:
                 "--out-dir",
                 str(directory),
             ],
-            cwd=_CHECKOUT,
+            cwd=CHECKOUT,
             check=True,
         )
     return tuple(sorted(directory.glob("*.whl")))

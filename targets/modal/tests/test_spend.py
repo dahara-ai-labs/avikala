@@ -39,7 +39,7 @@ def summary(cycle: datetime) -> Summary:
 
 
 def no_summary(cycle: datetime) -> Summary:
-    raise PermissionError("billing is not in this plan")
+    raise PermissionError("billing of someone's workspace")
 
 
 def rates() -> str:
@@ -130,16 +130,18 @@ def test_a_failed_billing_read_says_the_guard_would_refuse(
     modal_spend: Callable[..., Run],
 ) -> None:
     def no_rates() -> str:
-        raise PermissionError("rates are not in this plan")
+        raise ConnectionError("rates of someone's workspace")
 
     modal_spend("--create-ledger")
 
     run = modal_spend(billing=no_summary, modal_rates=no_rates)
 
     assert run.status == 1
-    assert "would refuse" in run.output
-    assert "billing is not in this plan" in run.output
-    assert "rates are not in this plan" in run.output
+    assert "would refuse every session: PermissionError" in run.output
+    assert "billing summary could not be read: PermissionError" in run.output
+    assert "rates could not be read: ConnectionError" in run.output
+    # What the client answers can name the workspace.
+    assert "someone" not in run.output
 
 
 def test_with_the_ledger_reader_it_asks_modal_nothing(
