@@ -846,7 +846,9 @@ def test_a_cell_and_an_added_row_of_an_opened_table_are_saved_and_applied(
 def test_the_parts_of_a_page_read_whole_are_corrected_each_on_its_own(
     tmp_path: Path,
 ) -> None:
-    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text=_WHOLE)
+    whole = element(
+        1, type="other", bounding_box=[0, 0, 1, 1], text=_WHOLE, text_format="markdown"
+    )
 
     made = _saved_and_applied(
         tmp_path,
@@ -888,7 +890,13 @@ def test_the_parts_of_a_page_read_whole_are_corrected_each_on_its_own(
 def test_a_page_read_whole_that_is_one_heading_is_corrected_without_its_mark(
     tmp_path: Path,
 ) -> None:
-    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text="# At \\(r\\)")
+    whole = element(
+        1,
+        type="other",
+        bounding_box=[0, 0, 1, 1],
+        text="# At \\(r\\)",
+        text_format="markdown",
+    )
 
     made = _saved_and_applied(
         tmp_path, [whole], change("p1-1", "At \\(r\\)", "At \\(s\\)")
@@ -931,3 +939,24 @@ def test_a_cell_past_what_the_browser_draws_is_corrected(tmp_path: Path) -> None
     (block,) = made.pages[0].elements[0].blocks
     assert _texts(block)[2_000, 2] == "7"
     assert _texts(block)[2_001, 1] == "last"
+
+
+def test_a_displayed_formula_in_brackets_is_corrected_with_them(tmp_path: Path) -> None:
+    """Shown as a text of one run of math, which keeps its source."""
+    whole = element(
+        1,
+        type="other",
+        bounding_box=[0, 0, 1, 1],
+        text="Then:\n\n\\[ a + b \\]",
+        text_format="markdown",
+    )
+    entry = {
+        **change("p1-1", "\\[ a + b \\]", "\\[ a - b \\]"),
+        "place": {"element": "p1-1", "block": 2},
+    }
+
+    made = _saved_and_applied(tmp_path, [whole], entry)
+
+    _, formula = made.pages[0].elements[0].blocks
+    assert isinstance(formula, TextBlock)
+    assert formula.written() == "\\[ a - b \\]"
