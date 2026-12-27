@@ -498,3 +498,24 @@ async def test_a_box_kept_in_a_page_that_runs_into_the_next_line_halves_none(
     fates = [whole(page_crop, image, line) for line in lines]
     assert fates[1:3] == ["painted", "painted"]
     assert fates[:1] + fates[3:] == ["kept"] * 8
+
+
+@pytest.mark.parametrize("profile", ["glm-ocr", "paddleocr-vl-1.8"])
+async def test_a_line_that_the_grown_edge_would_cut_is_held_too(
+    profile: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    size = (1654, 2339)
+    picture: Box = (100, 300, 1550, 2000)
+    # A block that sticks out below, and beside it a line that no region holds,
+    # a little lower than the block's last: the grown edge would go through it.
+    block_at = [(200.0, 1855.0 + 50 * n) for n in range(4)]
+    beside_at = [(1100.0, 2020.0)]
+    middle = [(200.0, 700.0 + 60 * n) for n in range(10)]
+    image, lines = written(size, [*block_at, *beside_at, *middle], "Total due: 42.")
+    block = union(*lines[:4])
+    sent = Sent(monkeypatch)
+
+    await parse_image(image, [("image", picture), ("text", block)], profile)
+
+    (crop,) = sent.crops
+    assert [whole(crop, image, line) for line in lines] == ["kept"] * len(lines)
