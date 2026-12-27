@@ -53,7 +53,7 @@ Decision IDs (D12, …) refer to [`plans/01-decisions.md`](01-decisions.md), def
 | 10.11 The chart and page for many systems | — | No | **Now** | 10.2 |
 | 10.12 Start each recogniser on the GPU | — | GPU, about $3.99 (ceiling $11.12) | February | 10.3, 10.4; milestones 4 and 5 |
 | 10.13 Start each toolkit on the GPU | — | GPU, about $4.92 (ceiling $13.75) | March | 10.5–10.7c; milestone 5 |
-| 10.14 The recognisers on vLLM | — | GPU, about $12.83 (ceiling $32.99) | February | 10.9, 10.10, 10.12; milestone 11's 11.8 and 11.9 |
+| 10.14 The recognisers on vLLM | — | GPU, about $12.83 (ceiling $32.99) | February | 10.9, 10.10, 10.12; milestone 11's 11.6b, 11.8 and 11.9 |
 | 10.15 GLM-OCR and PaddleOCR-VL on SGLang | — | GPU, about $3.16 (ceiling $8.25) | April | 10.14; 4.7 having shown SGLang on this GPU |
 | 10.16 The toolkits | — | GPU, about $16.14 (ceiling $41.24) | March | 10.13, 10.14 |
 | 10.17 The hosted services' adapters | — | No | Only if question 4 is answered that way | 10.2, 10.9 |
@@ -233,25 +233,25 @@ C191–C217, from the block C191–C230. Questions 2, 3, 4 and 7 would change se
 
 ### Month by month, with milestone 11
 
-Both milestones draw on the same $25 a month. Milestone 11's figures are those of its own draft, which plans $14.30.
+Both milestones draw on the same $25 a month. Milestone 11's figures are those of its own [breakdown](https://github.com/daharalabs/slm-ocr-pipeline/pull/235), which plans $17.57.
 
 | Month | Before both | Milestone 10 | Milestone 11 | Planned in all |
 |---|---|---|---|---|
 | January | Milestones 4, 5, 6 and 12: $2.43 + $5.18 + $1.18 + $0.16 = $8.95 | — | — | $8.95 |
-| February | 6.8 and 12.7, if January had no room: $1.01 | 10.12 and 10.14: $16.82 | **First:** 11.8, $2.40, and 11.9, $1.16. Then 11.7, $0.68 | $21.06, or $22.07 |
+| February | 6.8 and 12.7, if January had no room: $1.01 | 10.12 and 10.14: $16.82 | **First:** 11.8, $2.40, and 11.9, $1.16. Then 11.7, $0.68, only if its free test, 11.2, passes | $20.38; with 11.7 $21.06; with January's leftovers too $22.07 |
 | March | — | 10.13 and 10.16: $21.05 | — | $21.05 |
-| April | — | 10.15: $3.16; then overruns and Tier 2 | 11.10, $2.54; 11.12, $0.85; 11.11, $1.68; two techniques, $5.00 | $13.22, and $11.78 free |
+| April | — | 10.15: $3.16; then overruns and Tier 2 | 11.10, $2.54; 11.12, $1.27; a scored run if one of them changes a default, $1.42; 11.11, $1.95; two techniques, $6.15 | $16.49, and $8.51 free |
 
-- **Will the guard allow it?** It counts a session at its full ceiling until 24 hours after its end. Worked through session by session at the planned costs, February takes two or three days of sessions, March two and April one before the techniques, and no month is refused.
+- **Will the guard allow it?** It counts a session at its full ceiling until 24 hours after its end. Worked through session by session at the planned costs, February takes two or three days of sessions, March two and April three with the techniques, and no month is refused.
 - **What January leaves.** $16.05 if everything goes to plan; nothing if milestones 4, 5 and 6 run to their ceilings, which come to $28.27 alone and push 6.8 into February. If at least $6 is free once those milestones' sessions are done, 10.12 may use it.
 - **If everything runs at half the assumed speed**, this milestone costs about $71 instead of $41. It then fills February, March and April, and most of milestone 11 moves to May.
 
 **Clashes with milestone 11, and how they are settled**
 
-- **11.8 (batching) and 11.9 (concurrency) come before 10.14**, so that our figures describe the settings we ship. They delay it by a day or two. They need pages to test with that are not scored anywhere: 10.8 finds those first (C197).
+- **11.8 (batching) and 11.9 (concurrency) come before 10.14**, so that our figures describe the settings we ship. They delay it by a day or two. They need pages to test with that are not scored anywhere: 10.8 finds those first, about 300 (C197).
 - **11.10 (multi-token prediction) and 11.12 (caches) come after 10.16.** February and March have no safe room for them. If one of them changes a default, our pipeline with GLM-OCR is timed again on all 1,651 pages ($1.51), and the chart takes the new point.
-- **11.11** needs our pipeline's scored run with GLM-OCR, which 10.14 makes (C204).
-- **11.7** has a session of its own in February. Nothing in this milestone waits for milestone 11's digital-page path (C200).
+- **11.11** needs our pipeline's scored run with GLM-OCR, which 10.14 makes (C204). Its crop-scale setting, 11.6b, spends nothing and is merged after 5.11 and before 10.14, so that both runs come from the same code.
+- **11.7** runs in February only if milestone 11's free test of the digital-page path, 11.2, passes. The path may be dropped, and nothing in this milestone waits for it (C200).
 - **When a month is short**, this milestone's OmniDocBench runs come first, then 11.8 and 11.9, then the rest; what is cut here follows C217.
 
 **Going faster.** The compute costs the same; what changes is how much of it falls outside the free credit. With the guard at 50, which lets $45 through, February would hold 10.12–10.14, 10.16, milestone 11's three February runs and January's leftovers: $43.13, of which about $13 is beyond the $30 credit. SGLang would wait for March. Above that, D16's $50 would have to change.
@@ -412,7 +412,7 @@ Spends nothing. Needs 10.5.
 Spends nothing. Needs question 6.
 
 **Do**
-- **First, and needed by milestone 11's 11.8:** about 100 other pages for speed tests (C197), under the same licence and personal-data rules, listed with their sources and SHA-256 and not committed. They have no tests, and none comes from a document of the set or from a benchmark.
+- **First, and needed by milestone 11's 11.8 and 11.9:** about 300 other pages for speed tests (C197), under the same licence and personal-data rules, listed with their sources and SHA-256 and not committed. They have no tests, and none comes from a document of the set or from a benchmark.
 - A list of about 60 documents by C206, with the kinds of page each is there for, shown to the owner before anything is added.
 - A script that cuts the two pages, removes metadata and attachments, makes the image-only copies, and writes the manifest.
 - `NOTICE` and a README for the set: what it is, its limits, how to report a problem with a document.
@@ -504,7 +504,7 @@ Spends GPU: planned $4.92; ceiling $13.75. Runs only after the owner approves ea
 
 ## 10.14 The recognisers on vLLM
 
-Spends GPU: planned $12.83; ceiling $32.99. Runs only after the owner approves each session. Needs 10.9, 10.10 and 10.12, and milestone 11's 11.8 and 11.9 if they are agreed.
+Spends GPU: planned $12.83; ceiling $32.99. Runs only after the owner approves each session. Needs 10.9, 10.10 and 10.12, and milestone 11's 11.6b, 11.8 and 11.9 if they are agreed.
 
 **Do**
 - Freeze our settings in a commit (C197). If 11.8 or 11.9 changed a default, also time one part with the old settings.
