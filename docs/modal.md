@@ -171,7 +171,7 @@ The command exits with 0 only once the function has answered and the app list sh
 
 ## The engines
 
-Four **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. Three have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal) and [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal); `vllm-paddleocr-vl-1.8` has not. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
+Four **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. All four have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal), [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal) and [vLLM with PaddleOCR-VL-1.8](#what-vllm-with-paddleocr-vl-18-did-on-modal). The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
@@ -298,6 +298,39 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.
 On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.50 for the session; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24.
+
+## What vLLM with PaddleOCR-VL-1.8 did on Modal
+
+From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `PaddlePaddle/PaddleOCR-VL-1.8` at `7ce6ff8e4aac449e61f6086641912161b09216ae`, one `L4`, the client on an Apple M6 with macOS 27.3.1, run as `just modal-session vllm-paddleocr-vl-1.8 --limit 60`. It ran at commit `febcb41`, a merge made on the machine that ran it and never pushed, of `ebce522` ([#307](https://github.com/daharalabs/slm-ocr-pipeline/pull/307)) and `df207b0` ([#306](https://github.com/daharalabs/slm-ocr-pipeline/pull/306)). The Markdown it returned for the fixtures is in [`results/smoke/vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-paddleocr-vl-1.8). The engine started with no flag for remote code, and the tables came back as HTML, so the [OTSL tokens](pipeline.md#tables-in-otsl) arrive with no field of a request.
+
+**The fixtures.** Four of the six parses exited 0 with valid results, the text fixtures with every word, as PDF and as PNG, in both shapes. Both parses of the scanned page failed: its 12 lines are the same, and the model repeated them until the 4,096-token limit cut the answer off. In two-stage the heading was read and the paragraph was marked `failed` (exit 3); in single-stage the page was (exit 1). Nothing of the 12 lines is kept, and nothing is silent. The profile sends temperature 0 and the token limit and no repetition penalty, and the model's `generation_config.json` sets none. [Issue #242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242#issuecomment-8130206699) proposes what to keep of such an answer.
+
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8). In seconds after the request was sent:
+
+| Compile cache | Container started | Weights loaded | Engine ready | First token |
+|---|---|---|---|---|
+| empty | 14.2 | 79.9 | 166.6 | 167.0 |
+| filled | 6.6 | 51.9 | 100.6 | 101.2 |
+| filled | 5.8 | 52.2 | 92.1 | 92.4 |
+
+The session's check of its cold starts failed for one thing: no file has the GPU as read in its container, and each says `L4 (requested; not read in the container)`. Why was not kept.
+
+**The square page at the cap** was recognised in single-stage. The engine counted 1,238 prompt tokens, and 10 for the text prompt alone, so 1,228 for the image, within 0.25 % of the 1,225 expected. With `max_tokens` 4,096 that is 5,334, inside the context of 8,192.
+
+**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 187 requests (five pictures are [not sent](pipeline.md#pictures-a-recogniser-is-not-sent)), 20.2 s in all, no request retried, nothing cut off, exit 0.
+
+A request without credentials was answered 401 and started no container, and none ran 100 s after the last request, with the app still served. Each token came with its log probability when asked, and the answer was the same.
+
+**A stop under load.** As above, three requests running and a fourth sent a few seconds after the stop began:
+
+| The stop | Requests that ran | The fourth |
+|---|---|---|
+| SIGTERM to vLLM's process | 500, "The server had an error while processing your request.", 6.0 s after | 200, 91 s after the stop, with no 303 |
+| `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 8.3 s after | the same 500, 8.3 s after |
+
+The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
+
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.29 for the session, read that day; billing can lag. The session ran under a ceiling of $1.12.
 
 ## The Modal target
 
