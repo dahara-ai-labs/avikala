@@ -1113,10 +1113,12 @@ jobs:
       matrix:
         include:
           - shard: workloads
-            select: not (test_kind_exit or test_kind_scaling or test_kind_monitoring) and not test_kind_gateway
+            select: not (test_kind_exit or test_kind_scaling or test_kind_monitoring or test_kind_mcp) and not test_kind_gateway
           - shard: scaling
-            select: test_kind_exit or test_kind_scaling or test_kind_monitoring
+            select: test_kind_exit or test_kind_scaling or test_kind_monitoring or test_kind_mcp
     env:
+      # The job makes its cluster, so a test that needs a fresh one must run.
+      SLM_OCR_REQUIRE_FRESH_CLUSTER: "1"
       # List every test, show what the passing ones print, and run this shard's.
       PYTEST_ADDOPTS: >-
         --verbose -rP -k "${{ matrix.select }}"

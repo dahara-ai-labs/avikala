@@ -19,6 +19,7 @@ import pytest
 from kind_jobs import (
     IDLE,
     api_client,
+    cool_down_and_two_polls,
     dead_letters,
     drained,
     finished_job,
@@ -58,11 +59,6 @@ def refused_nothing() -> Iterator[None]:
     reset_refusals()
     yield
     assert_no_program_was_refused()
-
-
-def _cool_down_and_two_polls(name: str) -> int:
-    spec = scaled_object(name)
-    return spec["cooldownPeriod"] + 2 * spec["pollingInterval"]
 
 
 @pytest.fixture(scope="module")
@@ -105,8 +101,8 @@ def _queue_health() -> Any:
 
 def test_a_job_starts_a_worker_and_an_engine_from_none_and_both_go_back() -> None:
     wait_until("no worker and no engine", idle, 180)
-    bound = _cool_down_and_two_polls("worker")
-    assert _cool_down_and_two_polls("engine") == bound
+    bound = cool_down_and_two_polls("worker")
+    assert cool_down_and_two_polls("engine") == bound
 
     with api_client() as client:
         began = time.monotonic()
@@ -168,7 +164,7 @@ def test_more_jobs_than_one_worker_takes_add_a_worker_and_keep_one_engine() -> N
 
 
 def test_with_the_job_store_stopped_the_replicas_stay_until_it_is_back() -> None:
-    bound = _cool_down_and_two_polls("worker")
+    bound = cool_down_and_two_polls("worker")
 
     def both_scaled() -> bool | None:
         replicas = scaled_replicas()

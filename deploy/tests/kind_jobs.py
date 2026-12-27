@@ -150,6 +150,16 @@ def repeated_pages(times: int) -> bytes:
     return written.getvalue()
 
 
+def second_page() -> bytes:
+    """The second of the two pages of text alone: under 5 KiB, and with text for
+    the pipeline to read, where the contract's one-page document is blank."""
+    writer = PdfWriter()
+    writer.add_page(PdfReader(BytesIO(two_pages())).pages[1])
+    written = BytesIO()
+    writer.write(written)
+    return written.getvalue()
+
+
 def log_lines(text: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.splitlines() if line.startswith("{")]
 
@@ -195,6 +205,31 @@ def scaled_replicas() -> dict[str, int]:
 
 def idle() -> bool | None:
     return True if scaled_replicas() == IDLE else None
+
+
+def cool_down_and_two_polls(name: str) -> int:
+    """How long KEDA may take, by its ``ScaledObject`` of that name, to take a
+    Deployment to none once nothing is left for it."""
+    spec = scaled_object(name)
+    return spec["cooldownPeriod"] + 2 * spec["pollingInterval"]
+
+
+def worker_and_engine_pods() -> list[str]:
+    """The names of the workers' and the engine's pods, those being deleted among
+    them, and said to be."""
+    selector = "--selector=app.kubernetes.io/name in (worker,engine)"
+    return [
+        found["metadata"]["name"]
+        + (" (terminating)" if "deletionTimestamp" in found["metadata"] else "")
+        for found in get("pods", IN, selector)["items"]
+    ]
+
+
+def at_rest() -> bool | None:
+    """No worker and no engine asked for, and no pod of either left."""
+    if not idle():
+        return None
+    return True if not worker_and_engine_pods() else None
 
 
 def scaled_object(name: str) -> Any:

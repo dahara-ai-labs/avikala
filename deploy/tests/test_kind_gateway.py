@@ -24,13 +24,25 @@ import time
 import uuid
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from typing import Any, cast
 
 import httpx
 import pytest
 
-from kind_jobs import drained, log_lines, one_pod, run_contract_suite, two_pages
+from gateway_support import (
+    CA,
+    GATEWAY_NAMESPACE,
+    OWNED,
+    access_log,
+    api_key,
+    bearer,
+    client,
+    forwarded,
+    proxies,
+    proxy_service,
+    traces,
+)
+from kind_jobs import drained, one_pod, run_contract_suite, two_pages
 from kind_support import (
     IN,
     apply,
@@ -58,65 +70,12 @@ from slm_kube import tools as kube_tools
 
 pytestmark = pytest.mark.kubernetes
 
-CA = kind_secrets.DIRECTORY / kind_secrets.AUTHORITY
-GATEWAY_NAMESPACE = f"--namespace={gateway.NAMESPACE}"
-_OWNED = ",".join(
-    f"{name}={value}"
-    for name, value in gateway.PROXY_LABELS.items()
-    if name.startswith("gateway.envoyproxy.io/")
-)
-
 
 @pytest.fixture(scope="module", autouse=True)
 def one_of_each(scaled_by_hand: None) -> None:
     """One API, one engine and one worker, ready, as the contract suite needs."""
     for app in ("api", "engine", "worker"):
         scale(f"deployment/{app}", 1)
-
-
-def _proxies() -> list[Any]:
-    selector = f"--selector={_OWNED}"
-    found = get("pods", GATEWAY_NAMESPACE, selector)["items"]
-    return [p for p in found if "deletionTimestamp" not in p["metadata"]]
-
-
-def _service() -> Any:
-    [service] = get("services", GATEWAY_NAMESPACE, f"--selector={_OWNED}")["items"]
-    return service
-
-
-@contextmanager
-def forwarded(port: int = 443) -> Generator[str]:
-    """The ``https`` base URL of a port forwarded to the gateway."""
-    name = f"service/{_service()['metadata']['name']}"
-    with port_forward(name, port, namespace=gateway.NAMESPACE, scheme="https") as url:
-        yield url
-
-
-def _key(name: str = "contract") -> str:
-    """The API key that ``just kind-secrets`` wrote for the client ``name``."""
-    return kind_secrets.api_key(name)
-
-
-def _bearer(key: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {key}"}
-
-
-@contextmanager
-def client(name: str | None = "contract") -> Generator[httpx.Client]:
-    """A client of the gateway that trusts the authority alone and sends the key
-    of the client ``name``, or none."""
-    trusted = ssl.create_default_context(cafile=CA)
-    with (
-        forwarded() as url,
-        httpx.Client(
-            base_url=url,
-            verify=trusted,
-            timeout=90,
-            headers=_bearer(_key(name)) if name else {},
-        ) as made,
-    ):
-        yield made
 
 
 # A job that is not there: 404 from the API means the gateway let the call by.
@@ -126,7 +85,7 @@ _NOWHERE = "/v1/jobs/no-such-job"
 def _status(gate: httpx.Client, key: str | None) -> int:
     """The status of a call of a job that is not there, with ``key``; 0 for the
     gateway's own 404, which is empty, as of a route it has lost."""
-    headers = _bearer(key) if key else {}
+    headers = bearer(key) if key else {}
     answer = gate.get(_NOWHERE, headers=headers)
     if answer.status_code == 404 and not answer.content:
         return 0
@@ -157,7 +116,7 @@ def keys_in_force(one_of_each: None) -> None:
     with client(None) as gate:
 
         def in_force() -> bool | None:
-            answers = _status(gate, None), _status(gate, _key())
+            answers = _status(gate, None), _status(gate, api_key())
             return True if answers == (401, 404) else None
 
         wait_until("the gateway to ask for a key and take one", in_force, 180)
@@ -174,7 +133,7 @@ def test_the_gateway_is_programmed_and_its_proxies_run_as_c104_says() -> None:
     accepted = {c["type"]: c["status"] for c in ancestor["conditions"]}
     assert accepted["Accepted"] == "True", ancestor
 
-    [proxy] = _proxies()
+    [proxy] = proxies()
     assert is_ready(proxy)
     assert proxy["spec"]["nodeName"] == cluster.cpu_node()
     assert gateway.PROXY_LABELS.items() <= proxy["metadata"]["labels"].items()
@@ -197,14 +156,14 @@ def test_the_gateway_is_programmed_and_its_proxies_run_as_c104_says() -> None:
     assert runtime["root"]["readonly"] is True
 
     # Its Service listens for TLS alone.
-    assert [p["port"] for p in _service()["spec"]["ports"]] == [443]
+    assert [p["port"] for p in proxy_service()["spec"]["ports"]] == [443]
 
 
 def test_the_contract_suite_passes_through_the_gateway_over_tls() -> None:
     with forwarded() as url:
         began = time.monotonic()
         # HTTPX builds its TLS context from SSL_CERT_FILE.
-        run_contract_suite(url, {"SSL_CERT_FILE": str(CA)}, key=_key())
+        run_contract_suite(url, {"SSL_CERT_FILE": str(CA)}, key=api_key())
     wait_until("the worker to finish the suite's jobs", drained, 600)
     print(f"the suite, and its jobs, took {time.monotonic() - began:.0f} s")
     assert unfinished() == (0, 0)
@@ -328,7 +287,7 @@ def test_a_client_over_its_limit_is_429_and_another_is_not() -> None:
         # More calls without a valid key, in its name, than limit-test may make.
         nameless = [
             unkeyed.get(_NOWHERE, headers=sent | {_CLIENT_HEADER: "limit-test"})
-            for sent in [{}, _bearer(api_keys.new_key())] * 4
+            for sent in [{}, bearer(api_keys.new_key())] * 4
         ]
         others: list[httpx.Response] = []
         for _ in range(4):
@@ -446,7 +405,10 @@ def _a_client_in_the_cluster() -> Generator[str]:
         namespace="default",
         nodeSelector={"slm-ocr.dev/pool": "cpu"},
         hostAliases=[
-            {"ip": _service()["spec"]["clusterIP"], "hostnames": ["api.slm-ocr.test"]}
+            {
+                "ip": proxy_service()["spec"]["clusterIP"],
+                "hostnames": ["api.slm-ocr.test"],
+            }
         ],
     )
     try:
@@ -500,7 +462,7 @@ def test_a_refused_submission_is_not_always_seen_as_refused() -> None:
             "times": 3,
         }
         for status, key in (
-            ("429", _key("limit-test")),
+            ("429", api_key("limit-test")),
             ("401", api_keys.new_key()),
         )
         for size in sizes
@@ -534,7 +496,7 @@ def test_a_refused_submission_is_not_always_seen_as_refused() -> None:
         assert len(outcomes) == 3, wrong
         assert set(outcomes) <= allowed, wrong
     # The gateway's own record: it answered each with the refusal.
-    logged = _access_log("user-agent", f"refused-{run}-", len(saw))
+    logged = access_log("user-agent", f"refused-{run}-", len(saw))
     for case in cases:
         answered = [
             str(line["response_code"])
@@ -588,12 +550,12 @@ def test_submissions_have_a_bucket_of_their_own(added: list[str]) -> None:
         with client(None) as gate, client(None) as refusing:
             began = time.monotonic()
             passed = [
-                gate.post("/v1/jobs", headers=_bearer(key), files=nothing)
+                gate.post("/v1/jobs", headers=bearer(key), files=nothing)
                 for _ in range(3)
             ]
-            fourth = refusing.post("/v1/jobs", headers=_bearer(key), files=nothing)
-            read = gate.get(_NOWHERE, headers=_bearer(key))
-            another = gate.post("/v1/jobs", headers=_bearer(_key()), files=nothing)
+            fourth = refusing.post("/v1/jobs", headers=bearer(key), files=nothing)
+            read = gate.get(_NOWHERE, headers=bearer(key))
+            another = gate.post("/v1/jobs", headers=bearer(api_key()), files=nothing)
             took = time.monotonic() - began
     finally:
         _set_submissions_limit(600)
@@ -844,7 +806,8 @@ def _held(tls: bool, rest: bytes | None) -> tuple[float, bytes]:
     until the connection is closed, and what was answered. The key is added
     here, so that no failure prints it among a function's arguments."""
     head = (
-        f"POST /echo HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {_key()}\r\n"
+        "POST /echo HTTP/1.1\r\nHost: localhost\r\n"
+        f"Authorization: Bearer {api_key()}\r\n"
     )
     trusted = ssl.create_default_context(cafile=CA)
     with forwarded() as url:
@@ -966,15 +929,15 @@ def test_a_call_without_a_valid_key_is_401_and_never_reaches_the_api(
         added.append("deleted")
         _seconds_until(gate, deleted, 404, lambda: _set_key("deleted", deleted))
         _seconds_until(gate, deleted, 401, lambda: _set_key("deleted", None))
-        contract = _key()
+        contract = api_key()
         calls: dict[str, dict[str, Any]] = {
             "no Authorization header": {},
-            "a wrong key": {"headers": _bearer(api_keys.new_key())},
+            "a wrong key": {"headers": bearer(api_keys.new_key())},
             "a key in a query parameter": {
                 "params": {"api_key": contract, "Authorization": f"Bearer {contract}"}
             },
             "a key under another header": {"headers": {"X-API-Key": contract}},
-            "a deleted key": {"headers": _bearer(deleted)},
+            "a deleted key": {"headers": bearer(deleted)},
         }
     restarts = _gateway_restarts()
     before = _api_requests()
@@ -1016,7 +979,7 @@ def test_the_api_gets_the_clients_id_and_no_authorization_header(
         name
     ]
     assert "authorization" not in dict(received)
-    assert _key(name) not in answer.text
+    assert api_key(name) not in answer.text
 
 
 def _pods_of_the_gateway_and_api() -> list[Any]:
@@ -1089,7 +1052,7 @@ def _assert_serves_nothing(gate: httpx.Client, key: str) -> None:
 def test_keys_the_gateway_cannot_use_serve_no_route(added: list[str]) -> None:
     """Without its Secret, or with one key under two clients, the gateway answers
     every call 500 and passes none on: it is never open (C133)."""
-    contract = _key()
+    contract = api_key()
     added.append("twin")
     with client(None) as gate:
         try:
@@ -1173,7 +1136,7 @@ def test_a_value_the_gateway_cannot_read_is_refused_and_revocation_holds(
         )
         assert _refused(created), created.stderr
         _seconds_until(gate, doomed, 401, lambda: _set_key("doomed", None))
-        assert _status(gate, _key()) == 404
+        assert _status(gate, api_key()) == 404
 
 
 def test_a_bad_value_stored_before_the_policy_can_be_found_and_removed(
@@ -1332,20 +1295,10 @@ def test_a_limit_the_proxies_cannot_take_is_refused_and_revocation_holds(
     assert _buckets() == [600, 600, 5]
 
 
-def _traces(key: str) -> tuple[str, ...]:
-    """The forms in which a key could be written: whole, without its prefix, and
-    in base64, as a Secret's data is."""
-    return (
-        key,
-        key.removeprefix(api_keys.PREFIX),
-        base64.b64encode(key.encode()).decode(),
-    )
-
-
 def _config_dump() -> str:
     """Envoy's dump of its configuration, from its admin port, which it opens to
     its own pod alone."""
-    [proxy] = _proxies()
+    [proxy] = proxies()
     name = f"pod/{proxy['metadata']['name']}"
     with port_forward(name, 19000, namespace=gateway.NAMESPACE) as url:
         answer = httpx.get(f"{url}/config_dump", timeout=60)
@@ -1367,29 +1320,6 @@ def _logs() -> dict[str, str]:
     return found
 
 
-def _access_log(field: str, start: str, lines: int) -> list[dict[str, Any]]:
-    """The proxy's access log's lines whose ``field`` begins with ``start``, once
-    there are ``lines`` of them: Envoy writes them every 10 s."""
-
-    def written() -> list[dict[str, Any]] | None:
-        [proxy] = _proxies()
-        said = kubectl(
-            "logs",
-            GATEWAY_NAMESPACE,
-            proxy["metadata"]["name"],
-            "--container=envoy",
-            "--tail=-1",
-        ).stdout
-        found = [
-            line
-            for line in log_lines(said)
-            if str(line.get(field, "")).startswith(start)
-        ]
-        return found if len(found) >= lines else None
-
-    return wait_until(f"{lines} lines of {start} in the access log", written, 90)
-
-
 def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
     added: list[str],
 ) -> None:
@@ -1400,8 +1330,8 @@ def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
     with client(None) as gate:
         _seconds_until(gate, canary, 404, lambda: _set_key("canary", canary))
         calls: list[tuple[int, dict[str, Any]]] = [
-            (404, {"headers": _bearer(canary)}),
-            (404, {"headers": _bearer(canary), "params": in_the_query}),
+            (404, {"headers": bearer(canary)}),
+            (404, {"headers": bearer(canary), "params": in_the_query}),
             (401, {"params": in_the_query}),
             (401, {"headers": {"X-API-Key": canary}}),
         ]
@@ -1410,23 +1340,23 @@ def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
         submitted = gate.post(
             "/v1/jobs",
             files={"document": ("document", two_pages())},
-            headers=_bearer(canary),
+            headers=bearer(canary),
             params=in_the_query,
         )
         assert submitted.status_code == 202
         dump = _config_dump()
         _seconds_until(gate, canary, 401, lambda: _set_key("canary", None))
-        assert gate.get(path, headers=_bearer(canary)).status_code == 401
+        assert gate.get(path, headers=bearer(canary)).status_code == 401
     wait_until("the worker to finish the canary's job", drained, 600)
-    keys = [canary, *(_key(name) for name in kind_secrets.CLIENTS)]
+    keys = [canary, *(api_key(name) for name in kind_secrets.CLIENTS)]
 
     # The dump holds the credentials, redacted.
     assert "api_key_auth" in dump
     assert "[redacted]" in dump
-    assert not any(trace in dump for key in keys for trace in _traces(key))
+    assert not any(trace in dump for key in keys for trace in traces(key))
 
     # The access log has each call, with its path and without its query.
-    lines = _access_log("x-envoy-origin-path", path, 5)
+    lines = access_log("x-envoy-origin-path", path, 5)
     assert {line["x-envoy-origin-path"] for line in lines} == {path}
     answered = sorted(int(line["response_code"]) for line in lines)
     assert answered == [401, 401, 401, 404, 404]
@@ -1438,7 +1368,7 @@ def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
     leaked = [
         name
         for name, text in logs.items()
-        if any(trace in text for key in keys for trace in _traces(key))
+        if any(trace in text for key in keys for trace in traces(key))
     ]
     assert leaked == []
     assert not [name for name, text in logs.items() if "api_key=" in text]
@@ -1476,7 +1406,7 @@ def _memory(node: str, status: Any) -> float:
 
 def test_the_memory_of_the_gateway_is_recorded() -> None:
     controller = _containers("--selector=control-plane=envoy-gateway")
-    proxy = _containers(f"--selector={_OWNED}")
+    proxy = _containers(f"--selector={OWNED}")
     taken = {
         name: _memory(node, status)
         for name, (node, status) in {**controller, **proxy}.items()
