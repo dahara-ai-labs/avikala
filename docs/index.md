@@ -15,4 +15,5 @@ The [repository](https://github.com/daharalabs/slm-ocr-pipeline) holds the code,
 | Let an agent parse a local file | [The MCP tool](mcp.md) |
 | Develop without a GPU | [The engine simulator](simulator.md) and [the contract suite](contract.md) |
 | Read the benchmarks | [Benchmarks](benchmarks.md) |
+| See what a reader gets wrong without saying so | [The failure set](failure-set.md) |
 | See why it is built this way | [Deviations from the reference](deviations.md) and the decision records |

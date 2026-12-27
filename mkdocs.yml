@@ -45,6 +45,7 @@ nav:
       - simulator.md
       - contract.md
   - Benchmarks: benchmarks.md
+  - The failure set: failure-set.md
   - Decisions:
       - deviations.md
       - adr/0001-two-targets-one-contract.md

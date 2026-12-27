@@ -180,6 +180,22 @@ _Avoid_: experiment, job (one request to parse one document), session (one run o
 Where a **run** keeps its pages' predictions and records, outside the repository, so that it can be resumed.
 _Avoid_: cache, work directory
 
+**Failure set**:
+Our own made pages, one to three for each kind of failure of a reader, with the right answer beside each (`docs/failure-set.md`). It is not a benchmark.
+_Avoid_: test set, corpus
+
+**Case**:
+One document of the failure set with its answer.
+_Avoid_: fixture, sample
+
+**Expectation**:
+One thing a right reading of a case does, with the place on the page it is about.
+_Avoid_: assertion, check (a **checker** judges a document before it is parsed)
+
+**Mark**:
+A part that a reading says was not read: in `result.v1`, a failed element.
+_Avoid_: flag (a command's option), warning
+
 **Result file**:
 The JSON file that records one run: what ran, on what, and what was measured (`results/README.md`).
 _Avoid_: report (the parse report is one parse's), result (what a job returns)
