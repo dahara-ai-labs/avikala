@@ -16,6 +16,7 @@ import anyio
 import httpcore
 import httpx
 import pytest
+from httpcore._backends import anyio as httpcore_anyio
 
 from mcp_authority import authority_and_server
 from mcp_calls import DOCUMENTS, FAST, Called, call, texts
@@ -38,10 +39,6 @@ _CLOSES_AFTER = 0.3
 # For a transport that answers by itself, so that nothing connects to it.
 _URL = "http://127.0.0.1:9"
 _KEY = "canary-gateway-key"
-_LIMITED_WITH_NO_TIME = (
-    "The document was not submitted, and no job was made: the perimeter limits the "
-    "rate of requests (429), and the deadline of 5 s leaves no time to try again."
-)
 _REFUSED = (
     "The target's perimeter refused the credentials (401). Check "
     "SLM_OCR_MCP_AUTH and the credential it sends. No job was made."
@@ -161,26 +158,20 @@ def test_an_answer_from_a_server_that_reads_on_is_used(
     assert texts(result) == [_REFUSED]
 
 
-@pytest.mark.parametrize("answer", [429, None])
-def test_an_answer_is_used_when_the_send_ends_by_its_time_limit(
-    tmp_path: Path, target: Memory, scheme: str, answer: int | None
+def test_a_send_that_ends_by_its_time_limit_leaves_the_outcome_unknown(
+    tmp_path: Path, target: Memory, scheme: str
 ) -> None:
-    """A server that answers, reads no more and does not close: the send stops
-    at its time limit between bytes, and the answer is still the one acted on.
-    With no answer, the outcome is unknown."""
+    """A server that answers, reads no more and does not close, which the gateway
+    never does: the send stops at its time limit between bytes, and what was
+    answered is not used."""
     _write_document(tmp_path, SIZES["10 MiB"])
-    silent = Rule("POST", status=answer, headers={"retry-after": "0"}, early=3.0)
+    silent = Rule("POST", status=429, early=3.0)
     with _refusing(target, tmp_path, scheme, silent) as (stand_in, env):
-        [result] = _parse(env, limits=Limits(write=0.5), pacing=FAST).results
+        [result] = _parse(env, limits=Limits(write=0.5)).results
 
-        attempts = len(stand_in.made("POST"))
-    if answer is None:
-        assert attempts == 1
-        [message] = texts(result)
-        assert message.startswith("The submission's outcome is unknown (WriteTimeout)")
-    else:
-        assert attempts == 2
-        assert not result.is_error, texts(result)
+        assert len(stand_in.requests) == 1
+    [message] = texts(result)
+    assert message.startswith("The submission's outcome is unknown (WriteTimeout)")
 
 
 async def _post(
@@ -209,51 +200,6 @@ def _server_for(folder: Path, scheme: str) -> tuple[Path | None, ssl.SSLContext 
     if scheme == "https":
         return authority_and_server(folder)
     return None, None
-
-
-@pytest.mark.parametrize("size", ["3 KiB", "64 KiB"])
-def test_a_small_document_gets_the_429_of_a_server_that_closes_at_once(
-    tmp_path: Path, target: Memory, scheme: str, size: str
-) -> None:
-    """The answer and the reset can be in before the last writes of a small
-    request are made, so what is there has to be read before more is written.
-    Many times over, as which comes first varies."""
-    _write_document(tmp_path, SIZES[size])
-    times = 30
-    refusal = Rule(
-        "POST", status=429, headers={"retry-after": "60"}, early=0.0, times=times
-    )
-    with _refusing(target, tmp_path, scheme, refusal) as (_, env):
-        called = call(
-            {**env, "SLM_OCR_MCP_TIMEOUT": "5"},
-            *[{"file_path": "document.png"}] * times,
-        )
-
-    found = [texts(result)[0] for result in called.results]
-    assert found == [_LIMITED_WITH_NO_TIME] * times
-
-
-def test_once_a_refusal_is_in_nothing_more_is_sent(
-    tmp_path: Path, target: Memory, scheme: str
-) -> None:
-    """A server that answers on the headers and closes at once, and a body whose
-    second part is ready only after that. The part is not sent: this also shows
-    that the installed httpcore still calls what the hook puts on a stream."""
-    authority, context = _server_for(tmp_path, scheme)
-    taken: list[str] = []
-
-    async def parts() -> AsyncIterator[bytes]:
-        yield b"first"
-        await anyio.sleep(0.3)
-        yield b"second"
-        taken.append("the client went on past its second part")
-
-    with perimeter(target.url, tls=context) as stand_in:
-        stand_in.rules.append(Rule("POST", status=429, early=0.0))
-        answer = anyio.run(_post, stand_in.url, authority, parts())
-
-    assert getattr(answer, "status_code", answer) == 429
-    assert taken == []
 
 
 @pytest.mark.parametrize("answer", [401, None])
@@ -314,6 +260,7 @@ class _Flood:
 
     def __init__(self) -> None:
         self.reads = 0
+        self.written: list[int] = []
 
     async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
         await anyio.lowlevel.checkpoint()
@@ -322,6 +269,34 @@ class _Flood:
 
     async def write(self, buffer: bytes, timeout: float | None = None) -> None:
         await anyio.sleep(0.2)
+        self.written.append(len(buffer))
+
+
+async def _hooked(flood: _Flood) -> httpcore.AsyncNetworkStream:
+    stream = cast("httpcore.AsyncNetworkStream", flood)
+    await read_while_sending(
+        "connection.connect_tcp.complete", {"return_value": stream}
+    )
+    return stream
+
+
+def test_a_part_of_64_kib_or_less_is_written_with_nothing_read_beside_it() -> None:
+    """A short part is sent as it would be without the hook."""
+
+    async def scenario() -> list[int]:
+        flood = _Flood()
+        stream = await _hooked(flood)
+        reads: list[int] = []
+        for length in (1, 1 << 16, (1 << 16) + 1):
+            await stream.write(bytes(length))
+            reads.append(flood.reads)
+        assert flood.written == [1, 1 << 16, (1 << 16) + 1]
+        return reads
+
+    short, longest_short, long = anyio.run(scenario)
+
+    assert (short, longest_short) == (0, 0)
+    assert long > 0
 
 
 def test_what_is_kept_while_sending_has_a_bound() -> None:
@@ -330,12 +305,9 @@ def test_what_is_kept_while_sending_has_a_bound() -> None:
 
     async def scenario() -> tuple[int, list[int]]:
         flood = _Flood()
-        stream = cast("httpcore.AsyncNetworkStream", flood)
-        await read_while_sending(
-            "connection.connect_tcp.complete", {"return_value": stream}
-        )
+        stream = await _hooked(flood)
         for _ in range(3):
-            await stream.write(b"a piece of the request")
+            await stream.write(bytes((1 << 16) + 1))
         kept = flood.reads
         blocks: list[int] = []
         for _ in range(kept + 4):
@@ -347,6 +319,34 @@ def test_what_is_kept_while_sending_has_a_bound() -> None:
 
     assert kept == (1 << 20) // 65536
     assert blocks == list(range(1, kept + 5))
+
+
+def test_the_reads_of_a_job_go_through_a_stream_that_is_as_it_was(
+    tmp_path: Path, target: Memory, scheme: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook is for the submission alone: its connection is not kept, so the
+    job is read on one that nothing was put on."""
+    sent: list[tuple[bytes, bool]] = []
+    write = httpcore_anyio.AnyIOStream.write
+
+    async def spy(
+        self: httpcore_anyio.AnyIOStream, buffer: bytes, timeout: float | None = None
+    ) -> None:
+        hooked = "write" in vars(self) or "read" in vars(self)
+        sent.append((buffer[:4], hooked))
+        await write(self, buffer, timeout)
+
+    monkeypatch.setattr(httpcore_anyio.AnyIOStream, "write", spy)
+    _write_document(tmp_path, SIZES["3 KiB"])
+    with _refusing(target, tmp_path, scheme, Rule("PUT")) as (_, env):
+        [result] = _parse(env, pacing=FAST).results
+
+    assert not result.is_error, texts(result)
+    submitted = {hooked for start, hooked in sent if start == b"POST"}
+    read = [hooked for start, hooked in sent if start == b"GET "]
+    assert submitted == {True}
+    assert read
+    assert not any(read)
 
 
 @contextmanager
