@@ -1,6 +1,6 @@
 """The ceiling of a session (C53). The expected figures are worked by hand from
-the prices in "What it costs" of the milestone 4 breakdown: L4 $0.000206, a CPU
-core $0.0000131 and a GiB of memory $0.00000222, each a second."""
+the guard's price table of 2026-12-27: L4 $0.000206, a CPU core $0.00001314 and
+a GiB of memory $0.000002223, each a second."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -18,8 +18,8 @@ HOUR = timedelta(hours=1)
 
 
 def test_an_engine_container_for_an_hour() -> None:
-    # 3,600 x (0.000206 + 4 x 0.0000131 + 24 x 0.00000222)
-    assert session_ceiling([ENGINE], HOUR) == Decimal("1.122048")
+    # 3,600 x (0.000206 + 4 x 0.00001314 + 24 x 0.000002223)
+    assert session_ceiling([ENGINE], HOUR) == Decimal("1.1228832")
 
 
 def test_a_function_without_a_gpu() -> None:
@@ -27,25 +27,25 @@ def test_a_function_without_a_gpu() -> None:
         name="download", gpu=None, cpu_limit=2, memory_limit_mib=8192, max_containers=1
     )
 
-    # 900 x (2 x 0.0000131 + 8 x 0.00000222)
-    assert session_ceiling([download], timedelta(minutes=15)) == Decimal("0.039564")
+    # 900 x (2 x 0.00001314 + 8 x 0.000002223)
+    assert session_ceiling([download], timedelta(minutes=15)) == Decimal("0.0396576")
 
 
 @pytest.mark.parametrize(
     ("functions", "limit", "expected"),
     [
-        # Without the GPU: 3,600 x (4 x 0.0000131 + 24 x 0.00000222)
-        ([replace(ENGINE, gpu=None)], HOUR, "0.380448"),
-        # 8 cores: 1.122048 + 3,600 x 4 x 0.0000131
-        ([replace(ENGINE, cpu_limit=8)], HOUR, "1.310688"),
-        # 32 GiB: 1.122048 + 3,600 x 8 x 0.00000222
-        ([replace(ENGINE, memory_limit_mib=32_768)], HOUR, "1.185984"),
+        # Without the GPU: 3,600 x (4 x 0.00001314 + 24 x 0.000002223)
+        ([replace(ENGINE, gpu=None)], HOUR, "0.3812832"),
+        # 8 cores: 1.1228832 + 3,600 x 4 x 0.00001314
+        ([replace(ENGINE, cpu_limit=8)], HOUR, "1.3120992"),
+        # 32 GiB: 1.1228832 + 3,600 x 8 x 0.000002223
+        ([replace(ENGINE, memory_limit_mib=32_768)], HOUR, "1.1869056"),
         # Three containers
-        ([replace(ENGINE, max_containers=3)], HOUR, "3.366144"),
+        ([replace(ENGINE, max_containers=3)], HOUR, "3.3686496"),
         # Half the time
-        ([ENGINE], timedelta(minutes=30), "0.561024"),
+        ([ENGINE], timedelta(minutes=30), "0.5614416"),
         # Two functions add up
-        ([ENGINE, replace(ENGINE, name="other")], HOUR, "2.244096"),
+        ([ENGINE, replace(ENGINE, name="other")], HOUR, "2.2457664"),
     ],
     ids=["gpu", "cpu-limit", "memory-limit", "max-containers", "limit", "functions"],
 )
