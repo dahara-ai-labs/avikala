@@ -188,6 +188,10 @@ An element fails when its request to the engine fails, its answer is cut off by 
 
 A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it.
 
+## A table's line breaks
+
+A table is reduced to its table tags, and what another tag leaves is a space, but for one case: **where a line break, a `<br>` or another tag that starts a new line, or a `<sup>` or `<sub>`, stands between two digits, it is a line break** in the element's `text` and in the Markdown. `12<br>500` is two numbers, not `12 500`, and `10<sup>3</sup>` is no longer `103`. A browser shows a line break as a space, so the two look alike there; after a raised or lowered figure the difference shows, as `10 3`.
+
 ## Nothing read is a failure
 
 A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read:

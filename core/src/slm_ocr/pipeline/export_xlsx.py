@@ -64,6 +64,9 @@ _MAX_LINKS = 65_530  # To a sheet.
 
 # A double holds 15 digits exactly: a longer number stays text.
 _MAX_DIGITS = 15
+# A whole number of this many digits or more, with nothing grouping them, is an
+# account's, a phone's or a reference's number as often as an amount.
+_LONG_WHOLE = 9
 
 # Excel holds some 200 custom number formats in a workbook.
 _MAX_NUMBER_FORMATS = 190
@@ -75,7 +78,9 @@ _LINE_HEIGHT, _MAX_ROW_HEIGHT = 15, 409
 
 # The row of its sheet, from 0, in which a table starts.
 _TABLE_TOP = 5
-_MAX_FROZEN_ROWS = 10  # Of a table's heading: more would fill the screen.
+# Of the frozen rows, with the lines above the table, in points: about a third
+# of a usual screen. More would leave the rows below no room to be scrolled.
+_MAX_FROZEN_HEIGHT = 200
 _MAX_CAPTION = 200  # Of the caption at the top of a table's sheet.
 _MAX_TOP_FINDINGS = 10  # Findings named at the top of the first sheet.
 
@@ -446,12 +451,8 @@ class _Book:
             if needed > 1:
                 height = min(needed * _LINE_HEIGHT, _MAX_ROW_HEIGHT)
                 sheet.set_row(_TABLE_TOP + row, height)
-        # The whole of a merged heading stays in view.
-        extent = max(
-            (c.row + c.row_span for c in table.cells if c.row < headings), default=0
-        )
-        if 0 < extent < table.row_count and extent <= _MAX_FROZEN_ROWS:
-            sheet.freeze_panes(_TABLE_TOP + extent, 0)
+        if frozen := _frozen_rows(table, headings, lines):
+            sheet.freeze_panes(_TABLE_TOP + frozen, 0)
         self._heading_lines(sheet, numbered, table, findings)
 
     def _heading_lines(
@@ -881,6 +882,25 @@ def _widths(table: Table) -> list[int]:
     return widths
 
 
+def _frozen_rows(table: Table, headings: int, lines: Sequence[int]) -> int:
+    """How many rows of ``table`` stay in view: those of its heading, with the
+    whole of a merged cell, or as many of them as leave the rows below room.
+    ``lines`` is how many lines each row of the table takes."""
+    extent = max(
+        (c.row + c.row_span for c in table.cells if c.row < headings), default=0
+    )
+    room = _MAX_FROZEN_HEIGHT - _TABLE_TOP * _LINE_HEIGHT
+    # A row is at least a line high, so no more than these can fit.
+    for rows in range(min(extent, table.row_count - 1, room // _LINE_HEIGHT), 0, -1):
+        height = sum(
+            min(needed * _LINE_HEIGHT, _MAX_ROW_HEIGHT) for needed in lines[:rows]
+        )
+        cuts = any(c.row < rows < c.row + c.row_span for c in table.cells)
+        if height <= room and not cuts:
+            return rows
+    return 0
+
+
 def _lines(text: str, width: int) -> int:
     """The lines that ``text`` takes where ``width`` characters fit on one."""
     return sum(
@@ -922,7 +942,9 @@ def _shown(text: str, number: Number) -> tuple[float, str] | None:
 
     It stays text if it is marked ``CR`` or ``DR``, whose sign is not certain,
     ends in a footnote's mark, which a number would not show, has more digits
-    than a double holds, or is a plus sign with digits in groups
+    than a double holds, has two or more points, as an address or a date does,
+    is a whole number of nine digits or more with nothing grouping them, as an
+    account's or a phone's is, or is a plus sign with digits in groups
     parted by spaces and nothing else, as a telephone number is. The format is
     made of the digits' shape and of the signs that ``read_number`` knows, and of
     nothing else of the document.
@@ -934,6 +956,9 @@ def _shown(text: str, number: Number) -> tuple[float, str] | None:
     if sum(character.isdigit() for character in digits) > _MAX_DIGITS:
         return None
     places = number.places
+    long_whole = not places and digits.isdigit() and len(digits) >= _LONG_WHOLE
+    if long_whole or digits.count(".") >= 2:
+        return None
     whole = digits
     if places:
         whole = digits[: -places - 1] if len(digits) > places else ""

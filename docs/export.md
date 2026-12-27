@@ -20,7 +20,7 @@ In the order of the workbook:
 | Sheet | Holds |
 |---|---|
 | `Tables` | At the top, what there is to look at: each finding with a link to its cell, the first ten by name, and the number of totals that could not be judged. Then notes: whether corrections are in the tables, and what the place of a cell is. Then a row for each table: its link, page, element, box (as parts of the page), size, status, findings and caption. **A table that failed or was not read is listed with why**, never left out. |
-| `Table 1`, … | A sheet for each table that was read. Above the table: a link back, the table's number and page, its caption or first words, and its status and findings. **The table starts in row 6**: A6 is its row 1, column 1. Merged cells are merged, header rows are bold and stay in view, and long text wraps. |
+| `Table 1`, … | A sheet for each table that was read. Above the table: a link back, the table's number and page, its caption or first words, and its status and findings. **The table starts in row 6**: A6 is its row 1, column 1. Merged cells are merged, header rows are bold, and long text wraps. Header rows stay in view as far as they take no more than about a third of a screen. |
 | `Findings` | What the check found, in words: the table, the cells by their names as `Table 2, D7`, linked, the rows and columns of the table, the kind, the reason, what was found and expected. A failed element of the result is here too. |
 | `Corrections` | Only if corrections were given: each one, what was read, what the correction says was read, what was put, and whether it is in the tables. |
 | `Left out` | The text of a table's element that is not in its table, and each text too long for a cell. Empty if nothing is left out. |
@@ -47,15 +47,16 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 | `CR` or `DR` amounts | Text, with a note on `As read`: whether they count up or down is not certain. |
 | A number with a mark of a footnote, as `1,200.00*` or `1,200.00 (1)` | Text: a number would not show the mark. |
 | Leading zeros, as `000123` | Text. An identifier keeps its zeros. |
-| More than 15 digits, as a long account number | Text, as a spreadsheet would lose the last digits. |
+| A whole number of nine digits or more with nothing grouping it, as an account, phone or reference number, or more than 15 digits | Text. |
+| Two or more points, as `192.168.100.200`, and so also an amount written `1.234.567,89` | Text. An address or a date is written so. |
 | Dates, as `12.03.2024` or `2024-03-12`, and times | Text. No date is ever made. A month and year such as `12.2024` reads as a number with those digits. |
 | A plus sign with digits in groups parted by spaces, as `+49 170 123 456` | Text, as a telephone number. |
 | Percentages, as `12 %` | A number, 0.12, shown as a percentage. |
 | A heading that says `in thousands` | Numbers as printed, not multiplied. |
 
-What is still a convention and not a proof: in a column of mixed things, a `2.1` can prove the point for an amount; and a plain space in a column that does group with spaces is taken for grouping.
+What is still a convention and not a proof: in a column of mixed things, a `2.1` can prove the point for an amount; a plain space in a column that does group with spaces is taken for grouping; and **a day and month written `12.05` cannot be told from a number**, so it is one.
 
-A whole number of up to 15 digits with nothing to say it is an identifier, such as a part number, is a number: its digits are all shown, and the column can be made text if it is not one. Excel holds only so many number formats; past 190 different ones in a workbook, further cells stay text.
+A whole number of up to eight digits with nothing to say it is an identifier, such as a part number, is a number: its digits are all shown, and the column can be made text if it is not one. Excel holds only so many number formats; past 190 different ones in a workbook, further cells stay text.
 
 ## CSV
 
@@ -72,6 +73,8 @@ What is known and what was not tried: the signs are those that are widely report
 The text of a document is untrusted. In the Excel file it is written only as the text of a cell or a comment: never as a formula, never as a link, and no sheet or file is named by it. A cell that starts like a formula also carries Excel's mark for text, so that editing it does not turn it into one. The only links are those from the lists to the sheets.
 
 **Nothing is cut unsaid.** A text of more than 32,767 characters does not fit a cell of Excel: its cell says that it is left out, the `Left out` sheet and the command say where, and everything else is written. CSV files (`--tables-csv`) hold it whole. Halves of a character, which no file can hold, are written as `�`.
+
+**Long text in a cell** is whole in the cell, but a row of a spreadsheet is no higher than some 27 lines, so of a longer text only the first lines are in view until the cell is opened.
 
 **Size.** A workbook takes at most 2,000 tables, 250,000 cells, counted as rows times columns over all tables, and 20,000 lines of left-out text; CSV at most 2,000,000 cells and 200,000 such lines. Past that the message says which, and nothing of that format is written; the limit is checked before any work is done on the tables.
 

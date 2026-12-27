@@ -8,9 +8,10 @@ import time
 
 import pytest
 
+from slm_ocr.pipeline.markdown import to_markdown
 from slm_ocr.pipeline.normalisation import normalise
 from slm_ocr.pipeline.recognition import RecognitionKind
-from slm_ocr.result import ElementType, TextFormat
+from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 
 
 def normalised(
@@ -568,6 +569,38 @@ def test_a_printed_tag_takes_no_rows_with_it(name: str, attributes: str) -> None
     answer = f"<table><tr><td><{name.upper()}{attributes}>1</td><td>2</td></tr></table>"
 
     assert table(answer) == "<table><tr><td>1</td><td>2</td></tr></table>"
+
+
+@pytest.mark.parametrize(
+    ("cell", "kept"),
+    [
+        ("12<br>500", "12\n500"),
+        ("<p>12</p><p>500</p>", " 12\n500 "),
+        ("10<sup>3</sup>", "10\n3"),
+        ("3<sub>10</sub>", "3\n10"),
+        ("1,234.50<sup>1</sup>", "1,234.50\n1"),
+        # Only between two digits.
+        ("Room<br>2", "Room 2"),
+        ("m<sup>2</sup>", "m2"),
+    ],
+)
+def test_a_break_between_digits_stays_in_a_tables_text_and_markdown(
+    cell: str, kept: str
+) -> None:
+    text = table(f"<table><tr><td>{cell}</td></tr></table>")
+
+    assert text == f"<table><tr><td>{kept}</td></tr></table>"
+    element = Element(
+        id="p1-1",
+        type=ElementType.TABLE,
+        page=1,
+        bounding_box=(0, 0, 1, 1),
+        reading_order=0,
+        status=ElementStatus.SUCCEEDED,
+        text=text,
+        text_format=TextFormat.HTML,
+    )
+    assert to_markdown([element]).strip() == text
 
 
 def test_an_other_element_read_as_a_table_is_a_table() -> None:

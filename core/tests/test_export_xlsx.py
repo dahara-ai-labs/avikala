@@ -268,7 +268,9 @@ def test_a_result_without_tables_says_so() -> None:
         ("Rs. 500", 500, '"Rs." 0'),
         ("**12.50**", 12.5, "0.00"),
         ("2024", 2024, "0"),
-        ("123456789012345", 123456789012345, "0"),
+        ("12345678", 12345678, "0"),
+        ("123,456,789,012,345", 123456789012345, "#,##0"),
+        ("123456789.50", 123456789.5, "0.00"),
     ],
 )
 def test_a_certain_number_is_a_number_shown_as_it_was_printed(
@@ -290,6 +292,15 @@ def test_a_certain_number_is_a_number_shown_as_it_was_printed(
         "007",
         "0 123",
         "1234567890123456",
+        # An account's, a phone's or a reference's number as often as an amount.
+        "123456789",
+        "123456789012345",
+        "$123456789",
+        # An address, or a date or a time, as often as an amount.
+        "192.168.100.200",
+        "1.234.567,89",
+        "1.000.000",
+        "12:30:00",
         "4111 1111 1111 1111",
         "12 500",
         "(1)",
@@ -1020,6 +1031,32 @@ def test_the_frozen_rows_hold_the_whole_of_a_merged_heading() -> None:
 
     assert sheets["Table 1"].frozen == "A8"
     assert sheets["Table 2"].frozen == ""
+
+
+LONG = "A heading of many words that takes several lines. " * 12
+
+
+@pytest.mark.parametrize(
+    ("rows", "frozen"),
+    [
+        # Both rows of the heading are tall: together past a third of a screen.
+        ([[LONG, "b"], [LONG, "c"]], ""),
+        # The first fits, and the second does not.
+        ([["a", "b"], [LONG, "c"]], "A7"),
+        # A merged cell is not cut in two.
+        ([["[2x1]a", "b"], [LONG]], ""),
+        # Short rows: as many as fit.
+        ([["h", str(number)] for number in "abcdefghijkl"], "A14"),
+    ],
+)
+def test_the_frozen_rows_never_fill_the_screen(
+    rows: list[list[str]], frozen: str
+) -> None:
+    table = html(*rows, ["x", "1"], head=len(rows))
+
+    sheet = read_xlsx(to_xlsx(of_tables(table)))["Table 1"]
+
+    assert sheet.frozen == frozen
 
 
 def test_long_and_wide_text_wraps_and_stays_in_view() -> None:
