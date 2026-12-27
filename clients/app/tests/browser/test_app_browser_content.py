@@ -528,6 +528,12 @@ def test_the_lettering_of_a_figure_follows_its_picture(
 
     expect(figures).to_have_count(2)
     expect(figures.first).to_contain_text("What this picture shows was not read.")
+    # Pictures not sent to be read are no failure, and no mark.
+    for figure in (figures.first, figures.last):
+        expect(figure.locator(".part-failed")).to_have_count(0)
+        assert figure.get_attribute("data-kind") is None
+    expect(page.locator(".pin")).to_have_count(0)
+    expect(page.locator(".dock h2")).to_have_text("No problem found")
     expect(figures.last).to_contain_text(
         "Only the lettering of this chart was read, not what it shows."
     )

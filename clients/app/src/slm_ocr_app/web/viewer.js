@@ -755,9 +755,11 @@ export function openViewer({ container, id, key, send, noKey }) {
       ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
       : 0;
     if (cell.classList.contains("first")) frame.scrollLeft = 0;
+    // In whole pixels, and past the edge: WebKit would else leave a part of one.
     else if (found.left < view.left + pinned)
-      frame.scrollLeft += found.left - view.left - pinned;
-    else if (found.right > view.right) frame.scrollLeft += found.right - view.right;
+      frame.scrollLeft += Math.floor(found.left - view.left - pinned);
+    else if (found.right > view.right)
+      frame.scrollLeft += Math.ceil(found.right - view.right) + 1;
   }
 
   /** Scroll `node` to `at` of the pane's height, unless it is in sight.
