@@ -96,10 +96,10 @@ def test_the_key_reaches_the_server_in_the_one_header_alone(open_tab: Open) -> N
 
 # Each thing the shell can say, with its headline.
 _STATES = {
-    "ready": "Engine ready.",
+    "ready": "Drop a document here.",
     "no-engine": "No engine yet.",
     "not-answering": "No answer.",
-    "remote": "Engine ready.",
+    "remote": "Drop a document here.",
     "no-key": "No key here.",
     "stopped": "Stopped.",
 }
