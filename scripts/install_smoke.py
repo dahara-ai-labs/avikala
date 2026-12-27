@@ -43,7 +43,7 @@ DOCUMENT = CHECKOUT / "contracts" / "examples" / "documents" / "two-page-text.pd
 def check(passed: bool, what: str) -> None:
     if not passed:
         raise SystemExit(f"install_smoke: failed: {what}")
-    print(f"install_smoke: {what}")
+    print(f"install_smoke: {what}", flush=True)
 
 
 def read_by_the_engine(result: str) -> bool:
@@ -135,7 +135,7 @@ def main() -> None:
                 "--engine-url", f"http://{engine.HOST}:{port}",
                 "--model", "test/recogniser",
                 "--profile", "glm-ocr",
-                "--wait-ready", "30",
+                "--wait-ready", "120",
                 SLM_OCR_ENGINE_HEADERS="Authorization: Bearer key",
             )  # fmt: skip
         finally:

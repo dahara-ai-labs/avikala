@@ -1,24 +1,28 @@
 """The local engine's life, with a stand-in ``llama-server``: started, ready,
 asked, and ended, however the block is left."""
 
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
+import tarfile
 import textwrap
 import threading
 import time
 from collections.abc import Generator
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from pathlib import Path
 
 import httpx
 import pytest
 
 from local_engine_support import (
+    SERVER,
     FileServer,
     dumped,
+    engine_archive,
     file_server,
     stand_in_installed,
     stranger,
@@ -450,3 +454,48 @@ def test_the_supervisor_returns_what_a_command_that_ended_returned(
 
     os.close(write)
     assert code == 3
+
+
+def test_no_stand_in_looks_up_the_name_of_this_computer_as_it_binds(
+    served: FileServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `http.server` does, and on a macOS CI runner that takes half a minute,
+    # during which nothing listens.
+    def looked_up(name: str = "") -> str:
+        raise AssertionError("the computer's name was looked up")
+
+    monkeypatch.setattr("socket.getfqdn", looked_up)
+    with file_server(), stranger():
+        pass
+
+    program = tmp_path / "llama-server"
+    with tarfile.open(fileobj=io.BytesIO(engine_archive()), mode="r:gz") as packed:
+        member = packed.extractfile(SERVER)
+        assert member is not None
+        program.write_bytes(member.read())
+    port = engine.free_port()
+    wrapper = (
+        "import runpy, socket, sys\n"
+        "def looked_up(name=''): raise SystemExit('looked up')\n"
+        "socket.getfqdn = looked_up\n"
+        "sys.argv = sys.argv[1:]\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    running = subprocess.Popen(  # noqa: S603 - this interpreter
+        [sys.executable, "-c", wrapper, str(program), "--port", str(port)],
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            assert running.poll() is None, "the stand-in stopped"
+            with suppress(httpx.HTTPError):
+                if httpx.get(
+                    f"http://127.0.0.1:{port}/health", trust_env=False
+                ).is_success:
+                    break
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+    finally:
+        running.kill()
+        running.wait()

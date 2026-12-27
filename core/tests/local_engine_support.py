@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import platform
+import socketserver
 import sys
 import tarfile
 import threading
@@ -34,7 +35,7 @@ READ = "what the stand-in engine read"
 # The stand-in `llama-server`. What it does is chosen by STANDIN_MODE, and it
 # writes its process ID to STANDIN_PID and its command line to STANDIN_ARGS.
 _LLAMA_SERVER = r"""
-import json, os, signal, sys, time
+import json, os, signal, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 mode = os.environ.get("STANDIN_MODE", "")
@@ -98,8 +99,27 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+class Server(ThreadingHTTPServer):
+    # Without the lookup of this computer's name that `HTTPServer` makes between
+    # binding and listening, which takes half a minute on a macOS CI runner.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
 """
+
+
+class _Server(ThreadingHTTPServer):
+    """As the stand-in engine's: no lookup of this computer's name."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = (
+            str(self.server_address[0]),
+            int(self.server_address[1]),
+        )
 
 
 def archive(files: Mapping[str, bytes]) -> bytes:
@@ -156,7 +176,7 @@ def file_server() -> Generator[FileServer]:
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
 
-    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    http = _Server(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=http.serve_forever, daemon=True)
     thread.start()
     served.base_url = f"http://127.0.0.1:{http.server_address[1]}"
@@ -234,7 +254,7 @@ def stranger() -> Generator[Stranger]:
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             pass
 
-    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    http = _Server(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=http.serve_forever, daemon=True)
     thread.start()
     other.port = http.server_address[1]

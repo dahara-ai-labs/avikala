@@ -456,10 +456,12 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
         ("--engine-header", arguments.engine_header),
     ):
         if given:
-            parser.error(
-                f"--engine-url (or SLM_OCR_ENGINE_URL) is required with {flag}: "
-                "without an address, parse starts the local engine, which needs none"
+            _say(
+                "slm-ocr: without an engine's address parse starts the local engine, "
+                f"which takes no {flag}"
             )
+            # As the worker says it, which reads the same settings (C83).
+            parser.error("--engine-url (or SLM_OCR_ENGINE_URL) is required")
     name = (
         arguments.profile or os.environ.get("SLM_OCR_PROFILE") or engine.DEFAULT_PROFILE
     )

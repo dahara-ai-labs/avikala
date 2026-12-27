@@ -207,7 +207,10 @@ def test_what_belongs_to_a_given_engine_needs_its_address(
     code, out, err = run(local, capsys, *given, *SINGLE, str(document))
 
     assert (code, out) == (2, "")
-    assert f"--engine-url (or SLM_OCR_ENGINE_URL) is required with {given[0]}" in err
+    assert f"starts the local engine, which takes no {given[0]}" in err
+    assert err.splitlines()[-1].endswith(
+        "--engine-url (or SLM_OCR_ENGINE_URL) is required"
+    )
 
 
 def test_a_profile_the_local_engine_has_no_recogniser_for_is_a_usage_error(
