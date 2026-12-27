@@ -222,7 +222,7 @@ Rows and columns of a table count from 0, and those of a finding or a total from
 
 ### A table
 
-`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
+`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows`, `caption` and `left_out`, the pieces of the element's text that are in none of these. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
 
 ### A number, and a column
 

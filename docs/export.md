@@ -2,6 +2,8 @@
 
 The tables of a result go into a spreadsheet with merged cells kept, and beside them a list of where each table is and what the [check](table-check.md) found in it. It is made from a finished result, so it needs no engine.
 
+**The files have not been opened in Excel or LibreOffice.** The tests read the workbook back with a reader of their own.
+
 ```sh
 slm-ocr parse document.pdf --output result.json --tables tables.xlsx
 slm-ocr tables result.json --tables tables.xlsx --tables-csv tables/
@@ -9,7 +11,7 @@ slm-ocr tables result.json --tables tables.xlsx --tables-csv tables/
 
 `--tables` writes an Excel file and needs XlsxWriter, which the package's `excel` extra installs (`uv sync --package slm-ocr --extra excel` in a clone; a development environment has it). `--tables-csv` writes CSV files into a folder that is empty or not yet there, and needs nothing more. Both can be given.
 
-`slm-ocr tables` exits with 0 when the files are written, whatever the check found, 1 when they cannot be, and 2 for a wrong command line. With `parse`, tables that cannot be written make the exit status 1 and leave the result.
+`slm-ocr tables` exits with 0 when the files are written, whatever the check found, 1 when one cannot be, and 2 for a wrong command line. With `parse`, tables that cannot be written make the exit status 1 and leave the result. CSV is written first, and a format that cannot be written does not stop the other.
 
 ## The workbook
 
@@ -17,11 +19,16 @@ slm-ocr tables result.json --tables tables.xlsx --tables-csv tables/
 |---|---|
 | `Tables` | First, notes: whether corrections are in the tables, and what the place of a cell is. Then a row for each table: its link, page, element, box, size, status, findings and caption. **A table that failed or was not read is listed with why**, never left out. |
 | `Findings` | What the check found, in words: the table, rows and columns, the kind, the reason, what was found and expected. A failed element of the result is here too. |
-| `Corrections` | Only if corrections were given: each one, what was read, what was put, and whether it is in the tables. |
+| `Corrections` | Only if corrections were given: each one, what was read, what the correction says was read, what was put, and whether it is in the tables. |
+| `Left out` | The text of a table's element that is not in its table, and each text too long for a cell. Empty if nothing is left out. |
 | `As read` | For each cell made a number, its sheet, cell and text as read. |
 | `Table 1`, … | A sheet for each table that was read. Cell A1 is row 1, column 1 of the table. Merged cells are merged, and header rows are bold and stay in view. |
 
-A cell that a finding is about is filled, bordered and has a comment with the reason, so it is not marked by colour alone. A total that could not be judged is listed and counted, and marks nothing.
+A cell that a finding is about is filled, bordered and has a comment with the reason, so it is not marked by colour alone. A comment holds three reasons at most and says how many more the `Findings` sheet has. A total that could not be judged is listed and counted, and marks nothing.
+
+**One table of each element is read.** Whatever else the element's text holds, such as a second Markdown table, rows after a blank line, or a sentence above or below the table, is on the `Left out` sheet, the table's status is `read in part`, and the first sheet says so. Two HTML tables in one element are written as one grid, one below the other.
+
+**Right-to-left tables are not mirrored:** column 1 is at the left.
 
 **Where a cell is in the document:** the page and box of its table, with the row and column. A recogniser gives no box for each cell, so there is none.
 
@@ -45,17 +52,21 @@ A whole number of up to 15 digits with nothing to say it is an identifier, such 
 
 ## CSV
 
-The files are `tables.csv`, `table-001.csv` and so on for the tables that were read, `findings.csv`, `corrections.csv` if corrections were given, and `guarded.csv` if anything was guarded. They are UTF-8 with a byte order mark, separated by commas, with every field quoted. **Every cell is the text as read**: nothing is made a number. A merged cell's text is in its first place.
+The files are `tables.csv`, `table-001.csv` and so on for the tables that were read, `findings.csv`, `left_out.csv` if part of an element is not in its table, `corrections.csv` if corrections were given, and `guarded.csv` if anything was guarded. They are UTF-8 with a byte order mark, separated by commas, with every field quoted. **Every cell is the text as read**: nothing is made a number. A merged cell's text is in its first place.
 
 A spreadsheet that opens a CSV file guesses types: it can drop the zeros of `000123` or make `3/4` a date. To keep the text, import the columns as text, or use the Excel file.
 
-**Cells that start like a formula.** Opening a CSV file, a spreadsheet would run a cell that starts with `=`, `+`, `-`, `@`, a tab or a line break, or their full-width forms. Such a cell gets an apostrophe in front, which the spreadsheet shows. A number with a sign, as `-1,265.30`, and a lone dash are left alone. A spreadsheet set to another separator than the comma splits a cell at `;` or a tab, so an apostrophe also goes before such a sign that follows one. **This changes the data, so every cell changed is listed in `guarded.csv`**, by file, row and column, and the command says how many. The Excel file needs none of this.
+**Cells that start like a formula.** Opening a CSV file, a spreadsheet would run a cell that starts with `=`, `+`, `-`, `@`, a tab or a line break, or their full-width forms. Such a cell gets an apostrophe in front, which the spreadsheet shows, and so does one where such a sign follows only spaces or characters that show as nothing, such as a zero-width space. A number with a sign, as `-1,265.30`, and a lone dash are left alone. A spreadsheet set to another separator than the comma splits a cell at `;` or a tab, so an apostrophe also goes before such a sign that follows one. **This changes the data, so every cell changed is listed in `guarded.csv`**, by file, row and column, and the command says how many. The Excel file needs none of this.
+
+What is known and what was not tried: the signs are those that are widely reported to start a formula when a spreadsheet opens a CSV file. No CSV file was opened in any spreadsheet, so it was not tried which of them run, whether any spreadsheet looks past spaces or unseen characters, as it might when it is told to trim them, or how a given setting of separator or import splits a file. The guard takes the careful side in each.
 
 ## Safety and limits
 
 The text of a document is untrusted. In the Excel file it is written only as the text of a cell or a comment: never as a formula, never as a link, and no sheet or file is named by it. A cell that starts like a formula also carries Excel's mark for text, so that editing it does not turn it into one. The only links are those from the lists to the sheets.
 
-A file that a limit of Excel does not allow is not written, and the message names the place: above all a cell of more than 32,767 characters. Nothing is cut. CSV has no such limit. Halves of a character, which no file can hold, are written as `�`.
+**Nothing is cut unsaid.** A text of more than 32,767 characters does not fit a cell of Excel: its cell says that it is left out, the `Left out` sheet and the command say where, and everything else is written. CSV holds it whole. Halves of a character, which no file can hold, are written as `�`.
+
+**Size.** A workbook takes at most 2,000 tables and 250,000 cells, counted as rows times columns over all tables, and CSV at most 2,000,000 cells. Past that the message says which, and nothing of that format is written; the limit is checked before any work is done on the tables.
 
 A table is read within the limits of [`table_grid.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/table_grid.py); one past them is listed as not read. So are the tables inside the text of a whole page, from a single-stage recogniser.
 
@@ -71,6 +82,7 @@ files = to_csv(result)     # dict of file name to bytes
 
 fix = Correction(element_id="p1-3", row=4, column=3, read="964.50", now="874.50")
 written = to_xlsx(result, corrections=[fix])
+as_read = to_xlsx(result, corrections=[fix], apply_corrections=False)
 ```
 
 Both take a `Result`, or a list of `SheetTable`s of the caller's own, and:
@@ -78,7 +90,8 @@ Both take a `Result`, or a list of `SheetTable`s of the caller's own, and:
 | Argument | |
 |---|---|
 | `findings` | A list of `ExportFinding`, written as given. If `None`, the check runs on the tables, after the corrections, and the failed elements of a result are findings too. |
-| `corrections` | A list of `Correction`, with rows and columns counted from 1. One is put into its cell only if the cell reads as `read` or `now`; otherwise it is listed as not in the tables. |
+| `corrections` | A list of `Correction`, with rows and columns counted from 1. One is put into its cell only if the cell reads as `read`; otherwise it is refused, and listed with why. So the result, or the `SheetTable`s, hold what was read, not corrected text. |
+| `apply_corrections` | With `False`, the corrections are listed and none is put in: the tables are as read, and the file says so. |
 | `extra_sheets` | `ExtraSheet(name, rows)` of text, for a caller's own lists. A name that Excel does not take, or that is one of these sheets', is refused. |
 
 `ExportError` is raised for what cannot be written. `block` on a `SheetTable`, a finding and a correction tells apart several tables of one element.

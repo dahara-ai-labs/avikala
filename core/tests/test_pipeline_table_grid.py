@@ -196,3 +196,45 @@ def test_hostile_markup_is_read_or_refused(html: str) -> None:
     table = read_table(html, TextFormat.HTML)
 
     assert table is None or table.row_count >= 1
+
+
+@pytest.mark.parametrize(
+    ("html", "left_out"),
+    [
+        ("<table><tr><td>a</td></tr></table>", ()),
+        (
+            "<table><caption>c</caption>\n<tr>\n<td>a</td>\n</tr>\n</table>",
+            (),
+        ),
+        ("<table><tr><td>a</td></tr></table>\nIn thousands.", ("In thousands.",)),
+        (
+            "<table>before<tr>between<td>a</td>after</tr></table>",
+            ("before", "between", "after"),
+        ),
+    ],
+)
+def test_text_of_html_that_no_cell_holds_is_listed(
+    html: str, left_out: tuple[str, ...]
+) -> None:
+    assert read(html).left_out == left_out
+
+
+@pytest.mark.parametrize(
+    ("markdown", "left_out"),
+    [
+        ("| A |\n|---|\n| 1 |\n", ()),
+        ("Amounts in EUR\n\n| A |\n|---|\n| 1 |", ("Amounts in EUR",)),
+        ("| A |\n|---|\n| 1 |\n\n| 2 |\n| 3 |", ("| 2 |", "| 3 |")),
+        (
+            "| A |\n|---|\n| 1 |\n\n| B |\n|---|\n| 2 |\n  total below  ",
+            ("| B |", "|---|", "| 2 |", "total below"),
+        ),
+    ],
+)
+def test_lines_of_markdown_outside_its_first_table_are_listed(
+    markdown: str, left_out: tuple[str, ...]
+) -> None:
+    table = read_table(markdown, TextFormat.MARKDOWN)
+
+    assert table is not None
+    assert table.left_out == left_out

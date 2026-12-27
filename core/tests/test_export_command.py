@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from engine_server_support import Answer, Asked, engine_server, reads
-from export_support import failed, html, of_tables, result
+from export_support import element, failed, html, of_tables, result
 from pipeline_support import small_pdf
 from slm_ocr.pipeline import cli
 from slm_ocr.result import Result
@@ -51,7 +51,12 @@ def test_a_saved_result_gives_a_workbook_and_csv_files(
     )
 
     assert code == 0
-    assert list(read_xlsx(out.read_bytes())) == ["Tables", "Findings", "As read"]
+    assert list(read_xlsx(out.read_bytes())) == [
+        "Tables",
+        "Findings",
+        "Left out",
+        "As read",
+    ]
     assert sorted(path.name for path in folder.iterdir()) == [
         "findings.csv",
         "tables.csv",
@@ -137,26 +142,60 @@ def test_a_result_that_cannot_be_read_exits_1(
     assert not (tmp_path / "o.xlsx").exists()
 
 
-@pytest.mark.parametrize("where", ["a cell too long", "a folder that is a file"])
-def test_a_file_that_cannot_be_written_exits_1(
-    tmp_path: Path, where: str, capsys: pytest.CaptureFixture[str]
+def test_a_text_too_long_for_excel_stops_nothing_and_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     out = tmp_path / "out.xlsx"
-    if where == "a cell too long":
-        arguments = ["--tables", str(out)]
-        source = of_tables(html(["secret" * 6000]))
-    else:
-        out.write_text("")
-        arguments = ["--tables-csv", str(out)]
-        source = of_tables(SUM)
+    folder = tmp_path / "csv"
+    source = of_tables(html(["secret" * 6000]), SUM)
 
-    code = run(["tables", saved(tmp_path, source), *arguments])
+    code = run(
+        [
+            "tables",
+            saved(tmp_path, source),
+            "--tables",
+            str(out),
+            "--tables-csv",
+            str(folder),
+        ]
+    )
+
+    assert code == 0
+    assert "Table 2" in read_xlsx(out.read_bytes())
+    assert (folder / "table-001.csv").read_text("utf-8-sig").count("secret") == 6000
+    said = capsys.readouterr().err
+    assert (
+        "slm-ocr: 1 text is not in the .xlsx file: its Left out sheet lists it\n"
+        in said
+    )
+    assert "secret" not in said
+
+
+@pytest.mark.parametrize("failing", ["xlsx", "csv"])
+def test_a_format_that_cannot_be_written_does_not_stop_the_other(
+    tmp_path: Path, failing: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out.xlsx"
+    folder = tmp_path / "csv"
+    if failing == "xlsx":
+        out = tmp_path / "no" / "out.xlsx"
+    else:
+        folder.write_text("")
+
+    code = run(
+        [
+            "tables",
+            saved(tmp_path, of_tables(SUM)),
+            "--tables",
+            str(out),
+            "--tables-csv",
+            str(folder),
+        ]
+    )
 
     assert code == 1
-    said = capsys.readouterr().err
-    assert said.startswith("slm-ocr: ")
-    assert "secret" not in said
-    assert not out.exists() or out.read_text() == ""
+    assert capsys.readouterr().err.startswith("slm-ocr: ")
+    assert (folder / "tables.csv" if failing == "xlsx" else out).exists()
 
 
 @pytest.mark.parametrize("command", ["tables", "parse"])
@@ -241,3 +280,19 @@ def test_tables_that_cannot_be_written_leave_the_result(
     assert code == 1
     assert (tmp_path / "result.json").exists()
     assert "slm-ocr: " in capsys.readouterr().err
+
+
+def test_what_is_guarded_and_what_is_read_in_part_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    markdown = "| =a | =b |\n|---|---|\n| 1 | 2 |\n\nA line below."
+    source = result(element(markdown, text_format="markdown"))
+
+    code = run(
+        ["tables", saved(tmp_path, source), "--tables-csv", str(tmp_path / "csv")]
+    )
+
+    assert code == 0
+    said = capsys.readouterr().err
+    assert "slm-ocr: 2 cells of the CSV files were given an apostrophe" in said
+    assert "slm-ocr: 1 table is read in part" in said

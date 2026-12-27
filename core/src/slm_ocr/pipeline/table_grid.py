@@ -63,6 +63,11 @@ class Table:
     """The rows of the cells whose ``colspan`` ran into a cell from above. Such
     a cell ends before it: no two cells cover one place."""
 
+    left_out: tuple[str, ...] = ()
+    """The pieces of the text that are in no cell and not in the caption: lines
+    of Markdown before or after the table, a further table among them, or text of
+    HTML outside its cells."""
+
     @cached_property
     def _places(self) -> dict[tuple[int, int], Cell]:
         return {
@@ -129,6 +134,7 @@ class _Rows(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.rows: list[list[_Written]] = []
         self.caption: list[str] = []
+        self.outside: list[str] = []
         self._tables = 0
         self._in_head = False
         self._in_caption = False
@@ -182,6 +188,8 @@ class _Rows(HTMLParser):
             self.caption.append(data)
         elif self._cell is not None:
             self._pieces.append(data)
+        elif text := _SPACE.sub(" ", data).strip():
+            self.outside.append(text)
 
     def _end_cell(self) -> None:
         if self._cell is not None:
@@ -199,7 +207,9 @@ def _from_html(html: str) -> Table | None:
     parser.feed(reduce_table_html(html))
     parser.close()
     return _placed(
-        parser.rows, caption=_SPACE.sub(" ", "".join(parser.caption)).strip()
+        parser.rows,
+        caption=_SPACE.sub(" ", "".join(parser.caption)).strip(),
+        left_out=tuple(parser.outside),
     )
 
 
@@ -234,10 +244,14 @@ def _from_markdown(markdown: str) -> Table | None:
         [_Written(field, 1, 1, header=number == 0) for field in _fields(line)]
         for number, line in enumerate([lines[at], *body])
     ]
-    return _placed(rows, caption="")
+    # The line between the header and the body is the table's syntax.
+    others = [*lines[:at], *lines[at + 2 + len(body) :]]
+    return _placed(rows, caption="", left_out=tuple(filter(None, others)))
 
 
-def _placed(rows: Sequence[Sequence[_Written]], *, caption: str) -> Table | None:
+def _placed(
+    rows: Sequence[Sequence[_Written]], *, caption: str, left_out: tuple[str, ...]
+) -> Table | None:
     """The table of ``rows``, each cell in the first place of its row that no
     cell from above covers."""
     if not any(rows) or len(rows) > MAX_ROWS:
@@ -290,4 +304,5 @@ def _placed(rows: Sequence[Sequence[_Written]], *, caption: str) -> Table | None
         caption=caption,
         overhanging=tuple(overhanging),
         clipped=tuple(clipped),
+        left_out=left_out,
     )

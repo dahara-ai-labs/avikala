@@ -1,9 +1,9 @@
 """The tables of a result as an Excel file (.xlsx).
 
 ``to_xlsx`` gives the bytes of a workbook: a sheet that lists the tables, one of
-the findings, one of the corrections if any were given, a caller's further
-sheets, the text of each cell that was made a number, and a sheet for each table
-that was read, in which A1 is row 1, column 1 of the table.
+the findings, one of the corrections if any were given, one of what is left out,
+a caller's further sheets, the text of each cell that was made a number, and a
+sheet for each table that was read, in which A1 is row 1, column 1 of the table.
 
 The text of a document is untrusted. It is written only as the text of a cell or
 of a comment: never a formula or a link, and no sheet is named by it.
@@ -13,6 +13,7 @@ It needs XlsxWriter, the package's ``excel`` extra.
 
 import io
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -21,6 +22,7 @@ from xlsxwriter.format import Format
 from xlsxwriter.worksheet import Worksheet
 
 from slm_ocr.pipeline.export import (
+    LEFT_OUT,
     Correction,
     ExportError,
     ExportFinding,
@@ -30,6 +32,7 @@ from slm_ocr.pipeline.export import (
     Placed,
     Prepared,
     SheetTable,
+    area,
     prepare,
 )
 from slm_ocr.pipeline.numbers import Number
@@ -37,7 +40,19 @@ from slm_ocr.pipeline.table_grid import Cell, Table
 from slm_ocr.pipeline.tables import Certainty, column_reading, heading_rows
 from slm_ocr.result import Result
 
-_MAX_CELL_CHARACTERS = "32,767"  # XlsxWriter counts them as Excel does.
+_MAX_CELL_CHARACTERS = 32_767  # In UTF-16 units, as Excel counts them.
+_TOO_LONG = (
+    "Left out: more than 32,767 characters, which a cell of Excel does not hold. "
+    "The CSV files hold it whole."
+)
+
+# A workbook takes time and memory with its sheets and cells, and its time grows
+# with the square of its sheets.
+_MAX_TABLES = 2_000
+_MAX_AREA = 250_000  # The rows times the columns of all tables.
+
+# Reasons written in one comment; the findings sheet holds them all.
+_MAX_REASONS = 3
 _MAX_ROWS = 1_048_576
 _MAX_COLUMNS = 16_384
 _MAX_LINKS = 65_530  # To a sheet.
@@ -59,6 +74,8 @@ _INDEX = "Tables"
 _FINDINGS = "Findings"
 _CORRECTIONS = "Corrections"
 _AS_READ = "As read"
+_LEFT = "Left out"
+_STATUS_COLUMN = 9  # Of the first sheet.
 
 
 def to_xlsx(
@@ -66,25 +83,67 @@ def to_xlsx(
     findings: Sequence[ExportFinding] | None = None,
     corrections: Sequence[Correction] | None = None,
     *,
+    apply_corrections: bool = True,
     extra_sheets: Sequence[ExtraSheet] = (),
 ) -> bytes:
     """The workbook of ``source``, a result or tables of a caller's own. See
-    ``export.prepare`` for ``findings`` and ``corrections``.
+    ``export.prepare`` for ``findings``, ``corrections`` and
+    ``apply_corrections``.
 
-    Raises ``ExportError`` if it is past a limit of Excel: nothing is cut.
+    A text too long for a cell is left out and listed. Raises ``ExportError``
+    for more tables or cells than one workbook takes, and for what is past
+    another limit of Excel.
     """
-    prepared = prepare(source, findings, corrections)
+    return build_xlsx(
+        source,
+        findings,
+        corrections,
+        apply_corrections=apply_corrections,
+        extra_sheets=extra_sheets,
+    )[0]
+
+
+def build_xlsx(
+    source: Result | Sequence[SheetTable],
+    findings: Sequence[ExportFinding] | None = None,
+    corrections: Sequence[Correction] | None = None,
+    *,
+    apply_corrections: bool = True,
+    extra_sheets: Sequence[ExtraSheet] = (),
+) -> tuple[bytes, int]:
+    """``to_xlsx``, with the number of texts too long for a cell."""
+    prepared = prepare(
+        source,
+        findings,
+        corrections,
+        apply_corrections=apply_corrections,
+        refuse=_refuse,
+    )
     _check_sheets(extra_sheets)
     buffer = io.BytesIO()
     book = _Book(buffer)
     book.write(prepared, extra_sheets)
-    return buffer.getvalue()
+    return buffer.getvalue(), len(book.too_long)
+
+
+def _refuse(tables: Sequence[SheetTable]) -> None:
+    """Before any work: more than a workbook takes."""
+    for count, limit, what in (
+        (len(tables), _MAX_TABLES, "tables"),
+        (area(tables), _MAX_AREA, "cells in its tables"),
+    ):
+        if count > limit:
+            raise ExportError(
+                f"the result has more than {limit:,} {what}, which is more than "
+                "one Excel file takes; CSV takes more"
+            )
 
 
 def _check_sheets(sheets: Sequence[ExtraSheet]) -> None:
     """A further sheet has a name that Excel takes and none of ours has, and no
     more rows and columns than a sheet holds."""
-    taken = {name.lower() for name in (_INDEX, _FINDINGS, _CORRECTIONS, _AS_READ)}
+    ours = (_INDEX, _FINDINGS, _CORRECTIONS, _LEFT, _AS_READ)
+    taken = {name.lower() for name in ours}
     for sheet in sheets:
         name = sheet.name
         if (
@@ -140,6 +199,11 @@ class _Book:
         # Of the cells made numbers: the table, the cell's name, what was read
         # and what it was corrected to.
         self._as_read: list[tuple[NumberedTable, int, int, str, str]] = []
+        # The table that the cell being written is of, if it is of one.
+        self._about: NumberedTable | None = None
+        # The texts too long for a cell: their table, sheet, row and column.
+        self.too_long: list[tuple[NumberedTable | None, str, int, int]] = []
+        self._gap = 0  # The line of the first sheet for what is left out.
 
     def write(self, prepared: Prepared, extra_sheets: Sequence[ExtraSheet]) -> None:
         index = self._book.add_worksheet(_INDEX)
@@ -149,6 +213,7 @@ class _Book:
             if prepared.corrections is None
             else self._book.add_worksheet(_CORRECTIONS)
         )
+        left = self._book.add_worksheet(_LEFT)
         extras = [self._book.add_worksheet(sheet.name) for sheet in extra_sheets]
         as_read = self._book.add_worksheet(_AS_READ)
         marked: dict[int, list[Placed]] = {}
@@ -164,10 +229,12 @@ class _Book:
         if corrections is not None:
             self._corrections(corrections, prepared)
         for sheet, extra in zip(extras, extra_sheets, strict=True):
+            self._about = None
             for row, values in enumerate(extra.rows):
                 for column, value in enumerate(values):
                     self._put(sheet, row, column, value, self._plain(value))
         self._texts(as_read)
+        self._left_out(left, index, prepared)
         self._book.close()
 
     def _format(self, style: _Style) -> Format | None:
@@ -213,18 +280,20 @@ class _Book:
                 0 if format_ is None else sheet.write_blank(row, column, "", format_)
             )
         elif isinstance(value, str):
-            status = sheet.write_string(row, column, _clean(value), format_)
+            text = _clean(value)
+            # No character is more than two units.
+            if len(text) * 2 > _MAX_CELL_CHARACTERS and (
+                len(text.encode("utf-16-le")) // 2 > _MAX_CELL_CHARACTERS
+            ):
+                self.too_long.append((self._about, sheet.name, row, column))
+                text = _TOO_LONG
+            status = sheet.write_string(row, column, text, format_)
         else:
             status = sheet.write_number(row, column, value, format_)
         if status:
             raise ExportError(
-                f"{sheet.name}, row {row + 1}, column {column + 1}: "
-                + (
-                    f"more than the {_MAX_CELL_CHARACTERS} characters that a cell "
-                    "of Excel holds; CSV has no such limit"
-                    if status == -2
-                    else "past the rows or columns that a sheet of Excel holds"
-                )
+                f"{sheet.name}, row {row + 1}, column {column + 1}: past the rows "
+                "or columns that a sheet of Excel holds"
             )
 
     def _link(
@@ -276,14 +345,20 @@ class _Book:
     ) -> None:
         table = numbered.table
         assert table is not None  # noqa: S101  only a read table has a sheet
+        self._about = numbered
         headings = heading_rows(table)
         numbers = self._numbers(table)
         comments: dict[tuple[int, int], list[str]] = {}
+        more: Counter[tuple[int, int]] = Counter()
         for placed in findings:
             if placed.marks:
                 words = f"{placed.finding.kind.words}: {placed.finding.reason}"
                 for place in placed.cells:
-                    comments.setdefault(place, []).append(words)
+                    reasons = comments.setdefault(place, [])
+                    if len(reasons) < _MAX_REASONS:
+                        reasons.append(words)
+                    else:
+                        more[place] += 1
         for cell in table.cells:
             place = (cell.row, cell.column)
             read = numbered.read.get(place)
@@ -298,6 +373,8 @@ class _Book:
             )
             self._cell(sheet, cell, number[0] if number else cell.text, style)
             notes = comments.get(place, [])
+            if more[place]:
+                notes = [*notes, f"{more[place]} more: see the Findings sheet."]
             if read is not None:
                 notes = [*notes, f"Corrected by a person. It was read as: {read}"]
             if notes:
@@ -383,8 +460,10 @@ class _Book:
             )
         if not prepared.tables:
             notes.append("No table was found.")
+        self._about = None
         for row, note in enumerate(notes):
             self._put(sheet, row, 0, note)
+        self._gap = len(notes)
         top = len(notes) + 1
         self._rows(
             sheet,
@@ -408,6 +487,7 @@ class _Book:
         for row, numbered in enumerate(prepared.tables, start=top + 1):
             table = numbered.table
             source = numbered.source
+            self._about = numbered
             self._link(sheet, row, 0, numbered)
             self._list(
                 sheet,
@@ -418,11 +498,15 @@ class _Book:
                     *source.bounding_box,
                     table.row_count if table else None,
                     table.column_count if table else None,
-                    numbered.status,
+                    None,  # The status, once the caption is written.
                     _summary(marked.get(numbered.number, [])),
                     table.caption if table else None,
                 ),
             )
+            status = numbered.status
+            if long := sum(entry[0] is numbered for entry in self.too_long):
+                status += f"; {_texts_are(long)} too long for a cell: see Left out"
+            self._put(sheet, row, _STATUS_COLUMN, status)
 
     def _findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> None:
         self._rows(
@@ -444,6 +528,7 @@ class _Book:
         )
         for row, placed in enumerate(findings, start=1):
             finding = placed.finding
+            self._about = placed.table
             self._link(
                 sheet, row, 0, placed.table, placed.cells[0] if placed.cells else (0, 0)
             )
@@ -474,15 +559,17 @@ class _Book:
                 "Row",
                 "Column",
                 "Read",
+                "Said to be read",
                 "Corrected to",
                 "When",
                 "In the tables",
             ),
-            (10, 6, 12, 6, 8, 30, 30, 22, 50),
+            (10, 6, 12, 6, 8, 30, 30, 30, 22, 50),
         )
         for row, applied in enumerate(prepared.corrections or (), start=1):
             correction = applied.correction
             numbered = applied.table
+            self._about = numbered
             place = (0, 0)
             if numbered and numbered.table and correction.row and correction.column:
                 cell = numbered.table.at(correction.row - 1, correction.column - 1)
@@ -497,6 +584,7 @@ class _Book:
                     correction.element_id,
                     correction.row,
                     correction.column,
+                    applied.read,
                     correction.read,
                     correction.now,
                     correction.at,
@@ -514,12 +602,72 @@ class _Book:
         for row, (numbered, down, across, read, now) in enumerate(
             self._as_read, start=1
         ):
+            self._about = numbered
             self._link(sheet, row, 0, numbered, (down, across))
             self._list(
                 sheet,
                 row,
                 (_cell_name(down, across), numbered.source.page, read, now),
             )
+
+    def _left_out(self, sheet: Worksheet, index: Worksheet, prepared: Prepared) -> None:
+        """What of the tables' elements is in no table, and the texts that no
+        cell holds; and how many, on the first sheet."""
+        self._rows(
+            sheet, 0, ("Table", "Page", "Element", "Why", "Text"), (10, 6, 12, 60, 100)
+        )
+        pieces = [
+            (numbered, text)
+            for numbered in prepared.tables
+            if numbered.table is not None
+            for text in numbered.table.left_out
+        ]
+        for row, (numbered, text) in enumerate(pieces, start=1):
+            self._left_row(sheet, row, numbered, LEFT_OUT, text)
+        # A piece can itself be too long, and is then among these.
+        for row, (about, name, down, across) in enumerate(
+            list(self.too_long), start=len(pieces) + 1
+        ):
+            why = (
+                f"more than the {_MAX_CELL_CHARACTERS:,} characters of a cell: "
+                f"{name}, cell {_cell_name(down, across)}"
+            )
+            self._left_row(sheet, row, about, why, None)
+        said: list[str] = []
+        if pieces:
+            count = "piece of text is" if len(pieces) == 1 else "pieces of text are"
+            said.append(f"{len(pieces)} {count} not in the tables")
+        if long := len(self.too_long):
+            said.append(f"{_texts_are(long)} too long for a cell of Excel")
+        if said:
+            self._about = None
+            self._put(index, self._gap, 0, f"{'; '.join(said)}: see Left out.")
+
+    def _left_row(
+        self,
+        sheet: Worksheet,
+        row: int,
+        numbered: NumberedTable | None,
+        why: str,
+        text: str | None,
+    ) -> None:
+        self._about = numbered
+        self._link(sheet, row, 0, numbered)
+        source = numbered.source if numbered else None
+        self._list(
+            sheet,
+            row,
+            (
+                source.page if source else None,
+                source.element_id if source else None,
+                why,
+                text,
+            ),
+        )
+
+
+def _texts_are(number: int) -> str:
+    return "1 text is" if number == 1 else f"{number} texts are"
 
 
 def _name(numbered: NumberedTable) -> str:

@@ -4,6 +4,7 @@ that shares no code with the writer."""
 from collections.abc import Sequence
 
 import pytest
+from xlsxwriter.worksheet import Worksheet
 
 from export_support import BOX, element, failed, html, of_tables, result
 from slm_ocr.pipeline.export import (
@@ -84,7 +85,14 @@ def test_the_first_sheet_lists_each_table_with_its_place_and_links_to_it() -> No
 
     sheets = book(source)
 
-    assert list(sheets) == ["Tables", "Findings", "As read", "Table 1", "Table 2"]
+    assert list(sheets) == [
+        "Tables",
+        "Findings",
+        "Left out",
+        "As read",
+        "Table 1",
+        "Table 2",
+    ]
     first, second = listed(sheets["Tables"])
     assert first == {
         "Table": "Table 1",
@@ -178,7 +186,7 @@ def test_failed_and_unread_tables_are_listed_as_such() -> None:
 
     sheets = book(source)
 
-    assert list(sheets) == ["Tables", "Findings", "As read", "Table 4"]
+    assert list(sheets) == ["Tables", "Findings", "Left out", "As read", "Table 4"]
     rows = listed(sheets["Tables"])
     assert [(row["Table"], row["Status"]) for row in rows] == [
         ("Table 1", "failed: the engine did not answer"),
@@ -203,7 +211,7 @@ def test_failed_and_unread_tables_are_listed_as_such() -> None:
 def test_a_result_without_tables_says_so() -> None:
     sheets = book(result(element("Words.", kind="paragraph", text_format=None)))
 
-    assert list(sheets) == ["Tables", "Findings", "As read"]
+    assert list(sheets) == ["Tables", "Findings", "Left out", "As read"]
     assert "No table was found." in said(sheets["Tables"])
 
 
@@ -391,23 +399,115 @@ def test_characters_that_xml_forbids_are_written_so_that_the_file_is_sound(
     assert formulas(written) == []
 
 
-def test_a_cell_longer_than_excel_holds_ends_in_a_message_and_no_file() -> None:
+def test_a_text_too_long_for_a_cell_is_listed_and_the_rest_is_written() -> None:
     long = "secret" * 6000
+    source = of_tables(html(["a", long], caption=long), html(["b", "1.5"]))
 
-    with pytest.raises(ExportError) as raised:
-        to_xlsx(of_tables(html(["a", long])))
+    sheets = book(source)
 
-    assert "Table 1, row 1, column 2" in str(raised.value)
-    assert "32,767" in str(raised.value)
-    assert "secret" not in str(raised.value)
+    assert sheets["Table 2"].rows() == [["b", 1.5]]
+    held = sheets["Table 1"].value("B1")
+    assert isinstance(held, str)
+    assert held.startswith("Left out: more than 32,767 characters")
+    first, second = listed(sheets["Tables"])
+    assert first["Status"] == "read; 2 texts are too long for a cell: see Left out"
+    assert str(first["Caption"]).startswith("Left out: ")
+    assert second["Status"] == "read"
+    assert [(row["Table"], row["Why"]) for row in listed(sheets["Left out"])] == [
+        ("Table 1", "more than the 32,767 characters of a cell: Table 1, cell B1"),
+        ("Table 1", "more than the 32,767 characters of a cell: Tables, cell L6"),
+    ]
+    assert "2 texts are too long for a cell of Excel" in said(sheets["Tables"])
 
 
 def test_the_limit_of_a_cell_counts_as_excel_does() -> None:
     faces = "\U0001f600" * 16_384  # Two units each.
 
-    with pytest.raises(ExportError, match="32,767"):
-        to_xlsx(of_tables(html([faces])))
-    assert book(of_tables(html([faces[:-1]])))["Table 1"].value("A1") == faces[:-1]
+    over = book(of_tables(html([faces])))["Table 1"].value("A1")
+    under = book(of_tables(html([faces[:-1]])))["Table 1"].value("A1")
+
+    assert str(over).startswith("Left out: ")
+    assert under == faces[:-1]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "| A |\n|---|\n| 1 |\n\n| B |\n|---|\n| 2 |",
+        "| A |\n|---|\n| 1 |\n\n| 2 |\n| 3 |",
+        "Amounts in thousands\n| A |\n|---|\n| 1 |\nAll audited.",
+    ],
+)
+def test_everything_of_an_element_is_in_the_file_or_listed_as_left_out(
+    text: str,
+) -> None:
+    source = result(element(text, text_format="markdown"))
+
+    sheets = book(source)
+
+    [row] = listed(sheets["Tables"])
+    assert row["Status"] == "read in part: see Left out"
+    written = {
+        str(value)
+        for name in ("Table 1", "Left out")
+        for line in sheets[name].rows()
+        for value in line
+    }
+    for line in filter(None, text.split("\n")):
+        for part in line.strip("| ").split("|"):
+            if not set(part) <= set("-: "):
+                assert any(part.strip() in value for value in written), part
+    left = listed(sheets["Left out"])
+    assert {row["Why"] for row in left} == {
+        "outside the cells and the caption of the table that was read"
+    }
+    assert "not in the tables" in said(sheets["Tables"])
+
+
+def test_comments_hold_a_few_reasons_and_point_to_the_rest() -> None:
+    findings = [
+        ExportFinding(
+            kind=Kind.DOUBTFUL,
+            page=1,
+            element_id="p1-1",
+            rows=(1,),
+            reason=f"reason {number}",
+        )
+        for number in range(5)
+    ]
+
+    sheets = read_xlsx(to_xlsx(of_tables(html(["a"])), findings))
+
+    assert sheets["Table 1"].comments["A1"].splitlines() == [
+        "Doubtful: reason 0",
+        "Doubtful: reason 1",
+        "Doubtful: reason 2",
+        "2 more: see the Findings sheet.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tables", "limit"),
+    [
+        ([html(["a"])] * 4, "more than 3 tables"),
+        ([html(["a", "b", "c"], ["d", "e", "f"])] * 2, "more than 10 cells"),
+    ],
+)
+def test_a_result_too_large_for_one_workbook_is_refused_before_the_checks(
+    tables: list[str], limit: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_TABLES", 3)
+    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_AREA", 10)
+
+    def checked(table: object) -> object:
+        raise AssertionError("checked")
+
+    monkeypatch.setattr("slm_ocr.pipeline.export.check_table", checked)
+
+    with pytest.raises(ExportError, match=limit) as raised:
+        to_xlsx(of_tables(*tables))
+
+    assert "CSV" in str(raised.value)
 
 
 def test_a_finding_too_long_for_a_comment_is_on_the_findings_sheet_alone() -> None:
@@ -486,7 +586,7 @@ def test_corrections_are_in_the_tables_and_the_checks_run_on_them() -> None:
     assert table.cells["B3"].fill
     assert table.comments["B3"] == "Corrected by a person. It was read as: 4.00"
     assert listed(sheets["Findings"]) == []
-    assert list(sheets)[:3] == ["Tables", "Findings", "Corrections"]
+    assert list(sheets)[:4] == ["Tables", "Findings", "Corrections", "Left out"]
     assert listed(sheets["Corrections"]) == [
         {
             "Table": "Table 1",
@@ -495,6 +595,7 @@ def test_corrections_are_in_the_tables_and_the_checks_run_on_them() -> None:
             "Row": 3.0,
             "Column": 2.0,
             "Read": "4.00",
+            "Said to be read": "4.00",
             "Corrected to": "3.00",
             "When": "2027-01-05T10:12:00Z",
             "In the tables": "yes",
@@ -595,16 +696,103 @@ def test_past_the_links_a_sheet_takes_a_table_is_named_without_one(
     assert list(index.links.values()) == ["'Table 1'!A1"]
 
 
-def test_tables_that_hold_their_corrections_already_are_left_alone() -> None:
+@pytest.mark.parametrize("cell", ["100", "200"])
+def test_a_correction_that_says_something_else_was_read_is_refused(
+    cell: str,
+) -> None:
+    # A correction of another reading of the document: the cell may even hold
+    # what it puts.
+    fix = Correction(element_id="p1-1", row=1, column=1, read="999", now="100")
+
+    sheets = book(of_tables(html([cell])), corrections=[fix])
+
+    assert sheets["Table 1"].value("A1") == float(cell)
+    assert sheets["Table 1"].comments == {}
+    [row] = listed(sheets["Corrections"])
+    assert row["In the tables"] == ("no: the cell does not read as the correction says")
+    assert (row["Read"], row["Said to be read"]) == (cell, "999")
+    [kept] = listed(sheets["As read"])
+    assert (kept["Text as read"], kept["Corrected to"]) == (cell, None)
+
+
+def test_a_correction_of_a_text_that_was_not_read_so_is_refused() -> None:
+    source = result(
+        element("Words.", kind="paragraph", text_format=None),
+    )
+    fixes = [
+        Correction(element_id="p1-1", read="Words.", now="Word."),
+        Correction(element_id="p1-1", read="Sword.", now="Word."),
+    ]
+
+    sheets = book(source, corrections=fixes)
+
+    assert [
+        (row["Read"], row["In the tables"]) for row in listed(sheets["Corrections"])
+    ] == [
+        ("Words.", "no: it is not of a table's cell"),
+        ("Words.", "no: the element does not read as the correction says"),
+    ]
+
+
+def test_a_correction_where_what_was_read_cannot_be_known_says_no_more() -> None:
+    source = result(
+        element("Words.", kind="paragraph", text_format=None),
+        failed(element_id="p1-2", order=1, kind="paragraph"),
+    )
+    fixes = [
+        Correction(element_id="p1-1", block=1, read="Words.", now="Word."),
+        Correction(element_id="p1-2", read="Words.", now="Word."),
+    ]
+
+    sheets = book(source, corrections=fixes)
+
+    assert [
+        (row["Read"], row["In the tables"]) for row in listed(sheets["Corrections"])
+    ] == [(None, "no: it is not of a table's cell")] * 2
+
+
+def test_a_cell_that_the_library_will_not_write_ends_in_a_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuses(*arguments: object) -> int:
+        return -1
+
+    monkeypatch.setattr(Worksheet, "write_string", refuses)
+
+    with pytest.raises(ExportError, match="past the rows or columns"):
+        to_xlsx(of_tables(html(["words"])))
+
+
+def test_corrections_can_be_listed_without_being_put_in() -> None:
+    wrong = html(["a", "1.00"], ["b", "2.00"], ["Total", "4.00"])
+    fixes = [
+        Correction(element_id="p1-1", row=3, column=2, read="4.00", now="3.00"),
+        Correction(element_id="p1-1", row=3, column=2, read="9", now="3.00"),
+    ]
+
+    sheets = book(of_tables(wrong), corrections=fixes, apply_corrections=False)
+
+    assert sheets["Table 1"].value("B3") == 4
+    assert [f["Kind"] for f in listed(sheets["Findings"])] == ["Does not add up"]
+    assert [row["In the tables"] for row in listed(sheets["Corrections"])] == [
+        "no: the tables are as read",
+        "no: the cell does not read as the correction says",
+    ]
+    assert "These tables are as read. 2 corrections are listed" in said(
+        sheets["Tables"]
+    )
+
+
+def test_tables_of_a_callers_own_are_given_as_read() -> None:
     table = read_table(html(["a", "8"]), TextFormat.HTML)
     given = [SheetTable("p1-1", 1, BOX, table)]
     fix = Correction(element_id="p1-1", row=1, column=2, read="7", now="8")
 
     sheets = read_xlsx(to_xlsx(given, [], [fix]))
 
-    assert sheets["Table 1"].value("B1") == 8
-    assert listed(sheets["Corrections"])[0]["In the tables"] == "yes"
-    assert listed(sheets["As read"])[0]["Text as read"] == "7"
+    assert listed(sheets["Corrections"])[0]["In the tables"] == (
+        "no: the cell does not read as the correction says"
+    )
 
 
 def test_a_callers_tables_findings_and_sheets_are_written() -> None:
@@ -636,6 +824,7 @@ def test_a_callers_tables_findings_and_sheets_are_written() -> None:
     assert list(sheets) == [
         "Tables",
         "Findings",
+        "Left out",
         "Statement",
         "As read",
         "Table 1",
@@ -661,6 +850,7 @@ def test_a_callers_tables_findings_and_sheets_are_written() -> None:
         ["History"],
         ["Tables"],
         ["As read"],
+        ["left out"],
         ["Table 1"],
         ["one", "ONE"],
     ],

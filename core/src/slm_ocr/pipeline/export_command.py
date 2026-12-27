@@ -6,7 +6,7 @@ import importlib.util
 from collections.abc import Callable
 from pathlib import Path
 
-from slm_ocr.pipeline.export import sheet_tables
+from slm_ocr.pipeline.export import ExportError, sheet_tables
 from slm_ocr.pipeline.export_csv import to_csv
 from slm_ocr.result import Result
 
@@ -54,33 +54,59 @@ def cannot_write(
 def write(
     arguments: argparse.Namespace, result: Result, say: Callable[[str], None]
 ) -> None:
-    """Write what was asked for of the tables of ``result``. Raises
-    ``ExportError`` or ``OSError``."""
+    """Write what was asked for of the tables of ``result``. A format that
+    cannot be written does not stop the other. Raises ``ExportError`` with what
+    could not be."""
     if arguments.tables is None and arguments.tables_csv is None:
         return
+    failures: list[str] = []
+    guarded = too_long = 0
+    # CSV first: it holds what a cell of Excel cannot.
+    if (folder := arguments.tables_csv) is not None:
+        try:
+            files = to_csv(result)
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, written in files.items():
+                (folder / name).write_bytes(written)
+            if listed := files.get("guarded.csv"):
+                guarded = listed.count(b"\r\n") - 1
+        except (ExportError, OSError) as error:
+            failures.append(str(error))
     if arguments.tables is not None:
         # Here, so that only this needs XlsxWriter.
-        from slm_ocr.pipeline.export_xlsx import to_xlsx
+        from slm_ocr.pipeline.export_xlsx import build_xlsx
 
-        arguments.tables.write_bytes(to_xlsx(result))
-    guarded = 0
-    if (folder := arguments.tables_csv) is not None:
-        files = to_csv(result)
-        folder.mkdir(parents=True, exist_ok=True)
-        for name, written in files.items():
-            (folder / name).write_bytes(written)
-        if listed := files.get("guarded.csv"):
-            guarded = listed.count(b"\r\n") - 1
+        try:
+            workbook, too_long = build_xlsx(result)
+            arguments.tables.write_bytes(workbook)
+        except (ExportError, OSError) as error:
+            failures.append(str(error))
     tables = sheet_tables(result)
-    read = sum(table.table is not None for table in tables)
-    say(f"slm-ocr: tables written: {read}, not read: {len(tables) - read}")
-    if guarded:
-        cells = (
-            "cell of the CSV files was"
-            if guarded == 1
-            else ("cells of the CSV files were")
+    read = [table.table for table in tables if table.table is not None]
+    if not failures:
+        say(
+            f"slm-ocr: tables written: {len(read)}, not read: {len(tables) - len(read)}"
         )
+    if guarded:
+        cells = "cell of the CSV files was"
+        if guarded > 1:
+            cells = "cells of the CSV files were"
         say(
             f"slm-ocr: {guarded} {cells} given an apostrophe, so that a spreadsheet "
             "takes it for text; guarded.csv lists them"
         )
+    if partly := sum(bool(table.left_out) for table in read):
+        many = "table is" if partly == 1 else "tables are"
+        say(
+            f"slm-ocr: {partly} {many} read in part; the list of what is left out "
+            "has the rest of the text"
+        )
+    if too_long:
+        many = "text is" if too_long == 1 else "texts are"
+        them = "it" if too_long == 1 else "them"
+        say(
+            f"slm-ocr: {too_long} {many} not in the .xlsx file: its Left out sheet "
+            f"lists {them}"
+        )
+    if failures:
+        raise ExportError("; ".join(failures))

@@ -9,6 +9,7 @@ import pytest
 from export_support import BOX, element, failed, html, of_tables, result
 from slm_ocr.pipeline.export import (
     Correction,
+    ExportError,
     ExportFinding,
     ExtraSheet,
     Kind,
@@ -248,9 +249,97 @@ def test_corrections_findings_and_further_sheets_have_files() -> None:
             "Row": "1",
             "Column": "2",
             "Read": "7",
+            "Said to be read": "7",
             "Corrected to": "8",
             "When": "now",
             "In the tables": "yes",
         }
     ]
     assert rows(files["extra-1-statement-rules.csv"]) == [["'=x", "y"]]
+
+
+@pytest.mark.parametrize(
+    "lead",
+    [
+        " ",
+        "   ",
+        "\u00a0",
+        "\u3000",
+        "\u200b",
+        "\ufeff",
+        "\x00",
+        "\x0b",
+        "\x7f",
+        "\u00ad",
+        "\u2060",
+        " \u200b\u00a0",
+    ],
+)
+@pytest.mark.parametrize("formula", ["=1+1", "@SUM(A1)", "\uff1d1", "-1+1"])
+def test_a_formula_behind_spaces_and_unseen_characters_is_guarded(
+    lead: str, formula: str
+) -> None:
+    files = to_csv(
+        of_tables(html(["x"])),
+        extra_sheets=[ExtraSheet("More", [[lead + formula, f"a;{lead}{formula}"]])],
+    )
+
+    [[alone, after]] = rows(files["extra-1-more.csv"])
+    assert alone == "'" + lead + formula
+    assert after == f"a;'{lead}{formula}"
+
+
+@pytest.mark.parametrize("text", [" -5", "\u00a0+1,5", " -", "\u200b12", "  a=b"])
+def test_a_number_behind_spaces_is_left_as_it_is(text: str) -> None:
+    files = to_csv([], [], extra_sheets=[ExtraSheet("More", [[text]])])
+
+    assert rows(files["extra-1-more.csv"]) == [[text]]
+
+
+def test_what_is_left_out_of_a_table_has_a_file() -> None:
+    source = result(
+        element("Note\n| A |\n|---|\n| 1 |\n\n| 2 |", text_format="markdown")
+    )
+
+    files = to_csv(source)
+
+    assert listed(files["left_out.csv"]) == [
+        {
+            "Table": "1",
+            "Page": "1",
+            "Element": "p1-1",
+            "Why": "outside the cells and the caption of the table that was read",
+            "Text": text,
+        }
+        for text in ("Note", "| 2 |")
+    ]
+    assert listed(files["tables.csv"])[0]["Status"] == "read in part: see Left out"
+
+
+def test_corrections_can_be_listed_in_csv_without_being_put_in() -> None:
+    fix = Correction(element_id="p1-1", row=1, column=1, read="a", now="b")
+
+    files = to_csv(of_tables(html(["a"])), None, [fix], apply_corrections=False)
+
+    assert rows(files["table-001.csv"]) == [["a"]]
+    [row] = listed(files["corrections.csv"])
+    assert row["In the tables"] == "no: the tables are as read"
+    assert listed(files["tables.csv"])[0]["Corrections"] == "0"
+
+
+def test_a_result_past_the_bound_of_any_export_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("slm_ocr.pipeline.export_csv._MAX_AREA", 3)
+
+    with pytest.raises(ExportError, match="more than 3 cells"):
+        to_csv(of_tables(html(["a", "b"], ["c", "d"])))
+
+
+def test_a_finding_about_a_page_is_listed_without_a_table() -> None:
+    findings = [ExportFinding(kind=Kind.COULD_NOT_BE_JUDGED, page=1, reason="No.")]
+
+    files = to_csv(of_tables(html(["a"])), findings)
+
+    assert listed(files["findings.csv"])[0]["Table"] == ""
+    assert listed(files["tables.csv"])[0]["Findings"] == "none"

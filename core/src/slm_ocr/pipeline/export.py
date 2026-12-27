@@ -9,19 +9,24 @@ the row and column: there is no box for a cell.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from slm_ocr.pipeline.table_check import Answer, Reason, check_table
 from slm_ocr.pipeline.table_grid import Cell, Table
 from slm_ocr.pipeline.tables import tables_of
-from slm_ocr.result import BoundingBox, ElementStatus, ElementType, Result
+from slm_ocr.result import BoundingBox, Element, ElementStatus, ElementType, Result
 
 _log = logging.getLogger(__name__)
 
 APPLIED = "yes"
 """The ``outcome`` of a correction that is in the tables."""
+
+LEFT_OUT = "outside the cells and the caption of the table that was read"
+"""Why a piece of a table element's text is not in its table."""
+
+_NOT_AS_READ = "no: the cell does not read as the correction says"
 
 
 class ExportError(Exception):
@@ -123,9 +128,9 @@ class NumberedTable:
 
     @property
     def status(self) -> str:
-        if self.table is not None:
-            return "read"
-        return self.source.not_read or "not read"
+        if self.table is None:
+            return self.source.not_read or "not read"
+        return "read in part: see Left out" if self.table.left_out else "read"
 
 
 @dataclass(frozen=True)
@@ -154,6 +159,10 @@ class AppliedCorrection:
     outcome: str
     """``APPLIED``, or ``no:`` and why it is not in the tables."""
 
+    read: str
+    """What was read at its place, as the result or the table holds it; empty
+    if it has no place that is known. It is never what the correction says."""
+
 
 @dataclass(frozen=True)
 class Prepared:
@@ -166,9 +175,18 @@ class Prepared:
     """The failed elements of a result that are not listed as tables, and may
     have held one."""
 
+    as_read: bool = False
+    """Whether the corrections were to be listed and not put in."""
+
     def note(self) -> str:
         """What a file says of the corrections in it."""
         given = self.corrections or ()
+        if self.as_read and given:
+            return (
+                "These tables are as read. "
+                f"{_count(len(given), 'correction is', 'corrections are')} listed "
+                "on the Corrections sheet and not put into them."
+            )
         made = sum(applied.outcome == APPLIED for applied in given)
         words = (
             f"{_count(made, 'correction is', 'corrections are')} in these tables."
@@ -219,21 +237,32 @@ def prepare(
     source: Result | Sequence[SheetTable],
     findings: Sequence[ExportFinding] | None = None,
     corrections: Sequence[Correction] | None = None,
+    *,
+    apply_corrections: bool = True,
+    refuse: Callable[[Sequence[SheetTable]], None],
 ) -> Prepared:
     """What to write of ``source``.
 
-    The corrections are put into the tables. With ``findings`` ``None``, the
-    checks of ``table_check`` run on the tables as corrected, and the failed
-    elements of a result are findings too; otherwise the findings are those
-    given.
+    A correction is put into its cell only if the cell reads as the correction
+    says it was read, so ``source`` holds what was read. With
+    ``apply_corrections`` false none is put in, and they are listed all the same.
+    With ``findings`` ``None``, the checks of ``table_check`` run on the tables
+    as they then are, and the failed elements of a result are findings too;
+    otherwise the findings are those given. ``refuse`` is called with the
+    tables before any work on them, and raises for more than a file takes.
     """
     result = source if isinstance(source, Result) else None
     tables = sheet_tables(source) if isinstance(source, Result) else list(source)
+    refuse(tables)
     numbered = [
         NumberedTable(number, table, table.table, {})
         for number, table in enumerate(tables, start=1)
     ]
-    applied = None if corrections is None else _corrected(numbered, corrections, result)
+    applied = (
+        None
+        if corrections is None
+        else _corrected(numbered, corrections, result, apply=apply_corrections)
+    )
     if findings is None:
         findings = _checked(numbered, result)
     held = {table.source.element_id for table in numbered}
@@ -246,7 +275,23 @@ def prepare(
     for finding in findings:
         table = by_place.get((finding.element_id, finding.block))
         placed.append(Placed(finding, table, _cells(table, finding)))
-    return Prepared(tuple(numbered), tuple(placed), applied, other_failed)
+    return Prepared(
+        tuple(numbered),
+        tuple(placed),
+        applied,
+        other_failed,
+        as_read=not apply_corrections,
+    )
+
+
+def area(tables: Sequence[SheetTable]) -> int:
+    """The rows times the columns of the tables that were read, together: what
+    the time and memory of an export grow with."""
+    return sum(
+        table.table.row_count * table.table.column_count
+        for table in tables
+        if table.table is not None
+    )
 
 
 def _cells(
@@ -273,6 +318,8 @@ def _corrected(
     tables: list[NumberedTable],
     corrections: Sequence[Correction],
     result: Result | None,
+    *,
+    apply: bool,
 ) -> tuple[AppliedCorrection, ...]:
     """Put ``corrections`` into ``tables``, which are changed in place, and say
     of each whether it is in them."""
@@ -284,66 +331,76 @@ def _corrected(
         else {(cell.row, cell.column): cell for cell in t.table.cells}
         for t in tables
     ]
-    outcomes: list[tuple[Correction, int | None, str]] = []
+    outcomes: list[tuple[Correction, int | None, str, str]] = []
     for correction in corrections:
         number = by_place.get((correction.element_id, correction.block))
-        outcome = _apply(
-            correction,
-            None if number is None else tables[number],
-            None if number is None else cells[number],
-            known=correction.element_id in elements,
-            of_result=result is not None,
-        )
-        outcomes.append((correction, number, outcome))
+        element = elements.get(correction.element_id)
+        if number is None and element is None:
+            missing = (
+                "no: the result has no such element"
+                if result
+                else "no: it is of none of these tables"
+            )
+            outcome = missing, ""
+        elif correction.row is None or correction.column is None:
+            outcome = _of_no_cell(correction, element)
+        elif number is None:
+            outcome = "no: it is of no table", ""
+        else:
+            place = correction.row, correction.column
+            outcome = _apply(correction, place, tables[number], cells[number], apply)
+        outcomes.append((correction, number, outcome[0], outcome[1]))
     for number, numbered in enumerate(tables):
         held = cells[number]
-        if numbered.table is not None and held is not None and numbered.read:
+        if numbered.table is not None and held is not None:
             table = replace(numbered.table, cells=tuple(held.values()))
             tables[number] = replace(numbered, table=table)
     applied: list[AppliedCorrection] = []
-    for correction, number, outcome in outcomes:
+    for correction, number, outcome, read in outcomes:
         table = None if number is None else tables[number]
         element = elements.get(correction.element_id)
         page = table.source.page if table else element.page if element else None
-        applied.append(AppliedCorrection(correction, table, page, outcome))
+        applied.append(AppliedCorrection(correction, table, page, outcome, read))
     return tuple(applied)
+
+
+def _of_no_cell(correction: Correction, element: Element | None) -> tuple[str, str]:
+    """The outcome of a correction of a text or a formula, and what was read
+    where that is known: not for a block of an element."""
+    of_no_cell = "no: it is not of a table's cell"
+    if element is None or element.text is None or correction.block is not None:
+        return of_no_cell, ""
+    if element.text != correction.read:
+        return "no: the element does not read as the correction says", element.text
+    return of_no_cell, element.text
 
 
 def _apply(
     correction: Correction,
-    numbered: NumberedTable | None,
+    at: tuple[int, int],
+    numbered: NumberedTable,
     cells: dict[tuple[int, int], Cell] | None,
-    *,
-    known: bool,
-    of_result: bool,
-) -> str:
-    if numbered is None and not known:
-        return (
-            "no: the result has no such element"
-            if of_result
-            else "no: it is of none of these tables"
-        )
-    if correction.row is None or correction.column is None:
-        return "no: it is not of a table's cell"
-    if numbered is None:
-        return "no: it is of no table"
+    apply: bool,
+) -> tuple[str, str]:
+    """Put ``correction`` into the cell of ``cells`` at the row and column
+    ``at``, counted from 1, and give its outcome and what was read."""
     if numbered.table is None or cells is None:
-        return "no: the table was not read"
-    cell = numbered.table.at(correction.row - 1, correction.column - 1)
+        return "no: the table was not read", ""
+    cell = numbered.table.at(at[0] - 1, at[1] - 1)
     if cell is None:
-        return "no: the table has no such cell"
+        return "no: the table has no such cell", ""
     place = (cell.row, cell.column)
-    now = cells[place].text
-    read = numbered.read.get(place, now)
-    if now != correction.now and correction.read not in (now, read):
-        return "no: the cell does not read as the correction says"
-    # A cell that holds the correction already was read as the correction says.
-    if place not in numbered.read:
-        read = correction.read if now == correction.now else now
-    if read != correction.now:
+    read = numbered.read.get(place, cells[place].text)
+    if correction.read != read:
+        return _NOT_AS_READ, read
+    if not apply:
+        return "no: the tables are as read", read
+    if correction.now == read:
+        numbered.read.pop(place, None)
+    else:
         numbered.read[place] = read
     cells[place] = replace(cells[place], text=correction.now)
-    return APPLIED
+    return APPLIED, read
 
 
 _KINDS = {Reason.TOTAL_DOES_NOT_ADD_UP: Kind.DOES_NOT_ADD_UP}

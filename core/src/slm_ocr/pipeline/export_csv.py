@@ -2,6 +2,7 @@
 
 ``to_csv`` gives the files by their names: ``tables.csv`` lists the tables,
 ``table-NNN.csv`` holds each table that was read, ``findings.csv`` the findings,
+``left_out.csv`` the text of a table's element that is not in its table,
 ``corrections.csv`` the corrections if any were given, and ``guarded.csv`` the
 cells that were given an apostrophe. They are UTF-8 with its byte order mark,
 separated by commas, and every field is quoted. A cell holds the text as read, or
@@ -16,30 +17,47 @@ in ``guarded.csv``. A number with a sign and a lone dash are left as they are.
 import csv
 import io
 import re
+from collections import Counter
 from collections.abc import Sequence
 
 from slm_ocr.pipeline.export import (
     APPLIED,
+    LEFT_OUT,
     Correction,
+    ExportError,
     ExportFinding,
     ExtraSheet,
     Kind,
     NumberedTable,
+    Placed,
     Prepared,
     SheetTable,
+    area,
     prepare,
 )
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.result import Result
 
+# The rows times the columns of all tables that are written: past it, the files
+# and the memory they take are no longer of a size to open.
+_MAX_AREA = 2_000_000
+
 # What starts a formula, with the full-width forms that some locales take.
 _TRIGGERS = "=+\\-@\uff1d\uff0b\uff0d\uff20"
-_STARTS = re.compile(rf"[{_TRIGGERS}\t\r\n]")
+# Spaces, and characters that show as nothing, which a spreadsheet might pass
+# over before it looks at what a cell starts with.
+_UNSEEN = (
+    r"\s\x00-\x1f\x7f-\x9f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e"
+    r"\u2060-\u2064\u2066-\u206f\ufe00-\ufe0f\ufeff\ufff9-\ufffb"
+    r"\U000e0000-\U000e007f"
+)
+_STARTS = re.compile(rf"[\t\r\n]|[{_UNSEEN}]*[{_TRIGGERS}]")
+_LEADING = re.compile(rf"\A[{_UNSEEN}]+")
 # A number with a sign, or a dash for nothing: no formula can be made of these.
 _HARMLESS = re.compile(r"-{1,2}|[+-]?[0-9]+(?:[.,][0-9]+)*%?")
 # A spreadsheet set to another separator splits a cell at these, so what follows
 # one is guarded too.
-_AFTER_SEPARATOR = re.compile(rf'([;\t\r\n][ "]*)(?=[{_TRIGGERS}])')
+_AFTER_SEPARATOR = re.compile(rf'([;\t\r\n])(?=[{_UNSEEN}"]*[{_TRIGGERS}])')
 
 
 def to_csv(
@@ -47,27 +65,25 @@ def to_csv(
     findings: Sequence[ExportFinding] | None = None,
     corrections: Sequence[Correction] | None = None,
     *,
+    apply_corrections: bool = True,
     extra_sheets: Sequence[ExtraSheet] = (),
 ) -> dict[str, bytes]:
     """The CSV files of ``source``, a result or tables of a caller's own, by
-    their names. See ``export.prepare`` for ``findings`` and ``corrections``."""
-    prepared = prepare(source, findings, corrections)
-    contents: dict[str, list[list[str]]] = {"tables.csv": _index(prepared)}
-    for numbered in prepared.tables:
-        if numbered.table is not None:
-            contents[_file(numbered)] = _grid(numbered.table)
-    contents["findings.csv"] = _findings(prepared)
-    if prepared.corrections is not None:
-        contents["corrections.csv"] = _corrections(prepared)
-    for number, sheet in enumerate(extra_sheets, start=1):
-        # Of the caller's name, only letters and digits reach the file's name.
-        words = re.sub("[^a-z0-9]+", "-", sheet.name.lower()).strip("-")
-        name = "-".join(filter(None, ("extra", str(number), words[:40])))
-        contents[f"{name}.csv"] = [list(row) for row in sheet.rows]
+    their names. See ``export.prepare`` for ``findings``, ``corrections`` and
+    ``apply_corrections``.
 
+    Raises ``ExportError`` for tables of more cells than are written."""
+    prepared = prepare(
+        source,
+        findings,
+        corrections,
+        apply_corrections=apply_corrections,
+        refuse=_refuse,
+    )
     guarded: list[list[str]] = []
     files: dict[str, bytes] = {}
-    for name, rows in contents.items():
+
+    def add(name: str, rows: list[list[str]]) -> None:
         for row, cells in enumerate(rows, start=1):
             for column, cell in enumerate(cells, start=1):
                 safe = _guarded(cell)
@@ -75,14 +91,38 @@ def to_csv(
                     guarded.append([name, str(row), str(column)])
                     cells[column - 1] = safe
         files[name] = _written(rows)
+
+    add("tables.csv", _index(prepared))
+    # One table at a time, so that no two grids are held at once.
+    for numbered in prepared.tables:
+        if numbered.table is not None:
+            add(_file(numbered), _grid(numbered.table))
+    add("findings.csv", _findings(prepared))
+    if len(left_out := _left_out(prepared)) > 1:
+        add("left_out.csv", left_out)
+    if prepared.corrections is not None:
+        add("corrections.csv", _corrections(prepared))
+    for number, sheet in enumerate(extra_sheets, start=1):
+        # Of the caller's name, only letters and digits reach the file's name.
+        words = re.sub("[^a-z0-9]+", "-", sheet.name.lower()).strip("-")
+        name = "-".join(filter(None, ("extra", str(number), words[:40])))
+        add(f"{name}.csv", [list(row) for row in sheet.rows])
     if guarded:
         files["guarded.csv"] = _written([["File", "Row", "Column"], *guarded])
     return files
 
 
+def _refuse(tables: Sequence[SheetTable]) -> None:
+    if area(tables) > _MAX_AREA:
+        raise ExportError(
+            f"the tables have more than {_MAX_AREA:,} cells, which is more than is "
+            "written"
+        )
+
+
 def _guarded(text: str) -> str:
     text = _AFTER_SEPARATOR.sub(r"\1'", text)
-    if _STARTS.match(text) and not _HARMLESS.fullmatch(text):
+    if _STARTS.match(text) and not _HARMLESS.fullmatch(_LEADING.sub("", text)):
         return f"'{text}"
     return text
 
@@ -125,14 +165,19 @@ def _index(prepared: Prepared) -> list[list[str]]:
             "Caption",
         ]
     ]
+    findings: dict[int, list[Placed]] = {}
+    for placed in prepared.findings:
+        if placed.table is not None:
+            findings.setdefault(placed.table.number, []).append(placed)
+    corrected = Counter(
+        applied.table.number
+        for applied in prepared.corrections or ()
+        if applied.table is not None and applied.outcome == APPLIED
+    )
     for numbered in prepared.tables:
         table = numbered.table
         source = numbered.source
-        kinds = [p.finding.kind for p in prepared.findings if p.table is numbered]
-        corrected = sum(
-            applied.outcome == APPLIED and applied.table is numbered
-            for applied in prepared.corrections or ()
-        )
+        kinds = [p.finding.kind for p in findings.get(numbered.number, [])]
         rows.append(
             [
                 str(numbered.number),
@@ -143,7 +188,7 @@ def _index(prepared: Prepared) -> list[list[str]]:
                 str(table.row_count) if table else "",
                 str(table.column_count) if table else "",
                 numbered.status,
-                str(corrected),
+                str(corrected[numbered.number]),
                 ", ".join(
                     f"{count} {kind.words.lower()}"
                     for kind in Kind
@@ -153,6 +198,23 @@ def _index(prepared: Prepared) -> list[list[str]]:
                 table.caption if table else "",
             ]
         )
+    return rows
+
+
+def _left_out(prepared: Prepared) -> list[list[str]]:
+    rows = [["Table", "Page", "Element", "Why", "Text"]]
+    rows += (
+        [
+            str(numbered.number),
+            str(numbered.source.page),
+            numbered.source.element_id,
+            LEFT_OUT,
+            text,
+        ]
+        for numbered in prepared.tables
+        if numbered.table is not None
+        for text in numbered.table.left_out
+    )
     return rows
 
 
@@ -199,6 +261,7 @@ def _corrections(prepared: Prepared) -> list[list[str]]:
             "Row",
             "Column",
             "Read",
+            "Said to be read",
             "Corrected to",
             "When",
             "In the tables",
@@ -213,6 +276,7 @@ def _corrections(prepared: Prepared) -> list[list[str]]:
                 correction.element_id,
                 str(correction.row or ""),
                 str(correction.column or ""),
+                applied.read,
                 correction.read,
                 correction.now,
                 correction.at,
