@@ -5,25 +5,35 @@
 
 import { ask, documentPath, fetchPicture } from "./api.js";
 import { dockContent, placeCrop } from "./dock.js";
+import { figures } from "./figure/figure.js";
+import { pictureWidth, shownWidth } from "./figure/words.js";
+import { drawFormulas } from "./formula/formula.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
+import { cellNode, rowNode } from "./table/table.js";
+import { named } from "./text/controls.js";
+import { cutText, LIMITS } from "./text/limits.js";
 import { marked } from "./text/marked.js";
+import { markScrollers } from "./text/scroll.js";
 import { pageText } from "./text/text.js";
 import { darkSystem, themeButton } from "./theme.js";
 import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
+/** @typedef {{ block: number, row: number, column: number }} Cell */
 
 /**
  * @typedef {object} Frame One page's places on the screen.
  * @property {number} number
  * @property {number} width
  * @property {number} height
+ * @property {"point" | "pixel"} unit
+ * @property {HTMLImageElement[]} pictured The pictures of figures in its text.
  * @property {HTMLElement} paper
  * @property {HTMLElement} text
  * @property {HTMLElement} thumb
@@ -35,7 +45,10 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} [undrawn] Its picture could not be drawn.
  */
 
-/** @typedef {{ page: number, at: number }} Spot A part, by its page and place. */
+/**
+ * @typedef {{ page: number, at: number, cell?: Cell }} Spot A part, by its page and
+ *   place, and a cell of one of its tables where one is chosen.
+ */
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // The pipeline draws no page wider than this.
@@ -140,7 +153,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       return;
     }
     shown = found.value;
-    document.title = `${shown.name}, page beside text`;
+    document.title = `${cutText(named(shown.name), 200).text}, page beside text`;
     draw();
     if (shown.state === "opening") again = setTimeout(load, STILL_OPENING);
     else if (shown.state !== "failed") begin();
@@ -180,7 +193,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       <header class="masthead">
         <a class="button plain icon" href="#" aria-label="Documents" title="Documents">${icon("back")}</a>
         <div class="name">
-          <h1 dir="auto">${marked(opened.name)}</h1>
+          <h1 dir="auto">${marked(cutText(opened.name, 300).text)}</h1>
           <span class="quiet">${about.filter(Boolean).join(", ")}</span>
         </div>
         <div class="place" data-place="remote">${place("remote", opened)}</div>
@@ -254,7 +267,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     const papers = container.querySelectorAll(".paper");
     const texts = container.querySelectorAll(".texts > .page");
     const thumbs = container.querySelectorAll(".thumb");
-    frames = shown.pages.map(({ number, width, height }, index) => {
+    frames = shown.pages.map(({ number, width, height, unit }, index) => {
       const paper = /** @type {HTMLElement} */ (papers[index]);
       const text = /** @type {HTMLElement} */ (texts[index]);
       const thumb = /** @type {HTMLElement} */ (thumbs[index]);
@@ -269,6 +282,8 @@ export function openViewer({ container, id, key, send, noKey }) {
         number,
         width,
         height,
+        unit,
+        pictured: [],
         paper,
         text,
         thumb,
@@ -447,8 +462,8 @@ export function openViewer({ container, id, key, send, noKey }) {
    * @param {number} wide
    * @param {boolean} [thumb]
    */
-  function want(image, number, wide, thumb = false) {
-    pictures.show(image, { page: number, width: wide, thumb }, (url, why) => {
+  function want(image, number, wide, thumb = false, atLeast = false) {
+    pictures.show(image, { page: number, width: wide, thumb, atLeast }, (url, why) => {
       if (url) {
         image.src = url;
         image.hidden = false;
@@ -465,6 +480,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (why === "gone" || why === "changed") {
       problem = why;
       for (const frame of frames) {
+        if (frame.textFilled) drawText(frame);
         if (frame.paperFilled) drawPaper(frame);
         // Drawn again, not emptied: a press on it must still find what it
         // pressed, and the strip keeps its numbers.
@@ -475,6 +491,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     }
     const frame = frames[number - 1];
     frame.undrawn = true;
+    if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
   }
 
@@ -497,7 +514,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       }
       ${
         read
-          ? boxes(number, frame.width / frame.height, read.elements, {
+          ? boxes(number, frame.width / frame.height, drawnOf(read), {
               chosen: (at) => same(chosen, { page: number, at }),
               hovered: (at) => same(hovered, { page: number, at }),
               choose: (at) => choose(number, at, "page"),
@@ -505,7 +522,7 @@ export function openViewer({ container, id, key, send, noKey }) {
             })
           : nothing
       }
-      ${read ? pins(read.elements, (at) => choose(number, at, "page")) : nothing}`,
+      ${read ? pins(drawnOf(read), (at) => choose(number, at, "page")) : nothing}`,
       frame.paper,
     );
     frame.paperFilled = true;
@@ -528,6 +545,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     for (const frame of frames) {
       const image = frame.paperFilled && frame.paper.querySelector("img");
       if (image) want(image, frame.number, width(frame.paper));
+      if (frame.textFilled) {
+        drawFigures(frame);
+        markScrollers(frame.text);
+      }
     }
   }
 
@@ -559,17 +580,63 @@ export function openViewer({ container, id, key, send, noKey }) {
           stop: chosen ? (chosen.page === number ? chosen.at : null) : 0,
           choose: (at) => choose(number, at, "text"),
           hover: (at) => hover(at === null ? null : { page: number, at }),
+          cell: (at) => (same(chosen, { page: number, at }) && chosen?.cell) || null,
+          chooseCell: (at, cell, from) =>
+            choose(number, at, from === "key" ? "key" : "text", cell),
+          enter: (at) => enterTable(number, at),
+          leave: (at) => choose(number, at, "key"),
+          pictured: !problem && !frame.undrawn,
         }),
         frame.text,
       );
       if (data.has(number)) frame.text.style.removeProperty("min-height");
+      finish(frame);
     });
     frame.textFilled = true;
+  }
+
+  /** What the drawn text still needs: its formulas, the pictures of its figures,
+   * and the reach of what scrolls. @param {Frame} frame */
+  function finish(frame) {
+    const waiting = drawFormulas(frame.text);
+    waiting?.then(() => {
+      if (leaving.signal.aborted || !frame.textFilled) return;
+      steady(frame.text, () => {
+        drawFormulas(frame.text);
+        markScrollers(frame.text);
+      });
+      ribbon();
+    });
+    drawFigures(frame);
+    markScrollers(frame.text);
+  }
+
+  /** The pictures of the figures of a page's text, each cut from the page's
+   * picture: one picture of the page, wide enough for them all.
+   * @param {Frame} frame */
+  function drawFigures(frame) {
+    const found = figures(frame.text);
+    const images = found.map((one) => one.image);
+    for (const old of frame.pictured) if (!images.includes(old)) pictures.release(old);
+    frame.pictured = images;
+    let wide = 0;
+    for (const { image, box } of found) {
+      const crop = /** @type {HTMLElement} */ (image.parentElement);
+      crop.style.setProperty("width", `min(100%, ${shownWidth(box, frame)}px)`);
+      placeCrop(image, box, frame);
+      wide = Math.max(
+        wide,
+        pictureWidth(crop.clientWidth || 1, box[2] - box[0], devicePixelRatio),
+      );
+    }
+    for (const image of images) want(image, frame.number, wide, false, true);
   }
 
   /** @param {Frame} frame */
   function emptyText(frame) {
     frame.text.style.setProperty("min-height", `${frame.text.offsetHeight}px`);
+    for (const image of frame.pictured) pictures.release(image);
+    frame.pictured = [];
     render(nothing, frame.text);
     frame.textFilled = false;
   }
@@ -587,8 +654,12 @@ export function openViewer({ container, id, key, send, noKey }) {
       frames[page - 1].text.querySelector(`.part[data-at="${at}"]`)
     );
 
+  /** The parts of a page that are drawn. @param {PageShape} read */
+  const drawnOf = (read) => read.elements.slice(0, LIMITS.parts);
+
   /** @param {Spot} spot */
-  const elementAt = ({ page, at }) => data.get(page)?.elements[at];
+  const elementAt = ({ page, at }) =>
+    at < LIMITS.parts ? data.get(page)?.elements[at] : undefined;
 
   /** Draw again every page whose marks may have changed. */
   function redraw() {
@@ -602,14 +673,15 @@ export function openViewer({ container, id, key, send, noKey }) {
    * @param {number} number
    * @param {number} at
    * @param {"page" | "text" | "key"} from
+   * @param {Cell} [cell]
    */
-  async function choose(number, at, from) {
+  async function choose(number, at, from, cell) {
     const mine = ++turn;
     if (!data.has(number)) await ensure(number);
     if (mine !== turn || leaving.signal.aborted || !elementAt({ page: number, at }))
       return;
     const before = chosen?.page;
-    chosen = { page: number, at };
+    chosen = { page: number, at, ...(cell ? { cell } : {}) };
     leader = undefined;
     const frame = frames[number - 1];
     if (!frame.textFilled) drawText(frame);
@@ -623,6 +695,14 @@ export function openViewer({ container, id, key, send, noKey }) {
     reveal(from);
     drawDock();
     ribbon();
+  }
+
+  /** Into the first table of a part, at its first cell. */
+  function enterTable(/** @type {number} */ number, /** @type {number} */ at) {
+    const element = elementAt({ page: number, at });
+    if (!element) return;
+    const block = element.blocks.findIndex((one) => one.kind === "table") + 1;
+    if (block) choose(number, at, "key", { block, row: 1, column: 1 });
   }
 
   function unchoose() {
@@ -652,12 +732,30 @@ export function openViewer({ container, id, key, send, noKey }) {
     const node = partNode(chosen);
     const element = elementAt(chosen);
     if (!node || !element) return;
-    bring(one(".texts"), node, 0.36);
+    const cell = chosen.cell && cellNode(node, chosen.cell);
+    bring(one(".texts"), cell ?? node, 0.36);
+    if (cell) bringAcross(cell);
     if (from !== "page") {
       const box = element.whole_page ? [0, 0, 1, 0.5] : element.box;
       bringBox(frames[chosen.page - 1], box);
     }
-    if (from === "key") node.focus({ preventScroll: true });
+    if (from === "key") (cell ?? node).focus({ preventScroll: true });
+  }
+
+  /** Scroll a wide table's frame to `cell`, past the column that stays.
+   * @param {HTMLElement} cell */
+  function bringAcross(cell) {
+    const frame = cell.closest(".frame");
+    if (!frame || frame.scrollWidth <= frame.clientWidth) return;
+    const view = frame.getBoundingClientRect();
+    const found = cell.getBoundingClientRect();
+    const pinned = frame.classList.contains("pinned")
+      ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
+      : 0;
+    if (cell.classList.contains("first")) frame.scrollLeft = 0;
+    else if (found.left < view.left + pinned)
+      frame.scrollLeft += found.left - view.left - pinned;
+    else if (found.right > view.right) frame.scrollLeft += found.right - view.right;
   }
 
   /** Scroll `node` to `at` of the pane's height, unless it is in sight.
@@ -698,8 +796,9 @@ export function openViewer({ container, id, key, send, noKey }) {
     while (number >= 1 && number <= frames.length) {
       const read = data.get(number) ?? (await ensure(number));
       if (mine !== turn || !read) return;
-      at = Math.min(at, by < 0 ? read.elements.length - 1 : at);
-      if (at >= 0 && at < read.elements.length) return choose(number, at, "key");
+      const count = drawnOf(read).length;
+      at = Math.min(at, by < 0 ? count - 1 : at);
+      if (at >= 0 && at < count) return choose(number, at, "key");
       number += by;
       at = by > 0 ? 0 : Number.POSITIVE_INFINITY;
     }
@@ -867,7 +966,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     return spots.flatMap(([spot, how]) => {
       const frame = frames[spot.page - 1];
       const element = elementAt(spot);
-      const node = partNode(spot);
+      const found = partNode(spot);
+      // A chosen cell's row, tied to the box of its whole table: the place of a
+      // row on the page is not known.
+      const node = (found && spot.cell && rowNode(found, spot.cell)) || found;
       if (!element || !node || !frame.paperFilled) return [];
       const kind = element.status === "failed" ? "failed" : undefined;
       /** @type {[number, number, number, number]} */
@@ -912,7 +1014,11 @@ export function openViewer({ container, id, key, send, noKey }) {
     for (const frame of frames) {
       const read = await ensure(frame.number);
       const at = read?.elements.findIndex((element) => element.status === "failed");
-      if (at !== undefined && at >= 0) return choose(frame.number, at, "key");
+      if (at === undefined || at < 0) continue;
+      // One past what is drawn of a very long page leads to its page.
+      return at < LIMITS.parts
+        ? choose(frame.number, at, "key")
+        : goToPage(frame.number);
     }
   }
 
@@ -927,9 +1033,11 @@ export function openViewer({ container, id, key, send, noKey }) {
       return;
     }
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    // On a button, a link and the fold, the arrows are its own.
+    // On a button, a link and the fold, and in what scrolls inside the text, the
+    // arrows are its own.
     const target = /** @type {Element} */ (event.target);
-    if (!by || target.closest?.("button, a, input, [role=separator]")) return;
+    const own = "button, a, input, [role=separator], .texts [role=region]";
+    if (!by || target.closest?.(own)) return;
     event.preventDefault();
     partBy(by);
   }

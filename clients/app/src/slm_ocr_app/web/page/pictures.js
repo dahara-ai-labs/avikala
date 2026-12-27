@@ -9,6 +9,7 @@
  * @property {number} page
  * @property {number} width In pixels.
  * @property {boolean} [thumb] Whether it gives way to the pages.
+ * @property {boolean} [atLeast] Whether a wider picture of the page serves.
  *
  * @typedef {(url: string | null, failed?: string) => void} Shown Told the picture's
  *   address, or `null` with why it cannot be had, or `null` while it waits again.
@@ -151,7 +152,7 @@ export function pictureStore({
      * @param {Want} want
      * @param {Shown} on
      */
-    show(holder, { page, width, thumb = false }, on) {
+    show(holder, { page, width, thumb = false, atLeast = false }, on) {
       if (closed) return;
       const state = holders.get(holder) ?? {};
       holders.set(holder, state);
@@ -162,10 +163,13 @@ export function pictureStore({
         on(null);
         detach(stale, holder);
       }
-      // A wider picture of the page serves as well.
+      // A wider picture of the page serves as well, for a small one of it and for
+      // a part cut from it.
       let entry = [...entries.values()].find(
         (one) =>
-          one.page === page && one.width >= width && (thumb || one.width === width),
+          one.page === page &&
+          one.width >= width &&
+          (thumb || atLeast || one.width === width),
       );
       if (!entry) {
         entry = { key: `${page}:${width}`, page, width, holders: new Map() };
