@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 from slm_ocr.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 from slm_ocr.result import Element as Read
-from slm_ocr.result import ElementStatus, ElementType, Result
+from slm_ocr.result import ElementStatus, ElementType, Result, TextFormat
 from slm_ocr_app.shapes import (
     Block,
     CodeBlock,
@@ -65,12 +65,13 @@ def runs(text: str) -> list[TextRun | MathRun]:
 
 
 def _whole_page(element: Read) -> bool:
-    """Whether the element is a whole page read at once: it has no region, so no
-    layout label, and its box is the page's."""
+    """Whether the element is a page read whole. Only such a reading gives an
+    ``other`` element with no layout label a text format. A page that failed has
+    none, however much of the page it covers, and is a part that was not read."""
     return (
         element.layout_label is None
         and element.type is ElementType.OTHER
-        and element.bounding_box == (0, 0, 1, 1)
+        and element.text_format is TextFormat.MARKDOWN
     )
 
 
