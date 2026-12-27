@@ -51,7 +51,7 @@ The package is not on a package index, and the project holds no name on one: ins
 
 ### What setup fetches
 
-`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made has no wider permissions than your own umask gives, and never more than others reading it.
+`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
 
 | What | Download | Licence | Kept in |
 |---|---|---|---|

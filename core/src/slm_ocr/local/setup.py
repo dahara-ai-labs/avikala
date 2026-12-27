@@ -23,6 +23,11 @@ from slm_ocr.pipeline import models
 
 _LAYOUT_LICENCE = "Apache-2.0"
 
+_NO_OTHER_ENGINE_FOLDER = (
+    "the engine's folder cannot be chosen, so give `slm-ocr parse` the address of "
+    "an engine with --engine-url instead"
+)
+
 # Room beyond the downloads, for the engine that is unpacked from its archive.
 _SPARE = 200_000_000
 
@@ -42,6 +47,9 @@ class _Item:
 
     root: Path
     """The folder of the engine or of the models that ``path`` is in."""
+
+    instead: str
+    """What to do if nothing may be written there."""
 
 
 def sized(size: int) -> str:
@@ -65,6 +73,7 @@ def _layout_items(local: Local, models_dir: Path | None) -> list[_Item]:
             directory / file.name,
             _LAYOUT_LICENCE,
             models.models_dir(models_dir),
+            "name a folder of your own with --models-dir",
         )
         for file in local.layout_files
     ]
@@ -74,7 +83,7 @@ def _engine_items(local: Local, name: str) -> list[_Item]:
     recogniser = local.pins.recognisers[name]
     licences = (local.pins.engine_licence, recogniser.licence, recogniser.licence)
     return [
-        _Item(pinned, path, licence, local.directory)
+        _Item(pinned, path, licence, local.directory, _NO_OTHER_ENGINE_FOLDER)
         for (pinned, path), licence in zip(local.installed(name), licences, strict=True)
     ]
 
@@ -83,6 +92,19 @@ def _listed(items: list[_Item]) -> None:
     for item in items:
         print(f"  {item.pinned.name}  {sized(item.pinned.size)}  {item.licence}")
         print(f"      {item.pinned.url}")
+
+
+def _check_folders(missing: list[_Item]) -> None:
+    """Raise ``models.UnsafeDirectoryError``, naming at once every folder in the
+    way of what is to be written."""
+    found: dict[Path, models.UnsafeFolder] = {}
+    for item in missing:
+        for each in models.unsafe_folders(
+            item.path.parent, root=item.root, instead=item.instead
+        ):
+            found[each.folder] = each
+    if found:
+        raise models.refusal(list(found.values()))
 
 
 def _check_room(missing: list[_Item]) -> None:
@@ -166,8 +188,7 @@ def _run(local: Local, name: str, *, models_dir: Path | None, yes: bool) -> int:
             f"{sized(total)} in all, from {' and '.join(hosts)}, and the download "
             "hosts they redirect to. Nothing else is contacted."
         )
-        for item in missing:  # Before anything is asked or fetched.
-            models.check_directory(item.path.parent, root=item.root)
+        _check_folders(missing)  # Before anything is asked or fetched.
         _check_room(missing)
         if not (yes or _asked(total)):
             print("slm-ocr: nothing was downloaded", file=sys.stderr)

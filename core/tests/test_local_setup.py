@@ -430,7 +430,12 @@ def test_a_folder_others_can_write_to_is_refused_before_anything_is_asked(
 
     assert run(local, models_dir) == 1
 
-    assert "other users can write to it" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    # Each was named by the user here, so neither is told to be changed.
+    assert f"{folder}: " in said
+    assert "chmod" not in said
+    other = "--engine-url" if which == "engine" else "--models-dir"
+    assert other in said
     assert (served.asked, asked) == ([], [])
 
 
@@ -443,5 +448,43 @@ def test_models_fetch_says_why_it_will_not_write(
     assert cli.main(["models", "fetch", "--models-dir", str(models_dir)]) == 1
 
     said = capsys.readouterr().err
-    assert "other users can write to it" in said
+    assert "is written into" in said
     assert "Traceback" not in said
+
+
+def test_the_folders_of_an_older_layout_are_all_named_in_one_message(
+    served: FileServer,
+    local: Local,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Empty folders that an earlier version made under umask 002, where the
+    # defaults put them.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    at_home = replace(local, cache=None)
+    os.umask(0o002)
+    layout = models.layout_model_dir()
+    weights = at_home.weights_directory(at_home.pins.recognisers["glm-ocr"])
+    layout.mkdir(parents=True)
+    weights.mkdir(parents=True)
+    os.umask(0o022)
+    expected = {
+        layout, layout.parent, layout.parent.parent,
+        weights, weights.parent, weights.parent.parent,
+    }  # fmt: skip
+    asked = answer(monkeypatch, "y")
+
+    assert cli.main(["setup"], local=at_home) == 1
+
+    said = capsys.readouterr().err
+    advised = shlex.split(said.split("`")[1])
+    assert advised[:2] == ["chmod", "go-w"]
+    assert sorted(advised[2:]) == sorted(str(folder) for folder in expected)
+    assert "run the command again" in said
+    assert (served.asked, asked) == ([], [])
+
+    # Doing as it says is enough.
+    for folder in advised[2:]:
+        Path(folder).chmod(0o755)
+    assert cli.main(["setup", "--yes"], local=at_home) == 0

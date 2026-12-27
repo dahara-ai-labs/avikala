@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import shlex
 import stat
 import sys
 from collections.abc import Callable, Iterator
@@ -450,32 +451,115 @@ def _nothing_asked(request: httpx.Request) -> httpx.Response:
     raise AssertionError("nothing should be asked for")
 
 
-@POSIX
-@pytest.mark.parametrize("which", [0, 1, 2], ids=["models", "model", "revision"])
-@pytest.mark.parametrize("mode", [0o775, 0o757], ids=["group", "others"])
-def test_a_folder_that_others_can_write_to_is_refused(
-    tmp_path: Path, which: int, mode: int
-) -> None:
-    root = tmp_path / "models"
+def _refused(root: Path, *changed: tuple[int, int]) -> str:
+    """What is said when the layout model is fetched into ``root`` with the
+    folders of ``changed``, each a depth from ``root`` and a mode, in the way."""
     directory = models.layout_model_dir(root)
-    directory.mkdir(parents=True)
-    folder = [root, directory.parent, directory][which]
-    folder.chmod(mode)
+    directory.mkdir(parents=True, exist_ok=True)
+    folders = [root, directory.parent, directory]
+    for depth, mode in changed:
+        folders[depth].chmod(mode)
 
-    with pytest.raises(models.UnsafeDirectoryError, match="chmod go-w"):
+    with pytest.raises(models.UnsafeDirectoryError) as refused:
         _fetch(root, b"the weights", httpx.MockTransport(_nothing_asked))
 
     assert _everything_under(root) == []
+    return str(refused.value)
+
+
+def _chmod_advised(said: str) -> list[str]:
+    """The folders that ``said`` tells the user to take write access from."""
+    if "chmod" not in said:
+        return []
+    command = shlex.split(said.split("`")[1])
+    assert command[:2] == ["chmod", "go-w"]
+    return command[2:]
 
 
 @POSIX
-def test_a_folder_of_another_user_is_refused(
+@pytest.mark.parametrize("which", [1, 2], ids=["model", "revision"])
+@pytest.mark.parametrize("mode", [0o775, 0o770], ids=["group", "group-only"])
+def test_a_folder_of_ours_below_a_named_one_is_to_be_closed(
+    tmp_path: Path, which: int, mode: int
+) -> None:
+    root = tmp_path / "models"
+
+    said = _refused(root, (which, mode))
+
+    directory = models.layout_model_dir(root)
+    assert _chmod_advised(said) == [str([root, directory.parent, directory][which])]
+    assert "run the command again" in said
+
+
+@POSIX
+def test_every_folder_in_the_way_is_named_at_once(tmp_path: Path) -> None:
+    # A path that a shell has to have quoted.
+    root = tmp_path / "it's here"
+
+    said = _refused(root, (1, 0o775), (2, 0o775))
+
+    directory = models.layout_model_dir(root)
+    assert _chmod_advised(said) == [str(directory.parent), str(directory)]
+
+
+@POSIX
+def test_the_default_folders_are_ours_to_close_the_top_one_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / ".cache" / "slm-ocr" / "models"
+
+    said = _refused(root, (0, 0o775), (1, 0o775), (2, 0o775))
+
+    directory = models.layout_model_dir(root)
+    assert _chmod_advised(said) == [str(root), str(directory.parent), str(directory)]
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "mode",
+    [0o775, 0o777, 0o1777, 0o1775, 0o2775],
+    ids=["group", "everyone", "as /tmp", "sticky", "set-group"],
+)
+def test_a_shared_folder_that_is_named_is_left_as_it_is(
+    tmp_path: Path, mode: int
+) -> None:
+    root = tmp_path / "shared"
+
+    # Even where the folders below it could be closed.
+    said = _refused(root, (0, mode), (1, 0o775))
+
+    assert "chmod" not in said
+    assert f"{root}: " in said
+    assert "shared" in said
+    assert "--models-dir" in said
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "mode", [0o777, 0o1775, 0o2775], ids=["everyone", "sticky", "set-group"]
+)
+def test_a_folder_that_was_made_to_be_shared_is_left_even_where_it_is_ours(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    said = _refused(tmp_path / ".cache" / "slm-ocr" / "models", (0, mode))
+
+    assert "chmod" not in said
+    assert "shared" in said
+
+
+@POSIX
+def test_a_folder_of_another_user_is_refused_and_left_as_it_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("os.geteuid", lambda: os.getuid() + 1)
 
-    with pytest.raises(models.UnsafeDirectoryError, match="another user"):
+    with pytest.raises(models.UnsafeDirectoryError, match="another user") as refused:
         _fetch(tmp_path, b"the weights", httpx.MockTransport(_nothing_asked))
+
+    assert "chmod" not in str(refused.value)
 
 
 @POSIX

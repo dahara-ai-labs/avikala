@@ -53,6 +53,8 @@ _LONGEST_PAUSE = 60
 _FILE_MODE = 0o644
 _DIRECTORY_MODE = 0o755
 
+_NAME_ANOTHER = "name a folder of your own with --models-dir"
+
 
 @dataclass(frozen=True)
 class ModelFile:
@@ -173,33 +175,76 @@ def check_layout_model(
     return directory
 
 
-def check_directory(directory: Path, *, root: Path) -> None:
-    """Raise ``UnsafeDirectoryError`` if a folder from ``root`` down to
-    ``directory``, where it is there, belongs to another user or can be written
-    to by one: what is put in it could be replaced, or lead elsewhere.
+@dataclass(frozen=True)
+class UnsafeFolder:
+    """A folder that another user owns or can write to."""
 
-    Windows has no such permission bits, and nothing is checked there.
+    folder: Path
+    closable: bool
+    """Whether it is this user's to take that access from, so that it may be
+    said how: never a shared folder, or another user's."""
+
+    instead: str
+    """What to do where it is not."""
+
+
+def unsafe_folders(
+    directory: Path, *, root: Path, instead: str = _NAME_ANOTHER
+) -> list[UnsafeFolder]:
+    """The folders from ``root`` down to ``directory``, of those that are there,
+    in which nothing is written: what is put in one could be replaced, or lead
+    elsewhere. Where one of them is not this user's to close, only such ones are
+    given, as closing the others would not do.
+
+    Windows has no such permission bits, and nothing is found there.
     """
     if sys.platform == "win32":  # pragma: no cover - no local run on Windows
-        return
+        return []
     below = directory.relative_to(root).parts
+    found: list[UnsafeFolder] = []
     for depth in range(len(below) + 1):
         folder = root.joinpath(*below[:depth])
         try:
             status = folder.stat()
         except FileNotFoundError:
-            return
-        if status.st_uid not in (os.geteuid(), 0):
-            raise UnsafeDirectoryError(
-                f"nothing is written into {folder}: it belongs to another user. "
-                "Name a folder of your own."
-            )
-        if status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-            raise UnsafeDirectoryError(
-                f"nothing is written into {folder}: other users can write to it. "
-                f"Take that away (chmod go-w {shlex.quote(str(folder))}), or name "
-                "another folder."
-            )
+            break
+        writable = status.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        if status.st_uid in (os.geteuid(), 0) and not writable:
+            continue
+        # Shared on purpose, as `/tmp` and `/Users/Shared` are.
+        shared = status.st_mode & (stat.S_ISVTX | stat.S_ISGID | stat.S_IWOTH)
+        # A folder below the one named is one this package made; the one named
+        # may be anybody's choice, unless it is in this package's own place.
+        ours = depth > 0 or folder.is_relative_to(Path.home() / ".cache" / "slm-ocr")
+        closable = ours and not shared and status.st_uid == os.geteuid()
+        found.append(UnsafeFolder(folder, closable, instead))
+    return [each for each in found if not each.closable] or found
+
+
+def refusal(found: Sequence[UnsafeFolder]) -> UnsafeDirectoryError:
+    """One message for all of ``found``."""
+    said: list[str] = []
+    left = [each for each in found if not each.closable]
+    for instead in dict.fromkeys(each.instead for each in left):
+        folders = ", ".join(str(e.folder) for e in left if e.instead == instead)
+        said.append(
+            f"nothing is written into {folders}: a shared folder, or one of another "
+            f"user. Its permissions are best left as they are; {instead}."
+        )
+    if own := [str(each.folder) for each in found if each.closable]:
+        said.append(
+            f"nothing is written into {', '.join(own)}: other users can write "
+            f"there. Take that away with `chmod go-w {shlex.join(own)}`, then run "
+            "the command again."
+        )
+    return UnsafeDirectoryError(" ".join(said))
+
+
+def check_directory(directory: Path, *, root: Path) -> None:
+    """Raise ``UnsafeDirectoryError`` if a folder from ``root`` down to
+    ``directory`` is in ``unsafe_folders``."""
+    if found := unsafe_folders(directory, root=root):
+        raise refusal(found)
 
 
 def make_directory(directory: Path, *, root: Path) -> None:

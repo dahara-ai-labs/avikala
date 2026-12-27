@@ -11,7 +11,7 @@ import tarfile
 import textwrap
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -28,7 +28,7 @@ from local_engine_support import (
     stand_in_installed,
     stranger,
 )
-from slm_ocr.local import engine, supervise
+from slm_ocr.local import engine, files, supervise
 from slm_ocr.local.engine import Local, LocalEngineError
 from slm_ocr.local.pins import Pins
 
@@ -302,6 +302,29 @@ def test_what_a_run_leaves_is_removed_when_the_archive_has_no_engine(
     assert left_in(cache) == ["GLM-OCR-GGUF"]
 
 
+def once_up(log: Path, then: Callable[[], None]) -> threading.Thread:
+    """Call ``then`` once the command has written ``up`` to ``log``, however long
+    a loaded machine takes to start it. A fixed wait was not always enough."""
+
+    def wait() -> None:
+        deadline = time.monotonic() + 60
+        while not (log.exists() and "up" in log.read_text()):
+            if time.monotonic() > deadline:
+                break  # So that the test fails and does not hang.
+            time.sleep(0.02)
+        then()
+
+    waiting = threading.Thread(target=wait)
+    waiting.start()
+    return waiting
+
+
+def command_that_is_up(first: str = "") -> list[str]:
+    """A command that does ``first``, says ``up`` and then stays."""
+    program = f"{first}import time; print('up', flush=True); time.sleep(60)"
+    return [sys.executable, "-c", program]
+
+
 def test_the_supervisor_ends_the_command_when_what_it_watches_ends(
     tmp_path: Path,
 ) -> None:
@@ -309,15 +332,13 @@ def test_the_supervisor_ends_the_command_when_what_it_watches_ends(
     run_directory = tmp_path / "run"
     run_directory.mkdir()
     os.write(write, b"not the end")
-    closing = threading.Timer(0.3, os.close, [write])
-    closing.start()
+    closing = once_up(tmp_path / "log", lambda: os.close(write))
     before = signal.getsignal(signal.SIGTERM)
 
     code = supervise.main(
-        [str(tmp_path / "log"), str(run_directory),
-         sys.executable, "-c", "import time; print('up', flush=True); time.sleep(60)"],
+        [str(tmp_path / "log"), str(run_directory), *command_that_is_up()],
         watched=read,
-    )  # fmt: skip
+    )
 
     closing.join()
     os.close(read)
@@ -331,14 +352,12 @@ def test_the_supervisor_ends_the_command_when_it_is_asked_to_stop(
     tmp_path: Path,
 ) -> None:
     read, write = os.pipe()
-    asking = threading.Timer(0.3, os.kill, [os.getpid(), signal.SIGTERM])
-    asking.start()
+    asking = once_up(tmp_path / "log", lambda: os.kill(os.getpid(), signal.SIGTERM))
 
     code = supervise.main(
-        [str(tmp_path / "log"), str(tmp_path / "run"),
-         sys.executable, "-c", "import time; time.sleep(60)"],
+        [str(tmp_path / "log"), str(tmp_path / "run"), *command_that_is_up()],
         watched=read,
-    )  # fmt: skip
+    )
 
     asking.join()
     os.close(write)
@@ -351,15 +370,11 @@ def test_the_supervisor_kills_a_command_that_does_not_end(
 ) -> None:
     monkeypatch.setattr(supervise, "GRACE_SECONDS", 0.3)
     read, write = os.pipe()
-    closing = threading.Timer(1.0, os.close, [write])
-    closing.start()
-    program = (
-        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-        "time.sleep(60)"
-    )
+    closing = once_up(tmp_path / "log", lambda: os.close(write))
+    deaf = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
 
     code = supervise.main(
-        [str(tmp_path / "log"), str(tmp_path / "run"), sys.executable, "-c", program],
+        [str(tmp_path / "log"), str(tmp_path / "run"), *command_that_is_up(deaf)],
         watched=read,
     )
 
@@ -506,3 +521,56 @@ def test_no_stand_in_looks_up_the_name_of_this_computer_as_it_binds(
     finally:
         running.kill()
         running.wait()
+
+
+def writable_by_others(top: Path) -> list[str]:
+    """What of ``top``, itself included, another user could write to."""
+    return [
+        str(each)
+        for each in (top, *top.rglob("*"))
+        if not each.is_symlink() and each.stat().st_mode & 0o022
+    ]
+
+
+@pytest.mark.parametrize("umask", [0o000, 0o002, 0o022, 0o077])
+def test_nobody_else_can_write_into_what_is_unpacked_whatever_the_umask(
+    tmp_path: Path, umask: int
+) -> None:
+    packed = tmp_path / "engine.tar.gz"
+    with tarfile.open(packed, "w:gz") as tar:
+        folder = tarfile.TarInfo("llama-b1")
+        folder.type = tarfile.DIRTYPE
+        folder.mode = 0o777
+        tar.addfile(folder)
+        for name in ("llama-b1/llama-server", "llama-b1/lib/one.so", "loose"):
+            member = tarfile.TarInfo(name)
+            member.mode = 0o777
+            member.size = 1
+            tar.addfile(member, io.BytesIO(b"x"))
+        link = tarfile.TarInfo("llama-b1/lib/two.so")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "one.so"
+        tar.addfile(link)
+    # As `mkdtemp` leaves it, and as `just mac-engine` finds none.
+    unpacked = tmp_path / "run"
+    before = os.umask(umask)
+    try:
+        files.unpack(packed, unpacked)
+    finally:
+        os.umask(before)
+
+    assert writable_by_others(unpacked) == []
+    assert (unpacked / "llama-b1" / "llama-server").stat().st_mode & 0o100
+
+
+def test_the_engine_that_runs_is_not_writable_by_others_under_a_loose_umask(
+    local: Local,
+) -> None:
+    before = os.umask(0o002)
+    try:
+        with started(local):
+            (run,) = local.directory.glob("run-*")
+            assert (run / SERVER).is_file()
+            assert writable_by_others(run) == []
+    finally:
+        os.umask(before)

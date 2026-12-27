@@ -2,6 +2,7 @@
 
 import hashlib
 import shutil
+import stat
 import tarfile
 from collections.abc import Callable
 from pathlib import Path
@@ -48,10 +49,18 @@ def fetch(
 
 def unpack(archive: Path, directory: Path) -> None:
     """``archive`` unpacked into ``directory``, which is emptied first, so that
-    nothing of an earlier run is left in it."""
+    nothing of an earlier run is left in it. Nobody else can write into what is
+    unpacked, whatever the umask is."""
     if directory.exists():
         shutil.rmtree(directory)
-    directory.mkdir(parents=True)
+    # Closed to everyone else while it is filled.
+    directory.mkdir(parents=True, mode=0o700)
     with tarfile.open(archive) as tar:
         # Refuses a member that would be written, or point, outside the directory.
         tar.extractall(directory, filter="data")
+    # The folders are made with what the umask allows, which can be a group's
+    # write.
+    for each in directory.rglob("*"):
+        if not each.is_symlink():
+            mode = stat.S_IMODE(each.stat().st_mode)
+            each.chmod(mode & ~(stat.S_IWGRP | stat.S_IWOTH))
