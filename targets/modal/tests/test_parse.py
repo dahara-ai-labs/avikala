@@ -128,6 +128,7 @@ class Target:
             self.engine,
             stop_at=stop_at,
             limits=limits,
+            clock=self.clock,
         )
         asyncio.run(body.run(JOB), debug=True)
 
@@ -182,10 +183,11 @@ def test_an_unfinished_job_past_its_expiry_is_deleted_unparsed(
     assert target.parser.parsed == []
 
 
-def test_the_store_s_clock_alone_judges_a_job_s_expiry() -> None:
-    """A job made long ago by its store's clock is not expired for ``parse``,
-    whatever the date."""
-    target = Target()
+def run_as_a_container_would(
+    target: Target, *, stop_at: datetime | None = None
+) -> None:
+    """``parse`` on a job that its store says was made in the year 2000, with
+    ``parse``'s own clock, and a parser that is not there."""
     target.clock.now = datetime(2000, 1, 1, tzinfo=UTC)
     target.store.delete(JOB)
     assert target.store.create(JOB)
@@ -198,6 +200,7 @@ def test_the_store_s_clock_alone_judges_a_job_s_expiry() -> None:
             simulator=True,
             parser_program="/no-such-parse-command",
             limits=QUICK,
+            stop_at=stop_at,
         ) as body:
             await body.run(JOB)
 
@@ -207,7 +210,44 @@ def test_the_store_s_clock_alone_judges_a_job_s_expiry() -> None:
     with engine_server(never, get=lambda request: (200, {}, "")) as server:
         asyncio.run(parse(server.base_url))
 
-    assert ended(target).status is JobStatus.FAILED
+
+def test_the_store_s_clock_judges_a_job_s_expiry(target: Target) -> None:
+    """A job made long ago by its store's clock is not expired for ``parse``,
+    whatever the date."""
+    run_as_a_container_would(target)
+
+    # It was not deleted unparsed: the parse was tried.
+    assert message(ended(target)) == "The service could not start its parser."
+
+
+def test_a_deadline_passed_by_the_real_clock_stops_the_job(target: Target) -> None:
+    """The deadline is not the store's to judge, whose clock reads earlier."""
+    run_as_a_container_would(target, stop_at=datetime.now(UTC) - timedelta(hours=1))
+
+    assert message(ended(target)) == STOPPED
+
+
+def test_the_call_s_time_is_counted_by_parse_s_clock_not_the_store_s(
+    target: Target,
+) -> None:
+    of_the_call = Clock()
+
+    def later() -> None:
+        of_the_call.now += timedelta(seconds=5101)
+
+    target.engine.on_ask = later
+    body = ParseBody(
+        target.store,
+        target.parser,
+        target.engine,
+        limits=QUICK,
+        clock=of_the_call,
+    )
+
+    asyncio.run(body.run(JOB), debug=True)
+
+    assert message(ended(target)) == OUT_OF_TIME
+    assert target.parser.parsed == []
 
 
 def test_a_job_with_three_attempts_counted_fails_without_being_parsed(
