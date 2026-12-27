@@ -6,6 +6,7 @@
 !pyproject.toml
 !uv.lock
 !benchmarks/pyproject.toml
+!clients/app/pyproject.toml
 !clients/mcp/pyproject.toml
 !contract-suite/pyproject.toml
 !core/pyproject.toml
@@ -33,6 +34,8 @@
 **/build
 **/site
 **/*.egg-info
+**/node_modules
+**/test-results
 **/target
 **/.env
 **/.env.*

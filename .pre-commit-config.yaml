@@ -12,12 +12,13 @@ repos:
     hooks:
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
-        # The fonts' licences are kept byte for byte as their authors ship them.
-        exclude: ^clients/app/design/fonts/
+        # The app's fonts and vendored libraries, licences included, are kept byte
+        # for byte as their packages ship them; a test compares them.
+        exclude: ^clients/app/src/slm_ocr_app/web/(fonts|vendor)/
       - id: end-of-file-fixer
         # The vendored logos are kept byte for byte as Simple Icons ships them,
         # without a final newline; docs/assets/readme_assets.py checks their SHA-256.
-        exclude: ^(docs/assets/logos/.*\.svg$|clients/app/design/fonts/)
+        exclude: ^(docs/assets/logos/.*\.svg$|clients/app/src/slm_ocr_app/web/(fonts|vendor)/)
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-json

@@ -8,7 +8,8 @@ rasterisation, then layout detection and cropping (**two-stage**) or goes whole
 to the recogniser (**single-stage**). What is to be read is prepared by the
 recogniser, resized and encoded, before the page image is let go of. Both shapes
 read through the same recogniser interface. Assembly makes the result from what
-was read.
+was read. A caller that wants to know what is read as it is read gives an
+observer (``events``).
 
 Nothing read is not the same as nothing there (V5). Where an answer is empty, or
 layout detection finds no region on a page, the page image's ink is asked
@@ -65,7 +66,8 @@ from slm_ocr.pipeline.documents import (
     too_large,
 )
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
-from slm_ocr.pipeline.ink import PageInk
+from slm_ocr.pipeline.events import Observer, Teller
+from slm_ocr.pipeline.ink import PageInk, line_boxes
 from slm_ocr.pipeline.layout import (
     LABEL_TABLE,
     Box,
@@ -113,6 +115,9 @@ _LEAST_IN_LONG_LINES = 300
 # reading: a table stays a table, and a caption names a figure.
 _CAPTION_LABELS = frozenset({"figure_title", "vision_footnote"})
 _KEPT_IN_A_PAGE = _CAPTION_LABELS | {"table"}
+
+# A line is a region's own where this much of it lies in the region's box.
+_OF_A_LINE = 0.9
 
 # A caption beside a picture is no farther from it than this share of the page's
 # height, and lies across at least half of its own width.
@@ -208,15 +213,88 @@ def _captions(picture: Box, caption: Box, containment: float, height: int) -> bo
     return 2 * across >= caption[2] - caption[0] and between <= _BESIDE_CAPTION * height
 
 
-def _without_blank_growth(region: Region, ink: PageInk) -> Region:
-    """``region`` without what it has taken that would grow its crop by no print
-    but what another region reads."""
-    taken = tuple(
-        box
-        for box in region.taken
-        if ink.unread_share(box, read=[region.box, *region.apart]) > 0
+def _within(inner: Box, outer: Box, grace: float = 0) -> bool:
+    return (
+        inner[0] >= outer[0] - grace
+        and inner[1] >= outer[1] - grace
+        and inner[2] <= outer[2] + grace
+        and inner[3] <= outer[3] + grace
     )
-    return region if taken == region.taken else replace(region, taken=taken)
+
+
+def _meets(first: Box, second: Box) -> bool:
+    return (
+        first[0] < second[2]
+        and second[0] < first[2]
+        and first[1] < second[3]
+        and second[1] < first[3]
+    )
+
+
+def _around(boxes: Sequence[Box]) -> Box:
+    return (
+        min(box[0] for box in boxes),
+        min(box[1] for box in boxes),
+        max(box[2] for box in boxes),
+        max(box[3] for box in boxes),
+    )
+
+
+def _cuts(crop: Box, line: Box, box: Box) -> bool:
+    """Whether a side of ``crop`` that lies outside ``box`` goes through
+    ``line``."""
+    return _meets(line, crop) and (
+        (crop[0] < box[0] and line[0] < crop[0])
+        or (crop[1] < box[1] and line[1] < crop[1])
+        or (crop[2] > box[2] and line[2] > crop[2])
+        or (crop[3] > box[3] and line[3] > crop[3])
+    )
+
+
+def _whole_lines(region: Region, lines: Sequence[Box], margin: int) -> Region:
+    """``region``, a picture that something gave way to or that holds a region
+    read on its own, with its crop grown so that it cuts no line of its own, and
+    with the lines that it leaves out.
+
+    A line is another region's where nearly all of it lies in that region's box,
+    and the picture's own otherwise. The crop grows to hold each of its own lines
+    that lies in what gave way to it, and those the grown sides would cut. A line
+    is left out only where all of it is in another region's box and it touches
+    none of the picture's own, so that a word may come twice and none is lost or
+    halved.
+    """
+    x0, y0, x1, y1 = region.box
+    shown = (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+    others = (*region.apart, *region.blank)
+    theirs = [
+        line
+        for line in lines
+        if any(inside(line, other) >= _OF_A_LINE for other in others)
+    ]
+    own = [line for line in lines if line not in theirs]
+    wanted = [
+        line
+        for line in own
+        if any(_meets(line, box) for box in region.taken) and not _within(line, shown)
+    ]
+    extent = _around((shown, *wanted))
+    while cut := [line for line in own if _cuts(extent, line, shown)]:
+        extent = _around((extent, *cut))
+    blank = tuple(
+        line
+        for line in theirs
+        if _meets(line, extent)
+        and (
+            any(_within(line, box, 1) for box in region.blank)
+            or (
+                not _within(line, shown)
+                and any(_within(line, box, 1) for box in region.apart)
+            )
+        )
+        and not any(_meets(line, mine) for mine in own)
+    )
+    taken = () if extent == shown else (extent,)
+    return replace(region, taken=taken, apart=(), blank=blank)
 
 
 class _Backlog:
@@ -301,6 +379,8 @@ class _Parse:
 
     page_images: asyncio.Semaphore
     """One permit for each page image the parse may hold."""
+
+    teller: Teller
 
 
 class Pipeline:
@@ -409,7 +489,9 @@ class Pipeline:
     ) -> None:
         await self.aclose()
 
-    async def parse(self, data: bytes) -> ParseOutcome:
+    async def parse(
+        self, data: bytes, *, observer: Observer | None = None
+    ) -> ParseOutcome:
         """The result of the document in ``data``, the outcome and a report.
 
         The outcome is ``succeeded`` with no failed element, a blank document
@@ -418,12 +500,19 @@ class Pipeline:
         document that cannot be processed or one with a failed element of which
         nothing was read, whatever elements were not sent. Only a fault raises.
 
+        ``observer`` is told what is read as it is read (``events``). It changes
+        nothing of the parse. Whatever it raises ends the parse, and comes out of
+        it as it was raised.
+
         Cancelling it cancels its requests.
         """
         tally = _Tally()
+        teller = Teller(observer, self._config.layout.label_mappings)
         try:
-            pages = await self._read_pages(data, tally)
+            pages = await self._read_watched(data, tally, teller)
         except DocumentError as error:
+            if error is teller.raised:
+                raise
             return self._failed(tally, error.code, str(error))
         with tally.timing("assemble"):
             result = assemble(pages, self._config.layout.label_mappings)
@@ -497,18 +586,35 @@ class Pipeline:
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
 
-    async def _read_pages(self, data: bytes, tally: _Tally) -> list[ReadPage]:
+    async def _read_watched(
+        self, data: bytes, tally: _Tally, teller: Teller
+    ) -> list[ReadPage]:
+        """``_read_pages``, ending with what the observer raised if it did,
+        whatever else ended the reading."""
+        try:
+            return await self._read_pages(data, tally, teller)
+        except BaseException:
+            if teller.raised is None:
+                raise
+        # Outside the handler, so that what ended the reading is not its context.
+        raise teller.raised
+
+    async def _read_pages(
+        self, data: bytes, tally: _Tally, teller: Teller
+    ) -> list[ReadPage]:
         """What is read on each page of the document in ``data``."""
         with tally.timing("open"):
             document = await asyncio.to_thread(
                 open_document, data, self._config.documents
             )
         tally.pages = len(document.pages)
+        teller.opened(document.pages)
         parse = _Parse(
             document,
             tally,
             _Backlog(self._config.concurrency),
             asyncio.Semaphore(self._config.page_images),
+            teller,
         )
         failure: BaseException
         try:
@@ -536,18 +642,20 @@ class Pipeline:
         if unread is not None:  # It has no region, so this is its only element.
             parse.tally.failed(page.number, 1, unread)
             whole = Region(label=None, box=(0, 0, *size), score=None, order=0)
-            return ReadPage(
-                page=page,
-                size=size,
-                regions=[ReadRegion(region=whole, recognition=unread)],
-            )
+            read = ReadRegion(region=whole, recognition=unread)
+            parse.teller.laid_out(page, size, [whole])
+            parse.teller.element_done(page, size, 1, read)
+            parse.teller.page_done(page.number)
+            return ReadPage(page=page, size=size, regions=[read])
+        parse.teller.laid_out(page, size, [cut.region for cut in cuts])
         async with asyncio.TaskGroup() as group:
             regions = [
-                group.create_task(self._read_region(parse, page.number, position, cut))
+                group.create_task(self._read_and_tell(parse, page, size, position, cut))
                 for position, cut in enumerate(cuts, start=1)
             ]
             # Each task holds its own payload, and only until it is done with it.
             del cuts
+        parse.teller.page_done(page.number)
         return ReadPage(
             page=page, size=size, regions=[task.result() for task in regions]
         )
@@ -651,6 +759,7 @@ class Pipeline:
         unsent = frozenset[int]() if sending else left
         dropped = frozenset[int]() if sending else given_way
         cuts: list[_Cut] = []
+        lines: list[Box] | None = None  # Found once a picture needs them.
         for index, region in enumerate(regions):
             if region.label is None:
                 raise ValueError("a region that was detected has a label")
@@ -661,7 +770,12 @@ class Pipeline:
             order = region.order
             if not sending and index in pages:
                 region = self._grown(index, regions, given_way, unsent)
-            region = _without_blank_growth(region, ink)
+            if region.taken or region.blank:
+                if lines is None:
+                    lines = line_boxes(page_image.image)
+                region = _whole_lines(
+                    region, lines, self._config.recognition.crop_margin
+                )
             reading = None
             if mapping.kind is not None and index not in unsent:
                 # The crop is not named, so that it is gone once it is prepared.
@@ -671,7 +785,6 @@ class Pipeline:
                         region.box,
                         margin=self._config.recognition.crop_margin,
                         also=region.taken,
-                        apart=region.apart,
                         blank=region.blank,
                     )
                 )
@@ -716,8 +829,6 @@ class Pipeline:
         )
         if blank:
             page = replace(page, blank=(*page.blank, *blank))
-        if not taken:
-            return page
         apart = tuple(
             region.box
             for other, region in enumerate(regions)
@@ -830,6 +941,18 @@ class Pipeline:
             frozenset(given_way),
         )
 
+    async def _read_and_tell(
+        self,
+        parse: _Parse,
+        page: DocumentPage,
+        size: tuple[int, int],
+        position: int,
+        cut: _Cut,
+    ) -> ReadRegion:
+        read = await self._read_region(parse, page.number, position, cut)
+        parse.teller.element_done(page, size, position, read)
+        return read
+
     async def _read_region(
         self, parse: _Parse, page: int, position: int, cut: _Cut
     ) -> ReadRegion:
@@ -841,6 +964,7 @@ class Pipeline:
         payload, kind = cut.reading
         try:
             async with self._slots:
+                parse.teller.go_on()
                 # Counted as it is sent: a parse that fails part-way cancels
                 # requests the engine has had.
                 parse.tally.requests += 1

@@ -8,7 +8,7 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from ink_pages import BLANK, PRINT, judged
-from slm_ocr.pipeline.ink import PageInk
+from slm_ocr.pipeline.ink import PageInk, line_boxes
 
 # An A4 page at 200 DPI, as a PDF page is rendered.
 SIZE = (1654, 2339)
@@ -452,3 +452,29 @@ def test_the_share_of_the_print_in_a_picture_that_nothing_reads() -> None:
 
 def test_an_image_that_is_all_edge_has_no_print() -> None:
     assert not PageInk.of(sheet(size=(1, 1))).on_page()
+
+
+def test_the_lines_of_a_page_are_found_as_boxes() -> None:
+    image = sheet(size=(1654, 2339))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(36)
+    draw.text((200, 300), "Total due: 42 EUR, payable now.", font=font, fill="black")
+    draw.text((200, 360), "A second line of the same letter", font=font, fill="black")
+    draw.text((1200, 300), "Beside it", font=font, fill="black")
+    draw.line((150, 500, 1500, 500), fill="black", width=3)  # A rule.
+    draw.rectangle((300, 800, 900, 1400), fill="black")  # A shape, no letter.
+
+    found = sorted(line_boxes(image), key=lambda box: (box[1], box[0]))
+
+    written = [
+        draw.textbbox((200, 300), "Total due: 42 EUR, payable now.", font=font),
+        draw.textbbox((1200, 300), "Beside it", font=font),
+        draw.textbbox((200, 360), "A second line of the same letter", font=font),
+    ]
+    assert len(found) == len(written)
+    for box, (x0, y0, x1, y1) in zip(found, written, strict=True):
+        assert box == pytest.approx((x0, y0, x1, y1), abs=6)
+
+
+def test_a_page_with_nothing_written_has_no_line() -> None:
+    assert line_boxes(sheet(size=(400, 600))) == []

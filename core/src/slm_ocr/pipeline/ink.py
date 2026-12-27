@@ -117,6 +117,11 @@ _SAME_SHAPE = 0.15
 # taken away before the marks are, so that writing on it is left.
 _RULE_LENGTH = 64
 
+# For the lines of a page: a mark taller than this share of the page is no
+# letter; marks this share of the page's width apart, or nearer, are of one line;
+# and a line holds this much ink.
+_TALLEST, _WORD_GAP, _LEAST_OF_A_LINE = 0.06, 0.006, 20
+
 # The letters of a pair have at least this much ink between them.
 _PRINT_AREA = 24
 
@@ -164,16 +169,7 @@ class PageInk:
         grey = image.convert("L")
         if factor > 1:
             grey = grey.reduce(factor)
-        paper = (
-            grey.reduce(_BLOCK)
-            .filter(ImageFilter.MaxFilter(_BLOCKS))
-            .resize(grey.size, Image.Resampling.BILINEAR)
-        )
-        values = np.asarray(grey, dtype=np.uint8)
-        darker = np.asarray(paper, dtype=np.int16) - values
-        around = np.asarray(grey.filter(ImageFilter.BoxBlur(_RADIUS)))
-        lighter = values - _opened(values).astype(np.int16)
-        lighter[around >= _NOT_PAPER] = 0
+        darker, lighter, around = _against_the_paper(grey)
         bits = tuple(
             (
                 np.packbits(difference > _CONTRAST, axis=1),
@@ -307,6 +303,89 @@ class PageInk:
     ) -> NDArray[np.bool_]:
         rows = np.unpackbits(bits[y0:y1], axis=1, count=self._size[0])
         return rows[:, x0:x1].astype(np.bool_)
+
+
+def _against_the_paper(
+    grey: Image.Image,
+) -> tuple[NDArray[np.int16], NDArray[np.int16], NDArray[np.uint8]]:
+    """How much darker than the paper around it each pixel of ``grey`` is, how
+    much lighter than the ground of a dark bar, and how light the ground is."""
+    paper = (
+        grey.reduce(_BLOCK)
+        .filter(ImageFilter.MaxFilter(_BLOCKS))
+        .resize(grey.size, Image.Resampling.BILINEAR)
+    )
+    values = np.asarray(grey, dtype=np.uint8)
+    darker = np.asarray(paper, dtype=np.int16) - values
+    around = np.asarray(grey.filter(ImageFilter.BoxBlur(_RADIUS)))
+    lighter = values - _opened(values).astype(np.int16)
+    lighter[around >= _NOT_PAPER] = 0
+    return darker, lighter, around
+
+
+def line_boxes(image: Image.Image) -> list[tuple[float, float, float, float]]:
+    """The box of each line of ink on ``image``: marks side by side, taken
+    together, at the image's full size. Where two lines touch, they are one.
+    Rules, and marks too tall to be letters, are no line's."""
+    grey = image.convert("L")
+    width, height = grey.size
+    darker, lighter, around = _against_the_paper(grey)
+    ink = (darker > _CONTRAST) | ((lighter > _CONTRAST) & (around < _DIM))
+    factor = max(1, round(max(grey.size) / _LONG_SIDE))
+    ink = _without_rules(ink, _RULE_LENGTH * factor)
+    marks, labels = _marks(ink)
+    tall = [mark.label for mark in marks if mark.bottom - mark.top > _TALLEST * height]
+    ink &= ~np.isin(labels, tall)
+    # Letters and words of one line are joined, across wider gaps than between
+    # lines.
+    near = _spread(ink, max(8, round(_WORD_GAP * width)), axis=1)
+    near = _spread(near, max(2, factor), axis=0)
+    _, joined = _marks(near)
+    rows, columns = np.nonzero(ink)
+    of = joined[rows, columns]
+    count = int(joined.max()) + 1
+    area = np.bincount(of, minlength=count)
+    edges: list[NDArray[np.int64]] = []
+    for places, first in (
+        (columns, True),
+        (rows, True),
+        (columns, False),
+        (rows, False),
+    ):
+        edge = np.full(count, max(width, height) if first else 0, dtype=np.int64)
+        (np.minimum if first else np.maximum).at(edge, of, places)
+        edges.append(edge if first else edge + 1)
+    # A letter's faint fringe lies just past what is taken for its ink.
+    pad = factor + 1
+    return [
+        (
+            float(max(x0 - pad, 0)),
+            float(max(y0 - pad, 0)),
+            float(min(x1 + pad, width)),
+            float(min(y1 + pad, height)),
+        )
+        for x0, y0, x1, y1, ink_in in zip(*edges, area, strict=True)
+        if ink_in >= _LEAST_OF_A_LINE
+    ]
+
+
+def _spread(mask: NDArray[np.bool_], reach: int, *, axis: int) -> NDArray[np.bool_]:
+    """``mask`` with each pixel of ink spread ``reach`` pixels both ways along
+    ``axis``."""
+    length = mask.shape[axis]
+    before = np.concatenate(
+        [
+            np.zeros_like(mask.take([0], axis=axis), dtype=np.int32),
+            mask.cumsum(axis=axis, dtype=np.int32),
+        ],
+        axis=axis,
+    )
+    at = np.arange(length, dtype=np.intp)
+    ends: NDArray[np.int32] = np.take(
+        before, np.minimum(at + reach + 1, length), axis=axis
+    )
+    starts: NDArray[np.int32] = np.take(before, np.maximum(at - reach, 0), axis=axis)
+    return (ends - starts) > 0
 
 
 def _opened(values: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -465,13 +544,15 @@ def _side_by_side(letters: list[_Mark], labels: NDArray[np.int32]) -> bool:
     return False
 
 
-def _without_rules(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
+def _without_rules(
+    mask: NDArray[np.bool_], length: int = _RULE_LENGTH
+) -> NDArray[np.bool_]:
     """``mask`` without its long runs of ink, across and down."""
     left = mask.copy()
     # Across, then, turned, down.
     for ink, cleared in ((mask, left), (mask.T, left.T)):
         rows, starts, ends = _runs(ink)
-        for run in np.nonzero(ends - starts >= _RULE_LENGTH)[0]:
+        for run in np.nonzero(ends - starts >= length)[0]:
             cleared[rows[run], starts[run] : ends[run]] = False
     return left
 

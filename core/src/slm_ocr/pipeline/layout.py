@@ -115,12 +115,12 @@ class Region:
     it, which it is cropped to hold as well."""
 
     apart: tuple[Box, ...] = ()
-    """The boxes of regions that are read themselves, which the part the crop
-    grows by leaves out. Only a picture with ``taken`` boxes has any."""
+    """The boxes of other regions that are read, for a picture with ``taken``
+    boxes: what lies in them is theirs, not this picture's."""
 
     blank: tuple[Box, ...] = ()
-    """The boxes of regions inside this picture that are read on their own, as a
-    table in a page is: the crop leaves them out wherever they lie."""
+    """The boxes the crop leaves out. ``postprocess`` gives none: the pipeline
+    sets it, before the picture is cropped, to lines that other regions read."""
 
     @property
     def extent(self) -> Box:

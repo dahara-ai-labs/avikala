@@ -131,7 +131,7 @@ def test_the_app_runs_until_the_limit_and_is_stopped(ledger: Path) -> None:
     printed = out.getvalue()
     assert "engine" in printed
     assert "https://stand-in.modal.run" in printed
-    # 600 x 0.00031168 = 0.187008, rounded up.
+    # 600 x 0.000311912 = 0.1871472, rounded up.
     assert "$0.19" in printed
 
 
@@ -230,9 +230,9 @@ def test_the_session_is_in_the_ledger_before_the_app_starts(ledger: Path) -> Non
 
     assert app.ledger_at_start is not None
     [at_start] = app.ledger_at_start.sessions
-    # The default limit is 30 minutes: 1,800 x 0.00031168.
+    # The default limit is 30 minutes: 1,800 x 0.000311912.
     assert at_start.limit_seconds == 1800
-    assert at_start.ceiling == Decimal("0.561024")
+    assert at_start.ceiling == Decimal("0.5614416")
     assert at_start.ended is None
     [after] = read_ledger(ledger).sessions
     assert after.ended == NOW + timedelta(minutes=30)
@@ -415,7 +415,7 @@ def test_an_app_that_fails_to_start_is_in_the_ledger(ledger: Path) -> None:
         launch(app, guard(ledger, at), sleep=at.sleep, out=io.StringIO())
 
     [session] = read_ledger(ledger).sessions
-    assert session.ceiling == Decimal("0.561024")
+    assert session.ceiling == Decimal("0.5614416")
     assert session.ended == NOW
 
 
@@ -602,7 +602,7 @@ def test_a_killed_launcher_is_in_the_ledger(launchers: Launchers) -> None:
 
     assert not (launchers.markers / "stopped-a").exists()
     [session] = read_ledger(launchers.ledger).sessions
-    assert session.ceiling == Decimal("0.561024")
+    assert session.ceiling == Decimal("0.5614416")
     assert session.ended is None
 
 

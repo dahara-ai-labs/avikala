@@ -134,7 +134,6 @@ def crop_region(
     *,
     margin: int = 0,
     also: Sequence[tuple[float, float, float, float]] = (),
-    apart: Sequence[tuple[float, float, float, float]] = (),
     blank: Sequence[tuple[float, float, float, float]] = (),
 ) -> Image.Image:
     """The part of ``image`` inside ``box``, with ``margin`` pixels around it, as
@@ -143,10 +142,8 @@ def crop_region(
     ``box`` is ``(x0, y0, x1, y1)`` in pixels. A pixel it covers in part is
     taken whole. Raises ``ValueError`` if it covers no pixel of the page.
 
-    Where a box of ``also`` sticks out of that, the crop grows to hold it, and
-    in the part it grows by, what lies in a box of ``apart`` and in none of
-    ``also`` is painted white, as it is read elsewhere. What lies in a box of
-    ``blank`` is painted white wherever it is.
+    Where a box of ``also`` sticks out of that, the crop grows to hold it. What
+    lies in a box of ``blank`` is painted white, as it is read elsewhere.
     """
     width, height = image.size
     x0, y0 = math.floor(box[0]), math.floor(box[1])
@@ -161,7 +158,7 @@ def crop_region(
         min(width, x1 + margin),
         min(height, y1 + margin),
     )
-    taken = [
+    boxes = [shown] + [
         (
             max(0, math.floor(a)),
             max(0, math.floor(b)),
@@ -170,30 +167,17 @@ def crop_region(
         )
         for a, b, c, d in also
     ]
-    boxes = [shown, *taken]
     left = min(box[0] for box in boxes)
     top = min(box[1] for box in boxes)
     right = max(box[2] for box in boxes)
     bottom = max(box[3] for box in boxes)
-    if (left, top, right, bottom) == shown and not blank:
-        return image.crop(shown)
     crop = image.crop((left, top, right, bottom))
     draw = ImageDraw.Draw(crop)
-
-    def paint(boxes: Sequence[tuple[float, float, float, float]]) -> None:
-        for a, b, c, d in boxes:
-            x0, y0 = max(left, math.floor(a)), max(top, math.floor(b))
-            x1, y1 = min(right, math.ceil(c)), min(bottom, math.ceil(d))
-            if x0 < x1 and y0 < y1:
-                draw.rectangle(
-                    (x0 - left, y0 - top, x1 - left - 1, y1 - top - 1), "white"
-                )
-
-    paint(apart)
-    # What the box holds and what it took are painted over by nothing of those.
-    for box in (*taken, shown):
-        crop.paste(image.crop(box), (box[0] - left, box[1] - top))
-    paint(blank)
+    for a, b, c, d in blank:
+        x0, y0 = max(left, math.floor(a)), max(top, math.floor(b))
+        x1, y1 = min(right, math.ceil(c)), min(bottom, math.ceil(d))
+        if x0 < x1 and y0 < y1:
+            draw.rectangle((x0 - left, y0 - top, x1 - left - 1, y1 - top - 1), "white")
     return crop
 
 

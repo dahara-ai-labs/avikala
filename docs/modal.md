@@ -2,7 +2,7 @@
 
 Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/targets/modal/) (`slm_ocr_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md), C51).
 
-So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the download of the weights](#the-weights), [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). Two commands spend, `just modal-weights` and `just modal-target`: the recipes that run an engine alone come with later tasks of milestone 4.
+So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the download of the weights](#the-weights), [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). The commands that spend are `just modal-weights`, `just modal-target`, `just modal-engine`, `just modal-session` and `just modal-cold-start` ([running an engine](#running-an-engine)).
 
 A **session** on this page is one run of an app by the launcher, and its **ceiling** the most that run can be billed for.
 
@@ -13,7 +13,7 @@ Set these on Modal before the first command that spends, in each workspace that 
 1. The workspace budget (Modal's usage limit, which counts cost before credits): **$50**. It is the hard stop behind the guard, and the only one that also covers what the guard does not.
 2. A spend limit, as the owner prefers.
 3. A payment method on file, which Modal requires for GPUs.
-4. Before an engine is served: a proxy token (the dashboard's `/settings/proxy-auth-tokens`, or `uv run modal workspace proxy-tokens create`), named for this project, with its secret kept outside the repository.
+4. Before an engine is served: a proxy token (the dashboard's `/settings/proxy-auth-tokens`, or `uv run modal workspace proxy-tokens create`), named for this project, with its secret kept outside the repository. On a workspace with RBAC, allow the new token into the environment the app runs in (`uv run modal workspace proxy-tokens allow <token ID> main`, checked with `uv run modal workspace proxy-tokens list -e main`): a scoped token that is allowed nowhere is answered 401.
 5. Before the Modal target runs: a Modal Secret made from that token, `slm-ocr-engine-proxy`, holding `SLM_OCR_ENGINE_HEADERS` with the two header lines `Modal-Key: …` and `Modal-Secret: …`, made in the dashboard, or with `uv run modal secret create slm-ocr-engine-proxy --from-dotenv <file>` from a file outside the checkout that you delete afterwards.
 
 ## Setting up
@@ -41,12 +41,12 @@ For each function of the app, the price a second of its GPU, its CPU **limit** a
 | Resource | Dollars a second |
 | --- | --- |
 | GPU `L4` | 0.000206 |
-| One physical CPU core | 0.0000131 |
-| One GiB of memory | 0.00000222 |
+| One physical CPU core | 0.00001314 |
+| One GiB of memory | 0.000002223 |
 
-These are the prices on <https://modal.com/pricing> as of 2026-12-23, for preemptible functions with no region pinned. The table the guard uses is in [`budget.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py). `just modal-spend` prints it beside the rates Modal returns, where the plan offers them. They are compared by eye for now; before the first GPU spend (task 4.5) the guard is to refuse a rate above the table's.
+These are the guard's prices of 2026-12-27, for preemptible functions with no region pinned: the GPU's from <https://modal.com/pricing>, and the core's and the gibibyte's from `modal billing rates` ($0.04730 and $0.00800 an hour), taken up to the next figure a second. The table the guard uses is in [`budget.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py). `just modal-spend` prints it beside the rates Modal returns, where the plan offers them. With the `billing` reader, the guard reads `rates()` before every session and refuses if Modal's rate for a resource the ceiling prices (a core, a GiB, the GPU) is above the table's, or cannot be read. Rates it does not price are not looked at. With the `ledger` reader, which is for a plan that offers no billing read, nothing is compared.
 
-For example, one L4 container limited to 4 cores and 24 GiB costs at most $1.13 in an hour ($1.122048, rounded up to the cent as the guard rounds).
+For example, one L4 container limited to 4 cores and 24 GiB costs at most $1.13 in an hour ($1.1228832, rounded up to the cent as the guard rounds).
 
 ### The session
 
@@ -165,9 +165,13 @@ The command exits with 0 only once the function has answered and the app list sh
 - **A launcher that was killed:** `uv run modal app stop <app ID>`, then `just modal-spend --end-session <session>`.
 - **Undo:** `uv run modal volume delete slm-ocr-weights`, which asks first and removes every file. Nothing else is left: the app is ephemeral. The ledger keeps the session, as the record of what was spent.
 
+## Running an engine
+
+[A paid engine session](modal-session.md) is one command for one engine: its checks, three cold starts, the smoke parses and the observations, then the stop. `just modal-engine` serves an engine alone.
+
 ## The engines
 
-Four **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. None has run on Modal yet. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
+Four **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. `vllm-glm-ocr` has [run on Modal](#what-vllm-with-glm-ocr-did-on-modal); the other three have not. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
@@ -192,19 +196,56 @@ Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://gi
 
 A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `slm-ocr-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
 
+## What vLLM with GLM-OCR did on Modal
+
+From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr).
+
+That Markdown is what came back, not checked against the pages: the session looks at the exit status and at the result's schema. Of the 12 identical lines of the scanned page 9 came back, in both shapes, and single-stage left out the title of the text fixture.
+
+**The public paper.** arXiv:1706.03762v7, the file with SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697`, in two-stage: 15 pages, 192 regions, 81.6 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3.
+
+**Without credentials** a request was answered 401 and no container started. With the app still served, no container ran 108 s after the last request.
+
+**Cold starts.** Three from zero, at `577970f`, run as `just modal-session vllm-glm-ocr --only unauthorised,cold-starts --limit 20`, the client on macOS 27.3.1; their files, of kind `engine`, are in [`results/cold-start/slm-ocr-vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-vllm-glm-ocr). In seconds after the request was sent:
+
+| Compile cache | Container started | Weights loaded | Engine ready | First token |
+|---|---|---|---|---|
+| empty | 8.2 | 71.2 | 166.1 | 166.6 |
+| filled | 5.4 | 53.9 | 130.8 | 131.2 |
+| filled | 6.6 | 50.7 | 121.6 | 122.3 |
+
+The session at `3185b18`, about an hour earlier, measured the same three and took 166.1 s with the cache empty, then 121.7 s and 118.2 s with it filled, to the first token. Those starts have no file: the writer refused the command they recorded.
+
+**The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
+
+**The profile's largest image does not fit the encoder cache.** vLLM sizes it for a square image, 6,084 tokens, and refuses 6,144 with a 400: "… contains a(n) image item with 6144 embedding tokens, which exceeds the pre-allocated encoder cache size 6084 …"; its start-up log says "Raising encoder_cache_size from 2048 to 6084 tokens so one image item fits." A 2,184 × 2,184 image was answered and a 2,688 × 1,792 one refused. The region or page is then `failed`, not silent. It takes an image above 6,084 × 28 × 28 pixels, about 4.77 megapixels, to meet this. No change is made yet. `--encoder-cache-size` alone would not do: by vLLM's [source at v0.36.0](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/core/encoder_cache_manager.py#L525-L541), the budget for one step of the encoder would stay at 6,084, and the larger image would be let in and never scheduled. The choices are a smaller largest image for this profile in the client, which holds on any vLLM with default flags, or `--max-num-batched-tokens` of 6,144 or more on the engine.
+
+**A stop under load.** Three requests ran, the engine was stopped, and a fourth was sent some 5 to 6 s after the stop began:
+
+| The stop | Requests that ran | The fourth |
+|---|---|---|
+| SIGTERM to vLLM's process | 500, "The server had an error while processing your request.", 4.6 s after | 200, 124 s after the stop, from a new container |
+| `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 7.8 to 7.9 s after | 200, 122 s after the stop, from a new container |
+
+No request was answered with `finish_reason: "abort"`. A stop of the container does reach vLLM: its log shows the engine core receiving SIGINT, then aborting three requests in flight, but Modal answers them itself. Each connection stayed open.
+
+What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
+
+**What it cost.** By `modal billing report -r h`, for this app alone, $0.38 for the first two sessions of 2026-12-27 (UTC), the first of which ended at the cold starts on a 401. The third, for the cold starts alone, ran under a ceiling of $0.38 and is not in that figure. The task's plan has $0.79, with a ceiling of $2.24 for two sessions; the ceilings of the three add to $2.34.
+
 ## The Modal target
 
 The Modal **target** serves the [contract](contract.md) with one Modal app, `slm-ocr-target`, built by [`apps/target.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C172). It has not run on Modal yet. `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time, and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
 
 | Function | What it does | Endpoint | CPU cores, memory | Containers | Dollars a second |
 | --- | --- | --- | --- | --- | --- |
-| `api` | Serves the contract, up to 32 requests at once, and checks each document in a process of its own, at most 2 at once | Web, proxy authentication | 1 to 2, 2 to 4 GiB | 1 | 0.00003508 |
-| `parse` | Parses one **job** to its ending, in the worker's [parse process](worker.md), with a `timeout` of 7,200 s and no retries | None | 4, 8 GiB | 2 | 0.00014032 |
-| `serve`, the engine | [`vllm-glm-ocr`](#the-engines), as milestone 4 builds it | Web, proxy authentication | 4, 16 to 24 GiB, one `L4` | 1 | 0.00031168 |
-| `serve`, the simulator | The [simulator](simulator.md), in the engine's place, for runs that need no recognition | Web, proxy authentication | 1, 1 GiB | 1 | 0.00001532 |
-| `sweep` | Every hour while deployed, deletes expired jobs; past the session's deadline, stops the app | None | 0.25, 256 to 512 MiB | 1 | 0.000004385 |
+| `api` | Serves the contract, up to 32 requests at once, and checks each document in a process of its own, at most 2 at once | Web, proxy authentication | 1 to 2, 2 to 4 GiB | 1 | 0.000035172 |
+| `parse` | Parses one **job** to its ending, in the worker's [parse process](worker.md), with a `timeout` of 7,200 s and no retries | None | 4, 8 GiB | 2 | 0.000140688 |
+| `serve`, the engine | [`vllm-glm-ocr`](#the-engines), as milestone 4 builds it | Web, proxy authentication | 4, 16 to 24 GiB, one `L4` | 1 | 0.000311912 |
+| `serve`, the simulator | The [simulator](simulator.md), in the engine's place, for runs that need no recognition | Web, proxy authentication | 1, 1 GiB | 1 | 0.000015363 |
+| `sweep` | Every hour while deployed, deletes expired jobs; past the session's deadline, stops the app | None | 0.25, 256 to 512 MiB | 1 | 0.000004397 |
 
-Dollars a second are at the function's limits, over all the containers it may have, at [the guard's prices](#the-ceiling-of-a-session). The app costs at most **$0.000491465 a second** with the real engine and **$0.000195105** with the simulator; the guard takes its figures from what the app is built from ([`target_resources`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py)). `max_containers` is set on every function, none is kept warm, and each scales down 60 s after its last input.
+Dollars a second are at the function's limits, over all the containers it may have, at [the guard's prices](#the-ceiling-of-a-session). The app costs at most **$0.000492169 a second** with the real engine and **$0.00019562** with the simulator; the guard takes its figures from what the app is built from ([`target_resources`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py)). `max_containers` is set on every function, none is kept warm, and each scales down 60 s after its last input.
 
 `api` also sweeps expired jobs when a container starts. `parse` reaches the engine at its web URL, through Modal's proxy. It sends the proxy token's headers from the Modal Secret `slm-ocr-engine-proxy`, which holds `SLM_OCR_ENGINE_HEADERS`; no other function is given it.
 

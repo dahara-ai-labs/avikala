@@ -3,20 +3,22 @@ sticks out of the picture makes the crop grow, and what is read by another
 region stays out of the grown part."""
 
 import base64
-import itertools
 import json
+import math
 from collections.abc import Sequence
 from io import BytesIO
 
 import httpx
 import pytest
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from pipeline_support import StandInLayout, completion, pipeline_config
+from slm_ocr.pipeline import parsing
 from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import LayoutConfig, Region, postprocess
 from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
 from slm_ocr.pipeline.recognition import RecognitionConfig, crop_region
+from slm_ocr.result import Element
 
 pytestmark = pytest.mark.anyio
 
@@ -108,6 +110,30 @@ def dark_in(sent: Image.Image, extent: Box, box: Box) -> bool:
     return darkest < 128
 
 
+def grown_to(element: Element) -> Box:
+    """The element's box in the pixels of the page."""
+    x0, y0, x1, y1 = element.bounding_box
+    return (x0 * PAGE[0], y0 * PAGE[1], x1 * PAGE[0], y1 * PAGE[1])
+
+
+def holds(outer: Box, inner: Box) -> bool:
+    return (
+        outer[0] <= inner[0] + 1e-6
+        and outer[1] <= inner[1] + 1e-6
+        and outer[2] >= inner[2] - 1e-6
+        and outer[3] >= inner[3] - 1e-6
+    )
+
+
+def ink_of(data: bytes, within: Box) -> Box:
+    """The box of the dark pixels of the page in ``data`` within ``within``."""
+    x0, y0, x1, y1 = (int(side) for side in within)
+    grey = Image.open(BytesIO(data)).convert("L").crop((x0, y0, x1, y1))
+    found = grey.point([255 if value < 128 else 0 for value in range(256)]).getbbox()
+    assert found is not None
+    return (found[0] + x0, found[1] + y0, found[2] + x0, found[3] + y0)
+
+
 def union(*boxes: Box) -> Box:
     return (
         min(b[0] for b in boxes),
@@ -134,12 +160,11 @@ async def test_what_sticks_out_of_a_picture_is_sent_with_it(
 
     assert parsed.result is not None
     (element,) = parsed.result.elements
-    extent = union(PICTURE, region)
-    assert element.bounding_box == pytest.approx(
-        (extent[0] / 600, extent[1] / 800, extent[2] / 600, extent[3] / 800)
-    )
+    extent = grown_to(element)
+    assert holds(extent, ink_of(page(outside), outside))
+    assert holds(union(PICTURE, region), extent)
     (sent,) = engine.images
-    assert dark_in(sent, extent, outside)
+    assert dark_in(sent, extent, ink_of(page(outside), outside))
 
 
 @pytest.mark.parametrize("profile", PROFILES)
@@ -154,11 +179,13 @@ async def test_what_sticks_out_at_every_edge_at_once(profile: str) -> None:
     )
 
     assert parsed.result is not None
-    assert len(parsed.result.elements) == 1
-    extent = union(PICTURE, *[region for region, _ in STICKING.values()])
+    (element,) = parsed.result.elements
+    extent = grown_to(element)
+    data = page(*[outside for _, outside in STICKING.values()])
     (sent,) = engine.images
     for _, outside in STICKING.values():
-        assert dark_in(sent, extent, outside)
+        assert holds(extent, ink_of(data, outside))
+        assert dark_in(sent, extent, ink_of(data, outside))
 
 
 # A region below the picture, beside the one that sticks out, in the part the
@@ -182,11 +209,11 @@ async def test_what_another_region_reads_stays_out_of_the_grown_part(
 
     assert parsed.result is not None
     assert len(parsed.result.elements) == 2
-    extent = union(PICTURE, region)
+    extent = grown_to(parsed.result.elements[0])
     picture = max(engine.images, key=lambda image: image.height)
-    assert dark_in(picture, extent, outside)
+    assert dark_in(picture, extent, ink_of(page(outside), outside))
     # The neighbour's print is in the neighbour's crop alone.
-    assert not dark_in(picture, extent, (100, 755, 190, 780))
+    assert not dark_in(picture, extent, (100, 755, 190, extent[3]))
 
 
 @pytest.mark.parametrize("profile", PROFILES)
@@ -253,47 +280,16 @@ def test_the_crop_of_a_box_is_as_before_where_all_it_took_is_inside_it() -> None
     assert ImageChops.difference(plain, grown).getbbox() is None
 
 
-def test_only_what_is_read_elsewhere_is_painted_and_never_the_box_itself() -> None:
+def test_the_crop_leaves_out_the_boxes_it_is_given_and_nothing_else() -> None:
     black = Image.new("RGB", PAGE, "black")
-    also: list[Box] = [(60, 300, 300, 360), (300, 700, 400, 780)]
-    # All of the page, the worst there is, and a box clear of the crop.
-    apart: list[Box] = [(0, 0, 600, 800), (590, 790, 600, 800)]
+    also: list[Box] = [(60, 150, 500, 780)]
+    blank: list[Box] = [(100, 200, 200, 220), (590, 790, 600, 800)]
 
-    grown = crop_region(black, PICTURE, also=also, apart=apart).convert("L")
+    grown = crop_region(black, PICTURE, also=also, blank=blank).convert("L")
 
-    extent = union(PICTURE, *also)
-    assert grown.size == (round(extent[2] - extent[0]), round(extent[3] - extent[1]))
-    inner = grown.crop(
-        (
-            round(PICTURE[0] - extent[0]),
-            round(PICTURE[1] - extent[1]),
-            round(PICTURE[2] - extent[0]),
-            round(PICTURE[3] - extent[1]),
-        )
-    )
-    assert inner.getextrema() == (0, 0)
-    # What the box took stays, and the rest of the grown part is white.
-    assert value_at(grown, (5, 180)) == 0
-    assert value_at(grown, (5, 5)) == 255
-
-
-@pytest.mark.parametrize(
-    ("over_x", "over_y"), list(itertools.product([0, 0.1, 0.2], repeat=2))
-)
-def test_a_grown_crop_is_never_mostly_paint(over_x: float, over_y: float) -> None:
-    # A region gives way only where four fifths of it are inside, so it can
-    # stick out by no more than a fifth of itself, and the box stays most of
-    # the crop.
-    black = Image.new("RGB", PAGE, "black")
-    also: list[Box] = [
-        (100 - over_x * 240, 300, 340 - over_x * 240, 360),
-        (200, 750 - 60 * (1 - over_y), 400, 750 + 60 * over_y),
-    ]
-
-    grown = crop_region(black, PICTURE, also=also, apart=[(0, 0, 600, 800)])
-
-    histogram = grown.convert("L").histogram()
-    assert histogram[255] < sum(histogram) / 2
+    assert grown.size == (440, 630)
+    painted = grown.point([255 if value else 0 for value in range(256)])
+    assert painted.getbbox() == (40, 50, 140, 70)
 
 
 def test_what_gave_way_to_a_picture_is_kept_on_it() -> None:
@@ -330,4 +326,166 @@ async def test_a_line_the_edge_cuts_through_is_sent_whole(profile: str) -> None:
 
     assert parsed.result is not None
     (element,) = parsed.result.elements
-    assert element.bounding_box[3] == pytest.approx(766 / 800)
+    lower = ink_of(out.getvalue(), (200, 735, 400, 790))
+    assert holds(grown_to(element), lower)
+
+
+class Sent:
+    """What the pipeline cut out of the page: each crop, and what it was asked."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.crops: list[tuple[Box, Image.Image]] = []
+        real = crop_region
+
+        def cut(
+            image: Image.Image,
+            box: Box,
+            *,
+            margin: int = 0,
+            also: Sequence[Box] = (),
+            blank: Sequence[Box] = (),
+        ) -> Image.Image:
+            made = real(image, box, margin=margin, also=also, blank=blank)
+            self.crops.append((union(box, *also), made))
+            return made
+
+        monkeypatch.setattr(parsing, "crop_region", cut)
+
+
+def written(
+    size: tuple[int, int], at: Sequence[tuple[float, float]], words: str
+) -> tuple[Image.Image, list[Box]]:
+    """A page with ``words`` written at each place of ``at``, and the box of the
+    ink of each."""
+    image = Image.new("RGB", size, "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(round(size[1] * 0.012))
+    boxes: list[Box] = []
+    for place in at:
+        draw.text(place, words, font=font, fill="black")
+        boxes.append(draw.textbbox(place, words, font=font))
+    return image, boxes
+
+
+def whole(crop: tuple[Box, Image.Image], page_image: Image.Image, line: Box) -> str:
+    """What became of the ``line`` of the page in a crop: it is all there as it
+    was, ``kept``, all there and white, ``painted``, clear of the crop, ``out``,
+    or else ``halved``."""
+    (left, top, right, bottom), made = crop
+    left, top = math.floor(left), math.floor(top)
+    x0, y0, x1, y1 = (round(side) for side in line)
+    if x1 <= left or y1 <= top or x0 >= math.ceil(right) or y0 >= math.ceil(bottom):
+        return "out"
+    if x0 < left or y0 < top or x1 > math.ceil(right) or y1 > math.ceil(bottom):
+        return "halved"
+    there = made.crop((x0 - left, y0 - top, x1 - left, y1 - top)).convert("L")
+    if (
+        ImageChops.difference(
+            there, page_image.crop((x0, y0, x1, y1)).convert("L")
+        ).getbbox()
+        is None
+    ):
+        return "kept"
+    return "painted" if there.getextrema() == (255, 255) else "halved"
+
+
+async def parse_image(
+    image: Image.Image,
+    found: Sequence[tuple[str, Box]],
+    profile: str,
+) -> ParseOutcome:
+    out = BytesIO()
+    image.save(out, format="PNG")
+    return await parse(out.getvalue(), found, Engine(), profile)
+
+
+WORDS = "Total due this week: forty two euros, payable by return of post."
+SIZES = [(1654, 2339), (2480, 3500)]
+
+
+@pytest.mark.parametrize("profile", ["glm-ocr", "paddleocr-vl-1.8"])
+@pytest.mark.parametrize("share", [0.03, 0.2, 0.36, 0.6, 0.97])
+@pytest.mark.parametrize("edge", ["top", "bottom"])
+@pytest.mark.parametrize("size", SIZES, ids=["1654", "2480"])
+async def test_no_line_is_on_both_sides_of_an_upper_or_lower_edge(
+    size: tuple[int, int],
+    edge: str,
+    share: float,
+    profile: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    width, height = size
+    picture: Box = (width * 0.08, height * 0.15, width * 0.92, height * 0.85)
+    _, (probe,) = written(size, [(0, 0)], WORDS)
+    high, above = probe[3] - probe[1], probe[1]
+    leading = high * 1.8
+    # A block of six lines, the outermost with ``share`` of its height outside.
+    if edge == "bottom":
+        last = picture[3] - high * (1 - share) - above
+        places = [(width * 0.12, last - leading * n) for n in range(6)]
+    else:
+        first = picture[1] - high * share - above
+        places = [(width * 0.12, first + leading * n) for n in range(6)]
+    middle = [(width * 0.12, height * 0.4 + leading * n) for n in range(10)]
+    image, lines = written(size, [*places, *middle], WORDS)
+    block = union(*lines[:6])
+    sent = Sent(monkeypatch)
+
+    parsed = await parse_image(image, [("image", picture), ("text", block)], profile)
+
+    assert parsed.result is not None
+    assert len(parsed.result.elements) == 1
+    (crop,) = sent.crops
+    assert [whole(crop, image, line) for line in lines] == ["kept"] * 16
+
+
+@pytest.mark.parametrize("profile", ["glm-ocr", "paddleocr-vl-1.8"])
+@pytest.mark.parametrize("share", [0.02, 0.1, 0.16])
+@pytest.mark.parametrize("edge", ["left", "right"])
+@pytest.mark.parametrize("size", SIZES, ids=["1654", "2480"])
+async def test_no_line_is_on_both_sides_of_a_side_edge(
+    size: tuple[int, int],
+    edge: str,
+    share: float,
+    profile: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    width, height = size
+    picture: Box = (width * 0.2, height * 0.05, width * 0.8, height * 0.95)
+    _, (probe,) = written(size, [(0, 0)], WORDS)
+    long = probe[2] - probe[0]
+    x = (
+        picture[0] - long * share - probe[0]
+        if edge == "left"
+        else picture[2] - long * (1 - share) - probe[0]
+    )
+    places = [(x, height * 0.2 + height * 0.03 * n) for n in range(4)]
+    middle = [(width * 0.3, height * 0.45 + height * 0.03 * n) for n in range(10)]
+    image, lines = written(size, [*places, *middle], WORDS)
+    sent = Sent(monkeypatch)
+
+    await parse_image(image, [("image", picture), ("text", union(*lines[:4]))], profile)
+
+    (crop,) = sent.crops
+    assert [whole(crop, image, line) for line in lines] == ["kept"] * 14
+
+
+@pytest.mark.parametrize("label", ["table", "figure_title"])
+@pytest.mark.parametrize("into", [3, 7, 10, 12, 20])
+async def test_a_box_kept_in_a_page_that_runs_into_the_next_line_halves_none(
+    into: int, label: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    size = (1654, 2339)
+    picture: Box = (100, 300, 1550, 2000)
+    places = [(200.0, 500.0 + 60 * n) for n in range(10)]
+    image, lines = written(size, places, WORDS)
+    # The second and third lines, and ``into`` pixels of the fourth.
+    kept: Box = (lines[1][0] - 2, lines[1][1] - 2, lines[2][2] + 2, lines[3][1] + into)
+    sent = Sent(monkeypatch)
+
+    await parse_image(image, [("image", picture), (label, kept)], "paddleocr-vl-1.8")
+
+    page_crop = max(sent.crops, key=lambda crop: crop[1].height)
+    fates = [whole(page_crop, image, line) for line in lines]
+    assert fates[1:3] == ["painted", "painted"]
+    assert fates[:1] + fates[3:] == ["kept"] * 8
