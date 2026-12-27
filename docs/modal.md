@@ -2,13 +2,13 @@
 
 Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/targets/modal/) (`slm_ocr_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md), C51).
 
-So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). The one command that spends is `just modal-target`: the recipes that run an engine alone come with later tasks of milestone 4.
+So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the download of the weights](#the-weights), [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). Two commands spend, `just modal-weights` and `just modal-target`: the recipes that run an engine alone come with later tasks of milestone 4.
 
 A **session** on this page is one run of an app by the launcher, and its **ceiling** the most that run can be billed for.
 
 ## Settings only the workspace's owner can change
 
-Set these on Modal before the first command that spends:
+Set these on Modal before the first command that spends, in each workspace that will spend:
 
 1. The workspace budget (Modal's usage limit, which counts cost before credits): **$50**. It is the hard stop behind the guard, and the only one that also covers what the guard does not.
 2. A spend limit, as the owner prefers.
@@ -19,6 +19,10 @@ Set these on Modal before the first command that spends:
 ## Setting up
 
 `uv sync` installs the package and the `modal` client it pins. Run Modal's command line as `uv run modal`, so that the pinned version is used; it reads the profile in `~/.modal.toml`.
+
+Nothing here is tied to one workspace. To use another than the active profile's, name its profile with `export MODAL_PROFILE=<profile>`, which Modal's client, its command line and the guard all read. Prefer that to `modal profile activate`: a profile named by the variable has [a ledger of its own](#the-ledger), and an activated one does not. Volumes, Secrets and settings are each workspace's, so the weights are downloaded in every workspace that runs an engine.
+
+Modal's client takes `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, where set, over a profile's credentials. With either beside `MODAL_PROFILE`, the guard refuses every session: the run would be in the token's workspace and the record in the profile's ledger. Without `MODAL_PROFILE`, a token chooses the workspace and the ledger is the unnamed one, so unset both unless that is meant.
 
 The guard needs a ledger, which only this command creates:
 
@@ -57,13 +61,13 @@ The limit runs from when the start is asked for, so a slow start shortens the ti
 
 SIGTERM and SIGHUP take the same path as Ctrl-C. After the first of the three, and once the launcher has begun to stop the app, a further one is dropped, so that it does not cut the stop short; end a launcher whose stop hangs with `kill -9`. One that is ignored, as under `nohup`, stays ignored. Windows has no SIGHUP, and ending a process from outside it there runs none of this.
 
-A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. If that cannot be confirmed, because the list cannot be read or still shows the app, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero. A session whose app could not be stopped by its ID stays open too, even if the list then shows it stopped.
+A session is recorded as ended only once its app is confirmed stopped: after leaving an ephemeral app, the launcher reads `uv run modal app list` until it shows nothing of the session running, and stops the app by its ID if leaving it failed. The list can lag by some seconds, so a line such as `the app list still shows it running: look 1 of 4` is a wait, not a failure. It also looks again while a stopped app still shows a task; one that shows it at the last look is said, and counts as stopped. If that cannot be confirmed, because the list cannot be read or still shows the app, the session stays open in the ledger, so that it still counts; the command prints how to stop the app and end the session, and exits non-zero. A session whose app could not be stopped by its ID stays open too, even if the list then shows it stopped.
 
 A launcher that is killed (SIGKILL), or whose machine stops, leaves its session open in the ledger. Its app is ephemeral, which Modal ties to the launching client, so Modal should stop it; this has not been observed on Modal yet, so check with `uv run modal app list`.
 
 ### The ledger
 
-The ledger is `~/.config/slm-ocr/modal-ledger.json`, outside the repository, so every clone and worktree of one machine reads the same one. A session is written to it **before** its app starts, under a lock that every launcher takes: a killed launcher still counts, and two started side by side cannot both take the last of the budget. A month is a calendar month in UTC.
+The ledger is `~/.config/slm-ocr/modal-ledger.json`, outside the repository, so every clone and worktree of one machine reads the same one. With `MODAL_PROFILE` set it is `modal-ledger-<digest>.json` beside it, the digest being of the profile's name, so that neither the file's name nor any output names the workspace; create it with `just modal-spend --create-ledger` with the variable set. Name a workspace's profile the same way every time: a session run with the variable and one run without it are in two ledgers, and neither command sees the other's, even in one workspace. A session is written to it **before** its app starts, under a lock that every launcher takes: a killed launcher still counts, and two started side by side cannot both take the last of the budget. A month is a calendar month in UTC.
 
 The guard refuses a clock more than five minutes behind the latest time in the ledger, as it could read an earlier month, whose spend says nothing of this one. A clock that was once ahead while a session was recorded is refused the same way until the real time passes that session's, unless its times in the ledger are corrected by hand.
 
@@ -98,6 +102,69 @@ An empty variable counts as not set.
 - **Billing later than 24 hours.** A session that Modal's figure does not hold a day after it ended is counted by neither.
 - **The ceiling of a task.** The guard holds the month only. How many sessions a task may run is what the owner approves.
 
+## The weights
+
+`just modal-weights` downloads every **recogniser**'s files from the Hugging Face Hub onto the Volume `slm-ocr-weights` (Volumes v2), in one session of at most 15 minutes through the launcher and [the guard](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
+
+What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes) and Qwen 3.5 4B (11 files, 9,342,816,694 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
+
+Each file comes from `resolve/<commit>/` with the certificate verified, and a redirect is followed only to another https address. It is written under a temporary name, renamed once its size and SHA-256 match, and committed to the Volume. A file already there is hashed again, never trusted: it is kept if it matches and replaced if not. The marker, `.manifest-sha256`, is removed before anything changes and written last. A run that fails keeps what it had checked, so the next one downloads only the rest.
+
+The function has no GPU: 2 cores and 4 GiB, limited to 2 cores and 8 GiB, one container, a `timeout` of 900 s, on Modal's own Debian slim image with Python 3.12 and the variables that turn telemetry off. The session stops the app as soon as the function answers.
+
+### What it costs
+
+A session's ceiling is **$0.04**: 900 s of the function at its limits, at [the guard's prices](#the-ceiling-of-a-session). The [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md) plans two sessions, one that downloads and one that confirms, at **$0.06**, with a ceiling of **$0.12** for those and one retry. These are planned figures, not measured ones. Building the image is outside the ceiling, and the breakdown read Modal's storage as free under 1 TiB.
+
+### Running it
+
+```sh
+export MODAL_PROFILE=<profile>       # only for another workspace than the active one
+export SLM_OCR_MODAL_BUDGET=30       # the budget agreed for this month
+uv sync --locked
+just modal-spend --create-ledger     # once, if this profile has no ledger yet
+just modal-spend                     # spends nothing
+just modal-weights                   # spends: downloads
+just modal-weights                   # spends: downloads nothing, and confirms
+```
+
+Before the first `just modal-weights`, compare the CPU and memory prices that `just modal-spend` prints with Modal's rates below them.
+
+A first run prints this, with its own session and app IDs and times. The terminal is quiet between `the download has started` and the report, which arrives whole when the function returns; meanwhile the lines are in the app's log on Modal.
+
+```text
+Modal profile: the one MODAL_PROFILE names
+session <session>: starting slm-ocr-weights for at most 0:15:00, ceiling $0.04, recorded in <ledger>
+to stop it by hand: `uv run modal app stop <app ID>`
+slm-ocr-weights is running; Ctrl-C stops it
+the download has started
+zai-org/GLM-OCR at 2e85a62840ccac27daa451df36c736c4636b8628
+zai-org/GLM-OCR chat_template.jinja: 4606 bytes, sha256 062e7ee4cc8defa88a5938b5d456dc60366ffd80647f918946ee747bf09ddc7c, downloaded
+…
+zai-org/GLM-OCR: marker 94ac65f01b4fc8c60e43e5c632976f7c1c6c6be3d6a1061a64cad7403a352d8e, written
+zai-org/GLM-OCR: 8 files, 2657427420 bytes, 8 downloaded, in <seconds> s
+Qwen/Qwen3.5-4B at 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+…
+Qwen/Qwen3.5-4B: marker a75c5020acfc917b8c0da8e9f15727b4ed48b0d752354e9f4944aca477113314, written
+Qwen/Qwen3.5-4B: 11 files, 9342816694 bytes, 11 downloaded, in <seconds> s
+the work is done: stopping
+`uv run modal app list`, this project's apps:
+  <app ID> slm-ocr-weights stopped, tasks 0
+session <session> ended
+```
+
+The second run says `already there and checked, kept` for every file, `already right` for each marker and `0 downloaded`.
+
+The command exits with 0 only once the function has answered and the app list shows nothing of the session running. It exits with 1 otherwise: a refused or wrong file is named, and after the session limit it says that the download did not finish.
+
+### Checking and undoing it
+
+- **That it stopped:** the last lines above. Again at any time, `uv run modal app list` shows the app `stopped` with 0 tasks, and `just modal-spend` shows the session ended.
+- **What is on the Volume:** `uv run modal volume ls slm-ocr-weights zai-org/GLM-OCR/2e85a62840ccac27daa451df36c736c4636b8628`.
+- **What the function did**, after a failure: `uv run modal app logs <app ID>`.
+- **A launcher that was killed:** `uv run modal app stop <app ID>`, then `just modal-spend --end-session <session>`.
+- **Undo:** `uv run modal volume delete slm-ocr-weights`, which asks first and removes every file. Nothing else is left: the app is ephemeral. The ledger keeps the session, as the record of what was spent.
+
 ## The engines
 
 Three **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. None has run on Modal yet. The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
@@ -120,7 +187,7 @@ Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://gi
 
 ### Inside the container
 
-A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `slm-ocr-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. The download that writes the weights and their marker comes with task 4.2; until it has run, no engine starts.
+A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `slm-ocr-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
 
 ## The Modal target
 
