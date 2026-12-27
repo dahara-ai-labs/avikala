@@ -2,48 +2,53 @@
 
 | | |
 |---|---|
-| Version | v1 — 2026-12-27 (draft: its choices and the questions below wait for the owner) |
+| Version | v1 — 2026-12-27 (draft, revised after its review: the choices and the questions below wait for the owner) |
 | Goal | A web **app** over the **pipeline**, good to look at and quick to use: a person drops in a **document**, sees its **pages** appear as they are read, compares each page with what was read, goes through every failed and doubtful part, corrects it, and takes the result away. First on their own computer, with no document leaving it; then as a public demo of documents read beforehand |
 | Exit evidence | With the network off, a scripted browser drops in a document, sees it read page by page, goes through every mark by keyboard, corrects one, and downloads Excel, Markdown and JSON; the same script records that the page asked nothing of any other host; the hostile documents change nothing on the screen; a document of 500 pages keeps within its budgets (C321); no accessibility finding in light or dark, and a recorded pass by keyboard and with a screen reader; the demo built as static files and working without a server; the milestone's release tagged, as the next minor version in the order milestones close |
 | Real GPU | None. Everything is built and tried on a developer's machine, against recordings, the **simulator** or the local engine of [`docs/pipeline.md`](../docs/pipeline.md#try-it-on-a-mac). No Modal spend |
 
 The owner agreed the idea on 2026-12-27; [issue #256](https://github.com/daharalabs/slm-ocr-pipeline/issues/256) states the aim. Agreed too: the order (one's own computer first, then a public demo; uploads by strangers are not in this milestone), that the first task is a **clickable design on sample data and nothing else is built until the owner has answered it**, and that the app is opened to the public only after #239, #240 and the choice of the default **recogniser** (#244). Building does not wait for those three.
 
-This file is meant to be enough on its own for somebody who starts here. Decision IDs (D8, …) refer to [`plans/01-decisions.md`](01-decisions.md), and terms in **bold** are defined in [`GLOSSARY.md`](../GLOSSARY.md), which gains **app**, **finding**, **correction** and **recording** with this file. The choices are C301 to C324, a block well above those of any other breakdown, merged or open.
+This file is meant to be enough on its own for somebody who starts here. Decision IDs (D8, …) refer to [`plans/01-decisions.md`](01-decisions.md), and terms in **bold** are defined in [`GLOSSARY.md`](../GLOSSARY.md), which gains **app**, **finding**, **correction** and **recording** with this file. The choices are C301 to C325, a block well above those of any other breakdown, merged or open.
 
 ## Order of the tasks
 
 ```text
-14.1 clickable design ── the owner answers ──┬── 14.2 server and its guards ── 14.3 page beside text (FIRST USABLE VERSION)
-                                             └── 14.4 the pipeline tells what it reads ──┐        │
-                              ┌──────────────────────────────────────────────────────────┴────────┤
-                         14.5 drop in and watch      14.6 tables, formulas, hostile text      14.7 marks
-                              │                              └───────────────┬──────────────────┘
-                              │                                      14.8 corrections
-                              │                                              │
-                              └──────────── 14.10 long documents, ───────────┼── 14.9 downloads and the financial check
-                                            every person, every screen       │              │
-                                                     │                       └────── 14.11 public demo
-                                                     └──────────── 14.12 close ─────────────┘
+14.1 clickable design -> the owner answers
+  |
+  +-- 14.2 server and its guards -> 14.3 page beside text      <- FIRST USABLE VERSION
+  |                                   |
+  +-- 14.4 the pipeline tells         +-- 14.6 tables, formulas, hostile text
+      what it reads --+               |      -> 14.7 marks -> 14.8 corrections --+
+                      +-- 14.5 drop in and watch                                |
+                                 |                                              |
+                                 +-- 14.10 long documents, every person <-------+
+                                                                                |
+                                     14.9 downloads (first part) <--------------+
+                                       |      second part: with #253 and #258
+                                       +-- 14.11 public demo
+all of them -> 14.12 close
 ```
 
 | Task | Issue | Needs | Can run beside | Hours | Status |
 |---|---|---|---|---|---|
 | 14.0 Write the milestone 14 task breakdown | — | — | — | — | In review |
-| 14.1 A clickable design on sample data | — | this file | — | 2–3 | Open |
-| 14.2 The app's package, its local server and its guards | — | 14.1 answered | 14.4 | 3–4 | Open |
-| 14.3 A page beside what was read on it (first usable version) | — | 14.2 | 14.4 | 3–4 | Open |
-| 14.4 The pipeline tells what it has read as it goes | — | 14.1 answered, #239 merged | 14.2, 14.3 | 2–3 | Open |
-| 14.5 Drop in a document and watch it being read | — | 14.3, 14.4 | 14.6, 14.7 | 3–4 | Open |
-| 14.6 Tables, formulas and hostile text | — | 14.3 | 14.5, 14.7 | 2–3 | Open |
-| 14.7 Marks and stepping through them | — | 14.3 | 14.5, 14.6 | 2–3 | Open |
-| 14.8 Corrections | — | 14.6, 14.7 | 14.5 | 3–4 | Open |
-| 14.9 Downloads and the financial check | — | 14.8, #251, #253, #258 | 14.10 | 2–4 | Open |
-| 14.10 Long documents, every person, every screen | — | 14.5, 14.8 | 14.9 | 3–4 | Open |
-| 14.11 The public demo, as static files | — | 14.9 | 14.10 | 2–3 | Open |
-| 14.12 Close the milestone | — | all | — | 1 | Open |
+| 14.1 A clickable design on sample data | #268 | this file | — | 3–4 | Open |
+| 14.2 The app's package, its local server and its guards | #269 | 14.1 answered | 14.4 | 4–5 | Open |
+| 14.3 A page beside what was read on it (first usable version) | #270 | 14.2 | 14.4 | 3–4 | Open |
+| 14.4 The pipeline tells what it has read as it goes | #271 | 14.1 answered, #239 merged | 14.2, 14.3 | 2–3 | Open |
+| 14.5 Drop in a document and watch it being read | #272 | 14.3, 14.4 | 14.6, 14.7, 14.8 | 3–4 | Open |
+| 14.6 Tables, formulas and hostile text | #273 | 14.3, #251's `read_table` | 14.5 | 3–4 | Open |
+| 14.7 Marks and stepping through them | #274 | 14.6 | 14.5 | 2–3 | Open |
+| 14.8 Corrections | #275 | 14.7 | 14.5 | 3–4 | Open |
+| 14.9 Downloads and the financial check | #276 | 14.8; its second part also #253 and #258 | 14.10 | 3–4 | Open |
+| 14.10 Long documents, every person, every screen | #277 | 14.5, 14.8 | 14.9, 14.11 | 3–4 | Open |
+| 14.11 The public demo, as static files | #278 | the first part of 14.9 | 14.10 | 2–3 | Open |
+| 14.12 Close the milestone | #279 | all | — | 1–2 | Open |
 
-**Hours** are hours of a working session, from start to ready to merge, with its tests, its review, its fixes and CI. They are estimates, not promises: most pull requests of 1,000 to 5,000 lines merged on 25 and 26 December took from one to six hours from opening to merging, building not counted and waiting included. Added up they are 28 to 40 hours; along the longest chain, with tasks side by side, 18 to 26. The first usable version comes 8 to 11 hours after the start. Waiting for the owner, and for #251, #253 and #258, is not in them. GitHub issues are the live record of status; the table may lag.
+**Hours** are hours of a working session, from start to ready to merge, with its tests, its review, its fixes and CI. They are estimates, not promises: most pull requests of 1,000 to 5,000 lines merged on 25 and 26 December took from one to six hours from opening to merging, building not counted and waiting included. Added up they are 32 to 44 hours; along the longest chain (14.1, 14.2, 14.3, 14.6, 14.7, 14.8, 14.9, 14.11, 14.12) 24 to 33. The first usable version comes 10 to 13 hours after the start. Waiting for the owner, and for #251, #253 and #258, is not in them. GitHub issues are the live record of status; the table may lag.
+
+**Tasks that run side by side do not share files.** 14.3 lays the ground: the shapes of the whole interface, those of findings and corrections included, and a page with a named place for each later part. After it each task adds its own modules, routes and style file ("Where each piece lives") and touches the shared ones only to register them. Whichever of two such tasks merges second brings itself up to date with `main`.
 
 ## Choices this breakdown assumes
 
@@ -60,21 +65,22 @@ This file is meant to be enough on its own for somebody who starts here. Decisio
 | C307 | **Boxes are an SVG laid over the picture**, whose coordinates are the fractions `result.v1` gives (`viewBox="0 0 1 1"`), with outlines that keep their width at every zoom. No box is computed in pixels, so none can drift, and no inline style is needed (C312). | 14.3 |
 | C308 | **The browser code: plain JavaScript modules, plain CSS, two small vendored libraries, no build step** (question 2). *lit-html* 3.3.3 (BSD-3-Clause; about 12 KB with the parts used, no dependency) keeps the page in step with its state and writes document text as text. *Temml* 0.14.1 (MIT; 169 KB) draws formulas (C311) and is loaded at the first one. Types are written as JSDoc and checked in strict mode by TypeScript 7.1.2 (Apache-2.0); Biome 2.6.12 (MIT or Apache-2.0) formats and lints; both only when developing. *Why:* the files in the repository are the files the browser runs, so a checkout works without Node, there is no bundle to rebuild or to trust, and the browser's own modules, CSS nesting and custom properties will still work in ten years. *Rejected:* **React, Svelte or Preact with a bundler**, sound tools that would put a compiler, a lock of many packages and a built copy between the source and what runs; **htm**, which gives Preact templates without a build, last released in 2022; **no library**, which leaves hand-written updating of a large page, where mistakes hide; **Gradio or Streamlit**, whose ready-made look and page model cannot give the linking and the speed asked for. If the app outgrows this, the interface stays and the browser code can be rewritten alone. | all |
 | C309 | **It ships as a Python package of its own**, `clients/app/`, distribution `slm-ocr-app`, package `slm_ocr_app`, a member of the uv workspace beside the MCP tool, with the browser's files as package data. It depends on `slm-ocr`, Starlette (1.11.2) and uvicorn (0.58.0), both BSD-3-Clause and already in `uv.lock`, so it adds no Python package to what the project ships. `slm-ocr app` in the pipeline's command starts it, and says how to install it where it is missing. *Rejected:* putting it into `core/`, which every image installs. Publishing a package stays the owner's decision (#249); until then it runs from a checkout. | 14.2 |
-| C310 | **Text from a document is data, never markup.** The server sends an element's text as strings: plain text as runs of text and of math (the pipeline's own rule for [which text is math](../docs/pipeline.md#which-text-is-math)), a table as a grid of cells with their spans and text (the reader #251 brings, or `_table_html` until it is merged), a formula as its LaTeX. The browser builds its own elements around them. No HTML, Markdown or SVG from a document is ever parsed by the browser, so there is nothing to sanitise and no sanitiser to keep current. The Markdown view shows the source as text. Text is set apart by direction (`dir="auto"`, isolated), and invisible control characters that reverse the order of text are shown as marks, since they can make a number look like another. *Rejected:* rendering the Markdown to HTML and cleaning it. | 14.3, 14.6 |
-| C311 | **Formulas as MathML**, made by Temml with `trust: false`, a limit on expansion (`maxExpand`) and on size (`maxSize`), and an error shown as the LaTeX source beside a word that it could not be drawn. MathML is read by screen readers and needs no style of its own. *Rejected for now:* KaTeX 0.19.4 (MIT; 273 KB, and 296 KB of fonts), which looks the same in every browser. Temml's README says that Chromium draws some symbols badly with system math fonts, so 14.1 shows both on real formulas, and the owner's eye decides. | 14.1, 14.6 |
+| C310 | **Text from a document is data, never markup.** The server sends an element as *blocks* ("The shapes", below): text as runs of text and of math (the pipeline's own rule for [which text is math](../docs/pipeline.md#which-text-is-math)), a table as a grid of cells with their spans and text, a formula as its LaTeX. The browser builds its own elements around them. **Tables, HTML and Markdown alike, are read by one function**, `read_table` of #251 (pull request #281), which resolves spans, is bounded in size and gives `None` for what it cannot read; such a table is shown as its text, saying so. No HTML, Markdown or SVG from a document is ever parsed by the browser, so there is nothing to sanitise and no sanitiser to keep current. The Markdown view shows the source as text. **Every string of a result is treated so**, in a result opened from a file above all: an element's ID, its layout label and its error message too. None becomes the ID, name, class or address of something in the web page, or part of a path: the browser code numbers what it builds by page and position. Text is set apart by direction (`dir="auto"`, isolated), and invisible control characters that reverse the order of text are shown as marks, since they can make a number look like another. *Rejected:* rendering the Markdown to HTML and cleaning it; `_table_html`, which gives a cleaned string of HTML and no cells. | 14.3, 14.6 |
+| C311 | **Formulas as MathML**, made by Temml with `trust: false`, a limit on expansion (`maxExpand`) and on size (`maxSize`), and an error shown as the LaTeX source beside a word that it could not be drawn. MathML is read by screen readers. Temml sets its styles through the element's `style` object, which the policy of C312 allows, but for two commands, `\pmb` and `\sideset`, which write a `style` attribute that it blocks. Both are taken out through Temml's own `macros` option: `\pmb` becomes `\boldsymbol`, which draws the same symbols in bold, and `\sideset` is refused, so that such a formula shows its source. The policy stays as it is. *Rejected:* allowing the two styles by hash, which needs `'unsafe-hashes'`; changing Temml's tree before it is drawn, which uses calls its author says may change; patching the vendored file. *Rejected for now:* KaTeX 0.19.4 (MIT; 273 KB, and 296 KB of fonts), which looks the same in every browser. Temml's README says that Chromium draws some symbols badly with system math fonts, so 14.1 shows both on real formulas, and the owner's eye decides. | 14.1, 14.6 |
 | C312 | **A strict content security policy**, sent with every answer: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html`. No inline script or style, no `eval`. The last two make the browser itself refuse a string where markup is expected, in every current browser since February 2026; lit-html's policy is the only one named, and a test fails if our code uses `unsafeHTML`, `innerHTML` or their like. With it go `nosniff`, `no-referrer`, and same-origin opener and resource policies. | 14.2 |
-| C313 | **Other web sites and other users cannot reach the server.** It listens on `127.0.0.1` only, with no option for another address. It answers only when `Host` is its own address and port, which defeats a web site that points its name at this computer; refuses a call to `/api` whose `Origin` or `Sec-Fetch-Site` is another site's; and sends no CORS header. The page's own files can be asked for by anybody on the machine, and hold nothing. Every call but the page's own files needs a random 256-bit token, made at each start and sent as a header. The browser gets it in the fragment of the address, which is never sent to a server or in a referrer, takes it out of the address bar and keeps it for the tab. It is opened through a file only the user can read, so that the token is in no process list. *Rejected:* a cookie, which every other server on the same machine would receive, as cookies do not tell ports apart. Page pictures are therefore fetched with the header and shown from memory. | 14.2 |
+| C313 | **Other web sites and other users cannot reach the server.** It listens on `127.0.0.1` only, with no option for another address. It answers only when `Host` is its own address and port, which defeats a web site that points its name at this computer; refuses a call to `/api` that has an `Origin` other than its own or a `Sec-Fetch-Site` other than `same-origin`, so that a page on another port of this computer, which a browser counts as the same *site*, is refused too; and sends no CORS header. The page's own files can be asked for by anybody on the machine, and hold nothing. Every call but the page's own files needs a random 256-bit token, made at each start and sent as a header. The browser gets it in the fragment of the address, which is never sent to a server or in a referrer, takes it out of the address bar and keeps it for the tab. It is opened through a file only the user can read, so that the token is in no process list. *Rejected:* a cookie, which every other server on the same machine would receive, as cookies do not tell ports apart. Page pictures are therefore fetched with the header and shown from memory. | 14.2 |
 | C314 | **Nothing is sent out, and a test proves it.** The one host the app may contact is the engine. An engine that is not on this computer is refused unless the command is given `--remote-engine`, and the app then says all the time, beside the document, that pictures of its regions go to that host. No update check, no usage figures, no font, no link that opens by itself. The exit test runs the whole journey on Linux in a network namespace that has only a loopback interface, and again with a browser that records every request; `ORT_DISABLE_TELEMETRY=1` is set as everywhere. | 14.2, 14.5, 14.12 |
 | C315 | **What is kept, and where** (question 3). Each document has a folder of its own, named by its content's hash, under one the user can set (`SLM_OCR_APP_DIR`; `~/.local/share/slm-ocr/app` otherwise), readable by the user alone: the document, the result, its parse report, its findings, its **corrections**. They stay until the user deletes them, one or all, in the app; `--forget` keeps everything in a temporary folder that is removed at the end. The document's file name is only ever shown, never used as a path. What was read before a stop or a crash is kept and shown as unfinished. | 14.5, 14.8 |
-| C316 | **Findings have one shape, whoever makes them.** A **finding** names its check, its page, the element, a row and column if it has them, its kind (*failed*, *doubtful*, *does not add up*), a reason in words, and what was found and expected where that means something. Checks plug in behind one small interface, and the app is built and tested with made-up findings, so it waits for none of them ("What waits for other issues", below). It never says "correct", only "no problem found", and it names the checks that could not run. | 14.1, 14.7, 14.9 |
-| C317 | **Corrections are a file of their own**, `corrections.json`, with a schema in the app's package: the document's and the result's hashes, and for each correction the element, the row and column for a cell, what was read, what the person put, and when. Marking a finding as looked at and right is one too. The result is never written again. A document read again keeps its old corrections beside the old result; none is carried over silently. What can be corrected is text, a table's cell and a formula's LaTeX; boxes, order and types cannot. | 14.8 |
-| C318 | **Downloads.** *JSON* is the result as read, valid `result.v1`, with the corrections as a second file, so that what a machine read and what a person wrote are never mixed. *Markdown* and *Excel* have the corrections in them if there are any, or are as read on request, and say which; Excel has a sheet that lists every finding and every correction with its page. Excel is made by the export of #253, Markdown by the pipeline's own writer. File names are cleaned of control characters and path parts. | 14.9 |
+| C316 | **Findings have one shape, whoever makes them.** A **finding** names its check, its page, the element, rows and columns if it has them, a reason in words, what was found and expected where that means something, and its kind, one of four: *failed*, *doubtful*, *does not add up*, *could not be judged*. The last is a check's answer about one place, such as a total whose cell cannot be read. It claims nothing, so it is drawn more quietly, is counted in the overview, and is left out of stepping through the marks unless the person asks for it. It is another thing than a check that could not run at all, which the overview names. Checks plug in behind one small interface, and the app is built and tested with made-up findings, so nothing but the second part of 14.9 waits for a check ("What waits for other issues", below). It never says "correct", only "no problem found". | 14.1, 14.7, 14.9 |
+| C317 | **Corrections are a file of their own**, `corrections.json`, with a schema in the app's package: the document's and the result's hashes, and for each correction its place (the element, the block, and the row and column for a cell), what was read, what the person put, and when. Marking a finding as looked at and right is one too. The result is never written again. A document read again keeps its old corrections beside the old result; none is carried over silently. What can be corrected is text, a table's cell and a formula's LaTeX; boxes, order and types cannot. | 14.8 |
+| C318 | **Downloads.** *JSON* is the result as read, valid `result.v1`, with the corrections as a second file, so that what a machine read and what a person wrote are never mixed. *Markdown* and *Excel* have the corrections in them if there are any, or are as read on request, and say which; Excel has a sheet that lists every finding and every correction with its page. Excel is made by the export of #253 and offered once that is merged, Markdown by the pipeline's own writer. File names are cleaned of control characters and path parts. | 14.9 |
 | C319 | **The design's direction and bar** are in the section "Design". The drawing itself is 14.1's. | 14.1 |
 | C320 | **Accessible to WCAG 2.2 AA.** Every action works by keyboard, by pointer without dragging, and with a screen reader. The list of what was read is what a keyboard and a screen reader go through; the boxes on the picture are its mirror, not forty more stops on the way. Single-letter shortcuts can be turned off (criterion 2.1.4). | all, 14.10 |
-| C321 | **A document of 500 pages stays smooth.** The page keeps a frame of the right height for every page, as sizes are known from the start, and fills in only those near the screen. Budgets, as targets chosen now and not measured: at most 12 page pictures and 8,000 elements in the page at once, wherever one is in the document; first page shown within 1 s of opening a document already read; a jump to page 400 shows its text within 300 ms and its picture within 1 s; 95 % of frames under 20 ms while scrolling. CI holds the counts, which do not depend on the machine; the times are measured on a developer's machine and recorded with it. As pages off the screen are not in the page, the browser's own search cannot find them, so the app has a search over the whole document. | 14.3, 14.10 |
-| C322 | **Tests need no model and no network.** Python tests as everywhere, with coverage. Pure browser code with Node's own test runner. A browser through Playwright for Python 1.66.1 (Apache-2.0): Chromium on every change that can affect the app, WebKit and Firefox on `main`. axe-core 4.14.1 (MPL-2.0, unmodified, in tests only) for accessibility. Recordings feed them. Screenshots of every state, in both themes and at three widths, are kept with each CI run for the reviewer to look at; they are not compared pixel by pixel, which fails on font changes and teaches people to accept new ones. That boxes fit is asserted by geometry instead (14.3). A CI job `app`, required by `ci-ok`, skipped when the change cannot affect it (`scripts/ci_jobs.py`). *Rejected:* the `pytest-playwright` plugin, which brings `text-unidecode` (Artistic License or GPL); its fixtures are a few lines of ours. | 14.2 onward |
-| C323 | **The public demo is the same browser code with recordings instead of a server** (question 6): static files under `demo/` of the docs site, on GitHub Pages, which needs no new account and already has a deployment that waits for the owner's approval. The page finds recordings beside it, offers no upload, and keeps corrections in the tab only, saying so. GitHub Pages lets nobody set headers, so the policy of C312 goes into the page; `frame-ancestors` is not supported there, and the page holds nothing that a frame could steal. Every sample is a document of our own making, and what is shown was really read, with the recogniser, its revision and the engine named. Building it is 14.11; publishing it is the owner's separate decision. | 14.11 |
+| C321 | **A document of 500 pages stays smooth.** The web page keeps a frame of the right height for every page of the document, as sizes are known from the start, and fills in only those near the screen. *Counts, held by CI*, which do not depend on the machine: wherever one is in the document, at most 12 page pictures and 8,000 DOM nodes in the web page; a picture let go of is released, so that pictures made less pictures released never passes 12. *Times, measured on a developer's machine and recorded with it*, in a visible Chromium window of 1280 × 800 on a 60 Hz screen, as targets chosen now and not measured: from opening a document already read to its first picture decoded, 1 s; from the key press that jumps to page 400 to its text in the web page 300 ms and to its picture decoded 1 s, each the median of ten; while a script scrolls from page 200 to page 300 at three pages a second, 95 % of the intervals between animation frames at most 20 ms. As pages off the screen are not in the web page, the browser's own search cannot find them, so the app has a search over the whole document. | 14.3, 14.10 |
+| C322 | **Tests need no model and no network.** Python tests as everywhere, with coverage. Pure browser code with Node's own test runner. A browser through Playwright for Python 1.66.1 (Apache-2.0): Chromium on every change that can affect the app, WebKit and Firefox on `main`. axe-core 4.14.1 (MPL-2.0, unmodified, in tests only) for accessibility. Recordings feed them, and where a document has to be read, the real layout model, whose weights CI keeps, with a stand-in engine of the tests' own (14.5). Screenshots of every state, in both themes and at three widths, are kept with each CI run for the reviewer to look at; they are not compared pixel by pixel, which fails on font changes and teaches people to accept new ones. That boxes fit is asserted by geometry instead (14.3). A CI job `app`, required by `ci-ok`, skipped when the change cannot affect it (`scripts/ci_jobs.py`). *Rejected:* the `pytest-playwright` plugin, which brings `text-unidecode` (Artistic License or GPL); its fixtures are a few lines of ours. | 14.2 onward |
+| C323 | **The public demo is the same browser code with recordings instead of a server** (question 6): static files under `demo/` of the docs site, on GitHub Pages, which needs no new account and already has a deployment that waits for the owner's approval. The page finds recordings beside it, offers no upload, and keeps corrections in the tab only, saying so. GitHub Pages lets nobody set headers, so the policy of C312 goes into the page; `frame-ancestors` is not supported there, and the page holds nothing that a frame could steal. The docs site's own check reads HTML and CSS only, so that the demo asks nothing of another host is held by a browser test of its own. Every sample is a document of our own making, and what is shown was really read, with the recogniser, its revision and the engine named. Building it is 14.11; publishing it is the owner's separate decision. | 14.11 |
 | C324 | **Records.** ADR 0012 for C301. `NOTICE` for each vendored library, whose files are kept byte for byte beside their licence, with a test that compares them with the versions in the lock file of the browser code's development tools, so that Dependabot sees them. The reference has no interface for people, so the app gets a row in `docs/deviations.md`. | 14.2, 14.12 |
+| C325 | **A whole page read at once is shown simply, and not left out.** A **single-stage** recogniser gives one element for each page, of type `other`, with the page's Markdown and no boxes. The server splits it into blocks, tables by `read_table` and the rest by blank lines, and marks the element `whole_page`. The text side shows the blocks as it shows any; choosing one chooses the page, and a line says that this reading gives no places on the page. A block or a table's cell can be corrected. The table checks do not look into such text, and the overview says so. *Rejected:* leaving such results out, as `--shape single-stage` is a setting of the same command and recognisers of that kind are candidates; guessing places on the page. | 14.1, 14.3, 14.6 |
 
 ### Questions for the owner
 
@@ -86,7 +92,7 @@ None blocks 14.1, whose own end is the owner's answer to the design. Each says w
 4. **The size of a document in the app** (before 14.5). The contract's limit is 10 MiB (D8, for the job store). The library allows its caller another limit, but the breakdown of milestone 5 allows no command to set one (C117). Recommended: 100 MiB for documents read on one's own computer, since a scanned report is often over 10 MiB, with the page limit of 500 unchanged. The command `slm-ocr parse`, the worker and the API keep theirs.
 5. **ADR 0005: browsers that run only in tests** (C322; before 14.2). The browser builds that Playwright downloads carry parts under the LGPL. The amendment on tools run only to measure covers Playwright's Chromium for a benchmark's tests, not this use. Recommended: a short amendment in 14.2, on the same terms: a tool run only to test is allowed when its licence permits the use, its version is pinned, and it is neither shipped nor redistributed. Fonts are a separate matter: the app uses the reader's system fonts unless 14.1 shows that one is worth adding, and then 14.1 asks, with its licence (most open fonts are under the OFL-1.1, which ADR 0005 does not name).
 6. **Where the demo will live** (C323; before 14.11). Recommended: `demo/` on the docs site. The alternative is a host that lets us set headers, with an account to look after.
-7. **What the milestone waits for** (before 14.12). Recommended: it closes only with #251, #253 and #258 in it, since the financial check and the Excel file were agreed. #254 (comparing with the picture) is a trial that may fail, so the milestone does not wait for it: its marks have their place, and appear if it proves its worth. The public launch waits for #239, #240 and #244 in any case.
+7. **What the milestone waits for** (before 14.12). #251, #253 and #258 are features of the plan in #266, built there and in no milestone on purpose. Recommended: the milestone closes with all three in the app, since the financial check and the Excel file were agreed, and agreeing this means that #253 and #258 are built by then. Every other task, and the app without those two, goes ahead whatever happens to them. If they are late or do not prove themselves, the owner can let the milestone close without them, and the second part of 14.9 becomes an issue of its own. #254 (comparing with the picture) is a trial that may fail, so the milestone does not wait for it: its marks have their place, and appear if it proves its worth. The public launch waits for #239, #240 and #244 in any case.
 8. **Its place in the plan** (this pull request). Recommended: the end of track A, which uses no GPU, current now beside milestone 12, whose last tasks wait for January; milestone 13, the showcase, comes after it.
 
 ## What the contract lacks, and what is needed when
@@ -105,12 +111,14 @@ The contract (`openapi.yaml` 1.2.0, `result.v1` 1.0.0) changes in **nothing** fo
 
 ## What waits for other issues, and what does not
 
+#251, #253 and #258 are built as features of #266, in no milestone on purpose, by another line of work. What the app asks of each is named here, and is used in one module only (`content.py`, `downloads.py`, `findings.py`), so that a change of theirs is a change of one file.
+
 | From | What it brings | Until then |
 |---|---|---|
 | #239 | An empty answer over ink becomes a failed element | 14.4 changes the same file, so it starts after it. The app shows failed elements from 14.3 |
-| #251 | Table findings, and tables as grids | 14.6 reads tables with the pipeline's present table code behind the same function; 14.7 uses made-up findings |
-| #258 | The financial check | 14.7 and 14.9 use made-up findings of the kind *does not add up*; the check's answers *it does not* and *could not be judged* have their place in C316 |
-| #253 | The Excel export | The button is not shown. There is no dummy file |
+| #251, in pull request #281 (open, not yet reviewed, so names may change) | `read_table(text, text_format)` gives a table's grid, from HTML or Markdown. `check_result(result)` and `check_table(table)` give findings (a row's length, a header, a table cut off, two numbers in one cell, a total that does not add up) and, for each stated total, `holds`, `does_not_hold` or `not_judged` with why | 14.3 shows a table as its text. 14.6 needs `read_table` alone: if #281 is still open then, its `table_grid.py`, which uses none of the checks, goes to `main` first in a pull request of its own. 14.7 takes the checks when they are merged and has the made-up findings until then. The first four reasons are *doubtful*, the fifth *does not add up*, `not_judged` is *could not be judged*, and `holds` is no finding |
+| #253 | The Excel export. **The app needs a library function**, not only an option of the command: it takes tables as #251's `Table` values, each with its element, page and box, and rows for further sheets, and writes to a binary stream; whatever starts like a formula is written as text on every sheet. Tables and not a result, so that corrected ones can be given | The button is not shown. There is no dummy file. The second part of 14.9 adds it |
+| #258 | The financial check. **The app needs a library function** that takes a document's tables in the same form and gives, for each rule, the answer (`holds`, `does_not_hold`, `not_judged`), the element, row and column, the figures stated and worked out, and the reason in words | Made-up findings in the samples, and #251's stated totals, which show real sums that do not add up without it. The second part of 14.9 adds it |
 | #254 | Doubt from the picture, and perhaps `confidence` | Marks of the kind *doubtful* come from #251's structure checks. The app shows no confidence figure until #254 says that one means something |
 | #255 | A short report for each document | The app's own overview of findings; it takes over #255's wording if that is there first |
 | #250 | Our own pages of known failures | The app's samples are made in the same way and can join them |
@@ -134,7 +142,7 @@ The direction, for 14.1 to draw and the owner to judge.
 
 | Part | Direction | The bar |
 |---|---|---|
-| Colour | Neutral greys without a tint, so that the page is the only thing with a colour of its own. Colour is kept for meaning: *selected*, *failed*, *doubtful*, *does not add up*, *corrected*. Green is not used to say "right" | Each meaning has also a shape of outline, a sign and a word, and is told apart in greyscale and with the common colour-vision deficiencies. Text 4.5:1, outlines and signs 3:1, on white paper and on a dark scan |
+| Colour | Neutral greys without a tint, so that the page is the only thing with a colour of its own. Colour is kept for meaning: *selected*, *failed*, *doubtful*, *does not add up*, *could not be judged* (the quietest), *corrected*. Green is not used to say "right" | Each meaning has also a shape of outline, a sign and a word, and is told apart in greyscale and with the common colour-vision deficiencies. Text 4.5:1, outlines and signs 3:1, on white paper and on a dark scan |
 | Light and dark | Both designed, following the system, with a switch. The page picture is never inverted | Every state looked at in both |
 | Type | The system's own typeface to begin with; figures of equal width wherever numbers stand in columns. What was read is set for reading, not to imitate the page | 16 px for reading, lines under 80 characters, a scale of few steps |
 | Layout | The page left, what was read right, a divider that moves by pointer, keyboard and button; pages in a strip; the marks in a list that can be put away | At 1280 px both sides are readable without zooming |
@@ -143,7 +151,7 @@ The direction, for 14.1 to draw and the owner to judge.
 | Keyboard | Next and previous mark, page and element; show on the page; correct; accept; undo; search; a list of the keys | A document is worked through without a pointer; the focus is always visible and never covered; targets at least 24 px |
 | Speed | It answers at once and never jumps: every page has its place before it is there | C321 |
 
-**States to design**, each with its words: nothing opened yet (a place to drop a file, the samples, whether an engine is there); no engine, with the command that starts one; waiting for its turn; opening; being read, with pages done, under way and to come; a page that failed; stopped by the person; a blank page; read with nothing found; read with marks; every mark dealt with; a document refused (too large, too many pages, needs a password, not a PDF or image); a file no longer there; an engine on another computer; a corrected element, before and after; a very wide table; a turned page; 500 pages; text that runs from right to left.
+**States to design**, each with its words: nothing opened yet (a place to drop a file, the samples, whether an engine is there); no engine, with the command that starts one; waiting for its turn; opening; being read, with pages done, under way and to come; a page that failed; stopped by the person; a blank page; read with nothing found; read with marks; every mark dealt with; a document refused (too large, too many pages, needs a password, not a PDF or image); a file no longer there; an engine on another computer; a corrected element, before and after; a total that could not be judged; a page read whole, with no places on it (C325); a very wide table; a turned page; 500 pages; text that runs from right to left.
 
 There are no charts. A figure such as "3 of 50 pages need a look" is a sentence.
 
@@ -164,21 +172,163 @@ Between the browser and the local server; internal, versioned with the package, 
 | `POST /api/documents/{id}/stop`, `DELETE /api/documents/{id}` | Stop reading; delete everything kept of it |
 | `GET /api/documents/{id}/downloads/{kind}` | `markdown`, `json`, `corrections`, `xlsx` |
 
+## The shapes
+
+What the calls above carry, field by field. 14.1 writes its samples in them, 14.3 defines them as the Pydantic models, and from then on the models are the record. As in the contract, a field that does not apply is absent, never null; and the browser ignores a field it does not know. Pages, blocks, rows and columns are counted from 1. A box is `[x0, y0, x1, y1]` in fractions of the page, as in `result.v1`.
+
+**A document**, `GET /api/documents/{id}`, and `document.json` in a recording:
+
+```json
+{
+  "id": "9f2c6b1e",
+  "name": "statement-march.pdf",
+  "source": "recording",
+  "made_up": true,
+  "state": "reading",
+  "revision": 41,
+  "changed": [2],
+  "read_by": {"recogniser": "none: written by hand", "shape": "two-stage"},
+  "pages": [
+    {"number": 1, "width": 595, "height": 842, "unit": "point", "state": "done"},
+    {"number": 2, "width": 595, "height": 842, "unit": "point", "state": "reading"},
+    {"number": 3, "width": 842, "height": 595, "unit": "point", "state": "waiting"}
+  ],
+  "findings": {"failed": 1, "doubtful": 1, "does_not_add_up": 1, "could_not_be_judged": 1},
+  "checks": [
+    {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"},
+    {"id": "statement", "name": "Balances of a statement", "state": "could_not_run", "why": "No opening balance was found."}
+  ]
+}
+```
+
+- `source`: `library`, `opened` or `recording`. `state`: `waiting`, `opening`, `reading`, `finished`, `stopped`, `failed`; a failed one has `error`, with the contract's `code` and a `message`. A page's `state`: `waiting`, `reading`, `done`, `failed`.
+- `changed`: the pages that changed after the revision asked for; all of them when none was given.
+- `made_up` is there and true only for samples written by hand.
+
+**A page**, `GET /api/documents/{id}/pages/{n}`, and `pages/{n}.json` with its picture `pages/{n}.png` or `.webp` in a recording:
+
+```json
+{
+  "number": 1,
+  "elements": [
+    {
+      "id": "p1-1", "type": "section_heading", "label": "paragraph_title",
+      "box": [0.08, 0.06, 0.52, 0.09], "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Account statement, March"}]}]
+    },
+    {
+      "id": "p1-2", "type": "paragraph", "label": "text",
+      "box": [0.08, 0.11, 0.92, 0.16], "status": "succeeded",
+      "blocks": [{"kind": "text", "runs": [{"text": "Interest is worked out as "}, {"math": "r = p/12"}, {"text": " each month."}]}]
+    },
+    {
+      "id": "p1-3", "type": "table", "label": "table",
+      "box": [0.08, 0.20, 0.92, 0.61], "status": "succeeded",
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "rows": 4, "columns": 3, "header_rows": 1, "caption": "March",
+            "cells": [
+              {"row": 1, "column": 1, "text": "Date", "header": true},
+              {"row": 1, "column": 2, "text": "Entry", "header": true},
+              {"row": 1, "column": 3, "text": "Amount", "header": true},
+              {"row": 2, "column": 1, "text": "3 March"},
+              {"row": 2, "column": 2, "text": "Rent"},
+              {"row": 2, "column": 3, "text": "850.00"},
+              {"row": 3, "column": 1, "text": "9 March"},
+              {"row": 3, "column": 2, "text": "Paper"},
+              {"row": 3, "column": 3, "text": "24.50"},
+              {"row": 4, "column": 1, "text": "Total", "column_span": 2},
+              {"row": 4, "column": 3, "text": "964.50"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "p1-4", "type": "paragraph", "label": "text",
+      "box": [0.08, 0.66, 0.92, 0.72], "status": "failed",
+      "error": "the answer was cut off at the token limit", "blocks": []
+    }
+  ],
+  "findings": []
+}
+```
+
+- An element's `status`: `waiting` (its region is found and not yet read, so `blocks` is empty), `succeeded`, `failed`. `type` is that of `result.v1`; `label` is its `layout_label`.
+- A block's `kind`: `text` (`runs`, each with `text` or `math`), `code` (`text`), `formula` (`latex`), `table` (`table`), or `source` (`text` as read, and `why` it is shown so, such as a table that cannot be read as a grid). An element with nothing to read, such as a figure, has no block. An element read by itself has one.
+- In a cell `row_span` and `column_span` are left out when 1, and `header` when false.
+- A page read whole (C325) has one element with `"whole_page": true`, `"type": "other"`, the box `[0, 0, 1, 1]` and a block for each of its parts, in order.
+
+**Findings**, in the page's answer; the page's is the full list, the document's the counts:
+
+```json
+[
+  {
+    "id": "f1", "check": "tables", "kind": "does_not_add_up",
+    "page": 1, "element": "p1-3", "block": 1, "rows": [4], "columns": [3],
+    "reason": "The total in row 4 is 964.50, and the rows above add up to 874.50. The document may itself be wrong, or a figure may have been misread.",
+    "found": "964.50", "expected": "874.50"
+  },
+  {
+    "id": "f2", "check": "reading", "kind": "failed",
+    "page": 1, "element": "p1-4",
+    "reason": "This part could not be read: the answer was cut off."
+  },
+  {
+    "id": "f3", "check": "statement", "kind": "could_not_be_judged",
+    "page": 1, "element": "p1-3", "block": 1, "rows": [4],
+    "reason": "The closing balance is not on this page, so it was not compared."
+  }
+]
+```
+
+- `kind`: `failed`, `doubtful`, `does_not_add_up`, `could_not_be_judged`. `id` stays the same when the check runs again and finds the same thing. A finding with no `element` is about the page.
+
+**Corrections**, `corrections.json`, and the body of the `PUT`:
+
+```json
+{
+  "schema_version": "1.0.0",
+  "document": "sha256:9f2c6b1e…",
+  "result": "sha256:41d0c7aa…",
+  "revision": 3,
+  "corrections": [
+    {
+      "place": {"element": "p1-3", "block": 1, "row": 4, "column": 3},
+      "read": "964.50", "now": "874.50", "at": "2027-01-05T10:12:00Z"
+    },
+    {"finding": "f2", "looked_at": true, "at": "2027-01-05T10:13:10Z"}
+  ]
+}
+```
+
+- A correction has a `place` or a `finding`. In a place, `row` and `column` go together and are left out for a text or a formula. `read` and `now` are plain text: a text with math in it is corrected in its source form, as `result.v1` has it.
+- `revision` is the one the browser last saw; the server refuses an older one, so that a second tab cannot overwrite a newer file unseen.
+
+**The server's state**, `GET /api/state`: `version`; `limits` (`document_bytes`, `pages`, `result_bytes`); `engine` (`state`: `ready`, `not_answering` or `none`; `host`; `on_this_computer`; `command`, what starts one).
+
 ## Where each piece lives
 
-- `clients/app/`: the package `slm-ocr-app`. `src/slm_ocr_app/` holds the server, the sources, the findings, the corrections and the downloads; `src/slm_ocr_app/web/` the page, its styles, its modules and `vendor/`; `tests/` the tests, those in a browser among them; `package.json` and its lock the development tools of the browser code.
+- `clients/app/`: the package `slm-ocr-app`, with `package.json` and its lock for the development tools of the browser code, and `tests/`, those in a browser and the stand-in engine among them.
+- `clients/app/src/slm_ocr_app/`: one module for each concern, each with its own routes. `server.py`, `guards.py`, `processes.py` (14.2); `shapes.py`, `content.py`, `pictures.py`, `sources/opened.py`, `sources/recording.py` (14.3); `sources/library.py`, `keep.py` (14.5); `findings.py` (14.7); `corrections.py` (14.8); `downloads.py` (14.9); `search.py` (14.10). 14.6 extends `content.py`, which no task beside it touches.
+- `clients/app/src/slm_ocr_app/web/`: `vendor/`, `tokens.css`, `shell.js`, `state.js`, `api.js` (14.2, 14.3), and a folder for each part with its modules and its style file: `page/` and `text/` (14.3), `reading/` (14.5), `table/` and `formula/` (14.6), `marks/` (14.7), `corrections/` (14.8), `downloads/` (14.9), `search/` (14.10). The shell has a named place for each from 14.3 on.
 - `clients/app/PRODUCT.md` and `clients/app/DESIGN.md`: who the app is for, and the design as the owner answered it.
 - `clients/app/samples/` and `clients/app/scripts/make_samples.py`: our own documents and their recordings.
 - `core/src/slm_ocr/pipeline/`: the observer (14.4), and the subcommand `app`. Nothing else changes there.
 - `docs/app.md`, new and in `mkdocs.yml`'s nav; `docs/adr/0012-the-app-has-a-local-server-of-its-own.md`.
 - `justfile`: `app-design` (14.1, gone in 14.3), `app`, `check-app`, `app-browsers`, `app-demo`. `.github/workflows/ci.yml`: the job `app`.
-- No change to `contracts/`, the API, the worker, the job store, the Modal target or the MCP tool.
+- `services/api/Dockerfile`, `services/worker/Dockerfile`, `.dockerignore`, `scripts/ci_jobs.py`: the new member's manifest (14.2), which `uv sync --locked` reads in both images. Neither image gains the app.
+- No change to `contracts/`, or to the code of the API, the worker, the job store, the Modal target or the MCP tool.
 
 ## Checked at the source (2026-12-27)
 
 - **Versions, licences and sizes**, from the npm registry's record of each version and the unpacked package: lit-html 3.3.3 (BSD-3-Clause; `lit-html.js` 7,309 bytes, the directive modules used about 5 KB, relative imports only, so no import map; it creates a Trusted Types policy named `lit-html`), Temml 0.14.1 (MIT; `temml.min.js` 169,123 bytes), KaTeX 0.19.4 (MIT; 273,267 bytes, and 296 KB of WOFF2 fonts), Preact 11.3.0 (MIT), htm 3.1.1 (Apache-2.0; April 2022), Svelte 5.63.0 (MIT; 14 dependencies), React 19.3.1 (MIT), PDF.js 6.5.438 (Apache-2.0; 37.6 MB unpacked), TypeScript 7.1.2 (Apache-2.0), Biome 2.6.12 (MIT or Apache-2.0), axe-core 4.14.1 (MPL-2.0). From PyPI: Playwright 1.66.1 (Apache-2.0), Starlette 1.11.2 and uvicorn 0.58.0 (BSD-3-Clause), `python-slugify` 10.0.1, which requires `text-unidecode` 1.3 (Artistic License or GPL).
 - **TypeScript 7.1.2 checks JSDoc types in plain JavaScript**: run on a small module with `--checkJs --strict --noEmit`, it reported both planted errors.
-- **Temml's options** (`dist/temml.mjs` at 0.14.1): `trust` is off unless set, and `\class`, `\id`, `\style`, `\data` and `\includegraphics` need it; `maxExpand` is 1,000 unless set; `render` sets styles through the element's `style` object, which the policy of C312 permits, not through a `style` attribute. Its README names Chromium's trouble with system math fonts.
+- **Temml under the policy of C312**, tried with 0.14.1's `temml.min.js` in Chrome 159 on 24 formulas, each inline and displayed. `trust` is off unless set; `\class` was refused, `\href` is unknown to it, and an endless macro ended at `maxExpand` (1,000 unless set). Styles set through the element's `style` object are applied. In three places it writes a `style` attribute instead, twice for `\sideset` and once for `\pmb`, and the browser blocked each with a `style-src-attr` violation. With `macros: {"\\pmb": "\\boldsymbol{#1}", …}` and `\sideset` sent to a name that does not exist, no formula caused a violation: `\pmb{x}` gave a bold *x*, and `\sideset` ended as an error, for which the app shows the source. Its README names Chromium's trouble with system math fonts.
+- **#251's functions**, read in pull request #281 at `01c4cfa`: `table_grid.read_table` reads HTML and pipe tables, resolves spans and counts rows and columns from 0, where its checks count from 1; it is limited to 200,000 characters, 2,000 rows, 200 columns and 20,000 places. `table_check.check_result` does not check the tables inside a whole page's text and lists such elements in `not_read`.
+- **The docs site's check** (`scripts/docs_site.py`) reads `.html` and `.css` files, and no JavaScript.
 - **Trusted Types** are "Baseline 2026", in the current versions of all major browsers since February 2026 ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/require-trusted-types-for)).
 - **WCAG 2.2, criterion 2.1.4** (level A): a shortcut of a single character must be possible to turn off or remap, or work only on the focused component ([W3C](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html)).
 - **Rendering a page for the screen** with `Document.render`, once each, on an Apple M6 with macOS 27.3.1 and Python 3.12.16 that was busy with other work, so the times are an order of magnitude and no more: page 250 of a 500-page PDF, made by repeating `core/tests/documents/text-page.pdf`, took 9 to 25 ms at 100 to 200 DPI. Encoding it took 3 to 11 ms as JPEG at quality 88 (125 to 342 KB), 16 to 92 ms as PNG (135 to 306 KB) and 34 to 210 ms as lossless WebP (32 to 71 KB). So nothing has to be rendered ahead or kept on disk, and lossless WebP suits the demo, where size counts and time does not. A page of scanned noise was not measured; 14.3 does.
@@ -195,8 +345,8 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 | Drop in a PDF or an image, see pages appear as they are read | 14.4, 14.5 |
 | Page left, text right; choosing one shows the other | 14.3, 14.6 |
 | Failed and doubtful parts marked with the reason; step through; correct with a click, kept apart | 14.7, 14.8 |
-| The financial check, shown on the page | 14.9, with #258 |
-| Download as Excel, Markdown or JSON | 14.9, with #253 |
+| The financial check, shown on the page | 14.7 and 14.9 for stated totals, with #251; the second part of 14.9, with #258 |
+| Download as Excel, Markdown or JSON | 14.9; Excel in its second part, with #253 |
 | Runs on one's own computer, nothing leaves it | 14.2, 14.5, exit evidence in 14.12 |
 | A public demo with samples read beforehand | 14.11; published on the owner's word |
 | A clickable design first, answered by the owner | 14.1 |
@@ -212,29 +362,30 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - Whatever the owner does not agree changes the choices and tasks that depend on it, in this pull request.
 
 **Accept when**
-- The owner has agreed this file, C301 to C324 and the questions, or has said which answers may wait until the task that needs them.
+- The owner has agreed this file, C301 to C325 and the questions, or has said which answers may wait until the task that needs them.
 - Everything agreed for the app is covered by a task's criteria, or named as out.
 
 ## 14.1 A clickable design on sample data
 
 **Do**
-- Four or five sample documents of our own, made by `clients/app/scripts/make_samples.py` with invented names: a bank statement of three pages with a wrong digit and a lost row; a sound invoice; a report page in two columns with formulas, a footnote and a wide table; a turned scan with a part that cannot be read. Their page pictures, and results and findings written by hand in the shape of "The app's interface", with their made-up nature stated in each.
-- The design as pages one can click through in a browser, in plain HTML, CSS and JavaScript with no server logic, opened by `just app-design` on this computer: choosing on both sides, stepping through marks by keyboard, correcting a cell, the financial check, the downloads (their buttons only), and reading simulated by a timer.
+- Five sample documents of our own, made by `clients/app/scripts/make_samples.py` with invented names: a bank statement of three pages with a wrong digit and a lost row; a sound invoice; a report page in two columns with formulas, a footnote and a wide table; a turned scan with a part that cannot be read; and the report page again, read whole (C325). Their page pictures, and their pages, findings and corrections written by hand **in the shapes of "The shapes"**, as the files of a recording, with `made_up` set. A small test holds each file to those shapes, so that 14.3 takes them over as they are.
+- The design as pages one can click through in a browser, in plain HTML, CSS and JavaScript with no server logic, opened by `just app-design`, which serves the folder on `127.0.0.1` only (`python -m http.server` listens everywhere unless told not to): choosing on both sides, stepping through marks by keyboard, correcting a cell, the financial check, the downloads (their buttons only), and reading simulated by a timer.
 - The main screen in two directions that really differ, side by side on one start page, each in light and dark; every other state of "Design" in the one that is recommended.
 - The same formulas drawn by Temml and by KaTeX, as pictures side by side, for the owner to compare (C311). Neither library is committed yet.
-- `clients/app/PRODUCT.md` (who, in what state of mind, what the app promises and never claims). A short list of questions for the owner: which direction, the colours and signs of the five meanings, the wording of the marks, how correcting feels, the type (and a font, if one is proposed, with its licence), Temml or KaTeX, and what is missing.
+- `clients/app/PRODUCT.md` (who, in what state of mind, what the app promises and never claims). A short list of questions for the owner: which direction, the colours and signs of the six meanings, the wording of the marks, how correcting feels, the type (and a font, if one is proposed, with its licence), Temml or KaTeX, and what is missing.
 - After the answer: `clients/app/DESIGN.md` with the direction, the tokens (colour, type, spacing, motion), the parts and their states, and the answers with their date; the design brought in line with it. `docs/assets/showcase.toml`: milestone 14 current, then `just readme-figures`.
 
 **Accept when**
-- `just app-design` opens it with one command from a fresh checkout after `uv sync`, with nothing downloaded and no request to another host.
+- `just app-design` opens it with one command from a fresh checkout after `uv sync`, with nothing downloaded and no request to another host, and it cannot be reached at this computer's other addresses.
 - Every state listed under "Design" can be reached from the start page, in light and dark, and at 1440, 1024 and 390 px; the pull request shows a screenshot of each main one.
-- A mark can be reached, understood and corrected by keyboard alone; axe-core, run by hand, reports nothing on the main screens; the five meanings are told apart in a greyscale screenshot.
-- The boxes lie on their regions on every sample, the turned one included.
+- A mark can be reached, understood and corrected by keyboard alone; axe-core, run by hand, reports nothing on the main screens; the six meanings are told apart in a greyscale screenshot.
+- The boxes lie on their regions on every sample, the turned one included; the page read whole has none, and says why.
+- Every sample file has the fields of "The shapes" and no other, by a test, and all four kinds of finding are among them.
 - **The owner has looked at it in a browser and answered**, and `clients/app/DESIGN.md` records each answer.
 
 **Notes**
 - Needs only the agreed breakdown. No other task of the milestone starts before the owner's answer.
-- The bar is the section "Design" of the breakdown. The sample data, the tokens and the styles live on; the scripts that fake the behaviour are removed in 14.3.
+- The bar is the section "Design" of the breakdown. The sample files, the tokens and the styles live on; the scripts that fake the behaviour are removed in 14.3.
 - Fonts: the system's, unless the owner agrees to one (question 5).
 
 ## 14.2 The app's package, its local server and its guards
@@ -245,13 +396,15 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - The process for documents of C305, with its caps, its time limit and its replacement, tested with a stand-in that hangs, crashes and floods.
 - The browser code's tools: `package.json` with exact versions and its lock, `vendor/` with lit-html byte for byte and its licence, `just check-app` (types, format, lint, Node's tests) and `just app-browsers`; Dependabot for npm.
 - The CI job `app` with a browser, `scripts/ci_jobs.py` deciding when it may be skipped, its screenshots and traces kept with the run.
+- The new member everywhere the workspace's members are listed: `COPY clients/app/pyproject.toml clients/app/` in `services/api/Dockerfile` and `services/worker/Dockerfile`, `!clients/app/pyproject.toml` in `.dockerignore`; in `scripts/ci_jobs.py` the manifest in `KIND_DEPENDENCIES` and `MCP_DEPENDENCIES`, and `clients/app/` in `KIND_UNRELATED` and `MCP_UNRELATED`; the lists of `pyproject.toml`; the job `python` leaves the browser tests to the job `app`.
 - ADR 0012 (C301); the ADR 0005 amendment (question 5); the rows of `plans/01-decisions.md` the owner agreed (questions 1 and 2); the app's row in `docs/deviations.md`; `NOTICE`; `docs/app.md`; `CONTRIBUTING.md`: the package, the job, and that changing the app needs Node and running it does not.
 
 **Accept when**
 - From a fresh checkout without Node, `uv run slm-ocr app` opens the shell in a browser.
-- Refused, each by a test: no token, a wrong token, a foreign `Host` (by name and by port), a call to `/api` with a foreign `Origin` or a cross-site `Sec-Fetch-Site`, a call from a page on another local port. The server is not reachable by the machine's other addresses. The token is in no log, no address bar, no referrer and no process list.
+- Refused, each by a test: no token, a wrong token, a foreign `Host` (by name and by port), a call to `/api` with a foreign `Origin`, or with a `Sec-Fetch-Site` of `cross-site`, `same-site` or `none`, and a call made in a real browser by a page on another local port. The server is not reachable by the machine's other addresses. The token is in no log, no address bar, no referrer and no process list.
 - A test page under the policy that tries an inline script, an inline style, `eval`, an `innerHTML` of a string, a picture and a request to another host is stopped at each, in Chromium, WebKit and Firefox.
 - A document process that hangs, crashes or floods its output is ended within its limit and the next request is served.
+- Both images build and hold nothing of the app; a change in `clients/app/` alone runs neither the jobs on kind nor the MCP tool's job on macOS, and a change of its manifest runs both, by the tests of `ci_jobs.py`.
 - A vendored file that differs from its package fails a test; the job's time is in the pull request; `just check`, `just check-app`, `just hooks` and `just docs-build` pass.
 
 **Notes**
@@ -262,16 +415,17 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 
 **Do**
 - `slm-ocr app DOCUMENT --result RESULT.json` opens a document with the `result.v1` that `slm-ocr parse` or a target produced, and the samples open as recordings (C302).
-- Page pictures (C306), the boxes (C307), the elements as text (C310; a table for now as its text in rows, a formula as its source), choosing on either side with the other scrolled to and marked, the page strip, zoom, the divider, light and dark. Failed elements shown with their reason.
+- `shapes.py`: the whole of "The shapes", findings and corrections included, with the samples of 14.1 held to it, and the browser's types checked against the same samples; the shell with its named places ("Where each piece lives"), so that the tasks after this one do not share files.
+- Page pictures (C306), the boxes (C307), the elements as text (C310; a table for now as its source, a formula too; a page read whole as one block, C325), choosing on either side with the other scrolled to and marked, the page strip, zoom, the divider, light and dark. Failed elements shown with their reason.
 - Frames for every page with pictures and text only near the screen (C321), from the start and not added later.
-- A result that does not belong to the document (another number of pages or other sizes) is refused with the reason.
+- A result that does not belong to the document (another number of pages or other sizes), is not valid `result.v1` or is over 64 MiB is refused with the reason, the size before it is read.
 - The fit of boxes, tested: documents of our own with rectangles printed at known places, on pages turned by 0, 90, 180 and 270 degrees, with a crop box away from the origin, and as images in each of the eight orientations; the overlay's outline is compared with the rectangle found in a screenshot.
 - The design's fake scripts removed; what is left of 14.1 is its samples, styles and documents.
 
 **Accept when**
 - A person who has a document and its result sees them side by side with one command; so does one who only opens a sample, with no engine and no model.
 - On every page of the fitting test the outline is within 1 CSS pixel of the printed rectangle, at 50, 100 and 200 % zoom, and a script draws the failure if not.
-- Choosing an element on either side shows the other within 100 ms on a developer's machine, by pointer and by keyboard, also when it is on a page not yet filled in.
+- Choosing an element on either side marks and brings into view the other, by pointer and by keyboard, also when it is on a page not yet filled in. On a developer's machine the time from the key press to the frame that shows the mark is at most 100 ms, the median of twenty, recorded in the pull request.
 - JPEG and PNG are compared at 200 % on a scan and on small print, and the choice with its reason is in `docs/app.md`.
 - The states "read with nothing found", "failed element", "blank page", "turned page" and "document refused" look as designed, in both themes; axe-core reports nothing.
 
@@ -300,55 +454,59 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - Taking a document by dropping it, by a button and from the command line; the library's own checks and codes for a refusal, in the app's words; the size limit as the owner answered question 4.
 - The parse in its process (C305), its events kept as they come (C315) and shown as designed: regions as they are found, text as it is read, pages in their places though they finish in any order. Waiting documents, stopping, reading again, deleting one and all, `--forget`.
 - The engine's settings as `slm-ocr parse` takes them. No engine, one that stops half-way and one without the layout model's weights each say what to do. An engine elsewhere only with `--remote-engine`, and then always named (C314).
-- Tests with the real layout model and an engine stand-in on this computer, and with a recording replayed; one pass by hand on a Mac with the local engine, noted in the pull request with the engine and recogniser.
+- **The stand-in engine**, `clients/app/tests/standin_engine.py`: a small process of the tests' own on the loopback interface that speaks the engine's API and answers by the prompt, which differs for each kind of reading. To a table it answers with the statement sample's table, wrong digit included; to the first text of a document with an answer cut off at the token limit, so that one element fails, the same one each time when a test reads one region after another; to any other text with a fixed sentence. Not the simulator, which runs in Docker and answers with the picture it was sent.
+- Tests with the real layout model, its weights from CI's cache, and that stand-in, and with a recording replayed; one pass by hand on a Mac with the local engine, noted in the pull request with the engine and recogniser.
 
 **Accept when**
-- A PDF, a PNG and a JPEG dropped in are read with their pages appearing before the document is finished, and end as the same result that `slm-ocr parse` gives.
+- A PDF of several pages dropped in shows its first pages read before the document is finished; a PNG and a JPEG, which have one page, show regions before the page is done. Each ends as the same result that `slm-ocr parse` gives.
 - Closing the tab, reloading, and ending the app during a parse lose no page already read; a stopped or crashed one is shown as unfinished and can be read again.
 - Refused with the right words: too large, too many pages, a password, not a PDF or image, an empty file. A file name with markup, a path, a control character or 300 characters is shown as text and changes nothing.
 - An engine on another host is refused without the flag; with it, the host is named on the screen all the time.
 - The kept files can be read by the user alone; deleting leaves nothing of the document; `--forget` leaves nothing at the end.
-- The whole journey passes in a network namespace with only a loopback interface.
+- Dropping in, watching, stopping and deleting pass in a network namespace with only a loopback interface, the stand-in engine and the browser inside it.
 
 **Notes**
-- Needs 14.3 and 14.4, and the owner's answers to questions 3 and 4. Can run beside 14.6 and 14.7.
+- Needs 14.3 and 14.4, and the owner's answers to questions 3 and 4. Can run beside 14.6, 14.7 and 14.8: it has modules of its own (`sources/library.py`, `keep.py`, `web/reading/`).
 
 ## 14.6 Tables, formulas and hostile text
 
 **Do**
-- Tables as real tables with their spans and header cells, wide ones scrolling in their frame, a cell that can be chosen; a table that cannot be read as a grid shown as its text, saying so. Formulas and math in text as answered in 14.1 (C311), loaded at the first one. Code, lists, captions, footnotes, headers and footers as designed.
-- A set of hostile documents and results: script and event handlers in text, in a table's HTML, in Markdown and in a file name; links and bare addresses; LaTeX with `\href`, `\includegraphics`, `\class`, endless macros and huge sizes; a table with a million spans; reversing control characters; a text of a million characters; every one through each kind of element.
+- Tables, written as HTML or as Markdown, through #251's `read_table` (C310), as real tables with their spans and header cells, wide ones scrolling in their frame, a cell that can be chosen; a table it cannot read shown as its text, saying so.
+- A page read whole split into blocks (C325): tables where they stand, code kept together, the rest by blank lines.
+- Formulas and math in text as answered in 14.1 (C311, with its two macros), loaded at the first one. Code, lists, captions, footnotes, headers and footers as designed.
+- A set of hostile documents and results: script and event handlers in text, in a table's HTML, in Markdown and in a file name; links and bare addresses; LaTeX with `\href`, `\includegraphics`, `\class`, endless macros and huge sizes; a table with a million spans; reversing control characters; a text of a million characters; every one through each kind of element, through a page read whole, and through the free strings of an opened result (`id`, `layout_label`, `error.message`), with a result of a hundred thousand elements.
 
 **Accept when**
-- For every hostile case the page holds no element, attribute, link or request that did not come from our own code, no policy violation is recorded, and the text is readable as text.
-- No case takes the page longer than 1 s or stops it answering; what is cut for its size says so and stays whole in the download.
-- The tables of the golden documents and of the samples show the right rows, columns and spans, and read well with a screen reader, headers included.
+- For every hostile case the page holds no element, attribute, link or request that did not come from our own code, no policy violation is recorded, and the text is readable as text. `\pmb` is drawn in bold and `\sideset` shows its source, neither with a violation.
+- No case stops the web page answering: in CI each is shown, and the next key press answered, within 5 s; the times on a developer's machine are in the pull request. What is cut for its size says so and stays whole in the download.
+- The tables of the golden documents and of the samples, HTML and Markdown, show the right rows, columns and spans, and read well with a screen reader, headers included.
+- Put together again, the blocks of a page read whole give its text, by a test on the single-stage golden document and the samples.
 - A formula that cannot be drawn shows its source and says why; the licence of every file added is in `NOTICE`.
 
 **Notes**
-- Needs 14.3. Can run beside 14.5 and 14.7. Uses the grid of #251 when that is merged; otherwise the pipeline's present table code behind the same function.
+- Needs 14.3 and #251's `read_table` (pull request #281). If that is still open, its `table_grid.py`, which uses none of the checks, goes to `main` first in a pull request of its own. Can run beside 14.5.
 
 ## 14.7 Marks and stepping through them
 
 **Do**
-- The finding's type and the interface behind which checks plug in (C316); failed elements as the first check, the table checks of #251 as the second when merged, made-up findings of all three kinds in the samples.
-- The marks on the page and in the text, the list by page and kind with its filter, next and previous by key, button and touch, the reason in words with what was expected, and the overview: how many pages, what was found, which pages to look at first, and which checks could not run.
+- The interface behind which checks plug in (C316); failed elements as the first check, #251's `check_result` as the second once it is merged, with its answers put into the four kinds as "What waits for other issues" says; made-up findings of all four kinds in the samples.
+- The marks on the page and in the text, the list by page and kind with its filter, next and previous by key, button and touch, the reason in words with what was expected, and the overview: how many pages, what was found, which pages to look at first, how many places could not be judged, and which checks could not run or did not look at a page read whole.
 - Shortcuts that can be turned off, and the list of them.
 
 **Accept when**
 - By keyboard alone, every mark of the statement sample is reached in order, with the page, the element and the row brought into view and its reason read out by a screen reader; so also from a page not yet filled in.
 - Filtering, dealing with a mark and moving on never lose the place or the focus.
-- A finding for a whole page, for an element, for a cell, and one that names an element that does not exist, are each shown sensibly.
+- A finding for a whole page, for an element, for a cell, for a page read whole, and one that names an element that does not exist, are each shown sensibly. What could not be judged is counted and can be listed, and is stepped through only when asked for.
 - With nothing found the app says "No problem found" and what was checked; the word "correct" is nowhere in the interface, by a test over its texts.
 - A new check is added in a test by registering one function, with no change to the browser code.
 
 **Notes**
-- Needs 14.3. Can run beside 14.5 and 14.6.
+- Needs 14.6, whose tables carry the marks of rows and cells. Can run beside 14.5.
 
 ## 14.8 Corrections
 
 **Do**
-- The file of C317 with its JSON Schema and an example; correcting a text, a cell and a formula in place; "this is right" for a finding; undo and redo; back to what was read; what was read always one step away.
+- The file of C317 with its JSON Schema and an example; correcting a text, a cell and a formula in place, a block of a page read whole among them; "this is right" for a finding; undo and redo; back to what was read; what was read always one step away.
 - Saving at once, without a button, with a clear word if it fails; two tabs on one document; a document read again.
 
 **Accept when**
@@ -359,23 +517,29 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - A correction that holds markup, a formula or a reversing character is treated as document text is (C310), on the screen and in the file.
 
 **Notes**
-- Needs 14.6 and 14.7. Can run beside 14.5.
+- Needs 14.7. Can run beside 14.5.
 
 ## 14.9 Downloads and the financial check
 
 **Do**
-- The downloads of C318: JSON and corrections, Markdown with and without the corrections, Excel through #253's export.
-- The financial check of #258 behind the interface of C316, for statements and invoices: what does not add up, with the numbers and the difference; what could not be judged; in the table, on the page by the table's box, and in the list. The check runs again on corrected numbers, and says when they add up.
+*First part, which waits for no other issue:*
+- The downloads of C318: JSON and corrections, Markdown with and without the corrections.
+- Sums shown as designed, in the table, on the page by the table's box, and in the list: the stated totals of #251, and the made-up findings of a financial check in the samples; what could not be judged. The checks run again on corrected figures and say when they add up.
+
+*Second part, once #253 and #258 are merged, in a pull request of its own that closes the issue:*
+- Excel through #253's function, with the findings and the corrections on a sheet of their own.
+- The financial check of #258 for statements and invoices, behind the interface of C316, in place of the made-up findings.
 - `docs/app.md`: that it checks sums and is not accounting advice, that two mistakes can cancel each other out, and that a sum that fails can be the document's own.
 
 **Accept when**
-- The JSON is the result as read and valid `result.v1`; the Markdown and the Excel file hold the corrections or do not, as chosen, and say which.
-- The Excel file of each sample opens with the right rows, columns and merged cells, its findings and corrections on a sheet of their own; a cell or a correction that starts like a formula is text.
-- On the statement sample both planted faults are marked with the right row, the difference and the page; on the invoice nothing is marked. Correcting the wrong digit clears its mark without a reload.
+- First part: the JSON is the result as read and valid `result.v1`; the Markdown (and in the second part the Excel file) holds the corrections or not, as chosen, and says which.
+- First part: with #251's checks merged, correcting the wrong digit of the statement sample clears its mark without a reload, and nothing is marked on the sound invoice (otherwise this line goes with the second part). No button is shown for what is not there yet.
+- Second part: the Excel file of each sample opens with the right rows, columns and merged cells, its findings and corrections on a sheet of their own; a cell or a correction that starts like a formula is text.
+- Second part: on the statement sample both planted faults are marked by the real check with the right row, the difference and the page, and nothing on the invoice.
 - Downloaded names are safe for a hostile file name, and nothing of the download asks another host.
 
 **Notes**
-- Needs 14.8, and #251, #253 and #258 merged. If one of them is late, the rest of this task goes ahead in a pull request of its own and the missing part follows; no button is shown for what is not there. Can run beside 14.10.
+- The first part needs 14.8 and is all that 14.11 needs. The second needs #253 and #258 merged, which are built as features of #266 and in no milestone; what the app asks of each is in "What waits for other issues" of the breakdown. If they are late, question 7 says what the owner can decide. Can run beside 14.10.
 
 ## 14.10 Long documents, every person, every screen
 
@@ -385,36 +549,37 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - Small screens as designed; a last look at every state against `DESIGN.md`, and the differences put right.
 
 **Accept when**
-- CI holds the counts of C321 on the 500-page document while it jumps, scrolls and steps through its marks; the times, with machine and versions, are in the pull request, and any budget not met is named with its reason.
-- Memory after going through the whole document twice is no more than a tenth above that after once.
+- CI holds the counts of C321 on the 500-page document while it jumps, scrolls and steps through its marks; the times, measured as C321 says, with machine and versions, are in the pull request, and any budget not met is named with its reason.
+- After going from the first page to the last and back twice, the pictures held and the DOM nodes are within the same counts, and the JavaScript heap after a forced collection is at most a tenth above what it was after the first time. Decoded pictures are not in that heap, and are bounded by their count.
 - The search finds a word on page 400 and goes there.
 - axe-core reports nothing on any state in either theme; every criterion is met, does not apply, or is an open issue the owner has seen.
 - At 390 px a person can open a sample, go through its marks and correct one; at 320 px nothing but a table scrolls sideways.
 
 **Notes**
-- Needs 14.5 and 14.8. Can run beside 14.9.
+- Needs 14.5 and 14.8. Can run beside 14.9 and 14.11.
 
 ## 14.11 The public demo, as static files
 
 **Do**
 - Recordings of the samples really read by the pipeline with a real recogniser on a developer's machine, each saying what read it; planted faults said to be planted. `just app-demo` builds the demo from the package's own browser files and the recordings.
 - The policy in the page (C323); a line that says these are samples, that nothing can be uploaded and that corrections stay in the tab; how to run the app on one's own documents.
-- The demo in the docs site's build behind a switch that is off, so that nothing is published by merging; the site's check that no page loads anything from another host covers it.
+- The demo in the docs site's build behind a switch that is off, so that nothing is published by merging. The site's check reads its HTML and CSS only, so a browser test of the built demo records every request it makes.
 
 **Accept when**
 - The built folder works from any static server under a path of its own, with every feature but reading and saving, in Chromium, WebKit and Firefox.
+- **The demo asks nothing of another host**, held in CI by a test that opens the built folder in a browser, goes through every sample and view, and fails on any request that is not to its own address.
 - The same browser files serve the app and the demo, by a test that compares them.
-- The first sample is on the screen after at most 1 MB of downloads, and the whole demo is under 15 MB.
+- What the browser has received until the first sample's first picture is shown is at most 1 MB, and the built folder is under 15 MB, both by a test.
 - No recording holds a path, a host, a user name or text that is not ours; each names its recogniser, revision and engine.
 - The deployed site is unchanged until the owner turns the switch on, which waits for #239, #240, #244 and their approval of the exact text.
 
 **Notes**
-- Needs 14.9, and the owner's answer to question 6. Can run beside 14.10. If the default recogniser changes with #244, the recordings are made again before the launch.
+- Needs the first part of 14.9, and the owner's answer to question 6. An Excel file is offered only if the second part is in. Can run beside 14.10. If the default recogniser changes with #244, the recordings are made again before the launch.
 
 ## 14.12 Close the milestone
 
 **Do**
-- The exit test in CI: with only a loopback interface, drop in a document, watch it read, go through every mark by keyboard, correct one, download all three kinds; every request of the browser recorded.
+- The exit test in CI: the app, the browser and 14.5's stand-in engine in one network namespace with only a loopback interface, and the real layout model from CI's cache. Drop in the statement sample, whose reading then has one failed element and one table with a wrong digit, watch it read, go through every mark by keyboard, correct the digit, download every kind there is; every request of the browser recorded.
 - `docs/app.md` complete, with what the app does not do; the README's status and figures, and a picture of the app made by a script; the app's row in `docs/deviations.md`; #256 closed with a link to the evidence for each of its points.
 - This file's tasks marked done. The version of `clients/app/pyproject.toml` and of the other released packages set to the next minor version, and `uv.lock` and `Cargo.lock` updated.
 - An annotated tag whose subject names the milestone, `vX.Y.0: milestone 14, App`, which waits for the owner's approval.
@@ -425,4 +590,4 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - `just release-notes` lists the milestone's changes; after the owner merges and tags, the release exists and its title names milestone 14.
 
 **Notes**
-- Needs every other task. The release is of the app for one's own computer; opening the demo to the public is a decision of its own.
+- Needs every other task, both parts of 14.9 included unless the owner decides otherwise (question 7). The release is of the app for one's own computer; opening the demo to the public is a decision of its own.
