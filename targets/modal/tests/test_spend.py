@@ -407,6 +407,53 @@ def test_the_ledger_is_in_the_home_directory(home: Path) -> None:
     assert default_ledger_path() == home / ".config" / "slm-ocr" / "modal-ledger.json"
 
 
+@pytest.mark.parametrize("empty", [{}, {"MODAL_PROFILE": ""}])
+def test_without_a_named_profile_the_ledger_is_the_one_it_was(
+    home: Path, empty: dict[str, str]
+) -> None:
+    assert default_ledger_path(empty).name == "modal-ledger.json"
+
+
+def test_a_named_profile_has_a_ledger_of_its_own_that_does_not_name_it(
+    home: Path,
+) -> None:
+    """A profile can be another workspace, with a spend and a budget of its own."""
+    first = default_ledger_path({"MODAL_PROFILE": "someone-s-workspace"})
+    other = default_ledger_path({"MODAL_PROFILE": "another"})
+
+    assert first.parent == home / ".config" / "slm-ocr"
+    assert len({first.name, other.name, "modal-ledger.json"}) == 3
+    assert first == default_ledger_path({"MODAL_PROFILE": "someone-s-workspace"})
+    assert "someone" not in str(first)
+    assert (
+        guard_from_environment({"MODAL_PROFILE": "someone-s-workspace"}).ledger == first
+    )
+
+
+def test_the_commands_use_the_named_profile_s_ledger(home: Path) -> None:
+    environment = {
+        "MODAL_PROFILE": "another",
+        "SLM_OCR_MODAL_SPEND_READER": "ledger",
+    }
+    ledger = default_ledger_path(environment)
+    out = io.StringIO()
+
+    spend.main(["--create-ledger"], environment, out, clock=lambda: NOW)
+
+    assert ledger.is_file()
+    assert not default_ledger_path({}).exists()
+    # Ending a session, which is done before the settings are read, too.
+    session = guard_from_environment(
+        environment | {"SLM_OCR_MODAL_BUDGET": "30"}, clock=lambda: NOW
+    )
+    spend.main(["--outside-spend", "0"], environment, out, clock=lambda: NOW)
+    session_id = session.admit("engine", Decimal("0.01"), LIMIT)
+
+    spend.main(["--end-session", session_id], environment, out, clock=lambda: NOW)
+
+    assert read_ledger(ledger).sessions[0].ended == NOW
+
+
 def test_a_cent_left_is_something_to_allow(
     modal_spend: Callable[..., Run],
 ) -> None:

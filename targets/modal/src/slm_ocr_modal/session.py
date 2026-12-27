@@ -62,7 +62,7 @@ _STOP_SIGNALS = tuple(
     each for each in signal.Signals if each.name in ("SIGTERM", "SIGHUP")
 )
 
-Ending = Literal["limit", "interrupt"]
+Ending = Literal["done", "limit", "interrupt"]
 
 
 class NotStoppedError(Exception):
@@ -517,12 +517,17 @@ def launch(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     out: TextIO | None = None,
+    until: Callable[[float], bool] | None = None,
 ) -> Ending:
     """Run ``app`` until ``limit`` has passed since it was asked to start, or
     until Ctrl-C, SIGTERM or SIGHUP, and say which. Raises ``RefusedError``,
     before anything starts, for a session that breaks a rule or does not fit in
     the budget, and ``NotStoppedError`` for one whose app may still be running,
-    which stays open in the ledger."""
+    which stays open in the ledger.
+
+    ``until`` is for an app with work that ends: given a number of seconds, it
+    waits at most that long and says whether the work is done, and the app is
+    then stopped. What it raises stops the app and is raised again."""
     say = printer(out or sys.stdout)
 
     budget = guard.require_budget()
@@ -561,7 +566,12 @@ def launch(
                     for url in urls:
                         say(f"  {url}")
                     while (seconds := left()) > 0:
-                        sleep(min(seconds, _TICK_SECONDS))
+                        tick = min(seconds, _TICK_SECONDS)
+                        if until is None:
+                            sleep(tick)
+                        elif until(tick):
+                            say("the work is done: stopping")
+                            return "done"
                 except KeyboardInterrupt:
                     say("interrupted: stopping")
                     return "interrupt"

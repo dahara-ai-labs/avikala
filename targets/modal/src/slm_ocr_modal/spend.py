@@ -105,7 +105,8 @@ def main(
     if options.end_session is not None:
         now = clock() if clock else datetime.now(UTC)
         try:
-            _end_by_hand(ledger or default_ledger_path(), options.end_session, now, say)
+            path = ledger or default_ledger_path(environment)
+            _end_by_hand(path, options.end_session, now, say)
         except (RefusedError, OSError) as error:
             say(str(error))
             return 1

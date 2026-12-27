@@ -135,6 +135,33 @@ def test_the_app_runs_until_the_limit_and_is_stopped(ledger: Path) -> None:
     assert "$0.19" in printed
 
 
+@pytest.mark.parametrize("done_after", [1, 3])
+def test_an_app_whose_work_is_done_is_stopped_at_once(
+    ledger: Path, done_after: int
+) -> None:
+    time_ = Time()
+    app = StandInApp(ledger)
+    waits: list[float] = []
+
+    def until(seconds: float) -> bool:
+        waits.append(seconds)
+        time_.sleep(seconds)
+        return len(waits) == done_after
+
+    ending = launch(
+        app,
+        guard(ledger, time_),
+        sleep=time_.sleep,
+        monotonic=time_.monotonic,
+        until=until,
+    )
+
+    assert ending == "done"
+    assert len(waits) == done_after
+    assert app.events == ["started", "stopped"]
+    assert read_ledger(ledger).sessions[0].ended == time_.now
+
+
 def test_a_clock_stepped_back_does_not_lengthen_the_session(ledger: Path) -> None:
     at, app = Time(), StandInApp(ledger)
 
