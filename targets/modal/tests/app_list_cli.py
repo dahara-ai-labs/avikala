@@ -5,6 +5,7 @@ for the tests of how they are asked and read. Not a test module. It contacts
 nothing."""
 
 import sys
+from collections.abc import AsyncIterator
 
 from modal.__main__ import main
 from modal.client import _Client  # pyright: ignore[reportPrivateUsage]
@@ -22,6 +23,14 @@ CONTAINERS = [
     ("ta-01ABCDEFGHJKMNPQRSTVWXYZ01", "ap-ours", "slm-ocr-vllm-glm-ocr"),
     ("ta-theirs", "ap-theirs", "someone-s-other-app"),
 ]
+
+
+class _Report:
+    async def unary_stream(
+        self, request: api_pb2.WorkspaceBillingReportRequest
+    ) -> AsyncIterator[api_pb2.WorkspaceBillingReportItem]:
+        for name, cost in (("slm-ocr-vllm-glm-ocr", "0.38"), ("another-app", "9")):
+            yield api_pb2.WorkspaceBillingReportItem(description=name, cost=cost)
 
 
 class Stub:
@@ -82,6 +91,10 @@ class Stub:
         return api_pb2.WebhookTokenListResponse(
             tokens=[api_pb2.WebhookToken(token_id=allowed, scoped=True)]
         )
+
+    @property
+    def WorkspaceBillingReport(self) -> "_Report":  # noqa: N802
+        return _Report()
 
     async def AppList(self, request: object) -> api_pb2.AppListResponse:  # noqa: N802
         return api_pb2.AppListResponse(

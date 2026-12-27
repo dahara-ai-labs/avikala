@@ -270,6 +270,9 @@ class StandInCloud:
     def metered(self, now: datetime) -> Decimal:
         return Decimal(0)
 
+    def app_cost(self, app: str, since: datetime, now: datetime) -> Decimal:
+        return Decimal(0)
+
 
 class _StandInApp:
     def __init__(

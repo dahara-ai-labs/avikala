@@ -707,7 +707,7 @@ def _run_session(
 
     if (app_id := seen.get("app_id")) and not interrupted:
         _keep_logs(cloud, app_id, since, run.run_dir, clean, say)
-    _say_cost(run, ceiling, metered_before, interrupted)
+    _say_cost(run, ceiling, metered_before, since, interrupted)
     running = _what_runs(cloud, app_name(spec), say, run.sleep, run.monotonic)
 
     say("steps:")
@@ -739,32 +739,48 @@ def _run_session(
 
 
 def _say_cost(
-    run: _Run, ceiling: Decimal, before: Decimal | None, interrupted: bool
+    run: _Run,
+    ceiling: Decimal,
+    before: Decimal | None,
+    since: datetime,
+    interrupted: bool,
 ) -> None:
-    """The session's cost as far as billing holds it: a difference of two
-    readings, neither of which is kept."""
+    """The session's cost as far as billing holds it: the app's own from the
+    hourly report, and in the record alone a difference of two readings of the
+    month, neither of which is kept."""
     difference: Decimal | None = None
-    if before is not None and not interrupted:
+    own: Decimal | None = None
+    # Not after Ctrl-C: a read of billing could hold up the end.
+    if not interrupted:
+        now = datetime.now(UTC)
+        if before is not None:
+            try:
+                difference = run.cloud.metered(now) - before
+            except Exception:
+                difference = None
         try:
-            difference = run.cloud.metered(datetime.now(UTC)) - before
+            own = run.cloud.app_cost(app_name(run.spec), since, now)
         except Exception:
-            difference = None
+            own = None
     _record(
         run.run_dir,
         "cost",
         {
             "ledger_ceiling_usd": str(ceiling),
+            "app_cost_usd": None if own is None else str(own),
             "metered_difference_usd": None if difference is None else str(difference),
-            "note": "Modal's billing can lag by minutes to hours; see the app's "
-            "cost on the dashboard. The difference holds any other use of the "
+            "note": "The cost of one app comes from `modal billing report -r h`: "
+            f"app_cost_usd is what it held for {app_name(run.spec)} when the "
+            "session ended, in the whole hours the session touched, other "
+            "sessions in them included. Billing can lag by hours, so read it "
+            "again later. metered_difference_usd holds any other use of the "
             "workspace during the session.",
         },
     )
-    seen = "not known" if difference is None else f"${difference}"
-    say = run.say
-    say(
-        f"cost: ceiling {money(ceiling)}; metered during the session so far {seen} "
-        "(billing lags: check the dashboard's figure for the app later)"
+    seen = "not known" if own is None else money(own)
+    run.say(
+        f"cost: ceiling {money(ceiling)}; the app's in the billing report so far "
+        f"{seen} (it lags: `modal billing report -r h` later)"
     )
 
 

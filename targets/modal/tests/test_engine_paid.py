@@ -449,8 +449,15 @@ def test_an_engine_that_already_runs_is_not_served_again(
     paid: Paid, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _already_running(paid, monkeypatch)
+    clock = Clock()
 
-    assert paid.run("serve", GLM) == 1, paid.printed
+    def sleep(seconds: float) -> None:
+        clock.ahead += timedelta(minutes=1)
+
+    # Short, so that serving it after all fails here and does not hang.
+    code = paid.run("serve", GLM, "--limit", "1", clock=clock, sleep=sleep)
+
+    assert code == 1, paid.printed
     assert "already runs" in paid.printed
     assert paid.built == []
 
@@ -663,3 +670,67 @@ def test_another_app_of_the_name_is_shown_and_left(
     summary = json.loads((paid.tmp / "run/summary.json").read_text("utf-8"))
     assert summary["still_running"] == []
     assert len(summary["also_running"]) == 1
+
+
+def test_the_wait_for_health_gives_each_question_the_time_left(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without it, the redirects of one question are followed past the deadline."""
+    given: list[float | None] = []
+
+    class Recording(Engine):
+        def get(self, path: str, *, timeout: float | None = None) -> tuple[int, object]:
+            given.append(timeout)
+            return 200, {}
+
+    def asks(context: Context, report: Report) -> None:
+        context.ready()
+
+    _steps(monkeypatch, Step("first", 1, asks))
+
+    assert paid.run("session", GLM, connect=Recording) == 0, paid.printed
+    startup = ENGINES[GLM].container.startup_timeout
+    assert startup is not None
+    assert len(given) == 1
+    assert given[0] is not None
+    assert 1 <= given[0] <= startup
+
+
+def test_the_session_reports_its_app_s_cost(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def app_cost(app: str, since: datetime, now: datetime) -> Decimal:
+        asked.append(app)
+        return Decimal("0.3812")
+
+    monkeypatch.setattr(paid.parts.cloud, "app_cost", app_cost)
+
+    assert paid.run("session", GLM, "--only", "unauthorised") == 0, paid.printed
+
+    assert asked == [f"slm-ocr-{GLM}"]
+    cost = json.loads((paid.tmp / "run/cost.json").read_text("utf-8"))
+    assert cost["app_cost_usd"] == "0.3812"
+    assert "modal billing report -r h" in cost["note"]
+    assert "the app's in the billing report so far $0.39" in paid.printed
+    assert "modal billing report -r h" in paid.printed
+
+
+@pytest.mark.parametrize("answer", ["no row", "unreadable"])
+def test_an_app_s_cost_that_is_not_there_is_not_known(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    def app_cost(app: str, since: datetime, now: datetime) -> Decimal | None:
+        if answer == "unreadable":
+            raise ConnectionError("someone's workspace")
+        return None
+
+    monkeypatch.setattr(paid.parts.cloud, "app_cost", app_cost)
+
+    assert paid.run("session", GLM, "--only", "unauthorised") == 0, paid.printed
+
+    cost = json.loads((paid.tmp / "run/cost.json").read_text("utf-8"))
+    assert cost["app_cost_usd"] is None
+    assert "the app's in the billing report so far not known" in paid.printed
+    assert "workspace" not in paid.printed.split("cost: ")[1].split("\n")[0]

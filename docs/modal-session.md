@@ -2,7 +2,7 @@
 
 This page is for the person who runs one **engine**'s paid session on Modal: tasks 4.5, 4.6 and 4.7 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md). One command does the whole session and stops the app. It spends, so it runs only after the owner approves it in that working session.
 
-Nothing on this page has run on Modal yet. What the command does was tried against stand-ins, with [`--dry-run`](#try-it-first-for-nothing).
+`vllm-glm-ocr` has had a session on Modal, on 2026-12-27 (UTC) at commit `3185b18`; [what it showed](modal.md#what-vllm-with-glm-ocr-did-on-modal) says what was seen. The changes made to the command since then have not run there, and `vllm-qwen3-5-4b` and `sglang-glm-ocr` have had no session recorded here. All of it can be tried against stand-ins, with [`--dry-run`](#try-it-first-for-nothing).
 
 ## Set up, once for each workspace
 
@@ -82,7 +82,7 @@ encoder-cache: failed (2.0 s)
 the work is done: stopping
 session 1a2b3c4d ended
 the app list showed the app stopped after 0.0 s
-cost: ceiling $0.85; metered during the session so far $0 (…)
+cost: ceiling $0.85; the app's in the billing report so far $0.00 (…)
 still running: nothing of this session (slm-ocr-vllm-glm-ocr)
 ```
 
@@ -92,11 +92,11 @@ A step is `passed`, `failed` (something it expected did not hold, listed under i
 
 The exit status is 0 if every step passed, 3 if a check did not hold, 1 if the session was refused or cut short or something may still run, and 130 if interrupted.
 
-No address, header or workspace name is printed, and of the month's cost only the session's difference.
+No address, header or workspace name is printed, and no total of the month.
 
 ## The records
 
-Each step writes its record as it goes to `~/.cache/slm-ocr/modal-sessions/<engine>/<time>/`, outside the checkout: `NN-<step>.json`, the parses, `engine.log` with `log-lines.json` (the lines about the encoder cache, the weights and a stop), `app-stopped.json`, `cost.json` and `summary.json`. Modal's billing can lag by hours: read the app's cost on the dashboard later. The cold-start files and the smoke output are written under `results/` in the checkout, to be committed with the task's pull request.
+Each step writes its record as it goes to `~/.cache/slm-ocr/modal-sessions/<engine>/<time>/`, outside the checkout: `NN-<step>.json`, the parses, `engine.log` with `log-lines.json` (the lines about the encoder cache, the weights and a stop), `app-stopped.json`, `cost.json` and `summary.json`. The cost of one app comes from `uv run modal billing report --for today -r h`, which the session reads for its own app as it ends; billing can lag by hours, so read it again later. `metered_difference_usd` in `cost.json` is of the whole workspace, not of the app. The cold-start files and the smoke output are written under `results/` in the checkout, to be committed with the task's pull request.
 
 ## Stop by hand
 

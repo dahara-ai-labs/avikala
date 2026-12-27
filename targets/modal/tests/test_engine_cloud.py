@@ -203,6 +203,55 @@ def test_the_cost_is_the_month_s_metered() -> None:
     assert months == [datetime(2027, 1, 1, tzinfo=UTC)]
 
 
+def test_an_app_s_cost_is_that_of_its_hours_in_the_report() -> None:
+    asked: list[dict[str, Any]] = []
+    rows = [
+        SimpleNamespace(description="slm-ocr-vllm-glm-ocr", cost=Decimal("0.25")),
+        SimpleNamespace(description="slm-ocr-vllm-glm-ocr", cost=Decimal("0.13")),
+        SimpleNamespace(description="another-app", cost=Decimal(9)),
+    ]
+
+    def report(**given: Any) -> list[Any]:
+        asked.append(given)
+        return rows
+
+    workspace = SimpleNamespace(billing=SimpleNamespace(report=report))
+    cloud = ModalCloud(workspace=lambda: workspace)
+    since = datetime(2027, 1, 5, 18, 29, 2, tzinfo=UTC)
+    now = datetime(2027, 1, 5, 19, 1, 30, tzinfo=UTC)
+
+    assert cloud.app_cost("slm-ocr-vllm-glm-ocr", since, now) == Decimal("0.38")
+    assert cloud.app_cost("slm-ocr-not-there", since, now) is None
+    # Whole hours: an interval that is not whole is left out of a report.
+    assert asked[0] == {
+        "start": datetime(2027, 1, 5, 18, tzinfo=UTC),
+        "end": datetime(2027, 1, 5, 20, tzinfo=UTC),
+        "resolution": "h",
+    }
+
+
+_REPORT = """
+import sys
+from datetime import UTC, datetime
+sys.path.insert(0, sys.argv[1])
+import app_list_cli
+from slm_ocr_modal.engine_cloud import ModalCloud
+since = datetime(2027, 1, 5, 18, 29, tzinfo=UTC)
+print(ModalCloud().app_cost("slm-ocr-vllm-glm-ocr", since, since))
+"""
+
+
+def test_the_report_is_read_with_the_pinned_client() -> None:
+    done = subprocess.run(  # noqa: S603 - fixed commands, no shell
+        [sys.executable, "-c", _REPORT, str(STUB_CLI.parent)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert done.stdout.strip() == "0.38", done.stderr
+
+
 _ASK = """
 import sys
 sys.path.insert(0, sys.argv[1])

@@ -11,7 +11,7 @@ import json
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol, cast
 
@@ -83,6 +83,12 @@ class Cloud(Protocol):
 
     def metered(self, now: datetime) -> Decimal:
         """The month's metered cost. It is for a difference alone."""
+        ...
+
+    def app_cost(self, app: str, since: datetime, now: datetime) -> Decimal | None:
+        """What the billing report holds for the apps named ``app``, in the
+        whole hours from that of ``since`` to that of ``now``, or ``None``
+        where it has no row of them."""
         ...
 
 
@@ -222,3 +228,14 @@ class ModalCloud:
 
     def metered(self, now: datetime) -> Decimal:
         return self._summary(month_start(now)).metered_cost
+
+    def app_cost(self, app: str, since: datetime, now: datetime) -> Decimal | None:
+        def hour(moment: datetime) -> datetime:
+            return moment.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+
+        # The report is of the whole workspace: only this app's rows are kept.
+        rows = self._workspace().billing.report(
+            start=hour(since), end=hour(now) + timedelta(hours=1), resolution="h"
+        )
+        costs = [row.cost for row in rows if row.description == app]
+        return sum(costs, Decimal(0)) if costs else None
