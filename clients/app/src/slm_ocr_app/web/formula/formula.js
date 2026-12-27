@@ -79,6 +79,10 @@ function draw(holder) {
         maxSize: [20, 200],
         macros: macros(),
       });
+      // In a numbered environment, Temml puts an empty hook of HTML for a count
+      // of its styles, which the app does not keep.
+      for (const hook of made.querySelectorAll("span.tml-eqn"))
+        if (!hook.hasChildNodes()) hook.remove();
       why = unfit(made);
     } catch (error) {
       why = `${reason(error)}.`;
@@ -127,16 +131,26 @@ const ATTRIBUTES = new Set(
 );
 const MOST_NODES = 4000;
 const MOST_DEEP = 60;
+// A line of a fraction is thin: one as thick as this paints a bar.
+const THICKEST_LINE = 0.3;
 // A size, and how many of each unit make about an em.
 const SIZE = /(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(em|ex|pt|pc|px|cm|mm|in)/g;
 const PER_EM = { em: 1, ex: 2, pt: 10, pc: 0.8, px: 16, cm: 0.35, mm: 3.5, in: 0.14 };
 
-/** Whether a size would throw things far from where they belong. @param {string} said */
-const outsized = (said) =>
-  [...said.matchAll(SIZE)].some(([, number, unit]) => {
-    const em = Number(number) / PER_EM[/** @type {keyof typeof PER_EM} */ (unit)];
-    return em > 50 || em < -8;
-  });
+/** The lengths written in `said`, in ems. @param {string} said */
+const lengths = (said) =>
+  [...said.matchAll(SIZE)].map(
+    ([, number, unit]) =>
+      Number(number) / PER_EM[/** @type {keyof typeof PER_EM} */ (unit)],
+  );
+
+/**
+ * Whether a size would throw things far, or pull one over another: Temml's own
+ * spacing pulls by less than half an em.
+ *
+ * @param {string} said
+ */
+const outsized = (said) => lengths(said).some((em) => em > 50 || em < -0.5);
 
 /**
  * Why what Temml made is not to be put in the page, or null.
@@ -159,6 +173,8 @@ function unfit(made) {
       if (!ATTRIBUTES.has(name) || value.includes("url("))
         return "It asks for something that the app does not draw.";
       if (name !== "class" && outsized(value))
+        return "Its sizes are too large to draw.";
+      if (name === "linethickness" && lengths(value).some((em) => em > THICKEST_LINE))
         return "Its sizes are too large to draw.";
     }
     for (const child of node.children) found.push([child, depth + 1]);
