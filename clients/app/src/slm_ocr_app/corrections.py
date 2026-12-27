@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from pydantic import ValidationError
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
@@ -610,6 +610,8 @@ def routes(
             if refused.status >= 500:
                 say(f"slm-ocr app: {refused}")
             return _refusal(refused)
+        except ClientDisconnect:  # Nothing was saved, and nobody to tell.
+            return Response(status_code=400)
         return _answer(Saved(revision=stored.revision))
 
     path = "/api/documents/{document}/corrections"

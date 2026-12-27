@@ -172,14 +172,15 @@ def _read_pages(result: Result) -> list[Page]:
 
 def _sources(result: Result, pages: list[Page]) -> dict[tuple[str, int], str]:
     """The text of each element whose block of runs does not give it: one with
-    math, whose delimiters the runs leave out."""
+    math, whose delimiters the runs leave out. An element's text is that of its
+    block only where it has one."""
     texts = {element.id: element.text for element in result.elements}
     return {
-        (element.id, number): text
+        (element.id, 1): text
         for page in pages
         for element in page.elements
-        for number, block in enumerate(element.blocks, 1)
-        if isinstance(block, TextBlock)
+        if len(element.blocks) == 1
+        and isinstance(block := element.blocks[0], TextBlock)
         and any(isinstance(run, MathRun) for run in block.runs)
         and (text := texts[element.id]) is not None
     }

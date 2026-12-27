@@ -4,7 +4,9 @@ file of its own, never in the result."""
 import errno
 import hashlib
 import json
+import logging
 import os
+import socket
 import stat
 import time
 from collections.abc import Generator
@@ -30,6 +32,7 @@ from slm_ocr_app.keep import Keep, folder_of
 from slm_ocr_app.shapes import CorrectionsFile
 from slm_ocr_app.sources.recording import SAMPLES
 from webapp_support import (
+    TOKEN,
     Running,
     get,
     private_file,
@@ -748,3 +751,27 @@ def test_only_hashes_name_a_folder(tmp_path: Path) -> None:
     keep = Keep(tmp_path)
     with pytest.raises(ValueError, match="hashes"):
         keep.path("../..", f"sha256:{'0' * 64}", "corrections.json")
+
+
+def test_a_save_cut_off_half_way_keeps_nothing_and_says_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with running(opened=_opened(tmp_path)) as app:
+        opened_document(app)
+        # The server's logger passes nothing up, so it is listened to itself.
+        said = logging.getLogger("uvicorn.error")
+        said.addHandler(caplog.handler)
+        with socket.create_connection(("127.0.0.1", app.port)) as connection:
+            connection.sendall(
+                f"PUT /api/documents/opened/corrections HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{app.port}\r\n"
+                f"Authorization: Bearer {TOKEN}\r\n"
+                'Content-Length: 1000\r\n\r\n{"schema'.encode()
+            )
+            time.sleep(0.2)
+        time.sleep(0.2)
+
+        assert kept(app)["revision"] == 1
+        said.removeHandler(caplog.handler)
+
+    assert [record.getMessage() for record in caplog.records] == []
