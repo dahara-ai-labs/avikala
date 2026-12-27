@@ -25,7 +25,12 @@ from slm_ocr.pipeline.documents import (
     DocumentError,
     open_document,
 )
-from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, serve
+from slm_ocr_app.processes import (
+    Answer,
+    DocumentProcess,
+    DocumentProcessError,
+    serve,
+)
 from slm_ocr_app.shapes import DocumentPage
 from slm_ocr_app.sources import PictureError
 
@@ -72,12 +77,16 @@ class Pictures:
         self._process = DocumentProcess(command, time_limit=time_limit)
         self._limits = {"max_bytes": max_bytes, "max_pages": max_pages}
 
+    async def _ask(self, document: Path, request: Mapping[str, object]) -> Answer:
+        """The one place the process is asked, always about one ``document``."""
+        return await self._process.ask(
+            {**request, "path": str(document), **self._limits}
+        )
+
     async def open(self, path: Path) -> Opened:
         """What the document at ``path`` is; ``NotOpenedError``."""
         try:
-            answer = await self._process.ask(
-                {"do": "open", "path": str(path), **self._limits}
-            )
+            answer = await self._ask(path, {"do": "open"})
         except DocumentProcessError:
             raise NotOpenedError(
                 "processing_failed",
@@ -97,11 +106,9 @@ class Pictures:
     ) -> bytes:
         """The JPEG of page ``number`` of the document at ``path``, whose content
         has the hash ``sha256``, at most ``width`` pixels wide; ``PictureError``."""
-        request = {"do": "picture", "path": str(path), "sha256": sha256}
+        request = {"do": "picture", "sha256": sha256, "number": number}
         try:
-            answer = await self._process.ask(
-                {**request, "number": number, "width": width, **self._limits}
-            )
+            answer = await self._ask(path, {**request, "width": width})
         except DocumentProcessError:
             raise PictureError("failed") from None
         if "refused" in answer.data:
