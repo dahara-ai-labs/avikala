@@ -171,3 +171,19 @@ test("asked to show another page, it lets go of the one it showed at once", asyn
   await pictures.arrive();
   assert.equal(crop.shown.url, "blob:2");
 });
+
+test("a part cut from a page takes a wider picture of it, held or coming", async () => {
+  const held = store();
+  const [paper, figure, other] = [{}, {}, {}];
+  held.show(paper, { page: 1, width: 1600 }, () => {});
+  held.show(figure, { page: 1, width: 800, atLeast: true }, () => {});
+  await held.arrive();
+  // Wider than what is held: a picture of its own.
+  held.show(other, { page: 1, width: 2000, atLeast: true }, () => {});
+  await held.arrive();
+
+  assert.deepEqual(
+    held.asked.map((request) => request.width),
+    [1600, 2000],
+  );
+});
