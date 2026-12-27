@@ -1,0 +1,456 @@
+"""``slm-ocr parse`` given no engine's address: the local engine, here a stand-in
+``llama-server``, is started, asked and ended."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from collections.abc import Generator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from engine_server_support import Answer, Asked, engine_server, reads
+from local_engine_support import (
+    READ,
+    FileServer,
+    dumped,
+    file_server,
+    stand_in_installed,
+)
+from pipeline_support import small_pdf
+from slm_ocr.local import engine
+from slm_ocr.local.engine import Local
+from slm_ocr.pipeline import cli
+from slm_ocr.result import Result
+
+TESTS = Path(__file__).resolve().parent
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="there is no local engine for Windows"
+)
+
+
+@pytest.fixture(autouse=True)
+def no_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in cli.VARIABLES:
+        if name != "SLM_OCR_MODELS_DIR":
+            monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def served() -> Generator[FileServer]:
+    with file_server() as server:
+        yield server
+
+
+@pytest.fixture
+def local(served: FileServer, tmp_path: Path) -> Local:
+    cache = tmp_path / "cache"
+    return Local(pins=stand_in_installed(served, cache), cache=cache)
+
+
+@pytest.fixture
+def document(tmp_path: Path) -> Path:
+    path = tmp_path / "document.pdf"
+    path.write_bytes(small_pdf(["page one"]))
+    return path
+
+
+@pytest.fixture
+def pid_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "engine.pid"
+    monkeypatch.setenv("STANDIN_PID", str(path))
+    return path
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def assert_ended(pid_file: Path) -> None:
+    deadline = time.monotonic() + 15
+    while alive(int(pid_file.read_text())):
+        assert time.monotonic() < deadline, "the engine is still running"
+        time.sleep(0.05)
+
+
+# A single-stage parse loads no layout model.
+SINGLE = ("--shape", "single-stage")
+
+
+def run(
+    local: Local, capsys: pytest.CaptureFixture[str], *arguments: str
+) -> tuple[int, str, str]:
+    try:
+        code = cli.main(["parse", *arguments], local=local)
+    except SystemExit as stopped:
+        code = stopped.code
+    assert isinstance(code, int)
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_a_document_is_read_with_no_setting_and_the_engine_is_ended(
+    local: Local,
+    document: Path,
+    pid_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, out, err = run(local, capsys, *SINGLE, str(document))
+
+    assert code == 0, err
+    result = Result.model_validate_json(out)
+    assert [element.text for element in result.elements] == [READ]
+    assert "starting the local engine with glm-ocr" in err
+    assert_ended(pid_file)
+    assert not list(local.directory.glob("engine-*.log"))
+
+
+def test_the_engines_name_and_limits_are_set_and_a_flag_still_wins(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = run(local, capsys, *SINGLE, "--report", str(document))
+
+    assert code == 0, err
+    report = json.loads(next(line for line in err.splitlines() if line[0] == "{"))
+    config = report["configuration"]
+    assert config["engine"]["model"] == "zai-org/GLM-OCR"
+    assert config["concurrency"] == 2
+    assert config["engine"]["read_timeout"] == 1800
+    assert config["engine"]["overall_timeout"] == 1800
+    # The engine's key is masked.
+    assert list(config["engine"]["headers"].values()) == ["**********"]
+
+    _, _, err = run(
+        local, capsys, *SINGLE, "--concurrency", "1", "--report", str(document)
+    )
+    report = json.loads(next(line for line in err.splitlines() if line[0] == "{"))
+    assert report["configuration"]["concurrency"] == 1
+
+
+def test_a_header_of_the_environment_does_not_reach_the_local_engine(
+    local: Local,
+    document: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Authorization: Bearer another")
+
+    code, _, err = run(local, capsys, *SINGLE, str(document))
+
+    assert code == 0, err
+
+
+def test_a_two_stage_parse_reads_a_pages_regions(
+    local: Local,
+    document: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout_weights: Path,
+) -> None:
+    code, out, err = run(local, capsys, str(document))
+
+    assert code == 0, err
+    result = Result.model_validate_json(out)
+    assert result.elements
+    assert {element.text for element in result.elements} <= {READ, ""}
+
+
+@pytest.mark.parametrize("engine_url", ["--engine-url", "SLM_OCR_ENGINE_URL"])
+def test_an_address_that_is_given_is_read_from_and_no_engine_is_started(
+    local: Local,
+    document: Path,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    engine_url: str,
+) -> None:
+    def read(number: int, asked: Asked) -> Answer:
+        return reads("from the engine given")
+
+    with engine_server(read) as given:
+        given_as: list[str] = []
+        if engine_url.startswith("--"):
+            given_as = [engine_url, given.base_url]
+        else:
+            monkeypatch.setenv(engine_url, given.base_url)
+        code, out, _ = run(
+            local, capsys, *given_as, *SINGLE, "--model", "test/recogniser",
+            "--profile", "glm-ocr", str(document),
+        )  # fmt: skip
+
+    assert code == 0
+    assert "from the engine given" in out
+    assert not pid_file.exists()
+
+
+@pytest.mark.parametrize(
+    "given",
+    [("--model", "x"), ("--engine-header", "A: b")],
+    ids=["model", "header"],
+)
+def test_what_belongs_to_a_given_engine_needs_its_address(
+    local: Local,
+    document: Path,
+    capsys: pytest.CaptureFixture[str],
+    given: tuple[str, str],
+) -> None:
+    code, out, err = run(local, capsys, *given, *SINGLE, str(document))
+
+    assert (code, out) == (2, "")
+    assert f"--engine-url (or SLM_OCR_ENGINE_URL) is required with {given[0]}" in err
+
+
+def test_a_profile_the_local_engine_has_no_recogniser_for_is_a_usage_error(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = run(local, capsys, "--profile", "qwen3.5-4b", str(document))
+
+    assert code == 2
+    assert "glm-ocr" in err
+    assert "--engine-url" in err
+
+    code, _, err = run(local, capsys, "--profile", "none", str(document))
+    assert code == 2
+
+
+def assert_no_engine(err: str, *said: str) -> None:
+    for each in (*said, "--engine-url", "--model", "--profile"):
+        assert each in err
+    assert "Traceback" not in err
+
+
+def test_with_no_engine_set_up_the_next_step_is_said(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    next(local.directory.rglob("model.gguf")).unlink()
+
+    code, out, err = run(local, capsys, str(document))
+
+    assert (code, out) == (1, "")
+    assert_no_engine(err, "model.gguf is missing", "slm-ocr setup")
+
+
+def test_on_a_machine_with_no_local_engine_an_address_is_asked_for(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    elsewhere = replace(local, pins=replace(local.pins, platform=("Plan9", "vax")))
+
+    code, out, err = run(elsewhere, capsys, str(document))
+
+    assert (code, out) == (1, "")
+    assert_no_engine(err, "Plan9 on vax")
+    assert "slm-ocr setup" not in err
+
+
+def test_too_little_memory_is_said_with_what_to_do(
+    local: Local,
+    document: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    recogniser = replace(local.pins.recognisers["glm-ocr"], memory_gib=8)
+    needs = replace(
+        local,
+        pins=replace(local.pins, recognisers={"glm-ocr": recogniser}),
+    )
+    monkeypatch.setattr(engine, "physical_memory", lambda: 4 * 2**30)
+
+    code, _, err = run(needs, capsys, str(document))
+
+    assert code == 1
+    assert_no_engine(err, "at least 8 GiB", "4 GiB")
+
+
+def test_a_missing_layout_model_is_said_before_the_engine_is_loaded(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    pid_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, _, err = run(
+        local, capsys, "--models-dir", str(tmp_path / "none"), str(document)
+    )
+
+    assert code == 1
+    assert "slm-ocr models fetch" in err
+    assert not pid_file.exists()
+
+
+def test_a_document_that_cannot_be_read_starts_no_engine(
+    local: Local,
+    tmp_path: Path,
+    pid_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, _, err = run(local, capsys, *SINGLE, str(tmp_path / "none.pdf"))
+
+    assert code == 1
+    assert "cannot be read" in err
+    assert not pid_file.exists()
+
+
+def test_a_document_over_the_limit_is_refused_without_an_engine(
+    local: Local,
+    document: Path,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "MAX_DOCUMENT_BYTES", 10)
+
+    code, _, err = run(local, capsys, *SINGLE, str(document))
+
+    assert code == 1
+    assert "document_too_large" in err
+    assert not pid_file.exists()
+
+
+def test_an_engine_that_does_not_start_is_said_with_its_log(
+    local: Local,
+    document: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "exit")
+
+    code, out, err = run(local, capsys, *SINGLE, str(document))
+
+    assert (code, out) == (1, "")
+    assert "stopped while it started" in err
+    assert str(next(local.directory.glob("engine-*.log"))) in err
+
+
+def test_an_engine_that_dies_during_a_parse_is_said_and_not_a_result(
+    local: Local,
+    document: Path,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "die")
+
+    code, out, err = run(local, capsys, *SINGLE, str(document))
+
+    assert (code, out) == (1, "")
+    assert "stopped during the parse" in err
+    assert str(next(local.directory.glob("engine-*.log"))) in err
+
+
+def test_a_region_that_failed_keeps_the_log_and_says_where(
+    local: Local,
+    document: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The overall time is too short for any request, so the one region fails.
+    code, _, err = run(
+        local, capsys, *SINGLE, "--overall-timeout", "0.000001", str(document)
+    )
+
+    assert code == 1
+    assert "what the local engine wrote is in" in err
+    assert str(next(local.directory.glob("engine-*.log"))) in err
+
+
+def _running_parse(local: Local, document: Path) -> "subprocess.Popen[str]":
+    """``slm-ocr parse`` in a process of its own, in a group of its own, while
+    the engine is answering."""
+    program = textwrap.dedent(
+        """
+        import sys
+        sys.path.insert(0, sys.argv[1])
+        from local_engine_support import load
+        from slm_ocr.pipeline import cli
+
+        arguments = ["parse", "--shape", "single-stage", sys.argv[3]]
+        sys.exit(cli.main(arguments, local=load(sys.argv[2])))
+        """
+    )
+    return subprocess.Popen(  # noqa: S603 - this interpreter
+        [sys.executable, "-c", program, str(TESTS), dumped(local), str(document)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+        env=os.environ | {"STANDIN_MODE": "slow"},
+    )
+
+
+@pytest.mark.parametrize(
+    "sent", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL]
+)
+def test_no_engine_is_left_when_the_command_is_stopped(
+    local: Local,
+    document: Path,
+    pid_file: Path,
+    sent: signal.Signals,
+) -> None:
+    command = _running_parse(local, document)
+    deadline = time.monotonic() + 60
+    while not (pid_file.exists() and pid_file.read_text()):
+        assert command.poll() is None, command.communicate()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    time.sleep(1.5)  # Until the request is with the engine.
+
+    # As a terminal does with Ctrl-C: to the whole group of the command.
+    os.killpg(command.pid, sent)
+    out, err = command.communicate(timeout=60)
+
+    assert_ended(pid_file)
+    assert out == ""
+    if sent is signal.SIGINT:
+        assert command.returncode == 130
+        assert "stopped" in err
+        assert "Traceback" not in err
+
+
+def test_ctrl_c_before_the_engine_answers_ends_it_with_130(
+    local: Local,
+    document: Path,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sleep, presses = time.sleep, 1
+
+    def interrupted(seconds: float) -> None:
+        nonlocal presses
+        if presses:
+            presses -= 1
+            raise KeyboardInterrupt
+        sleep(seconds)
+
+    # The wait for the engine sleeps between its questions.
+    monkeypatch.setenv("STANDIN_MODE", "never-ready")
+    monkeypatch.setattr("time.sleep", interrupted)
+
+    code, out, err = run(local, capsys, *SINGLE, str(document))
+
+    assert (code, out) == (130, "")
+    assert "slm-ocr: stopped" in err
+    assert not list(local.directory.glob("run-*"))
+
+
+def test_a_result_that_cannot_be_written_leaves_no_engine_and_no_log(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    pid_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, _, err = run(local, capsys, *SINGLE, "--output", str(tmp_path), str(document))
+
+    assert code == 1
+    assert "Traceback" not in err
+    assert_ended(pid_file)
+    assert not list(local.directory.glob("engine-*.log"))

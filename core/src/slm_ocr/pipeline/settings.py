@@ -105,7 +105,7 @@ _ENGINE_URL = Setting(
     _engine_url,
     ("engine", "base_url"),
     "URL",
-    "where the engine is, without /v1 (required)",
+    "where the engine is, without /v1 (default: the local engine of `setup`)",
 )
 _MODEL = Setting(
     "--model",
@@ -113,7 +113,7 @@ _MODEL = Setting(
     str,
     ("engine", "model"),
     "NAME",
-    "the name the engine serves the recogniser under (required)",
+    "the name the engine serves the recogniser under (with --engine-url)",
 )
 _PROFILE = Setting(
     "--profile",
@@ -121,7 +121,8 @@ _PROFILE = Setting(
     str,
     ("recognition", "profile"),
     "NAME",
-    f"the recogniser profile, one of {', '.join(profile_names())} (required)",
+    f"the recogniser profile, one of {', '.join(profile_names())} "
+    "(required with --engine-url)",
 )
 _MODELS_DIR = Setting(
     "--models-dir",

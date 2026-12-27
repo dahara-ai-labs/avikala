@@ -1,7 +1,7 @@
 """Fetching and checking the layout model's weights, without the weights."""
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import httpx
@@ -213,3 +213,162 @@ def test_weights_that_match_pass_the_check(tmp_path: Path) -> None:
     assert (
         models.check_layout_model(tmp_path, files=[_file(b"the weights")]) == directory
     )
+
+
+def _partial(tmp_path: Path, held: bytes) -> Path:
+    """What a stopped download of ``weights.bin`` left, holding ``held``."""
+    directory = models.layout_model_dir(tmp_path)
+    directory.mkdir(parents=True)
+    path = directory / "weights.bin.partial"
+    path.write_bytes(held)
+    return path
+
+
+class _Dropped(httpx.SyncByteStream):
+    """A body that sends ``sent`` and then loses its connection."""
+
+    def __init__(self, sent: bytes) -> None:
+        self._sent = sent
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield self._sent
+        raise httpx.ReadError("the connection was lost")
+
+
+def _fetch(tmp_path: Path, content: bytes, transport: httpx.BaseTransport) -> Path:
+    return models.fetch_layout_model(
+        tmp_path, files=[_file(content)], transport=transport
+    )
+
+
+def test_what_a_dropped_connection_had_sent_is_kept_for_the_next_time(
+    tmp_path: Path,
+) -> None:
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, stream=_Dropped(b"the wei"))
+    )
+
+    with pytest.raises(models.DownloadError, match=r"weights\.bin"):
+        _fetch(tmp_path, b"the weights", transport)
+
+    directory = models.layout_model_dir(tmp_path)
+    assert _everything_under(tmp_path) == [directory / "weights.bin.partial"]
+    assert (directory / "weights.bin.partial").read_bytes() == b"the wei"
+
+
+def test_a_stopped_download_is_resumed_where_it_stopped(tmp_path: Path) -> None:
+    _partial(tmp_path, b"the wei")
+    asked: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers.get("Range"))
+        return httpx.Response(
+            206, content=b"ghts", headers={"Content-Range": "bytes 7-10/11"}
+        )
+
+    directory = _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert asked == ["bytes=7-"]
+    assert (directory / "weights.bin").read_bytes() == b"the weights"
+    assert _everything_under(tmp_path) == [directory / "weights.bin"]
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [
+        httpx.Response(200, content=b"the weights"),
+        # A part that does not begin where the file ends.
+        httpx.Response(
+            206, content=b"weights", headers={"Content-Range": "bytes 4-10/11"}
+        ),
+    ],
+    ids=["the whole file", "another part"],
+)
+def test_a_server_that_does_not_resume_is_asked_for_the_whole_file(
+    tmp_path: Path, answered: httpx.Response
+) -> None:
+    _partial(tmp_path, b"the wei")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "Range" in request.headers:
+            return answered
+        return httpx.Response(200, content=b"the weights")
+
+    directory = _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert (directory / "weights.bin").read_bytes() == b"the weights"
+
+
+def test_a_part_as_long_as_the_file_or_longer_is_fetched_again(
+    tmp_path: Path,
+) -> None:
+    _partial(tmp_path, b"something far too long")
+    asked: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers.get("Range"))
+        if "Range" in request.headers:
+            return httpx.Response(416)
+        return httpx.Response(200, content=b"the weights")
+
+    directory = _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert asked[-1] is None
+    assert (directory / "weights.bin").read_bytes() == b"the weights"
+
+
+def test_a_resumed_file_that_does_not_match_is_removed(tmp_path: Path) -> None:
+    _partial(tmp_path, b"not the")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            206, content=b"ghts", headers={"Content-Range": "bytes 7-10/11"}
+        )
+
+    with pytest.raises(models.ChecksumError, match=r"weights\.bin"):
+        _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert _everything_under(tmp_path) == []
+
+
+def test_a_second_download_of_the_same_file_is_refused(tmp_path: Path) -> None:
+    content = b"the weights"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        with pytest.raises(models.DownloadError, match="another process"):
+            _fetch(tmp_path, content, httpx.MockTransport(_served(content)))
+        return httpx.Response(200, content=content)
+
+    directory = _fetch(tmp_path, content, httpx.MockTransport(answer))
+
+    assert (directory / "weights.bin").read_bytes() == content
+
+
+def test_the_layout_files_have_the_sizes_of_the_pinned_revision() -> None:
+    assert [file.size for file in models.LAYOUT_FILES] == [130_502_049, 1_482]
+
+
+def test_progress_is_told_as_bytes_arrive_and_counts_what_was_there(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "file"
+    (tmp_path / "file.partial").write_bytes(b"the ")
+    told: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            206, content=b"weights", headers={"Content-Range": "bytes 4-10/11"}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client:
+        models.download(
+            client,
+            "https://example.test/file",
+            path,
+            sha256=hashlib.sha256(b"the weights").hexdigest(),
+            size=11,
+            progress=told.append,
+        )
+
+    assert told[-1] == 11
+    assert path.read_bytes() == b"the weights"

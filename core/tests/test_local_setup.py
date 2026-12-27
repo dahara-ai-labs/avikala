@@ -1,0 +1,311 @@
+"""``slm-ocr setup``, with stand-in files served by a server on this machine."""
+
+import hashlib
+import shutil
+from collections.abc import Generator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from local_engine_support import (
+    ENGINE_PATH,
+    PROJECTOR_PATH,
+    WEIGHTS_PATH,
+    FileServer,
+    file_server,
+    standin_pins,
+)
+from slm_ocr.local import engine, setup
+from slm_ocr.local.engine import Local
+from slm_ocr.local.pins import PinnedFile
+from slm_ocr.pipeline import cli, models
+
+
+@pytest.fixture
+def served() -> Generator[FileServer]:
+    with file_server() as server:
+        yield server
+
+
+LAYOUT = b"the layout model"
+LAYOUT_PATH = "/layout/inference.onnx"
+
+
+@pytest.fixture
+def local(served: FileServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Local:
+    served.files[LAYOUT_PATH] = LAYOUT
+
+    def layout_url(name: str) -> str:
+        return f"{served.base_url}/layout/{name}"
+
+    monkeypatch.setattr(models, "layout_url", layout_url)
+    monkeypatch.delenv("SLM_OCR_MODELS_DIR", raising=False)
+    layout = models.ModelFile(
+        "inference.onnx", hashlib.sha256(LAYOUT).hexdigest(), len(LAYOUT)
+    )
+    return Local(
+        pins=standin_pins(served), cache=tmp_path / "engine", layout_files=(layout,)
+    )
+
+
+@pytest.fixture
+def models_dir(tmp_path: Path) -> Path:
+    return tmp_path / "models"
+
+
+def answer(monkeypatch: pytest.MonkeyPatch, given: str | None) -> list[str]:
+    """What is typed at the question; ``None`` for no standard input. Returns
+    the questions asked."""
+    asked: list[str] = []
+
+    def ask(prompt: str = "") -> str:
+        asked.append(prompt)
+        if given is None:
+            raise EOFError
+        return given
+
+    monkeypatch.setattr("builtins.input", ask)
+    return asked
+
+
+def run(local: Local, models_dir: Path, *arguments: str) -> int:
+    return cli.main(["setup", "--models-dir", str(models_dir), *arguments], local=local)
+
+
+def downloaded(local: Local, models_dir: Path) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes()
+        for root in (local.directory, models_dir)
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_each_file_is_listed_with_its_source_size_and_licence_and_then_asked_for(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    asked = answer(monkeypatch, "y")
+
+    assert run(local, models_dir) == 0
+
+    said = capsys.readouterr().out
+    before = said[: said.index("downloading")]
+    for path in (ENGINE_PATH, WEIGHTS_PATH, PROJECTOR_PATH, LAYOUT_PATH):
+        assert f"{served.base_url}{path}" in before
+    assert "Apache-2.0" in before  # The layout model.
+    assert "MIT" in before
+    assert "11 B" in before  # The weights, in bytes.
+    assert "127.0.0.1" in before  # The hosts it will contact.
+    assert len(asked) == 1
+    assert "[y/N]" in asked[0]
+    assert sorted(served.asked) == sorted(
+        [ENGINE_PATH, WEIGHTS_PATH, PROJECTOR_PATH, LAYOUT_PATH]
+    )
+    assert downloaded(local, models_dir) == {
+        local.pins.engine.name: served.files[ENGINE_PATH],
+        "model.gguf": b"the weights",
+        "mmproj.gguf": b"the projector",
+        "inference.onnx": LAYOUT,
+    }
+    # Where things are, how to remove them, and what to do next.
+    assert f"rm -rf '{local.directory}'" in said
+    assert str(models_dir / "PP-DocLayoutV3_onnx") in said
+    assert "slm-ocr parse FILE" in said
+    engine.check_installed(local, "glm-ocr")
+
+
+@pytest.mark.parametrize("typed", ["", "n", "no", "maybe", None])
+def test_nothing_is_downloaded_unless_the_answer_is_yes(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    typed: str | None,
+) -> None:
+    answer(monkeypatch, typed)
+
+    assert run(local, models_dir) == 1
+
+    assert served.asked == []
+    assert "nothing was downloaded" in capsys.readouterr().err
+    assert downloaded(local, models_dir) == {}
+
+
+@pytest.mark.parametrize("flag", ["--yes", "-y"])
+def test_yes_on_the_command_line_asks_nothing(
+    local: Local, models_dir: Path, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    asked = answer(monkeypatch, "n")
+
+    assert run(local, models_dir, flag) == 0
+    assert asked == []
+
+
+def test_what_is_there_is_not_downloaded_again_and_nothing_is_asked(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(local, models_dir, "--yes")
+    served.asked.clear()
+    capsys.readouterr()
+    asked = answer(monkeypatch, "n")
+
+    assert run(local, models_dir) == 0
+
+    assert (served.asked, asked) == ([], [])
+    assert "nothing to download" in capsys.readouterr().out
+
+
+def test_a_stopped_setup_fetches_only_what_is_missing(
+    served: FileServer, local: Local, models_dir: Path
+) -> None:
+    del served.files[PROJECTOR_PATH]
+    assert run(local, models_dir, "--yes") == 1
+    served.files[PROJECTOR_PATH] = b"the projector"
+    served.asked.clear()
+
+    assert run(local, models_dir, "--yes") == 0
+
+    assert PROJECTOR_PATH in served.asked
+    assert WEIGHTS_PATH not in served.asked
+
+
+def test_a_file_that_is_not_the_pinned_one_is_refused(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    served.files[WEIGHTS_PATH] = b"the WEIGHTS"
+
+    assert run(local, models_dir, "--yes") == 1
+
+    assert "SHA-256" in capsys.readouterr().err
+    assert "model.gguf" not in downloaded(local, models_dir)
+
+
+def test_the_progress_of_a_download_is_told(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(setup, "_PROGRESS_FROM", 1)
+
+    run(local, models_dir, "--yes")
+
+    assert "100 %" in capsys.readouterr().out
+
+
+def test_a_disk_with_too_little_room_is_said_before_anything_is_asked(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    usage = shutil.disk_usage("/")
+
+    def full(path: Path) -> object:
+        return usage._replace(free=10)
+
+    monkeypatch.setattr("shutil.disk_usage", full)
+    asked = answer(monkeypatch, "y")
+
+    assert run(local, models_dir) == 1
+
+    assert "not enough room" in capsys.readouterr().err
+    assert (served.asked, asked) == ([], [])
+
+
+def test_on_a_computer_with_no_local_engine_only_the_layout_model_is_fetched(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    elsewhere = replace(local, pins=replace(local.pins, platform=("Plan9", "vax")))
+
+    assert run(elsewhere, models_dir, "--yes") == 0
+
+    assert served.asked == [LAYOUT_PATH]
+    said = capsys.readouterr().out
+    assert "Plan9" in said
+    assert "--engine-url" in said
+    assert "--model" in said
+
+
+def test_a_profile_with_no_recogniser_is_a_usage_error(
+    local: Local, models_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(local, models_dir, "--profile", "qwen3.5-4b")
+
+    assert stopped.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_a_directory_that_cannot_be_written_is_an_error(
+    local: Local, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    taken = tmp_path / "taken"
+    taken.write_bytes(b"a file")
+
+    assert run(local, taken, "--yes") == 1
+    assert "slm-ocr:" in capsys.readouterr().err
+
+
+def test_ctrl_c_during_a_download_says_that_it_will_be_resumed(
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def interrupt(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(models, "download", interrupt)
+
+    assert run(local, models_dir, "--yes") == 130
+    assert "resume" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("size", "said"),
+    [
+        (11, "11 B"),
+        (1_482, "1.5 kB"),
+        (484_403_648, "484 MB"),
+        (1_785_771_648, "1.79 GB"),
+    ],
+)
+def test_a_size_is_said_in_the_unit_that_reads(size: int, said: str) -> None:
+    assert setup.sized(size) == said
+
+
+def test_progress_is_told_once_for_each_tenth(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(setup, "_PROGRESS_FROM", 1)
+    pinned = PinnedFile("model.gguf", "u", 100, "s")
+    tell = setup._progress(pinned)  # pyright: ignore[reportPrivateUsage]
+    assert tell is not None
+
+    for have in (5, 10, 12, 20, 101):
+        tell(have)
+
+    assert capsys.readouterr().out.split("\n")[:-1] == [
+        "  10 % of model.gguf",
+        "  20 % of model.gguf",
+        "  100 % of model.gguf",
+    ]
