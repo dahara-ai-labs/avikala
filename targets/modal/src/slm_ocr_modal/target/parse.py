@@ -9,10 +9,10 @@ then ends in an error, and the backstop of ``api`` ends the job (C173).
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from slm_ocr.engine import EngineClient, EngineError
@@ -117,13 +117,9 @@ class _GivenUpError(Exception):
         self.reason = reason
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 class ParseBody:
     """What ``parse`` does with a job, given the store, the parser that runs an
-    attempt and the engine."""
+    attempt and the engine. The time is the store's."""
 
     def __init__(
         self,
@@ -133,23 +129,21 @@ class ParseBody:
         *,
         limits: Limits | None = None,
         stop_at: datetime | None = None,
-        clock: Callable[[], datetime] = _now,
     ) -> None:
         self._store = store
         self._parser = parser
         self._engine = engine
         self._limits = limits or Limits()
         self._stop_at = stop_at
-        self._clock = clock
 
     async def run(self, job_id: str) -> None:
         """Parse the job and end it. A job that is finished, gone or past its
         expiry is not parsed; the last is deleted."""
-        called_at = self._clock()
+        called_at = self._store.now()
         record = await asyncio.to_thread(self._store.read, job_id)
         if record is None or record.status.finished:
             return
-        if record.expired(self._clock()):
+        if record.expired(self._store.now()):
             await asyncio.to_thread(self._store.delete, job_id)
             return
         try:
@@ -254,7 +248,7 @@ class ParseBody:
 
     def _in_time_to_start(self, last_start: datetime) -> None:
         """Ends the job if the call has no time left for a whole attempt."""
-        if self._clock() > last_start:
+        if self._store.now() > last_start:
             raise _GivenUpError(
                 _OUT_OF_TIME, reason="the call has no time left for an attempt"
             )
@@ -266,7 +260,7 @@ class ParseBody:
         if self._stop_at is None:
             yield
             return
-        left = (self._stop_at - self._clock()).total_seconds()
+        left = (self._stop_at - self._store.now()).total_seconds()
         if left <= 0:
             raise _stopped()
         deadline = asyncio.timeout(left)

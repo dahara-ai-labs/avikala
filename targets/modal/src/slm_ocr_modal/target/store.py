@@ -157,6 +157,11 @@ class Store:
         self._ttl = ttl
         self._clock = clock
 
+    def now(self) -> datetime:
+        """The time by the clock that stamps the records, which is the one to
+        judge their expiry by."""
+        return self._clock()
+
     # What `api` writes.
 
     def create(self, job_id: str) -> bool:

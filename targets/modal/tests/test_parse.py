@@ -128,7 +128,6 @@ class Target:
             self.engine,
             stop_at=stop_at,
             limits=limits,
-            clock=self.clock,
         )
         asyncio.run(body.run(JOB), debug=True)
 
@@ -181,6 +180,34 @@ def test_an_unfinished_job_past_its_expiry_is_deleted_unparsed(
 
     assert target.fake.values == {}
     assert target.parser.parsed == []
+
+
+def test_the_store_s_clock_alone_judges_a_job_s_expiry() -> None:
+    """A job made long ago by its store's clock is not expired for ``parse``,
+    whatever the date."""
+    target = Target()
+    target.clock.now = datetime(2000, 1, 1, tzinfo=UTC)
+    target.store.delete(JOB)
+    assert target.store.create(JOB)
+    target.store.write_document(JOB, DOCUMENT)
+
+    async def parse(url: str) -> None:
+        async with parse_body(
+            container(url),
+            target.store,
+            simulator=True,
+            parser_program="/no-such-parse-command",
+            limits=QUICK,
+        ) as body:
+            await body.run(JOB)
+
+    def never(number: int, request: Asked) -> Answer:
+        raise AssertionError("parse asks the engine for no completion")
+
+    with engine_server(never, get=lambda request: (200, {}, "")) as server:
+        asyncio.run(parse(server.base_url))
+
+    assert ended(target).status is JobStatus.FAILED
 
 
 def test_a_job_with_three_attempts_counted_fails_without_being_parsed(
