@@ -68,7 +68,7 @@ def pipeline_config(
     )
 
 
-def completion(content: str, finish_reason: str = "stop") -> dict[str, object]:
+def completion(content: str | None, finish_reason: str = "stop") -> dict[str, object]:
     """An engine's answer to a chat completion, as JSON."""
     return {
         "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],

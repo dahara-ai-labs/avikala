@@ -18,7 +18,15 @@ from typing import Any
 
 import pytest
 
-from engine_server_support import Answer, Asked, engine_server, reads
+from engine_server_support import (
+    ENGINE_DIED,
+    Answer,
+    Asked,
+    engine_server,
+    reads,
+    vllm_error,
+)
+from pipeline_support import small_pdf
 from slm_ocr.pipeline import layout_onnx, process_caps
 from slm_ocr.pipeline.documents import PageImage
 from slm_ocr.pipeline.layout import Region
@@ -419,6 +427,31 @@ def test_what_python_would_write_about_an_error_nothing_caught_is_cut_too(
     written = capsys.readouterr()
     assert written.err == f"slm-ocr-parse-job: ValueError raised in {__name__}\n" * 2
     assert written.out == '{"outcome": "memory_limit"}'
+
+
+def test_the_engine_client_s_warnings_reach_the_worker_s_log(
+    kernel: Kernel,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SLM_OCR_CONCURRENCY", "1")
+
+    def died(number: int, asked: Asked) -> Answer:
+        return (500, {}, vllm_error(ENGINE_DIED))
+
+    # As in a process of its own, with no handler but what it adds itself.
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    with engine_server(died) as engine:
+        monkeypatch.setenv("SLM_OCR_ENGINE_URL", engine.base_url)
+        give(monkeypatch, small_pdf(["page one"]))
+        assert parse_job.main(["--job-id=job-1"]) == 0
+
+    said = capsys.readouterr().err.splitlines()
+    assert said == [
+        "slm-ocr-parse-job: the engine said it had died, status 500, attempt 1",
+        "slm-ocr-parse-job: the engine said twice that it had died, status 500; "
+        "the request is not sent again",
+    ]
 
 
 def test_a_check_of_the_pipeline_s_configuration_answers_ready(

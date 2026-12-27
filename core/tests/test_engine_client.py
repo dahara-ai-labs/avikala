@@ -3,6 +3,7 @@ returns, what it retries and which error each failure raises."""
 
 import asyncio
 import json
+import logging
 import pickle
 import socket
 import ssl
@@ -13,6 +14,12 @@ from typing import Any
 import httpx
 import pytest
 
+from engine_server_support import (
+    ENGINE_DIED,
+    SHUTTING_DOWN,
+    vllm_abort,
+    vllm_error,
+)
 from slm_ocr.engine import (
     Completion,
     EngineClient,
@@ -177,8 +184,6 @@ def answering(response: httpx.Response) -> EngineClient:
         (chat_completion(content=None), "choices.0.message.content: "),
         (chat_completion(content=7), "choices.0.message.content: "),
         (chat_completion(finish_reason=None), "choices.0.finish_reason: "),
-        # The engine gave up on the request, so the text is not its answer.
-        (chat_completion(finish_reason="abort"), "choices.0.finish_reason: "),
         ({**chat_completion(), "usage": None}, "usage: "),
         ({**chat_completion(), "usage": {"prompt_tokens": 1}}, "usage.completion_"),
     ],
@@ -1300,3 +1305,184 @@ async def test_a_21st_redirect_of_one_readiness_question_is_an_error() -> None:
 
 def test_the_read_timeout_is_longer_than_modals_150_s_and_the_overall_300_s() -> None:
     assert Timeouts() == Timeouts(connect=10, read=180, overall=300)
+
+
+# What a vLLM that is shutting down answers (issue #212).
+
+
+def aborted(content: str | None = "") -> httpx.Response:
+    return httpx.Response(200, content=vllm_abort(content))
+
+
+def server_error(message: str) -> httpx.Response:
+    return httpx.Response(500, content=vllm_error(message))
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [
+        aborted(),
+        # The text of an aborted request is as far as the engine got.
+        aborted("Total d"),
+        aborted(None),
+        server_error(SHUTTING_DOWN),
+        server_error(ENGINE_DIED),
+    ],
+    ids=["abort", "abort-partway", "abort-no-text", "shutting-down", "engine-died"],
+)
+async def test_an_answer_of_an_engine_that_is_stopping_is_asked_for_again(
+    answered: httpx.Response,
+) -> None:
+    engine, time = ScriptedEngine(answered, ok()), FakeTime()
+
+    async with client_for(engine, time) as client:
+        completion = await read_page(client)
+
+    assert completion.text == "Total due: 42 EUR"
+    assert completion.attempts == 2
+    assert [request.method for request in engine.requests] == ["POST", "POST"]
+    assert time.sleeps == [1.0]
+
+
+@pytest.mark.parametrize(
+    ("answered", "status", "said"),
+    [
+        (aborted(), 200, "aborted the request"),
+        (server_error(SHUTTING_DOWN), 500, "shutting down"),
+    ],
+    ids=["abort", "shutting-down"],
+)
+async def test_an_engine_that_is_stopping_every_time_fails_after_the_last_attempt(
+    answered: httpx.Response, status: int, said: str
+) -> None:
+    engine, time = ScriptedEngine(answered), FakeTime()
+
+    async with client_for(engine, time) as client:
+        with pytest.raises(EngineUnavailableError, match=said) as raised:
+            await read_page(client)
+
+    assert (raised.value.attempts, raised.value.status) == (4, status)
+    assert len(engine.requests) == 4
+    # As after a 503, the last is not sent before the engine has had 30 s.
+    assert time.sleeps == [1.0, 2.0, 27.0]
+
+
+@pytest.mark.parametrize(
+    "between",
+    [(), (aborted(),), (error(503), httpx.ConnectError("refused"))],
+    ids=["next", "after-an-abort", "after-others"],
+)
+async def test_a_request_whose_engine_died_is_sent_once_more_and_no_more(
+    between: tuple[httpx.Response | Exception, ...],
+) -> None:
+    # The request may be what killed the engine.
+    died = server_error(ENGINE_DIED)
+    engine, time = ScriptedEngine(died, *between, died, ok()), FakeTime()
+
+    async with client_for(engine, time) as client:
+        with pytest.raises(EngineRejectedError) as raised:
+            await read_page(client)
+
+    assert raised.value.status == 500
+    assert raised.value.attempts == len(between) + 2 == len(engine.requests)
+    assert str(raised.value) == "the engine said twice that it had died, status 500"
+    assert raised.value.body == vllm_error(ENGINE_DIED)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        vllm_error("Internal server error"),
+        vllm_error("CUDA out of memory."),
+        vllm_error(f"{SHUTTING_DOWN} of the interpreter"),
+        "Internal Server Error",
+        '{"error": "no"}',
+        '{"error": {"message": null}}',
+        "[]",
+    ],
+)
+async def test_another_500_is_not_sent_again(body: str) -> None:
+    engine = ScriptedEngine(httpx.Response(500, content=body), ok())
+    time = FakeTime()
+
+    async with client_for(engine, time) as client:
+        with pytest.raises(EngineRejectedError) as raised:
+            await read_page(client)
+
+    assert (raised.value.status, raised.value.attempts) == (500, 1)
+    assert raised.value.body == body
+    assert time.sleeps == []
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [aborted(), server_error(SHUTTING_DOWN), server_error(ENGINE_DIED)],
+    ids=["abort", "shutting-down", "engine-died"],
+)
+async def test_after_a_redirect_such_an_answer_sends_the_request_again(
+    answered: httpx.Response,
+) -> None:
+    # Modal's redirect leads to the answer of the one call, so asking that again
+    # would get the same answer.
+    engine, time = ScriptedEngine(redirect(), answered, ok()), FakeTime()
+
+    async with client_for(engine, time) as client:
+        completion = await read_page(client)
+
+    assert completion.attempts == 2
+    assert [request.method for request in engine.requests] == ["POST", "GET", "POST"]
+
+
+async def test_after_a_dead_engine_the_last_resend_waits_for_a_replacement() -> None:
+    # The only engine is gone, and its replacement is not yet reachable.
+    refused = httpx.ConnectError("refused")
+    engine, time = ScriptedEngine(server_error(ENGINE_DIED), refused), FakeTime()
+
+    async with client_for(engine, time) as client:
+        with pytest.raises(EngineUnavailableError):
+            await read_page(client)
+
+    assert time.sleeps == [1.0, 2.0, 27.0]
+
+
+async def test_a_dead_engine_is_logged_without_its_address(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    died = server_error(ENGINE_DIED)
+    engine, time = ScriptedEngine(died, died), FakeTime()
+
+    with caplog.at_level(logging.WARNING, logger="slm_ocr.engine"):
+        async with client_for(engine, time) as client:
+            with pytest.raises(EngineRejectedError):
+                await read_page(client)
+
+    assert caplog.record_tuples == [
+        (
+            "slm_ocr.engine",
+            logging.WARNING,
+            "the engine said it had died, status 500, attempt 1",
+        ),
+        (
+            "slm_ocr.engine",
+            logging.WARNING,
+            "the engine said twice that it had died, status 500; the request is "
+            "not sent again",
+        ),
+    ]
+    assert "engine:8000" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "raises"),
+    [(200, MalformedResponseError), (500, EngineRejectedError)],
+)
+async def test_a_deeply_nested_answer_is_the_client_s_own_error(
+    status: int, raises: type[EngineError]
+) -> None:
+    body = "[" * 100_000 + "]" * 100_000
+
+    async with answering(httpx.Response(status, content=body)) as client:
+        with pytest.raises(raises) as raised:
+            await read_page(client)
+
+    assert raised.value.attempts == 1

@@ -174,7 +174,9 @@ def _say(kind: type[BaseException], traceback: TracebackType | None) -> None:
 @contextlib.contextmanager
 def _saying_types_only() -> Generator[None]:
     """Keep what Python writes by itself about an error that nothing caught, in a
-    thread or a destructor, or that a library logs, to types and modules too."""
+    thread or a destructor, or that a library logs, to types and modules too. The
+    engine client's own warnings are let through: they are fixed text, which holds
+    nothing of the document and no address."""
     threads, unraisable = threading.excepthook, sys.unraisablehook
 
     def in_thread(failed: threading.ExceptHookArgs) -> None:
@@ -187,11 +189,16 @@ def _saying_types_only() -> Generator[None]:
     # With a handler, however idle, Python's last resort prints no record.
     handler = logging.NullHandler()
     logging.getLogger().addHandler(handler)
+    client = logging.getLogger("slm_ocr.engine")
+    said = logging.StreamHandler(sys.stderr)
+    said.setFormatter(logging.Formatter("slm-ocr-parse-job: %(message)s"))
+    client.addHandler(said)
     try:
         yield
     finally:
         threading.excepthook, sys.unraisablehook = threads, unraisable
         logging.getLogger().removeHandler(handler)
+        client.removeHandler(said)
 
 
 def _settings() -> "PipelineConfig":
