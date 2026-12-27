@@ -25,12 +25,14 @@ def fetch(
     pinned: PinnedFile,
     directory: Path,
     *,
+    root: Path,
     progress: Callable[[int], None] | None = None,
 ) -> Path:
     """Download ``pinned`` into ``directory``, resuming what a stopped download
-    left. Raises ``models.ModelError``."""
+    left. ``root`` is the folder of the engine or of the models, above it or the
+    same, which nobody else may write to. Raises ``models.ModelError``."""
     path = directory / pinned.name
-    directory.mkdir(parents=True, exist_ok=True)
+    models.make_directory(directory, root=root)
     # A wrong file does not stay under the name, whatever comes of the download.
     path.unlink(missing_ok=True)
     models.download(

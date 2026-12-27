@@ -1,11 +1,12 @@
 """Which of CI's jobs a change has to run, and whether the run passed.
 
-    python3 scripts/ci_jobs.py decide   writes `kind=...` and `mcp=...`
+    python3 scripts/ci_jobs.py decide   writes `kind=...`, `mcp=...` and `install=...`
     python3 scripts/ci_jobs.py gate     fails unless every job ended as it should
 
 ``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
-``false``, whether the jobs on kind (``kind``) and the MCP tool's job on macOS
-(``mcp``) have anything to test. On ``main``, by hand, on anything but a pull
+``false``, whether the jobs on kind (``kind``), the MCP tool's job on macOS
+(``mcp``) and the job that installs ``slm-ocr`` on macOS (``install``) have
+anything to test. On ``main``, by hand, on anything but a pull
 request and on a pull request into another branch than ``main`` (``BASE``) they
 do. On a pull request into ``main`` each does unless every path it changes is
 known to be unrelated to it, so a path its lists do not name runs it, as does a
@@ -161,10 +162,55 @@ MCP_UNRELATED = (
     "simulator/",
 )
 
-# The two decisions, each by the name of its output.
+# What the job that installs `slm-ocr` on macOS reads or runs: `uv tool install`
+# of core/ from the commit, then scripts/install_smoke.py.
+INSTALL_DEPENDENCIES = (
+    # The job itself, and this decision.
+    ".github/workflows/ci.yml",
+    "scripts/ci_jobs.py",
+    # The package, and the stand-in engine of its tests, which the script uses.
+    "core/",
+    "scripts/install_smoke.py",
+    "contracts/examples/documents/",
+    # uv reads the workspace to build a package of it: each member's manifest.
+    "pyproject.toml",
+    "benchmarks/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "contract-suite/pyproject.toml",
+    "services/worker/pyproject.toml",
+    "targets/modal/pyproject.toml",
+)
+
+# What that job cannot depend on. A path in neither list runs it. The install
+# resolves its dependencies afresh, so the lock file is not read.
+INSTALL_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    "benchmarks/",
+    "clients/",
+    "contract-suite/",
+    "contracts/",
+    "services/",
+    "targets/",
+    "scripts/",
+    "deploy/",
+    "simulator/",
+    "compose.yaml",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "uv.lock",
+    "justfile",
+    ".python-version",
+)
+
+# The decisions, each by the name of its output.
 LISTS = {
     "kind": (KIND_DEPENDENCIES, KIND_UNRELATED),
     "mcp": (MCP_DEPENDENCIES, MCP_UNRELATED),
+    "install": (INSTALL_DEPENDENCIES, INSTALL_UNRELATED),
 }
 
 

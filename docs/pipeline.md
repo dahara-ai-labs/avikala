@@ -45,13 +45,13 @@ slm-ocr setup
 slm-ocr parse my.pdf --markdown my.md --output my.json
 ```
 
-If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a new one. `uv tool upgrade slm-ocr` takes a newer commit, and `uv tool uninstall slm-ocr` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
+If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a new one. The install line again with `--reinstall` takes a newer commit, and `uv tool uninstall slm-ocr` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
 
-The package is not on a package index. If it is published one day, the first line becomes `uv tool install slm-ocr`, without Git, and the other two stay.
+The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
 
 ### What setup fetches
 
-`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again.
+`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made has no wider permissions than your own umask gives, and never more than others reading it.
 
 | What | Download | Licence | Kept in |
 |---|---|---|---|
@@ -79,7 +79,7 @@ slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile glm-oc
 
 ### The local engine
 
-Given no `--engine-url`, `parse` starts `llama-server` for the profile (`glm-ocr` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key of its own, and ends it when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
+Given no `--engine-url`, `parse` starts `llama-server` for the profile (`glm-ocr` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
 
 It reads with converted and partly quantised weights ([what differs](#what-differs-from-the-measured-engines)). No accuracy, speed or cost of it has been published.
 
@@ -91,7 +91,7 @@ The layout model's weights, about 130 MB, are downloaded once, by a command of t
 just fetch-models          # or: uv run slm-ocr models fetch
 ```
 
-They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
+They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, which must not be a folder that other users can write to, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
 
 Then, from the repository root, with the [simulator](simulator.md) running in another terminal (`just sim`):
 

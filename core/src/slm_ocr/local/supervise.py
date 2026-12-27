@@ -6,8 +6,13 @@ The command runs with its output in ``LOG``. It is ended, and ``RUN_DIRECTORY``
 removed, when standard input reaches its end: when the process that holds the
 other end closes it, or dies in any way, being killed included. So no engine is
 left behind, on systems that have no signal for a parent's death.
+
+If this process is killed outright, the one that started it ends the engine; on
+Linux the kernel does too. On macOS, where both are killed outright at once, the
+engine stays.
 """
 
+import ctypes
 import os
 import shutil
 import signal
@@ -21,6 +26,15 @@ from pathlib import Path
 GRACE_SECONDS = 10.0
 
 _SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP")
+
+_PR_SET_PDEATHSIG = 1
+
+
+# Ignored by pyright, which on another system than Linux sees no use of it.
+def _die_with_parent() -> None:  # pyright: ignore  # pragma: no cover
+    """Have Linux kill the command when this process dies. It runs in the new
+    process, before the command does."""
+    ctypes.CDLL(None).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
 
 
 def main(argv: Sequence[str] | None = None, *, watched: int = 0) -> int:
@@ -43,7 +57,11 @@ def main(argv: Sequence[str] | None = None, *, watched: int = 0) -> int:
     try:
         with Path(log).open("wb") as written:
             engine = subprocess.Popen(  # noqa: S603 - a checked file
-                command, stdin=subprocess.DEVNULL, stdout=written, stderr=written
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=written,
+                stderr=written,
+                preexec_fn=_die_with_parent if sys.platform == "linux" else None,
             )
             threading.Thread(target=watch, daemon=True).start()
             while engine.poll() is None and not stop.wait(0.1):

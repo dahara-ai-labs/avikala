@@ -446,9 +446,9 @@ def _parse_with(arguments: argparse.Namespace, options: Options) -> int:
         return 1
 
 
-def _local_options(arguments: argparse.Namespace, port: int) -> tuple[str, Options]:
-    """The recogniser profile and the settings of a parse with the local engine
-    on ``port``."""
+def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
+    """The recogniser profile and the settings of a parse with the local engine,
+    but for its address and key, which it has once it runs."""
     parser: argparse.ArgumentParser = arguments.parser
     local: Local = arguments.local
     for flag, given in (
@@ -467,7 +467,7 @@ def _local_options(arguments: argparse.Namespace, port: int) -> tuple[str, Optio
     options = _options(
         arguments,
         {
-            "--engine-url": f"http://{engine.HOST}:{port}",
+            "--engine-url": f"http://{engine.HOST}:{engine.PORT}",
             "--model": recogniser.served_as if recogniser else name,
             "--profile": name,
             "--concurrency": str(engine.SLOTS),
@@ -486,15 +486,16 @@ def _local_options(arguments: argparse.Namespace, port: int) -> tuple[str, Optio
 def _parse_locally(arguments: argparse.Namespace) -> int:
     """A parse with the local engine, started for it and ended after it."""
     local: Local = arguments.local
-    port = engine.free_port()
-    name, options = _local_options(arguments, port)
+    name, options = _local_options(arguments)
     if (reason := engine.unsupported(local, name)) is not None:
         _say(f"slm-ocr: no engine was given, and {reason}: {_GIVE_AN_ENGINE}")
         return 1
     try:
         engine.check_installed(local, name)
     except (LocalEngineError, OSError) as error:
-        setup_command = engine.with_profile("slm-ocr setup", name)
+        setup_command = engine.with_options(
+            "slm-ocr setup", name, options.config.models_dir
+        )
         _say(f"slm-ocr: {error}. Run `{setup_command}`, or {_GIVE_AN_ENGINE}.")
         return 1
     try:
@@ -508,7 +509,7 @@ def _parse_locally(arguments: argparse.Namespace) -> int:
         if isinstance(document, int):  # Refused without an engine.
             return _finish(arguments, options, pipeline, document)
         _say(f"slm-ocr: starting the local engine with {name}")
-        return _with_local_engine(arguments, options, pipeline, document, name, port)
+        return _with_local_engine(arguments, options, pipeline, document, name)
     except (_CannotParseError, LocalEngineError, models.ModelError, OSError) as error:
         _say(f"slm-ocr: {error}")
         return 1
@@ -520,20 +521,17 @@ def _with_local_engine(
     pipeline: "type[Pipeline]",
     document: bytes,
     name: str,
-    port: int,
 ) -> int:
     with engine.running(
         arguments.local,
         name,
-        port=port,
         timeout=options.wait_ready or _LOCAL_START_SECONDS,
         max_tokens=options.config.recognition.max_tokens,
     ) as running:
         headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
+        at = {"base_url": running.url, "headers": headers}
         config = options.config.model_copy(
-            update={
-                "engine": options.config.engine.model_copy(update={"headers": headers})
-            }
+            update={"engine": options.config.engine.model_copy(update=at)}
         )
         # It is ready, so there is nothing to wait for.
         options = replace(options, config=config, wait_ready=None)

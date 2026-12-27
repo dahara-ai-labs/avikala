@@ -15,8 +15,8 @@
 # clusters, one for the gateway's tests and one, in two shards, for the rest, and
 # one measures the job store on a kind cluster of its own, when what it measures
 # changed. On a pull request into main, the jobs that run the tests on kind, and
-# the MCP tool's on macOS, run only if the change can affect them, which the job
-# `changes` decides (scripts/ci_jobs.py).
+# the MCP tool's and the install's on macOS, run only if the change can affect
+# them, which the job `changes` decides (scripts/ci_jobs.py).
 # `ci-ok` stands for every job in this workflow, so it is the one check from this
 # workflow that branch protection needs.
 #
@@ -45,18 +45,19 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Whether a pull request can affect the jobs on kind, and the MCP tool's on
-  # macOS: whether it changes what they build, deploy or run (scripts/ci_jobs.py
+  # Whether a pull request can affect the jobs on kind, and the MCP tool's and
+  # the install's on macOS: whether it changes what they build, deploy or run (scripts/ci_jobs.py
   # lists it). On main, by hand and on a pull request into another branch they
   # always run. A job of its own, so that those it skips start no runner.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      # `false` if the jobs on kind, or the MCP tool's on macOS, have nothing
-      # to test.
+      # `false` if the jobs on kind, or the MCP tool's or the install's on
+      # macOS, have nothing to test.
       kind: ${{ steps.decide.outputs.kind }}
       mcp: ${{ steps.decide.outputs.mcp }}
+      install: ${{ steps.decide.outputs.install }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -277,11 +278,61 @@ jobs:
   # with a stand-in engine (scripts/install_smoke.py). No recogniser is loaded
   # and no engine downloaded.
   install:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
+    name: install (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UV_TOOL_DIR: ${{ github.workspace }}/../tools
+      UV_TOOL_BIN_DIR: ${{ github.workspace }}/../bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The install clones the checkout, which a shallow one may not allow.
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install slm-ocr from this commit, in an empty folder
+        run: |
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          uv tool install "git+file://$GITHUB_WORKSPACE@$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)#subdirectory=core"
+
+      # The Python job's key. A cache saved on Linux cannot be restored on macOS,
+      # which saves its own.
+      - name: Name the weights cache after the revision and the checksums
+        id: weights-key
+        run: |
+          name=$("$UV_TOOL_DIR/slm-ocr/bin/python" -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the layout model's weights
+        id: weights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slm-ocr/models
+          key: ${{ steps.weights-key.outputs.key }}
+
+      - name: Read a page with the installed slm-ocr
+        env:
+          ORT_DISABLE_TELEMETRY: "1"
+        run: |
+          cd "$RUNNER_TEMP/empty"
+          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/slm-ocr/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
+
+  # The same job on macOS, apart, as `mcp-macos` is: a pull request that cannot
+  # affect the install waits for no macOS runner, and `ci-ok` sees it skipped.
+  install-macos:
+    name: install (macos-15)
+    needs: changes
+    # Skipped only when `changes` says so: after a failed decision it runs.
+    if: ${{ !cancelled() && needs.changes.outputs.install != 'false' }}
+    runs-on: macos-15
     timeout-minutes: 15
     env:
       UV_TOOL_DIR: ${{ github.workspace }}/../tools
@@ -328,7 +379,7 @@ jobs:
           PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/slm-ocr/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
 
       - name: Save the layout model's weights
-        if: matrix.os == 'macos-15' && github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/slm-ocr/models
@@ -1460,6 +1511,7 @@ jobs:
       - mcp
       - mcp-macos
       - install
+      - install-macos
       - rust
       - hooks
       - parse-limits
@@ -1503,5 +1555,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # The jobs that may be skipped, each when the output of `changes`
           # named for it says it has nothing to test.
-          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp
+          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp install-macos=install
         run: python3 scripts/ci_jobs.py gate

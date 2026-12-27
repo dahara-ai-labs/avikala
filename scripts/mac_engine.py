@@ -56,14 +56,16 @@ def _check_platform(pins: Pins) -> None:
         )
 
 
-def _fetch(client: httpx.Client, pinned: PinnedFile, directory: Path) -> Path:
+def _fetch(
+    client: httpx.Client, pinned: PinnedFile, directory: Path, root: Path
+) -> Path:
     """``pinned`` in ``directory``, downloaded unless the right file is there."""
     path = directory / pinned.name
     if files.matches(path, pinned):
         print(f"kept {pinned.name}")
         return path
     print(f"downloading {pinned.name}", flush=True)
-    return files.fetch(client, pinned, directory)
+    return files.fetch(client, pinned, directory, root=root)
 
 
 def _replace_process(command: list[str], environment: dict[str, str]) -> None:
@@ -89,10 +91,10 @@ def main(
         for weight_file in (recogniser.weights, recogniser.projector):
             _check_names_commit(weight_file)
         with httpx.Client(follow_redirects=True, timeout=60) as client:
-            archive = _fetch(client, pins.engine, cache)
+            archive = _fetch(client, pins.engine, cache, cache)
             weights_dir = cache / recogniser.directory / recogniser.revision
-            _fetch(client, recogniser.weights, weights_dir)
-            _fetch(client, recogniser.projector, weights_dir)
+            _fetch(client, recogniser.weights, weights_dir, cache)
+            _fetch(client, recogniser.projector, weights_dir, cache)
         unpacked = cache / "engine"
         files.unpack(archive, unpacked)
         if not (unpacked / pins.server).is_file():

@@ -21,6 +21,7 @@ from local_engine_support import (
     dumped,
     file_server,
     stand_in_installed,
+    stranger,
 )
 from slm_ocr.local import engine, supervise
 from slm_ocr.local.engine import Local, LocalEngineError
@@ -84,7 +85,7 @@ def ask(running: engine.RunningEngine, key: str) -> int:
 def started(
     local: Local, *, timeout: float = 30
 ) -> AbstractContextManager[engine.RunningEngine]:
-    return engine.running(local, "glm-ocr", port=engine.free_port(), timeout=timeout)
+    return engine.running(local, "glm-ocr", timeout=timeout)
 
 
 def test_the_engine_answers_only_with_its_key_and_is_ended_after(
@@ -106,16 +107,91 @@ def test_the_engine_is_started_with_the_settings_of_its_profile(
 ) -> None:
     arguments = tmp_path / "arguments"
     monkeypatch.setenv("STANDIN_ARGS", str(arguments))
-    port = engine.free_port()
 
-    with engine.running(local, "glm-ocr", port=port, timeout=30, max_tokens=10_240):
+    with engine.running(local, "glm-ocr", timeout=30, max_tokens=10_240) as running:
         pass
 
     given = json.loads(arguments.read_text())
-    assert given[given.index("--port") + 1] == str(port)
+    assert running.url == f"http://127.0.0.1:{given[given.index('--port') + 1]}"
     assert given[given.index("--host") + 1] == "127.0.0.1"
     # Two slots of 20,480: the longer answer the parse asked for is held too.
     assert given[given.index("--ctx-size") + 1] == "40960"
+    # Its names are in a variable, which another user cannot read.
+    assert "--alias" not in given
+
+
+def test_the_engine_is_served_under_its_name_and_one_nobody_else_knows(
+    local: Local,
+) -> None:
+    answered: list[list[str]] = []
+    for _ in range(2):
+        with started(local) as running:
+            models = httpx.get(
+                f"{running.url}/v1/models",
+                headers={"Authorization": f"Bearer {running.key}"},
+                trust_env=False,
+            ).json()
+        answered.append(models["data"][0]["aliases"])
+
+    assert all("zai-org/GLM-OCR" in names and len(names) == 2 for names in answered)
+    assert answered[0] != answered[1]
+
+
+@pytest.mark.parametrize("mode", ["", "slow-bind"], ids=["at once", "slow to bind"])
+def test_another_server_on_the_port_is_not_taken_for_the_engine(
+    local: Local, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", mode)
+
+    with stranger() as other:
+        monkeypatch.setattr(engine, "free_port", lambda: other.port)
+        with (
+            pytest.raises(LocalEngineError, match="another program answers"),
+            started(local),
+        ):
+            pass  # pragma: no cover - our engine never answers
+
+    assert other.documents == []
+
+
+def test_the_engine_is_ended_at_once_when_its_supervisor_is_killed(
+    local: Local, pid_file: Path
+) -> None:
+    with started(local) as running:
+        running.process.kill()
+        assert_ended(pid_file)
+        assert running.stopped()
+
+    assert running.log.is_file()
+    assert not list(local.directory.glob("run-*"))
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"),
+    reason="only Linux ends a process with its parent",
+)
+def test_on_linux_the_engine_dies_with_its_supervisor_whoever_else_is_gone(
+    tmp_path: Path,
+) -> None:
+    written = tmp_path / "pid"
+    command = (
+        "import os, pathlib, sys, time; "
+        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(60)"
+    )
+    supervisor = subprocess.Popen(  # noqa: S603 - this interpreter
+        [sys.executable, "-m", "slm_ocr.local.supervise", str(tmp_path / "log"),
+         str(tmp_path / "run"), sys.executable, "-c", command, str(written)],
+        stdin=subprocess.PIPE,
+    )  # fmt: skip
+    deadline = time.monotonic() + 30
+    while not (written.exists() and written.read_text()):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+    supervisor.kill()
+    supervisor.wait()
+
+    assert_ended(written)
 
 
 @pytest.mark.parametrize("raised", [RuntimeError, KeyboardInterrupt, SystemExit])
@@ -180,7 +256,7 @@ def test_no_engine_is_left_when_the_process_that_started_it_is_killed(
         from slm_ocr.local import engine
 
         local = load(sys.argv[2])
-        with engine.running(local, "glm-ocr", port=engine.free_port(), timeout=30):
+        with engine.running(local, "glm-ocr", timeout=30):
             print("ready", flush=True)
             time.sleep(60)
         """
@@ -333,10 +409,20 @@ def test_the_engine_is_kept_under_the_home_directory() -> None:
 
 
 def test_a_command_names_the_profile_only_where_it_is_not_the_default() -> None:
-    assert engine.with_profile("slm-ocr setup", "glm-ocr") == "slm-ocr setup"
-    assert engine.with_profile("slm-ocr setup", "qwen3.5-4b") == (
+    assert engine.with_options("slm-ocr setup", "glm-ocr") == "slm-ocr setup"
+    assert engine.with_options("slm-ocr setup", "qwen3.5-4b") == (
         "slm-ocr setup --profile qwen3.5-4b"
     )
+
+
+def test_a_folder_is_quoted_as_the_systems_shell_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = Path("/a folder")
+
+    assert engine.with_options("x", "glm-ocr", folder) == ("x --models-dir '/a folder'")
+    monkeypatch.setattr("sys.platform", "win32")
+    assert engine.with_options("x", "glm-ocr", folder) == (f'x --models-dir "{folder}"')
 
 
 def test_a_supervisor_that_does_not_end_is_killed_with_the_engine(

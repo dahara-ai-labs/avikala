@@ -1,6 +1,9 @@
 """Fetching and checking the layout model's weights, without the weights."""
 
 import hashlib
+import os
+import stat
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -8,6 +11,24 @@ import httpx
 import pytest
 
 from slm_ocr.pipeline import models
+
+POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+
+
+@pytest.fixture(autouse=True)
+def usual_umask() -> Iterator[None]:
+    """The umask of most accounts, whatever that of the machine running this."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
+@pytest.fixture
+def no_waiting(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The pauses a download would have made, in seconds."""
+    pauses: list[float] = []
+    monkeypatch.setattr("time.sleep", pauses.append)
+    return pauses
 
 
 def _served(content: bytes) -> Callable[[httpx.Request], httpx.Response]:
@@ -372,3 +393,212 @@ def test_progress_is_told_as_bytes_arrive_and_counts_what_was_there(
 
     assert told[-1] == 11
     assert path.read_bytes() == b"the weights"
+
+
+def _planted(tmp_path: Path, how: str) -> tuple[Path, Path]:
+    """A file of the user's, and ``weights.bin.partial`` made to reach it."""
+    mine = tmp_path / "mine"
+    mine.write_bytes(b"the user's own")
+    mine.chmod(0o600)
+    directory = models.layout_model_dir(tmp_path / "models")
+    directory.mkdir(parents=True)
+    partial = directory / "weights.bin.partial"
+    if how == "symbolic":
+        partial.symlink_to(mine)
+    else:
+        partial.hardlink_to(mine)
+    return mine, directory
+
+
+@POSIX
+@pytest.mark.parametrize("how", ["symbolic", "hard"])
+def test_a_link_planted_where_the_part_is_written_is_never_written_through(
+    tmp_path: Path, how: str
+) -> None:
+    mine, directory = _planted(tmp_path, how)
+
+    _fetch(
+        tmp_path / "models",
+        b"the weights",
+        httpx.MockTransport(_served(b"the weights")),
+    )
+
+    assert mine.read_bytes() == b"the user's own"
+    assert stat.S_IMODE(mine.stat().st_mode) == 0o600
+    written = directory / "weights.bin"
+    assert not written.is_symlink()
+    assert written.stat().st_nlink == 1
+    assert written.read_bytes() == b"the weights"
+
+
+@POSIX
+def test_a_part_that_others_could_write_is_not_resumed(tmp_path: Path) -> None:
+    partial = _partial(tmp_path, b"theirs!")
+    partial.chmod(0o666)
+    asked: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers.get("Range"))
+        return httpx.Response(200, content=b"the weights")
+
+    _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert asked == [None]
+
+
+def _nothing_asked(request: httpx.Request) -> httpx.Response:
+    raise AssertionError("nothing should be asked for")
+
+
+@POSIX
+@pytest.mark.parametrize("which", [0, 1, 2], ids=["models", "model", "revision"])
+@pytest.mark.parametrize("mode", [0o775, 0o757], ids=["group", "others"])
+def test_a_folder_that_others_can_write_to_is_refused(
+    tmp_path: Path, which: int, mode: int
+) -> None:
+    root = tmp_path / "models"
+    directory = models.layout_model_dir(root)
+    directory.mkdir(parents=True)
+    folder = [root, directory.parent, directory][which]
+    folder.chmod(mode)
+
+    with pytest.raises(models.UnsafeDirectoryError, match="chmod go-w"):
+        _fetch(root, b"the weights", httpx.MockTransport(_nothing_asked))
+
+    assert _everything_under(root) == []
+
+
+@POSIX
+def test_a_folder_of_another_user_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("os.geteuid", lambda: os.getuid() + 1)
+
+    with pytest.raises(models.UnsafeDirectoryError, match="another user"):
+        _fetch(tmp_path, b"the weights", httpx.MockTransport(_nothing_asked))
+
+
+@POSIX
+def test_weights_already_there_are_used_whatever_the_folder_allows(
+    tmp_path: Path,
+) -> None:
+    directory = models.layout_model_dir(tmp_path)
+    directory.mkdir(parents=True)
+    (directory / "weights.bin").write_bytes(b"the weights")
+    directory.chmod(0o777)
+
+    _fetch(tmp_path, b"the weights", httpx.MockTransport(_nothing_asked))
+
+
+@POSIX
+@pytest.mark.parametrize(
+    ("umask", "file", "folder"),
+    [(0o000, 0o644, 0o755), (0o022, 0o644, 0o755), (0o077, 0o600, 0o700)],
+)
+def test_what_is_made_is_no_wider_than_the_users_own_permissions(
+    tmp_path: Path, umask: int, file: int, folder: int
+) -> None:
+    os.umask(umask)
+    root = tmp_path / "new" / "models"
+
+    directory = _fetch(
+        root, b"the weights", httpx.MockTransport(_served(b"the weights"))
+    )
+
+    assert stat.S_IMODE((directory / "weights.bin").stat().st_mode) == file
+    for made in (tmp_path / "new", root, directory.parent, directory):
+        assert stat.S_IMODE(made.stat().st_mode) == folder
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504, 403])
+def test_an_error_answered_to_a_resume_keeps_what_was_downloaded(
+    tmp_path: Path, no_waiting: list[float], status: int
+) -> None:
+    partial = _partial(tmp_path, b"the wei")
+
+    with pytest.raises(models.DownloadError, match=str(status)):
+        _fetch(
+            tmp_path,
+            b"the weights",
+            httpx.MockTransport(lambda request: httpx.Response(status)),
+        )
+
+    assert partial.read_bytes() == b"the wei"
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_server_that_is_busy_is_asked_again_and_the_download_goes_on(
+    tmp_path: Path, no_waiting: list[float], status: int
+) -> None:
+    _partial(tmp_path, b"the wei")
+    asked: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers.get("Range"))
+        if len(asked) == 1:
+            return httpx.Response(status, headers={"Retry-After": "7"})
+        if len(asked) == 2:
+            return httpx.Response(status)
+        return httpx.Response(
+            206, content=b"ghts", headers={"Content-Range": "bytes 7-10/11"}
+        )
+
+    directory = _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert asked == ["bytes=7-"] * 3
+    assert no_waiting == [7, 2]
+    assert (directory / "weights.bin").read_bytes() == b"the weights"
+
+
+def test_a_server_that_stays_busy_is_given_up_on_and_the_part_kept(
+    tmp_path: Path, no_waiting: list[float]
+) -> None:
+    partial = _partial(tmp_path, b"the wei")
+    asked: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        return httpx.Response(429, headers={"Retry-After": "3600"})
+
+    with pytest.raises(models.DownloadError, match="run the command again"):
+        _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert len(asked) == 4
+    # No server makes the command wait for an hour.
+    assert no_waiting == [60, 60, 60]
+    assert partial.read_bytes() == b"the wei"
+
+
+def test_a_whole_file_sent_in_answer_to_a_resume_is_not_asked_for_again(
+    tmp_path: Path,
+) -> None:
+    _partial(tmp_path, b"the wei")
+    asked: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        return httpx.Response(200, content=b"the weights")
+
+    directory = _fetch(tmp_path, b"the weights", httpx.MockTransport(answer))
+
+    assert len(asked) == 1
+    assert (directory / "weights.bin").read_bytes() == b"the weights"
+
+
+def test_a_part_that_holds_the_whole_file_is_used_and_nothing_is_asked(
+    tmp_path: Path,
+) -> None:
+    _partial(tmp_path, b"the weights")
+    directory = models.layout_model_dir(tmp_path)
+
+    models.fetch_layout_model(
+        tmp_path,
+        files=[
+            models.ModelFile(
+                "weights.bin", hashlib.sha256(b"the weights").hexdigest(), 11
+            )
+        ],
+        transport=httpx.MockTransport(_nothing_asked),
+    )
+
+    assert (directory / "weights.bin").read_bytes() == b"the weights"

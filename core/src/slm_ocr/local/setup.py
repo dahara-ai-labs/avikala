@@ -40,6 +40,9 @@ class _Item:
     path: Path
     licence: str
 
+    root: Path
+    """The folder of the engine or of the models that ``path`` is in."""
+
 
 def sized(size: int) -> str:
     """``size`` bytes, in the unit that reads best."""
@@ -61,6 +64,7 @@ def _layout_items(local: Local, models_dir: Path | None) -> list[_Item]:
             ),
             directory / file.name,
             _LAYOUT_LICENCE,
+            models.models_dir(models_dir),
         )
         for file in local.layout_files
     ]
@@ -70,7 +74,7 @@ def _engine_items(local: Local, name: str) -> list[_Item]:
     recogniser = local.pins.recognisers[name]
     licences = (local.pins.engine_licence, recogniser.licence, recogniser.licence)
     return [
-        _Item(pinned, path, licence)
+        _Item(pinned, path, licence, local.directory)
         for (pinned, path), licence in zip(local.installed(name), licences, strict=True)
     ]
 
@@ -114,6 +118,8 @@ def _progress(pinned: PinnedFile) -> Callable[[int], None] | None:
 
 
 def _asked(size: int) -> bool:
+    if sys.stdin is None:  # Closed, as by `<&-`.
+        return False
     try:
         answer = input(f"Download {sized(size)}? [y/N] ")
     except EOFError:  # No standard input to answer on.
@@ -131,8 +137,9 @@ def run(local: Local, name: str, *, models_dir: Path | None, yes: bool) -> int:
         print(f"slm-ocr: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
+        again = engine.with_options("slm-ocr setup", name, models_dir)
         print(
-            "slm-ocr: stopped; `slm-ocr setup` will resume where it stopped",
+            f"slm-ocr: stopped; `{again}` will go on where it stopped",
             file=sys.stderr,
         )
         return 130
@@ -159,6 +166,8 @@ def _run(local: Local, name: str, *, models_dir: Path | None, yes: bool) -> int:
             f"{sized(total)} in all, from {' and '.join(hosts)}, and the download "
             "hosts they redirect to. Nothing else is contacted."
         )
+        for item in missing:  # Before anything is asked or fetched.
+            models.check_directory(item.path.parent, root=item.root)
         _check_room(missing)
         if not (yes or _asked(total)):
             print("slm-ocr: nothing was downloaded", file=sys.stderr)
@@ -170,6 +179,7 @@ def _run(local: Local, name: str, *, models_dir: Path | None, yes: bool) -> int:
                     client,
                     item.pinned,
                     item.path.parent,
+                    root=item.root,
                     progress=_progress(item.pinned),
                 )
     else:
@@ -185,13 +195,18 @@ def _finished(
     print(f"\nThe layout model is in {layout}")
     if reason is None:
         print(f"The engine and the recogniser are in {local.directory}")
-        print(f"To remove them: rm -rf '{local.directory}' '{layout}'")
-        read = engine.with_profile("slm-ocr parse FILE", name)
+        both = f"{engine.quoted(local.directory)} {engine.quoted(layout)}"
+        print(f"To remove them: rm -rf {both}")
+        read = engine.with_options("slm-ocr parse FILE", name, models_dir)
         print(f"\nRead a document with:  {read}")
     else:
         # Windows among these machines, which has no `rm -rf`.
         print("To remove it, delete that folder.")
         print(
-            "\nGive `slm-ocr parse` the address of an engine:\n"
-            "  slm-ocr parse FILE --engine-url URL --model NAME --profile PROFILE"
+            "\nGive `slm-ocr parse` the address of an engine:\n  "
+            + engine.with_options(
+                "slm-ocr parse FILE --engine-url URL --model NAME --profile PROFILE",
+                engine.DEFAULT_PROFILE,
+                models_dir,
+            )
         )

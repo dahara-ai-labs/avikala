@@ -21,6 +21,7 @@ from local_engine_support import (
     dumped,
     file_server,
     stand_in_installed,
+    stranger,
 )
 from pipeline_support import small_pdf
 from slm_ocr.local import engine
@@ -454,3 +455,34 @@ def test_a_result_that_cannot_be_written_leaves_no_engine_and_no_log(
     assert "Traceback" not in err
     assert_ended(pid_file)
     assert not list(local.directory.glob("engine-*.log"))
+
+
+def test_the_setup_command_named_keeps_the_folder_of_the_layout_model(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    next(local.directory.rglob("model.gguf")).unlink()
+    folder = tmp_path / "models"
+
+    code, _, err = run(local, capsys, "--models-dir", str(folder), str(document))
+
+    assert code == 1
+    assert f"`slm-ocr setup --models-dir {folder}`" in err
+
+
+def test_no_page_is_sent_to_another_server_on_the_port(
+    local: Local,
+    document: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with stranger() as other:
+        monkeypatch.setattr(engine, "free_port", lambda: other.port)
+
+        code, out, err = run(local, capsys, *SINGLE, str(document))
+
+    assert (code, out) == (1, "")
+    assert "another program answers" in err
+    assert other.documents == []

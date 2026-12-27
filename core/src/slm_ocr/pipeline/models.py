@@ -5,7 +5,9 @@ from a URL that names the revision by commit, and are used only if their
 SHA-256 is the one written here (C18, S1). A file is written under a temporary
 name and renamed once it has been checked, so a partial or altered file is never
 found at its place. What a stopped download left under the temporary name is
-resumed from where it ends. Loading the weights downloads nothing.
+resumed from where it ends, if it is a plain file of this user's own that nobody
+else can write to; nothing is written through a link, and nothing into a folder
+that another user can write to. Loading the weights downloads nothing.
 
 This covers the layout model; the recognisers' weights are the engine's, and are
 downloaded by the same function, ``download``.
@@ -16,7 +18,10 @@ is built, so it imports nothing else of the package.
 
 import hashlib
 import os
+import shlex
+import stat
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +42,16 @@ FETCH_COMMAND = "slm-ocr models fetch"
 _TIMEOUT = httpx.Timeout(60)
 
 _CHUNK = 1024 * 1024
+
+# A server that answers with one of these is asked again, this many times in all,
+# after the pause it names, or a doubling one, and never a longer one than this.
+_BUSY = frozenset({429, 500, 502, 503, 504})
+_TRIES = 4
+_LONGEST_PAUSE = 60
+
+# Made with these, less what the user's umask takes away: nobody else can write.
+_FILE_MODE = 0o644
+_DIRECTORY_MODE = 0o755
 
 
 @dataclass(frozen=True)
@@ -80,6 +95,10 @@ class ChecksumError(ModelError):
     """A downloaded file does not have the size or SHA-256 it should."""
 
 
+class UnsafeDirectoryError(ModelError):
+    """A folder that another user can write to, so nothing is written in it."""
+
+
 def models_dir(configured: Path | None = None) -> Path:
     """``configured``, or else ``SLM_OCR_MODELS_DIR``, or else the cache in the
     home directory."""
@@ -116,13 +135,13 @@ def fetch_layout_model(
     ``transport`` takes the place of the network in tests.
     """
     directory = layout_model_dir(configured)
-    directory.mkdir(parents=True, exist_ok=True)
     with httpx.Client(
         transport=transport, timeout=_TIMEOUT, follow_redirects=True
     ) as client:
         for file in files:
             path = directory / file.name
             if not (path.is_file() and _sha256(path) == file.sha256):
+                make_directory(directory, root=models_dir(configured))
                 download(
                     client,
                     layout_url(file.name),
@@ -154,6 +173,45 @@ def check_layout_model(
     return directory
 
 
+def check_directory(directory: Path, *, root: Path) -> None:
+    """Raise ``UnsafeDirectoryError`` if a folder from ``root`` down to
+    ``directory``, where it is there, belongs to another user or can be written
+    to by one: what is put in it could be replaced, or lead elsewhere.
+
+    Windows has no such permission bits, and nothing is checked there.
+    """
+    if sys.platform == "win32":  # pragma: no cover - no local run on Windows
+        return
+    below = directory.relative_to(root).parts
+    for depth in range(len(below) + 1):
+        folder = root.joinpath(*below[:depth])
+        try:
+            status = folder.stat()
+        except FileNotFoundError:
+            return
+        if status.st_uid not in (os.geteuid(), 0):
+            raise UnsafeDirectoryError(
+                f"nothing is written into {folder}: it belongs to another user. "
+                "Name a folder of your own."
+            )
+        if status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise UnsafeDirectoryError(
+                f"nothing is written into {folder}: other users can write to it. "
+                f"Take that away (chmod go-w {shlex.quote(str(folder))}), or name "
+                "another folder."
+            )
+
+
+def make_directory(directory: Path, *, root: Path) -> None:
+    """``directory``, made if it is not there, and checked from ``root`` down
+    (``check_directory``)."""
+    check_directory(directory, root=root)
+    missing = [each for each in (directory, *directory.parents) if not each.exists()]
+    for each in reversed(missing):
+        each.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
+    check_directory(directory, root=root)
+
+
 def download(
     client: httpx.Client,
     url: str,
@@ -169,22 +227,31 @@ def download(
     It is written to ``<name>.partial`` beside ``path``, which is resumed if it
     is there, and renamed once it has been checked. ``progress`` is told how many
     bytes of the file there are, as they arrive. Raises ``DownloadError`` if it
-    cannot be downloaded, and keeps what arrived, and ``ChecksumError`` if it is
-    not the file that was asked for, and removes it.
+    cannot be downloaded, and keeps what arrived, ``ChecksumError`` if it is not
+    the file that was asked for, and removes it, and ``UnsafeDirectoryError``.
     """
+    check_directory(path.parent, root=path.parent)
     # What an earlier version of this download left, under names of their own.
     for left in path.parent.glob(f"{path.name}.*.partial"):
         left.unlink(missing_ok=True)
     partial = path.with_name(f"{path.name}.partial")
-    # Appends, so that what is there stays until the server's answer is known.
-    with partial.open("a+b") as stream:
+    with _open_partial(partial) as stream:
         _lock(stream, path.name)
         try:
-            found = _receive(client, url, stream, size=size, progress=progress)
+            found = _fetched(
+                client,
+                url,
+                stream,
+                sha256=sha256,
+                size=size,
+                progress=progress,
+            )
         except httpx.HTTPError as error:
-            if not stream.tell():
+            kept = stream.tell()
+            if not kept:
                 partial.unlink()
-            raise DownloadError(f"cannot download {url}: {error}") from error
+            again = "; run the command again to go on where it stopped" if kept else ""
+            raise DownloadError(f"cannot download {url}: {error}{again}") from error
         if size is not None and stream.tell() != size:
             partial.unlink()
             raise ChecksumError(
@@ -197,9 +264,67 @@ def download(
                 f"{path.name} from {url} does not have the SHA-256 it should "
                 f"({found}); nothing was written"
             )
-        # Readable by others, as an ordinary file is.
-        partial.chmod(0o644)
         partial.replace(path)
+
+
+def _open_partial(partial: Path) -> BinaryIO:
+    """The file at ``partial``, to read and append to: what a stopped download
+    left there, if it is a plain file of this user's own with no other name that
+    nobody else can write to, and otherwise a new one. Never through a link."""
+    flags = os.O_RDWR | os.O_APPEND
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(partial, flags)
+    except FileNotFoundError:
+        pass
+    except OSError:  # A link, which `O_NOFOLLOW` does not open.
+        partial.unlink()
+    else:
+        if _own_plain_file(os.fstat(descriptor)):
+            return os.fdopen(descriptor, "a+b")
+        os.close(descriptor)
+        partial.unlink()
+    # Made here and now: it fails if anything has appeared under the name.
+    return os.fdopen(
+        os.open(partial, flags | os.O_CREAT | os.O_EXCL, _FILE_MODE), "a+b"
+    )
+
+
+def _own_plain_file(status: os.stat_result) -> bool:
+    if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+        return False
+    if sys.platform == "win32":  # pragma: no cover - no owner or mode to read
+        return True
+    others = status.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    return status.st_uid == os.geteuid() and not others
+
+
+def _fetched(
+    client: httpx.Client,
+    url: str,
+    stream: BinaryIO,
+    *,
+    sha256: str,
+    size: int | None,
+    progress: Callable[[int], None] | None,
+) -> str:
+    """``_receive``, asked again while the server is busy."""
+    tries = 1
+    while True:
+        try:
+            return _receive(
+                client, url, stream, sha256=sha256, size=size, progress=progress
+            )
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code not in _BUSY or tries == _TRIES:
+                raise
+            time.sleep(_pause(error.response, tries))
+            tries += 1
+
+
+def _pause(response: httpx.Response, tries: int) -> int:
+    named = response.headers.get("Retry-After", "")
+    return min(int(named) if named.isdigit() else 2 ** (tries - 1), _LONGEST_PAUSE)
 
 
 def _lock(stream: BinaryIO, name: str) -> None:
@@ -218,31 +343,48 @@ def _receive(
     url: str,
     stream: BinaryIO,
     *,
+    sha256: str,
     size: int | None,
     progress: Callable[[int], None] | None,
 ) -> str:
     """Write what is missing of ``url`` to ``stream``, and return the SHA-256 of
-    all that is in it."""
+    all that is in it.
+
+    Nothing that is there is removed until the server has sent something in its
+    place.
+    """
     stream.seek(0)
     digest = hashlib.sha256()
     have = 0
     while chunk := stream.read(_CHUNK):
         digest.update(chunk)
         have += len(chunk)
+    if have == size and digest.hexdigest() == sha256:
+        return sha256  # It was all there.
     if have and (size is None or have < size):
         headers = {"Range": f"bytes={have}-", "Accept-Encoding": "identity"}
         with client.stream("GET", url, headers=headers) as got:
-            wanted = f"bytes {have}-"
-            if got.status_code == 206 and got.headers.get(
-                "Content-Range", ""
-            ).startswith(wanted):
-                return _append(got, stream, digest, have, size, progress)
-    # Nothing to resume, or a server that does not: the whole file.
-    stream.seek(0)
-    stream.truncate()
+            if got.status_code == 206:
+                if got.headers.get("Content-Range", "").startswith(f"bytes {have}-"):
+                    return _append(got, stream, digest, have, size, progress)
+            elif got.status_code != 416:  # 416: nothing begins there.
+                got.raise_for_status()
+                return _replace(got, stream, size, progress)
     with client.stream("GET", url) as got:
         got.raise_for_status()
-        return _append(got, stream, hashlib.sha256(), 0, size, progress)
+        return _replace(got, stream, size, progress)
+
+
+def _replace(
+    got: httpx.Response,
+    stream: BinaryIO,
+    size: int | None,
+    progress: Callable[[int], None] | None,
+) -> str:
+    """The whole file that ``got`` sends, in place of what ``stream`` holds."""
+    stream.seek(0)
+    stream.truncate()
+    return _append(got, stream, hashlib.sha256(), 0, size, progress)
 
 
 class _Digest(Protocol):

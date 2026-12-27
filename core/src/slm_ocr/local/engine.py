@@ -1,8 +1,11 @@
 """The local engine: what starts it, what it needs, and its life.
 
 ``running`` starts ``llama-server`` for a recogniser profile on a free port of
-this computer, with a key of its own, and ends it when the block is left, however
-it is left. ``supervise`` ends it too if this process dies.
+this computer, with a key and a name of its own, and ends it when the block is
+left, however it is left. ``supervise`` ends it too if this process dies, and
+this process ends it if the supervisor does. On Linux the kernel ends it with its
+supervisor; macOS has no such signal, so there an engine outlives only the case
+where the supervisor and this process are both killed outright.
 """
 
 import json
@@ -10,12 +13,14 @@ import math
 import os
 import platform
 import secrets
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager, suppress
@@ -89,9 +94,21 @@ class Local:
         ]
 
 
-def with_profile(command: str, name: str) -> str:
-    """``command``, naming profile ``name`` where it has to."""
-    return command if name == DEFAULT_PROFILE else f"{command} --profile {name}"
+def with_options(command: str, name: str, models_dir: Path | None = None) -> str:
+    """``command``, naming profile ``name`` where it has to, and the folder of
+    the layout model where one was given."""
+    if name != DEFAULT_PROFILE:
+        command += f" --profile {name}"
+    if models_dir is not None:
+        command += f" --models-dir {quoted(models_dir)}"
+    return command
+
+
+def quoted(path: Path) -> str:
+    """``path`` as one word of a command, for the shell of this system."""
+    if sys.platform == "win32":
+        return subprocess.list2cmdline([str(path)])
+    return shlex.quote(str(path))
 
 
 def cache_dir() -> Path:
@@ -247,20 +264,23 @@ def running(
     local: Local,
     name: str,
     *,
-    port: int,
     timeout: float,
     max_tokens: int | None = None,
 ) -> Generator[RunningEngine]:
     """The engine for profile ``name``, whose files ``check_installed`` has
-    passed, started on ``port`` and ready within ``timeout`` seconds.
+    passed, started on a free port and ready within ``timeout`` seconds.
 
-    Raises ``LocalEngineError``. The engine is ended when the block is left.
+    Raises ``LocalEngineError``. The engine is ended when the block is left, and
+    as soon as its supervisor is gone, however that happens.
     """
     profile = load_profile(name)
     if max_tokens is not None:  # The context has to hold the longer answer.
         profile = profile.model_copy(update={"max_tokens": max_tokens})
     recogniser = local.pins.recognisers[name]
     key = secrets.token_urlsafe(32)
+    # A name that only this engine is given, so that what answers can be told
+    # from any other server that has taken the port.
+    own_name = f"slm-ocr-{secrets.token_hex(16)}"
     directory = local.directory
     unpacked = Path(tempfile.mkdtemp(dir=directory, prefix="run-"))
     try:
@@ -278,6 +298,7 @@ def running(
     )
     os.close(descriptor)
     log = Path(log_name)
+    port = free_port()  # Now, so that it is free for as short a time as can be.
     command = engine_command(
         name,
         profile,
@@ -286,6 +307,13 @@ def running(
         pins=local.pins,
         port=port,
     )
+    # The names go in a variable instead, which another user cannot read.
+    alias = command.index("--alias")
+    del command[alias : alias + 2]
+    variables = {
+        "LLAMA_API_KEY": key,
+        "LLAMA_ARG_ALIAS": f"{recogniser.served_as},{own_name}",
+    }
     # In a session of its own, so that Ctrl-C reaches this process alone, which
     # then ends the engine. Isolated, so that nothing in the working directory is
     # run in its place.
@@ -293,39 +321,79 @@ def running(
         [sys.executable, "-I", "-m", "slm_ocr.local.supervise",
          str(log), str(unpacked), *command],
         stdin=subprocess.PIPE,
-        env=environment(directory) | {"LLAMA_API_KEY": key},
+        env=environment(directory) | variables,
         start_new_session=True,
     )  # fmt: skip
+    watcher = threading.Thread(target=_end_group_after, args=(process,), daemon=True)
+    watcher.start()
     engine = RunningEngine(f"http://{HOST}:{port}", key, log, process)
     ended_well = False
     try:
-        _wait_until_ready(engine, timeout)
+        _wait_until_ready(engine, own_name, timeout)
         yield engine
         ended_well = not (engine.failed or engine.stopped())
     finally:
         _stop(process)
+        watcher.join()
+        # The supervisor removes it, unless it was killed.
+        shutil.rmtree(unpacked, ignore_errors=True)
         if ended_well:
             log.unlink(missing_ok=True)
 
 
-def _wait_until_ready(engine: RunningEngine, timeout: float) -> None:
+def _answers(client: httpx.Client, url: str) -> bool:
+    with suppress(httpx.HTTPError):
+        return client.get(f"{url}/health").is_success
+    return False
+
+
+def _wait_until_ready(engine: RunningEngine, own_name: str, timeout: float) -> None:
+    """Return once the engine that was started answers, and no other server:
+    one that gives ``own_name`` back."""
     deadline = time.monotonic() + timeout
+    other = False
     with httpx.Client(trust_env=False, timeout=5) as client:
         while True:
-            if engine.stopped():
+            stopped = engine.stopped()
+            if _answers(client, engine.url):
+                with suppress(httpx.HTTPError):
+                    named = client.get(
+                        f"{engine.url}/v1/models",
+                        headers={"Authorization": f"Bearer {engine.key}"},
+                    )
+                    if named.is_success and own_name in named.text and not stopped:
+                        return
+                    other = True
+            late = time.monotonic() > deadline
+            if (stopped or late) and other:
+                raise LocalEngineError(
+                    f"another program answers on {engine.url} in place of the local "
+                    "engine, and no page was sent to it; run the command again"
+                )
+            if stopped:
                 raise LocalEngineError(
                     "the local engine stopped while it started, for want of memory "
                     f"or another reason it has written to {engine.log}"
                 )
-            with suppress(httpx.HTTPError):
-                if client.get(f"{engine.url}/health").is_success:
-                    return
-            if time.monotonic() > deadline:
+            if late:
                 raise LocalEngineError(
                     f"the local engine was not ready within {timeout:g} seconds "
                     f"(--wait-ready gives it longer); what it wrote is in {engine.log}"
                 )
             time.sleep(0.2)
+
+
+def _kill_group(leader: int) -> None:
+    """Kill what is left of the group that the supervisor leads, the engine
+    among it."""
+    with suppress(OSError):  # Nothing is left of it.
+        os.killpg(leader, signal.SIGKILL)
+
+
+def _end_group_after(process: "subprocess.Popen[bytes]") -> None:
+    """Once the supervisor is gone, however it went, so is the engine."""
+    process.wait()
+    _kill_group(process.pid)
 
 
 def _stop(process: "subprocess.Popen[bytes]") -> None:
@@ -336,7 +404,5 @@ def _stop(process: "subprocess.Popen[bytes]") -> None:
     try:
         process.wait(timeout=_STOP_SECONDS)
     except subprocess.TimeoutExpired:
-        # The supervisor leads a group of its own, which the engine is in.
-        with suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
+        _kill_group(process.pid)
         process.wait()

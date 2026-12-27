@@ -1,8 +1,11 @@
 """``slm-ocr setup``, with stand-in files served by a server on this machine."""
 
 import hashlib
+import os
+import shlex
 import shutil
-from collections.abc import Generator
+import sys
+from collections.abc import Generator, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -26,6 +29,18 @@ from slm_ocr.pipeline import cli, models
 def served() -> Generator[FileServer]:
     with file_server() as server:
         yield server
+
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="there is no local engine for Windows"
+)
+
+
+@pytest.fixture(autouse=True)
+def usual_umask() -> Iterator[None]:
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
 
 
 LAYOUT = b"the layout model"
@@ -113,7 +128,11 @@ def test_each_file_is_listed_with_its_source_size_and_licence_and_then_asked_for
         "inference.onnx": LAYOUT,
     }
     # Where things are, how to remove them, and what to do next.
-    assert f"rm -rf '{local.directory}'" in said
+    assert command_after(said, "To remove them:")[:3] == [
+        "rm",
+        "-rf",
+        str(local.directory),
+    ]
     assert str(models_dir / "PP-DocLayoutV3_onnx") in said
     assert "slm-ocr parse FILE" in said
     engine.check_installed(local, "glm-ocr")
@@ -265,7 +284,7 @@ def test_a_directory_that_cannot_be_written_is_an_error(
     assert "slm-ocr:" in capsys.readouterr().err
 
 
-def test_ctrl_c_during_a_download_says_that_it_will_be_resumed(
+def test_ctrl_c_during_a_download_says_how_to_go_on(
     local: Local,
     models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -277,7 +296,7 @@ def test_ctrl_c_during_a_download_says_that_it_will_be_resumed(
     monkeypatch.setattr(models, "download", interrupt)
 
     assert run(local, models_dir, "--yes") == 130
-    assert "resume" in capsys.readouterr().err
+    assert "will go on where it stopped" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -309,3 +328,120 @@ def test_progress_is_told_once_for_each_tenth(
         "  20 % of model.gguf",
         "  100 % of model.gguf",
     ]
+
+
+def command_after(said: str, label: str) -> list[str]:
+    """The words of the command that the line beginning ``label`` gives, as a
+    shell reads them."""
+    line = next(line for line in said.splitlines() if line.startswith(label))
+    return shlex.split(line.removeprefix(label))
+
+
+def test_the_commands_it_ends_with_name_the_folder_that_was_given(
+    local: Local, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A path that a shell has to have quoted.
+    models_dir = tmp_path / "it's here"
+    elsewhere = replace(local, cache=tmp_path / "user's engine")
+
+    assert run(elsewhere, models_dir, "--yes") == 0
+
+    said = capsys.readouterr().out
+    assert command_after(said, "Read a document with:") == [
+        "slm-ocr", "parse", "FILE", "--models-dir", str(models_dir),
+    ]  # fmt: skip
+    assert command_after(said, "To remove them:") == [
+        "rm", "-rf", str(elsewhere.directory),
+        str(models_dir / "PP-DocLayoutV3_onnx"),
+    ]  # fmt: skip
+
+
+def test_with_no_folder_given_the_command_names_none(
+    local: Local,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "from-variable"))
+
+    assert cli.main(["setup", "--yes"], local=local) == 0
+
+    said = capsys.readouterr().out
+    assert command_after(said, "Read a document with:") == ["slm-ocr", "parse", "FILE"]
+
+
+def test_the_command_to_resume_is_the_one_that_was_stopped(
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def interrupt(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(models, "download", interrupt)
+    two = replace(
+        local,
+        pins=replace(
+            local.pins,
+            recognisers={
+                "glm-ocr": local.pins.recognisers["glm-ocr"],
+                "qwen3.5-4b": local.pins.recognisers["glm-ocr"],
+            },
+        ),
+    )
+
+    assert run(two, models_dir, "--yes", "--profile", "qwen3.5-4b") == 130
+
+    assert (
+        f"`slm-ocr setup --profile qwen3.5-4b --models-dir {models_dir}`"
+        in capsys.readouterr().err
+    )
+
+
+def test_with_standard_input_closed_nothing_is_downloaded(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("sys.stdin", None)
+
+    assert run(local, models_dir) == 1
+
+    assert "nothing was downloaded" in capsys.readouterr().err
+    assert served.asked == []
+
+
+@pytest.mark.parametrize("which", ["engine", "models"])
+def test_a_folder_others_can_write_to_is_refused_before_anything_is_asked(
+    served: FileServer,
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    which: str,
+) -> None:
+    folder = local.directory if which == "engine" else models_dir
+    folder.mkdir()
+    folder.chmod(0o777)
+    asked = answer(monkeypatch, "y")
+
+    assert run(local, models_dir) == 1
+
+    assert "other users can write to it" in capsys.readouterr().err
+    assert (served.asked, asked) == ([], [])
+
+
+def test_models_fetch_says_why_it_will_not_write(
+    local: Local, models_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    models_dir.mkdir()
+    models_dir.chmod(0o777)
+
+    assert cli.main(["models", "fetch", "--models-dir", str(models_dir)]) == 1
+
+    said = capsys.readouterr().err
+    assert "other users can write to it" in said
+    assert "Traceback" not in said

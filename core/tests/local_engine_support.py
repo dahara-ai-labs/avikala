@@ -41,6 +41,12 @@ mode = os.environ.get("STANDIN_MODE", "")
 arguments = sys.argv[1:]
 port = int(arguments[arguments.index("--port") + 1])
 key = os.environ.get("LLAMA_API_KEY", "")
+# The command line wins over the variable.
+if "--alias" in arguments:
+    named = arguments[arguments.index("--alias") + 1]
+else:
+    named = os.environ.get("LLAMA_ARG_ALIAS", "model")
+names = sorted(named.split(","))
 written_as = {"STANDIN_PID": str(os.getpid()), "STANDIN_ARGS": json.dumps(arguments)}
 for name, value in written_as.items():
     if path := os.environ.get(name):
@@ -49,6 +55,8 @@ for name, value in written_as.items():
 print("the stand-in engine started", flush=True)
 if mode == "exit":
     sys.exit("out of memory")
+if mode == "slow-bind":
+    time.sleep(2)
 if mode == "ignore-term":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
@@ -62,12 +70,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(sent)
 
+    def allowed(self):
+        return self.headers.get("Authorization") == "Bearer " + key
+
+    # As llama-server: only its health is told without the key.
     def do_GET(self):
-        self.answer(503 if mode == "never-ready" else 200, {})
+        if self.path == "/health":
+            return self.answer(503 if mode == "never-ready" else 200, {})
+        if not self.allowed():
+            return self.answer(401, {})
+        self.answer(200, {"data": [{"id": names[0], "aliases": names}]})
 
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
-        if self.headers.get("Authorization") != "Bearer " + key:
+        if not self.allowed():
             return self.answer(401, {})
         if mode == "die":
             os._exit(9)
@@ -182,6 +198,52 @@ def load(text: str) -> Local:
             }
         ),
     )
+
+
+@dataclass
+class Stranger:
+    """A server of somebody else's, which answers 200 to whatever it is asked,
+    and what it was sent."""
+
+    port: int
+    asked: list[str] = field(default_factory=list[str])
+    documents: list[bytes] = field(default_factory=list[bytes])
+
+
+@contextmanager
+def stranger() -> Generator[Stranger]:
+    other = Stranger(port=0)
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self) -> None:
+            body = b'{"data": [{"id": "zai-org/GLM-OCR", "aliases": []}]}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            other.asked.append(self.path)
+            self.answer()
+
+        def do_POST(self) -> None:
+            other.asked.append(self.path)
+            other.documents.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.answer()
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            pass
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    other.port = http.server_address[1]
+    try:
+        yield other
+    finally:
+        http.shutdown()
+        http.server_close()
+        thread.join()
 
 
 def standin_pins(served: FileServer) -> Pins:
