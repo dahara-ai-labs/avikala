@@ -133,6 +133,9 @@ def test_the_tests_jobs_two_shards_divide_the_tests_on_kind_between_them() -> No
     }
     for module in scaling.split(" or "):
         assert (ROOT / "deploy" / "tests" / f"{module}.py").is_file(), module
+    # The MCP tool's exit test starts from an idle cluster, so it needs the
+    # shard in which KEDA scales.
+    assert "test_kind_mcp" in scaling.split(" or ")
     # Each shard reports though the other fails.
     assert job["strategy"]["fail-fast"] is False
     assert job["env"]["PYTEST_ADDOPTS"].endswith(' -k "${{ matrix.select }}"')
@@ -144,3 +147,9 @@ def test_the_python_job_cannot_skip_the_render_tests() -> None:
         s for s in _jobs()["python"]["steps"] if s.get("run") == "just check-python"
     ]
     assert step["env"]["SLM_OCR_REQUIRE_KUBECTL"] == "1"
+
+
+def test_the_kind_job_cannot_skip_the_test_of_the_policies_age() -> None:
+    # It skips on a cluster whose policies a test has made again, unless a fresh
+    # one is required.
+    assert _jobs()["kubernetes"]["env"]["SLM_OCR_REQUIRE_FRESH_CLUSTER"] == "1"

@@ -19,12 +19,13 @@ from typing import Any
 import httpx
 import pytest
 
-from exit_timeline import Sample, handed_back_by_scale_down, timeline
+from exit_timeline import handed_back_by_scale_down, sample, timeline
 from kind_jobs import (
     HEAR_ENDINGS,
     IDLE,
     api_client,
     assert_succeeded,
+    at_rest,
     dead_letters,
     drained,
     finished_job,
@@ -78,27 +79,8 @@ def refused_nothing() -> Iterator[None]:
     assert_no_program_was_refused()
 
 
-def _at_rest() -> bool | None:
-    """No worker and no engine asked for, and no pod of either left."""
-    if not idle():
-        return None
-    left = get("pods", IN, "--selector=app.kubernetes.io/name in (worker,engine)")
-    return True if not left["items"] else None
-
-
 def _ready_replicas(app: str) -> int:
     return sum(map(is_ready, pods(app)))
-
-
-def _sample(began: float) -> Sample:
-    found = get("deployments", "worker", "engine", IN)["items"]
-    return Sample(
-        at=time.monotonic() - began,
-        replicas={d["metadata"]["name"]: d["spec"]["replicas"] for d in found},
-        ready={
-            d["metadata"]["name"]: d["status"].get("readyReplicas", 0) for d in found
-        },
-    )
 
 
 def _assert_watched(restarts: dict[str, int]) -> None:
@@ -115,7 +97,7 @@ def _assert_nothing_is_left(dead_before: int) -> None:
 
 
 def test_from_no_worker_and_no_engine_to_many_and_back() -> None:
-    wait_until("an idle cluster", _at_rest, 300)
+    wait_until("an idle cluster", at_rest, 300)
     maximum = {
         name: scaled_object(name)["maxReplicaCount"] for name in ("worker", "engine")
     }
@@ -127,8 +109,8 @@ def test_from_no_worker_and_no_engine_to_many_and_back() -> None:
         api_client() as client,
     ):
         began = time.monotonic()
-        idle_before = _sample(began)
-        with sampling(lambda: _sample(began), every=2) as during:
+        idle_before = sample(began)
+        with sampling(lambda: sample(began), every=2) as during:
             jobs = [submit(client, four_pages()) for _ in range(JOBS)]
             ended = [finished_job(client, job_id, 400) for job_id in jobs]
             jobs_ended = time.monotonic() - began
@@ -197,7 +179,7 @@ def _at(value: str) -> datetime:
 
 
 def test_a_worker_removed_by_a_scale_down_hands_its_job_to_the_one_left() -> None:
-    wait_until("an idle cluster", _at_rest, 300)
+    wait_until("an idle cluster", at_rest, 300)
     dead_before = dead_letters()
     # One engine throughout, so that the two jobs' times are the test's to set:
     # the scale-down seen here is the workers'.
