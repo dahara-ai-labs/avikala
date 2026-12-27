@@ -9,7 +9,10 @@ this order:
    pages can come between one another, and the elements of a page are done in any
    order.
 
-What an event holds is what the result will hold, so nothing told is taken back.
+What an event holds is what the result will hold, so nothing told is taken back,
+but for one field: the type told at layout is provisional, and the one in
+``ElementDone`` holds. So it is for a photographed page, a picture read as the
+page: what it is depends on what was read in it, and it is laid out as a figure.
 ``docs/pipeline.md`` says what an observer may rely on.
 """
 

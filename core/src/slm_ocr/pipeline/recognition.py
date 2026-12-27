@@ -166,6 +166,10 @@ class RecognitionConfig(ConfigModel):
     max_tokens: int | None = Field(default=None, ge=1)
     """The token limit, if not the profile's."""
 
+    read_pictures: bool = False
+    """Whether to send the pictures the profile does not (``unread_labels``). It
+    does nothing for a profile that sends them all."""
+
     @field_validator("profile")
     @classmethod
     def _profile_loads(cls, name: str) -> str:

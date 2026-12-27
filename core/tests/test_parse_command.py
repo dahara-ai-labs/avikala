@@ -968,6 +968,15 @@ CASES = {
         "there",
         changed={"--shape": "two-stage"},
     ),
+    "SLM_OCR_READ_PICTURES": Case(
+        # A single-stage parse sends no region, and so refuses it.
+        "on",
+        lambda seen: seen.ran.code,
+        2,
+        "--read-pictures",
+        "off",
+        0,
+    ),
     "SLM_OCR_MAX_TOKENS": Case(
         "111",
         lambda seen: seen.body["max_tokens"],
