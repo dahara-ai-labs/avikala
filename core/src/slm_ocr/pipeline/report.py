@@ -112,6 +112,13 @@ class ParseReport(_Model):
     """The requests sent again, over and above ``recognition_requests``, as the
     answers say: a request cancelled when the parse failed has none counted."""
 
+    pictures_not_read: int = 0
+    """The regions of pictures that the recogniser profile does not send: not
+    read by choice, and no failure."""
+
+    pictures_not_read_with_print: int = 0
+    """How many of those hold print that no other region reads."""
+
     failures: tuple[RegionFailure, ...]
     """In reading order."""
 

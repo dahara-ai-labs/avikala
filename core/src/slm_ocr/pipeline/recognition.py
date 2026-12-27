@@ -76,8 +76,7 @@ class RecognitionFailure:
 
     nothing_read: bool = False
     """Whether there is ink of which nothing was read: the answer was empty, or
-    the page image or picture was never sent. Trying again is expected to give
-    the same."""
+    the page image was never sent. Trying again is expected to give the same."""
 
     attempts: int
     """How often the request was sent; 0 if none was, and only then."""
@@ -168,8 +167,8 @@ class RecognitionConfig(ConfigModel):
     """The token limit, if not the profile's."""
 
     read_pictures: bool = False
-    """Whether to read the pictures the profile leaves unread
-    (``unread_labels``). It does nothing for a profile that leaves none."""
+    """Whether to send the pictures the profile does not (``unread_labels``). It
+    does nothing for a profile that sends them all."""
 
     @field_validator("profile")
     @classmethod

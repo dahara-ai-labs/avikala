@@ -1,5 +1,6 @@
-"""The pictures a recogniser profile leaves unread: what is read around and
-inside them, and that no print in one is dropped without a word."""
+"""The pictures a recogniser profile does not send: not read by choice, and
+counted; what is read around and inside them; and where one is read after all,
+since it is the page."""
 
 import json
 from collections.abc import Sequence
@@ -13,11 +14,10 @@ from pipeline_support import StandInLayout, completion, pipeline_config
 from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
 from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
 from slm_ocr.pipeline.recognition import RecognitionConfig, RecognitionKind
-from slm_ocr.result import Element, ElementStatus, ElementType
+from slm_ocr.result import ElementType
 
 pytestmark = pytest.mark.anyio
 
-LEFT_UNREAD = "the recogniser is not sent this picture, and there is print in it"
 EMPTY = "the recogniser's answer was empty, although there is ink to read"
 PICTURES = ["chart", "footer_image", "header_image", "image", "seal"]
 
@@ -26,7 +26,8 @@ Box = tuple[float, float, float, float]
 PAGE = (600, 800)
 # Where things stand on the pages below, in pixels.
 TOP: Box = (40, 20, 560, 80)
-PICTURE: Box = (40, 120, 560, 640)
+PICTURE: Box = (40, 120, 560, 440)  # 35 % of the page.
+THREE_QUARTERS: Box = (30, 80, 570, 747)
 IN_PICTURE: Box = (60, 140, 540, 260)
 LOWER_IN_PICTURE: Box = (60, 300, 540, 420)
 BOTTOM: Box = (280, 740, 340, 780)
@@ -104,51 +105,103 @@ def elements(parsed: ParseOutcome) -> list[tuple[str | None, str | None]]:
     return [(element.layout_label, element.text) for element in parsed.result.elements]
 
 
-def failed(parsed: ParseOutcome) -> list[Element]:
-    assert parsed.result is not None
-    return [e for e in parsed.result.elements if e.status is ElementStatus.FAILED]
+def counted(parsed: ParseOutcome) -> tuple[int, int]:
+    """The pictures the report says were not read, and those of them with print
+    that nothing else read."""
+    report = parsed.report
+    return report.pictures_not_read, report.pictures_not_read_with_print
 
 
-@pytest.mark.parametrize("label", ["chart", "image", "seal"])
-async def test_a_picture_without_print_is_not_sent_and_has_no_text(
+@pytest.mark.parametrize("label", PICTURES)
+@pytest.mark.parametrize(
+    ("data", "printed"),
+    [(page(TOP, photograph=PICTURE), 0), (page(TOP, IN_PICTURE), 1)],
+    ids=["photograph", "print"],
+)
+async def test_a_picture_that_is_not_sent_is_not_read_by_choice(
+    label: str, data: bytes, printed: int
+) -> None:
+    parsed = await parse(data, [("text", TOP), (label, PICTURE)])
+
+    # No failure: it keeps its place, with no text, and the report counts it.
+    assert elements(parsed) == [("text", "read"), (label, "")]
+    assert parsed.outcome is Outcome.SUCCEEDED
+    assert parsed.report.failures == ()
+    assert (parsed.report.regions, parsed.report.recognition_requests) == (2, 1)
+    assert counted(parsed) == (1, printed)
+
+
+# A picture of this much of the page or more, with print that nothing else
+# reads, is taken for the page itself.
+@pytest.mark.parametrize("label", ["image", "chart", "seal"])
+async def test_a_picture_that_is_mostly_the_page_is_read_beside_other_body(
     label: str,
 ) -> None:
+    # A photographed page at three quarters of the area, under a header and a
+    # title that layout detection found outside it.
     parsed = await parse(
-        page(TOP, photograph=PICTURE), [("text", TOP), (label, PICTURE)]
+        page(TOP, IN_PICTURE, BOTTOM),
+        [("header", TOP), (label, THREE_QUARTERS), ("paragraph_title", BOTTOM)],
     )
 
-    assert elements(parsed) == [("text", "read"), (label, "")]
-    assert parsed.outcome is Outcome.SUCCEEDED
-    assert (parsed.report.regions, parsed.report.recognition_requests) == (2, 1)
+    assert elements(parsed) == [
+        ("header", "read"),
+        (label, "read"),
+        ("paragraph_title", "read"),
+    ]
+    assert counted(parsed) == (0, 0)
 
 
-@pytest.mark.parametrize("label", ["chart", "image", "seal"])
-async def test_a_picture_with_print_that_is_not_sent_is_a_failed_element(
-    label: str,
-) -> None:
-    parsed = await parse(page(TOP, IN_PICTURE), [("text", TOP), (label, PICTURE)])
+@pytest.mark.parametrize(
+    ("share", "text"), [(0.49, ""), (0.51, "read")], ids=["under", "over"]
+)
+async def test_the_line_between_a_picture_and_the_page(share: float, text: str) -> None:
+    box: Box = (0, 90, PAGE[0], 90 + round(PAGE[1] * share))
 
-    assert parsed.outcome is Outcome.PARTIAL
-    [picture] = failed(parsed)
-    assert picture.layout_label == label
-    assert picture.error is not None
-    assert picture.error.message == LEFT_UNREAD
-    assert parsed.result is not None
-    assert "<!-- element p1-2 failed -->" in parsed.result.markdown
-    [failure] = parsed.report.failures
-    assert (failure.nothing_read, failure.attempts) == (True, 0)
-    assert parsed.report.recognition_requests == 1
+    parsed = await parse(page(TOP, IN_PICTURE), [("text", TOP), ("image", box)])
+
+    assert elements(parsed) == [("text", "read"), ("image", text)]
 
 
-@pytest.mark.parametrize("label", ["header_image", "footer_image"])
-async def test_a_picture_of_the_page_furniture_is_left_without_a_word(
-    label: str,
-) -> None:
-    # The Markdown leaves page headers and footers out, read or not.
-    parsed = await parse(page(TOP, IN_PICTURE), [("text", TOP), (label, PICTURE)])
+async def test_a_large_photograph_beside_text_is_not_read() -> None:
+    parsed = await parse(
+        page(TOP, photograph=THREE_QUARTERS),
+        [("text", TOP), ("image", THREE_QUARTERS)],
+    )
 
-    assert elements(parsed) == [("text", "read"), (label, "")]
-    assert parsed.outcome is Outcome.SUCCEEDED
+    assert elements(parsed) == [("text", "read"), ("image", "")]
+    assert counted(parsed) == (1, 0)
+
+
+async def test_a_large_picture_with_regions_read_inside_is_not_read_again() -> None:
+    parsed = await parse(
+        page(TOP, IN_PICTURE, LOWER_IN_PICTURE),
+        [("text", TOP), ("image", THREE_QUARTERS), ("text", IN_PICTURE)],
+    )
+
+    assert elements(parsed) == [("text", "read"), ("image", ""), ("text", "read")]
+    # The line under the text region is read by nothing, which is counted.
+    assert counted(parsed) == (1, 1)
+
+
+async def test_a_large_picture_of_the_page_furniture_is_not_read() -> None:
+    parsed = await parse(
+        page(TOP, IN_PICTURE), [("text", TOP), ("header_image", THREE_QUARTERS)]
+    )
+
+    assert elements(parsed) == [("text", "read"), ("header_image", "")]
+
+
+async def test_a_body_region_with_nothing_in_it_does_not_keep_a_picture_unread() -> (
+    None
+):
+    # A text region found on bare paper reads nothing, so the page has no body
+    # but the picture.
+    bare: Box = (40, 660, 560, 720)
+
+    parsed = await parse(page(IN_PICTURE), [("image", PICTURE), ("text", bare)])
+
+    assert elements(parsed) == [("image", "read"), ("text", "read")]
 
 
 async def test_a_photographed_page_is_read_region_by_region() -> None:
@@ -191,29 +244,27 @@ async def test_a_formula_inside_an_unsent_picture_is_read(label: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("written", "outcome"),
+    ("written", "printed"),
     [
         # The table is all the print in the chart.
-        ([TOP, LOWER_IN_PICTURE], Outcome.SUCCEEDED),
+        ([TOP, LOWER_IN_PICTURE], 0),
         # An axis label stands beside it, which nothing reads.
-        ([TOP, IN_PICTURE, LOWER_IN_PICTURE], Outcome.PARTIAL),
+        ([TOP, IN_PICTURE, LOWER_IN_PICTURE], 1),
     ],
     ids=["table-only", "labels-outside-the-table"],
 )
 async def test_a_chart_with_a_table_in_it_has_its_table_read(
-    written: list[Box], outcome: Outcome
+    written: list[Box], printed: int
 ) -> None:
     parsed = await parse(
         page(*written),
         [("text", TOP), ("chart", PICTURE), ("table", LOWER_IN_PICTURE)],
     )
 
-    assert parsed.outcome is outcome
+    assert parsed.outcome is Outcome.SUCCEEDED
     assert parsed.result is not None
     assert "<table><tr><td>12</td></tr></table>" in parsed.result.markdown
-    assert [e.layout_label for e in failed(parsed)] == (
-        ["chart"] if outcome is Outcome.PARTIAL else []
-    )
+    assert counted(parsed) == (1, printed)
 
 
 @pytest.mark.parametrize("furniture", ["number", "header", "footer"])

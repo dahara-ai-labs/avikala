@@ -14,7 +14,8 @@ image_format = "png"
 
 # The pictures the toolkit does not send to the model by default: images and the
 # images of a page's header and footer (`IMAGE_LABELS`), and charts and seals,
-# whose recognition is off (the card says so too).
+# whose recognition is off (the card says so too). `docs/pipeline.md` says when one
+# is sent all the same.
 unread_labels = ["chart", "footer_image", "header_image", "image", "seal"]
 
 # preprocessor_config.json of the same revision: `min_pixels` and `max_pixels`,

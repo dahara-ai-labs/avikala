@@ -128,9 +128,10 @@ class RecogniserProfile(ConfigModel):
 
     unread_labels: list[Picture] = Field(default_factory=list[Picture])
     """The layout labels of pictures whose regions are not sent to this
-    recogniser. Their elements have no text, as for a label mapping with no
-    recognition kind. A page on which nothing else would be read is read whole,
-    and so is a label that is mapped otherwise than the shipped table has it."""
+    recogniser: not read by choice. Their elements have no text, as for a label
+    mapping with no recognition kind. One that is the page is sent all the same
+    (``Pipeline``), and so is a label that is mapped otherwise than the shipped
+    table has it."""
 
     geometry: CropGeometry
     sampling: Sampling

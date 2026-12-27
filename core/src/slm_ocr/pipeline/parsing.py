@@ -12,9 +12,13 @@ was read.
 
 Nothing read is not the same as nothing there (V5). Where an answer is empty, or
 layout detection finds no region on a page, the page image's ink is asked
-(``ink``), and what has ink is a failed element. So is a picture that the
-recogniser profile leaves unread and that holds print which no other region
-reads. Looking for it changes nothing that is sent.
+(``ink``), and what has ink is a failed element. Looking for it changes nothing
+that is sent.
+
+A picture that the recogniser profile does not send is another matter: it is not
+read by choice, which is no failure, and the report counts it. It is sent all the
+same where it is the page: where no region of the page's body would be read, or
+it is mostly the page and holds print that nothing else reads.
 
 What is bounded:
 
@@ -64,8 +68,11 @@ from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
 from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import (
     LABEL_TABLE,
+    Box,
     LayoutDetector,
     Region,
+    area,
+    inside,
     postprocess,
 )
 from slm_ocr.pipeline.markdown import is_furniture
@@ -91,7 +98,10 @@ from slm_ocr.result import ElementType, Result
 
 _EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to read"
 _NO_REGION = "layout detection found no region on this page, which has ink on it"
-_LEFT_UNREAD = "the recogniser is not sent this picture, and there is print in it"
+
+# A picture of this share of its page or more, with print that nothing else reads,
+# is taken for the page itself, such as a photographed one.
+_MOSTLY_THE_PAGE = 0.5
 
 # The labels of pictures that are not of the type `figure`. A picture need hold
 # no lettering, so an empty answer for one is what was read.
@@ -142,16 +152,16 @@ class _Cut:
     """Of the page the region is on, to ask if the answer is empty."""
 
     left_out: bool = False
-    """Whether it is a picture the recogniser profile leaves unread. It is read
-    all the same on a page with nothing else to read."""
+    """Whether it is a picture the recogniser profile does not send. It is sent
+    all the same where it is the page (``Pipeline._cut``)."""
 
-    lost: bool = False
+    printed: bool = False
     """Whether it is not sent for that, and holds print no other region reads."""
 
     def holds_ink(self) -> bool:
         """Whether there is something in the region that an answer should have
         read."""
-        if self.left_out:  # It is all the page has, so asked as a page is.
+        if self.left_out:  # It was read as the page, so it is asked as one.
             return self.ink.in_picture(self.region.box)
         if self.element_type is ElementType.FIGURE:
             return False
@@ -194,6 +204,8 @@ class _Tally:
     regions: int = 0
     requests: int = 0
     retries: int = 0
+    unread_pictures: int = 0
+    unread_pictures_with_print: int = 0
 
     failures: dict[tuple[int, int], RegionFailure] = field(
         default_factory=dict[tuple[int, int], RegionFailure]
@@ -430,6 +442,8 @@ class Pipeline:
             regions=tally.regions,
             recognition_requests=tally.requests,
             retries=tally.retries,
+            pictures_not_read=tally.unread_pictures,
+            pictures_not_read_with_print=tally.unread_pictures_with_print,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
@@ -559,36 +573,14 @@ class Pipeline:
         self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
     ) -> list[_Cut]:
         mappings = self._config.layout.label_mappings
-        # Pictures are left unread only beside something of the page's body that
-        # is read: a page with nothing else may be text taken for a picture, and
-        # page numbers and running headers and footers are not its body.
-        has_body = any(
-            label not in self._unread
-            and mappings[label].kind is not None
-            and not is_furniture(mappings[label].element_type, label)
-            for region in regions
-            if (label := region.label) is not None
-        )
-        unread = self._unread if has_body else frozenset[str]()
-        read = [
-            region.box
-            for region in regions
-            if region.label is not None
-            and region.label not in unread
-            and mappings[region.label].kind is not None
-        ]
+        unsent, unsent_print = self._unsent(page_image, regions, ink)
         cuts: list[_Cut] = []
-        for region in regions:
+        for index, region in enumerate(regions):
             if region.label is None:
                 raise ValueError("a region that was detected has a label")
             mapping = mappings[region.label]
             reading = None
-            lost = False
-            if region.label in unread:
-                lost = not is_furniture(
-                    mapping.element_type, region.label
-                ) and ink.in_picture(region.box, without=read)
-            elif mapping.kind is not None:
+            if mapping.kind is not None and index not in unsent:
                 # The crop is not named, so that it is gone once it is prepared.
                 payload = self._recogniser.prepare(
                     crop_region(
@@ -605,22 +597,74 @@ class Pipeline:
                     reading,
                     ink,
                     left_out=region.label in self._unread,
-                    lost=lost,
+                    printed=index in unsent_print,
                 )
             )
         return cuts
+
+    def _unsent(
+        self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
+    ) -> tuple[frozenset[int], frozenset[int]]:
+        """Which of ``regions``, by their places in it, are pictures that are not
+        sent, and which of those hold print that nothing else reads.
+
+        A picture the profile does not send is sent all the same where it is the
+        page: where no region of the page's body would be read, or it covers
+        ``_MOSTLY_THE_PAGE`` of it, holds print that no other region reads, and
+        nothing of the body is read inside it.
+        """
+        pictures = {
+            index: region
+            for index, region in enumerate(regions)
+            if region.label in self._unread
+        }
+        if not pictures:
+            return frozenset(), frozenset()
+        mappings = self._config.layout.label_mappings
+        read: list[Box] = []  # What is sent, whatever becomes of the pictures.
+        body: list[Box] = []
+        for index, region in enumerate(regions):
+            label = region.label
+            if index in pictures or label is None or mappings[label].kind is None:
+                continue
+            read.append(region.box)
+            # Page numbers and running headers and footers are not a page's body,
+            # and a region on bare paper gives it none.
+            if not is_furniture(mappings[label].element_type, label) and ink.in_box(
+                region.box
+            ):
+                body.append(region.box)
+        if not body:
+            return frozenset(), frozenset()
+        width, height = page_image.image.size
+        for index, region in list(pictures.items()):
+            label = cast("str", region.label)
+            if (
+                not is_furniture(mappings[label].element_type, label)
+                and area(region.box) >= _MOSTLY_THE_PAGE * width * height
+                and not any(
+                    inside(box, region.box) >= self._config.layout.containment
+                    for box in body
+                )
+                and ink.in_picture(region.box, without=read)
+            ):
+                read.append(region.box)
+                del pictures[index]
+        printed = frozenset(
+            index
+            for index, region in pictures.items()
+            if ink.in_picture(region.box, without=read)
+        )
+        return frozenset(pictures), printed
 
     async def _read_region(
         self, parse: _Parse, page: int, position: int, cut: _Cut
     ) -> ReadRegion:
         if cut.reading is None:
-            if not cut.lost:
-                return ReadRegion(region=cut.region, recognition=None, not_sent=True)
-            unread = RecognitionFailure(
-                message=_LEFT_UNREAD, nothing_read=True, attempts=0
-            )
-            parse.tally.failed(page, position, unread)
-            return ReadRegion(region=cut.region, recognition=unread)
+            if cut.left_out:
+                parse.tally.unread_pictures += 1
+                parse.tally.unread_pictures_with_print += cut.printed
+            return ReadRegion(region=cut.region, recognition=None, not_sent=True)
         payload, kind = cut.reading
         try:
             async with self._slots:

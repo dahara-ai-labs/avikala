@@ -253,7 +253,7 @@ def _clamped(region: Region, width: int, height: int) -> Region | None:
     return replace(region, box=box)
 
 
-def _area(box: Box) -> float:
+def area(box: Box) -> float:
     return (box[2] - box[0]) * (box[3] - box[1])
 
 
@@ -266,12 +266,12 @@ def _intersection(first: Box, second: Box) -> float:
 def _iou(first: Box, second: Box) -> float:
     """The intersection of two boxes over their union."""
     shared = _intersection(first, second)
-    return shared / (_area(first) + _area(second) - shared)
+    return shared / (area(first) + area(second) - shared)
 
 
-def _inside(inner: Box, outer: Box) -> float:
+def inside(inner: Box, outer: Box) -> float:
     """How much of ``inner`` lies inside ``outer``."""
-    return _intersection(inner, outer) / _area(inner)
+    return _intersection(inner, outer) / area(inner)
 
 
 def _without_duplicates(
@@ -306,7 +306,7 @@ def _without_listed_references(
         region
         for region in regions
         if region.label != "reference"
-        or not any(_inside(entry.box, region.box) >= containment for entry in entries)
+        or not any(inside(entry.box, region.box) >= containment for entry in entries)
     ]
 
 
@@ -327,7 +327,7 @@ def _without_page_sized_images(
     others = [
         r
         for r in regions
-        if r.label != "image" or r.label in unsent or _area(r.box) <= limit
+        if r.label != "image" or r.label in unsent or area(r.box) <= limit
     ]
     return others or regions
 
@@ -346,16 +346,16 @@ def _without_contained(
         others = [
             r for r in kept if r.label != _INLINE_FORMULA and r.label not in unsent
         ]
-        inside = [
+        within = [
             region
             for region in kept
             if region.label == _INLINE_FORMULA
-            and any(_inside(region.box, other.box) >= containment for other in others)
+            and any(inside(region.box, other.box) >= containment for other in others)
         ]
-        if not inside:
+        if not within:
             return kept
         # It takes nothing with it, so what was dropped for it is judged again.
-        given_way += inside
+        given_way += within
 
 
 def _outermost(
@@ -366,7 +366,7 @@ def _outermost(
     kept: list[Region] = []
     for region in sorted(
         regions,
-        key=lambda r: (-_area(r.box), r.label == _INLINE_FORMULA, -_score(r), r.order),
+        key=lambda r: (-area(r.box), r.label == _INLINE_FORMULA, -_score(r), r.order),
     ):
         if region.label in _FIGURES or not any(
             other.label not in unsent and _covers(other, region, containment)
@@ -378,11 +378,11 @@ def _outermost(
 
 def _covers(other: Region, region: Region, containment: float) -> bool:
     """Whether ``region`` is dropped for ``other``, a box at least as large."""
-    if _inside(region.box, other.box) < containment:
+    if inside(region.box, other.box) < containment:
         return False
     # Where each holds the other, it is the inline formula that gives way.
     return not (
         other.label == _INLINE_FORMULA
         and region.label != _INLINE_FORMULA
-        and _inside(other.box, region.box) >= containment
+        and inside(other.box, region.box) >= containment
     )
