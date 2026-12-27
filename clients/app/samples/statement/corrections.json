@@ -2,13 +2,18 @@
   "schema_version": "1.0.0",
   "document": "sha256:1795fb21ce72f14cf32483b7ee5b6e9b4dbf1268a82a5ad0d975721e3979049c",
   "result": "sha256:a8f9c7e78028493fa3cf0dab3012f77f3cc5d3094a66d7544f9db1f87ce6f39d",
-  "revision": 2,
+  "revision": 3,
   "corrections": [
     {
       "place": {"element": "p1-6", "block": 1, "row": 10, "column": 3},
       "read": "178.60",
       "now": "118.60",
       "at": "2026-12-27T18:12:00Z"
+    },
+    {
+      "row_added": {"id": "a1", "element": "p2-2", "block": 1, "before": 7},
+      "now": ["18 Mar", "Paper bags, Wick Packaging", "96.35", "", "5,528.88"],
+      "at": "2026-12-27T18:12:40Z"
     },
     {"finding": "p3-f2", "looked_at": true, "at": "2026-12-27T18:13:10Z"}
   ]

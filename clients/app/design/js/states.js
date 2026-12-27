@@ -1,7 +1,7 @@
 // Every state of the app, and how this design brings it about. Nothing here is real:
 // the documents are recordings and the reading is a timer.
 
-import { h, plural } from "./dom.js";
+import { h, headline, plural } from "./dom.js";
 import { icon } from "./signs.js";
 import { load, Store } from "./store.js";
 
@@ -100,10 +100,9 @@ export async function prepare(query) {
     store.history = saved.corrections.map((entry) => [entry]);
   }
   if (state === "done") {
-    const [lost, joined] = store.pages.get(2).findings;
+    const [, joined] = store.pages.get(2).findings;
     const row = joined.rows[0];
     store.history.push(
-      [{ row_added: { element: lost.element, block: 1, before: lost.rows[0] }, now: ["18 Mar", "Paper bags, Wick Packaging", "96.35", "", "5,528.88"] }],
       [{ place: { element: joined.element, block: 1, row, column: 3 }, read: joined.found, now: "61.20" }],
       [{ place: { element: joined.element, block: 1, row, column: 5 }, read: "", now: "6,953.72" }],
     );
@@ -113,7 +112,7 @@ export async function prepare(query) {
 }
 
 export function note(title, text, ...actions) {
-  return h("div", { class: "note" }, h("div", { class: "head" }, h("h2", null, title)), h("p", null, text), actions.length > 0 && h("div", { class: "acts" }, actions));
+  return h("div", { class: "note" }, h("div", { class: "head" }, headline(title)), h("p", null, text), actions.length > 0 && h("div", { class: "acts" }, actions));
 }
 
 /** 500 pages made of three, each with names of its own, and a few of them marked. */

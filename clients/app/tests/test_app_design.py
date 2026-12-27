@@ -6,12 +6,13 @@ import threading
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from PIL import Image, ImageChops, ImageStat
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 import make_samples
 import serve_design
@@ -153,14 +154,33 @@ class PageFile(Shape):
 class Place(Shape):
     element: str
     block: Count
-    row: Count
-    column: Count
+    row: Count | None = None
+    column: Count | None = None
+
+    @model_validator(mode="after")
+    def row_and_column_go_together(self) -> Self:
+        if (self.row is None) != (self.column is None):
+            raise ValueError("a row and a column go together")
+        return self
 
 
 class Correction(Shape):
     place: Place
     read: str
     now: str
+    at: str
+
+
+class Before(Shape):
+    id: str
+    element: str
+    block: Count
+    before: Count
+
+
+class RowAdded(Shape):
+    row_added: Before
+    now: list[str]
     at: str
 
 
@@ -175,7 +195,7 @@ class CorrectionsFile(Shape):
     document: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
     result: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
     revision: Count
-    corrections: list[Correction | LookedAt]
+    corrections: list[Correction | RowAdded | LookedAt]
 
 
 def _document(folder: str) -> DocumentFile:
@@ -248,15 +268,19 @@ def test_a_sample_describes_its_own_document(folder: str) -> None:
         assert (SAMPLES / folder / "pages" / f"{page.number}.webp").is_file()
 
 
+def _drawn(folder: str) -> list[Image.Image]:
+    """What was drawn on each page: a scan's as it lay askew, before the stain."""
+    if folder == "delivery":
+        return [make_samples.askew(make_samples.delivery())]
+    opened = open_document((SAMPLES / folder / "document.pdf").read_bytes())
+    return [opened.render(page.number).image.convert("L") for page in opened.pages]
+
+
 @pytest.mark.parametrize("folder", [name for name in FOLDERS if name != "report-whole"])
 def test_the_boxes_hold_all_the_ink_of_a_page(folder: str) -> None:
-    """What is drawn on a page lies in its boxes, the turned page's too."""
-    opened = open_document((SAMPLES / folder / "document.pdf").read_bytes())
-    for page in _pages(folder):
-        image = opened.render(page.number).image.convert("L")
-        # A scan's paper is grey, and its stain runs out past the text it covers.
-        darkest = 90 if folder == "delivery" else 240
-        ink = image.point([255 if value < darkest else 0 for value in range(256)])
+    """Every box has ink in it, a failed part's too, and outside them there is none."""
+    for page, image in zip(_pages(folder), _drawn(folder), strict=True):
+        ink = image.point([255 if value < 240 else 0 for value in range(256)])
         width, height = ink.size
         for element in page.elements:
             x0, y0, x1, y1 = element.box
@@ -266,11 +290,28 @@ def test_the_boxes_hold_all_the_ink_of_a_page(folder: str) -> None:
                 int(x1 * width) + 3,
                 int(y1 * height) + 3,
             )
-            if element.status == "succeeded":
-                assert ink.crop(box).getbbox() is not None, element.id
+            assert ink.crop(box).getbbox() is not None, element.id
             ink.paste(0, box)
-        if folder != "delivery":
-            assert ink.getbbox() is None
+        assert ink.getbbox() is None
+
+
+def test_the_turned_scan_shows_the_page_that_was_drawn() -> None:
+    """Its picture lies as the page the boxes were held to, so that they fit it too."""
+    opened = open_document((SAMPLES / "delivery" / "document.pdf").read_bytes())
+    shown = opened.render(1).image.convert("L").resize((421, 298))
+    (drawn,) = _drawn("delivery")
+    small = drawn.resize(shown.size)
+    # The table's part of the page, where there is no stain.
+    part = (0, 0, 421, 185)
+    differences = [
+        ImageStat.Stat(
+            ImageChops.difference(
+                shown.crop(part), ImageChops.offset(small, dx, dy).crop(part)
+            )
+        ).mean[0]
+        for dx, dy in ((0, 0), (3, 0), (-3, 0), (0, 3), (0, -3))
+    ]
+    assert min(differences) == differences[0]
 
 
 def test_the_samples_hold_every_kind_of_finding() -> None:
@@ -308,16 +349,42 @@ def test_the_corrections_name_what_was_read() -> None:
     )
     assert made["document"] == kept.document
     assert made["result"] == kept.result
-    first = kept.corrections[0]
+    first, added, seen = kept.corrections
     assert isinstance(first, Correction)
-    element = next(e for p in pages for e in p.elements if e.id == first.place.element)
-    block = element.blocks[0]
-    assert isinstance(block, TableBlock)
+    assert isinstance(added, RowAdded)
+    assert isinstance(seen, LookedAt)
+    tables = {
+        element.id: block.table
+        for page in pages
+        for element in page.elements
+        for block in element.blocks
+        if isinstance(block, TableBlock)
+    }
     assert first.read in {
         cell.text
-        for cell in block.table.cells
+        for cell in tables[first.place.element].cells
         if (cell.row, cell.column) == (first.place.row, first.place.column)
     }
+    table = tables[added.row_added.element]
+    assert table.header_rows < added.row_added.before <= table.rows + 1
+    assert len(added.now) == table.columns
+    assert seen.finding in {f.id for page in pages for f in page.findings}
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        {"element": "p1-3", "block": 1},
+        {"element": "p1-3", "block": 1, "row": 2, "column": 1},
+    ],
+)
+def test_a_correction_is_of_a_block_or_of_a_cell(place: dict[str, Any]) -> None:
+    Correction.model_validate({"place": place, "read": "a", "now": "b", "at": "now"})
+
+
+def test_a_row_without_its_column_is_no_place() -> None:
+    with pytest.raises(ValidationError):
+        Place.model_validate({"element": "p1-3", "block": 1, "row": 2})
 
 
 @pytest.fixture
@@ -334,10 +401,26 @@ def address() -> Iterator[str]:
 
 def test_the_design_is_served_with_the_apps_policy(address: str) -> None:
     with closing(urlopen(f"{address}/design/side.html")) as answer:  # noqa: S310
-        policy = answer.headers["Content-Security-Policy"]
-    assert "default-src 'none'" in policy
-    assert "script-src 'self'" in policy
-    assert "unsafe" not in policy
+        sent = answer.headers
+    # C312, but for the two lines on frames: the start page shows screens in frames.
+    assert sent["Content-Security-Policy"].split("; ") == [
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "img-src 'self' blob:",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "frame-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+        "require-trusted-types-for 'script'",
+        "trusted-types lit-html",
+    ]
+    assert sent["X-Content-Type-Options"] == "nosniff"
+    assert sent["Referrer-Policy"] == "no-referrer"
+    assert sent["Cross-Origin-Opener-Policy"] == "same-origin"
+    assert sent["Cross-Origin-Resource-Policy"] == "same-origin"
 
 
 def test_the_design_lists_no_folder(address: str) -> None:

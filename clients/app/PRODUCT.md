@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-What the app is for, whom it serves and what it may never claim. How it looks and behaves is in `DESIGN.md`, once the owner has answered the clickable design. The choices behind it (C301 to C325) are in [`plans/milestone-14-app.md`](../../plans/milestone-14-app.md).
+What the app is for, whom it serves and what it may never claim. How it looks and behaves is in [`DESIGN.md`](DESIGN.md). The choices behind it (C301 to C325) are in [`plans/milestone-14-app.md`](../../plans/milestone-14-app.md).
 
 ## Platform
 
@@ -20,7 +20,7 @@ A person drops in a document, sees its pages appear as they are read, compares e
 
 ## Positioning
 
-The page is the evidence. Whatever was read is one step from its place on the page, and whatever the reader is unsure of is marked, with a reason, before anybody has to find it.
+The page is the evidence. Whatever was read is one step from its place on the page, and whatever failed, or did not pass a check, is marked with a reason before anybody has to find it. That something is not marked means only that no check found anything, and the app says which checks ran.
 
 ## Operating Context
 

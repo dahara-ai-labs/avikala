@@ -3,6 +3,14 @@
 import { h } from "./dom.js";
 import { icon } from "./signs.js";
 
+/** Whether single letters are keys, which a person can turn off (WCAG 2.1.4). It
+ * holds in both views. */
+export const letterKeys = () => sessionStorage.getItem("letters") !== "off";
+
+export function letterToggle() {
+  return h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: letterKeys(), on: { change: (event) => sessionStorage.setItem("letters", event.currentTarget.checked ? "on" : "off") } }), "Use single letters as keys");
+}
+
 /** The two views of one document. `address(view)` is where each is. */
 export function viewLinks(view, address, extra = []) {
   const link = (name, words) => h("a", { href: address(name), "aria-current": view === name ? "page" : undefined, title: view === name ? undefined : `${words} (V)`, on: { click: (event) => { event.currentTarget.href = address(name); } } }, words);

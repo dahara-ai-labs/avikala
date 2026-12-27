@@ -54,7 +54,7 @@
               {"row": 4, "column": 1, "text": "Rye, light"},
               {"row": 4, "column": 2, "text": "3"},
               {"row": 4, "column": 3, "text": "16"},
-              {"row": 4, "column": 4, "text": "48"},
+              {"row": 4, "column": 4, "text": "43"},
               {"row": 5, "column": 1, "text": "Semolina"},
               {"row": 5, "column": 2, "text": "2"},
               {"row": 5, "column": 3, "text": "12"},
@@ -97,6 +97,19 @@
   "findings": [
     {
       "id": "p1-f1",
+      "check": "tables",
+      "kind": "does_not_add_up",
+      "page": 1,
+      "element": "p1-4",
+      "block": 1,
+      "rows": [6],
+      "columns": [4],
+      "reason": "The total is stated as 572, and the rows above it add up to 567. A figure above may have been misread, or the page may itself be wrong.",
+      "found": "572",
+      "expected": "567"
+    },
+    {
+      "id": "p1-f2",
       "check": "reading",
       "kind": "failed",
       "page": 1,

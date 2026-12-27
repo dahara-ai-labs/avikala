@@ -36,15 +36,17 @@ The greys have no tint and the paper is white, so that a page keeps its own colo
 | **Redaction 35, 50, 70** | the name "Doubtful" (35) and "Not read" (70), and the headline of the first screen, which comes into focus as one reads it | anything longer than a few words |
 | **Atkinson Hyperlegible Next** | what was read, the reason for a mark, every control | – |
 
-Atkinson Hyperlegible Next is there for a reason: its 0 and O, and its 1, l and I, cannot be taken for one another. What was read is 17 px, in lines under 70 characters; figures have equal widths, and stand to the right.
+Atkinson Hyperlegible Next is there for a reason: its 0 and O, and its 1, l and I, cannot be taken for one another. What was read is 17 px, in lines under 70 characters, and 16 px in a table; on a phone a table is 13 px, so that its figures fit side by side. Figures have equal widths, and stand to the right.
+
+A headline with a count says it in words, "Four places need a look". One that must hold a figure is set in the sans.
 
 Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-licence-and-terms-constraints.md), [`NOTICE`](../../NOTICE)).
 
 ## The two views
 
-A switch in the masthead, or the key V, leads from one to the other. The place and the corrections go along. The masthead is the same in both.
+A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found.
 
-- **Side by side**, which opens first. The page left, what was read right, and the ribbon across. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do.
+- **Side by side**, which opens first. The page left, what was read right, and the ribbon across. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
 - **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and what was read right below it, with the columns about where the page has them.
 
 On a phone there are three tabs: the text, the page, and one at a time. The picture beside a mark is then in two halves, the row's name above and its figures below.
@@ -57,9 +59,11 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 4. **What was read stays in sight:** struck through beside the new figure.
 5. **A row that was lost can be added**, above the row where the sums show that it is missing.
 6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
-7. **Where a check could not run, that is said first**, and never "No problem found".
-8. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
-9. **Every action works by keyboard**, and the focus is always to be seen. Single letters can be turned off as keys.
+7. **Where a check could not run, that is said first**, in both views, and never "No problem found". A part that was left unread, or a sum that was kept as read, still says so when it is chosen.
+8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.
+9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
+10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
+11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere.
 
 ## Words
 

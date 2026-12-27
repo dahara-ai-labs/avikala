@@ -14,7 +14,7 @@ const REFUSED = {
 const KEPT = [
   ["statement", "statement-march.pdf", 3, "4 places need a look", "several"],
   ["invoice", "invoice-2026-0318.pdf", 1, "No problem found"],
-  ["delivery", "delivery-note-4471.pdf", 1, "1 part not read", "failed"],
+  ["delivery", "delivery-note-4471.pdf", 1, "2 places need a look", "several"],
   ["report", "shrinkage-of-stoneware.pdf", 1, "1 place needs a look", "doubtful"],
 ];
 

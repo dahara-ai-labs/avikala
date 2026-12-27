@@ -92,6 +92,8 @@ body { overflow: hidden; }
 .dock.field { border-top-color: var(--field); }
 .dock .head { display: flex; align-items: flex-start; gap: 12px; }
 .dock .head h2 { font: var(--head-l) / 1 var(--cut, var(--display)); letter-spacing: -0.028em; text-wrap: balance; }
+.dock .head h2.counted, .overhead h2.counted { font-family: var(--sans); font-size: 1.875rem; font-weight: 600; letter-spacing: -0.02em; }
+.dock .head h2:focus { outline: 0; }
 .dock .head > .sign svg { width: 30px; height: 30px; margin-top: 7px; }
 .dock .head > .icon { width: 26px; height: 26px; margin-top: 9px; }
 .dock .head { flex-wrap: wrap; row-gap: 0; }
@@ -107,7 +109,7 @@ body { overflow: hidden; }
 .dock .peek { overflow: hidden; max-height: 116px; margin: 14px 0 0; background: #fff; }
 .dock .peek .half-strip { max-height: 116px; overflow: hidden; }
 .dock .peek .half-strip + .half-strip { display: none; }
-@media (max-height: 800px) and (min-width: 900px) { .dock .peek { display: none; } }
+@media (max-height: 699px) and (min-width: 900px) { .dock .peek { display: none; } }
 
 .progress { display: flex; gap: 4px; margin-bottom: 14px; }
 .progress span { flex: 1; height: 6px; background: var(--line); }
@@ -169,8 +171,8 @@ body { overflow: hidden; }
 .cover.refused { background: var(--field); }
 .cover.refused h1 { font-family: var(--display); font-size: clamp(2.5rem, 7.6vw, 8rem); line-height: 0.94; text-wrap: balance; overflow-wrap: anywhere; }
 .cover .lead { font-size: clamp(1.125rem, 1.5vw, 1.375rem); line-height: 1.42; max-width: 40em; text-wrap: pretty; }
-.command { display: flex; gap: 8px; align-items: stretch; border: 2px solid var(--ink); width: fit-content; max-width: 100%; }
-.command code { font: 1.0625rem / 46px var(--mono); padding: 0 18px; overflow-x: auto; white-space: nowrap; }
+.command { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; border: 2px solid var(--ink); width: fit-content; max-width: 100%; }
+.command code { min-width: 0; font: 1.0625rem / 46px var(--mono); padding: 0 18px; overflow-x: auto; white-space: nowrap; }
 .command .button { border-width: 0 0 0 2px; min-height: 46px; }
 
 .issues { flex: none; padding: 16px clamp(16px, 4vw, 56px) 30px; background: var(--ground); }

@@ -2,10 +2,10 @@
 // page's own picture above and what was read right below it, at the same width. The
 // places stand beside it as a list of contents.
 
-import { announce, h, plural } from "./dom.js";
+import { announce, h, headline, plural } from "./dom.js";
 import { drawCrop, drawStrips } from "./paper.js";
 import { drawBlock } from "./read.js";
-import { applyTheme, themeButton, viewLinks } from "./shell.js";
+import { applyTheme, letterKeys, letterToggle, themeButton, viewLinks } from "./shell.js";
 import { icon, KINDS, sign, signOf } from "./signs.js";
 import { load, Store } from "./store.js";
 
@@ -16,16 +16,19 @@ const { document: file } = store;
 document.title = `${file.name}, one at a time`;
 
 const steps = store.steps();
-let here = Math.max(0, steps.findIndex((entry) => entry.id === query.get("at")));
+// The mark that was asked for, else the first from the page one comes from.
+let here = steps.findIndex((entry) => entry.id === query.get("at"));
+if (here < 0) here = Math.max(0, steps.findIndex((entry) => entry.page >= Number(query.get("page") ?? 1)));
 let whole = false;
 let editing;
+let drawn; // what was being typed when the screen was last drawn
 let message;
 
 const address = (view) => `${view}.html?doc=${store.folder}${steps[here] ? `&at=${steps[here].id}` : ""}`;
 const count = h("p", { class: "status button plain", role: "status" });
 const list = h("ol");
 const keyLine = (what, name) => h("li", null, h("span", null, what), h("span", null, name.split(" ").map((key) => h("kbd", null, key))));
-const keys = h("dialog", { class: "keys", "aria-label": "Keys" }, h("div", { class: "overhead" }, h("h2", null, "Keys"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => keys.close() } }, icon("close"))), h("ul", null, keyLine("Next place, place before", "J K"), keyLine("Change it", "E"), keyLine("Right as read", "A"), keyLine("Whole page", "Z"), keyLine("Undo", "U"), keyLine("Side by side, one at a time", "V")));
+const keys = h("dialog", { class: "keys", "aria-label": "Keys" }, h("div", { class: "overhead" }, h("h2", null, "Keys"), h("button", { class: "button plain icon", type: "button", "aria-label": "Close", on: { click: () => keys.close() } }, icon("close"))), h("ul", null, keyLine("Next place, place before", "J K"), keyLine("Change it", "E"), keyLine("Right as read", "A"), keyLine("Whole page", "Z"), keyLine("Undo", "U"), keyLine("Side by side, one at a time", "V")), letterToggle());
 const stage = h("main", { class: "stage", tabindex: -1 });
 document.body.append(
   h(
@@ -48,7 +51,7 @@ const stateWord = (entry) => ({ open: KINDS[entry.kind].word, cleared: "Correcte
 
 function drawContents() {
   const open = store.open();
-  count.replaceChildren(...(open.length ? [signOf(open)] : [icon("check")]), h("span", { class: "long" }, open.length ? plural(open.length, "place needs a look", "places need a look") : steps.length ? "Every mark dealt with" : "No problem found"), h("span", { class: "short", "aria-hidden": "true" }, open.length || ""));
+  count.replaceChildren(...(open.length ? [signOf(open)] : [icon("check")]), h("span", { class: "long" }, open.length ? plural(open.length, "place needs a look", "places need a look") : steps.length ? "Every mark dealt with" : store.verdict().head), h("span", { class: "short", "aria-hidden": "true" }, open.length || ""));
   list.replaceChildren(
     ...steps.map((entry, index) => {
       const state = store.state(entry);
@@ -73,7 +76,10 @@ const tone = (finding) => ({ open: finding.kind, cleared: "corrected", looked_at
 function draw() {
   drawContents();
   const finding = steps[here];
-  if (!finding) return stage.replaceChildren(h("div", { class: "end" }, h("h2", null, "No problem found"), h("p", null, "Every part was read, and every sum that could be checked holds. A mistake that these checks cannot see is still possible."), h("a", { class: "button", href: address("side") }, "See it side by side")));
+  // What is being typed outlives a look at the whole page.
+  const typed = editing && editing === drawn ? [...stage.querySelectorAll("input, textarea")].map((field) => field.value) : undefined;
+  drawn = editing;
+  if (!finding) return stage.replaceChildren(h("div", { class: "end" }, headline(store.verdict().head), h("p", null, store.verdict().text), h("a", { class: "button", href: address("side") }, "See it side by side")));
   const element = store.element(finding.element);
   const page = file.pages[finding.page - 1];
   const state = store.state(finding);
@@ -87,7 +93,7 @@ function draw() {
     h(
       "header",
       { class: "field", data: { kind: tone(finding) } },
-      h("h2", null, editing ? "Type what the page says" : stateWord(finding)),
+      headline(editing ? "Type what the page says" : stateWord(finding)),
       h("p", { class: "why" }, state === "cleared" && !editing ? store.settled(finding) : finding.reason),
       h("div", { class: "walk" }, h("button", { class: "button icon", type: "button", "aria-label": "Place before", disabled: here === 0, on: { click: () => go(here - 1) } }, icon("back")), h("button", { class: "button icon", type: "button", "aria-label": "Next place", disabled: here === steps.length - 1, on: { click: () => go(here + 1) } }, icon("next"))),
     ),
@@ -112,8 +118,9 @@ function draw() {
   }
   const field = stage.querySelector("input, textarea");
   if (editing && field) {
+    for (const [index, entry] of [...stage.querySelectorAll("input, textarea")].entries()) if (typed) entry.value = typed[index];
     field.focus();
-    field.select();
+    if (!typed) field.select();
   }
 }
 
@@ -182,6 +189,7 @@ function go(index) {
   whole = false;
   draw();
   stage.scrollTop = 0;
+  stage.querySelector("h2").focus({ preventScroll: true });
   announce(`${stateWord(steps[here])}, page ${steps[here].page}. ${steps[here].reason}`);
 }
 
@@ -230,11 +238,13 @@ function accept() {
   if (!finding || store.state(finding) !== "open") return;
   store.add({ finding: finding.id, looked_at: true });
   draw();
+  stage.querySelector("footer .main").focus();
 }
 
 function undo() {
   message = store.undo() ? "Taken back." : "There is nothing to take back.";
   draw();
+  stage.querySelector("h2").focus({ preventScroll: true });
 }
 
 function finish() {
@@ -251,7 +261,7 @@ document.addEventListener("keydown", (event) => {
     } else if (event.key === "Escape") leave();
     return;
   }
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || !letterKeys()) return;
   const run = { j: () => go(store.open().length ? nextOpen() : here + 1), k: () => go(here - 1), e: edit, a: accept, u: undo, z: () => { whole = !whole; draw(); }, v: () => { location.href = address("side"); }, "?": () => keys.showModal() }[event.key];
   if (!run) return;
   event.preventDefault();
