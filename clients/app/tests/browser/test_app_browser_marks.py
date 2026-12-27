@@ -1089,7 +1089,7 @@ def test_a_row_that_may_be_missing_is_drawn_where_the_finding_says_so(
     _clean(tab)
 
 
-def test_places_that_are_all_parts_not_read_are_called_so(
+def test_places_that_were_all_not_read_are_called_so(
     open_tab: Open, tmp_path: Path
 ) -> None:
     elements = [
@@ -1101,14 +1101,14 @@ def test_places_that_are_all_parts_not_read_are_called_so(
     tab = open_tab()
     with running(samples=samples) as app:
         page = _open(tab, app, "written")
-        said = "Two parts were not read"
+        said = "Two places were not read"
         expect(page.locator(".dock h2")).to_have_text(said)
         expect(
-            page.get_by_role("button", name="2 parts were not read", exact=True)
+            page.get_by_role("button", name="2 places were not read", exact=True)
         ).to_be_visible()
         expect(page.locator('.thumb[data-page="1"]')).to_have_attribute(
-            "aria-label", "Page 1, 2 parts were not read"
+            "aria-label", "Page 1, 2 places were not read"
         )
         page.goto(f"{app.origin}/#token={TOKEN}")
-        expect(page.locator(".state").first).to_have_text("2 parts were not read")
+        expect(page.locator(".state").first).to_have_text("2 places were not read")
     _clean(tab)

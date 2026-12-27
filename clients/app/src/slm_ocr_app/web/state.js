@@ -206,7 +206,7 @@ export function verdict({ findings, checks }) {
   const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
   if (count > 0) {
     const head = needing(count, findings.failed, inWords(count));
-    // Where all of them are parts not read, the headline has said so.
+    // Where none of them was read, the headline has said so.
     const told = count === findings.failed ? "" : `${summary(findings)}.`;
     const not = missed.length
       ? `Not everything was checked: ${notLooked(missed).join(" ")}`

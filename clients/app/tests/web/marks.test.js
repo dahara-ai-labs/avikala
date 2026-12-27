@@ -366,10 +366,10 @@ test("it is not said again, or of anything but a figure that was read", () => {
   assert.equal(expectation(figure({ missing_above: true })), "");
 });
 
-test("places that are all parts not read are called so", () => {
-  assert.equal(needing(1, 1), "1 part was not read");
-  assert.equal(needing(3, 3), "3 parts were not read");
+test("places that are all of what was not read are called so", () => {
+  assert.equal(needing(1, 1), "1 place was not read");
+  assert.equal(needing(3, 3), "3 places were not read");
   assert.equal(needing(1, 0), "1 place needs a look");
   assert.equal(needing(4, 1), "4 places need a look");
-  assert.equal(needing(2, 2, "Two"), "Two parts were not read");
+  assert.equal(needing(2, 2, "Two"), "Two places were not read");
 });

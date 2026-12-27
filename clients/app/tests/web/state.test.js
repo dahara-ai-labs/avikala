@@ -186,9 +186,9 @@ test("places to look at are counted in words, and told by kind", () => {
   assert.equal(four.text, "1 not read, 2 that do not add up, 1 doubtful.");
 });
 
-test("where all that was found is parts not read, that is what is said", () => {
+test("where all that was found was not read, that is what is said", () => {
   const two = verdict(read({ failed: 2, could_not_be_judged: 1 }));
-  assert.equal(two.head, "Two parts were not read");
+  assert.equal(two.head, "Two places were not read");
   assert.equal(two.text, "1 place could not be judged.");
   assert.equal(two.first, true);
 });
@@ -232,7 +232,7 @@ test("a document of the list says where it stands", () => {
   );
   assert.equal(
     listedWords(listed({ findings: { ...NONE, failed: 2 } })),
-    "2 parts were not read",
+    "2 places were not read",
   );
   assert.equal(listedWords(listed({ state: "failed" })), "Not opened");
   assert.equal(listedWords(listed({ state: "opening" })), "Opening");

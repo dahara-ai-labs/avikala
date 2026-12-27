@@ -341,8 +341,8 @@ export function expectation(finding) {
 }
 
 /**
- * What is said of `count` places to look at, `unread` of which are parts that were
- * not read.
+ * What is said of `count` places to look at, `unread` of which were not read: a
+ * part each, or a whole page.
  *
  * @param {number} count
  * @param {number} unread
@@ -350,7 +350,7 @@ export function expectation(finding) {
  */
 export function needing(count, unread, said = String(count)) {
   const one = count === 1;
-  if (unread === count) return `${said} ${one ? "part was" : "parts were"} not read`;
+  if (unread === count) return `${said} ${one ? "place was" : "places were"} not read`;
   return `${said} ${one ? "place needs" : "places need"} a look`;
 }
 
