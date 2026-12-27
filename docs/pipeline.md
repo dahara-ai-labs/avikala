@@ -190,7 +190,7 @@ A region whose label mapping has `kind = None` is not sent to the recogniser and
 
 ## Nothing read is a failure
 
-A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read:
+A failure is never told as empty text. So where something came back with nothing, the pipeline looks at the page image, and reports a failed element if there is ink that was not read. It reports one too for [text that the page image cannot show](#text-in-a-font-the-pdf-does-not-embed):
 
 - **An empty answer.** A region whose answer is empty, or only space, once normalised, and whose box has ink, is a `failed` element: "the recogniser's answer was empty, although there is ink to read". A figure, chart or seal, and the image of a page header or footer, need hold no lettering, so their empty text stands. A single-stage pipeline judges the whole page.
 - **A page with no region.** A page on which layout detection finds no region, but which has ink, gets one `failed` element of type `other` over the whole page, with no `layout_label`: "layout detection found no region on this page, which has ink on it". The report counts it in `failures`, not in `regions`, with `attempts` 0.
@@ -204,6 +204,22 @@ A blank page is a clean success, as before. Nothing is asked again, and looking 
 - ink that layout detection puts in no region, on a page where it finds others, is not noticed.
 
 The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
+
+### Text in a font the PDF does not embed
+
+A PDF can name a font without carrying it. PDFium then draws the text from a substitute. It has Latin and symbol fonts of its own, so the standard fonts, and Latin fonts such as Arial or Calibri, are drawn anywhere. For most other scripts, Chinese, Japanese, Korean, Arabic and Hindi among them, it needs one of the system's fonts, and **where there is none it draws nothing**: the page image is blank where the words were, although the file holds them.
+
+**The images of both targets hold no font**, so the worker and the Modal target lose such text, and a machine with its usual fonts mostly does not. Which fonts to add, if any, is not decided ([#240](https://github.com/daharalabs/slm-ocr-pipeline/issues/240)).
+
+Until then the loss is reported. A page of a PDF with text that could not be drawn gets one `failed` element of type `other` over that text: "text in a font that the PDF does not embed could not be drawn on this page". It follows the page's regions in the reading order, what was drawn is read as usual, and the outcome is `partial`, or `failed` when nothing else was read. No font is needed to tell: a character counts when its font is not embedded, PDFium's measure of its glyph has no thickness, and nothing is painted for it.
+
+Not noticed:
+
+- a composite font without a Unicode map (`Identity-H` and no `ToUnicode`), whose glyph numbers PDFium takes from a substitute: it draws something, which may be the wrong characters;
+- missing characters in a line that stands on end and is partly drawn;
+- the text of annotations and form fields.
+
+The code is [`_undrawn.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/_undrawn.py).
 
 ## The parse report
 

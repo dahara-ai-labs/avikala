@@ -18,6 +18,7 @@ import httpx
 import pytest
 
 import images
+from unembedded_fonts import CHINESE, Pdf, text, ucs2
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCUMENT = ROOT / "contracts" / "examples" / "documents" / "one-page.pdf"
@@ -310,6 +311,25 @@ def test_the_workers_weights_are_the_ones_the_code_names() -> None:
     )
 
     assert checked.stdout.startswith(b"/opt/models/")
+
+
+def test_the_workers_image_cannot_draw_chinese_text_and_says_so() -> None:
+    # The image holds no font, so what a PDF names and does not embed is drawn
+    # only if PDFium has it (#240). A font added to the image changes this test.
+    pdf = Pdf()
+    pdf.chinese("C")
+    ran = _run(
+        images.WORKER,
+        "python",
+        "-c",
+        "import sys\n"
+        "from slm_ocr.pipeline.documents import open_document\n"
+        "found = open_document(sys.stdin.buffer.read()).undrawn_text(1)\n"
+        "print(found and found.characters)",
+        stdin=pdf.page(text("C", (100, 150), ucs2(CHINESE))),
+    )
+
+    assert ran.stdout.split() == [str(len(CHINESE)).encode()]
 
 
 def _bake_definition(**variables: str) -> dict[str, dict[str, Any]]:

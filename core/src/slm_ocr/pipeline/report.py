@@ -73,12 +73,12 @@ class RegionFailure(_Model):
     """Whether the token limit ended the answer."""
 
     nothing_read: bool = False
-    """Whether there is ink of which nothing was read: the recogniser's answer
-    was empty, or layout detection found no region on the page."""
+    """Whether it holds something of which nothing was read: the recogniser's
+    answer was empty, layout detection found no region on the page, or text of
+    the page could not be drawn."""
 
     attempts: int
-    """How often the request was sent; 0 for a page with no region, of which
-    nothing was sent."""
+    """How often the request was sent; 0 where nothing was."""
 
 
 class ParseReport(_Model):
@@ -102,8 +102,8 @@ class ParseReport(_Model):
     """The pages of the document; 0 if it could not be opened."""
 
     regions: int
-    """The regions that became elements. The element of a page on which none was
-    found is not one."""
+    """The regions that became elements. A failed element that stands for what
+    was not sent, such as a page on which no region was found, is not one."""
 
     recognition_requests: int
     """The regions, or whole pages, sent to the recogniser."""
