@@ -134,6 +134,11 @@ def test_the_loopback_interface_may_be_reached_over_http(
         "https://user:canary-password@api.example.com",
         "https://api.example.com/?key=canary-in-a-query",
         "https://api.example.com/#canary",
+        # No port: a connection to one is no connect error, so a submission
+        # would say that a job may exist.
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "https://api.example.com:99999",
     ],
 )
 def test_a_url_that_is_not_a_base_url_stops_the_server(

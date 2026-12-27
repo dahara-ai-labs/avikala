@@ -188,6 +188,8 @@ def test_a_submission_waits_the_time_a_429_asks_for(
         # Neither is a time, so the deadline passes with back-off.
         ("soon", False),
         ("", False),
+        # A date with a year that no clock holds.
+        ("Mon, 1 Jan 9999999999 00:00:00 GMT", False),
     ],
 )
 def test_a_429_past_the_deadline_is_an_error_that_names_it(

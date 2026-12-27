@@ -82,6 +82,9 @@ def _url(env: Mapping[str, str]) -> tuple[str, bool]:
         url = None
     if url is None or url.scheme not in ("http", "https") or not url.host:
         raise SettingsError(f"{_PREFIX}URL is not an http or https URL")
+    # HTTPX takes any number, and a connection to it fails as no connect error.
+    if url.port is not None and not 1 <= url.port <= 65535:
+        raise SettingsError(f"{_PREFIX}URL has a port outside 1 to 65535")
     if url.userinfo or "?" in value or "#" in value:
         raise SettingsError(
             f"{_PREFIX}URL must have no user name, password, query or fragment"

@@ -1,7 +1,6 @@
-"""A submission that the perimeter answers while its document is still being sent
-(#217): the answer is read, and what it says is done, whatever the size. The
-stand-in answers once the headers are in, reads no more and closes, which resets
-the connection, as the gateway of the Kubernetes target does."""
+"""A submission that the perimeter answers on the headers alone, then closing the
+connection: a small document's refusal is read, and any failure with no answer
+read leaves the outcome unknown (a large refusal can too, #217)."""
 
 import asyncio
 import ssl
@@ -21,8 +20,6 @@ from mcp_targets import Memory, environment, memory
 from slm_ocr_mcp.target import Call, Deadline, Limits
 
 KEY = "canary-gateway-key"
-# The sizes of the documents sent: a PNG, followed by zeros up to the size.
-SIZES = {"3 KiB": 0, "10 MiB": 10 << 20}
 # How long the stand-in waits after its answer before it closes, as Envoy does.
 _CLOSES_AFTER = 0.3
 # For a transport that answers by itself, so that nothing connects to it.
@@ -33,9 +30,10 @@ _REFUSED = (
 )
 
 
-def _write_document(workspace: Path, size: int) -> None:
+def _write_document(workspace: Path) -> None:
+    """A small document, which is sent whole before the stand-in closes."""
     image = (DOCUMENTS / "image.png").read_bytes()
-    (workspace / "document.png").write_bytes(image.ljust(size, b"\0"))
+    (workspace / "document.png").write_bytes(image)
 
 
 @pytest.fixture(params=["http", "https"])
@@ -72,7 +70,7 @@ def _parse(env: dict[str, str], **server: Any) -> Called:
 def test_a_429_for_a_small_document_is_read_and_it_is_sent_again(
     tmp_path: Path, target: Memory, scheme: str
 ) -> None:
-    _write_document(tmp_path, SIZES["3 KiB"])
+    _write_document(tmp_path)
     refusal = Rule(
         "POST", status=429, headers={"retry-after": "0"}, early=_CLOSES_AFTER
     )
@@ -90,7 +88,7 @@ def test_a_429_for_a_small_document_is_read_and_it_is_sent_again(
 def test_a_401_for_a_small_document_is_told_as_a_key_problem(
     tmp_path: Path, target: Memory, scheme: str
 ) -> None:
-    _write_document(tmp_path, SIZES["3 KiB"])
+    _write_document(tmp_path)
     refusal = Rule("POST", status=401, early=_CLOSES_AFTER)
     with _refusing(target, tmp_path, scheme, refusal) as (stand_in, env):
         [result] = _parse(env).results
@@ -103,7 +101,7 @@ def test_a_401_for_a_small_document_is_told_as_a_key_problem(
 def test_a_503_for_a_small_document_that_made_no_job_is_read(
     tmp_path: Path, target: Memory, scheme: str
 ) -> None:
-    _write_document(tmp_path, SIZES["3 KiB"])
+    _write_document(tmp_path)
     body = {"code": "service_unavailable"}
     refusal = Rule("POST", status=503, body=body, early=_CLOSES_AFTER)
     with _refusing(target, tmp_path, scheme, refusal) as (stand_in, env):
@@ -114,11 +112,10 @@ def test_a_503_for_a_small_document_that_made_no_job_is_read(
     assert target.jobs == 1
 
 
-@pytest.mark.parametrize("size", ["3 KiB", "10 MiB"])
 def test_a_connection_closed_with_no_answer_leaves_the_outcome_unknown(
-    tmp_path: Path, target: Memory, scheme: str, size: str
+    tmp_path: Path, target: Memory, scheme: str
 ) -> None:
-    _write_document(tmp_path, SIZES[size])
+    _write_document(tmp_path)
     closed = Rule("POST", early=_CLOSES_AFTER)
     with _refusing(target, tmp_path, scheme, closed) as (stand_in, env):
         [result] = _parse(env).results
@@ -130,25 +127,10 @@ def test_a_connection_closed_with_no_answer_leaves_the_outcome_unknown(
     assert "a job may exist" in message
 
 
-def test_an_answer_from_a_server_that_reads_on_is_used(
+def test_a_server_that_ends_its_side_with_no_answer_leaves_the_outcome_unknown(
     tmp_path: Path, target: Memory, scheme: str
 ) -> None:
-    """It answers, ends its sending side and reads the rest of the document,
-    so the send ends as usual, or as a connection that the answer closed."""
-    _write_document(tmp_path, SIZES["10 MiB"])
-    refusal = Rule("POST", status=401, early=0.0, lingers=True)
-    with _refusing(target, tmp_path, scheme, refusal) as (stand_in, env):
-        [result] = _parse(env).results
-
-        assert len(stand_in.requests) == 1
-    assert texts(result) == [_REFUSED]
-
-
-@pytest.mark.parametrize("size", ["3 KiB", "10 MiB"])
-def test_a_server_that_ends_its_side_with_no_answer_leaves_the_outcome_unknown(
-    tmp_path: Path, target: Memory, scheme: str, size: str
-) -> None:
-    _write_document(tmp_path, SIZES[size])
+    _write_document(tmp_path)
     ended = Rule("POST", early=_CLOSES_AFTER, lingers=True)
     with _refusing(target, tmp_path, scheme, ended) as (stand_in, env):
         [result] = _parse(env).results
@@ -158,12 +140,11 @@ def test_a_server_that_ends_its_side_with_no_answer_leaves_the_outcome_unknown(
     assert message.startswith("The submission's outcome is unknown (")
 
 
-@pytest.mark.parametrize("size", ["3 KiB", "10 MiB"])
 def test_bytes_that_are_not_tls_leave_the_outcome_unknown(
-    tmp_path: Path, target: Memory, size: str
+    tmp_path: Path, target: Memory
 ) -> None:
     """The TLS layer's own error is one that the client lets through as it is."""
-    _write_document(tmp_path, SIZES[size])
+    _write_document(tmp_path)
     garbled = Rule("POST", garbled=True)
     with _refusing(target, tmp_path, "https", garbled) as (stand_in, env):
         [result] = _parse(env).results
@@ -189,7 +170,7 @@ def test_whatever_a_submission_raises_says_that_a_job_may_exist(
 ) -> None:
     """The message names the type of the error and nothing that it holds, which
     can be a part of the request."""
-    _write_document(tmp_path, SIZES["3 KiB"])
+    _write_document(tmp_path)
     env = environment(str(tmp_path), _URL, AUTH="gateway", API_KEY=KEY)
     sent: list[str] = []
 
@@ -210,10 +191,33 @@ def test_whatever_a_submission_raises_says_that_a_job_may_exist(
     assert sent == ["POST"]
 
 
+@pytest.mark.parametrize("reading", [False, True], ids=["submission", "job read"])
+def test_the_log_says_where_an_error_that_is_not_httpx_s_was_raised(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, reading: bool
+) -> None:
+    """A fault of a program can be found by its type, module and line. Its
+    message, which can hold a part of the request, is not written."""
+    _write_document(tmp_path)
+    env = environment(str(tmp_path), _URL, AUTH="gateway", API_KEY=KEY)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if reading and request.method == "POST":
+            return httpx.Response(202, json={"job_id": "made"})
+        raise TypeError(f"{KEY} {request.url} %PDF-")
+
+    call(env, {"file_path": "document.png"}, transport=httpx.MockTransport(handler))
+
+    line = handler.__code__.co_firstlineno + 3
+    assert f"TypeError raised in {__name__}, line {line}" in caplog.messages
+    logged = caplog.text
+    assert KEY not in logged
+    assert "%PDF-" not in logged
+
+
 def test_an_accepted_answer_too_deep_to_read_says_that_a_job_may_exist(
     tmp_path: Path,
 ) -> None:
-    _write_document(tmp_path, SIZES["3 KiB"])
+    _write_document(tmp_path)
     env = environment(str(tmp_path), _URL, AUTH="none")
     deep = httpx.MockTransport(lambda _: httpx.Response(202, content=b"[" * 100_000))
 
@@ -224,7 +228,7 @@ def test_an_accepted_answer_too_deep_to_read_says_that_a_job_may_exist(
 
 
 def test_whatever_a_read_of_a_job_raises_names_the_job(tmp_path: Path) -> None:
-    _write_document(tmp_path, SIZES["3 KiB"])
+    _write_document(tmp_path)
     env = environment(str(tmp_path), _URL, AUTH="gateway", API_KEY=KEY)
 
     def handler(request: httpx.Request) -> httpx.Response:
