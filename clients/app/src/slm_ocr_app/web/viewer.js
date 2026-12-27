@@ -89,6 +89,9 @@ export function openViewer({ container, id, key, send, noKey }) {
   let turn = 0;
   /** @type {HTMLElement | undefined} The pane the person is scrolling. */
   let leader;
+  /** @type {Frame | undefined} The page last jumped to: its text is held at the
+   *   top while what is around it fills, until the person moves. */
+  let jumped;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   let ribbonAsked = false;
@@ -198,18 +201,9 @@ export function openViewer({ container, id, key, send, noKey }) {
         ${tab("text", "Text")} ${tab("page", "Page")}
       </nav>
       <main class="desk">
-        <nav class="strip" aria-label="Pages">
-          ${opened.pages.map(
-            // Each frame is one element with no space in it: there is one of each
-            // for every page of the document (C321).
-            (page) => html`<button class="thumb" type="button" data-page=${page.number}
-              aria-label=${`Page ${page.number}`} @click=${() => goToPage(page.number)}></button>`,
-          )}
-        </nav>
+        <nav class="strip" aria-label="Pages"></nav>
         <div class="pane pagepane">
-          <div class="scroll pages" tabindex="0" role="region" aria-label="The page as it was sent">
-            ${opened.pages.map((page) => html`<div class="paper" data-page=${page.number}></div>`)}
-          </div>
+          <div class="scroll pages" tabindex="0" role="region" aria-label="The page as it was sent"></div>
           <div class="zoom" role="group" aria-label="Size of the page">
             <button class="button plain icon" type="button" aria-label="Smaller"
               ?disabled=${zoom <= ZOOMS[0]} @click=${() => stepZoom(-1)}>${icon("minus")}</button>
@@ -234,12 +228,7 @@ export function openViewer({ container, id, key, send, noKey }) {
           </div>
         </div>
         <div class="pane textpane">
-          <div class="scroll texts read" tabindex="0" role="region" aria-label="What was read">
-            ${opened.pages.map(
-              (page) => html`<section class="page" data-page=${page.number}
-                aria-label=${`Page ${page.number}`}></section>`,
-            )}
-          </div>
+          <div class="scroll texts read" tabindex="0" role="region" aria-label="What was read"></div>
         </div>
         <section class="dock" aria-label="The place you are at"></section>
         <svg class="bands" aria-hidden="true"></svg>
@@ -251,13 +240,29 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** Once the desk stands: give every page its place and watch what is near. */
   function begin() {
     if (!shown) return;
-    const papers = container.querySelectorAll(".paper");
-    const texts = container.querySelectorAll(".texts > .page");
-    const thumbs = container.querySelectorAll(".thumb");
-    frames = shown.pages.map(({ number, width, height }, index) => {
-      const paper = /** @type {HTMLElement} */ (papers[index]);
-      const text = /** @type {HTMLElement} */ (texts[index]);
-      const thumb = /** @type {HTMLElement} */ (thumbs[index]);
+    const [strip, pages, texts] = [one(".strip"), one(".pages"), one(".texts")];
+    // Made here and not by the template, which would add comments of its own to
+    // each: there is one of each for every page of the document (C321).
+    const made = (
+      /** @type {string} */ tag,
+      /** @type {string} */ name,
+      /** @type {number} */ number,
+      /** @type {Element} */ parent,
+    ) => {
+      const node = document.createElement(tag);
+      node.className = name;
+      node.dataset.page = String(number);
+      parent.append(node);
+      return node;
+    };
+    frames = shown.pages.map(({ number, width, height }) => {
+      const paper = made("div", "paper", number, pages);
+      const text = made("section", "page", number, texts);
+      text.setAttribute("aria-label", `Page ${number}`);
+      const thumb = made("button", "thumb", number, strip);
+      thumb.setAttribute("type", "button");
+      thumb.setAttribute("aria-label", `Page ${number}`);
+      thumb.addEventListener("click", () => goToPage(number), listen);
       paper.style.setProperty("aspect-ratio", `${width} / ${height}`);
       // The small page is 50 px wide, over its number.
       thumb.style.setProperty(
@@ -286,10 +291,14 @@ export function openViewer({ container, id, key, send, noKey }) {
     ];
     for (const pane of [one(".pages"), one(".texts")]) {
       for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-        pane.addEventListener(type, () => (leader = pane), {
-          ...listen,
-          passive: true,
-        });
+        pane.addEventListener(
+          type,
+          () => {
+            leader = pane;
+            jumped = undefined;
+          },
+          { ...listen, passive: true },
+        );
       }
       pane.addEventListener(
         "scroll",
@@ -334,26 +343,33 @@ export function openViewer({ container, id, key, send, noKey }) {
     return observer;
   }
 
+  // What is filled has one rule (C321): a page's picture with its boxes, and its
+  // text, are there while its place is near its pane, or while it holds what is
+  // chosen. `settle` alone fills and empties them. Whatever scrolls a pane is
+  // told by the observers, and whatever changes the choice tells it here.
+
+  /** @param {Frame} frame */
+  function settle(frame) {
+    const held = chosen?.page === frame.number;
+    const paper = held || frame.paperNear;
+    const text = held || frame.textNear;
+    if (paper && !frame.paperFilled) drawPaper(frame);
+    else if (!paper && frame.paperFilled) emptyPaper(frame);
+    if (text && !frame.textFilled) drawText(frame);
+    else if (!text && frame.textFilled) emptyText(frame);
+    if (paper || text) ensure(frame.number);
+  }
+
   /** @param {Frame} frame @param {boolean} near */
   function paperNear(frame, near) {
     frame.paperNear = near;
-    if (near && !frame.paperFilled) {
-      drawPaper(frame);
-      ensure(frame.number);
-    } else if (!near && frame.paperFilled && chosen?.page !== frame.number) {
-      emptyPaper(frame);
-    }
+    settle(frame);
   }
 
   /** @param {Frame} frame @param {boolean} near */
   function textNear(frame, near) {
     frame.textNear = near;
-    if (near && !frame.textFilled) {
-      drawText(frame);
-      ensure(frame.number);
-    } else if (!near && frame.textFilled && chosen?.page !== frame.number) {
-      emptyText(frame);
-    }
+    settle(frame);
   }
 
   /** @param {Frame} frame @param {boolean} near */
@@ -533,9 +549,14 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   // --- The text ---
 
+  /** Put the text of a page at the top of its pane. @param {Frame} frame */
+  function toTop(frame) {
+    one(".texts").scrollTop = frame.text.offsetTop - 8;
+  }
+
   /**
    * Change what a section of the text holds without moving what is on the screen,
-   * when the section lies above it.
+   * when the section lies above it, or what was jumped to.
    *
    * @param {HTMLElement} section
    * @param {() => void} change
@@ -545,7 +566,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     const before = section.offsetHeight;
     const above = section.offsetTop + before <= pane.scrollTop;
     change();
-    if (above) pane.scrollTop += section.offsetHeight - before;
+    // Near the end of the document it could not be at the top until it, or what
+    // is after it, had filled.
+    if (jumped) toTop(jumped);
+    else if (above) pane.scrollTop += section.offsetHeight - before;
   }
 
   /** @param {Frame} frame */
@@ -611,15 +635,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     const before = chosen?.page;
     chosen = { page: number, at };
     leader = undefined;
-    const frame = frames[number - 1];
-    if (!frame.textFilled) drawText(frame);
-    if (!frame.paperFilled) drawPaper(frame);
+    jumped = undefined;
+    if (before && before !== number) settle(frames[before - 1]);
+    settle(frames[number - 1]);
     redraw();
-    if (before && before !== number) {
-      const left = frames[before - 1];
-      if (!left.textNear && left.textFilled) emptyText(left);
-      if (!left.paperNear && left.paperFilled) emptyPaper(left);
-    }
     reveal(from);
     drawDock();
     ribbon();
@@ -627,7 +646,9 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   function unchoose() {
     turn += 1;
+    const left = chosen?.page;
     chosen = null;
+    if (left) settle(frames[left - 1]);
     redraw();
     drawDock();
     ribbon();
@@ -734,16 +755,11 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   /** @param {number} number */
   function goToPage(number) {
-    // The pages around it first, so that nothing above it grows once it is there.
-    for (const near of [number - 1, number, number + 1]) {
-      const frame = frames[near - 1];
-      if (frame && !frame.textFilled) drawText(frame);
-      ensure(near);
-    }
     const frame = frames[number - 1];
     leader = undefined;
+    jumped = frame;
     one(".pages").scrollTop = frame.paper.offsetTop - 20;
-    one(".texts").scrollTop = frame.text.offsetTop - 8;
+    toTop(frame);
     markShown();
     ribbon();
   }

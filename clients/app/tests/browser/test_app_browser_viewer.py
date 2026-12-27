@@ -13,6 +13,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
     COUNT_PICTURES,
+    NODES,
     assert_chosen,
     assert_no_finding_of_axe,
     box,
@@ -267,36 +268,89 @@ def test_on_a_phone_one_side_at_a_time_and_the_place_is_kept(
     _clean(tab)
 
 
+def test_letting_go_far_from_the_chosen_page_empties_it(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(20), [element(0, 1)])
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        page.locator(part(page, 1, 0)).click()
+        page.locator('.thumb[data-page="12"]').click()
+        expect(page.locator('.paper[data-page="12"] img')).to_be_visible()
+        # What is chosen keeps its page, however far one goes.
+        expect(page.locator('.paper[data-page="1"] img')).to_have_count(1)
+
+        page.keyboard.press("Escape")
+
+        expect(page.locator('.paper[data-page="1"] *')).to_have_count(0)
+        expect(page.locator('.page[data-page="1"] *')).to_have_count(0)
+    _clean(tab)
+
+
+@pytest.mark.parametrize("number", [2, 6, 11, 12])
+def test_a_jump_fills_only_what_is_near_and_keeps_the_page_at_the_top(
+    open_tab: Open, tmp_path: Path, number: int
+) -> None:
+    """With pages so dense that the next one's text is far off; and at the end of
+    the document too, where it can be put at the top only once it has filled."""
+    elements = [element(at, page) for page in range(1, 13) for at in range(40)]
+    opened = files(tmp_path, plain_pages(12), elements)
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator(".part").first).to_be_visible()
+
+        page.locator(f'.thumb[data-page="{number}"]').click()
+
+        expect(page.locator(f'.part[data-page="{number}"]').first).to_be_in_viewport()
+        page.wait_for_function(
+            """(number) => {
+              const pane = document.querySelector(".texts").getBoundingClientRect();
+              const section = document.querySelector(`.page[data-page="${number}"]`);
+              const top = section.getBoundingClientRect().top - pane.top;
+              return top >= -1 && top <= 12;
+            }""",
+            arg=number,
+        )
+        if number < 12:
+            expect(page.locator(f'.page[data-page="{number + 1}"] *')).to_have_count(0)
+    _clean(tab)
+
+
 def test_five_hundred_pages_hold_few_pictures_and_few_nodes(
     open_tab: Open, tmp_path: Path
 ) -> None:
-    """The counts of C321, from the start: wherever one is in the document."""
-    elements = [element(number, page) for page in range(1, 501) for number in range(4)]
+    """The counts of C321, from the start: wherever one is in the document, with
+    pages as dense as a real one's, after jumping about and letting go."""
+    elements = [element(number, page) for page in range(1, 501) for number in range(40)]
     opened = files(tmp_path, plain_pages(500), elements)
     tab = open_tab()
     tab.context.add_init_script(COUNT_PICTURES)
-    nodes = """(() => {
-  const walk = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
-  let count = 0;
-  while (walk.nextNode()) count += 1;
-  return count;
-})()"""
     with running(opened=opened) as app:
         page = open_document(tab, app, "opened")
         expect(page.locator(".part").first).to_be_visible()
         found: list[tuple[int, int]] = []
+        # Every frame keeps a little once it has been filled: go to many.
+        for number in range(1, 501, 9):
+            page.locator(f'.thumb[data-page="{number}"]').dispatch_event("click")
+            expect(page.locator(f'.part[data-page="{number}"]').first).to_be_visible()
+        page.locator(part(page, 496, 3)).click()
         for number in (1, 250, 251, 400, 500, 3):
             page.locator(f'.thumb[data-page="{number}"]').dispatch_event("click")
             expect(page.locator(f'.paper[data-page="{number}"] img')).to_be_visible()
             expect(page.locator(f'.part[data-page="{number}"]').first).to_be_visible()
             page.wait_for_timeout(300)
-            found.append((page.evaluate("window.__held.size"), page.evaluate(nodes)))
+            found.append((page.evaluate("window.__held.size"), page.evaluate(NODES)))
         # And scrolled through, a screen at a time.
         for _ in range(12):
             page.evaluate("document.querySelector('.pages').scrollTop += 700")
             page.wait_for_timeout(50)
         page.wait_for_timeout(500)
-        found.append((page.evaluate("window.__held.size"), page.evaluate(nodes)))
+        found.append((page.evaluate("window.__held.size"), page.evaluate(NODES)))
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+        found.append((page.evaluate("window.__held.size"), page.evaluate(NODES)))
         most = page.evaluate("window.__most")
         # Far away, a page holds neither a picture nor text.
         expect(page.locator('.paper[data-page="400"] *')).to_have_count(0)
