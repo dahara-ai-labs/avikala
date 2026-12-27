@@ -350,7 +350,7 @@ def test_a_file_dropped_while_a_document_is_shown_is_taken(
 ) -> None:
     whole = [{"open": True}, *a_page(1), {"finish": True}]
     tab = open_tab()
-    with app_with() as app:
+    with app_with(forget=True) as app:
         page = home(tab, app)
         drop(page, ("one.pdf", scripted(whole)))
         expect(dock_heading(page)).to_have_text(SOUND)
@@ -365,6 +365,11 @@ def test_a_file_dropped_while_a_document_is_shown_is_taken(
         drop(page, ("two.pdf", scripted(steps, text_pages(2))))
         expect(page.locator(".name h1")).to_have_text("two.pdf")
         expect(dock_heading(page)).to_have_text(SOUND)
+        # With --forget the list says how long they are kept.
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("region", name="Your documents")).to_contain_text(
+            "removed when the app stops"
+        )
     assert tab.errors == []
 
 
