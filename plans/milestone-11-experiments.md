@@ -18,7 +18,7 @@ Decision IDs (D9, …) refer to [`plans/01-decisions.md`](01-decisions.md), defe
 
 1. **Test the digital-page path before building it?** A PDF can hold text that its page does not show: words under a redaction box, invisible words, or a replacement text. Copying those into a result would be a real harm. A rough trial for this file caught every such case we made, but it accepted only about a quarter of the text on digital pages, so the saving may be small. Recommended: **start 11.1, 11.2 and 11.6 now, and build the path only if 11.2 passes** (question 2). 11.2 is a free test that touches neither the pipeline nor the contract. Anything that does touch them waits until January's paid comparison is done, which is also what D9 already says, so no decision changes. *What it gives up:* the path is ready in February at the earliest, and may never be built.
 2. **What would be enough to build it?** Recommended, all three: every misleading document of 11.2 is refused; at least a quarter of the characters on digital pages can still be read from the file; and the checks take at most 0.2 s a page. You then decide with the figures in hand, and the contract field that says where a text came from (C237) is part of that decision. **The risk that would remain:** a font can draw a 1 and store a 9. A check of letter shapes catches nearly all of these, not all, and it cannot tell look-alikes such as O and 0 apart. So the path would stay off by default and be described as fit for documents whose source you trust. *If 11.2 fails,* the finding is written up, the path is dropped, and D9 and row V4 are changed with your agreement. The rough trial says it will be close.
-3. **Run two of the experiments before milestone 10's main runs?** Batching (11.8) and concurrency (11.9) can change the settings the engine ships with, and milestone 10's costs should describe the settings we use. Recommended: **yes, both, as milestone 10's draft proposes**, planned $3.56 together. Multi-token prediction and the caches (11.10, 11.12) come after; if one of them changes a default, the change is scored ($1.42, in the plan) and our own point is measured again ($0.44, on top). *What it gives up:* a day or two before milestone 10's runs.
+3. **Run two of the experiments before milestone 10's main runs?** Batching (11.8) and concurrency (11.9) can change the settings the engine ships with, and milestone 10's costs should describe the settings we use. Recommended: **yes, both, as milestone 10's draft proposes**, planned $3.56 together. Multi-token prediction and the caches (11.10, 11.12) come after them, in April; if one changes a default, the change is scored ($1.42, in the plan) and our own point is timed again ($1.51, on top). *What it gives up:* a day or two before milestone 10's runs.
 4. **The money.** Recommended: approve **$17.57 as the plan and $30 as the cap**, over at least three months. At the planned figures everything here fits. If every session ran to its limit, the first two cuts, multi-token prediction on Qwen and then the caches, would only bring $41.56 down to $37.45, so **keeping to $30 would also cost the second technique** ($27.90). The budget guard watches a month, not a milestone, so the running total is kept by hand in this file, and each session is still approved on its day.
 5. **Two extras.** Compressed (FP8) weights, made by vLLM at start-up, about $1.84: recommended if money is left, since it needs no download and no new licence. GPU snapshots for faster cold starts, which C60 left to this milestone: recommended to **leave out**, because Modal still calls them alpha and makes them only for deployed apps.
 
@@ -37,11 +37,11 @@ One thing to know rather than decide: OmniDocBench's pages are images, so the di
 | 11.6 Replaying crops, engine variants and the experiment file | — | No | **Now** | — |
 | 11.6b A crop-scale setting | — | No | After 5.11, **before 10.14** | — |
 | 11.7 The digital-page path, before and after | — | GPU, about $0.68 (ceiling $1.68) | February, if 11.2 passed; else not at all | 11.5, 11.6 |
-| 11.8 The reference's batching limits | — | GPU, about $2.40 (ceiling $4.11) | February, **before 10.14** | 11.6, 4.5, 4.6 |
-| 11.9 Concurrency | — | GPU, about $1.16 (ceiling $1.68) | February, **before 10.14** | 11.6, 4.5 |
-| 11.10 Multi-token prediction | — | GPU, about $2.54 (ceiling $3.74) | GLM-OCR in March, Qwen in April | 11.6, 10.14 |
+| 11.8 The reference's batching limits | — | GPU, about $2.40 (ceiling $4.11) | February, **before 10.14** | 11.6, 4.5, 4.6, 10.8's speed-test pages |
+| 11.9 Concurrency | — | GPU, about $1.16 (ceiling $1.68) | February, **before 10.14** | 11.6, 4.5, 10.8's speed-test pages |
+| 11.10 Multi-token prediction | — | GPU, about $2.54 (ceiling $3.74) | April, after 10.16 | 11.6, 10.14 |
 | 11.11 The image budget | — | GPU, about $1.95 (ceiling $4.87) | April | 11.6, 11.6b, 10.14 |
-| 11.12 Caches and the memory share | — | GPU, about $1.27 (ceiling $2.24) | March | 11.6, 10.14 |
+| 11.12 Caches and the memory share | — | GPU, about $1.27 (ceiling $2.24) | April, after 10.16 | 11.6, 10.14 |
 | 11.13 Choose the training-free techniques | — | No; sets aside about $6.15 (ceiling $19.10) | April | 10.10 and 10.14's error breakdown |
 | 11.14 Close the milestone | — | No | Last | All, and milestone 10 |
 
@@ -84,10 +84,10 @@ C231 to C238 and C240 describe the design that 11.2 tests. They bind 11.3 to 11.
 
 | ID | Choice | Used by |
 |---|---|---|
-| C242 | **Replay, so that the engine is measured and not the client.** The pipeline's own code cuts and encodes the crops of C122's 300 pages once; a replay sends them in a fixed shuffled order through the pipeline's engine client, with a set number outstanding. A measurement is 60 s of warm-up and 300 s counted, so its cost is known in advance. **The load is judged on the client**: the stated number has to be outstanding for the whole window, which the replay controls. The engine's own running and waiting counts, which leave out a request on its way through the network and Modal's proxy, are recorded beside it, as are the bytes sent a second. Where the engine held less than 90 % of the stated number on average, the figure is marked "the link or the client set the pace" and gives no verdict on the engine. At 1 outstanding the round trip is a large share of each request, so the rate is not used there: the figure is the engine's own decoding time for each output token, from its metrics. Otherwise the figures are regions, output tokens and pages per second (regions per second over the mean regions of a page) and latency. Informal, on 45 of those pages with GLM-OCR's geometry: 13 regions, 2,130 image tokens and 0.8 MB of PNG a page, with a median crop of 31 tokens; at 2 pages a second that is about 17 Mbit/s. | 11.6–11.12 |
+| C242 | **Replay, so that the engine is measured and not the client.** The pages are the ones task 10.8 sets aside for this, which are in no benchmark and not in our own set, so that no default is tuned on a page that is scored (C197); 300 of them are wanted, and with fewer they repeat, except in 11.12. The pipeline's own code cuts and encodes their crops once; a replay sends them in a fixed shuffled order through the pipeline's engine client, with a set number outstanding. A measurement is 60 s of warm-up and 300 s counted, so its cost is known in advance. **The load is judged on the client**: the stated number has to be outstanding for the whole window, which the replay controls. The engine's own running and waiting counts, which leave out a request on its way through the network and Modal's proxy, are recorded beside it, as are the bytes sent a second. Where the engine held less than 90 % of the stated number on average, the figure is marked "the link or the client set the pace" and gives no verdict on the engine. At 1 outstanding the round trip is a large share of each request, so the rate is not used there: the figure is the engine's own decoding time for each output token, from its metrics. Otherwise the figures are regions, output tokens and pages per second (regions per second over the mean regions of a page) and latency. Informal, on 45 of C122's OmniDocBench pages with GLM-OCR's geometry: 13 regions, 2,130 image tokens and 0.8 MB of PNG a page, with a median crop of 31 tokens; at 2 pages a second that is about 17 Mbit/s. | 11.6–11.12 |
 | C243 | **One thing changed, and when a difference is believed.** Each setting is measured in two separate engine starts, in the order A B A B, or A B A C B C for three. A difference is reported as real only if both values of one setting lie on the same side of both values of the other, the means differ by at least 5 %, and the difference is more than twice the larger spread between two starts of one setting. Otherwise the write-up says "no measurable difference". Two starts are too few for a statistical test: this is a threshold, not a significance level, and the write-up says so. **Stopping in time**: the spread of A is known after the third launch, and if it is over 10 % the experiment stops there, with a quarter of a two-way experiment and half of a three-way one unspent. **Three exceptions**, where only the client changes and so one engine start serves all: 11.7, 11.9 and the replay of 11.11. They compare passes within that start, and their write-ups say that the spread between starts is not in them. | 11.7–11.12 |
 | C244 | **Engine variants are a closed table, and each start is a launch of its own.** A variant names the shipped specification it starts from and the flags it changes; a test fails on any other. Every start of a variant is one launch through the launcher and the guard, as an app with one function, with its session limit fitted to it: 20 minutes for one measurement, 25 for two. The guard counts a launch at limit × price ($0.37 and $0.47), so six launches of 20 minutes count $2.24, not six full sessions. One app holding every variant is not used: the guard would add up all its functions. The owner approves an experiment's launches together. Variants may take 128 requests at once where the shipped container takes 64 (C56); C54's hardware and limits hold for all. | 11.6 |
-| C245 | **A faster setting must read the same.** Every answer of a replay is kept in the run directory. For each pair the write-up gives the share of regions with identical text, beside the same share between the two starts of A, which is the engine's own noise. If a setting's share is more than one percentage point below that, it needs a scored OmniDocBench run before it may become a default. *Before 10.14* that run is 10.14's own with GLM-OCR, which has to come within 1.0 of January's score; if it does not, the old value is restored and that run is made again ($1.60, by milestone 10's figures). Qwen has no January score, so for it a setting that reads differently is not taken. *After 10.14* it is a run of its own on milestone 10's runner, $1.42 planned, and one is in the costs. | 11.8–11.12 |
+| C245 | **A faster setting must read the same.** Every answer of a replay is kept in the run directory. For each pair the write-up gives the share of regions with identical text, beside the same share between the two starts of A, which is the engine's own noise. If a setting's share is more than one percentage point below that, it needs a scored OmniDocBench run before it may become a default. *Before 10.14* there is no such run: a setting of 11.8 or 11.9 that reads differently is not taken (C197), and stays a finding. *After 10.14* it is a run on milestone 10's runner, $1.42 planned, and one is in the costs. | 11.8–11.12 |
 | C246 | **Experiment files and write-ups.** An experiment writes one JSON file, `results/experiments/<experiment>/<date>-<id>.json`, under a schema of its own: the claim and its source, the settings with every flag, the order of starts, each measurement, pins, hardware, commands, cost, and the verdict by C243. The chart generator does not read that directory, so no experiment can become a point. The write-up, `docs/experiments/<experiment>.md`, is one page: the claim, what was changed, the figures from the file, what we do as a result, and what it does not show. An experiment that failed or showed nothing is written up in the same form, 11.2 included. Files and pages are shown to the owner privately before any push (owner question 7 of milestone 5). | 11.6–11.14 |
 | C247 | **Batching** (P3). A: the engine's defaults, which vLLM 0.36.0's source sets for a card with 24 GB to 2,048 batched tokens and 256 sequences. B: the reference's 262,144 and 512. C, for GLM-OCR: 16,384 and 256, because vLLM's tuning guide recommends more than 8,192 for throughput with small models on large GPUs. 64 in flight. **Expected** (inferred): little difference between A and C, because the crops are small; no gain from B, and perhaps no start at all, since vLLM also sizes its image-encoder budget and cache from this number. The reference's 512 sequences can never fill: its client sends at most 128 (P1). | 11.8 |
 | C248 | **Multi-token prediction.** A: off, as shipped (C59). B: on, with one speculative token, as vLLM's GLM-OCR recipe has it. Measured with 1 and with 64 in flight. What is known: the GLM-OCR report claims about 50 % more throughput without naming hardware or engine; users measured 1.53 times faster with CUDA graphs off but 0.62 times, that is slower, with them on, which is vLLM's default (A100, vLLM 0.17.1); vLLM's Qwen 3.5 recipe says it lowers latency at the cost of throughput under load; a later paper measured GLM-OCR slower with it (0.472 against 0.571 pages a second, on different engines). vLLM 0.29.0 could not start GLM-OCR with it; the two fixes are in 0.36.0's source, but nobody here has run it. **Expected**: faster at 1 in flight, equal or slower at 64. N-gram and suffix methods, which need no draft model either, look for repeats of earlier text, which a short crop's prompt does not have, so they are not planned. | 11.10 |
@@ -126,7 +126,7 @@ An "after" is run the way its "before" was. 10.14 runs our pipeline wholly on Mo
 | Techniques, each | OmniDocBench, envelope, 3,902; olmOCR-bench 1,403 ÷ 0.5 + 600 = 3,406; throughput before and after in one start, envelope, 600 + 2 × 600 = 1,800 | 9,108 | $3.08 | 5 of 90 min | $9.55 |
 | **With two techniques** | | 55,200 | **$17.57** | 42 | **$41.56** |
 
-Totals are of the exact amounts, so a column may differ from its sum by a cent or two. If 11.2 does not pass, 11.7 goes and the plan is $16.90. Not in the totals: $0.44 to measure our own point again on 300 pages if 11.10 or 11.12 changes a default, and $1.60 if 10.14 has to be made again (C245); both are milestone 10's runs, at its prices.
+Totals are of the exact amounts, so a column may differ from its sum by a cent or two. If 11.2 does not pass, 11.7 goes and the plan is $16.90. Not in the totals, and at milestone 10's figures: $1.51 to time our own point again if 11.10 or 11.12 changes a default, and $0.66 for its row with the old settings if 11.8 or 11.9 does.
 
 **What the cap means.** In the order of question 4, the ceiling goes from $41.56 to $39.69 without Qwen in 11.10, to $37.45 without 11.12 as well, and to $27.90 without the second technique. Only the last brings it under $30. At the planned figures nothing has to be cut.
 
@@ -135,11 +135,11 @@ Totals are of the exact amounts, so a column may differ from its sum by a cent o
 | Month | From this milestone | Planned | Beside |
 |---|---|---|---|
 | January | Nothing on a GPU | — | Milestones 4 and 5 |
-| February | First 11.8 and 11.9, then 10.12 and 10.14; 11.7 when the month has room | $3.56, and $0.68 | Milestone 10's $15.76 and up to $1.01 left from January: $21.01 in all |
-| March | 11.10 with GLM-OCR, 11.12, and the scored run if one changes a default | $2.54, and $1.42 | Milestone 10's $19.34: $23.30 in all, or $23.74 with the point measured again |
-| April | 11.11, 11.10 with Qwen, two techniques | $9.37 | Milestone 10's overruns |
+| February | First 11.8 and 11.9, then 10.12 and 10.14; 11.7 when the month has room | $3.56, and $0.68 | Milestone 10's 10.12 and 10.14, and what January left |
+| March | Nothing | — | 10.13 and 10.16 |
+| April | 11.10, 11.12, the scored run if one changes a default, 11.11, two techniques | $13.33 | 10.15 and overruns |
 
-All are inside the guard's $25 a month at the planned figures. When a month is short, milestone 10's OmniDocBench runs come first, then 11.8 and 11.9.
+April's figure leaves room under the guard's $25 for milestone 10's 10.15 as planned; if sessions run long, the techniques move to May. When a month is short, milestone 10's OmniDocBench runs come first, then 11.8 and 11.9.
 
 ---
 
@@ -289,7 +289,7 @@ Spends GPU: planned $0.68; ceiling one session, $1.68. **Only if 11.2 passed.** 
 
 ## 11.8 The reference's batching limits
 
-Spends GPU: planned $2.40 (GLM-OCR $1.27, Qwen 3.5 4B $1.13); ceiling eleven launches of 20 minutes, $4.11. Needs 11.6, 4.5 and 4.6. In February, before 10.14 (question 3).
+Spends GPU: planned $2.40 (GLM-OCR $1.27, Qwen 3.5 4B $1.13); ceiling eleven launches of 20 minutes, $4.11. Needs 11.6, 4.5, 4.6 and 10.8's speed-test pages. In February, before 10.14 (question 3).
 
 - **Claim.** `--max-num-batched-tokens 262144 --max-num-seqs 512` keeps the GPU full: the reference's README says each crop is about 6,000 tokens, so 42 images prefill at once. It is unbenchmarked, on an A100 with Qwen 3.5 4B (P3).
 - **Hypothesis, before and after.** C247. Before: the reference's values. After: vLLM's defaults, and 16,384 for GLM-OCR.
@@ -303,12 +303,12 @@ Spends GPU: planned $2.40 (GLM-OCR $1.27, Qwen 3.5 4B $1.13); ceiling eleven lau
 **Accept when**
 - Each setting has two starts, or its failure to start is recorded with the engine's message.
 - The write-up answers P3 in one sentence, says how many of the 20 pages were cut off under each context length, and gives the KV cache's size under both (P5).
-- If a setting beats the default by C243, a pull request changes the shipped specification before 10.14 runs. Where answers differ, C245 says what then has to hold, and what is done if it does not. Row V27 is updated either way.
+- If a setting beats the default by C243, and its answers are the same by C245, a pull request changes the shipped specification before 10.14 runs. Row V27 is updated either way.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.9 Concurrency
 
-Spends GPU: planned $1.16; ceiling one session, $1.68. Needs 11.6 and 4.5. In February, before 10.14 (question 3).
+Spends GPU: planned $1.16; ceiling one session, $1.68. Needs 11.6, 4.5 and 10.8's speed-test pages. In February, before 10.14 (question 3).
 
 - **Claim.** A client setting of 512 workers "matches" the engine (P1), and "1.86 pages/second", in the reference's README. The second is GLM-OCR's own figure for whole pipelines at one document at a time (C249).
 - **Hypothesis, before and after.** Before: our default, 32 regions outstanding. After: 8, 64 and 128.
@@ -320,13 +320,13 @@ Spends GPU: planned $1.16; ceiling one session, $1.68. Needs 11.6 and 4.5. In Fe
 
 **Accept when**
 - Every level has two measurements at its stated load, and each says whether the link or the client set the pace (C242).
-- The write-up says whether 32 stays the default (C24). If not, the default changes before 10.14 runs, on the terms of C245.
+- The write-up says whether 32 stays the default (C24). If not, the default changes before 10.14 runs, provided the answers are the same by C245.
 - 1.86 stands only beside our pipeline's figure at one document at a time, each with its conditions, and the write-up says that the hardware behind 1.86 is not known.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.10 Multi-token prediction
 
-Spends GPU: planned $2.54 (each recogniser $1.27); ceiling eight launches of 25 minutes, $3.74. Needs 11.6 and 10.14. GLM-OCR in March, Qwen in April; Qwen's half is the first thing cut.
+Spends GPU: planned $2.54 (each recogniser $1.27); ceiling eight launches of 25 minutes, $3.74. Needs 11.6 and 10.14. In April, after 10.16; Qwen's half is the first thing cut.
 
 - **Claim.** "~50% throughput increase" from multi-token prediction, in the reference's README; it is GLM-OCR's figure, and the reference never turns it on.
 - **Hypothesis, before and after.** C248. Before: off. After: one speculative token.
@@ -338,7 +338,7 @@ Spends GPU: planned $2.54 (each recogniser $1.27); ceiling eight launches of 25 
 
 **Accept when**
 - Both loads have two starts for each setting, with the acceptance rate, or the failure to start is recorded.
-- The write-up gives the effect at each load, sets it beside the published figures with their conditions, and says what was not run and why. If the default changes, C245's scored run is made and our point is measured again (10.20's page takes the new one).
+- The write-up gives the effect at each load, sets it beside the published figures with their conditions, and says what was not run and why. If the default changes, C245's scored run is made and our point is timed again, for the page of 10.20.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.11 The image budget
@@ -361,7 +361,7 @@ Spends GPU: planned $1.95; ceiling $4.87. Needs 11.6 and 11.6b, and 10.14's scor
 
 ## 11.12 Caches and the memory share
 
-Spends GPU: planned $1.27; ceiling six launches of 20 minutes, $2.24. Needs 11.6 and 10.14. In March; second in the order of cuts.
+Spends GPU: planned $1.27; ceiling six launches of 20 minutes, $2.24. Needs 11.6 and 10.14. In April, after 10.16; second in the order of cuts.
 
 - **Claim.** The reference leaves the prefix and image caches on, and gives the engine 0.90 of the memory, as we do.
 - **Hypothesis, before and after.** C251. Before: as shipped. After: the caches on; then the memory share unset.
@@ -372,7 +372,7 @@ Spends GPU: planned $1.27; ceiling six launches of 20 minutes, $2.24. Needs 11.6
 - The order of C243 for three settings, with no crop sent twice in a launch, or the caches would have something to find; write it up as one page with two answers.
 
 **Accept when**
-- The write-up says whether C59's three settings stay, and row V27 matches. If one changes, C245's scored run is made and our point is measured again.
+- The write-up says whether C59's three settings stay, and row V27 matches. If one changes, C245's scored run is made and our point is timed again.
 - The owner approved the files before the push; costs and the empty app list are in the pull request.
 
 ## 11.13 Choose the training-free techniques
