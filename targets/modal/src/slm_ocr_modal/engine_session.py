@@ -96,6 +96,7 @@ from slm_ocr_modal.session import (
     ModalApp,
     NotStoppedError,
     check_limit,
+    is_stopped,
     launch,
     printer,
 )
@@ -216,7 +217,7 @@ class StopTimer:
             rows = self._listing()
             waited = self._monotonic() - self._started
             if not any(
-                row.description == self._name and row.state != "stopped" for row in rows
+                row.description == self._name and not is_stopped(row) for row in rows
             ):
                 if self.seconds is None:
                     self.seconds = round(waited, 1)
@@ -473,7 +474,7 @@ def _what_runs(cloud: Cloud, say: Callable[[str], None]) -> list[str] | None:
         running = [
             f"app {row.app_id} {row.description} ({row.state})"
             for row in cloud.apps()
-            if row.state != "stopped"
+            if not is_stopped(row)
         ]
         running += [
             f"container {each.container_id} of {each.app_name}"
@@ -832,7 +833,7 @@ def main(
         modal_cloud = cloud()
         _check_weights(spec, modal_cloud)
         if containers_of(modal_cloud, spec) or any(
-            row.description == app_name(spec) and row.state != "stopped"
+            row.description == app_name(spec) and not is_stopped(row)
             for row in modal_cloud.apps()
         ):
             raise RefusedError(

@@ -62,7 +62,7 @@ _STOP_SIGNALS = tuple(
     each for each in signal.Signals if each.name in ("SIGTERM", "SIGHUP")
 )
 
-Ending = Literal["limit", "interrupt", "done"]
+Ending = Literal["done", "limit", "interrupt"]
 
 
 class NotStoppedError(Exception):
@@ -140,10 +140,16 @@ def list_apps(cli: Sequence[str] | None = None) -> list[AppRow]:
     ]
 
 
+def is_stopped(row: AppRow) -> bool:
+    """Whether the list shows ``row``'s app as stopped with no container left.
+    Right after a stop it can still show it running, or stopped with a task."""
+    return row.state == "stopped" and row.tasks == "0"
+
+
 def may_be_running(row: AppRow, name: str, app_id: str | None) -> bool:
     """Whether ``row`` is, or may be, the ephemeral app ``name`` of ID
     ``app_id``, not stopped. With no ID, any such app of the name may be it."""
-    if row.description != name or row.state == "stopped":
+    if row.description != name or is_stopped(row):
         return False
     if app_id is not None:
         return row.app_id == app_id
@@ -378,10 +384,13 @@ def retrying(
             action()
         # Whatever it failed with, the next attempt may go through.
         except Exception as error:
-            say(
-                f"{what} failed ({type(error).__name__}), attempt {attempt} of "
-                f"{len(RETRY_DELAYS)}"
+            # A list that lags behind a stop is what is expected, not a fault.
+            outcome = (
+                "not yet"
+                if isinstance(error, _StillListedError)
+                else f"failed ({type(error).__name__})"
             )
+            say(f"{what} {outcome}, attempt {attempt} of {len(RETRY_DELAYS)}")
             continue
         return True
     return False
@@ -519,6 +528,7 @@ def launch(
     out: TextIO | None = None,
     work: Callable[[Admitted, Sequence[str]], None] | None = None,
     show_urls: bool = True,
+    until: Callable[[float], bool] | None = None,
 ) -> Ending:
     """Run ``app`` until ``limit`` has passed since it was asked to start, or
     until Ctrl-C, SIGTERM or SIGHUP, and say which. With ``work``, the app is
@@ -528,7 +538,11 @@ def launch(
     Raises ``RefusedError``,
     before anything starts, for a session that breaks a rule or does not fit in
     the budget, and ``NotStoppedError`` for one whose app may still be running,
-    which stays open in the ledger."""
+    which stays open in the ledger.
+
+    ``until`` is for an app with work that ends: given a number of seconds, it
+    waits at most that long and says whether the work is done, and the app is
+    then stopped. What it raises stops the app and is raised again."""
     say = printer(out or sys.stdout)
 
     budget = guard.require_budget()
@@ -569,11 +583,16 @@ def launch(
                     if show_urls:
                         for url in urls:
                             say(f"  {url}")
-                    if work is None:
-                        while (seconds := left()) > 0:
-                            sleep(min(seconds, _TICK_SECONDS))
-                    else:
+                    if work is not None:
                         work(admitted, urls)
+                    else:
+                        while (seconds := left()) > 0:
+                            tick = min(seconds, _TICK_SECONDS)
+                            if until is None:
+                                sleep(tick)
+                            elif until(tick):
+                                say("the work is done: stopping")
+                                return "done"
                 except KeyboardInterrupt:
                     say("interrupted: stopping")
                     return "interrupt"

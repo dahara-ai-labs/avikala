@@ -465,7 +465,7 @@ def test_a_deploy_that_published_and_failed_is_stopped(sessions: Sessions) -> No
 
     left_nothing(sessions)
     assert "stop" in sessions.modal.events
-    assert sessions.session().ceiling == Decimal("0.884637")
+    assert sessions.session().ceiling == Decimal("0.8859033")
     assert "failed: RuntimeError" in sessions.printed
 
 
@@ -1161,7 +1161,7 @@ def test_the_next_deployed_session_starts_once_the_first_has_ended(
 def test_of_two_sessions_that_together_pass_the_budget_one_starts(
     sessions: Sessions,
 ) -> None:
-    # A session's ceiling is $0.884637, so $1 holds one and not two.
+    # A session's ceiling is $0.8859033, so $1 holds one and not two.
     sessions.environment["SLM_OCR_MODAL_BUDGET"] = "6"
     second = io.StringIO()
     codes: list[int] = []

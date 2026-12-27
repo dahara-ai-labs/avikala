@@ -139,6 +139,11 @@ modal-session engine *options:
 modal-cold-start engine:
     @uv run --locked python -m slm_ocr_modal.engine_cold_start {{engine}}
 
+# Download every recogniser's weights onto the Modal Volume and check them, in
+# one session of at most 15 minutes; it spends (docs/modal.md, The weights)
+modal-weights:
+    @uv run --locked python -m slm_ocr_modal.weights_session
+
 # Print this month's spend on Modal and what the budget guard allows (spends nothing)
 modal-spend *options:
     @uv run --locked python -m slm_ocr_modal.spend {{options}}

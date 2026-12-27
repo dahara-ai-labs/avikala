@@ -14,6 +14,7 @@ app starts, under a lock that every launcher takes. Nothing but
 ``create_ledger`` creates it.
 """
 
+import hashlib
 import math
 import os
 import tempfile
@@ -32,6 +33,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from slm_ocr_modal import engines
 from slm_ocr_modal.apps import target
+from slm_ocr_modal.apps import weights as weights_app
 
 # A billing read and a write are all that happens under the lock.
 LOCK_TIMEOUT_SECONDS = 120
@@ -42,6 +44,9 @@ _CREATE_HINT = "create it with `just modal-spend --create-ledger`"
 READER_VARIABLE = "SLM_OCR_MODAL_SPEND_READER"
 BUDGET_VARIABLE = "SLM_OCR_MODAL_BUDGET"
 RESERVE_VARIABLE = "SLM_OCR_MODAL_RESERVE"
+# Modal's own: the section of its configuration to use, which can be another
+# workspace.
+PROFILE_VARIABLE = "MODAL_PROFILE"
 
 # The budget has no default, as a default is what would be used by mistake.
 BUDGET_NOT_SET = (
@@ -196,6 +201,11 @@ def target_resources(engine: str) -> list[FunctionResources]:
     ]
 
 
+def weights_resources() -> FunctionResources:
+    """What the function that downloads the weights may use."""
+    return container_resources(weights_app.FUNCTION_NAME, weights_app.CONTAINER)
+
+
 def session_ceiling(
     functions: Sequence[FunctionResources], limit: timedelta, prices: Prices = PRICES
 ) -> Decimal:
@@ -264,8 +274,15 @@ class LedgerData(BaseModel):
     the owner gave it. Only the ledger reader uses it."""
 
 
-def default_ledger_path() -> Path:
-    return Path.home() / ".config" / "slm-ocr" / "modal-ledger.json"
+def default_ledger_path(environment: Mapping[str, str] | None = None) -> Path:
+    """Where the ledger is kept. A profile that ``MODAL_PROFILE`` names has one of
+    its own, as it can be another workspace, whose spend and budget are its own.
+    The file is named by a digest of the name, so that no output names the
+    workspace."""
+    environment = os.environ if environment is None else environment
+    profile = environment.get(PROFILE_VARIABLE)
+    suffix = f"-{hashlib.sha256(profile.encode()).hexdigest()[:8]}" if profile else ""
+    return Path.home() / ".config" / "slm-ocr" / f"modal-ledger{suffix}.json"
 
 
 def month_of(moment: datetime) -> str:
@@ -628,4 +645,10 @@ def guard_from_environment(
     limits = None
     if budget is not None:
         limits = Budget(budget) if reserve is None else Budget(budget, reserve=reserve)
-    return Guard(ledger or default_ledger_path(), reader, limits, clock, compared)
+    return Guard(
+        ledger or default_ledger_path(environment),
+        reader,
+        limits,
+        clock,
+        compared,
+    )
