@@ -207,6 +207,31 @@ def test_an_interrupt_stops_the_app(command: Command) -> None:
     assert command.session().ended is not None
 
 
+def test_an_interrupt_before_the_session_starts_is_said(command: Command) -> None:
+    def build() -> tuple[StandInApp, Callable[[], Call]]:
+        raise KeyboardInterrupt
+
+    command.build = build
+
+    assert command() == 1
+
+    assert "interrupted" in command.printed
+    assert read_ledger(command.ledger).sessions == []
+
+
+def test_the_command_runs_as_the_recipe_runs_it() -> None:
+    """Its help, so that nothing is built or asked of Modal."""
+    done = subprocess.run(
+        [sys.executable, "-m", "slm_ocr_modal.weights_session", "--help"],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert "just modal-weights" in done.stdout
+
+
 def test_an_app_that_may_still_run_stays_open(command: Command) -> None:
     command.app = StandInApp(not_stopped=True)
 

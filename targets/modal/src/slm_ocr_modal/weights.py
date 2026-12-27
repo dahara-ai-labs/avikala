@@ -302,7 +302,7 @@ def download(
             outcome = "written"
     except OSError as error:
         raise WeightsError(
-            f"cannot write {name} of {manifest.repository}: {error.strerror or error}"
+            f"cannot store {name} of {manifest.repository}: {error.strerror or error}"
         ) from error
     say(f"{manifest.repository}: marker {manifest.marker.strip()}, {outcome}")
     total = sum(file.size for file in manifest.files)

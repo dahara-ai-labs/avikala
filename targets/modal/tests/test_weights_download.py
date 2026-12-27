@@ -188,6 +188,26 @@ def test_an_error_status_is_refused(run: Run, server: Hub) -> None:
     assert_refused(run, match="503")
 
 
+@pytest.mark.parametrize(
+    ("raw", "failure"),
+    [
+        (b"not HTTP at all\r\n\r\n", "BadStatusLine"),
+        # A connection cut inside a part of the body.
+        (
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\nabc",
+            "IncompleteRead",
+        ),
+    ],
+    ids=["status-line", "part"],
+)
+def test_a_connection_that_breaks_is_refused(
+    run: Run, server: Hub, raw: bytes, failure: str
+) -> None:
+    server.served[path_of("model.safetensors")] = Served(raw=raw)
+
+    assert_refused(run, match=failure)
+
+
 def test_a_run_after_a_failure_keeps_what_was_checked(run: Run, server: Hub) -> None:
     server.served[path_of("model.safetensors")] = Served(status=503)
     with pytest.raises(WeightsError):

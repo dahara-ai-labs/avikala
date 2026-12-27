@@ -31,6 +31,9 @@ class Served:
     declared: int | None = None
     """The ``Content-Length`` it claims, when the connection is cut short of it."""
 
+    raw: bytes | None = None
+    """Written as it is, in place of an answer."""
+
 
 @dataclass
 class Hub:
@@ -126,6 +129,10 @@ def hub(directory: Path) -> Generator[Hub]:
             if state.watch is not None:
                 state.seen.append(state.watch())
             served = state.served.get(self.path, Served(status=404))
+            if served.raw is not None:
+                self.wfile.write(served.raw)
+                self.close_connection = True
+                return
             self.send_response(served.status)
             if served.location is not None:
                 self.send_header("Location", served.location)
