@@ -712,3 +712,17 @@ def test_a_break_across_such_a_row_is_not_marked(between: list[str], why: Why) -
     )
 
     assert why in whys(report)
+
+
+def test_a_row_of_totals_between_lines_is_not_counted_as_a_line() -> None:
+    rows = [
+        OPENING,
+        day(1, "a", "10.00", "90.00"),
+        day(2, "b", "20.00", "70.00"),
+        ["", "Total so far", "30.00", "", ""],
+        day(3, "c", "5.00", "65.00"),
+    ]
+
+    said = summary_lines(check(table([HEADINGS, *rows])))
+
+    assert said[0].startswith("statement: 3 lines, ")

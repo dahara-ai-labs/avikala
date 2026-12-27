@@ -345,7 +345,7 @@ class _Checker:
                 made.answer,
                 tuple(sorted(line.number for line in made.segment.lines)),
                 (column + 1,),
-                lines=len(made.segment.lines),
+                lines=_line_count(made),
                 stated=_shown(end, made.outcome.after, proof),
                 worked_out=None
                 if made.answer is Answer.NOT_JUDGED
@@ -821,6 +821,13 @@ def _judgement(
     if segment.has_doubt:
         return unjudged(Why.TOTAL_ROW)
     return _Judgement(segment, outcome, Answer.DOES_NOT_HOLD)
+
+
+def _line_count(made: _Judgement) -> int:
+    """The lines a segment covers: not a row that its balances show to be a
+    total."""
+    total = made.answer is Answer.HOLDS and not made.outcome.with_doubtful
+    return sum(not (total and line.doubtful) for line in made.segment.lines)
 
 
 def _counted(sheet: Sheet, judged: Sequence[_Judgement]) -> tuple[list[Row], bool]:
