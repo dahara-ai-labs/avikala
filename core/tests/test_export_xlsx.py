@@ -1156,3 +1156,16 @@ def test_lone_brackets_are_not_written_as_negative_numbers() -> None:
         "(2)",
         "(2024)",
     ]
+
+
+@pytest.mark.parametrize(
+    "markup", ["1,200<sup>2</sup>", "<s>850.00</s> 900.00", "$1,200^{2}$"]
+)
+def test_a_raised_or_struck_out_figure_never_makes_a_number(markup: str) -> None:
+    # As a recogniser writes it, so not escaped as ``html`` does (issue #319).
+    text = f"<table><tr><th>Value</th></tr><tr><td>{markup}</td></tr></table>"
+
+    sheets = book(of_tables(text))
+
+    assert isinstance(sheets["Table 1"].value("A2"), str)
+    assert listed(sheets["As read"]) == []
