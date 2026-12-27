@@ -324,12 +324,16 @@ def test_a_cell_is_chosen_by_pointer_and_its_row_tied_to_the_table_s_box(
     numbers = _ribbon(page)
     assert any(abs(one - top) < 1 for one in numbers), (top, numbers)
     assert any(abs(one - bottom) < 1 for one in numbers), (bottom, numbers)
-    box = page.locator(".boxes g.chosen rect.hit").bounding_box()
+    read = json.loads((SAMPLES / "report/pages/1.json").read_text("utf-8"))
+    [(_, y0, _, y1)] = [
+        one["box"] for one in read["elements"] if one["type"] == "table"
+    ]
+    sheet = page.locator('.paper[data-page="1"]').bounding_box()
     over = page.locator(".bands .now .over").bounding_box()
-    assert box
+    assert sheet
     assert over
-    assert over["y"] == pytest.approx(box["y"], abs=1.5)
-    assert over["height"] == pytest.approx(box["height"], abs=1.5)
+    assert over["y"] == pytest.approx(sheet["y"] + y0 * sheet["height"], abs=1.5)
+    assert over["height"] == pytest.approx((y1 - y0) * sheet["height"], abs=1.5)
     # A click beside the cells, on the part, leaves no cell chosen.
     page.locator(part(page, 1, 2)).click()
     expect(page.locator("td.current")).to_have_count(0)
