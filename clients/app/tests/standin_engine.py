@@ -91,9 +91,11 @@ class Engine:
         with self.changed:
             self.answered += 1
             last = self.answered == self.options.die_after
+            self.changed.notify_all()
         if last:
-            # As an engine that crashes: what was asked of it next is refused.
-            threading.Timer(0.05, os._exit, (0,)).start()
+            # As an engine that crashes, once the answer has left: what it is
+            # asked next is refused.
+            os._exit(0)
 
 
 def serve(options: argparse.Namespace) -> None:
@@ -167,6 +169,7 @@ def serve(options: argparse.Namespace) -> None:
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1},
                 },
             )
+            self.wfile.flush()
             engine.answered_one()
 
     server = ThreadingHTTPServer(("127.0.0.1", options.port), Handler)

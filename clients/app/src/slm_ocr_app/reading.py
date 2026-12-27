@@ -37,8 +37,6 @@ if TYPE_CHECKING:
 
 COMMAND = (sys.executable, "-m", "slm_ocr_app.reading")
 
-# How many parts in a row fail before the engine is asked whether it is there.
-_FAILED_IN_A_ROW = 3
 # How long one question to the engine may take.
 _ANSWERS_WITHIN = 10.0
 # How long an engine on this computer that is still loading its model is waited
@@ -397,35 +395,31 @@ async def _ready(config: PipelineConfig, request: Asked) -> None:
 
 @dataclass
 class _Watch:
-    """The parse's observer: it tells each event on, and notices where part after
-    part fails, as when the engine has stopped. What it does returns at once."""
+    """The parse's observer: it tells each event on, and where a part fails has
+    the engine asked whether it is still there. What it does returns at once."""
 
     say: Say
-    failed_in_a_row: int = 0
 
     def __post_init__(self) -> None:
         self.look = asyncio.Event()
 
     def __call__(self, event: "ParseEvent") -> None:
         told = _told(event)
-        self.say(told.model_dump_json(exclude_none=True).encode())
-        if not isinstance(told, ElementRead):
-            return
-        if told.element.status is ElementStatus.FAILED:
-            self.failed_in_a_row += 1
-            if self.failed_in_a_row >= _FAILED_IN_A_ROW:
-                self.look.set()
-        elif told.element.text:  # Something was read, not only left unsent.
-            self.failed_in_a_row = 0
+        self.say(told.model_dump_json().encode())
+        if (
+            isinstance(told, ElementRead)
+            and told.element.status is ElementStatus.FAILED
+        ):
+            self.look.set()
 
     async def engine_gone(self, client: EngineClient) -> None:
-        """Return once parts fail and the engine does not answer."""
+        """Return once a part has failed and the engine does not answer. Without
+        this every part after it would be tried, and tried again."""
         while True:
             await self.look.wait()
             self.look.clear()
             if not await _answers(client):
                 return
-            self.failed_in_a_row = 0
 
 
 def _told(event: "ParseEvent") -> "Opened | LaidOut | ElementRead | PageRead":
@@ -533,7 +527,7 @@ def main() -> None:
         except Exception as error:
             # By its type alone: a message may hold what the document holds.
             told = Failed(why="fault", detail=type(error).__name__)
-        say(told.model_dump_json(exclude_none=True).encode())
+        say(told.model_dump_json().encode())
 
 
 if __name__ == "__main__":

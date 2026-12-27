@@ -96,6 +96,23 @@ def test_it_tells_the_parse_as_it_goes_and_then_the_result(tmp_path: Path) -> No
     assert end.report.retries == 0
 
 
+def test_a_single_stage_reading_is_told_to_its_result(tmp_path: Path) -> None:
+    """A page read whole, with no layout model: its report names none."""
+    with standin_engine() as engine:
+        told = _read(
+            tmp_path,
+            TEXT_PAGE.read_bytes(),
+            engine.url,
+            flags={"--shape": "single-stage"},
+        )
+
+    end = told[-1]
+    assert isinstance(end, reading.Finished), end
+    assert end.result is None  # Its one part is the one that is cut off.
+    assert end.report.layout_model_revision is None
+    assert _kinds(told) == ["opened", "laid_out", "element", "page", "finished"]
+
+
 @pytest.mark.usefixtures("layout_weights")
 def test_the_engine_is_sent_its_headers_and_the_profile_s_model(
     tmp_path: Path,
