@@ -171,9 +171,9 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 
 **Goal.** Know, by fair tests, where a small **decision** makes the reader better, and build only those that do.
 
-**Scope.** Typed questions about a page, a region or a table, each answered by a plain rule, by a small decision model on one's own machine, or by both: the kind of document and table, a table that goes on over the page, a title or a running header, text that is garbled, the script, whether a reading is right. A test bench with set-up and test parts, cut-offs chosen with a guarantee, and bars fixed in advance. A **cascade** that reads again only what is doubtful, if a perfect choice between recognisers would win enough to be worth trying. An ablation study. Then the winners, in the pipeline. The number does not give the order: milestone 15 comes before milestone 13.
+**Scope.** Typed questions about a page, a region or a table, each answered by a plain rule, by a small decision model on one's own machine, or by both: the kind of document and table, a table that goes on over the page, a title or a running header, text that is garbled, the script, whether a reading is right. A test bench that chooses, calibrates and tests on separate parts, cut-offs chosen with a guarantee, and bars fixed in advance. A **cascade** that reads again only what is doubtful, if a perfect choice between recognisers would win enough to be worth trying. An ablation study. Then the winners, in the pipeline. The number does not give the order: milestone 15 comes before milestone 13.
 
-**Exit evidence.** For every decision tried, the rule and the best model on data not used to set them up, with intervals, the share confidently wrong and the time; the ablation table; with no decision model set, requests and results byte-identical to before. Evidence that a part does not help closes that part.
+**Exit evidence.** For every decision tried, the rule and the best model on data not used to set them up, with intervals, the share confidently wrong and the time; the ablation table; with no decision switched on, requests and results byte-identical to before. Evidence that a part does not help closes that part.
 
 ---
 

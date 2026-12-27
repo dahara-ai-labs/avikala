@@ -72,6 +72,10 @@ _Avoid_: classification, prediction, judgement
 What answers a decision: a plain rule, a decision model, or one after the other.
 _Avoid_: classifier, judge, agent, router
 
+**Decision model**:
+A small model that answers typed questions about text or pictures with a probability for each answer, in one pass, and writes no text.
+_Avoid_: classifier, LLM judge, reward model
+
 **Cascade**:
 Recognition in two steps: one recogniser reads everything, and a second, different one reads again only the regions that a decision calls doubtful.
 _Avoid_: fallback, ensemble, retry (reading again after a failure)
@@ -95,7 +99,7 @@ What depends on which recogniser is used: its prompts, sampling fields, crop geo
 _Avoid_: preset, model config, settings
 
 **Engine**:
-An inference server that hosts a recogniser behind an OpenAI-compatible API.
+An inference server that hosts a recogniser behind an OpenAI-compatible API, or a decision model behind an API for typed questions.
 _Avoid_: server, backend, runtime
 
 **Simulator**:
