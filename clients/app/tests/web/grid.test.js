@@ -10,6 +10,7 @@ import {
   isFigure,
   layout,
   move,
+  windowed,
 } from "../../src/slm_ocr_app/web/table/grid.js";
 
 /** @param {number} row @param {number} column @param {string} text */
@@ -161,4 +162,35 @@ test("the arrows go from cell to cell, past what a cell covers", () => {
   assert.deepEqual(go(2, 2, "Home", true), { row: 1, column: 1 });
   assert.deepEqual(go(1, 1, "End", true), { row: 3, column: 3 });
   assert.equal(go(1, 1, "a"), null);
+});
+
+test("a table shown in part keeps its headings, and what reaches into its rows", () => {
+  const { rows } = layout({
+    rows: 6,
+    columns: 2,
+    header_rows: 1,
+    cells: [
+      { row: 1, column: 1, text: "Date", header: true },
+      { row: 1, column: 2, text: "Entry", header: true },
+      { row: 2, column: 1, text: "March", row_span: 3 },
+      { row: 2, column: 2, text: "Rent" },
+      { row: 3, column: 2, text: "Water" },
+      { row: 4, column: 2, text: "Wages" },
+      { row: 5, column: 1, text: "April", row_span: 2 },
+      { row: 5, column: 2, text: "Paper" },
+      { row: 6, column: 2, text: "Ink" },
+    ],
+  });
+
+  const shown = windowed(rows, 1, { from: 3, to: 5 });
+
+  assert.deepEqual(
+    shown.map((row) => [row.number, row.places.map((p) => `${p.text}:${p.rowSpan}`)]),
+    [
+      [1, ["Date:1", "Entry:1"]],
+      [3, ["March:2", "Water:1"]],
+      [4, ["Wages:1"]],
+      [5, ["April:1", "Paper:1"]],
+    ],
+  );
 });

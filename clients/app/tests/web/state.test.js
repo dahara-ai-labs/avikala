@@ -171,26 +171,39 @@ test("where a check could not run, that is said first", () => {
   assert.equal(head, "Not everything was checked");
   assert.equal(
     text,
-    "What was checked: every part was read. Not checked: shape and stated totals of tables. The page was read whole.",
+    "Not checked: shape and stated totals of tables. The page was read whole. What was checked: every part was read.",
   );
 });
 
-test("parts that were not read are counted in words", () => {
-  assert.equal(verdict(read({ failed: 1 })).head, "One part was not read");
-  const three = verdict(read({ failed: 3 }));
-  assert.equal(three.head, "Three parts were not read");
-  assert.equal(three.first, true);
+test("places to look at are counted in words, and told by kind", () => {
+  const one = verdict(read({ failed: 1 }));
+  assert.equal(one.head, "One place needs a look");
+  assert.equal(one.text, "1 not read.");
+  assert.equal(one.first, true);
+
+  const four = verdict(read({ failed: 1, doubtful: 1, does_not_add_up: 2 }));
+  assert.equal(four.head, "Four places need a look");
+  assert.equal(four.text, "1 not read, 2 that do not add up, 1 doubtful.");
 });
 
-test("what could not be judged is not counted as a place to look at", () => {
-  assert.equal(verdict(read({ could_not_be_judged: 2 })).head, "No problem found");
+test("with places to look at, a check that could not run is still said first", () => {
+  const found = verdict(read({ doubtful: 2 }, [READ, NOT_RUN]));
+
+  assert.equal(found.head, "Two places need a look");
+  assert.equal(
+    found.text,
+    "Not everything was checked: shape and stated totals of tables. The page was read whole. 2 doubtful.",
+  );
 });
 
-test("marks that are not drawn yet are counted and said to be so", () => {
-  const found = verdict(read({ failed: 1, doubtful: 1, does_not_add_up: 2 }));
+test("what could not be judged is said, and is not counted as a place to look at", () => {
+  const found = verdict(read({ could_not_be_judged: 2 }));
+  assert.equal(found.head, "No problem found");
+  assert.match(found.text, /2 places could not be judged\.$/);
+  assert.equal(found.first, false);
 
-  assert.equal(found.head, "Four places need a look");
-  assert.match(found.text, /not yet/);
+  const marked = verdict(read({ doubtful: 1, could_not_be_judged: 1 }));
+  assert.equal(marked.text, "1 doubtful. 1 place could not be judged.");
 });
 
 test("a document of the list says where it stands", () => {

@@ -1,0 +1,328 @@
+// The view "One at a time" (DESIGN.md): the places that need a look as a list of
+// contents, and the one at hand as a headline, with the page's own picture above
+// what was read right below it.
+
+import { hint, placeCrop, walk } from "../dock.js";
+import { place } from "../places.js";
+import { icon, sign } from "../signs.js";
+import { verdict } from "../state.js";
+import { tableView } from "../table/table.js";
+import { budget, cutText, told as number } from "../text/limits.js";
+import { marked } from "../text/marked.js";
+import { content, tableMarks } from "../text/text.js";
+import { html, nothing } from "../vendor/lit-html/lit-html.js";
+import { expectation, kindOf, places, WORDS } from "./model.js";
+import { headline, notChecked } from "./overview.js";
+import { what, where } from "./where.js";
+
+/** @typedef {import("./desk.js").Desk} Desk */
+/** @typedef {import("./model.js").Mark} Mark */
+/** @typedef {import("./model.js").Target} Target */
+/** @typedef {import("../types.js").Element} Element */
+/** @typedef {import("../types.js").Finding} Finding */
+
+// The list of contents draws this many places at a time.
+const LISTED = 100;
+// The rows of a table that are shown below the page: the marked one, with one
+// above and one below.
+const AROUND = 3;
+
+/**
+ * @typedef {object} Told
+ * @property {Desk} desk
+ * @property {number | undefined} at Which of the document's places is at hand.
+ * @property {number} total How many are stepped through.
+ * @property {Target | null} target Where the mark at hand stands.
+ * @property {Element | null} element The part it stands on.
+ * @property {Mark[]} marks Those of that part.
+ * @property {boolean} whole Whether the whole page is shown.
+ * @property {() => void} toggleWhole
+ * @property {boolean} pictured Whether the pages' pictures can be shown.
+ * @property {string} problem Why they cannot, in words.
+ */
+
+/** @param {Desk} desk @param {Finding} finding @param {boolean} same Whether the
+ * one before it is of the same page. */
+function entry(desk, finding, same) {
+  const kind = kindOf(finding);
+  const now = desk.current?.id === finding.id;
+  const name = what(finding, desk.read(finding.page));
+  return html`<li><button type="button" class=${now ? "field" : ""}
+    aria-current=${now ? "step" : nothing} data-kind=${now ? kind : nothing}
+    @click=${() => desk.go(finding)}>
+    <span class="folio"><span class="away">Page </span><span
+      class=${same ? "away" : ""}>${finding.page}</span></span>
+    <span class="what"><strong>${WORDS[kind]}</strong>
+      <span class="short" dir="auto">${name ? marked(name) : ""}</span></span>
+    ${sign(kind)}
+  </button></li>`;
+}
+
+/** @param {Desk} desk @param {Finding[]} list */
+function contents(desk, list) {
+  const here = list.findIndex((one) => one.id === desk.current?.id);
+  const start = Math.max(0, Math.floor(Math.max(0, here) / LISTED) * LISTED);
+  const shown = list.slice(start, start + LISTED);
+  const after = list.length - start - shown.length;
+  const jump = (/** @type {Finding} */ to, /** @type {string} */ words) =>
+    html`<p class="elsewhere"><button class="button plain" type="button"
+      @click=${() => desk.go(to)}>${words}</button></p>`;
+  const unjudged = desk.document.findings.could_not_be_judged;
+  return html`<nav class="contents" aria-label="Places to look at">
+    ${start ? jump(list[start - 1], `${number(start)} places before`) : nothing}
+    <ol>${shown.map((finding, at) =>
+      entry(desk, finding, at > 0 && shown[at - 1].page === finding.page),
+    )}</ol>
+    ${after > 0 ? jump(list[start + LISTED], `${number(after)} places after`) : nothing}
+    ${
+      desk.complete
+        ? nothing
+        : html`<p class="elsewhere quiet" role="status">Some pages have not arrived yet.</p>`
+    }
+    ${
+      unjudged
+        ? html`<label class="toggle elsewhere">
+          <input type="checkbox" .checked=${desk.unjudged}
+            @change=${(/** @type {Event} */ event) =>
+              desk.setUnjudged(
+                /** @type {HTMLInputElement} */ (event.currentTarget).checked,
+              )} />
+          Also ${unjudged === 1 ? "the one that" : `the ${number(unjudged)} that`} could not
+          be judged</label>`
+        : nothing
+    }
+  </nav>`;
+}
+
+/** Nothing to go through: what can be said, and first what was not checked.
+ * @param {Desk} desk */
+function end(desk) {
+  const { head, text } = verdict(desk.document);
+  const unjudged = desk.document.findings.could_not_be_judged;
+  return html`<div class="end">
+    ${headline(head)}
+    <p dir="auto">${marked(text)}</p>
+    <div class="acts">
+      <a class="button" href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
+      ${
+        unjudged
+          ? html`<button class="button plain" type="button"
+            @click=${() => desk.setUnjudged(true)}>Go through what could not be judged</button>`
+          : nothing
+      }
+    </div>
+  </div>`;
+}
+
+/** The rows of a table that are shown below the page: those around the marked one.
+ * @param {import("../types.js").Table} table @param {number} row */
+function around(table, row) {
+  const first = table.header_rows + 1;
+  const from = Math.max(first, Math.min(row - 1, table.rows - AROUND + 1));
+  return { from, to: from + AROUND - 1 };
+}
+
+/** The block of the part that the mark is on, if it is a table.
+ * @param {Told} told */
+export function markedTable({ element, target }) {
+  const block = element?.blocks[(target?.block ?? 0) - 1];
+  return block?.kind === "table" ? block.table : undefined;
+}
+
+/** What was read at the place of the mark. @param {Told} told */
+function reading(told) {
+  const { element, target, marks, desk, pictured } = told;
+  if (!element) {
+    return html`<p class="quiet">${
+      target?.why === "undrawn"
+        ? "What was read there is not drawn, as the page is very large. The result holds it."
+        : "This is about the page as a whole. Look at the page above."
+    }</p>`;
+  }
+  const table = markedTable(told);
+  if (table && target?.block !== undefined) {
+    const block = target.block;
+    return tableView(
+      table,
+      {
+        cell: null,
+        stop: false,
+        choose: () => {},
+        leave: () => {},
+        marks: tableMarks(marks, block),
+        ...(target.row === undefined ? {} : { rows: around(table, target.row) }),
+      },
+      budget(),
+    );
+  }
+  return content(
+    {
+      element,
+      spent: budget(),
+      marks: [],
+      current: null,
+      flag: () => {},
+      table: () => ({ cell: null, stop: false, choose: () => {}, leave: () => {} }),
+    },
+    desk.current?.page ?? 1,
+    pictured,
+    target?.block,
+  );
+}
+
+/** A picture of a part, or of the page, put in its place once drawn. */
+const crop = (/** @type {string} */ name, /** @type {string} */ label) =>
+  html`<div class=${name} aria-hidden=${label ? nothing : "true"}>
+    <div class="crop"><img alt=${label} hidden /></div>
+  </div>`;
+
+/** The page's picture above what was read: the part, or the page as a whole.
+ * @param {Told} told */
+function evidence(told) {
+  const { element, desk, whole, pictured, problem } = told;
+  if (!pictured) return html`<p class="quiet">${problem}</p>`;
+  if (whole || !element || element.whole_page)
+    return html`<img class="sheet-picture" alt=${`Page ${desk.current?.page} of the document`} hidden />`;
+  const table = markedTable(told);
+  const [x0, , x1] = element.box;
+  const broad = x1 - x0 > 0.6;
+  return html`${table?.header_rows ? crop("heads", "") : nothing}
+    ${crop("half left", "This part of the page")} ${broad ? crop("half right", "") : nothing}`;
+}
+
+/** @param {Told & { desk: Desk & { current: Finding } }} told */
+function story(told) {
+  const { desk, at, total, element, target, whole, toggleWhole } = told;
+  const finding = desk.current;
+  const kind = kindOf(finding);
+  const expected = expectation(finding);
+  const table = markedTable(told);
+  const notes = [
+    target?.why === "no_part"
+      ? "The part that this names is not among those of the page."
+      : "",
+    target?.why === "no_row" || target?.why === "no_block"
+      ? "The exact place that this names is not there, so the mark stands on more of the part."
+      : "",
+    element?.whole_page
+      ? "This page was read in one go, so where this stands on it is not known."
+      : "",
+    kind === "could_not_be_judged" ? "Nothing is claimed about this." : "",
+  ].filter(Boolean);
+  return html`${notChecked(desk.document.checks)}
+    <header class="field" data-kind=${kind}>
+      <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${WORDS[kind]}</h2></div>
+      <p class="where" dir="auto">${marked(where(finding, desk.read(finding.page)))}</p>
+      <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
+      ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
+      ${notes.map((note) => html`<p class="note">${note}</p>`)}
+      ${walk(desk, at, total)}
+    </header>
+    <section class="half-page">
+      <div class="label">
+        <h3>On the page</h3>
+        ${
+          element && !element.whole_page
+            ? html`<button class="button plain" type="button" @click=${toggleWhole}>
+              ${icon(whole ? "smaller" : "larger")} ${whole ? "This part" : "Whole page"}
+              ${hint(desk, "Z")}</button>`
+            : nothing
+        }
+      </div>
+      <div class=${`evidence${table && !whole ? " tabled" : ""}${element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
+        tabindex="0" role="region" aria-label="The page, scroll for more">${evidence(told)}</div>
+    </section>
+    <section class="half-text">
+      <div class="label"><h3>As it was read</h3></div>
+      <div class="reading read">${reading(told)}</div>
+    </section>
+    <footer>
+      ${
+        total > 1
+          ? html`<button class="button main" type="button" @click=${() => desk.step(1)}>
+            Next mark ${hint(desk, "J")}</button>`
+          : nothing
+      }
+      <a class=${total > 1 ? "button plain" : "button main"} href=${desk.href("side")}>
+        See it side by side ${hint(desk, "V")}</a>
+      <div class="place" data-place="actions">${place("actions", told, desk)}</div>
+    </footer>`;
+}
+
+/** @param {Told} told */
+export function oneView(told) {
+  const { desk } = told;
+  const list = places(desk.findings, desk.unjudged);
+  const current = desk.current;
+  return html`<div class=${list.length || current ? "sheet" : "sheet alone"}>
+    ${list.length || current ? contents(desk, list) : nothing}
+    <main class="stage" tabindex="-1">
+      ${
+        current
+          ? story({ ...told, desk: { ...desk, current } })
+          : told.total
+            ? html`<p class="end" role="status">Opening.</p>`
+            : end(desk)
+      }
+    </main>
+  </div>`;
+}
+
+/**
+ * Put the pictures of a drawn view in their places, and bring the marked row into
+ * sight: where a row stands on the page is not known, so its share of the table's
+ * height is where the picture is scrolled to, and no more.
+ *
+ * @param {HTMLElement} stage
+ * @param {Told} told
+ * @param {{ width: number, height: number }} page
+ * @param {(image: HTMLImageElement, wide: number) => void} want
+ */
+export function arrangeOne(stage, told, page, want) {
+  const holder = /** @type {HTMLElement | null} */ (stage.querySelector(".evidence"));
+  if (!holder) return;
+  const images = [...holder.querySelectorAll("img")];
+  if (!images.length) return;
+  const element = told.element;
+  const sheet = holder.querySelector(".sheet-picture");
+  if (sheet || !element) {
+    holder.style.removeProperty("height");
+    holder.scrollTop = 0;
+    for (const image of images) want(image, holder.clientWidth * devicePixelRatio);
+    return;
+  }
+  const [x0, y0, x1, y1] = element.box;
+  const table = markedTable(told);
+  for (const image of images) {
+    const heads = image.closest(".heads");
+    const share = table ? (table.header_rows / table.rows) * (y1 - y0) : 0;
+    placeCrop(image, heads ? [x0, y0, x1, y0 + share] : element.box, page);
+    want(image, (holder.clientWidth / (x1 - x0)) * devicePixelRatio);
+  }
+  const row = told.target?.row;
+  const halves = /** @type {HTMLElement[]} */ ([...holder.querySelectorAll(".half")]);
+  holder.style.removeProperty("height");
+  for (const half of halves) half.style.removeProperty("height");
+  const cropped = /** @type {HTMLElement | null} */ (
+    holder.querySelector(".half.left .crop")
+  );
+  if (!table || row === undefined || !cropped) {
+    holder.scrollTop = 0;
+    return;
+  }
+  const line = cropped.offsetHeight / table.rows;
+  if (holder.classList.contains("broad") && matchMedia("(max-width: 899px)").matches) {
+    // Each half shows the row with one above and one below.
+    for (const half of halves) {
+      half.style.setProperty("height", `${Math.ceil(line * 3)}px`);
+      half.scrollTop = Math.max(0, (row - 2) * line);
+    }
+    return;
+  }
+  // The headings, and the row with as many above and below as the window has room
+  // for, in whole rows.
+  const heads = table.header_rows;
+  const around = matchMedia("(min-height: 1000px)").matches ? 2 : 1;
+  holder.style.setProperty("height", `${Math.ceil(line * (heads + 2 * around + 1))}px`);
+  holder.scrollTop = Math.max(0, (row - 1 - heads - around) * line);
+}

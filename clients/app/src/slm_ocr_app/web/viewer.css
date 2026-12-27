@@ -74,6 +74,7 @@
 .desk {
   --share: 50;
   grid-row: -2 / -1;
+  grid-column: 1;
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -223,10 +224,6 @@
   }
 }
 
-.overview {
-  display: contents;
-}
-
 .dock {
   grid-area: 2 / 4 / 3 / 5;
   position: relative;
@@ -307,6 +304,11 @@
     max-height: 116px;
     margin-top: 14px;
     background: #fff;
+  }
+
+  .half {
+    max-height: 116px;
+    overflow: hidden;
   }
 
   .half.right {

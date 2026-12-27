@@ -1,0 +1,36 @@
+// What the parts about marks are given of the document view, to show it and to act
+// in it. The view keeps the state; they hold none.
+
+/** @typedef {import("../types.js").DocumentShape} DocumentShape */
+/** @typedef {import("../types.js").Finding} Finding */
+/** @typedef {import("../types.js").FindingKind} FindingKind */
+/** @typedef {import("../types.js").PageShape} PageShape */
+
+/**
+ * @typedef {"side" | "one"} View
+ *
+ * @typedef {object} Desk
+ * @property {DocumentShape} document
+ * @property {View} view
+ * @property {(view: View) => string} href The address of a view of this document.
+ * @property {Finding[]} findings All that has arrived, in order.
+ * @property {boolean} complete Whether every page's findings have arrived.
+ * @property {Finding | null} current The mark at hand.
+ * @property {(number: number) => PageShape | undefined} read A page, once here.
+ * @property {(finding: Finding) => void} go To a mark, with the focus on it.
+ * @property {(by: 1 | -1) => void} step To the mark after, or before.
+ * @property {(number: number) => void} goToPage
+ * @property {boolean} letters Whether single letters are keys (WCAG 2.1.4).
+ * @property {(on: boolean) => void} setLetters
+ * @property {boolean} unjudged Whether what could not be judged is stepped through.
+ * @property {(on: boolean) => void} setUnjudged
+ * @property {boolean} listing Whether what was found is shown as a list.
+ * @property {(open: boolean) => void} list
+ * @property {FindingKind | null} only The one kind the list is narrowed to.
+ * @property {(kind: FindingKind | null) => void} narrow
+ * @property {number} listed How many places the list draws.
+ * @property {() => void} more
+ * @property {() => void} showKeys
+ */
+
+export {};

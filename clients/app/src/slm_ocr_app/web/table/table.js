@@ -5,6 +5,8 @@
 // A cell is found by its block and its row and column (`cellNode`, `rowNode`), for
 // the marks and corrections that later tasks put there.
 
+import { KINDS, WORDS } from "../marks/model.js";
+import { sign } from "../signs.js";
 import { cutText, LIMITS, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -15,6 +17,7 @@ import {
   layout,
   MOST_PLACES,
   move,
+  windowed,
 } from "./grid.js";
 
 /** @typedef {import("../types.js").Table} Table */
@@ -28,7 +31,73 @@ import {
  * @property {boolean} stop Whether Tab reaches a cell of it.
  * @property {(at: At, from: "click" | "key") => void} choose
  * @property {() => void} leave Back from a cell to its part.
+ * @property {Marked} [marks] What a check says of its cells and rows.
+ * @property {{ from: number, to: number }} [rows] Only these rows below the
+ *   headings, where it is shown in part.
  */
+
+/**
+ * @typedef {import("../types.js").FindingKind} FindingKind
+ *
+ * @typedef {object} Marked
+ * @property {{ row: number, column: number, kind: FindingKind }[]} cells
+ * @property {{ row: number, kind: FindingKind, gap: boolean }[]} rows Those named
+ *   by a mark, whether it names their cells or not; `gap` where a row may be
+ *   missing above.
+ */
+
+/** The more pressing of two meanings. @param {FindingKind | undefined} held
+ * @param {FindingKind} next */
+const pressing = (held, next) =>
+  held && KINDS.indexOf(held) <= KINDS.indexOf(next) ? held : next;
+
+/**
+ * The marks of a table by the place each is drawn at, and by row; how many stand
+ * on rows that are not drawn.
+ *
+ * @param {Marked | undefined} marks
+ * @param {Row[]} rows Those drawn.
+ * @param {Row[]} all Every row from the first, of which those drawn are part.
+ */
+function onPlaces(marks, rows, all) {
+  /** @type {Map<Place, FindingKind>} */
+  const cells = new Map();
+  /** @type {Map<number, FindingKind>} */
+  const lines = new Map();
+  /** @type {Set<number>} */
+  const gaps = new Set();
+  /** @type {Set<number>} */
+  const signed = new Set();
+  const drawn = new Map(rows.map((row) => [row.number, row]));
+  const missed = new Set();
+  for (const { row, column, kind } of marks?.cells ?? []) {
+    const covered = drawn.has(row) ? covering(all, row, column) : undefined;
+    // Where the rows are shown in part, the cell is the one drawn for it: at its
+    // own row, or, if it began above, at the row of the mark.
+    const place =
+      covered &&
+      (drawn.get(covered.row) ?? drawn.get(row))?.places.find(
+        (one) => one.column === covered.column,
+      );
+    if (place) cells.set(place, pressing(cells.get(place), kind));
+    else missed.add(row);
+  }
+  const celled = new Set(marks?.cells.map((one) => one.row));
+  for (const { row, kind, gap } of marks?.rows ?? []) {
+    if (!drawn.has(row)) {
+      missed.add(row);
+      continue;
+    }
+    lines.set(row, pressing(lines.get(row), kind));
+    if (gap) gaps.add(row);
+    // Where no cell of the row is marked, its first says what the row is.
+    if (!celled.has(row)) signed.add(row);
+  }
+  return { cells, lines, gaps, signed, missed: missed.size };
+}
+
+/** @param {FindingKind} kind */
+const said = (kind) => html`${sign(kind)}<span class="away">${WORDS[kind]}: </span>`;
 
 // A letter that is written from right to left.
 const RIGHT_TO_LEFT = /^[\u0591-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
@@ -78,16 +147,24 @@ function words(place) {
  */
 export function tableView(table, choosing, budget) {
   if (budget.places < 1) {
+    const marked = new Set(choosing.marks?.rows.map((one) => one.row));
     return html`<p class="cut-note">A table is not drawn here, as the page holds very
-      many. It is in the result.</p>`;
+      many. It is in the result.${
+        marked.size ? ` Rows of it that are marked: ${told(marked.size)}.` : ""
+      }</p>`;
   }
-  const { rows: all, cut } = layout(table, Math.min(MOST_PLACES, budget.places));
-  const rows = within(all, budget);
-  const left = cut + all.length - rows.length;
+  // Where it is shown in part, the part may lie beyond where a whole one is cut.
+  const { rows: all, cut } = choosing.rows
+    ? layout(table, Number.MAX_SAFE_INTEGER)
+    : layout(table, Math.min(MOST_PLACES, budget.places));
+  const held = choosing.rows ? all : within(all, budget);
+  const left = cut + all.length - held.length;
+  const rows = choosing.rows ? windowed(held, table.header_rows, choosing.rows) : held;
   budget.places -= rows.reduce((sum, row) => sum + row.places.length, 0);
+  const marks = onPlaces(choosing.marks, rows, held);
   const figures = figureColumns(table);
   const current = choosing.cell
-    ? covering(rows, choosing.cell.row, choosing.cell.column)
+    ? covering(held, choosing.cell.row, choosing.cell.column)
     : undefined;
   const stop = choosing.stop ? (current ?? rows[0]?.places[0]) : undefined;
 
@@ -119,20 +196,37 @@ export function tableView(table, choosing, budget) {
     const colspan = place.columnSpan > 1 ? place.columnSpan : nothing;
     const tab = place === stop ? "0" : "-1";
     const chosen = place === current ? "true" : nothing;
+    const kind = marks.cells.get(place);
+    const row = marks.signed.has(place.row) && place.column === 1;
+    const inner = [
+      kind ? said(kind) : nothing,
+      !kind && row
+        ? said(/** @type {FindingKind} */ (marks.lines.get(place.row)))
+        : nothing,
+      words(place),
+    ];
     // A header cell with no words names nothing, and is read as any cell.
     return place.header && place.text
       ? html`<th class=${classes(place)} dir="auto" scope=${place.scope ?? nothing}
           rowspan=${rowspan} colspan=${colspan} tabindex=${tab} aria-current=${chosen}
-          data-row=${place.row} data-column=${place.column}>${words(place)}</th>`
+          data-row=${place.row} data-column=${place.column}
+          data-kind=${kind ?? nothing}>${inner}</th>`
       : html`<td class=${classes(place)} dir="auto" rowspan=${rowspan}
           colspan=${colspan} tabindex=${tab} aria-current=${chosen}
-          data-row=${place.row} data-column=${place.column}>${words(place)}</td>`;
+          data-row=${place.row} data-column=${place.column}
+          data-kind=${kind ?? nothing}>${inner}</td>`;
   };
 
   /** @param {Row} row */
-  const line = (row) =>
-    html`<tr class=${choosing.cell?.row === row.number ? "current-row" : ""}
+  const line = (row) => {
+    const named = [
+      choosing.cell?.row === row.number ? "current-row" : "",
+      marks.gaps.has(row.number) ? "gap" : "",
+    ].filter(Boolean);
+    return html`<tr class=${named.join(" ")}
+      data-kind=${marks.lines.get(row.number) ?? nothing}
       data-row=${row.number}>${row.places.map(cell)}</tr>`;
+  };
 
   /** The cell that an event is about, if it is one of this table's.
    * @param {Event} event */
@@ -187,6 +281,12 @@ export function tableView(table, choosing, budget) {
       </table>
     </div>
     <p class="more" aria-hidden="true">Wider than the text: scroll sideways for the rest.</p>
+    ${
+      left && marks.missed
+        ? html`<p class="cut-note">Rows that are marked and not drawn here:
+          ${told(marks.missed)}.</p>`
+        : nothing
+    }
     ${
       left
         ? html`<p class="cut-note">This table is cut for its size: ${told(left)} more

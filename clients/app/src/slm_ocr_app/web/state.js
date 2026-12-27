@@ -1,6 +1,8 @@
 // What the page knows, and what the app says for it. Nothing here touches the page,
 // so that it can be tested by itself.
 
+import { summary } from "./marks/model.js";
+
 /**
  * `GET /api/state`, as `slm_ocr_app.shapes.State` writes it. A field that does not
  * apply is absent.
@@ -177,6 +179,14 @@ export const places = (counts) =>
 /** @param {string} name */
 const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
 
+/** The checks that could not run, or did not look at all they should have, each
+ * with why. @param {Check[]} checks */
+export const unchecked = (checks) => checks.filter((check) => check.state !== "done");
+
+/** Each of them as a sentence or two. @param {Check[]} missed */
+const notLooked = (missed) =>
+  missed.map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+
 /**
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
@@ -184,39 +194,43 @@ const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
  *
  * @param {{ findings: Counts, checks: Check[] }} document
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
- *   part to show first.
+ *   place to show first.
  */
 export function verdict({ findings, checks }) {
-  const first = findings.failed > 0;
   const count = places(findings);
-  if (count > findings.failed) {
-    const head = `${inWords(count)} ${count === 1 ? "place needs" : "places need"} a look`;
-    const text =
-      "This version of the app does not yet draw the marks on sums and doubtful places.";
-    return { head, text, first };
-  }
+  const missed = unchecked(checks);
+  const unjudged = findings.could_not_be_judged;
+  const judged = unjudged
+    ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged.`
+    : "";
+  const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
   if (count > 0) {
-    const head = `${inWords(count)} ${count === 1 ? "part was" : "parts were"} not read`;
-    const text = `${count === 1 ? "Look at it" : "Look at them"} on the page.`;
-    return { head, text, first };
+    const head = `${inWords(count)} ${count === 1 ? "place needs" : "places need"} a look`;
+    const not = missed.length
+      ? `Not everything was checked: ${notLooked(missed).join(" ")}`
+      : "";
+    return { head, text: join(not, `${summary(findings)}.`, judged), first: true };
   }
   const done = checks.filter((check) => check.state === "done");
-  const missed = checks.filter((check) => check.state !== "done");
-  const looked = `What was checked: ${done.map((check) => lower(check.name)).join("; ")}.`;
+  const looked = done.length
+    ? `What was checked: ${done.map((check) => lower(check.name)).join("; ")}.`
+    : "";
   if (missed.length) {
-    const not = missed.map(
-      (check) => `Not checked: ${lower(check.name)}. ${check.why ?? ""}`,
-    );
+    const not = notLooked(missed).map((said) => `Not checked: ${said}`);
     return {
       head: "Not everything was checked",
-      text: `${looked} ${not.join(" ")}`,
-      first,
+      text: join(...not, looked, judged),
+      first: false,
     };
   }
   return {
     head: "No problem found",
-    text: `${looked} A mistake that these checks cannot see is still possible.`,
-    first,
+    text: join(
+      looked,
+      "A mistake that these checks cannot see is still possible.",
+      judged,
+    ),
+    first: false,
   };
 }
 

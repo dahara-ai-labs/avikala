@@ -1,0 +1,204 @@
+// Everything that was found, as a panel over the text: how many pages, what was
+// found, which pages to look at first, the places by page and by kind, what could not
+// be judged, and what was and was not checked.
+
+import { provide } from "../places.js";
+import { icon, sign } from "../signs.js";
+import { places as counted, inWords, unchecked, verdict } from "../state.js";
+import { cutText, told } from "../text/limits.js";
+import { marked } from "../text/marked.js";
+import { html, nothing } from "../vendor/lit-html/lit-html.js";
+import { KINDS, kindOf, lookFirst, places, summary, WORDS } from "./model.js";
+import { what } from "./where.js";
+
+/** @typedef {import("./desk.js").Desk} Desk */
+/** @typedef {import("../types.js").Finding} Finding */
+
+// The pages named to look at first; the rest are in the list.
+const FIRST = 8;
+
+/** A headline that holds a figure is not set in the display face. @param {string} text */
+export const headline = (text) =>
+  html`<h2 class=${/\d/.test(text) ? "counted" : ""}>${text}</h2>`;
+
+/** @param {Desk} desk */
+function head(desk) {
+  const { pages, findings } = desk.document;
+  if (!counted(findings)) return verdict(desk.document).head;
+  const total = pages.length;
+  if (total === 1) return "One page to look at";
+  const marked = new Set(places(desk.findings).map((one) => one.page)).size;
+  if (!desk.complete) return "Places to look at";
+  return `${inWords(marked)} of ${total} pages to look at`;
+}
+
+/** @param {Desk} desk */
+function tally(desk) {
+  const { pages, findings } = desk.document;
+  const unjudged = findings.could_not_be_judged;
+  const all = [
+    summary(findings),
+    unjudged ? `${unjudged} could not be judged` : "",
+  ].filter(Boolean);
+  const count = `${told(pages.length)} ${pages.length === 1 ? "page" : "pages"}`;
+  return all.length ? `${count}: ${all.join(", ")}.` : `${count}.`;
+}
+
+/**
+ * The checks that could not run, or did not look at all they should have, each
+ * with why.
+ *
+ * @param {import("../types.js").Check[]} checks
+ */
+export function notChecked(checks) {
+  const missed = unchecked(checks);
+  if (!missed.length) return nothing;
+  return html`<div class="unchecked">
+    <h3>Not everything was checked</h3>
+    <ul>${missed.map(
+      (check) => html`<li>${icon("none")}<span>Not checked:
+        ${check.name.charAt(0).toLowerCase() + check.name.slice(1)}.
+        <span dir="auto">${marked(cutText(check.why ?? "", 500).text)}</span></span></li>`,
+    )}</ul>
+  </div>`;
+}
+
+/** A place in the list. @param {Desk} desk @param {Finding} finding */
+function item(desk, finding) {
+  const kind = kindOf(finding);
+  const name = what(finding, desk.read(finding.page));
+  const current = desk.current?.id === finding.id;
+  return html`<li><button class="found-item" type="button"
+    aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
+    ${sign(kind)}<span><strong>${WORDS[kind]}</strong>
+      <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
+      <span class="why" dir="auto">${marked(cutText(finding.reason, 300).text)}</span></span>
+  </button></li>`;
+}
+
+/** The places of these, by page. @param {Desk} desk @param {Finding[]} shown */
+function byPage(desk, shown) {
+  /** @type {Map<number, Finding[]>} */
+  const pages = new Map();
+  for (const one of shown) {
+    const of = pages.get(one.page);
+    if (of) of.push(one);
+    else pages.set(one.page, [one]);
+  }
+  return [...pages].map(
+    ([number, of]) => html`<section><h3>Page ${number}</h3>
+      <ul>${of.map((finding) => item(desk, finding))}</ul></section>`,
+  );
+}
+
+/** @param {Desk} desk */
+function panel(desk) {
+  const { checks, findings } = desk.document;
+  const judged = places(desk.findings);
+  const unjudged = desk.findings.filter((one) => kindOf(one) === "could_not_be_judged");
+  const kinds = KINDS.filter(
+    (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
+  );
+  const only = desk.only && kinds.includes(desk.only) ? desk.only : null;
+  const filtered = only ? judged.filter((one) => kindOf(one) === only) : judged;
+  const shown = filtered.slice(0, desk.listed);
+  const rest = filtered.length - shown.length;
+  const first = lookFirst(desk.findings);
+  const done = checks.filter((check) => check.state === "done");
+  const room = Math.max(0, desk.listed - shown.length);
+  const unjudgedShown = unjudged.slice(0, Math.max(room, 20));
+  return html`<section class="found-panel" aria-label="What was found">
+    <div class="overhead">
+      ${headline(head(desk))}
+      <button class="button plain icon close" type="button" aria-label="Close"
+        @click=${() => desk.list(false)}>${icon("close")}</button>
+    </div>
+    <p>${tally(desk)}</p>
+    ${notChecked(checks)}
+    ${
+      desk.complete
+        ? nothing
+        : html`<p class="quiet" role="status">Some pages have not arrived yet, and what
+          was found on them is not listed.</p>`
+    }
+    ${
+      first.length > 1
+        ? html`<section class="first-pages"><h3>Look first at</h3>
+          <ul>${first.slice(0, FIRST).map(
+            ({
+              page,
+              places: count,
+              kind,
+            }) => html`<li><button class="button" type="button"
+              @click=${() => {
+                const found = desk.findings.find(
+                  (one) => one.page === page && kindOf(one) === kind,
+                );
+                if (found) desk.go(found);
+              }}>${sign(kind)}Page ${page}<span class="quiet">${told(count)}
+                ${count === 1 ? "place" : "places"}</span></button></li>`,
+          )}</ul>
+          ${
+            first.length > FIRST
+              ? html`<p class="quiet">And ${told(first.length - FIRST)} more pages.</p>`
+              : nothing
+          }</section>`
+        : nothing
+    }
+    ${
+      kinds.length > 1
+        ? html`<div class="kinds" role="group" aria-label="Show only">${kinds.map(
+            (kind) => html`<button class="button" type="button"
+              aria-pressed=${String(only === kind)}
+              @click=${() => desk.narrow(only === kind ? null : kind)}>
+              ${sign(kind)}${WORDS[kind]} <span class="quiet">${told(findings[kind])}</span></button>`,
+          )}</div>`
+        : nothing
+    }
+    <div class="listed">${byPage(desk, shown)}</div>
+    ${
+      rest > 0
+        ? html`<p class="more-places"><span class="quiet">${told(rest)} more places are
+          not listed yet.</span>
+          <button class="button" type="button" @click=${desk.more}>Show more</button></p>`
+        : nothing
+    }
+    ${
+      unjudged.length
+        ? html`<section class="unjudged"><h3>Could not be judged</h3>
+          <p class="quiet">Nothing is claimed about these, and they are not among the
+            marks you step through unless you ask.</p>
+          <label class="toggle"><input type="checkbox" .checked=${desk.unjudged}
+            @change=${(/** @type {Event} */ event) =>
+              desk.setUnjudged(
+                /** @type {HTMLInputElement} */ (event.currentTarget).checked,
+              )} />
+            Step through these too</label>
+          <ul>${unjudgedShown.map((finding) => item(desk, finding))}</ul>
+          ${
+            unjudged.length > unjudgedShown.length
+              ? html`<p class="quiet">${told(unjudged.length - unjudgedShown.length)} more
+                are not listed here. <button class="button" type="button"
+                  @click=${desk.more}>Show more</button></p>`
+              : nothing
+          }</section>`
+        : nothing
+    }
+    ${
+      done.length
+        ? html`<section class="checks"><h3>What was checked</h3>
+          <ul>${done.map((check) => html`<li>${icon("check")}<span>${check.name}</span></li>`)}</ul>
+        </section>`
+        : nothing
+    }
+    <p class="quiet small">A mistake that these checks cannot see is still possible, and
+      a sum that fails can be the document's own.</p>
+    <p class="narrow-only"><button class="button" type="button" @click=${desk.showKeys}>
+      ${icon("keys")}Keys</button></p>
+  </section>`;
+}
+
+provide("overview", (_, desk) => {
+  const given = /** @type {Desk} */ (desk);
+  return given.listing ? panel(given) : nothing;
+});

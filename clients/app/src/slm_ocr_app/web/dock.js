@@ -1,26 +1,37 @@
-// The panel below the text: what is chosen and what can be done with it, or, with
-// nothing chosen, what can be said of the document. It never says that anything is
+// The panel below the text: the mark at hand, with its reason and the part of the
+// page it is about; or what is chosen and what can be done with it; or, with nothing
+// chosen, what can be said of the document. It never says that anything is
 // correct.
 
 import { sentence } from "./figure/words.js";
+import { expectation, kindOf, WORDS } from "./marks/model.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
-import { verdict } from "./state.js";
-import { cutText } from "./text/limits.js";
+import { unchecked, verdict } from "./state.js";
+import { cutText, told as number } from "./text/limits.js";
 import { marked } from "./text/marked.js";
 import { nameOf } from "./text/text.js";
 import { html, nothing } from "./vendor/lit-html/lit-html.js";
 
+/** @typedef {import("./marks/desk.js").Desk} Desk */
+/** @typedef {import("./types.js").Element} Element */
+/** @typedef {import("./types.js").Finding} Finding */
+
 /**
  * @typedef {object} Told
- * @property {import("./types.js").DocumentShape} document
+ * @property {Desk} desk
  * @property {{ page: number, at: number, cell?: { row: number, column: number },
- *   element: import("./types.js").Element } | null} chosen
- * @property {boolean} marked Whether a check has a finding about what is chosen.
+ *   element: Element } | null} chosen
+ * @property {import("./marks/model.js").Target | null} target Where the mark at
+ *   hand stands.
+ * @property {string} where Where the mark at hand is, in words.
+ * @property {number | undefined} at Which of the document's places it is, from 1.
+ * @property {number} total How many places are stepped through.
+ * @property {number} marksHere How many marks stand on the part chosen.
  * @property {boolean} larger Whether the page is shown larger than it fits.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
- * @property {() => void} showFirst
+ * @property {() => void} start To the first place of all.
  */
 
 /** A headline. One that holds a figure is not set in the display face, whose 1 looks
@@ -28,17 +39,58 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
 const headline = (text) =>
   html`<h2 class=${/\d/.test(text) ? "counted" : ""}>${text}</h2>`;
 
+/** The key that does what a button does, where letters are keys.
+ * @param {Desk} desk @param {string} key */
+export const hint = (desk, key) =>
+  desk.letters ? html`<kbd aria-hidden="true">${key}</kbd>` : nothing;
+
+/**
+ * The buttons to the mark before and the next, with where one stands among them.
+ *
+ * @param {Desk} desk
+ * @param {number | undefined} at
+ * @param {number} total
+ */
+export function walk(desk, at, total) {
+  if (!total) return nothing;
+  const button = (
+    /** @type {1 | -1} */ by,
+    /** @type {string} */ words,
+    /** @type {string} */ key,
+  ) =>
+    html`<button class="button icon" type="button" aria-label=${words}
+      title=${desk.letters ? `${words} (${key})` : words}
+      @click=${() => desk.step(by)}>${icon(by < 0 ? "left" : "right")}</button>`;
+  return html`<div class="walk" role="group" aria-label="Marks">
+    ${button(-1, "Mark before", "K")}
+    <span class="quiet at">${at ? `${number(at)} of ${number(total)}` : number(total)}</span>
+    ${button(1, "Next mark", "J")}
+  </div>`;
+}
+
 /** @param {Told} told */
-function ofNothing({ document, showFirst }) {
-  const { head, text, first } = verdict(document);
-  return html`<div class="head">${headline(head)}</div>
-    <p>${marked(text)}</p>
+function ofNothing({ desk, total, start }) {
+  const { head, text, first } = verdict(desk.document);
+  const unjudged = desk.document.findings.could_not_be_judged;
+  const seeAll = (/** @type {string} */ words) =>
+    html`<button class="button plain" type="button" @click=${() => desk.list(true)}>
+      ${words}</button>`;
+  return html`<div class="head">${headline(head)}${walk(desk, undefined, total)}</div>
+    <p dir="auto">${marked(text)}${
+      first && desk.letters
+        ? html`<span class="wide-only"> Press J to go from one to the next.</span>`
+        : nothing
+    }</p>
     ${
       first
         ? html`<div class="acts">
-          <button class="button main" type="button" @click=${showFirst}>Show the first</button>
+          <button class="button main" type="button" @click=${start}>
+            Start with the first ${hint(desk, "J")}</button>
+          ${seeAll("See them all")}
         </div>`
-        : nothing
+        : unjudged
+          ? html`<div class="acts">${seeAll("See what could not be judged")}</div>`
+          : nothing
     }`;
 }
 
@@ -60,51 +112,92 @@ function peek([x0, , x1]) {
   </div>`;
 }
 
-/** @param {Told & { chosen: NonNullable<Told["chosen"]> }} told */
-function ofElement({ chosen, marked: checked, larger, pictured, showLarger }) {
-  const { element, page, cell } = chosen;
-  const whole = element.whole_page === true;
-  const zoom = whole
-    ? nothing
-    : html`<button class="button plain" type="button" @click=${showLarger}>
-        ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
-      </button>`;
-  const acts = html`<div class="acts">${zoom}<div class="place" data-place="actions">${place("actions", chosen)}</div></div>`;
-  if (element.status === "failed") {
-    return html`<div class="head">
-        ${sign("failed")}
-        <h2 class="cut">Not read</h2>
-        <span class="quiet">page ${page}</span>
-      </div>
-      <p class="reason" dir="auto">This part could not be read: ${marked(cutText(element.error ?? "", 500).text)}</p>
-      ${pictured && !whole ? peek(element.box) : nothing}
-      ${acts}`;
-  }
-  const said =
-    element.status === "waiting"
-      ? "Not read yet."
-      : whole
-        ? "This page was read in one go, so where this stands on it is not known."
-        : checked
-          ? "A check has something to say about this part. Its marks are not drawn in this version."
-          : element.type === "figure"
-            ? sentence(element)
-            : element.blocks.length === 0
-              ? "Nothing was read here."
-              : "No problem found here.";
-  const where = cell ? `, row ${cell.row}, column ${cell.column}` : "";
+/** @param {Told} told */
+function acts(told) {
+  const { desk, chosen, larger, showLarger } = told;
+  const zoom =
+    !chosen || chosen.element.whole_page
+      ? nothing
+      : html`<button class="button plain" type="button" @click=${showLarger}>
+          ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
+          ${hint(desk, "Z")}</button>`;
+  return html`<div class="acts">${zoom}<div class="place" data-place="actions">${place("actions", chosen, desk)}</div></div>`;
+}
+
+/** What is said where a mark stands less exactly than it names, or where no place on
+ * the page is known. @param {Told} told */
+function notes({ chosen, target }) {
+  const said = [];
+  if (target?.why === "no_part")
+    said.push("The part that this names is not among those of the page.");
+  else if (target?.why === "undrawn")
+    said.push("It is not drawn here, as the page is very large. The result holds it.");
+  else if (target?.why)
+    said.push(
+      "The exact place that this names is not there, so the mark stands on more of the part.",
+    );
+  else if (target?.level === "page") said.push("This is about the page as a whole.");
+  if (chosen?.element.whole_page)
+    said.push("This page was read in one go, so where this stands on it is not known.");
+  return said.map((text) => html`<p class="note">${text}</p>`);
+}
+
+/** @param {Told} told @param {Finding} finding */
+function ofMark(told, finding) {
+  const { desk, chosen, where, at, total, pictured } = told;
+  const kind = kindOf(finding);
+  const expected = expectation(finding);
   return html`<div class="head">
-      <h2>${whole ? "Page" : nameOf(element)}</h2>
-      <span class="quiet">page ${page}${where}</span>
+      ${sign(kind)}
+      <h2 class="cut">${WORDS[kind]}</h2>
+      ${walk(desk, at, total)}
+      <span class="quiet where" dir="auto">${marked(where)}</span>
     </div>
-    <p class="quiet">${said}</p>
-    ${acts}`;
+    <p class="reason" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
+    ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
+    ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
+    ${notes(told)}
+    ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box) : nothing}
+    ${acts(told)}`;
+}
+
+/** What is said of a part that is chosen and has no mark at hand.
+ * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
+function saidOf({ desk, marksHere }, { element, cell }) {
+  if (element.status === "waiting") return "Not read yet.";
+  if (element.status === "failed") return "This part could not be read.";
+  if (element.whole_page)
+    return "This page was read in one go, so where this stands on it is not known.";
+  if (marksHere) {
+    const count = marksHere === 1 ? "1 mark is" : `${number(marksHere)} marks are`;
+    return `This ${cell ? "cell" : "part"} is not marked. ${count} elsewhere in it.`;
+  }
+  if (element.type === "figure") return sentence(element);
+  if (element.blocks.length === 0) return "Nothing was read here.";
+  return unchecked(desk.document.checks).length
+    ? "Not marked. Not everything was checked."
+    : "No problem found here.";
+}
+
+/** @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
+function ofElement(told, chosen) {
+  const { desk, total } = told;
+  const { element, page, cell } = chosen;
+  const named = cell ? `, row ${cell.row}, column ${cell.column}` : "";
+  return html`<div class="head">
+      <h2>${element.whole_page ? "Page" : nameOf(element)}</h2>
+      ${walk(desk, undefined, total)}
+      <span class="quiet where">page ${page}${named}</span>
+    </div>
+    <p class="quiet">${saidOf(told, chosen)}</p>
+    ${acts(told)}`;
 }
 
 /** @param {Told} told */
 export function dockContent(told) {
-  const { chosen } = told;
-  return chosen ? ofElement({ ...told, chosen }) : ofNothing(told);
+  const { desk, chosen } = told;
+  if (desk.current) return ofMark(told, desk.current);
+  return chosen ? ofElement(told, chosen) : ofNothing(told);
 }
 
 /**
