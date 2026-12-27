@@ -225,6 +225,7 @@ function bulleted(element) {
  * @property {(at: number) => void} enter Into the part's first table.
  * @property {(at: number) => void} leave Back from a cell to its part.
  * @property {boolean} pictured Whether the page's picture can be shown.
+ * @property {boolean} away Whether the app is not answering.
  */
 
 /**
@@ -300,7 +301,12 @@ export function pageText(number, total, data, choosing) {
   </h2>`;
   if (!data) {
     return html`${folio}
-      <div class="unread" role="img" aria-label="Not here yet"></div>`;
+      ${
+        choosing.away
+          ? html`<p class="nothing">${icon("minus")} Not loaded: the app is not
+              answering.</p>`
+          : html`<div class="unread" role="img" aria-label="Not here yet"></div>`
+      }`;
   }
   const whole = data.elements.some((element) => element.whole_page);
   const spent = budget();

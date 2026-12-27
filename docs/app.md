@@ -41,6 +41,8 @@ What was read is shown as text, never as markup: [How it is shown](#how-what-was
 
 Nothing of either file is copied or kept: the app reads them where they are. A document or result is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
 
+If the app is stopped, the page it opened says so, keeps what it shows and how far you had come, and says how to go on: start the app again and open the address it prints, which has a new key.
+
 Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They need no engine and no model. An installed package has none; they are in the checkout.
 
 ## How what was read is shown
@@ -58,7 +60,7 @@ What is very large is cut for its size, so that the page keeps answering, and sa
 
 ## The pictures of the pages
 
-The pictures come from the pipeline's own renderer, the code that draws the pages layout detection sees, so that a box of a result lies where it was found, on turned and cropped pages and turned images too. A browser test holds every outline to within 1 CSS pixel of a printed rectangle at 50, 100 and 200 %. Only the pages near the screen hold a picture, at most 12 at once, however long the document is.
+The pictures come from the pipeline's own renderer, the code that draws the pages layout detection sees, so that a box of a result lies where it was found, on turned and cropped pages and turned images too. A browser test holds every outline to within 1 CSS pixel of a printed rectangle at 50, 100 and 200 %. Only the pages near the screen, and the one holding what you chose, have a picture, at most 12 at once, however long the document is. The page on the screen is drawn first, and nothing is drawn for a page you have scrolled past. A page that cannot be drawn says so and offers to try again; where drawing it took too long or ended the process, the app does not try it again unless you ask, so that it cannot hold up the other pages.
 
 A picture is sent as JPEG at quality 90 with full colour resolution, not as PNG. Looked at 200 %, the two cannot be told apart, on a scan or on small print, and on a scan JPEG is several times smaller and many times faster:
 

@@ -63,9 +63,10 @@ function peek([x0, , x1]) {
 function ofElement({ chosen, marked: checked, larger, pictured, showLarger }) {
   const { element, page, cell } = chosen;
   const whole = element.whole_page === true;
-  const zoom = whole
-    ? nothing
-    : html`<button class="button plain" type="button" @click=${showLarger}>
+  const zoom =
+    whole || !pictured
+      ? nothing
+      : html`<button class="button plain" type="button" @click=${showLarger}>
         ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
       </button>`;
   const acts = html`<div class="acts">${zoom}<div class="place" data-place="actions">${place("actions", chosen)}</div></div>`;

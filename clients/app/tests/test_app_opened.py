@@ -227,3 +227,41 @@ def test_no_text_of_a_result_is_quoted_in_its_refusal(tmp_path: Path) -> None:
     _, message = _refused(tmp_path, plain_pages(1), result)
 
     assert "canary" not in message
+
+
+@pytest.mark.parametrize(
+    "name", ["a'canary secret\"", "canary\\'x", "canary's", 'say "canary"']
+)
+@pytest.mark.parametrize("broken", ["twice", "nowhere"])
+def test_no_id_of_a_result_is_quoted_in_its_refusal(
+    tmp_path: Path, name: str, broken: str
+) -> None:
+    """A check of the result as a whole names elements by their IDs, which are
+    the file's."""
+    elements = [element(1, id=name), element(2, id=name)]
+    if broken == "nowhere":
+        elements = [element(1, id=name, page=7)]
+    result = result_of(plain_pages(1), elements)
+
+    code, message = _refused(tmp_path, plain_pages(1), result)
+
+    assert code == "result_invalid"
+    assert ("unique" if broken == "twice" else "not in the document") in message
+    assert "canary" not in message, message
+
+
+def test_a_file_name_that_is_no_text_does_not_stop_the_list(tmp_path: Path) -> None:
+    """On Linux a name can be any bytes, which reach Python as lone surrogates."""
+    named = tmp_path / "scan-\udcff.pdf"
+    result = tmp_path / "result.json"
+    result.write_bytes(result_of(plain_pages(1), []))
+
+    with running(opened=(named, result)) as app:
+        found = _document(app)
+        listed = Documents.model_validate(_json(app, "/api/documents"))
+
+    assert found.name == "scan-\ufffd.pdf"
+    assert listed.documents[0].name == found.name
+    assert len(listed.documents) > 1
+    assert found.error
+    assert found.error.code == "unreadable_document"

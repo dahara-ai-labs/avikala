@@ -333,6 +333,29 @@
   }
 }
 
+/* The app has stopped, or takes this page no more: said across the top, in the
+   ink's own field, for as long as it is so. */
+.app .masthead:has(.lost) {
+  flex-wrap: wrap;
+  padding-top: 12px;
+  row-gap: 8px;
+}
+
+.app .lost {
+  order: 9;
+  flex-basis: calc(100% + 24px);
+  margin: 0 -16px 0 -8px;
+  padding: 10px 16px;
+  background: var(--ink);
+  color: var(--panel);
+  font-weight: 600;
+
+  code {
+    font: 0.92em var(--mono);
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 1240px) {
   .desk {
     grid-template-columns: 0 calc(100% * var(--share) / 100 - 22px) 44px minmax(0, 1fr);

@@ -1,15 +1,23 @@
 """What was read on a page, as blocks (C310): text as data, never as markup."""
 
+import asyncio
 import gc
 import json
 import random
 from collections import Counter
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
-from slm_ocr.result import Result
+from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
+from slm_ocr.pipeline.config import Shape
+from slm_ocr.pipeline.layout import Region
+from slm_ocr.pipeline.parsing import Pipeline
+from slm_ocr.pipeline.recognition import RecognisedText, RegionRef
+from slm_ocr.result import Result, TextFormat
 from slm_ocr_app.content import by_page, page_of, runs, uncollected
 from slm_ocr_app.shapes import MathRun, Page, TextRun
 
@@ -605,3 +613,55 @@ def test_the_collector_is_on_again_only_when_the_last_one_making_objects_is_done
     second.__exit__(None, None, None)
 
     assert gc.isenabled()
+
+
+def _two_written_pages() -> bytes:
+    page = Image.new("RGB", (600, 800), "white")
+    ImageDraw.Draw(page).text(
+        (60, 70), "Total due: 42 EUR", font=ImageFont.load_default(36), fill="black"
+    )
+    written = BytesIO()
+    page.save(written, format="PDF", save_all=True, append_images=[page.copy()])
+    return written.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("shape", "message"),
+    [
+        (
+            Shape.TWO_STAGE,
+            "layout detection found no region on this page, which has ink on it",
+        ),
+        (
+            Shape.SINGLE_STAGE,
+            "the recogniser's answer was empty, although there is ink to read",
+        ),
+    ],
+)
+def test_a_page_that_failed_is_a_failed_part_and_not_a_page_read_whole(
+    shape: Shape, message: str
+) -> None:
+    """The pipeline's own element for a page nothing was read of: over the whole
+    page, with no layout label, as a page read whole has none."""
+    two_stage = shape is Shape.TWO_STAGE
+    # Only the reading of a whole page is Markdown.
+    text_format = None if two_stage else TextFormat.MARKDOWN
+    read = RecognisedText(text="Total due", attempts=1, text_format=text_format)
+    empty = RecognisedText(text="", attempts=1, text_format=text_format)
+    region = Region(label="text", box=(40, 40, 560, 140), score=0.9, order=0)
+    pipeline = Pipeline(
+        pipeline_config(shape=shape),
+        layout=StandInLayout({1: [region]}) if two_stage else None,
+        recogniser=ScriptedRecogniser(
+            {RegionRef(1, 0): read, **({} if two_stage else {RegionRef(2, 0): empty})}
+        ),
+    )
+
+    result = asyncio.run(pipeline.parse(_two_written_pages())).result
+
+    assert result is not None
+    (failed,) = _page(result, 2).elements
+    assert (failed.status, failed.error, failed.blocks) == ("failed", message, [])
+    assert not failed.whole_page
+    (first,) = _page(result, 1).elements
+    assert bool(first.whole_page) is not two_stage
