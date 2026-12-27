@@ -75,6 +75,8 @@ _TABLE_TAG = re.compile(
     re.IGNORECASE,
 )
 _TABLE_START = re.compile(r" {0,3}<table(?![a-z0-9-])", re.IGNORECASE)
+# Another that follows on the same line.
+_NEXT_TABLE = re.compile(r"[ \t]*(?P<table><table(?![a-z0-9-]))", re.IGNORECASE)
 
 _PIPE = re.compile(r"(?<!\\)\|")
 _DELIMITER = re.compile(r":?-+:?")
@@ -228,7 +230,18 @@ def split(text: str) -> list[Part]:
             start = offsets[number] + found.end() - len("<table")
             if end := ends.get(start):
                 close()
-                parts.append(TableText(text[offsets[number] : end], TextFormat.HTML))
+                begun = offsets[number]
+                # Those that follow one another are taken here, so that the rest
+                # of a line is not copied for each.
+                while True:
+                    parts.append(TableText(text[begun:end], TextFormat.HTML))
+                    follows = _NEXT_TABLE.match(text, end)
+                    if not follows:
+                        break
+                    later = ends.get(follows.start("table"))
+                    if not later:
+                        break
+                    begun, end = follows.start("table"), later
                 while offsets[number + 1] <= end:
                     number += 1
                 # What follows the table on its last line is read as a line.
