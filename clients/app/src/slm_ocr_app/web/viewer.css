@@ -314,6 +314,16 @@
   .half.right {
     display: none;
   }
+
+  /* A part that was not read: all of it, as large as it goes. */
+  .peek.whole,
+  .peek.whole .half {
+    max-height: 30dvh;
+  }
+
+  .peek-cut {
+    margin-top: 6px;
+  }
 }
 
 .crop {
@@ -332,7 +342,8 @@
 /* The text needs the room, in a low window and a page at 200 %; "Show larger" has
    the picture there. */
 @media (max-height: 699px) {
-  .dock .peek {
+  .dock .peek,
+  .dock .peek-cut {
     /* biome-ignore lint/complexity/noImportantStyles: over the phone's two halves. */
     display: none !important;
   }

@@ -16,6 +16,9 @@ import { what } from "./where.js";
 
 // The pages named to look at first; the rest are in the list.
 const FIRST = 8;
+// The places the list draws at once, judged and not (C321).
+const JUDGED = 100;
+const UNJUDGED = 20;
 
 /** A headline that holds a figure is not set in the display face. @param {string} text */
 export const headline = (text) =>
@@ -91,6 +94,35 @@ function byPage(desk, shown) {
   );
 }
 
+/**
+ * The part of a long list that is drawn, with the ways to the parts before and after
+ * it: one takes the other's place, so that the page holds no more for a long list.
+ *
+ * @param {Desk} desk
+ * @param {"judged" | "unjudged"} which
+ * @param {Finding[]} list
+ * @param {number} size
+ */
+function part(desk, which, list, size) {
+  const from = desk.listed[which] < list.length ? desk.listed[which] : 0;
+  const shown = list.slice(from, from + size);
+  const after = list.length - from - shown.length;
+  const button = (/** @type {string} */ words, /** @type {number} */ to) =>
+    html`<button class="button" type="button" @click=${(/** @type {Event} */ event) => {
+      const panel = /** @type {Element} */ (event.target).closest("section");
+      desk.show(which, to);
+      panel?.scrollIntoView({ block: "start" });
+    }}>${words}</button>`;
+  const ways =
+    list.length > size
+      ? html`<p class="more-places"><span class="quiet">${told(from + 1)} to
+        ${told(from + shown.length)} of ${told(list.length)}.</span>
+        ${from ? button(`Show the ${size} before`, from - size) : nothing}
+        ${after ? button(`Show the next ${Math.min(size, after)}`, from + size) : nothing}</p>`
+      : nothing;
+  return { shown, ways };
+}
+
 /** @param {Desk} desk */
 function panel(desk) {
   const { checks, findings } = desk.document;
@@ -101,12 +133,10 @@ function panel(desk) {
   );
   const only = desk.only && kinds.includes(desk.only) ? desk.only : null;
   const filtered = only ? judged.filter((one) => kindOf(one) === only) : judged;
-  const shown = filtered.slice(0, desk.listed);
-  const rest = filtered.length - shown.length;
+  const judgedPart = part(desk, "judged", filtered, JUDGED);
+  const unjudgedPart = part(desk, "unjudged", unjudged, UNJUDGED);
   const first = lookFirst(desk.findings);
   const done = checks.filter((check) => check.state === "done");
-  const room = Math.max(0, desk.listed - shown.length);
-  const unjudgedShown = unjudged.slice(0, Math.max(room, 20));
   return html`<section class="found-panel" aria-label="What was found">
     <div class="overhead">
       ${headline(head(desk))}
@@ -155,14 +185,8 @@ function panel(desk) {
           )}</div>`
         : nothing
     }
-    <div class="listed">${byPage(desk, shown)}</div>
-    ${
-      rest > 0
-        ? html`<p class="more-places"><span class="quiet">${told(rest)} more places are
-          not listed yet.</span>
-          <button class="button" type="button" @click=${desk.more}>Show more</button></p>`
-        : nothing
-    }
+    <div class="listed">${byPage(desk, judgedPart.shown)}</div>
+    ${judgedPart.ways}
     ${
       unjudged.length
         ? html`<section class="unjudged"><h3>Could not be judged</h3>
@@ -174,14 +198,8 @@ function panel(desk) {
                 /** @type {HTMLInputElement} */ (event.currentTarget).checked,
               )} />
             Step through these too</label>
-          <ul>${unjudgedShown.map((finding) => item(desk, finding))}</ul>
-          ${
-            unjudged.length > unjudgedShown.length
-              ? html`<p class="quiet">${told(unjudged.length - unjudgedShown.length)} more
-                are not listed here. <button class="button" type="button"
-                  @click=${desk.more}>Show more</button></p>`
-              : nothing
-          }</section>`
+          <ul>${unjudgedPart.shown.map((finding) => item(desk, finding))}</ul>
+          ${unjudgedPart.ways}</section>`
         : nothing
     }
     ${

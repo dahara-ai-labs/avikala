@@ -609,3 +609,32 @@ kbd {
     outline-offset: -2px;
   }
 }
+
+/* Beside a mark, the way to what could not be judged: in "One at a time" only where
+   its list, which has the same, is not shown. */
+.stage .toggle.narrow-only {
+  display: none;
+}
+
+.stage .toggle,
+.dock .toggle {
+  align-items: flex-start;
+  margin-top: 10px;
+
+  input {
+    flex: none;
+    margin-top: 3px;
+  }
+}
+
+@media (max-width: 899px) {
+  .stage .toggle.narrow-only {
+    display: flex;
+  }
+}
+
+/* The cell that says what a row is where cells from above fill it. */
+.read table.grid td.row-note {
+  width: 1%;
+  white-space: nowrap;
+}

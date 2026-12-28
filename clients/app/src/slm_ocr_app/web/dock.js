@@ -94,22 +94,28 @@ function ofNothing({ desk, total, start }) {
     }`;
 }
 
+/** A part or page that was not read: all of it is what a person has to see.
+ * @param {Element} element */
+const notRead = (element) => element.status === "failed" || fillsPage(element);
+
 /**
  * The part of the page's picture that is chosen, enlarged. A wide one has its right
  * half a second time, which a phone shows below the left one, both twice as large.
  *
  * @param {[number, number, number, number]} box
+ * @param {boolean} whole Whether all of it is shown, however small.
  */
-function peek([x0, , x1]) {
-  const broad = x1 - x0 > 0.6;
+function peek([x0, , x1], whole) {
+  const broad = !whole && x1 - x0 > 0.6;
   const half = (/** @type {string} */ name, /** @type {string} */ label) =>
     html`<div class=${`half ${name}`} aria-hidden=${label ? nothing : "true"}>
       <div class="crop"><img alt=${label} hidden /></div>
     </div>`;
-  return html`<div class=${broad ? "peek broad" : "peek"} role="group"
-    aria-label="On the page">
-    ${half("left", "This part of the page")} ${broad ? half("right", "") : nothing}
-  </div>`;
+  const look = whole ? "peek whole" : broad ? "peek broad" : "peek";
+  return html`<div class=${look} role="group" aria-label="On the page">
+      ${half("left", "This part of the page")} ${broad ? half("right", "") : nothing}
+    </div>
+    <p class="note peek-cut" hidden>More of this part is on the page.</p>`;
 }
 
 /** @param {Told} told */
@@ -152,6 +158,25 @@ function notRun({ desk }) {
     : nothing;
 }
 
+/**
+ * That some places could not be judged, with the way to step through them too:
+ * they are no marks, and nothing else beside a mark would say it.
+ *
+ * @param {Desk} desk
+ * @param {string} name Of its place.
+ */
+export function unjudgedToo(desk, name) {
+  const count = desk.document.findings.could_not_be_judged;
+  if (!count) return nothing;
+  const [places, them] = count === 1 ? ["place", "it"] : ["places", "them"];
+  return html`<label class=${`toggle ${name}`}><input type="checkbox"
+    .checked=${desk.unjudged}
+    @change=${(/** @type {Event} */ event) =>
+      desk.setUnjudged(/** @type {HTMLInputElement} */ (event.currentTarget).checked)}
+    /><span>${number(count)} ${places} could not be judged. Step through ${them}
+    too.</span></label>`;
+}
+
 /** Why, in the finding's words; a long message of a part that was not read is quoted
  * short there, and the part's own is said instead, with what is cut of it.
  * @param {Told["chosen"]} chosen @param {Finding} finding */
@@ -180,7 +205,8 @@ function ofMark(told, finding) {
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
-    ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box) : nothing}
+    ${unjudgedToo(desk, "note")}
+    ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box, notRead(chosen.element)) : nothing}
     ${acts(told)}`;
 }
 

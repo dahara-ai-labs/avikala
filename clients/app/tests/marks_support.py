@@ -61,6 +61,7 @@ def recording(
     folder: Path,
     pages: Sequence[tuple[list[dict[str, Any]], list[dict[str, Any]]]],
     checks: Sequence[dict[str, Any]] = (),
+    size: tuple[int, int] = (595, 842),
 ) -> Path:
     """A folder of samples that holds one recording, ``written``, whose pages hold
     these elements and findings."""
@@ -78,8 +79,8 @@ def recording(
         "pages": [
             {
                 "number": number,
-                "width": 595,
-                "height": 842,
+                "width": size[0],
+                "height": size[1],
                 "unit": "point",
                 "state": "done",
             }

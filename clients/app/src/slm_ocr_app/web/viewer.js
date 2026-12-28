@@ -32,6 +32,7 @@ import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
+import { entered } from "./table/grid.js";
 import { cellNode, rowNode } from "./table/table.js";
 import { named } from "./text/controls.js";
 import { cutText, LIMITS } from "./text/limits.js";
@@ -77,8 +78,6 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // The pipeline draws no page wider than this.
 const WIDEST = 3500;
 const STILL_OPENING = 500;
-// How many places the list of what was found draws at first, and at each asking.
-const LISTED = 150;
 // How often an app that has stopped is looked for.
 const LOOK_AGAIN = 2000;
 
@@ -149,7 +148,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let letters = lettersOn();
   let unjudged = false;
   let listing = false;
-  let listed = LISTED;
+  // Where the parts of the list that are drawn start.
+  let listed = { judged: 0, unjudged: 0 };
   /** @type {FindingKind | null} */
   let only = null;
   // Whether "One at a time" shows the whole page.
@@ -287,12 +287,25 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return (onCell ?? inRow[0] ?? whole)?.finding ?? null;
   }
 
-  /** The cell that a mark stands at, where it names one or a row.
-   * @param {import("./marks/model.js").Target} target @returns {Cell | undefined} */
-  const cellOf = ({ level, block, row, column }) =>
-    block !== undefined && row !== undefined && (level === "cell" || level === "row")
-      ? { block, row, column: column ?? 1 }
-      : undefined;
+  /**
+   * The cell of the grid that a mark is on, to be chosen and focused.
+   *
+   * @param {import("./marks/model.js").Target} target
+   * @param {PageShape | undefined} read
+   */
+  const cellOf = (target, read) => {
+    const { level, at, block, row, column } = target;
+    if (block === undefined || row === undefined) return undefined;
+    if (level !== "cell" && level !== "row") return undefined;
+    if (column !== undefined) return { block, row, column };
+    // A row is entered at the first cell that starts in it.
+    const drawn = at === undefined ? undefined : read?.elements[at]?.blocks[block - 1];
+    return {
+      block,
+      row,
+      column: drawn?.kind === "table" ? entered(drawn.table, row) : 1,
+    };
+  };
 
   /** Where the mark at hand stands, if its page is here. */
   function currentTarget() {
@@ -332,11 +345,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       only,
       narrow: (kind) => {
         only = kind;
+        listed = { judged: 0, unjudged: listed.unjudged };
         refresh();
       },
       listed,
-      more: () => {
-        listed += LISTED;
+      show: (which, from) => {
+        listed = { ...listed, [which]: from };
         refresh();
       },
       showKeys: () => {
@@ -356,6 +370,18 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       if (at !== undefined && at >= 0) said.set("at", `${current.page}.${at + 1}`);
     }
     return `#${said}`;
+  }
+
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let addressing;
+
+  /** Write the mark at hand into the address, so that loading the page again stays
+   * with it. Not at every step: a browser allows only so many writes. */
+  function noteAddress() {
+    clearTimeout(addressing);
+    addressing = setTimeout(() => {
+      if (!leaving.signal.aborted) history.replaceState(history.state, "", href(view));
+    }, 300);
   }
 
   // --- Before there is a desk ---
@@ -582,10 +608,29 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         want(image, number, rounded(wide)),
       );
     }
+    // What was read there may hold a figure, cut from the page as in the text.
+    const read = root.querySelector(".reading");
+    if (read && !unpictured(frames[number - 1])) cutFigures(read, frames[number - 1]);
+    showListed(root);
     drawFormulas(root)?.then(() => {
       if (!leaving.signal.aborted && view === "one") drawFormulas(root);
     });
     markScrollers(root);
+  }
+
+  // The place that the list of "One at a time" was last scrolled to.
+  let listedFor = "";
+
+  /** Bring the place at hand into sight in the list, once each time it changes.
+   * @param {HTMLElement} root */
+  function showListed(root) {
+    const list = root.querySelector(".contents");
+    const entry = list?.querySelector('[aria-current="step"]');
+    if (!list || !entry || listedFor === current?.id) return;
+    listedFor = current?.id ?? "";
+    const [box, over] = [entry.getBoundingClientRect(), list.getBoundingClientRect()];
+    if (box.top < over.top) list.scrollTop -= over.top - box.top;
+    else if (box.bottom > over.bottom) list.scrollTop += box.bottom - over.bottom;
   }
 
   /** What is said of an app that no longer answers. @param {DocumentShape} opened */
@@ -653,9 +698,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       if (frame.paperFilled || frame.textFilled) ensure(frame.number);
     }
     drawDock();
-    // "One at a time" asks for its picture again.
+    // "One at a time" asks for its picture again, and for a mark not yet reached.
     arranged = "";
     drawOne();
+    if (view === "one" && !current) void arrive(asked.at);
     readAhead();
   }
 
@@ -747,6 +793,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     });
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
+    document.addEventListener("focusin", uncover, listen);
     darkSystem.addEventListener("change", draw, listen);
     drawDock();
     markShown();
@@ -1160,14 +1207,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     markScrollers(frame.text);
   }
 
-  /** The pictures of the figures of a page's text, each cut from the page's
-   * picture: one picture of the page, wide enough for them all.
+  /** The pictures of the figures of a page's text.
    * @param {Frame} frame */
   function drawFigures(frame) {
-    const found = figures(frame.text);
-    const images = found.map((one) => one.image);
+    const images = cutFigures(frame.text, frame);
     for (const old of frame.pictured) if (!images.includes(old)) pictures.release(old);
     frame.pictured = images;
+  }
+
+  /** Cut the pictures of the figures that are drawn under `root`, each from the
+   * page's picture: one picture of the page, wide enough for them all.
+   * @param {Element} root @param {Frame} frame */
+  function cutFigures(root, frame) {
+    const found = figures(root);
     let wide = 0;
     for (const { image, box } of found) {
       const crop = /** @type {HTMLElement} */ (image.parentElement);
@@ -1178,11 +1230,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         pictureWidth(crop.clientWidth || 1, box[2] - box[0], devicePixelRatio),
       );
     }
-    for (const image of images) {
+    for (const { image } of found) {
       // While the app does not answer, only what is held already can be shown.
       if (!lost || image.getAttribute("src"))
         want(image, frame.number, wide, false, true);
     }
+    return found.map((one) => one.image);
   }
 
   /** @param {Frame} frame */
@@ -1254,7 +1307,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     // By pointer, a mark of a row shows its row; by key the arrows stay on the part.
     const found = !cell && from !== "key" && current;
     const shownAt = found
-      ? cellOf(targetOf(found, /** @type {PageShape} */ (data.get(number)), LIMITS))
+      ? cellOf(
+          targetOf(found, /** @type {PageShape} */ (data.get(number)), LIMITS),
+          data.get(number),
+        )
       : cell;
     chosen = { page: number, at, ...(shownAt ? { cell: shownAt } : {}) };
     leader = undefined;
@@ -1296,8 +1352,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (mine !== turn || leaving.signal.aborted || !read) return;
     const before = chosen?.page ?? current?.page;
     const target = targetOf(finding, read, LIMITS);
-    const cell = cellOf(target);
+    const cell = cellOf(target, read);
     current = finding;
+    noteAddress();
     whole = false;
     listing = false;
     chosen =
@@ -1369,6 +1426,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return stepFrom(1, 1);
   }
 
+  /** The list is put away once the focus goes to something that it covers: the
+   * focus is never under it. @param {FocusEvent} event */
+  function uncover(event) {
+    const panel = listing ? container.querySelector(".found-panel") : null;
+    const held = /** @type {Element} */ (event.target);
+    if (!panel || panel.contains(held) || held.closest("dialog")) return;
+    const [box, over] = [held.getBoundingClientRect(), panel.getBoundingClientRect()];
+    if (box.right <= over.left || box.left >= over.right) return;
+    if (box.bottom <= over.top || box.top >= over.bottom) return;
+    listing = false;
+    draw();
+  }
+
   /** The list of what was found, opened or put away, with the focus. */
   function list(/** @type {boolean} */ open) {
     listing = open;
@@ -1390,6 +1460,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const left = chosen?.page ?? current?.page;
     chosen = null;
     current = null;
+    noteAddress();
     if (left) settle(frames[left - 1]);
     redraw();
     draw();
@@ -1794,7 +1865,28 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         if (row !== undefined && block?.kind === "table")
           nearRow(image, row, block.table.rows);
       }
+      fitPeek(node);
     }
+  }
+
+  /** Fit the whole of a part that was not read into the panel's picture, and say
+   * where another part is cut there. @param {HTMLElement} node */
+  function fitPeek(node) {
+    const peek = node.querySelector(".peek");
+    const holder = /** @type {HTMLElement | null} */ (peek?.querySelector(".half"));
+    const crop = /** @type {HTMLElement | null} */ (holder?.querySelector(".crop"));
+    const note = /** @type {HTMLElement | null} */ (node.querySelector(".peek-cut"));
+    if (!peek || !holder || !crop || !note) return;
+    crop.style.removeProperty("width");
+    crop.style.removeProperty("margin-inline");
+    if (peek.classList.contains("whole")) {
+      const most = Number.parseFloat(getComputedStyle(holder).maxHeight);
+      if (crop.offsetHeight > most) {
+        crop.style.setProperty("width", `${(most / crop.offsetHeight) * 100}%`);
+        crop.style.setProperty("margin-inline", "auto");
+      }
+    }
+    note.hidden = !holder.clientHeight || crop.offsetHeight <= holder.clientHeight + 1;
   }
 
   /** Scroll an enlarged picture of a table near a row: where the row stands is not

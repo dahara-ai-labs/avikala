@@ -70,7 +70,7 @@ The button in the masthead counts the places and opens the list of all that was 
 | Key | What it does |
 | --- | --- |
 | J, K | The next mark, the mark before |
-| ], [ | The next page, the page before |
+| ], [ | Side by side: the next page, the page before |
 | Z | Show larger on the page, or the whole page |
 | O | Everything that was found |
 | V | Side by side, or one at a time |
@@ -80,7 +80,7 @@ The button in the masthead counts the places and opens the list of all that was 
 
 The keys of a single letter or sign can be turned off, in the list of the keys, for both views; the arrows, Enter and Escape work either way. A screen reader is told each mark once as it is reached: its kind, its place, its reason and what was expected.
 
-What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 150 places at a time and says how many more there are, and a mark on a part or row that is not drawn is still counted, listed and explained.
+What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 100 places at a time, and 20 of those that could not be judged, with the way to the ones before and after, and a mark on a part or row that is not drawn is still counted, listed and explained.
 
 The browser knows the four kinds and nothing of any check, so a new check is added on the server alone. A finding that says a row may be missing above its first row has a dashed line drawn there.
 

@@ -187,22 +187,40 @@ export const unchecked = (checks) => checks.filter((check) => check.state !== "d
 const notLooked = (missed) =>
   missed.map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
 
+/** What is said instead, with nothing found yet, of one not read to its end.
+ * @type {Record<Exclude<import("./types.js").DocumentState, "finished">, string>} */
+const UNENDED = {
+  waiting: "Not read yet",
+  opening: "Not read yet",
+  reading: "Still reading",
+  stopped: "Reading was stopped",
+  failed: "Not read to its end",
+};
+
 /**
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
- * Never that anything is correct.
+ * Never that anything is correct, and that no problem was found only of a document
+ * that was read to its end.
  *
- * @param {{ findings: Counts, checks: Check[] }} document
+ * @param {{ state: import("./types.js").DocumentState, findings: Counts,
+ *   checks: Check[] }} document
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
  *   place to show first.
  */
-export function verdict({ findings, checks }) {
+export function verdict({ state, findings, checks }) {
   const count = places(findings);
   const missed = unchecked(checks);
   const unjudged = findings.could_not_be_judged;
   const judged = unjudged
     ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged.`
     : "";
+  const short =
+    state === "finished"
+      ? ""
+      : state === "waiting" || state === "opening"
+        ? "Nothing has been read to its end yet."
+        : "The document has not been read to its end.";
   const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
   if (count > 0) {
     const head = needing(count, findings.failed, inWords(count));
@@ -211,7 +229,7 @@ export function verdict({ findings, checks }) {
     const not = missed.length
       ? `Not everything was checked: ${notLooked(missed).join(" ")}`
       : "";
-    return { head, text: join(not, told, judged), first: true };
+    return { head, text: join(short, not, told, judged), first: true };
   }
   const done = checks.filter((check) => check.state === "done");
   const looked = done.length
@@ -221,7 +239,7 @@ export function verdict({ findings, checks }) {
     const not = notLooked(missed).map((said) => `Not checked: ${said}`);
     return {
       head: "Not everything was checked",
-      text: join(...not, judged, looked),
+      text: join(short, ...not, judged, looked),
       first: false,
     };
   }
@@ -230,7 +248,14 @@ export function verdict({ findings, checks }) {
     const them = unjudged === 1 ? "it" : "them";
     return {
       head: `${inWords(unjudged)} ${unjudged === 1 ? "place" : "places"} could not be judged`,
-      text: join(`Nothing is claimed about ${them}.`, looked),
+      text: join(short, `Nothing is claimed about ${them}.`, looked),
+      first: false,
+    };
+  }
+  if (state !== "finished") {
+    return {
+      head: UNENDED[state],
+      text: join(short, "What was not read was not checked."),
       first: false,
     };
   }
@@ -249,17 +274,23 @@ export function verdict({ findings, checks }) {
  */
 export function listedWords(listed) {
   if (listed.state === "failed") return "Not opened";
-  if (listed.state !== "finished") return "Opening";
+  if (listed.state === "waiting" || listed.state === "opening") return "Opening";
   const count = places(listed.findings);
   const unjudged = listed.findings.could_not_be_judged;
+  const ended = listed.state === "finished";
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
+    ended ? "" : UNENDED[/** @type {keyof typeof UNENDED} */ (listed.state)],
     count ? needing(count, listed.findings.failed) : "",
     unchecked(listed.checks).length ? "Not everything was checked" : "",
     unjudged
       ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
       : "",
   ].filter(Boolean);
+  if (!ended) {
+    // While it is read, one word of that is enough.
+    open[0] = listed.state === "reading" ? "Reading" : open[0];
+  }
   return open.join(". ") || "No problem found";
 }
 

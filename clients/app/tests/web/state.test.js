@@ -273,10 +273,11 @@ test("no verdict, list or refusal says that anything is correct", () => {
 });
 
 // What was not looked at, or could not be judged, is said wherever what was found
-// is: each case is what was found, whether a check did not run, and how many
-// places could not be judged.
+// is: each case is what was found, whether a check did not run, how many places
+// could not be judged, and, where the document was not read to its end, how far it
+// came.
 const CASES = [
-  // found, missed, unjudged, the headline, the list of documents
+  // found, missed, unjudged, the headline, the list of documents, the state
   [{}, false, 0, "No problem found", "No problem found"],
   [{}, true, 0, "Not everything was checked", "Not everything was checked"],
   [{}, false, 1, "One place could not be judged", "1 place could not be judged"],
@@ -310,15 +311,44 @@ const CASES = [
     "Two places were not read",
     "2 places were not read. Not everything was checked. 1 place could not be judged",
   ],
+  [{}, false, 0, "Not read yet", "Opening", "waiting"],
+  [{}, false, 0, "Not read yet", "Opening", "opening"],
+  [{}, false, 0, "Still reading", "Reading", "reading"],
+  [{}, false, 0, "Reading was stopped", "Reading was stopped", "stopped"],
+  [{}, false, 0, "Not read to its end", "Not opened", "failed"],
+  [
+    { doubtful: 1 },
+    false,
+    0,
+    "One place needs a look",
+    "Reading. 1 place needs a look",
+    "reading",
+  ],
+  [
+    {},
+    true,
+    0,
+    "Not everything was checked",
+    "Reading was stopped. Not everything was checked",
+    "stopped",
+  ],
+  [
+    {},
+    false,
+    1,
+    "One place could not be judged",
+    "Reading. 1 place could not be judged",
+    "reading",
+  ],
 ];
 
-for (const [found, missed, unjudged, head, listed] of CASES) {
-  const said = `${JSON.stringify(found)}, missed ${missed}, unjudged ${unjudged}`;
+for (const [found, missed, unjudged, head, listed, state = "finished"] of CASES) {
+  const said = `${JSON.stringify(found)}, missed ${missed}, unjudged ${unjudged}, ${state}`;
   test(`what is said of ${said}`, () => {
     const findings = { ...NONE, ...found, could_not_be_judged: unjudged };
     const checks = missed ? [READ, NOT_RUN] : [READ];
-    const whole = verdict({ findings, checks });
-    const short = listedWords({ state: "finished", findings, checks });
+    const whole = verdict({ state, findings, checks });
+    const short = listedWords({ state, findings, checks });
 
     assert.equal(whole.head, head);
     assert.equal(short, listed);
@@ -326,8 +356,11 @@ for (const [found, missed, unjudged, head, listed] of CASES) {
     assert.equal(/not everything was checked/i.test(all), missed, all);
     if (missed) assert.match(all, /shape and stated totals of tables/);
     assert.equal(/could not be judged/.test(all), unjudged > 0, all);
+    // A document that was not read to its end is said to be so.
+    const ended = state === "finished";
+    assert.equal(/read to its end/.test(all), !ended, all);
     // It stands alone only where nothing is left open.
-    const clear = !Object.keys(found).length && !missed && !unjudged;
+    const clear = ended && !Object.keys(found).length && !missed && !unjudged;
     assert.equal(all.includes("No problem found"), clear, all);
     assert.equal(short === "No problem found", clear);
   });
