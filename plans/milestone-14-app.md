@@ -176,7 +176,8 @@ Between the browser and the local server; internal, versioned with the package, 
 | `GET /api/documents/{id}/corrections/earlier`, `POST .../earlier/close` | The changes of earlier readings that the one shown does not have, each with its page and the element's type; close that list |
 | `POST /api/documents/{id}/stop`, `DELETE /api/documents/{id}` | Stop reading; delete everything kept of it |
 | `POST /api/documents/{id}/read`, `DELETE /api/documents` | Read it again from the start; delete every document and all that is kept of any |
-| `GET /api/documents/{id}/downloads/{kind}` | `markdown`, `json`, `corrections`, `xlsx` |
+| `GET /api/documents/{id}/downloads`, `.../downloads/{kind}` | What there is to take, and what the files say of it; `markdown`, `json`, `corrections`, `xlsx`, `csv` |
+| `GET /api/documents/{id}/corrections/checked` | The tables that were changed, checked again |
 
 ## The shapes
 
@@ -320,7 +321,7 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 
 - A correction has a `place`, a `row_added` or a `finding`. An added row stands before the row `before` of the table as it was read, or after its last if that is one more than there are; `now` then has a text for each column, and rows added before the same one stand in the order of the file. `before` is never a header row. The rows that were read keep their numbers, always: in a place, in a finding, and when a check runs again. An added row has an `id` instead, unique in the file and made by chance, so that two windows cannot give the same one, and a finding about it names it in `rows_added`, a list of such ids beside `rows`. A cell is named by the row and column where it starts, whatever of the table is shown. In a place, `row` and `column` go together and are left out for a text or a formula, and for a table's caption, whose place is the table's block as a whole. `read` and `now` are plain text: a text with math in it is corrected in its source form, as `result.v1` has it.
 - The file says how things stand, and is no history. A cell corrected twice has one entry. An added row is changed by giving its entry another `now`, and removed by leaving the entry out; it has no `read`, as nothing was read there. Undo and redo are the browser's, and end with the session.
-- The server answers the `PUT` with the new `revision`, and from 14.9 on with the findings of the checks that ran again on the corrected figures. The findings of the result as read are kept as they were.
+- The server answers the `PUT` with the new `revision`. From 14.9 on the browser then asks for the changed tables to be checked again (`.../corrections/checked`), so that a save does not wait for a check. The findings of the result as read are kept as they were.
 - `revision` is the one the browser last saw; the server refuses an older one, so that a second tab cannot overwrite a newer file unseen.
 - `sends`, absent in a file never saved, holds the IDs of the last saves (at most 32), which the browser adds to and the server keeps as it is: where an answer is lost, the browser asks for the file and knows by it whether its save was written, and so what another window saved since.
 - A save of a document that is deleted while it is under way is refused, and nothing is made anew for it. A call about the corrections of a document deleted since the app started answers 410, and `GET /api/documents` names such IDs in `deleted`; one that is merely not there answers 404.
@@ -558,7 +559,7 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 
 *Second part, once #253 and #258 are merged, in a pull request of its own that closes the issue:*
 - Excel through #253's function, with the findings and the corrections on a sheet of their own.
-- The financial check of #258 for statements and invoices, behind the interface of C316, in place of the made-up findings.
+- The financial check of #258 is parked (2026-12-28, in #304): it is not in the app, and no button is shown for it. The made-up findings of the samples stay.
 - `docs/app.md`: that it checks sums and is not accounting advice, that two mistakes can cancel each other out, and that a sum that fails can be the document's own.
 
 **Accept when**
@@ -567,7 +568,7 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 - First part: the JSON is the result as read and valid `result.v1`; the Markdown (and in the second part the Excel file) holds the corrections or not, as chosen, and says which.
 - First part: with #251's checks merged, correcting the wrong figure in the delivery note's table clears the mark on its total without a reload, the app says that the figures hold, and nothing is marked on the sound invoice (otherwise this line goes with the second part). No button is shown for what is not there yet.
 - Second part: the Excel file of each sample opens with the right rows, columns and merged cells, its findings and corrections on a sheet of their own; a cell or a correction that starts like a formula is text.
-- Second part: on the statement sample both planted faults are marked by the real check with the right row, the difference and the page, and nothing on the invoice; correcting the digit and adding the lost row clears both marks.
+- ~~Second part: on the statement sample both planted faults are marked by the real check.~~ Waits for #258, which is parked.
 - Downloaded names are safe for a hostile file name, and nothing of the download asks another host.
 
 **Notes**

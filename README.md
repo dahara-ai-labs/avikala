@@ -144,7 +144,7 @@ No document at hand? Five made-up samples are on the start page. They need no `a
 
 - **What it keeps.** The documents you drop in, and what was read, stay in a folder of yours until you delete them there or in the app. With `avikala app --forget` everything is removed when the app stops.
 - **Who can open it.** Only this computer, with a key made at each start. [What leaves your computer](docs/app.md#what-leaves-your-computer): nothing, unless you name an engine on another computer and allow it with `--remote-engine`.
-- **Not yet in the app:** correcting what was read, and downloading it. For files, use the command.
+- **Not yet in the app:** correcting what was read.
 
 [Everything about the app](docs/app.md).
 
@@ -476,7 +476,7 @@ The aim is the lowest measured cost per accurately read page among open self-hos
   <img alt="Figure 7, status by milestone as of 2026-12-28: 7 of 15 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
-The app is next in line for correcting what was read and for downloads. Beside it, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
+The app is next in line for correcting what was read. Beside it, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
 
 ---
 
