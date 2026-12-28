@@ -289,6 +289,7 @@ class PageInk:
                 or (
                     not mask
                     and _mostly_inside(at := _at(mark, across, down), claims)
+                    and not _is_bar(mark)
                     and not _is_frame(_shape(mark, labels), _OUTLINE_EDGE)
                 )
             )
@@ -297,6 +298,42 @@ class PageInk:
             (x0 * factor, y0 * factor, x1 * factor, y1 * factor)
             for x0, y0, x1, y1 in sorted(left)
         ]
+
+    def extent(
+        self,
+        box: tuple[float, float, float, float],
+        *,
+        outside: Sequence[tuple[float, float, float, float]],
+    ) -> tuple[float, float, float, float] | None:
+        """The box, in page pixels, around the dark ink inside ``box`` and
+        outside each box of ``outside``: every mark as large as small print,
+        but no ruled line or solid bar. ``None`` where there is none."""
+        inside = self._within(box)
+        if not (inside[2] > inside[0] and inside[3] > inside[1]):
+            return None
+        x0, y0 = inside[:2]
+        mask = _without_rules(self._unpacked(self._bits[0][0], *inside))
+        for other in outside:
+            left, top, right, bottom = self._within(other)
+            mask[
+                max(top - y0, 0) : max(bottom - y0, 0),
+                max(left - x0, 0) : max(right - x0, 0),
+            ] = False
+        marks = [
+            _at(mark, x0, y0)
+            for mark in _marks(mask)[0]
+            if _is_mark(mark, *_LEAST_IN_A_BOX[0])
+        ]
+        if not marks:
+            return None
+        lefts, tops, rights, bottoms = zip(*marks, strict=True)
+        factor = self._factor
+        return (
+            min(lefts) * factor,
+            min(tops) * factor,
+            max(rights) * factor,
+            max(bottoms) * factor,
+        )
 
     def unread_share(
         self,
@@ -457,14 +494,18 @@ def _is_small_or_thin(
 
 def _is_mark(mark: _Mark, height: int, area: int) -> bool:
     """Whether ``mark``, found in a box, is something to read."""
+    return not (_is_bar(mark) or _is_small_or_thin(mark, height, area))
+
+
+def _is_bar(mark: _Mark) -> bool:
+    """Whether ``mark`` is a solid bar, such as the edge of a frame."""
     wide, high = mark.right - mark.left, mark.bottom - mark.top
     long, short = max(wide, high), min(wide, high)
-    bar = (
+    return (
         long >= _LINE_LENGTH
         and long >= _BAR_ASPECT * short
         and mark.area / (wide * high) >= _SOLID
     )
-    return not (bar or _is_small_or_thin(mark, height, area))
 
 
 def _is_letter(mark: _Mark, labels: NDArray[np.int32]) -> bool:

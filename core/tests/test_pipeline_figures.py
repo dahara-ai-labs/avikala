@@ -810,6 +810,7 @@ def test_the_documentation_quotes_the_pattern() -> None:
     documented = (ROOT / "docs" / "pipeline.md").read_text(encoding="utf-8")
 
     assert f"\n{FIGURE_LINE}\n" in documented
+    assert f"\n{PRINT_LINE}\n" in documented
 
 
 @pytest.mark.parametrize(

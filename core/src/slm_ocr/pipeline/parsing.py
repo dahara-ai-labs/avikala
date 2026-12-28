@@ -41,6 +41,7 @@ cut off, or if nothing was read of ink. Any other exception fails the parse
 """
 
 import asyncio
+import html
 import re
 import time
 from collections.abc import Generator, Sequence
@@ -120,8 +121,15 @@ _MOSTLY_THE_PAGE = 0.5
 # one or two.
 _LEAST_READ = 3
 
-# What of an answer is not its text: a table's tags and LaTeX's commands.
-_MARKUP = re.compile(r"<[^<>]*>|\\[A-Za-z]+")
+# What of an answer is not a character of its text: the tags of a table, and of
+# a LaTeX command all but one.
+_TABLE_TAG = re.compile(
+    r"</?(?:table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|br)"
+    r"(?![A-Za-z0-9])[^<>]*>",
+    re.IGNORECASE,
+)
+_COMMAND = re.compile(r"\\[A-Za-z]+")
+_MATH = re.compile(r"\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]", re.DOTALL)
 
 # The labels of pictures that are not of the type `figure`. A picture need hold
 # no lettering, so an empty answer for one is what was read.
@@ -236,6 +244,13 @@ class _Tally:
     unread_pictures_with_print: int = 0
     empty_pictures: int = 0
     rescued: int = 0
+
+    added: set[tuple[int, int]] = field(default_factory=set[tuple[int, int]])
+    """The elements, by page and place, that the print no kept region covers
+    brought: marks, and regions taken back."""
+
+    added_requests: int = 0
+    """How many of ``requests`` were for those."""
 
     failures: dict[tuple[int, int], RegionFailure] = field(
         default_factory=dict[tuple[int, int], RegionFailure]
@@ -430,20 +445,24 @@ class Pipeline:
             return self._outcome(tally, Outcome.SUCCEEDED, result=result)
         # Of what was sent: an element that was not is succeeded, and says
         # nothing about whether the recogniser could be reached (question 4).
-        sent_and_failed = sum(
-            failure.attempts > 0 for failure in tally.failures.values()
-        )
-        if sent_and_failed < tally.requests:
+        # What the print outside the kept regions added can make a parse partial,
+        # and never a failure: without it the parse would be as it was.
+        own = [
+            failure
+            for key, failure in sorted(tally.failures.items())
+            if key not in tally.added
+        ]
+        sent_and_failed = sum(failure.attempts > 0 for failure in own)
+        if not own or sent_and_failed < tally.requests - tally.added_requests:
             return self._outcome(tally, Outcome.PARTIAL, result=result)
-        if sent_and_failed < len(failed):  # Some of them were never sent.
-            message = f"nothing could be read; the first: {failed[0].message}"
+        if sent_and_failed < len(own):  # Some of them were never sent.
+            message = f"nothing could be read; the first: {own[0].message}"
         else:
-            sent = (
-                "" if len(failed) == len(result.elements) else " sent to the recogniser"
-            )
+            everything = len(own) == len(result.elements) - len(tally.added)
+            sent = "" if everything else " sent to the recogniser"
             message = (
-                f"recognition failed for all {len(failed)} elements{sent}; "
-                f"the first: {failed[0].message}"
+                f"recognition failed for all {len(own)} elements{sent}; "
+                f"the first: {own[0].message}"
             )
         return self._failed(tally, ErrorCode.PROCESSING_FAILED, message)
 
@@ -565,6 +584,7 @@ class Pipeline:
                 attempts=0,
             )
             parse.tally.failed(page.number, position, failure)
+            parse.tally.added.add((page.number, position))
             order = max(cut.region.order for cut in cuts) + len(lost) + 1
             region = Region(label=None, box=box, score=None, order=order)
             lost.append(ReadRegion(region=region, recognition=failure))
@@ -636,15 +656,15 @@ class Pipeline:
             )
         with tally.timing("crop"):
             ink = await asyncio.to_thread(PageInk.of, page_image.image)
-            regions, left, taken_back = await asyncio.to_thread(
+            left, taken_back = await asyncio.to_thread(
                 self._cover, page_image, found, regions, ink
             )
+            # Every decision about the page is made of the kept regions alone.
             cuts = await asyncio.to_thread(self._cut, page_image, regions, ink)
-        orders = {region.order for region in taken_back}
-        cuts = [
-            replace(cut, taken_back=True) if cut.region.order in orders else cut
-            for cut in cuts
-        ]
+            if taken_back:
+                back = await asyncio.to_thread(self._cut, page_image, taken_back, ink)
+                cuts += [replace(cut, taken_back=True) for cut in back]
+                cuts.sort(key=lambda cut: cut.region.order)
         tally.rescued += len(taken_back)
         unread = None
         if not cuts:  # The page is judged as a whole, as before.
@@ -683,11 +703,13 @@ class Pipeline:
         found: Sequence[Region],
         kept: list[Region],
         ink: PageInk,
-    ) -> tuple[list[Region], list[Box], list[Region]]:
-        """The regions of the page, with those of ``found`` that are taken back
-        though they were dropped for their score; the boxes of the print that no
-        region covers, by what is sent of each, being the lines of print and any
-        mark in a dropped region; and those that were taken back."""
+    ) -> tuple[list[Box], list[Region]]:
+        """The boxes of the print that none of the ``kept`` regions covers, by
+        what is sent of each, being the lines of print and any mark in a region
+        of ``found`` that was dropped for its score; and those of the dropped
+        regions that are taken back, whose print is then not among the boxes."""
+        if not kept:  # A page with no region is judged as a whole.
+            return [], []
         margin = self._config.recognition.crop_margin
         sent = [
             (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
@@ -699,14 +721,19 @@ class Pipeline:
         left = ink.print_outside(sent, claimed=[region.box for region in low])
         taken: list[Region] = []
         if left and self._config.layout.rescue:
-            taken = rescued(low, kept, left, self._config.layout.rescue_score)
+            taken = rescued(
+                low,
+                kept,
+                left,
+                self._config.layout.rescue_score,
+                lambda box: ink.extent(box, outside=sent),
+            )
             left = [
                 mark
                 for mark in left
                 if not any(holds(region.box, mark) for region in taken)
             ]
-        regions = sorted([*kept, *taken], key=lambda region: region.order)
-        return regions, left, taken
+        return left, taken
 
     def _cut(
         self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
@@ -848,6 +875,9 @@ class Pipeline:
                 # Counted as it is sent: a parse that fails part-way cancels
                 # requests the engine has had.
                 parse.tally.requests += 1
+                if cut.taken_back:
+                    parse.tally.added.add((page, position))
+                    parse.tally.added_requests += 1
                 with parse.tally.timing("recognise"):
                     recognition = await self._recogniser.recognise(
                         payload,
@@ -860,7 +890,7 @@ class Pipeline:
         if (
             cut.taken_back
             and isinstance(recognition, RecognisedText)
-            and sum(map(str.isalnum, _MARKUP.sub("", recognition.text))) < _LEAST_READ
+            and _characters(recognition.text, cut.element_type) < _LEAST_READ
         ):
             # The region was not sure and nor is the answer: it is marked as
             # print that was not read.
@@ -891,6 +921,18 @@ class Pipeline:
         return ReadRegion(
             region=cut.region, recognition=recognition, element_type=element_type
         )
+
+
+def _characters(text: str, element_type: ElementType) -> int:
+    """The letters and digits of ``text``, an answer for an element of
+    ``element_type``."""
+    if element_type is ElementType.TABLE:
+        text = _TABLE_TAG.sub("", html.unescape(text))
+    elif element_type is ElementType.FORMULA:
+        text = _COMMAND.sub("x", text)
+    else:
+        text = _MATH.sub(lambda found: _COMMAND.sub("x", found[0]), text)
+    return sum(map(str.isalnum, text))
 
 
 def _first(errors: BaseExceptionGroup[BaseException]) -> BaseException:

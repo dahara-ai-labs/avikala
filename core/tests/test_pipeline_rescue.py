@@ -2,9 +2,12 @@
 that no kept region covers."""
 
 import pytest
+from PIL import Image, ImageDraw
 
 from slm_ocr.pipeline.parsing import ParseOutcome
+from slm_ocr.pipeline.recognition import RecognisedText
 from slm_ocr.pipeline.settings import read_options
+from slm_ocr.result import TextFormat
 from test_pipeline_uncovered import (
     LOW,
     PRINT,
@@ -73,32 +76,22 @@ def test_the_cut_off_is_a_setting() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kept", "low", "cut"),
+    ("kept", "low"),
     [
         pytest.param(
-            (80.0, 400.0, 900.0, 600.0),
-            (80.0, 560.0, 900.0, 900.0),
-            (80.0, 600.0, 900.0, 900.0),
-            id="from-above",
+            (80.0, 400.0, 900.0, 600.0), (80.0, 560.0, 900.0, 900.0), id="from-above"
         ),
         pytest.param(
-            (80.0, 720.0, 900.0, 960.0),
-            (80.0, 580.0, 900.0, 760.0),
-            (80.0, 580.0, 900.0, 720.0),
-            id="from-below",
+            (80.0, 720.0, 900.0, 960.0), (80.0, 580.0, 900.0, 760.0), id="from-below"
         ),
         pytest.param(
-            (40.0, 500.0, 200.0, 900.0),
-            (160.0, 580.0, 900.0, 660.0),
-            (200.0, 580.0, 900.0, 660.0),
-            id="from-the-left",
+            (40.0, 500.0, 200.0, 900.0), (160.0, 580.0, 900.0, 660.0), id="from-a-side"
         ),
     ],
 )
-def test_a_taken_back_box_is_cut_where_a_kept_one_covers_a_side(
+def test_a_taken_back_box_holds_the_uncovered_print_and_no_kept_region(
     kept: tuple[float, float, float, float],
     low: tuple[float, float, float, float],
-    cut: tuple[float, float, float, float],
 ) -> None:
     page, draw = sheet()
     words(draw, (240, 610), "Return them before Friday")
@@ -107,7 +100,11 @@ def test_a_taken_back_box_is_cut_where_a_kept_one_covers_a_side(
     parsed, _ = parse(page, regions)
 
     assert parsed.report.regions_rescued == 1
-    assert box_of(parsed, 2) == pytest.approx(cut)
+    x0, y0, x1, y1 = box_of(parsed, 2)
+    assert 220 <= x0 <= 245
+    assert 590 <= y0 <= 620
+    assert x1 < 750
+    assert 640 <= y1 <= 665
 
 
 def test_of_two_boxes_on_the_same_print_the_better_one_is_read() -> None:
@@ -123,9 +120,14 @@ def test_of_two_boxes_on_the_same_print_the_better_one_is_read() -> None:
     assert seen(parsed) == [("succeeded", "read 0"), ("succeeded", "read 2")]
 
 
-def test_a_box_with_a_kept_region_in_its_middle_is_not_taken_back() -> None:
-    page, _ = sheet((100, 650, "Return them before Friday", 36))
-    middle = region((300.0, 560.0, 700.0, 620.0), 0.9, 1)
+def test_a_box_whose_print_lies_on_both_sides_of_a_kept_region_is_not_taken_back() -> (
+    None
+):
+    page, _ = sheet(
+        (100, 510, "Return them before Friday", 36),
+        (100, 650, "and keep the other half", 36),
+    )
+    middle = region((100.0, 570.0, 800.0, 620.0), 0.9, 1)
     around = region((80.0, 500.0, 900.0, 700.0), 0.25, 2)
 
     parsed, _ = parse(page, [region(TOP, 0.9, 0), middle, around])
@@ -153,12 +155,14 @@ def test_a_rescued_region_takes_its_place_in_the_reading_order() -> None:
     ]
 
 
-def test_a_page_with_only_low_boxes_is_read() -> None:
+def test_a_page_with_no_kept_region_is_judged_as_one_with_none() -> None:
     page, _ = sheet()
 
-    parsed, _ = parse(page, [region(TOP, 0.2, 0)])
+    parsed, recogniser = parse(page, [region(TOP, 0.2, 0)])
 
-    assert seen(parsed) == [("succeeded", "read 0")]
+    assert recogniser.calls == []
+    assert parsed.outcome.value == "failed"
+    assert parsed.report.regions_rescued == 0
 
 
 def test_turned_off_nothing_is_taken_back_and_the_print_is_marked() -> None:
@@ -185,7 +189,9 @@ def answered(label: str, text: str) -> ParseOutcome:
     is read."""
     page, _ = sheet((100, 600, "Return them before Friday", 36))
     regions = [region(TOP, 0.9, 0), region(LOW, 0.2, 1, label)]
-    parsed, recogniser = parse(page, regions, answers={1: text})
+    written = {"table": TextFormat.HTML, "display_formula": TextFormat.LATEX}
+    answer = RecognisedText(text=text, text_format=written.get(label), attempts=1)
+    parsed, recogniser = parse(page, regions, answers={1: answer})
     assert len(recogniser.calls) == 2
     return parsed
 
@@ -212,7 +218,9 @@ def test_an_answer_of_under_three_letters_or_digits_is_not_written(
     assert parsed.result is not None
     mark = parsed.result.elements[1]
     assert mark.layout_label == label
-    assert box_of(parsed, 1) == pytest.approx(LOW)
+    x0, y0, x1, y1 = box_of(parsed, 1)
+    assert LOW[0] <= x0 < x1 <= LOW[2]
+    assert LOW[1] <= y0 < y1 <= LOW[3]
     assert parsed.result.markdown.endswith("[Print p1-2 on page 1: not read]\n")
     assert parsed.outcome.value == "partial"
     assert parsed.report.regions_rescued == 0
@@ -232,3 +240,124 @@ def test_a_short_answer_of_a_kept_region_is_written() -> None:
     parsed, _ = parse(page, [region(TOP, 0.9, 0)], answers={0: "4"})
 
     assert seen(parsed) == [("succeeded", "4")]
+
+
+@pytest.mark.parametrize(
+    ("label", "score"), [("number", 0.2), ("text", 0.15)], ids=["page-number", "fleck"]
+)
+def test_a_sheet_that_holds_only_that_stays_a_success(label: str, score: float) -> None:
+    page = Image.new("RGB", (1000, 1400), "white")
+    words(ImageDraw.Draw(page), (480, 1300), "7", 30)
+
+    parsed, recogniser = parse(page, [region((460, 1290, 520, 1345), score, 0, label)])
+
+    assert recogniser.calls == []
+    assert parsed.outcome.value == "succeeded"
+    assert seen(parsed) == []
+
+
+@pytest.mark.parametrize("profile", ["glm-ocr", "paddleocr-vl-1.8"])
+def test_a_fleck_taken_back_does_not_keep_a_picture_from_being_read(
+    profile: str,
+) -> None:
+    page = Image.new("RGB", (1000, 1400), "white")
+    draw = ImageDraw.Draw(page)
+    words(draw, (150, 200), "Corner shop, two coffees", 30)
+    words(draw, (150, 260), "Paid with thanks", 30)
+    words(draw, (500, 1200), "7", 30)
+    picture = region((100, 100, 900, 600), 0.9, 0, "image")
+    fleck = region((480, 1190, 540, 1245), 0.15, 1)
+
+    parsed, recogniser = parse(
+        page, [picture, fleck], profile=profile, answers={1: "7"}
+    )
+
+    assert sorted(call.ref.order for call in recogniser.calls) == [0, 1]
+    assert seen(parsed) == [("succeeded", "read 0"), ("failed", None)]
+    assert parsed.outcome.value == "partial"
+
+
+@pytest.mark.parametrize(
+    ("kept_answer", "outcome"), [(None, "partial"), ("", "failed")]
+)
+def test_what_is_taken_back_does_not_decide_the_outcome(
+    kept_answer: str | None, outcome: str
+) -> None:
+    page, _ = sheet((100, 600, "Return them before Friday", 36))
+    answers = {1: "7"} | ({} if kept_answer is None else {0: kept_answer})
+    regions = [region(TOP, 0.9, 0), region(LOW, 0.2, 1)]
+
+    parsed, _ = parse(page, regions, answers=answers)
+
+    assert parsed.outcome.value == outcome
+
+
+@pytest.mark.parametrize("label", ["number", "formula_number"])
+def test_a_label_short_by_nature_is_neither_taken_back_nor_marked(label: str) -> None:
+    page, _ = sheet((480, 1200, "12", 30))
+    low = region((470, 1190, 540, 1250), 0.2, 1, label)
+
+    parsed, recogniser = parse(page, [region(TOP, 0.9, 0), low])
+
+    assert len(recogniser.calls) == 1
+    assert seen(parsed) == [("succeeded", "read 0")]
+    assert parsed.outcome.value == "succeeded"
+
+
+@pytest.mark.parametrize(
+    ("label", "text"),
+    [
+        ("text", "a<b and c>d"),
+        ("text", "p<0.05 and n>3"),
+        ("display_formula", "\\[ \\alpha + \\beta = \\gamma \\]"),
+        ("table", "<table><tr><td>a&lt;b</td><td>7</td></tr></table>"),
+    ],
+)
+def test_a_long_answer_is_written_whatever_signs_it_holds(
+    label: str, text: str
+) -> None:
+    parsed = answered(label, text)
+
+    assert parsed.report.regions_rescued == 1
+    assert seen(parsed)[1][0] == "succeeded"
+
+
+@pytest.mark.parametrize(
+    ("label", "text"),
+    [
+        ("table", "<table><tr><td>&nbsp;</td></tr></table>"),
+        ("display_formula", "\\[ \\alpha + \\beta \\]"),
+    ],
+)
+def test_an_answer_of_markup_and_signs_is_not_written(label: str, text: str) -> None:
+    parsed = answered(label, text)
+
+    assert seen(parsed)[1] == ("failed", None)
+
+
+def test_a_line_of_a_kept_region_is_not_sent_again_with_what_runs_below_it() -> None:
+    page, draw = sheet()
+    for n in range(4):
+        words(draw, (100, 500 + 40 * n), "Read by the region that was kept", 30)
+    for n in range(4):
+        words(draw, (100, 700 + 40 * n), "and these lines were in no region of it", 30)
+    paragraph = region((90, 495, 560, 660), 0.9, 1)
+    low = region((80, 615, 900, 870), 0.2, 2)
+
+    parsed, _ = parse(page, [region(TOP, 0.9, 0), paragraph, low])
+
+    assert parsed.report.regions_rescued == 1
+    assert box_of(parsed, 2)[1] > 670
+
+
+def test_what_is_left_of_a_line_under_a_kept_region_is_marked_and_not_read() -> None:
+    page, draw = sheet()
+    words(draw, (100, 600), "Heading of the table below", 40)
+    table = region((80, 628, 900, 900), 0.9, 1)
+    low = region((90, 598, 700, 650), 0.2, 2)
+
+    parsed, recogniser = parse(page, [region(TOP, 0.9, 0), table, low])
+
+    assert len(recogniser.calls) == 2
+    assert parsed.report.regions_rescued == 0
+    assert seen(parsed)[-1] == ("failed", None)

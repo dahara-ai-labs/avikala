@@ -76,7 +76,7 @@ page and what the line says. The part in parentheses is for a link."""
 
 PRINT_LINE = (
     rf"^\[{_PRINT_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): "
-    rf"({'|'.join(_PRINT_STATES.values())})\]$"
+    rf"({'|'.join(dict.fromkeys(_PRINT_STATES.values()))})\]$"
 )
 """What finds the lines that say where print was not read, with
 ``re.MULTILINE``: the element's ID, the page and what the line says."""

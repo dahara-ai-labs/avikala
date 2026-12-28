@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 
-from slm_ocr.pipeline.figure_lines import FIGURE_LINE
+from slm_ocr.pipeline.figure_lines import FIGURE_LINE, PRINT_LINE
 from slm_ocr.result import Element, ElementStatus, Result, TextFormat
 from slm_ocr_bench.failures.answers import Box
 
@@ -312,15 +312,17 @@ def _render(markdown: str) -> str:
     return MarkdownIt("commonmark", {"html": True}).enable("table").render(markdown)
 
 
-_FIGURE_LINES = re.compile(FIGURE_LINE, re.MULTILINE)
+# The lines that say where a figure stands, or where print was not read.
+_ADDED_LINES = re.compile(f"{FIGURE_LINE}|{PRINT_LINE}", re.MULTILINE)
 
 
 def from_markdown(markdown: str) -> Reading:
     """A reader's Markdown. Its marks are comments of the form
     ``<!-- element <id> failed -->``, as ``slm-ocr parse`` writes. The lines it
-    writes where a figure stands are not words of the page."""
+    writes where a figure stands or print was not read are not words of the
+    page."""
     reading = Reading()
-    _read_html(reading, None, _render(_FIGURE_LINES.sub("", markdown)), marks=True)
+    _read_html(reading, None, _render(_ADDED_LINES.sub("", markdown)), marks=True)
     return reading
 
 

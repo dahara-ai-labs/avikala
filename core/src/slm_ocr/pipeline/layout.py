@@ -9,7 +9,7 @@ the GLM-OCR SDK (Apache-2.0); see ``NOTICE``.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol, Self
@@ -246,6 +246,10 @@ def postprocess(
 # The labels of what need hold no text.
 _NOT_TEXT = _FIGURES | {"header_image", "footer_image"}
 
+# The labels of what is short by nature: an answer of one or two characters is
+# the whole of it, so none can be told from a blot's.
+_SHORT_BY_NATURE = frozenset({"number", "formula_number"})
+
 
 def low_scored(
     found: Sequence[Region],
@@ -260,7 +264,7 @@ def low_scored(
     low = (
         region
         for region in found
-        if region.label not in _NOT_TEXT
+        if region.label not in _NOT_TEXT | _SHORT_BY_NATURE
         and region.label not in unsent
         and _score(region) >= _LOW_SCORE
         and not _scores_enough(region, config)
@@ -274,6 +278,9 @@ def low_scored(
 # A kept box covers a side of another if it spans this much of that side.
 _SPANS = 0.8
 
+# The page pixels left round the print of a box that is taken back.
+_AROUND_PRINT = 8
+
 # Two boxes are apart if they share no more than this of the smaller one.
 _APART = 0.2
 
@@ -283,19 +290,31 @@ def rescued(
     kept: Sequence[Region],
     printed: Sequence[Box],
     least: float,
+    extent: Callable[[Box], Box | None],
 ) -> list[Region]:
     """The regions of ``low``, as ``low_scored`` gives them, that are read after
     all: each scored ``least`` or more, holds some of ``printed``, the boxes of
     the print that lies clear of the ``kept`` regions, and lies apart from them
     and from the others taken, the better score first. What a kept region covers
-    of one of its sides is cut off it first."""
+    of one of its sides is cut off it first, and what is left is drawn in to the
+    ink that ``extent`` finds in it, outside the kept regions. A rest of a cut
+    box that is lower than its print is not taken: a part of a line cannot be
+    read."""
     taken: list[Region] = []
     left = list(printed)
     for candidate in low:
         if _score(candidate) < least:
             continue
-        region = _cut_to_uncovered(candidate, kept)
-        if region is None or not any(holds(region.box, mark) for mark in left):
+        rest = _cut_to_uncovered(candidate, kept)
+        if rest is None:
+            continue
+        held = [mark for mark in left if holds(rest.box, mark)]
+        ink = extent(rest.box) if held else None
+        if ink is None:
+            continue
+        line = max(mark[3] - mark[1] for mark in held)
+        region = _drawn_in(rest, ink, line if rest.box != candidate.box else 0)
+        if region is None:
             continue
         if all(_apart(region.box, other.box) for other in (*kept, *taken)):
             taken.append(region)
@@ -327,6 +346,22 @@ def _cut_to_uncovered(region: Region, kept: Sequence[Region]) -> Region | None:
         if not (x1 > x0 and y1 > y0):
             return None
     return replace(region, box=(x0, y0, x1, y1))
+
+
+def _drawn_in(region: Region, ink: Box, least: float) -> Region | None:
+    """``region`` drawn in to ``ink``, with a little round it; ``None`` if it is
+    then lower than ``least``."""
+    x0, y0, x1, y1 = ink
+    left, top, right, bottom = region.box
+    box = (
+        max(left, x0 - _AROUND_PRINT),
+        max(top, y0 - _AROUND_PRINT),
+        min(right, x1 + _AROUND_PRINT),
+        min(bottom, y1 + _AROUND_PRINT),
+    )
+    if not (box[2] > box[0] and box[3] - box[1] >= max(least, 1)):
+        return None
+    return replace(region, box=box)
 
 
 def holds(box: Box, mark: Box) -> bool:

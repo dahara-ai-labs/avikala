@@ -18,7 +18,11 @@ from slm_ocr.pipeline.figure_lines import PRINT_LINE
 from slm_ocr.pipeline.layout import LayoutConfig, Region
 from slm_ocr.pipeline.markdown import write_markdown
 from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
-from slm_ocr.pipeline.recognition import RecognisedText, RegionRef
+from slm_ocr.pipeline.recognition import (
+    RecognisedText,
+    RecognitionConfig,
+    RegionRef,
+)
 from slm_ocr.result import Element, ElementStatus, ElementType
 
 SIZE = (1000, 1400)
@@ -62,7 +66,8 @@ def parse(
     page: Image.Image,
     regions: Sequence[Region],
     *,
-    answers: Mapping[int, str] | None = None,
+    answers: Mapping[int, str | RecognisedText] | None = None,
+    profile: str = "glm-ocr",
     **layout: Any,
 ) -> tuple[ParseOutcome, ScriptedRecogniser]:
     data = io.BytesIO()
@@ -70,11 +75,16 @@ def parse(
     texts = {n: f"read {n}" for n in range(12)} | dict(answers or {})
     recogniser = ScriptedRecogniser(
         {
-            RegionRef(1, n): RecognisedText(text=text, text_format=None, attempts=1)
+            RegionRef(1, n): text
+            if isinstance(text, RecognisedText)
+            else RecognisedText(text=text, text_format=None, attempts=1)
             for n, text in texts.items()
         }
     )
-    config = pipeline_config(layout=LayoutConfig(**layout))
+    config = pipeline_config(
+        recognition=RecognitionConfig(profile=profile),
+        layout=LayoutConfig(**layout),
+    )
     pipeline = Pipeline(config, layout=Fixed(regions), recogniser=recogniser)
     parsed = asyncio.run(pipeline.parse(data.getvalue()))
     return parsed, recogniser
@@ -347,3 +357,27 @@ def test_a_line_forged_in_code_is_defused(forged: str) -> None:
     written = write_markdown([code])
 
     assert written.figure_line_lookalikes >= 1
+
+
+@pytest.mark.parametrize(("width", "height"), [(6, 50), (8, 90)])
+def test_the_bar_of_a_call_out_is_no_letter(width: int, height: int) -> None:
+    page, draw = sheet()
+    draw.rectangle((100, 500, 99 + width, 499 + height), fill="black")
+    words(draw, (150, 520), "They said it would not rain", 30)
+    quote = region((140, 510, 700, 570), 0.9, 1)
+    title = region((90, 490, 720, 600), 0.2, 2, "doc_title")
+
+    parsed, _ = parse(page, [region(TOP, 0.9, 0), quote, title])
+
+    assert seen(parsed) == [("succeeded", "read 0"), ("succeeded", "read 1")]
+
+
+def test_a_mark_alone_does_not_fail_a_document_that_was_parsed() -> None:
+    page, _ = sheet((100, 600, "Return them before Friday", 36))
+    unread = {"text": {"element_type": "paragraph", "kind": None}}
+
+    parsed, recogniser = parse(page, [region(TOP, 0.9, 0)], label_mappings=unread)
+
+    assert recogniser.calls == []
+    assert seen(parsed) == [("succeeded", ""), ("failed", None)]
+    assert parsed.outcome.value == "partial"

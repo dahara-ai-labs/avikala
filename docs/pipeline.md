@@ -248,18 +248,36 @@ The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/
 
 ### Print that no region covers
 
-Layout detection scores what it finds, and drops what scores under the threshold of 0.3. Print in no region that is kept would be lost without a word, so on a page with regions it is read after all or marked.
+Layout detection scores what it finds, and drops what scores under the threshold of 0.3. Print in no region that is kept would be lost without a word, so on a page with kept regions it is read after all or marked. A page on which none is kept is judged as a whole, as above. Everything else that is decided about a page, which pictures are sent among it, looks at the kept regions alone.
 
-**A dropped region is read after all** if it scored 0.1 or more, is no picture, holds print that no kept region covers and shares little with the kept regions. What a kept region covers of one of its sides is cut off it first. Of two on the same print the better score wins. It is read as its label says and takes its place in the reading order, and the parse report counts it in `regions_rescued`. An answer of fewer than three letters or digits is not written, as a blot, a fleck or a mark of the hand is answered so: the region is then a `failed` element, with its box and its label, and its line in the Markdown says that it was not read. So is a short real label such as `OK`. What is taken back is often faint or handwritten, so its reading can be wrong in the ordinary way too: a digit of faint print, or the names in a pencil note. Where a region cuts through a line that its reading still holds, the line can come twice: with the region, and again from what is above or below the cut. `--rescue off` turns this off, and `--rescue-score` raises the lowest score.
+**A dropped region is read after all** if it scored 0.1 or more, holds print that no kept region covers and shares little with the kept regions. A picture, a page number (`number`) and a formula's number (`formula_number`) are not taken back. What a kept region covers of one of its sides is cut off it first, and the box is drawn in to the print it holds; what a cut leaves lower than a line of that print is not read. Of two on the same print the better score wins. It is read as its label says and takes its place in the reading order, and the parse report counts it in `regions_rescued`.
+
+- An answer of fewer than three letters or digits is not written, as a blot, a fleck or a mark of the hand is answered so: the region is then a `failed` element, with its box and its label, that says it was not read. So is a short real label such as `OK`. A table's tags do not count, and a LaTeX command in a formula counts as one character.
+- What is taken back is often faint or handwritten, so its reading can be wrong in the ordinary way too: a digit of faint print, or the names in a pencil note.
+- Where a region cuts through a line that its reading still holds, the line can come twice: with the region, and again from what is above or below the cut.
+- `--rescue off` turns this off, and `--rescue-score` raises the lowest score.
 
 **What is still not covered is marked.** Print counts as covered where half of it or more lies in what is sent of a region, its box with the crop margin. Of what lies outside:
 
 - **a line of print** is marked: a word run into one, or three letters or more side by side;
-- **in a region of text that was dropped for its score**, of 0.1 or more, anything that could be a letter is marked, however little, as layout detection says there is text there. A lone outline, such as the square that ends a proof, is not.
+- **in a region of text that was dropped for its score**, of 0.1 or more and of a kind that can be taken back, anything that could be a letter is marked, however little, as layout detection says there is text there. A lone outline, such as the square that ends a proof, and a lone solid bar, such as the edge of a frame, are not.
 
-Each group of marks that stand together is a `failed` element of the type `other`, with no label and its own box, after the page's regions. A page with more than 8 such groups has one, around them all. The Markdown says it where it is rendered too, as `[Print p1-7 on page 1: not read]`, or `[Print p1-7 on page 1: not read, in several places]`. The parse is `partial`, as something on the page was not read: the command exits with 3, and a worker's job ends as `partial`. `result.v1` does not change, the mark being a failed element like any other.
+Each group of marks that stand together is a `failed` element of the type `other`, with no label and its own box, after the page's regions. A page with more than 8 such groups has one, around them all. The Markdown says it where it is rendered too, after the element's comment, as `[Print p1-7 on page 1: not read]`, or `[Print p1-7 on page 1: not read, in several places]`; so does the Markdown of a region whose short answer was not written. This regular expression, with the multiline flag, finds these lines, and recognised text that would be read as one gets a space after the bracket, as for [a figure's line](#figures-in-the-markdown):
 
-**What is not marked,** where layout detection has nothing there at all: a short word of one or two letters on its own, such as a page number. Nor anywhere: very pale print or a colour as light as its ground, print in the margin of 3% of each side, and print that lies mostly inside a region, which is taken to have been read with it. It is no detector of text the other way either: three or more irregular marks in a row can count as a line, and a stain or a speck in a region dropped for its score as a letter. On an old scan, a fleck, a crease, a torn edge or a shadow at the sheet's edge can be marked in this way.
+```text
+^\[Print (p[0-9]+-[0-9]+) on page ([0-9]+): (not read|not read, in several places)\]$
+```
+
+**The outcome.** A mark, or a region taken back and not read, makes a parse `partial` that would have succeeded: the command exits with 3, and a worker's job ends as `partial`. Neither ever makes a parse `failed`, which is decided by the kept regions alone. `result.v1` does not change, each being a failed element like any other.
+
+**What is not marked:**
+
+- where layout detection has nothing there at all, a short word of one or two letters on its own, such as a page number;
+- print turned on its side or stacked downwards, letters spaced very wide, and very large type, such as a word 200 pixels high, whose strokes are taken for ruled lines;
+- pale print: on white paper, grey lighter than about 155 of 255 is silent, also inside a region that was dropped for its score;
+- print in the margin of 3% of each side, and print that lies mostly inside a region, which is taken to have been read with it.
+
+It is no detector of text the other way either: three or more irregular marks in a row can count as a line, and a stain or a speck in a region dropped for its score as a letter. On an old scan, a fleck, a crease, a torn edge or a shadow at the sheet's edge can be marked in this way.
 
 ## Figures in the Markdown
 
