@@ -1441,7 +1441,12 @@ def test_parse_with_the_local_engine_exits_3_when_a_picture_is_not_saved(
         (("--output", "x", "--markdown", "x"), 2, "name the same file"),
         (("--figures", "out", "--markdown", "out/figures.json"), 2, "--markdown: "),
         (("--figures", "document.png"), 1, "is not a folder"),
-        (("--figures", "out", "--shape", "single-stage"), 2, "detects no layout"),
+        # Named: the default recogniser reads no whole page, and is refused first.
+        (
+            ("--figures", "out", "--shape", "single-stage", "--profile", "glm-ocr"),
+            2,
+            "detects no layout",
+        ),
     ],
 )
 def test_parse_with_the_local_engine_checks_the_places_before_it_starts_one(
