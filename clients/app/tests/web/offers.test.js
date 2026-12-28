@@ -179,3 +179,10 @@ test("an added row is changed or taken out", () => {
   assert.equal(found.takeOut, "a1");
   assert.equal(found.row, null);
 });
+
+test("the cell that says what a covered row is offers no change", () => {
+  const found = offered(at(TABLE, { cell: { block: 1, row: 3, column: 3 } }));
+
+  assert.equal(found.change, null);
+  assert.equal(found.row.before, 3);
+});

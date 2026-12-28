@@ -110,7 +110,9 @@ function changeAt({ element, block, caption, cell }, entries) {
   }
   if (cell) {
     const found = element.blocks[cell.block - 1];
-    if (found?.kind !== "table") return null;
+    // After the last column stands only what says of a row that cells from above
+    // fill what it is.
+    if (found?.kind !== "table" || cell.column > found.table.columns) return null;
     const { row, column } = cell;
     const place = { element: id, block: cell.block, row, column };
     return change(entries, "Change it", place, cellRead(found.table, row, column));

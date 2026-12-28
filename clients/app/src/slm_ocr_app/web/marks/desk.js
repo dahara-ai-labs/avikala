@@ -28,8 +28,9 @@
  * @property {(open: boolean) => void} list
  * @property {FindingKind | null} only The one kind the list is narrowed to.
  * @property {(kind: FindingKind | null) => void} narrow
- * @property {number} listed How many places the list draws.
- * @property {() => void} more
+ * @property {{ judged: number, unjudged: number }} listed Where the part of each
+ *   list that is drawn starts.
+ * @property {(which: "judged" | "unjudged", from: number) => void} show
  * @property {() => void} showKeys
  * @property {boolean} marked Whether there are marks to step through.
  * @property {Correcting} [correcting] What can be done with what is chosen (14.8),

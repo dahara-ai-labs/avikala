@@ -65,12 +65,12 @@ A finding is drawn as a **mark**: on the page an outline and a sign around its p
 
 **Side by side**, choosing a mark brings its page, part and row into view, ties the row to the part of the page with a ribbon, and shows below the text its kind, the row by its own words, the reason, what was read and expected, and that part of the page enlarged. The enlarged picture is scrolled near the row by the row's share of the table's height, as where a row stands on the page is not known. **One at a time** lists the places that need a look and shows one at a time: the kind as a headline, the page's picture, and what was read below it. The switch in the masthead, or V, changes between the two and keeps the place.
 
-The button in the masthead counts the places and opens the list of all that was found: by page and kind, with a filter by kind, the pages to look at first, what could not be judged, and what was and was not checked. What could not be judged is stepped through only if you ask for it there. Where a check could not run, or did not look at all it should, both views say so first.
+The button in the masthead counts the places and opens the list of all that was found: by page and kind, with a filter by kind, the pages to look at first, what could not be judged, and what was and was not checked. What could not be judged is stepped through only if you ask for it, there or beside the mark at hand. Where a check could not run, or did not look at all it should, both views say so first. "No problem found" is said only of a document that was read to its end.
 
 | Key | What it does |
 | --- | --- |
 | J, K | The next mark, the mark before |
-| ], [ | The next page, the page before |
+| ], [ | Side by side: the next page, the page before |
 | Z | Show larger on the page, or the whole page |
 | O | Everything that was found |
 | V | Side by side, or one at a time |
@@ -80,7 +80,7 @@ The button in the masthead counts the places and opens the list of all that was 
 
 The keys of a single letter or sign can be turned off, in the list of the keys, for both views; the arrows, Enter and Escape work either way. A screen reader is told each mark once as it is reached: its kind, its place, its reason and what was expected.
 
-What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 150 places at a time and says how many more there are, and a mark on a part or row that is not drawn is still counted, listed and explained.
+What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 100 places at a time, and 20 of those that could not be judged, with the way to the ones before and after, and a mark on a part or row that is not drawn is still counted, listed and explained.
 
 The browser knows the four kinds and nothing of any check, so a new check is added on the server alone. A finding that says a row may be missing above its first row has a dashed line drawn there.
 

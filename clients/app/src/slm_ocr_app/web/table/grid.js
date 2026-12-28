@@ -136,6 +136,25 @@ export function figureColumns(table) {
 }
 
 /**
+ * The first column of a row whose cell starts in that row, or the one after the
+ * last where cells from above fill it.
+ *
+ * @param {Table} table
+ * @param {number} row
+ */
+export function entered(table, row) {
+  const above = new Set();
+  for (const cell of table.cells) {
+    if (cell.row >= row || cell.row + (cell.row_span ?? 1) <= row) continue;
+    for (let across = 0; across < (cell.column_span ?? 1); across += 1)
+      above.add(cell.column + across);
+  }
+  let column = 1;
+  while (column <= table.columns && above.has(column)) column += 1;
+  return column;
+}
+
+/**
  * The cell that covers a place, whether or not it starts there.
  *
  * @param {Row[]} rows

@@ -81,8 +81,10 @@ function onPlaces(marks, rows, all) {
   const lines = new Map();
   /** @type {Set<number>} */
   const gaps = new Set();
-  /** @type {Set<number>} */
+  /** @type {Set<Place>} The cells that say what their row is. */
   const signed = new Set();
+  /** @type {Set<number>} Marked rows in which no cell starts. */
+  const bare = new Set();
   const drawn = new Map(rows.map((row) => [row.number, row]));
   const missed = new Set();
   for (const { row, column, kind } of marks?.cells ?? []) {
@@ -97,7 +99,6 @@ function onPlaces(marks, rows, all) {
     if (place) cells.set(place, pressing(cells.get(place), kind));
     else missed.add(row);
   }
-  const celled = new Set(marks?.cells.map((one) => one.row));
   for (const { row, kind, gap } of marks?.rows ?? []) {
     if (!drawn.has(row)) {
       missed.add(row);
@@ -105,10 +106,17 @@ function onPlaces(marks, rows, all) {
     }
     lines.set(row, pressing(lines.get(row), kind));
     if (gap) gaps.add(row);
-    // Where no cell of the row is marked, its first says what the row is.
-    if (!celled.has(row)) signed.add(row);
+    // Where no cell that starts in the row is marked, the first that does says
+    // what the row is: a cell from above is not in this row's own place.
+    const own = new Set(all[row - 1].places.map((place) => place.column));
+    const starting = (drawn.get(row)?.places ?? []).filter((place) =>
+      own.has(place.column),
+    );
+    if (starting.some((place) => cells.has(place))) continue;
+    if (starting.length) signed.add(starting[0]);
+    else bare.add(row);
   }
-  return { cells, lines, gaps, signed, missed: missed.size };
+  return { cells, lines, gaps, signed, bare, missed: missed.size };
 }
 
 /** @param {ShownKind} kind */
@@ -232,7 +240,7 @@ export function tableView(table, choosing, budget) {
       editing.cell.column === place.column;
     const marked = marks.cells.get(place);
     const kind = typing || change ? "corrected" : marked;
-    const row = marks.signed.has(place.row) && place.column === 1;
+    const row = marks.signed.has(place);
     const inner =
       typing && editing
         ? field(editing, 0, "What the page says")
@@ -257,6 +265,18 @@ export function tableView(table, choosing, budget) {
           data-kind=${kind ?? nothing}>${inner}</td>`;
   };
 
+  /** A marked row that cells from above fill: what it is stands after them.
+   * @param {number} number */
+  const note = (number) => {
+    if (!marks.bare.has(number)) return nothing;
+    const chosen =
+      choosing.cell?.row === number && choosing.cell.column > table.columns;
+    return html`<td class="row-note" tabindex="-1" data-row=${number}
+      data-column=${table.columns + 1} aria-current=${chosen ? "true" : nothing}>${said(
+        /** @type {ShownKind} */ (marks.lines.get(number)),
+      )}<span class="away">this row</span></td>`;
+  };
+
   /** @param {Row} row */
   const line = (row) => {
     const named = [
@@ -266,7 +286,7 @@ export function tableView(table, choosing, budget) {
     ].filter(Boolean);
     return html`<tr class=${named.join(" ")}
       data-kind=${marks.lines.get(row.number) ?? nothing}
-      data-row=${row.number}>${row.places.map(cell)}</tr>`;
+      data-row=${row.number}>${row.places.map(cell)}${note(row.number)}</tr>`;
   };
 
   /** What a column is headed. @param {number} column */

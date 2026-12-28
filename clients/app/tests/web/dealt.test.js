@@ -64,19 +64,39 @@ test("what is answered is no longer counted as needing a look", () => {
 test("with every mark answered it says so, and never that nothing was found", () => {
   const none = { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 };
   const checks = [{ id: "r", name: "Every part was read", state: "done" }];
-  const said = verdict({ findings: none, checks, dealt: { changed: 2, left: 1 } });
+  const said = verdict({
+    state: "finished",
+    findings: none,
+    checks,
+    dealt: { changed: 2, left: 1 },
+  });
 
   assert.equal(said.head, "Every mark is dealt with");
   assert.equal(said.text, "2 changed, 1 left as read. The changes were not checked.");
-  const only = verdict({ findings: none, checks, dealt: { changed: 0, left: 1 } });
+  const only = verdict({
+    state: "finished",
+    findings: none,
+    checks,
+    dealt: { changed: 0, left: 1 },
+  });
   assert.equal(only.text, "1 left as read.");
   // With none answered, what was found is what is said.
   const unanswered = verdict({
+    state: "finished",
     findings: none,
     checks,
     dealt: { changed: 0, left: 0 },
   });
   assert.equal(unanswered.head, "No problem found");
+  // While the document is read, more marks may come.
+  const reading = verdict({
+    state: "reading",
+    findings: none,
+    checks,
+    dealt: { changed: 1, left: 0 },
+  });
+  assert.equal(reading.head, "Still reading");
+  assert.match(reading.text, /1 changed/);
 });
 
 test("what a part is drawn with is what was changed of it", () => {

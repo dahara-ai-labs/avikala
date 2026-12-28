@@ -15,7 +15,7 @@ export const keepLetters = (on) => sessionStorage.setItem(LETTERS, on ? "on" : "
 /** What each letter and key does; those of a single character first. */
 const LIST = [
   ["Next mark, mark before", ["J", "K"]],
-  ["Next page, page before", ["]", "["]],
+  ["Next page, page before, side by side", ["]", "["]],
   ["Change it, or add the missing row", ["E"]],
   ["Right as read", ["A"]],
   ["Undo, redo", ["U", "⇧U"]],

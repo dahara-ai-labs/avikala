@@ -2,7 +2,7 @@
 // contents, and the one at hand as a headline, with the page's own picture above
 // what was read right below it.
 
-import { hint, padded, placeCrop, walk } from "../dock.js";
+import { hint, padded, placeCrop, unjudgedToo, walk } from "../dock.js";
 import { place } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { verdict } from "../state.js";
@@ -81,7 +81,9 @@ function contents(desk, list) {
     html`<p class="elsewhere"><button class="button plain" type="button"
       @click=${() => desk.go(to)}>${words}</button></p>`;
   const unjudged = desk.document.findings.could_not_be_judged;
-  return html`<nav class="contents" aria-label="Places to look at">
+  // The column of the page numbers is as wide as the longest of them.
+  const digits = Math.max(2, String(list.at(-1)?.page ?? 0).length);
+  return html`<nav class="contents" data-digits=${digits} aria-label="Places to look at">
     ${start ? jump(list[start - 1], `${number(start)} places before`) : nothing}
     <ol>${shown.map((finding, at) =>
       entry(desk, finding, at > 0 && shown[at - 1].page === finding.page),
@@ -172,11 +174,13 @@ function tableOf({ marks, correcting }, block) {
 function reading(told) {
   const { element, target, desk, pictured, correcting } = told;
   if (!element) {
-    return html`<p class="quiet">${
+    const words =
       target?.why === "undrawn"
         ? "What was read there is not drawn, as the page is very large. The result holds it."
-        : "This is about the page as a whole. Look at the page above."
-    }</p>`;
+        : target?.why === "no_part"
+          ? "Nothing of what was read is shown, as the part it names is not on the page."
+          : "This is about the page as a whole. Look at the page above.";
+    return html`<p class="quiet">${words}</p>`;
   }
   const table = markedTable(told);
   if (table && target?.block !== undefined) {
@@ -261,6 +265,7 @@ function story(told) {
       <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
       ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
       ${notes.map((note) => html`<p class="note">${note}</p>`)}
+      ${unjudgedToo(desk, "narrow-only")}
       ${walk(desk, at, total)}
     </header>
     <section class="half-page">
@@ -349,6 +354,11 @@ export function arrangeOne(stage, told, page, want) {
   const halves = /** @type {HTMLElement[]} */ ([...holder.querySelectorAll(".half")]);
   holder.style.removeProperty("height");
   for (const half of halves) half.style.removeProperty("height");
+  const crops = /** @type {HTMLElement[]} */ ([...holder.querySelectorAll(".crop")]);
+  for (const crop of crops) {
+    crop.style.removeProperty("width");
+    crop.style.removeProperty("margin-inline");
+  }
   const cropped = /** @type {HTMLElement | null} */ (
     holder.querySelector(".half.left .crop")
   );
@@ -356,7 +366,7 @@ export function arrangeOne(stage, told, page, want) {
     holder.scrollTop = 0;
     return;
   }
-  const line = cropped.offsetHeight / table.rows;
+  let line = cropped.offsetHeight / table.rows;
   if (holder.classList.contains("broad") && matchMedia("(max-width: 899px)").matches) {
     // Each half shows the row with one above and one below.
     for (const half of halves) {
@@ -368,7 +378,21 @@ export function arrangeOne(stage, told, page, want) {
   // The headings, and the row with as many above and below as the window has room
   // for, in whole rows.
   const heads = table.header_rows;
-  const around = matchMedia("(min-height: 1000px)").matches ? 2 : 1;
+  // A narrow table is enlarged so much that a few rows fill the window: it is
+  // shown less large, so that the row is there with one above and one below.
+  const most = Number.parseFloat(getComputedStyle(holder).maxHeight) || Infinity;
+  const needed = line * Math.min(table.rows, heads + 3);
+  if (needed > most) {
+    const share = most / needed;
+    for (const crop of crops) {
+      crop.style.setProperty("width", `${share * 100}%`);
+      crop.style.setProperty("margin-inline", "auto");
+    }
+    line *= share;
+  }
+  const wished = matchMedia("(min-height: 1000px)").matches ? 2 : 1;
+  const fits = Math.floor((most / line - heads - 1) / 2 + 0.01);
+  const around = Math.max(1, Math.min(wished, fits));
   holder.style.setProperty("height", `${Math.ceil(line * (heads + 2 * around + 1))}px`);
   holder.scrollTop = Math.max(0, (row - 1 - heads - around) * line);
 }

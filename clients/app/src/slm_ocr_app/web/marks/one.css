@@ -24,7 +24,8 @@
   z-index: 5;
   min-height: 0;
   display: grid;
-  grid-template: minmax(0, 1fr) / 316px minmax(0, 1fr);
+  /* Wider with larger text, up to a part of the window. */
+  grid-template: minmax(0, 1fr) / clamp(316px, 19.75rem, 40%) minmax(0, 1fr);
   background: var(--panel);
   --knock: var(--panel);
 
@@ -34,6 +35,9 @@
 }
 
 .contents {
+  /* The column of the page numbers, in the text's own measure so that it grows with
+     it, and wider for longer numbers. */
+  --folio: 4.4rem;
   overflow-y: auto;
   padding: 0 0 24px;
   border-right: 2px solid var(--ink);
@@ -46,7 +50,7 @@
 
   ol button {
     display: grid;
-    grid-template-columns: 62px minmax(0, 1fr) auto;
+    grid-template-columns: var(--folio) minmax(0, 1fr) auto;
     align-items: start;
     width: 100%;
     padding: 14px 18px 15px 20px;
@@ -107,6 +111,14 @@
   .elsewhere {
     margin: 10px 16px 0;
   }
+}
+
+.contents[data-digits="3"] {
+  --folio: 6.4rem;
+}
+
+.contents[data-digits="4"] {
+  --folio: 8.4rem;
 }
 
 .stage {
@@ -317,7 +329,8 @@
 
 .evidence {
   position: relative;
-  max-height: 46dvh;
+  /* In a low window, what was read below still has its place. */
+  max-height: min(46dvh, max(160px, 100dvh - 490px));
   overflow: auto;
   background: #fff;
   box-shadow: var(--paper);
@@ -357,11 +370,23 @@
 
 @media (max-width: 1240px) {
   .one-sheet {
-    grid-template-columns: 236px minmax(0, 1fr);
+    grid-template-columns: clamp(236px, 14.75rem, 40%) minmax(0, 1fr);
+  }
+
+  .contents {
+    --folio: 3.4rem;
+  }
+
+  .contents[data-digits="3"] {
+    --folio: 5rem;
+  }
+
+  .contents[data-digits="4"] {
+    --folio: 6.6rem;
   }
 
   .contents ol button {
-    grid-template-columns: 46px minmax(0, 1fr);
+    grid-template-columns: var(--folio) minmax(0, 1fr);
     padding-inline: 14px 10px;
 
     .sign {
