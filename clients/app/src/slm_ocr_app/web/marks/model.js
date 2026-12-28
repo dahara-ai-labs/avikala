@@ -102,6 +102,28 @@ export function beyond(marks, at, row, by, unjudged = false) {
 }
 
 /**
+ * Where a row stands among the lines of its table on the page, and how many lines
+ * there are: a row that the reading lost, as a finding says, is a line there too.
+ *
+ * @param {Finding[]} findings
+ * @param {string} element
+ * @param {number} block
+ * @param {number} row
+ * @param {number} rows Those that were read.
+ */
+export function linesOf(findings, element, block, row, rows) {
+  const lost = findings.filter(
+    (one) =>
+      one.missing_above &&
+      one.element === element &&
+      one.block === block &&
+      one.rows?.length,
+  );
+  const above = lost.filter((one) => Math.min(...(one.rows ?? [])) <= row);
+  return { row: row + above.length, rows: rows + lost.length };
+}
+
+/**
  * Where a place stands among all of the document's, from 1; unknown until every
  * page before its own is here.
  *

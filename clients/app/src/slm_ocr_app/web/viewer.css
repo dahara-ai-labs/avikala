@@ -501,6 +501,19 @@
       width: 190%;
     }
 
+    /* Where both do not fit, the half with the named cell stands first. */
+    .peek.broad.right-first {
+      display: flex;
+      flex-direction: column;
+
+      .half.right {
+        order: -1;
+        border-top: 0;
+        border-bottom: 1px solid #111111;
+      }
+    }
+
+    /* biome-ignore lint/style/noDescendingSpecificity: another order of them. */
     .peek.broad .half.right {
       display: block;
       border-top: 1px solid #111111;

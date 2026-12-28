@@ -15,6 +15,7 @@ import {
   beyond,
   KINDS,
   kindOf,
+  linesOf,
   marksOf,
   needing,
   neighbour,
@@ -33,7 +34,7 @@ import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
-import { entered } from "./table/grid.js";
+import { entered, figureColumns } from "./table/grid.js";
 import { cellNode, rowNode } from "./table/table.js";
 import { named } from "./text/controls.js";
 import { cutText, LIMITS } from "./text/limits.js";
@@ -382,17 +383,21 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let addressing;
 
-  /** The mark that the address was last written for. */
-  let addressed = "";
+  /** Whether the address has named a mark. */
+  let addressed = false;
 
   /** Write the mark at hand into the address, so that loading the page again stays
    * with it. Not at every step: a browser allows only so many writes. */
   function keepAddress() {
-    if ((current?.id ?? "") === addressed) return;
-    addressed = current?.id ?? "";
+    // Until a mark is reached, the address holds the one that it was opened at.
+    if (!current && !addressed) return;
+    addressed = true;
     clearTimeout(addressing);
     addressing = setTimeout(() => {
-      if (!leaving.signal.aborted) history.replaceState(history.state, "", href(view));
+      // Going back brings an older address for the same mark, so what stands there
+      // is what is compared.
+      if (leaving.signal.aborted || href(view) === location.hash) return;
+      history.replaceState(history.state, "", href(view));
     }, 300);
   }
 
@@ -1792,6 +1797,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** The other view, or the same: with the place carried along.
    * @param {Asked} next */
   function showView(next) {
+    keepAddress();
     if (next.view === view) return;
     view = next.view;
     whole = false;
@@ -1895,6 +1901,17 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       const block =
         target?.block === undefined ? undefined : element.blocks[target.block - 1];
       const row = current && block?.kind === "table" ? target?.row : undefined;
+      // Where the row stands among the lines of the picture.
+      const line =
+        row === undefined || block?.kind !== "table"
+          ? undefined
+          : linesOf(
+              data.get(chosen.page)?.findings ?? [],
+              element.id,
+              target?.block ?? 0,
+              row,
+              block.table.rows,
+            );
       // A table's picture is cut to whole rows, by its box as it is.
       const tabled = element.blocks.some((one) => one.kind === "table");
       const box = tabled ? element.box : padded(element.box, frame);
@@ -1908,11 +1925,36 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         crop.style.removeProperty("margin-inline");
         placeCrop(image, box, frame);
         want(image, chosen.page, width(frame.paper));
-        if (row !== undefined && block?.kind === "table")
-          nearRow(image, row, block.table.rows);
+        if (line) nearRow(image, line.row, line.rows);
       }
       fitPeek(node);
+      if (block?.kind === "table" && current)
+        namedFirst(node, block.table, current.columns?.[0]);
     }
+  }
+
+  /**
+   * Where the two halves of a wide table's picture do not both fit in the window,
+   * show first the one that holds the cell that is named, or else the figures,
+   * which are what a person came for.
+   *
+   * @param {HTMLElement} node The panel.
+   * @param {import("./types.js").Table} table
+   * @param {number | undefined} column The named one.
+   */
+  function namedFirst(node, table, column) {
+    const peek = node.querySelector(".peek.broad");
+    if (!peek) return;
+    peek.classList.remove("right-first");
+    const second = peek.querySelector(".half.right");
+    if (!second || second.getBoundingClientRect().bottom <= innerHeight) return;
+    // Which half a column is in is not known: figures stand to the right.
+    const figured = figureColumns(table);
+    const right =
+      column === undefined
+        ? figured.size > 0
+        : figured.has(column) || column - 1 >= table.columns / 2;
+    peek.classList.toggle("right-first", right);
   }
 
   /** Fit the whole of a part that was not read into the panel's picture, and say

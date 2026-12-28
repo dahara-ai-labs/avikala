@@ -11,7 +11,7 @@ import { budget, cutText, told as number } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { content, tableMarks } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { expectation, fillsPage, kindOf, places, WORDS } from "./model.js";
+import { expectation, fillsPage, kindOf, linesOf, places, WORDS } from "./model.js";
 import { headline, notChecked } from "./overview.js";
 import { what, where } from "./where.js";
 
@@ -303,14 +303,26 @@ export function arrangeOne(stage, told, page, want) {
   }
   const [x0, y0, x1, y1] = element.box;
   const table = markedTable(told);
+  // Where the row stands among the lines of the picture: a row that the reading
+  // lost is a line of it all the same.
+  const stands =
+    table && told.target?.row !== undefined
+      ? linesOf(
+          told.marks.map((mark) => mark.finding),
+          element.id,
+          told.target.block ?? 0,
+          told.target.row,
+          table.rows,
+        )
+      : undefined;
+  const lines = stands?.rows ?? table?.rows ?? 1;
   for (const image of images) {
     const heads = image.closest(".heads");
-    const share = table ? (table.header_rows / table.rows) * (y1 - y0) : 0;
+    const share = table ? (table.header_rows / lines) * (y1 - y0) : 0;
     const box = table ? element.box : padded(element.box, page);
     placeCrop(image, heads ? [x0, y0, x1, y0 + share] : box, page);
     want(image, (holder.clientWidth / (x1 - x0)) * devicePixelRatio);
   }
-  const row = told.target?.row;
   const halves = /** @type {HTMLElement[]} */ ([...holder.querySelectorAll(".half")]);
   holder.style.removeProperty("height");
   for (const half of halves) half.style.removeProperty("height");
@@ -322,11 +334,12 @@ export function arrangeOne(stage, told, page, want) {
   const cropped = /** @type {HTMLElement | null} */ (
     holder.querySelector(".half.left .crop")
   );
+  const row = stands?.row;
   if (!table || row === undefined || !cropped) {
     holder.scrollTop = 0;
     return;
   }
-  let line = cropped.offsetHeight / table.rows;
+  let line = cropped.offsetHeight / lines;
   if (holder.classList.contains("broad") && matchMedia("(max-width: 899px)").matches) {
     // Each half shows the row with one above and one below.
     for (const half of halves) {
@@ -341,7 +354,7 @@ export function arrangeOne(stage, told, page, want) {
   // A narrow table is enlarged so much that a few rows fill the window: it is
   // shown less large, so that the row is there with one above and one below.
   const most = Number.parseFloat(getComputedStyle(holder).maxHeight) || Infinity;
-  const needed = line * Math.min(table.rows, heads + 3);
+  const needed = line * Math.min(lines, heads + 3);
   if (!holder.classList.contains("broad") && needed > most) {
     const share = most / needed;
     for (const crop of crops) {
