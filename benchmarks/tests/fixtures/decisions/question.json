@@ -1,0 +1,18 @@
+{
+  "name": "title-or-header",
+  "options": [
+    {
+      "name": "title",
+      "description": "A heading of the text that follows"
+    },
+    {
+      "name": "running header",
+      "description": "A line repeated at the top of every page"
+    }
+  ],
+  "wordings": {
+    "plain": "Is this line a title or a running header?",
+    "other": "What kind of line is this?"
+  },
+  "target": 0.05
+}

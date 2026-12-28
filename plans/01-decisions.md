@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | v1.5 — 2026-12-27 (D21: techniques without training may also be chosen after local trials). v1.4 — 2026-12-26 (D17: the launcher's deployed session may deploy a commit on `main`) |
+| Version | v1.6 — 2026-12-27 (the app: D35, and JavaScript for its pages in D11 and D30). v1.5 — 2026-12-27 (D21: techniques without training may also be chosen after local trials). v1.4 — 2026-12-26 (D17: the launcher's deployed session may deploy a commit on `main`) |
 | Source | Three rounds of design review with the project owner, 2026-11-15 to 2026-11-16 |
 | Status | Every row is agreed. Changing one is the owner's call: raise it, then update this file and bump the version. |
 
@@ -27,13 +27,13 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 | D8 | **Document** bytes sit behind a storage interface. First backend: raw binary in Redis with a 10 MB cap and an expiry on every key; reading a job's status never touches the payload. An S3-compatible backend comes later. Fixes R3, R5. |
 | D9 | **Page triage** is a pipeline step from the first version. The path that reads **digital pages** directly is built right after baseline numbers exist. |
 | D10 | Output is Markdown plus versioned **element**-level JSON: type, page, bounding box, reading order, text, and confidence where the **recogniser** provides it. |
-| D11 | Languages: Rust for the Kubernetes target's API, Python for the pipeline, worker, Modal target and tooling. |
+| D11 | Languages: Rust for the Kubernetes target's API, Python for the pipeline, worker, Modal target and tooling, JavaScript for the app's pages, in the browser only. |
 
 ## Recognisers and engines
 
 | ID | Decision |
 |---|---|
-| D12 | Tier 1, measured in full: Qwen 3.5 4B (the reference's choice, as **baseline**), GLM-OCR, PaddleOCR-VL-1.6, OvisOCR2. |
+| D12 | Tier 1, measured in full: Qwen 3.5 4B (the reference's choice, as **baseline**), GLM-OCR, PaddleOCR-VL-1.6, OvisOCR2. On 2026-12-27 the owner chose PaddleOCR-VL-1.8 as the default **recogniser**, to be confirmed by a run on a GPU, and GLM-OCR stays the default until then ([issue #244](https://github.com/daharalabs/slm-ocr-pipeline/issues/244)). |
 | D13 | Tier 2, only if budget remains: MiniCPM-OCR 1.0, LightOnOCR-3 0.8B, Unlimited-OCR-2, Qwen 3.5 2B. Plus one classical CPU method as a floor. |
 | D14 | **Engines**: vLLM for every recogniser; SGLang additionally for GLM-OCR and PaddleOCR-VL-1.6 only. |
 | D15 | GPU-free development and CI use a **simulator** in place of an engine. |
@@ -61,6 +61,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 | D22 | Kubernetes perimeter: Envoy Gateway (Gateway API) for API keys and rate limiting, with default-deny network policies inside the cluster. Modal uses its built-in proxy authentication. Fixes S2, S4. |
 | D23 | Agent access: one local (stdio) MCP tool, `parse_document`, confined to a workspace folder and able to point at either **target**. |
 | D24 | Observability in the first version: Prometheus metrics per pipeline stage, Grafana dashboards kept in the repository, structured logs carrying the job ID. Fixes A1. |
+| D35 | People's access: a web app, first on one's own computer over the library, then a public demo of documents read beforehand. It has a local server and an interface of its own; the contract does not change for it. |
 
 ## Process
 
@@ -71,7 +72,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 | D27 | Commits and pull requests carry no tool-attribution lines. |
 | D28 | Work is tracked as GitHub issues grouped into milestones. Plans live in `plans/`, decision records in `docs/adr/`. |
 | D29 | A milestone is done when tests are green, docs are updated, every deviation from the reference is recorded, evidence is captured, and a release is tagged. |
-| D30 | Tooling: Python 3.12 with uv, ruff, pyright, pytest; Rust with clippy and rustfmt; `just` as the task runner. |
+| D30 | Tooling: Python 3.12 with uv, ruff, pyright, pytest; Rust with clippy and rustfmt; `just` as the task runner. The app's JavaScript is type-checked by TypeScript, formatted by Biome, tested by Node's own runner; needed to change the app, not to run it. |
 | D31 | Every README visual is generated from source kept in the repository. A GitHub Pages site (MkDocs Material) hosts a benchmark page generated from result files. |
 | D32 | Verified defects are reported to the reference repository with reproductions. Each report is drafted for the owner's approval before posting. |
 | D33 | `CLAUDE.md` is committed to the public repository alongside the plans, glossary and decision records. Machine-specific notes stay in the untracked `CLAUDE.local.md`. |

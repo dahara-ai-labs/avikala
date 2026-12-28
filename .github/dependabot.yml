@@ -42,6 +42,20 @@ updates:
       prefix: build
       include: scope
 
+  # The tools that check the app's browser code, and the libraries and fonts it
+  # keeps copies of. A test compares each copy with its package, so an update of
+  # one of those also copies the files again and brings NOTICE up to date.
+  - package-ecosystem: npm
+    directory: /clients/app
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
+
   - package-ecosystem: docker-compose
     directory: /
     schedule:

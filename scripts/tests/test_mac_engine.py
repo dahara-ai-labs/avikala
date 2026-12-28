@@ -439,9 +439,15 @@ def command_for(name: str, profile: RecogniserProfile) -> list[str]:
     )
 
 
+# A profile the Mac smoke test has no files for yet: its local engine comes with
+# the change that makes it the default (issue #244).
+NOT_ON_THE_MAC = ["paddleocr-vl-1.8"]
+
+
 def test_every_shipped_profile_has_pinned_files_and_expected_settings() -> None:
-    assert sorted(mac_engine.PINS.recognisers) == profile_names()
-    assert sorted(EXPECTED_SETTINGS) == profile_names()
+    on_the_mac = [name for name in profile_names() if name not in NOT_ON_THE_MAC]
+    assert sorted(mac_engine.PINS.recognisers) == on_the_mac
+    assert sorted(EXPECTED_SETTINGS) == on_the_mac
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_SETTINGS))

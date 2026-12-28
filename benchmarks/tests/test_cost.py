@@ -17,15 +17,15 @@ from slm_ocr_modal.budget import CostSummary
 
 def test_the_cost_of_a_known_window_is_the_price_table_s_to_the_cent() -> None:
     # 200 pages in 600 s on an L4: at the requests $0.000206 + 4 cores x
-    # $0.0000131 + 16 GiB x $0.00000222 = $0.00029392 a second, so
-    # $0.00029392 x 600 / 200 x 1000 = $0.88176 for 1,000 pages; at the limits,
-    # with 24 GiB, $0.00031168 and $0.93504.
+    # $0.00001314 + 16 GiB x $0.000002223 = $0.000294128 a second, so
+    # $0.000294128 x 600 / 200 x 1000 = $0.882384 for 1,000 pages; at the limits,
+    # with 24 GiB, $0.000311912 and $0.935736.
     found = cost.engine_cost(
         gpu="L4", max_containers=1, window_seconds=600.0, window_pages=200
     )
 
-    assert found.usd_per_second_at_requests == 0.00029392
-    assert found.usd_per_second_at_limits == 0.00031168
+    assert found.usd_per_second_at_requests == 0.000294128
+    assert found.usd_per_second_at_limits == 0.000311912
     cent = Decimal("0.01")
     assert [
         Decimal(str(value)).quantize(cent, rounding=ROUND_HALF_UP)
@@ -34,13 +34,13 @@ def test_the_cost_of_a_known_window_is_the_price_table_s_to_the_cent() -> None:
             found.usd_per_1000_pages_at_limits,
         )
     ] == [Decimal("0.88"), Decimal("0.94")]
-    assert found.usd_per_1000_pages_at_requests == 0.88176
-    assert found.usd_per_1000_pages_at_limits == 0.93504
+    assert found.usd_per_1000_pages_at_requests == 0.882384
+    assert found.usd_per_1000_pages_at_limits == 0.935736
     # Copied from the table, with where it is from and when it was checked.
     assert (found.gpu, found.prices_source, found.prices_checked) == (
         "L4",
-        "https://modal.com/pricing",
-        date(2026, 12, 23),
+        "https://modal.com/pricing and `modal billing rates`",
+        date(2026, 12, 27),
     )
     assert found.layout_priced is False
     assert found.session_metered_usd is None
@@ -50,8 +50,8 @@ def test_the_priced_resources_are_the_engine_specification_s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 2 cores, and 8 GiB requested and 32 GiB at most: at the requests $0.000206
-    # + 2 x $0.0000131 + 8 x $0.00000222 = $0.00024996 a second, and at the
-    # limits, with 4 cores and 32 GiB, $0.00032944.
+    # + 2 x $0.00001314 + 8 x $0.000002223 = $0.000250064 a second, and at the
+    # limits, with 4 cores and 32 GiB, $0.000329696.
     container = replace(engines.CONTAINER, cpu=(2.0, 4.0), memory_mib=(8_192, 32_768))
     monkeypatch.setattr(engines, "CONTAINER", container)
 
@@ -59,8 +59,8 @@ def test_the_priced_resources_are_the_engine_specification_s(
         gpu="L4", max_containers=1, window_seconds=600.0, window_pages=200
     )
 
-    assert found.usd_per_second_at_requests == 0.00024996
-    assert found.usd_per_second_at_limits == 0.00032944
+    assert found.usd_per_second_at_requests == 0.000250064
+    assert found.usd_per_second_at_limits == 0.000329696
 
 
 @pytest.mark.parametrize(

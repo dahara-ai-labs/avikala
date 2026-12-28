@@ -26,7 +26,6 @@ from pipeline_support import (
     completion,
     pipeline_config,
 )
-from slm_ocr.pipeline import markdown as markdown_module
 from slm_ocr.pipeline.figure_lines import (
     END_OF_LETTERING,
     FIGURE_LINE,
@@ -224,19 +223,7 @@ def furniture() -> list[Element]:
     ]
 
 
-def test_the_pictures_of_headers_and_footers_have_no_line(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(markdown_module, "NAME_PICTURES_OF_HEADERS_AND_FOOTERS", False)
-
-    assert to_markdown(furniture()) == ""
-
-
-def test_the_pictures_of_headers_and_footers_can_have_one(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(markdown_module, "NAME_PICTURES_OF_HEADERS_AND_FOOTERS", True)
-
+def test_a_picture_of_a_header_or_footer_has_a_line_and_their_words_do_not() -> None:
     assert to_markdown(furniture()).split("\n\n") == [
         "[Figure p1-1 on page 1: content not read]",
         "[Figure p1-3 on page 1: content not read, the text that follows is its "
