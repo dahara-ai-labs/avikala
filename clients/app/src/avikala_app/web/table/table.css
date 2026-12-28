@@ -2,6 +2,9 @@
    right, a wide one scrolling in its frame with its first column kept (DESIGN.md). */
 
 .read .frame {
+  --fade: 36px;
+  /* The way from the start of the table to its end. */
+  --along: to right;
   max-width: 100%;
   overflow-x: auto;
   border-block: 2px solid var(--ink);
@@ -10,9 +13,43 @@
     outline-offset: -2px;
   }
 
+  &[dir="rtl"] {
+    --along: to left;
+  }
+
   /* What need not scroll sideways lets its headings hold to the pane (scroll.js). */
   &.fits {
     overflow: visible;
+  }
+
+  /* Where there is more to a side, what is cut there fades away: at the end, and at
+     the start from the column that stays, under which the rest has gone. */
+  &[data-more="end"] {
+    mask-image: linear-gradient(
+      var(--along),
+      #000 calc(100% - var(--fade)),
+      transparent
+    );
+  }
+
+  &[data-more="start"] {
+    mask-image: linear-gradient(
+      var(--along),
+      #000 var(--stays),
+      transparent var(--stays),
+      #000 calc(var(--stays) + var(--fade))
+    );
+  }
+
+  &[data-more="start end"] {
+    mask-image: linear-gradient(
+      var(--along),
+      #000 var(--stays),
+      transparent var(--stays),
+      #000 calc(var(--stays) + var(--fade)),
+      #000 calc(100% - var(--fade)),
+      transparent
+    );
   }
 
   /* A long table that is wider than the text scrolls both ways, so that its

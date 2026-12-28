@@ -71,6 +71,7 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 13. **A changed place says so for as long as it is true:** "Changed by you", and "Not checked since you changed it.", in both views, in the list and to a screen reader. A mark left open on a table where something else was changed says "Worked out before your change, and not again since." A mark is answered only by an answer to it: a change of all that it names, a row added where one is missing, or "Right as read".
 14. **A table keeps its headings** as it is scrolled: at the top of the text's side where it fits, and else at the top of its own frame, which for a long table takes three quarters of the height, so that the headings and the sideways scrollbar are both in sight. Headings that would take more than about a third of the height scroll with their rows.
 15. **A column that may be missing is a gap**, ruled and widened between the two columns where the place is known, and no column that was read is coloured for it. Where the place is not known the mark is on the table as a whole. It is always "may have lost": no check can tell that one has.
+16. **A side that holds more fades away.** Of a table wider than its place, what is cut at the edge or goes under the first column fades out, so that no part of a figure is read as a whole one; a line below says that there is more.
 
 ## Words
 

@@ -2,7 +2,9 @@
 // can then reach; a wide table keeps its first column where that leaves room. A
 // table's headings are held in view as it is scrolled: at the top of the text's pane
 // where the table fits, and else at the top of its frame, which for a long table is
-// kept to part of the pane so that it scrolls both ways.
+// kept to part of the pane so that it scrolls both ways. Where a frame holds more to
+// a side than it shows, it says which (`data-more`: its start, its end), so that
+// what is cut there is faded: a part of a figure is not read as a whole one.
 
 /**
  * Let a keyboard reach what scrolls: through the stop of the Tab key inside it,
@@ -30,6 +32,18 @@ function reachable(node, scrolls, name) {
 const HEADINGS = 0.35;
 const FRAME = 0.75;
 
+/** The sides of the table on which a frame holds more than it shows.
+ * @param {HTMLElement} frame */
+function markSides(frame) {
+  const far = frame.scrollWidth - frame.clientWidth;
+  // In a table that runs from right to left, the way from its start is negative.
+  const at = Math.abs(frame.scrollLeft);
+  const sides = [at > 1 && "start", at < far - 1 && "end"];
+  const more = frame.classList.contains("wide") && sides.filter(Boolean).join(" ");
+  if (more) frame.setAttribute("data-more", more);
+  else frame.removeAttribute("data-more");
+}
+
 /** @param {HTMLElement} frame @param {number} room The height of the pane. */
 function markTable(frame, room) {
   // Not on screen: it is looked at again when it is.
@@ -40,10 +54,9 @@ function markTable(frame, room) {
   frame.classList.toggle("wide", wide);
   frame.classList.toggle("fits", !wide);
   const first = /** @type {HTMLElement | null} */ (frame.querySelector(".first"));
-  frame.classList.toggle(
-    "pinned",
-    wide && !!first && first.offsetWidth <= frame.clientWidth * 0.45,
-  );
+  const pinned = wide && !!first && first.offsetWidth <= frame.clientWidth * 0.45;
+  frame.classList.toggle("pinned", pinned);
+  frame.style.setProperty("--stays", `${pinned ? first.offsetWidth : 0}px`);
   const head = table.tHead?.offsetHeight ?? 0;
   const held = head > 0 && head <= room * HEADINGS;
   frame.classList.toggle("held", held);
@@ -51,6 +64,8 @@ function markTable(frame, room) {
   frame.classList.toggle("tall", tall);
   frame.style.setProperty("--frame-height", `${Math.floor(room * FRAME)}px`);
   frame.style.setProperty("--head-height", `${held ? head : 0}px`);
+  frame.onscroll = () => markSides(frame);
+  markSides(frame);
 }
 
 /** @param {Element} root */

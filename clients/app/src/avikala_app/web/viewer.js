@@ -1046,6 +1046,24 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       if (!leaving.signal.aborted && view === "one") drawFormulas(root);
     });
     markScrollers(root);
+    bringMarked(root, current.id);
+  }
+
+  // The mark that each table's frame was last scrolled for, so that what a person
+  // scrolls to stays.
+  /** @type {WeakMap<Element, string>} */
+  const broughtFor = new WeakMap();
+
+  /** Bring the marked cell of a wide table into sight, once for each mark.
+   * @param {HTMLElement} root @param {string} mark */
+  function bringMarked(root, mark) {
+    const cell = /** @type {HTMLElement | null} */ (
+      root.querySelector(".reading :is(td, th):is([data-kind], [data-gap])")
+    );
+    const frame = cell?.closest(".frame");
+    if (!cell || !frame || broughtFor.get(frame) === mark) return;
+    broughtFor.set(frame, mark);
+    bringWithin(cell);
   }
 
   // What the list of "One at a time" was last scrolled for: the list itself, the
