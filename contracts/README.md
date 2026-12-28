@@ -77,11 +77,27 @@ A **finding** in `findings` is what a check says of one place:
 
 A part that was not read is a `failed` element, and is **not** said again in a finding. A finding changes no element, no status of a job and no exit code.
 
-`checks` lists the checks that ran, each with its `id`, which is the `check` of its findings, and its `state`: `done`, or `could_not_run` with `why`. A check that stops at a bound on its findings `could_not_run`, with the reason, and lists what it had. **So no finding beside a check that is `done` means that it found nothing; a result with neither list says nothing either way.** No finding is ever proof that a part is right.
+`checks` lists the checks that ran, or were to, each with its `id`, which is the `check` of its findings, and its `state`:
+
+- `done`: the check looked at all that it is for in this result, or **named what it could not judge in a finding** of the kind `could_not_be_judged`.
+- `could_not_run`, with `why`: it did not look at all of it, or does not list all it found. A check that stops at a bound on its findings is one, and lists what it had; `why` is the only account of what was left out.
+
+A part that failed was not read: it is a `failed` element, and no check looks at it or says it again. **So no finding beside a check that is `done` means that it found nothing; a result with neither list says nothing either way.** No finding is ever proof that a part is right.
 
 The one check there is now:
 
-- `lost_column`, with the rule `one_column_more`: a table's picture shows one column more than its text has, [a table that may have lost a column](../docs/pipeline.md#a-table-that-may-have-lost-a-column). Its finding is `doubtful`, with no `columns` and no `missing_after`, as the check cannot tell which column is missing.
+- `lost_column`: whether [a table may have lost a column](../docs/pipeline.md#a-table-that-may-have-lost-a-column) in reading. None of its findings has `columns` or `missing_after`, as it cannot tell which column is missing. It is about every element that is or holds a table and was read, and `done` means that each of those was looked at or has a finding that says why not:
+
+  | `rule` | `kind` | |
+  |---|---|---|
+  | `one_column_more` | `doubtful` | The table's picture shows one column more than its text has. |
+  | `sideways`, `grainy`, `little_writing` | `could_not_be_judged` | The picture lies on its side, is too grainy, or has too little writing to go by. |
+  | `small_table` | `could_not_be_judged` | It was read with fewer than three rows or two columns. |
+  | `no_grid` | `could_not_be_judged` | It was not read as rows and columns. |
+  | `no_picture` | `could_not_be_judged` | The part was not found as a table, such as a table of contents or the text of a page read as a picture. |
+  | `further_table` | `could_not_be_judged` | The element holds more than one table, and only the first was looked at. |
+
+  It `could_not_run` where nothing was read of a page, where each page is read whole (a single-stage recogniser), and past 1,000 findings.
 
 ## Versioning
 

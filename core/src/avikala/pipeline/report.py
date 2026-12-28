@@ -138,11 +138,11 @@ class ParseReport(_Model):
 
     findings: tuple[Finding, ...] = ()
     """What the checks of the parse found, in reading order: of tables that may
-    have lost a column. They change no element, nor the outcome."""
+    have lost a column, and of those that were not looked at for that. They
+    change no element, nor the outcome."""
 
     checks: tuple[Check, ...] = ()
-    """The checks that ran, or were to; none of a parse that cut no page into
-    regions."""
+    """The checks that ran, or were to; none of a parse with no result."""
 
     triage: tuple[PageSignals, ...]
     """One for each page triaged, in page order."""

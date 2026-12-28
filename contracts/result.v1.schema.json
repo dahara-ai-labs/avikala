@@ -217,7 +217,10 @@
       "required": ["id", "state"],
       "properties": {
         "id": { "description": "The `check` of its findings.", "$ref": "#/$defs/word" },
-        "state": { "enum": ["done", "could_not_run"] },
+        "state": {
+          "description": "done: the check looked at all that it is for in this result, or named in a finding of the kind could_not_be_judged what it could not judge. could_not_run: it did not look at all of it, or does not list all it found, and why says so. A part that failed was not read: it is a failed element, and no check looks at it. For lost_column, done means that every table that was read was looked at or is named by such a finding, and a result without a table is done.",
+          "enum": ["done", "could_not_run"]
+        },
         "why": { "description": "Why it could not run, or not to its end.", "type": "string", "minLength": 1 }
       },
       "if": { "required": ["state"], "properties": { "state": { "const": "could_not_run" } } },

@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from PIL import Image, ImageDraw, ImageFont
 
-from avikala.pipeline import parsing
+from avikala.pipeline import parsing, table_columns
 from avikala.pipeline.config import Shape
 from avikala.pipeline.documents import PageImage
 from avikala.pipeline.events import ElementDone, ParseEvent
@@ -26,9 +26,11 @@ from avikala.pipeline.parsing import ParseOutcome, Pipeline
 from avikala.pipeline.recognition import (
     RecognisedText,
     Recognition,
+    RecognitionConfig,
     RecognitionFailure,
     RegionRef,
 )
+from avikala.pipeline.table_columns import NotSeen
 from avikala.result import (
     Check,
     CheckState,
@@ -56,11 +58,13 @@ UNDER = "Prices do not include carriage"
 
 
 class Fixed:
+    """Finds ``regions`` on the first page, and nothing on any other."""
+
     def __init__(self, regions: list[Region]) -> None:
         self.regions = regions
 
     def detect(self, page_image: PageImage) -> list[Region]:
-        return self.regions
+        return self.regions if page_image.page.number == 1 else []
 
 
 def parse(
@@ -68,9 +72,13 @@ def parse(
     *answers: str | Recognition,
     events: list[ParseEvent] | None = None,
     shape: Shape = Shape.TWO_STAGE,
+    label: str = "table",
+    pages: int = 1,
+    under: Recognition | None = None,
 ) -> ParseOutcome:
     """A page with ``drawn`` once for each of ``answers``, one under another, and
-    a line of text under them, each a region."""
+    a line of text under them, each a region; after it, up to ``pages``, pages
+    with print of which layout detection finds nothing."""
     page = Image.new("RGB", SIZE, "white")
     image = picture(drawn, ruled=True)
     regions: list[Region] = []
@@ -78,27 +86,32 @@ def parse(
     for order in range(len(answers)):
         page.paste(image, (60, y))
         box = (60.0, float(y), float(60 + image.width), float(y + image.height))
-        regions.append(Region(label="table", box=box, score=0.9, order=order))
+        regions.append(Region(label=label, box=box, score=0.9, order=order))
         y += image.height + 80
-    under = (60.0, float(y), 700.0, float(y + 60))
+    below = (60.0, float(y), 700.0, float(y + 60))
     ImageDraw.Draw(page).text(
         (70, y + 10), UNDER, font=ImageFont.load_default(28), fill="black"
     )
-    regions.append(Region(label="text", box=under, score=0.9, order=len(answers)))
+    regions.append(Region(label="text", box=below, score=0.9, order=len(answers)))
     data = io.BytesIO()
-    page.save(data, "PNG")
+    if pages == 1:
+        page.save(data, "PNG")
+    else:
+        # At the resolution it is rendered at, so that the boxes fit.
+        others = [page] * (pages - 1)
+        page.save(data, "PDF", resolution=200, save_all=True, append_images=others)
     read = [
         RecognisedText(text=answer, text_format=TextFormat.HTML, attempts=1)
         if isinstance(answer, str)
         else answer
         for answer in answers
     ]
-    read.append(RecognisedText(text=UNDER, attempts=1))
+    read.append(under or RecognisedText(text=UNDER, attempts=1))
     recogniser = ScriptedRecogniser(
         {RegionRef(1, order): answer for order, answer in enumerate(read)}
     )
     pipeline = Pipeline(
-        pipeline_config(shape=shape),
+        pipeline_config(shape=shape, recognition=RecognitionConfig(profile="glm-ocr")),
         layout=Fixed(regions) if shape is Shape.TWO_STAGE else None,
         recogniser=recogniser,
     )
@@ -205,48 +218,195 @@ def test_recognised_text_cannot_pass_for_the_line() -> None:
     assert parsed.report.figure_line_lookalikes == 1
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [
-        pytest.param(DRAWN.html(), id="whole"),
-        pytest.param("Item Year 2001", id="no table"),
-    ],
-)
-def test_nothing_else_is_said_to(answer: str) -> None:
-    parsed = parse(DRAWN, answer)
+def done(parsed: ParseOutcome) -> None:
+    assert parsed.checks == (Check(id="lost_column", state=CheckState.DONE),)
+
+
+def why_not_run(parsed: ParseOutcome) -> str:
+    [check] = parsed.checks
+    assert (check.id, check.state) == ("lost_column", CheckState.COULD_NOT_RUN)
+    assert check.why is not None
+    return check.why
+
+
+def test_a_whole_table_is_looked_at_and_nothing_is_said() -> None:
+    parsed = parse(DRAWN, DRAWN.html())
 
     assert parsed.findings == ()
-    assert parsed.checks == (Check(id="lost_column", state=CheckState.DONE),)
+    done(parsed)
     assert parsed.result is not None
     assert LINE not in parsed.result.markdown
 
 
-def test_a_table_that_failed_is_not_said_to() -> None:
+def test_a_document_without_a_table_is_done() -> None:
+    parsed = parse(DRAWN)
+
+    assert parsed.findings == ()
+    done(parsed)
+
+
+def test_a_table_that_failed_is_not_said_again() -> None:
     failure = RecognitionFailure(message="the engine did not answer", attempts=1)
 
     parsed = parse(DRAWN, failure)
 
     assert parsed.findings == ()
+    done(parsed)
+
+
+NOT_LOOKED_AT = "This table was not looked at for a lost column: "
+
+
+def not_judged(parsed: ParseOutcome, rule: str, why: str) -> None:
+    """The one finding says that the table was not looked at, and no line in the
+    Markdown does."""
+    assert parsed.findings == (
+        Finding(
+            check="lost_column",
+            rule=rule,
+            kind=FindingKind.COULD_NOT_BE_JUDGED,
+            page=1,
+            element="p1-1",
+            reason=NOT_LOOKED_AT + why,
+        ),
+    )
+    done(parsed)
+    assert parsed.result is not None
+    assert LINE not in parsed.result.markdown
+
+
+@pytest.mark.parametrize(
+    ("answer", "rule", "why"),
+    [
+        pytest.param(
+            table(rows=2).html(),
+            "small_table",
+            "it was read with fewer than three rows or two columns.",
+            id="two rows",
+        ),
+        pytest.param(
+            "<table><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr></table>",
+            "small_table",
+            "it was read with fewer than three rows or two columns.",
+            id="one column",
+        ),
+        pytest.param(
+            "<table></table>",
+            "no_grid",
+            "it was not read as rows and columns.",
+            id="no grid",
+        ),
+    ],
+)
+def test_a_table_that_cannot_be_judged_is_said_to_be(
+    answer: str, rule: str, why: str
+) -> None:
+    not_judged(parse(DRAWN, answer), rule, why)
+
+
+@pytest.mark.parametrize(
+    ("seen", "rule", "why"),
+    [
+        (NotSeen.SIDEWAYS, "sideways", "its picture lies on its side."),
+        (
+            NotSeen.GRAINY,
+            "grainy",
+            "its picture is too grainy to tell its writing apart.",
+        ),
+        (
+            NotSeen.LITTLE_WRITING,
+            "little_writing",
+            "its picture has too little writing to go by.",
+        ),
+    ],
+)
+def test_a_table_whose_picture_says_nothing_is_said_to_be(
+    monkeypatch: pytest.MonkeyPatch, seen: NotSeen, rule: str, why: str
+) -> None:
+    def saw(image: Image.Image) -> NotSeen:
+        return seen
+
+    monkeypatch.setattr(parsing, "columns_seen", saw)
+
+    not_judged(parse(DRAWN, SHORT), rule, why)
+
+
+def test_a_table_read_of_a_part_that_is_no_table_is_said_to_be() -> None:
+    parsed = parse(DRAWN, SHORT, label="content")
+
+    [finding] = parsed.findings
+    assert (finding.rule, finding.kind, finding.element) == (
+        "no_picture",
+        FindingKind.COULD_NOT_BE_JUDGED,
+        "p1-1",
+    )
+    done(parsed)
+
+
+def test_only_the_first_of_two_tables_of_a_part_is_looked_at() -> None:
+    two = (
+        "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nMore:\n\n"
+        "| c | d |\n|---|---|\n| 5 | 6 |"
+    )
+    answer = RecognisedText(text=two, text_format=TextFormat.MARKDOWN, attempts=1)
+
+    parsed = parse(DRAWN, answer)
+
+    assert [finding.rule for finding in parsed.findings] == ["further_table"]
+    done(parsed)
+
+
+def test_a_page_of_which_nothing_was_read_is_not_passed_as_looked_at() -> None:
+    parsed = parse(DRAWN, SHORT, pages=3)
+
+    assert parsed.outcome.value == "partial"
+    assert [finding.element for finding in parsed.findings] == ["p1-1"]
+    assert why_not_run(parsed) == (
+        "Nothing was read of pages 2 and 3, so no table on them was looked at."
+    )
 
 
 def test_past_the_bound_the_check_could_not_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(parsing, "MAX_FINDINGS", 1)
+    monkeypatch.setattr(table_columns, "MAX_FINDINGS", 1)
 
     parsed = parse(DRAWN, SHORT, SHORT)
 
     assert [finding.element for finding in parsed.findings] == ["p1-1"]
-    [check] = parsed.checks
-    assert check.state is CheckState.COULD_NOT_RUN
-    assert check.why == "It found more than 1 and lists the first 1."
+    assert why_not_run(parsed) == "It found more than 1 and lists the first 1."
 
 
-def test_a_page_read_whole_is_not_looked_at() -> None:
+def test_pages_read_whole_are_not_looked_at() -> None:
     parsed = parse(DRAWN, shape=Shape.SINGLE_STAGE)
 
-    assert parsed.result is not None
+    assert parsed.findings == ()
+    assert why_not_run(parsed) == (
+        "Each page was read whole, so no table's picture was looked at."
+    )
+
+
+def test_a_parse_with_no_result_claims_nothing() -> None:
+    failure = RecognitionFailure(message="the engine did not answer", attempts=1)
+
+    parsed = parse(DRAWN, failure, under=failure)
+
+    assert parsed.result is None
     assert (parsed.findings, parsed.checks) == ((), ())
+
+
+def test_an_export_lists_a_table_that_was_not_looked_at() -> None:
+    parsed = parse(DRAWN, table(rows=2).html())
+    assert parsed.result is not None
+
+    sheets = read_xlsx(to_xlsx(parsed.result))
+
+    found = [cell.value for cell in sheets["Findings"].cells.values()]
+    assert {"Could not be judged", "lost_column", "p1-1"} <= set(found)
+    said = [str(cell.value) for cell in sheets["Tables"].cells.values()]
+    assert "1 place could not be judged: see the Findings sheet." in said
+    assert "read" in said
+    assert not any("total could not be judged" in value for value in said)
 
 
 def test_the_events_are_as_without_it() -> None:

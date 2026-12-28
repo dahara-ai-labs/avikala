@@ -7,7 +7,12 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from avikala.pipeline.table_columns import columns_seen, may_have_lost_a_column
+from avikala.pipeline.table_columns import (
+    NotSeen,
+    SeenColumns,
+    columns_seen,
+    may_have_lost_a_column,
+)
 from avikala.pipeline.table_grid import read_table
 from avikala.result import TextFormat
 from table_pictures import Drawn, picture, table
@@ -17,7 +22,7 @@ def marked(image: Image.Image, html: str) -> bool:
     read = read_table(html, TextFormat.HTML)
     assert read is not None
     seen = columns_seen(image)
-    return seen is not None and may_have_lost_a_column(seen, read)
+    return isinstance(seen, SeenColumns) and may_have_lost_a_column(seen, read)
 
 
 KINDS = {
@@ -81,14 +86,14 @@ def test_a_table_on_its_side_is_left_out(ruled: bool, turn: Image.Transpose) -> 
     drawn = table(columns=5, rows=9)
     image = picture(drawn, ruled=ruled).transpose(turn)
 
-    assert columns_seen(image) is None
+    assert columns_seen(image) is NotSeen.SIDEWAYS
 
 
 @pytest.mark.parametrize(
     "size", [(1, 1), (3, 40), (40, 3), (2000, 9), (60, 60), (800, 600)]
 )
 def test_a_picture_with_nothing_to_go_by_says_nothing(size: tuple[int, int]) -> None:
-    assert columns_seen(Image.new("RGB", size, "white")) is None
+    assert columns_seen(Image.new("RGB", size, "white")) is NotSeen.LITTLE_WRITING
 
 
 @pytest.mark.parametrize(("columns", "rows"), [(1, 8), (8, 2)])
@@ -115,7 +120,7 @@ def test_a_grainy_picture_is_not_looked_at() -> None:
     levels = np.frombuffer(grain, np.uint8).reshape(4000, 3000)
     image = Image.fromarray(np.where(levels < 80, 0, 255).astype(np.uint8))
 
-    assert columns_seen(image) is None
+    assert columns_seen(image) is NotSeen.GRAINY
 
 
 def test_a_very_large_table_is_looked_at_in_a_few_seconds() -> None:

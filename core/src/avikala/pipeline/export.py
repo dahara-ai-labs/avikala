@@ -23,6 +23,7 @@ from avikala.result import (
     ElementStatus,
     ElementType,
     Finding,
+    FindingKind,
     Result,
 )
 
@@ -73,7 +74,7 @@ class SheetTable:
     """Why ``table`` is ``None``."""
 
     may_have_lost_a_column: bool = False
-    """Whether a finding of the result says so."""
+    """Whether a finding of the result says that it may have."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -223,7 +224,9 @@ def sheet_tables(result: Result) -> list[SheetTable]:
     """The tables of ``result``, as ``tables.tables_of`` finds them."""
     found: list[SheetTable] = []
     short = {
-        finding.element for finding in result.findings if finding.check == COLUMN_CHECK
+        finding.element
+        for finding in result.findings
+        if finding.check == COLUMN_CHECK and finding.kind is FindingKind.DOUBTFUL
     }
     for each in tables_of(result):
         element = each.element

@@ -13,13 +13,17 @@ It is a guess and says so: it misses losses, and can mark a whole table
 (``docs/pipeline.md``). A table on its side is left out, as its lines cannot be
 told apart from its columns.
 
-It names the table, not the column: which one is missing it cannot tell.
+It names the table, not the column: which one is missing it cannot tell. And
+``check_columns`` says of each table that it did not look at that it did not,
+and why.
 
 ``columns_seen`` is asked of the picture as it is cut out, and keeps a few
 numbers of it, so that the picture can be let go of before the text is there.
 """
 
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 import numpy as np
 from numpy.typing import NDArray
@@ -27,10 +31,53 @@ from PIL import Image, ImageFilter
 
 from avikala.pipeline.figure_lines import COLUMN_CHECK, COLUMN_REASON
 from avikala.pipeline.ink import runs, shapes
-from avikala.pipeline.table_grid import Table
-from avikala.result import Finding, FindingKind
+from avikala.pipeline.table_grid import Table, read_table
+from avikala.pipeline.tables import ElementTable, tables_in
+from avikala.result import (
+    Check,
+    CheckState,
+    Element,
+    ElementStatus,
+    Finding,
+    FindingKind,
+    TextFormat,
+)
+
+MAX_FINDINGS = 1_000
+"""Of the check. Past it the check ``could_not_run``, with the reason, and the
+first of them are listed."""
 
 _RULE = "one_column_more"
+
+# Why a table was not looked at, by the rule that says so.
+_NOT_LOOKED_AT = {
+    "sideways": "its picture lies on its side.",
+    "grainy": "its picture is too grainy to tell its writing apart.",
+    "little_writing": "its picture has too little writing to go by.",
+    "small_table": "it was read with fewer than three rows or two columns.",
+    "no_grid": "it was not read as rows and columns.",
+    "no_picture": "no picture of it was looked at, as it was not found as a table.",
+}
+_FURTHER_TABLE = "Only the first table of this part was looked at for a lost column."
+
+# More pages than this are counted and not named.
+_MOST_PAGES_NAMED = 10
+
+# The check of a parse that reads each page whole.
+NO_PICTURES = Check(
+    id=COLUMN_CHECK,
+    state=CheckState.COULD_NOT_RUN,
+    why="Each page was read whole, so no table's picture was looked at.",
+)
+
+
+class NotSeen(StrEnum):
+    """Why a table's picture says nothing of its columns."""
+
+    SIDEWAYS = "sideways"
+    GRAINY = "grainy"
+    LITTLE_WRITING = "little_writing"
+
 
 # A table of fewer rows or columns than these, as read, is not judged.
 _LEAST_ROWS = 3
@@ -108,12 +155,12 @@ class SeenColumns:
     """The same, of nearly the fullest lines (the 90th)."""
 
 
-def columns_seen(image: Image.Image) -> SeenColumns | None:
-    """What the picture of a table shows of its columns, or ``None`` if it has
-    too little writing to go by, is too grainy or lies on its side."""
+def columns_seen(image: Image.Image) -> SeenColumns | NotSeen:
+    """What the picture of a table shows of its columns, or why it says nothing
+    of them."""
     ink = _ink(image)
     if len(runs(ink)[0]) > _MOST_RUNS:
-        return None
+        return NotSeen.GRAINY
     height, width = ink.shape
     down = _ruled(ink.T, max(_DOWN_LEAST, height // _DOWN_SHARE)).T
     across = _ruled(ink, max(_ACROSS_LEAST, width // _ACROSS_SHARE))
@@ -123,7 +170,7 @@ def columns_seen(image: Image.Image) -> SeenColumns | None:
 
     found, labels = shapes(ink & ~_widened(down) & ~_widened(across))
     if len(found) < _LEAST_PIECES:
-        return None
+        return NotSeen.LITTLE_WRITING
     pieces = np.array(
         [(m.left, m.top, m.right, m.bottom, m.area, m.label) for m in found]
     )
@@ -136,7 +183,7 @@ def columns_seen(image: Image.Image) -> SeenColumns | None:
     sized = high[of_writing & (high >= 6)]
     letter = float(np.median(sized)) if sized.size else 8.0
     if _on_its_side(pieces[of_writing]):
-        return None
+        return NotSeen.SIDEWAYS
 
     kept = np.zeros(int(labels.max()) + 1, dtype=np.bool_)
     kept[pieces[of_writing, 5]] = True
@@ -174,7 +221,7 @@ def may_have_lost_a_column(seen: SeenColumns, table: Table) -> bool:
     """Whether ``table``, the text read of a picture that shows ``seen``, seems
     to have one column fewer than it."""
     columns = table.column_count
-    if table.row_count < _LEAST_ROWS or columns < _LEAST_COLUMNS:
+    if _too_small(table):
         return False
     filled = np.array(
         [
@@ -202,17 +249,112 @@ def may_have_lost_a_column(seen: SeenColumns, table: Table) -> bool:
     return sum(more == 1 for more in measures) >= _AGREE
 
 
-def lost_column(page: int, element: str) -> Finding:
-    """The finding for the table ``element`` on ``page``. It names no column, as
-    the check cannot tell which is missing."""
+def check_columns(
+    elements: Sequence[Element], pictures: Mapping[str, SeenColumns | NotSeen]
+) -> tuple[tuple[Finding, ...], Check]:
+    """What the check says of the tables among ``elements``, the elements of a
+    document, and that it ran. ``pictures`` holds, by element ID, what the
+    picture of each element cut out as a table showed.
+
+    Every element that is or holds a table and was read has been looked at, or
+    has a finding that says why not: then the check is ``done``. A page of which
+    nothing was read makes it ``could_not_run``, as does a bound passed. A part
+    that failed is a failed element, and no finding says it again.
+    """
+    findings = [
+        finding
+        for found in tables_in(elements)
+        for finding in _of_table(found, pictures.get(found.element.id))
+    ]
+    reasons: list[str] = []
+    if unread := _pages_not_read(elements):
+        them = "it" if len(unread) == 1 else "them"
+        reasons.append(
+            f"Nothing was read of {_named(unread)}, so no table on {them} was "
+            "looked at."
+        )
+    if len(findings) > MAX_FINDINGS:
+        reasons.append(
+            f"It found more than {MAX_FINDINGS} and lists the first {MAX_FINDINGS}."
+        )
+    if not reasons:
+        return tuple(findings), Check(id=COLUMN_CHECK, state=CheckState.DONE)
+    why = " ".join(reasons)
+    check = Check(id=COLUMN_CHECK, state=CheckState.COULD_NOT_RUN, why=why)
+    return tuple(findings[:MAX_FINDINGS]), check
+
+
+def _of_table(
+    found: ElementTable, seen: SeenColumns | NotSeen | None
+) -> Iterable[Finding]:
+    element = found.element
+    # A failed one was not read, nor was one that was not sent.
+    if element.status is ElementStatus.FAILED or not (element.text or "").strip():
+        return
+    table = found.table
+    if seen is None:
+        yield _not_looked_at(element, "no_picture")
+    elif isinstance(seen, NotSeen):
+        yield _not_looked_at(element, seen.value)
+    elif table is None:
+        yield _not_looked_at(element, "no_grid")
+    elif _too_small(table):
+        yield _not_looked_at(element, "small_table")
+    else:
+        if may_have_lost_a_column(seen, table):
+            yield _finding(element, _RULE, FindingKind.DOUBTFUL, COLUMN_REASON)
+        if _holds_a_further_table(table):
+            could_not = FindingKind.COULD_NOT_BE_JUDGED
+            yield _finding(element, "further_table", could_not, _FURTHER_TABLE)
+
+
+def _finding(element: Element, rule: str, kind: FindingKind, reason: str) -> Finding:
+    """A finding of the whole table of ``element``: it names no column, as the
+    check cannot tell which is missing."""
     return Finding(
         check=COLUMN_CHECK,
-        rule=_RULE,
-        kind=FindingKind.DOUBTFUL,
-        page=page,
-        element=element,
-        reason=COLUMN_REASON,
+        rule=rule,
+        kind=kind,
+        page=element.page,
+        element=element.id,
+        reason=reason,
     )
+
+
+def _not_looked_at(element: Element, rule: str) -> Finding:
+    reason = f"This table was not looked at for a lost column: {_NOT_LOOKED_AT[rule]}"
+    return _finding(element, rule, FindingKind.COULD_NOT_BE_JUDGED, reason)
+
+
+def _too_small(table: Table) -> bool:
+    return table.row_count < _LEAST_ROWS or table.column_count < _LEAST_COLUMNS
+
+
+def _holds_a_further_table(table: Table) -> bool:
+    return any(
+        read_table(piece, TextFormat.MARKDOWN) is not None
+        or read_table(piece, TextFormat.HTML) is not None
+        for piece in table.left_out
+    )
+
+
+def _pages_not_read(elements: Iterable[Element]) -> list[int]:
+    """The pages that have elements, all of them failed."""
+    read: dict[int, bool] = {}
+    for element in elements:
+        succeeded = element.status is ElementStatus.SUCCEEDED
+        read[element.page] = read.get(element.page, False) or succeeded
+    return sorted(page for page, any_read in read.items() if not any_read)
+
+
+def _named(pages: Sequence[int]) -> str:
+    """``page 2``, ``pages 2, 3 and 5``, or how many where they are many."""
+    if len(pages) == 1:
+        return f"page {pages[0]}"
+    if len(pages) > _MOST_PAGES_NAMED:
+        return f"{len(pages)} pages, page {pages[0]} the first of them"
+    *others, last = map(str, pages)
+    return f"pages {', '.join(others)} and {last}"
 
 
 def _percentile(values: NDArray[np.intp], share: float) -> float:

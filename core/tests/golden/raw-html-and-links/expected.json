@@ -180,6 +180,16 @@
       "text": "print(\"```\")\n````\n<b>[x](y)</b>"
     }
   ],
+  "findings": [
+    {
+      "check": "lost_column",
+      "rule": "small_table",
+      "kind": "could_not_be_judged",
+      "page": 1,
+      "element": "p1-7",
+      "reason": "This table was not looked at for a lost column: it was read with fewer than three rows or two columns."
+    }
+  ],
   "checks": [
     {
       "id": "lost_column",

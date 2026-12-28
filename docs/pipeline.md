@@ -374,7 +374,9 @@ A recogniser can leave a whole column out of a wide table and answer with a tabl
 
 It names the table, not the column, as it cannot tell which one is missing.
 
-**It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. It does not look at a table read with fewer than three rows or two columns, at one that lies on its side, at a picture too grainy to tell its writing apart, or at the tables within a page that a single-stage recogniser reads whole. **No finding is no proof that a table is whole.**
+**It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. **No finding is no proof that a table is whole.**
+
+**What it does not look at, it says.** A table read with fewer than three rows or two columns, one that lies on its side, a picture too grainy or with too little writing, a table in a part that was not found as one, and a second table in one part each have a finding of the kind `could_not_be_judged`, with the reason; the Markdown says nothing of them. Where nothing was read of a page, or a single-stage recogniser reads each page whole, `checks` says that the check `could_not_run`, and why. [The rules](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) are listed with the contract.
 
 The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
 

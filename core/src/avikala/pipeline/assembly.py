@@ -8,7 +8,7 @@ a picture, the Markdown says that its content was not read.
 ``docs/pipeline.md`` says so.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from avikala.pipeline.documents import DocumentPage
@@ -32,6 +32,10 @@ from avikala.result import (
     Result,
     TextFormat,
 )
+
+Checks = Callable[[Sequence[Element]], tuple[Sequence[Finding], Sequence[Check]]]
+"""What the checks say of the elements of a document: their findings, in reading
+order, and which of them ran."""
 
 # The text format a succeeded element of these types has to have, for one that
 # was not read and so came with none.
@@ -112,8 +116,7 @@ def assemble(
 def assembled(
     pages: Iterable[ReadPage],
     label_mappings: Mapping[str, LabelMapping],
-    findings: Sequence[Finding] = (),
-    checks: Sequence[Check] = (),
+    check: Checks | None = None,
 ) -> tuple[Result, Written]:
     """The result of a document, from what was read on each of its pages, and
     what writing its Markdown did.
@@ -122,8 +125,9 @@ def assembled(
     order: the reading order is that of the regions' ``order`` within a page,
     and of page numbers between pages. ``label_mappings`` is
     ``LayoutConfig.label_mappings``, as it was when the regions were read.
-    ``findings`` are what checks found, of which the Markdown says some, and
-    ``checks`` those that ran; the result holds both.
+    ``check`` is asked of the elements once they are made. The result holds what
+    it found and which checks ran, and the Markdown says some of what was
+    found.
     """
     pages = sorted(pages, key=lambda read_page: read_page.page.number)
     elements: list[Element] = []
@@ -139,6 +143,7 @@ def assembled(
                     reading_order=len(elements),
                 )
             )
+    findings, checks = check(elements) if check else ((), ())
     written = write_markdown(elements, findings=findings)
     result = Result(
         schema_version=SCHEMA_VERSION,

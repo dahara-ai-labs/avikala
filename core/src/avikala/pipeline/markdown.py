@@ -65,7 +65,14 @@ from avikala.pipeline.normalisation import (
     TIGHT_SPAN,
     without_math_delimiters,
 )
-from avikala.result import Element, ElementStatus, ElementType, Finding, TextFormat
+from avikala.result import (
+    Element,
+    ElementStatus,
+    ElementType,
+    Finding,
+    FindingKind,
+    TextFormat,
+)
 
 # Page furniture (C22) by element type. A footnote is too, unless it is the note
 # under a table or figure, and so is side text, whatever its type.
@@ -193,7 +200,11 @@ def write_markdown(
     """``to_markdown`` of ``elements``, with what it did."""
     blocks: list[str] = []
     lookalikes = 0
-    short = {found.element for found in findings if found.check == COLUMN_CHECK}
+    short = {
+        found.element
+        for found in findings
+        if found.check == COLUMN_CHECK and found.kind is FindingKind.DOUBTFUL
+    }
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
         if _is_furniture_picture(element):
