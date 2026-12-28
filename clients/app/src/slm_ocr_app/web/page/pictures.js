@@ -10,6 +10,7 @@
  * @property {number} page
  * @property {number} width In pixels.
  * @property {boolean} [thumb] Whether it gives way to the pages.
+ * @property {boolean} [atLeast] Whether a wider picture of the page serves.
  *
  * @typedef {(url: string | null, failed?: string) => void} Shown Told the picture's
  *   address, or why the one asked for cannot be had, with the address of what it
@@ -30,7 +31,8 @@
 
 /**
  * @param {object} options
- * @param {(page: number, width: number, signal: AbortSignal) => Promise<Blob>} options.load
+ * @param {(page: number, width: number, signal: AbortSignal, small: boolean) =>
+ *   Promise<Blob>} options.load `small` says that only thumbnails wait for it.
  * @param {(blob: Blob) => string} [options.make]
  * @param {(url: string) => void} [options.drop]
  * @param {number} [options.limit] The most pictures held or on their way.
@@ -142,7 +144,12 @@ export function pictureStore({
     entry.loading = loading;
     onTheWay += 1;
     try {
-      const blob = await load(entry.page, entry.width, loading.signal);
+      const blob = await load(
+        entry.page,
+        entry.width,
+        loading.signal,
+        thumbOnly(entry),
+      );
       if (entry.loading !== loading) return; // Nothing waits for it any more.
       entry.loading = undefined;
       entry.url = make(blob);
@@ -173,7 +180,7 @@ export function pictureStore({
      * @param {Want} want
      * @param {Shown} on
      */
-    show(holder, { page, width, thumb = false }, on) {
+    show(holder, { page, width, thumb = false, atLeast = false }, on) {
       if (closed) return;
       const state = holders.get(holder) ?? {};
       holders.set(holder, state);
@@ -184,10 +191,13 @@ export function pictureStore({
         on(null);
         detach(stale, holder);
       }
-      // A wider picture of the page serves as well.
+      // A wider picture of the page serves as well, for a small one of it and for
+      // a part cut from it.
       let entry = [...entries.values()].find(
         (one) =>
-          one.page === page && one.width >= width && (thumb || one.width === width),
+          one.page === page &&
+          one.width >= width &&
+          (thumb || atLeast || one.width === width),
       );
       if (!entry) {
         entry = { key: `${page}:${width}`, page, width, holders: new Map() };

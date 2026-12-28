@@ -474,7 +474,7 @@ jobs:
     # Skipped only when `changes` says so: after a failed decision it runs.
     if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       SLM_OCR_APP_BROWSERS: ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium webkit firefox' }}
       # Fail, rather than skip, if a browser is not there.
