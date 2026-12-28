@@ -785,10 +785,7 @@ def test_the_readme_need_not_show_what_it_does_not_show_yet(
     sources: readme_assets.Sources,
 ) -> None:
     markdown = (readme_assets.ROOT / "README.md").read_text(encoding="utf-8")
-    markdown += (
-        '\n<img alt="" src="docs/assets/named-light.svg">\n'
-        "<!-- gen:sizes -->\nold\n<!-- /gen:sizes -->\n"
-    )
+    markdown += "\n<!-- gen:sizes -->\nold\n<!-- /gen:sizes -->\n"
 
     written = readme_assets.render_readme(sources, markdown)
 

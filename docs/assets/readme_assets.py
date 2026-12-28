@@ -78,7 +78,7 @@ FIGURE_NUMBERS = {
 
 # Figures and generated blocks that are built and checked but that the README
 # does not show yet. The pull request that brings its new text empties this.
-NOT_SHOWN_YET = frozenset({"named", "sizes"})
+NOT_SHOWN_YET = frozenset({"sizes"})
 
 # Figures that the README shows only as another size of a picture, with no alt
 # text of their own.
