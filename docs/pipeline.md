@@ -357,6 +357,27 @@ Each group of marks that stand together is a `failed` element of the type `other
 
 It is no detector of text the other way either: three or more irregular marks in a row can count as a line, and a stain or a speck in a region dropped for its score as a letter. On an old scan, a fleck, a crease, a torn edge or a shadow at the sheet's edge can be marked in this way. A clean page can be marked too where a box dropped for its score lies badly, over a ticked box, a filled radio button, the corners of a rounded frame or a short thick bar.
 
+## A table that may have lost a column
+
+A recogniser can leave a whole column out of a wide table and answer with a table of a regular shape. Nothing in the text shows it, and [the checks of a table](table-check.md) see it only where a total no longer adds up. So each table's picture is asked how many columns it shows, without a model: by its ruled lines, by the columns that writing covers, and by the pieces of writing in a line against the filled cells in a row. Where most of these see exactly one column more than the text has, and the ruled lines, if there are any, do not say otherwise, the table **may have lost a column**.
+
+**This changes no element, nor the outcome or the exit code.** The table was read; it is only suspect. It is said:
+
+- in the Markdown, by a line under the table, `[Table p1-3 on page 1: may have lost a column]`, which this regular expression finds with the multiline flag, and which recognised text cannot write:
+
+  ```text
+  ^\[Table (p[0-9]+-[0-9]+) on page ([0-9]+): may have lost a column\]$
+  ```
+
+- in an export to [Excel or CSV](export.md), in the table's status and as a finding of the kind *doubtful*;
+- beside the result, for a program that uses the library: `ParseOutcome.findings` holds a finding with the check `lost_column`, the page and the table's element, and `ParseOutcome.checks` says that the check ran, so that no finding can be told from nobody having looked. [The parse report](#the-parse-report) holds both. `result.v1` holds neither.
+
+It names the table, not the column, as it cannot tell which one is missing.
+
+**It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. It does not look at a table read with fewer than three rows or two columns, at one that lies on its side, at a picture too grainy to tell its writing apart, or at the tables within a page that a single-stage recogniser reads whole. **No finding is no proof that a table is whole.**
+
+The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
+
 ## Figures in the Markdown
 
 A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page. Its line says [where it stands, and nothing of its lettering](#pictures-of-headers-and-footers).
@@ -448,7 +469,7 @@ Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, [what the checks found and which of them ran](#a-table-that-may-have-lost-a-column) (`findings`, `checks`), the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Watching a parse
 

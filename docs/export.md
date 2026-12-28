@@ -32,6 +32,8 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 
 **One table of each element is read.** Whatever else the element's text holds, such as a second Markdown table, rows after a blank line, or a sentence above or below the table, is on the `Left out` sheet, the table's status is `read in part`, and the first sheet says so. Two HTML tables in one element are written as one grid, one below the other.
 
+**A table that [may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column)** says so in its status, on the first sheet, above the table and in `tables.csv`, and is listed on `Findings`. No cell is marked for it, as which column is missing is not known.
+
 **Right-to-left tables are not mirrored:** column 1 is at the left.
 
 **Where a cell is in the document:** the page and box of its table, with the row and column. A recogniser gives no box for each cell, so there is none.

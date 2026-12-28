@@ -1,0 +1,309 @@
+"""Has a table's text lost a column of the table in the picture?
+
+A recogniser can leave a whole column out of a wide table and answer with a
+table of a regular shape, which no check of the text alone can tell from a whole
+one (``table_check``). So the picture is asked how many columns it shows, without
+a model: by its ruled lines, by the columns that writing covers across its lines,
+counted twice, more and less strictly, and by the pieces of writing in a line
+against the filled cells in a row, counted twice too. A table **may have lost a
+column** where at least ``_AGREE`` of those see exactly one column more than the
+text has, and its ruled lines, if it has them, do not say otherwise.
+
+It is a guess and says so: it misses losses, and can mark a whole table
+(``docs/pipeline.md``). A table on its side is left out, as its lines cannot be
+told apart from its columns.
+
+It names the table, not the column: which one is missing it cannot tell.
+
+``columns_seen`` is asked of the picture as it is cut out, and keeps a few
+numbers of it, so that the picture can be let go of before the text is there.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image, ImageFilter
+
+from avikala.pipeline.figure_lines import COLUMN_CHECK, COLUMN_REASON
+from avikala.pipeline.ink import runs, shapes
+from avikala.pipeline.table_grid import Table
+from avikala.result import Finding, FindingKind
+
+_RULE = "one_column_more"
+
+# A table of fewer rows or columns than these, as read, is not judged.
+_LEAST_ROWS = 3
+_LEAST_COLUMNS = 2
+
+# How many of the measures have to see one column more than the text has.
+_AGREE = 3
+
+# A picture whose mean grey is under this is light print on dark paper.
+_DARK_PAPER = 110
+
+# The paper around a pixel is the median of every ``_BLOCK``th pixel of the
+# ``_PAPER`` by ``_PAPER`` of those around it, and ink is darker than that by
+# more than ``_CONTRAST`` of 255.
+_BLOCK, _PAPER = 4, 9
+_CONTRAST = 45
+
+# A ruled line is a run of ink down of at least this share of the picture's
+# height, or across of its width, and at least these many pixels. A line between
+# columns covers this share of the height, and one this near a side, of the
+# width, is the table's edge and not between two columns.
+_DOWN_SHARE, _DOWN_LEAST = 12, 25
+_ACROSS_SHARE, _ACROSS_LEAST = 12, 40
+_BETWEEN = 0.45
+_EDGE = 0.015
+
+# A piece of writing has at least this many pixels and is at least this high, and
+# lower than this share of the picture. Fewer pieces than this say nothing.
+_LEAST_AREA, _LEAST_HEIGHT = 6, 4
+_HIGHEST = 0.4
+_LEAST_PIECES = 5
+
+# A picture of more runs of ink across than this, as of a grainy or a dotted
+# ground, is not looked at: what it costs grows with them.
+_MOST_RUNS = 1_500_000
+
+# The sizes of the lines of writing, in the height of its pieces: a gap in the
+# rows narrower than ``_WITHIN_A_LINE`` is within one, one lower than
+# ``_LEAST_LINE`` is none, pieces nearer than ``_SPACE`` are one, and one
+# narrower than ``_LEAST_CHUNK`` is none.
+_WITHIN_A_LINE = 0.15
+_LEAST_LINE = 0.5
+_SPACE = 1.15
+_LEAST_CHUNK = 0.25
+
+# A column is where more than this share of the lines of two pieces or more have
+# writing, and more strictly, and is at least this wide, in those heights.
+_COVERED, _BARELY_COVERED = 0.12, 0.03
+_LEAST_WIDTH = 0.4
+
+# A table is on its side where the nearest other piece of writing of more than
+# this share of its pieces is above or below and not beside them.
+_SIDEWAYS = 0.5
+_ASKED_AT_MOST = 500
+
+
+@dataclass(frozen=True)
+class SeenColumns:
+    """What a table's picture shows, whatever its text says."""
+
+    ruled: int
+    """The columns that the ruled lines part; 0 if none runs between two."""
+
+    covered: int
+    """The columns that writing covers."""
+
+    barely_covered: int
+    """The same, counting what writing covers in fewer lines."""
+
+    pieces: float
+    """The pieces of writing in a line, more than in most lines (the 60th
+    percentile)."""
+
+    most_pieces: float
+    """The same, of nearly the fullest lines (the 90th)."""
+
+
+def columns_seen(image: Image.Image) -> SeenColumns | None:
+    """What the picture of a table shows of its columns, or ``None`` if it has
+    too little writing to go by, is too grainy or lies on its side."""
+    ink = _ink(image)
+    if len(runs(ink)[0]) > _MOST_RUNS:
+        return None
+    height, width = ink.shape
+    down = _ruled(ink.T, max(_DOWN_LEAST, height // _DOWN_SHARE)).T
+    across = _ruled(ink, max(_ACROSS_LEAST, width // _ACROSS_SHARE))
+    lines = _near(down.sum(axis=0) / height > _BETWEEN, 2, 2) > 0
+    at = [(start + end) / 2 for start, end in _spans(lines)]
+    between = sum(_EDGE * width < x < (1 - _EDGE) * width for x in at)
+
+    found, labels = shapes(ink & ~_widened(down) & ~_widened(across))
+    if len(found) < _LEAST_PIECES:
+        return None
+    pieces = np.array(
+        [(m.left, m.top, m.right, m.bottom, m.area, m.label) for m in found]
+    )
+    high = pieces[:, 3] - pieces[:, 1]
+    of_writing = (
+        (pieces[:, 4] >= _LEAST_AREA)
+        & (high >= _LEAST_HEIGHT)
+        & (high < height * _HIGHEST)
+    )
+    sized = high[of_writing & (high >= 6)]
+    letter = float(np.median(sized)) if sized.size else 8.0
+    if _on_its_side(pieces[of_writing]):
+        return None
+
+    kept = np.zeros(int(labels.max()) + 1, dtype=np.bool_)
+    kept[pieces[of_writing, 5]] = True
+    writing = kept[labels]
+    rows = _closed(writing.any(axis=1), max(1, int(letter * _WITHIN_A_LINE)))
+    space = max(3, int(_SPACE * letter))
+    chunks = [
+        _chunks(writing[top:bottom].any(axis=0), at, space, _LEAST_CHUNK * letter)
+        for top, bottom in _spans(rows)
+        if bottom - top >= _LEAST_LINE * letter
+    ]
+    several = [line for line in chunks if len(line) >= 2]
+    cover = np.zeros(width)
+    for line in several:
+        for start, end in line:
+            cover[start:end] += 1
+
+    def columns(share: float) -> int:
+        return sum(
+            end - start >= _LEAST_WIDTH * letter
+            for start, end in _spans(cover > share * len(several))
+        )
+
+    counts = np.array([len(line) for line in chunks if line])
+    return SeenColumns(
+        ruled=between + 1 if between else 0,
+        covered=columns(_COVERED) if several else 0,
+        barely_covered=columns(_BARELY_COVERED) if several else 0,
+        pieces=_percentile(counts, 60),
+        most_pieces=_percentile(counts, 90),
+    )
+
+
+def may_have_lost_a_column(seen: SeenColumns, table: Table) -> bool:
+    """Whether ``table``, the text read of a picture that shows ``seen``, seems
+    to have one column fewer than it."""
+    columns = table.column_count
+    if table.row_count < _LEAST_ROWS or columns < _LEAST_COLUMNS:
+        return False
+    filled = np.array(
+        [
+            len(
+                {
+                    (cell.row, cell.column)
+                    for cell in row
+                    if cell is not None and cell.text.strip()
+                }
+            )
+            for row in table.grid()
+        ]
+    )
+    measures = [
+        seen.covered - columns,
+        seen.barely_covered - columns,
+        round(seen.pieces - _percentile(filled, 60)),
+        round(seen.most_pieces - _percentile(filled, 90)),
+    ]
+    if seen.ruled:
+        # Where there are ruled lines, they have to see a column more too.
+        if seen.ruled <= columns:
+            return False
+        measures.append(seen.ruled - columns)
+    return sum(more == 1 for more in measures) >= _AGREE
+
+
+def lost_column(page: int, element: str) -> Finding:
+    """The finding for the table ``element`` on ``page``. It names no column, as
+    the check cannot tell which is missing."""
+    return Finding(
+        check=COLUMN_CHECK,
+        rule=_RULE,
+        kind=FindingKind.DOUBTFUL,
+        page=page,
+        element=element,
+        reason=COLUMN_REASON,
+    )
+
+
+def _percentile(values: NDArray[np.intp], share: float) -> float:
+    return float(np.percentile(values, share)) if values.size else 0.0
+
+
+def _ink(image: Image.Image) -> NDArray[np.bool_]:
+    """The pixels of ``image`` that are darker than the paper around them."""
+    grey = np.asarray(image.convert("L"), dtype=np.uint8)
+    if grey.mean() < _DARK_PAPER:
+        grey = 255 - grey
+    height, width = grey.shape
+    edge = _PAPER // 2
+    sample = np.pad(grey[::_BLOCK, ::_BLOCK], edge, mode="symmetric")
+    median = Image.fromarray(sample).filter(ImageFilter.MedianFilter(_PAPER))
+    paper = np.asarray(median, dtype=np.int16)[edge:-edge, edge:-edge]
+    paper = paper.repeat(_BLOCK, axis=0).repeat(_BLOCK, axis=1)[:height, :width]
+    return paper - grey > _CONTRAST
+
+
+def _ruled(mask: NDArray[np.bool_], least: int) -> NDArray[np.bool_]:
+    """The runs of ink across ``mask`` of at least ``least`` pixels."""
+    rows, starts, ends = runs(mask)
+    ruled = np.zeros_like(mask)
+    for run in np.flatnonzero(ends - starts >= least):
+        ruled[rows[run], starts[run] : ends[run]] = True
+    return ruled
+
+
+def _widened(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """``mask`` and every pixel beside, above or below one of it."""
+    wide = mask.copy()
+    wide[1:] |= mask[:-1]
+    wide[:-1] |= mask[1:]
+    wide[:, 1:] |= mask[:, :-1]
+    wide[:, :-1] |= mask[:, 1:]
+    return wide
+
+
+def _spans(line: NDArray[np.bool_]) -> list[tuple[int, int]]:
+    """Where each run of ``line`` starts and ends."""
+    _, starts, ends = runs(line[np.newaxis])
+    return list(zip(starts.tolist(), ends.tolist(), strict=True))
+
+
+def _closed(line: NDArray[np.bool_], size: int) -> NDArray[np.bool_]:
+    """``line`` without its gaps narrower than ``size``: each run grown and then
+    shrunk by it, what lies past the ends counting as empty."""
+    grown = _near(line, (size - 1) // 2, size // 2) > 0
+    return _near(grown, size // 2, (size - 1) // 2) == size
+
+
+def _near(line: NDArray[np.bool_], before: int, after: int) -> NDArray[np.intp]:
+    """For each place of ``line``, how many of those from ``before`` it to
+    ``after`` it hold."""
+    counted = np.concatenate(([0], line.cumsum()))
+    places = np.arange(line.size)
+    ends = np.minimum(places + after + 1, line.size)
+    return counted[ends] - counted[np.maximum(places - before, 0)]
+
+
+def _chunks(
+    line: NDArray[np.bool_], lines_at: list[float], space: int, least: float
+) -> list[tuple[int, int]]:
+    """The pieces of writing along one line of it, pieces nearer than ``space``
+    being one, but none across a ruled line, at ``lines_at``."""
+    line = line.copy()
+    cut = np.zeros(line.size, dtype=np.bool_)
+    for x in lines_at:
+        line[max(0, int(x) - 1) : int(x) + 2] = False
+        cut[min(line.size - 1, int(x))] = True
+    joined = _closed(np.pad(line, space), space)[space:-space] & ~cut
+    return [(start, end) for start, end in _spans(joined) if end - start >= least]
+
+
+def _on_its_side(pieces: NDArray[np.int_]) -> bool:
+    """Whether the nearest other piece of writing of most of ``pieces`` is above
+    or below it. Letters and words stand beside each other in a line, so it is
+    where the lines run down the picture. Of many pieces, ``_ASKED_AT_MOST``
+    spread over them are asked."""
+    if len(pieces) < 2:
+        return False
+    # Twice the centres, which are then whole numbers.
+    across = pieces[:, 0] + pieces[:, 2]
+    down = pieces[:, 1] + pieces[:, 3]
+    asked = range(0, len(pieces), -(-len(pieces) // _ASKED_AT_MOST))
+    above_or_below = 0
+    for one in asked:
+        x, y = np.abs(across - across[one]), np.abs(down - down[one])
+        far = x * x + y * y
+        far[one] = np.iinfo(far.dtype).max
+        nearest = far.argmin()
+        above_or_below += int(y[nearest] > x[nearest])
+    return above_or_below > _SIDEWAYS * len(asked)

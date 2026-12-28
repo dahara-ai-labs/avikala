@@ -175,6 +175,67 @@ class Element(_Model):
         return self
 
 
+class FindingKind(StrEnum):
+    FAILED = "failed"
+    DOUBTFUL = "doubtful"
+    DOES_NOT_ADD_UP = "does_not_add_up"
+    COULD_NOT_BE_JUDGED = "could_not_be_judged"
+
+
+class CheckState(StrEnum):
+    DONE = "done"
+    COULD_NOT_RUN = "could_not_run"
+
+
+# A check's or a rule's name: an open word, so that a consumer shows the reason of
+# one it does not know.
+Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$")]
+
+Numbers = Annotated[
+    tuple[Annotated[Integer, Field(ge=1)], ...], Field(strict=False, min_length=1)
+]
+"""Rows or columns of a table's grid, after spans are laid out, counted from 1."""
+
+
+class Finding(_Model):
+    """What a check says of one place. It changes no element: a part that was not
+    read is a failed element, and is not said again in a finding."""
+
+    check: Word
+    rule: Word
+    """Which of the check's rules it is."""
+    kind: FindingKind = Field(strict=False)
+    page: Integer = Field(ge=1)
+    element: str | None = Field(default=None, min_length=1, exclude_if=_is_none)
+    """Absent for a finding about the page."""
+    table: Integer | None = Field(default=None, ge=1, exclude_if=_is_none)
+    """Which table of an element that holds several, counted from 1."""
+    rows: Numbers | None = Field(default=None, exclude_if=_is_none)
+    columns: Numbers | None = Field(default=None, exclude_if=_is_none)
+    missing_after: Integer | None = Field(default=None, ge=0, exclude_if=_is_none)
+    """For a lost column, the column it stood after, 0 before the first; absent
+    where that is not known."""
+    found: str | None = Field(default=None, exclude_if=_is_none)
+    expected: str | None = Field(default=None, exclude_if=_is_none)
+    reason: str = Field(min_length=1)
+    """In words. It may be worded anew, so nothing is told apart by it."""
+
+
+class Check(_Model):
+    """A check that ran, or was to."""
+
+    id: Word
+    state: CheckState = Field(strict=False)
+    why: str | None = Field(default=None, min_length=1, exclude_if=_is_none)
+    """Why it ``could_not_run``; absent where it is ``done``."""
+
+    @model_validator(mode="after")
+    def _state_decides_why(self) -> Self:
+        if (self.why is None) == (self.state is CheckState.COULD_NOT_RUN):
+            raise ValueError("a check says why, only where it could not run")
+        return self
+
+
 def _repeated[T](values: Iterable[T]) -> list[T]:
     return [value for value, count in Counter(values).items() if count > 1]
 

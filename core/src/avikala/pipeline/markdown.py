@@ -47,6 +47,7 @@ from itertools import accumulate
 
 from avikala.pipeline._table_html import reduce_table_html
 from avikala.pipeline.figure_lines import (
+    COLUMN_CHECK,
     END_OF_LETTERING,
     FURNITURE_LETTERING_ELSEWHERE,
     FURNITURE_NOT_READ,
@@ -54,6 +55,7 @@ from avikala.pipeline.figure_lines import (
     LETTERING_FOLLOWS,
     NOT_READ,
     READING_FAILED,
+    column_line,
     defused,
     figure_line,
     print_line,
@@ -63,7 +65,7 @@ from avikala.pipeline.normalisation import (
     TIGHT_SPAN,
     without_math_delimiters,
 )
-from avikala.result import Element, ElementStatus, ElementType, TextFormat
+from avikala.result import Element, ElementStatus, ElementType, Finding, TextFormat
 
 # Page furniture (C22) by element type. A footnote is too, unless it is the note
 # under a table or figure, and so is side text, whatever its type.
@@ -158,14 +160,18 @@ class Written:
 
 
 def to_markdown(
-    elements: Iterable[Element], links: Mapping[str, str] | None = None
+    elements: Iterable[Element],
+    links: Mapping[str, str] | None = None,
+    findings: Iterable[Finding] = (),
 ) -> str:
     """The Markdown of ``elements``, in reading order.
 
     ``links``, by element ID and percent-encoded, makes a figure's line a link,
     as to its saved picture (``figure_files``). A result's Markdown has none.
+    ``findings`` are those of the parse: a table that may have lost a column has
+    a line under it that says so.
     """
-    return write_markdown(elements, links).markdown
+    return write_markdown(elements, links, findings).markdown
 
 
 def shown_elements(elements: Iterable[Element]) -> list[Element]:
@@ -180,11 +186,14 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
 
 
 def write_markdown(
-    elements: Iterable[Element], links: Mapping[str, str] | None = None
+    elements: Iterable[Element],
+    links: Mapping[str, str] | None = None,
+    findings: Iterable[Finding] = (),
 ) -> Written:
     """``to_markdown`` of ``elements``, with what it did."""
     blocks: list[str] = []
     lookalikes = 0
+    short = {found.element for found in findings if found.check == COLUMN_CHECK}
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
         if _is_furniture_picture(element):
@@ -200,6 +209,8 @@ def write_markdown(
                 block = f"{block}\n\n{line}"
         if block:
             blocks.append(block)
+        if element.id in short:
+            blocks.append(column_line(element))
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
     return Written(markdown=markdown, figure_line_lookalikes=lookalikes)
 

@@ -74,7 +74,7 @@ from avikala.pipeline.settings import (
     read_options,
 )
 from avikala.pipeline.table_check import Answer, Report, Why, check_result
-from avikala.result import Result
+from avikala.result import Finding, Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
 if TYPE_CHECKING:
@@ -779,14 +779,18 @@ def _write(
         _write_json(written, arguments.output)
         if arguments.markdown is not None:
             arguments.markdown.write_bytes(result.markdown.encode())
-        complete = _save_figures(arguments, options, document, result)
+        complete = _save_figures(arguments, options, document, result, outcome.findings)
     # Last, so that tables that cannot be written leave the result.
     export_command.write(arguments, result, _say)
     return complete
 
 
 def _save_figures(
-    arguments: argparse.Namespace, options: Options, document: bytes, result: Result
+    arguments: argparse.Namespace,
+    options: Options,
+    document: bytes,
+    result: Result,
+    findings: Sequence[Finding],
 ) -> bool:
     """Save the pictures, and put the links to them into the Markdown file.
     Whether all of that was done; what was not is said."""
@@ -820,7 +824,8 @@ def _save_figures(
         return complete
     try:
         links = figure_links(figures, arguments.figures, markdown)
-        _replace(markdown, to_markdown(result.elements, links).encode())
+        written = to_markdown(result.elements, links, findings)
+        _replace(markdown, written.encode())
     except OSError as error:
         _say(f"{no_links}: {error.strerror or 'an error'}")
         return False

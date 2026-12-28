@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from avikala.pipeline.config import PipelineConfig
 from avikala.pipeline.triage import TriageDecision
+from avikala.result import Check, Finding
 
 
 class _Model(BaseModel):
@@ -134,6 +135,14 @@ class ParseReport(_Model):
     figure_line_lookalikes: int = 0
     """The places in recognised text that got a space in the Markdown, so that
     they cannot be taken for a figure's line. The elements' text is as read."""
+
+    findings: tuple[Finding, ...] = ()
+    """What the checks of the parse found, in reading order: of tables that may
+    have lost a column. They change no element, nor the outcome."""
+
+    checks: tuple[Check, ...] = ()
+    """The checks that ran, or were to; none of a parse that cut no page into
+    regions."""
 
     triage: tuple[PageSignals, ...]
     """One for each page triaged, in page order."""

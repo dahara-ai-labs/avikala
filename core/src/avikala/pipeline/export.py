@@ -13,6 +13,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from avikala.pipeline.figure_lines import (
+    COLUMN_CHECK,
+    COLUMN_REASON,
+    tables_with_column_lines,
+)
 from avikala.pipeline.table_check import Answer, Reason, check_table
 from avikala.pipeline.table_grid import Cell, Table
 from avikala.pipeline.tables import tables_of
@@ -63,6 +68,9 @@ class SheetTable:
 
     not_read: str = ""
     """Why ``table`` is ``None``."""
+
+    may_have_lost_a_column: bool = False
+    """Whether the parse's check said so."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -130,7 +138,10 @@ class NumberedTable:
     def status(self) -> str:
         if self.table is None:
             return self.source.not_read or "not read"
-        return "read in part: see Left out" if self.table.left_out else "read"
+        status = "read in part: see Left out" if self.table.left_out else "read"
+        if self.source.may_have_lost_a_column:
+            status += "; may have lost a column"
+        return status
 
 
 @dataclass(frozen=True)
@@ -208,6 +219,7 @@ def _count(number: int, one: str, more: str) -> str:
 def sheet_tables(result: Result) -> list[SheetTable]:
     """The tables of ``result``, as ``tables.tables_of`` finds them."""
     found: list[SheetTable] = []
+    short = tables_with_column_lines(result.markdown)
     for each in tables_of(result):
         element = each.element
         not_read = ""
@@ -228,6 +240,7 @@ def sheet_tables(result: Result) -> list[SheetTable]:
                 element.bounding_box,
                 each.table,
                 not_read=not_read,
+                may_have_lost_a_column=element.id in short,
             )
         )
     return found
@@ -435,6 +448,16 @@ def _checked(
                 )
             )
     for numbered in tables:
+        if numbered.source.may_have_lost_a_column:
+            found.append(
+                ExportFinding(
+                    kind=Kind.DOUBTFUL,
+                    page=numbered.source.page,
+                    element_id=numbered.source.element_id,
+                    check=COLUMN_CHECK,
+                    reason=COLUMN_REASON,
+                )
+            )
         if numbered.table is not None:
             found += _table_findings(numbered.source, numbered.table)
     if result:

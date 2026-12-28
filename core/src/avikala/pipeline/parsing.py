@@ -70,6 +70,7 @@ from avikala.pipeline.documents import (
 from avikala.pipeline.engine_recogniser import EngineRecogniser
 from avikala.pipeline.events import Observer, Teller
 from avikala.pipeline.figure_lines import (
+    COLUMN_CHECK,
     LEFT_OUT,
     LEFT_OUT_IN_SEVERAL,
     TOO_LITTLE_READ,
@@ -78,6 +79,7 @@ from avikala.pipeline.ink import PageInk
 from avikala.pipeline.layout import (
     LABEL_TABLE,
     Box,
+    LabelMapping,
     LayoutDetector,
     Region,
     area,
@@ -106,8 +108,15 @@ from avikala.pipeline.report import (
     StageSeconds,
     described,
 )
+from avikala.pipeline.table_columns import (
+    SeenColumns,
+    columns_seen,
+    lost_column,
+    may_have_lost_a_column,
+)
+from avikala.pipeline.table_grid import read_table
 from avikala.pipeline.triage import PageTriage, RecogniseEveryPage, TriageDecision
-from avikala.result import ElementType, Result
+from avikala.result import Check, CheckState, ElementType, Finding, Result
 
 _EMPTY_ANSWER = "the recogniser's answer was empty, although there is ink to read"
 _NO_REGION = "layout detection found no region on this page, which has ink on it"
@@ -115,6 +124,10 @@ _NO_REGION = "layout detection found no region on this page, which has ink on it
 # A picture of this share of its page or more, with print that nothing else reads,
 # is taken for the page itself, such as a photographed one.
 _MOSTLY_THE_PAGE = 0.5
+
+MAX_FINDINGS = 1_000
+"""Of one check. Past it the check ``could_not_run``, with the reason, and the
+first of them are listed."""
 
 # A region taken back though it scored under the threshold is kept for an answer
 # of this many letters or digits. A blot or a mark of the hand is answered with
@@ -178,6 +191,17 @@ class ParseOutcome:
 
     report: ParseReport
 
+    @property
+    def findings(self) -> tuple[Finding, ...]:
+        """What the checks of the parse found, in reading order. They change no
+        element, nor the outcome."""
+        return self.report.findings
+
+    @property
+    def checks(self) -> tuple[Check, ...]:
+        """The checks that ran, or were to: without one, nobody looked."""
+        return self.report.checks
+
 
 @dataclass(frozen=True, eq=False)
 class _Cut:
@@ -207,6 +231,10 @@ class _Cut:
     taken_back: bool = False
     """Whether its region scored under the threshold and is read for the print no
     other region covers, so that a very short answer is not written."""
+
+    columns: SeenColumns | None = None
+    """Of a table that is sent, what its picture shows of its columns, by which
+    a column lost in reading is looked for."""
 
     def holds_ink(self) -> bool:
         """Whether there is something in the region that an answer should have
@@ -314,6 +342,27 @@ class _Tally:
     """By page."""
 
     figure_line_lookalikes: int = 0
+
+    looked_for_columns: bool = False
+    """Whether a page's regions were cut out, so that tables are looked at."""
+
+    short_tables: dict[tuple[int, int], Finding] = field(
+        default_factory=dict[tuple[int, int], Finding]
+    )
+    """The tables that may have lost a column, by page and position on it."""
+
+    def findings(self) -> tuple[Finding, ...]:
+        """What the checks found, in reading order, as far as the bound."""
+        in_order = sorted(self.short_tables)[:MAX_FINDINGS]
+        return tuple(self.short_tables[key] for key in in_order)
+
+    def checks(self) -> tuple[Check, ...]:
+        if not self.looked_for_columns:
+            return ()
+        if len(self.short_tables) <= MAX_FINDINGS:
+            return (Check(id=COLUMN_CHECK, state=CheckState.DONE),)
+        why = f"It found more than {MAX_FINDINGS} and lists the first {MAX_FINDINGS}."
+        return (Check(id=COLUMN_CHECK, state=CheckState.COULD_NOT_RUN, why=why),)
 
     @contextmanager
     def timing(self, stage: str) -> Generator[None]:
@@ -489,7 +538,9 @@ class Pipeline:
                 raise
             return self._failed(tally, error.code, str(error))
         with tally.timing("assemble"):
-            result, written = assembled(pages, self._config.layout.label_mappings)
+            result, written = assembled(
+                pages, self._config.layout.label_mappings, tally.findings()
+            )
         tally.figure_line_lookalikes = written.figure_line_lookalikes
         failed = [
             element.error for element in result.elements if element.error is not None
@@ -564,6 +615,8 @@ class Pipeline:
             regions_rescued=tally.rescued,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
             figure_line_lookalikes=tally.figure_line_lookalikes,
+            findings=tally.findings(),
+            checks=tally.checks(),
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
 
@@ -648,6 +701,7 @@ class Pipeline:
         )
         for position, read in enumerate(lost, start=len(cuts) + 1):
             parse.teller.element_done(page, size, position, read)
+        seen = [cut.columns for cut in cuts]
         async with asyncio.TaskGroup() as group:
             regions = [
                 group.create_task(self._read_and_tell(parse, page, size, position, cut))
@@ -655,6 +709,13 @@ class Pipeline:
             ]
             # Each task holds its own payload, and only until it is done with it.
             del cuts
+        for position, (task, columns) in enumerate(
+            zip(regions, seen, strict=True), start=1
+        ):
+            if columns is not None and _is_short(task.result(), columns):
+                parse.tally.short_tables[page.number, position] = lost_column(
+                    page.number, element_id(page.number, position)
+                )
         parse.teller.page_done(page.number)
         return ReadPage(
             page=page, size=size, regions=[task.result() for task in regions] + lost
@@ -702,6 +763,7 @@ class Pipeline:
                 ink,
             )
             return size, [cut], None, ([], False)
+        tally.looked_for_columns = True
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
             found, regions, judged = await asyncio.to_thread(
@@ -829,16 +891,9 @@ class Pipeline:
             order = region.order
             if not sending:  # The regions are then those that were judged.
                 region = pictures.grown.get(index, region)
-            reading = None
+            reading = columns = None
             if mapping.kind is not None and index not in unsent:
-                # The crop is not named, so that it is gone once it is prepared.
-                payload = self._recogniser.prepare(
-                    crop_region(
-                        page_image.image,
-                        region.extent,
-                        margin=self._config.recognition.crop_margin,
-                    )
-                )
+                payload, columns = self._prepared(page_image, region, mapping)
                 reading = (payload, mapping.kind)
             cuts.append(
                 _Cut(
@@ -849,9 +904,23 @@ class Pipeline:
                     for_page=region.label in self._pictures and not left_alone,
                     is_page=order in page_at,
                     printed=order in printed_at,
+                    columns=columns,
                 )
             )
         return cuts
+
+    def _prepared(
+        self, page_image: PageImage, region: Region, mapping: LabelMapping
+    ) -> tuple[bytes, SeenColumns | None]:
+        """What the recogniser prepares of ``region``, and of a table what its
+        picture shows of its columns. The crop is let go of on return."""
+        crop = crop_region(
+            page_image.image,
+            region.extent,
+            margin=self._config.recognition.crop_margin,
+        )
+        table = mapping.element_type is ElementType.TABLE
+        return self._recogniser.prepare(crop), columns_seen(crop) if table else None
 
     def _pictures_left(
         self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
@@ -1041,6 +1110,16 @@ class Pipeline:
         return ReadRegion(
             region=cut.region, recognition=recognition, element_type=element_type
         )
+
+
+def _is_short(read: ReadRegion, columns: SeenColumns) -> bool:
+    """Whether the table read of ``read`` seems to have a column fewer than its
+    picture, which shows ``columns``."""
+    answer = read.recognition
+    if not isinstance(answer, RecognisedText) or answer.text_format is None:
+        return False
+    table = read_table(answer.text, answer.text_format)
+    return table is not None and may_have_lost_a_column(columns, table)
 
 
 def _characters(text: str, element_type: ElementType) -> int:

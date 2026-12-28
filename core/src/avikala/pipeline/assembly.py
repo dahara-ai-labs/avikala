@@ -26,6 +26,7 @@ from avikala.result import (
     ElementError,
     ElementStatus,
     ElementType,
+    Finding,
     Page,
     Result,
     TextFormat,
@@ -110,6 +111,7 @@ def assemble(
 def assembled(
     pages: Iterable[ReadPage],
     label_mappings: Mapping[str, LabelMapping],
+    findings: Sequence[Finding] = (),
 ) -> tuple[Result, Written]:
     """The result of a document, from what was read on each of its pages, and
     what writing its Markdown did.
@@ -118,6 +120,7 @@ def assembled(
     order: the reading order is that of the regions' ``order`` within a page,
     and of page numbers between pages. ``label_mappings`` is
     ``LayoutConfig.label_mappings``, as it was when the regions were read.
+    ``findings`` are what checks found, of which the Markdown says some.
     """
     pages = sorted(pages, key=lambda read_page: read_page.page.number)
     elements: list[Element] = []
@@ -133,7 +136,7 @@ def assembled(
                     reading_order=len(elements),
                 )
             )
-    written = write_markdown(elements)
+    written = write_markdown(elements, findings=findings)
     result = Result(
         schema_version=SCHEMA_VERSION,
         pages=tuple(

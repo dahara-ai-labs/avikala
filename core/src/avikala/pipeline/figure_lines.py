@@ -7,6 +7,9 @@ Where lettering was read in it, a line before the lettering says so and a line
 after it ends it. A picture of a page's header or footer has a line too, but its
 lettering stays out of the Markdown, as all of the furniture's words do.
 
+Print that was not read, and a table that may have lost a column, have lines of
+the same form.
+
 Every word of the lines is here, and the pattern that finds them is made of the
 same words. A line holds nothing of the document: its kind is the layout label's,
 and its ID and page are the element's. ``docs/pipeline.md`` says what each means.
@@ -51,6 +54,15 @@ _PRINT_STATES = {
 }
 _PRINT_KIND = "Print"
 
+# A table that may have lost a column in reading (#346): its line names it, and
+# the findings of the check that says so are told apart by its name.
+COLUMN_CHECK = "lost_column"
+COLUMN_REASON = (
+    "This table may have lost a column in reading: compare it with the page."
+)
+_TABLE_KIND = "Table"
+_COLUMN_STATE = "may have lost a column"
+
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
 _OTHER_KIND = "Figure"
@@ -85,9 +97,14 @@ PRINT_LINE = (
 """What finds the lines that say where print was not read, with
 ``re.MULTILINE``: the element's ID, the page and what the line says."""
 
+TABLE_LINE = rf"^\[{_TABLE_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): {_COLUMN_STATE}\]$"
+"""What finds the lines that say a table may have lost a column, with
+``re.MULTILINE``: the table's ID and page."""
+
 # How a line opens, as a reader would see it.
 _OPENING = re.compile(
-    rf"\[(?=(?:{_EVERY_KIND}|{_PRINT_KIND}) p[0-9]+-[0-9]+ on page [0-9])"
+    rf"\[(?=(?:{_EVERY_KIND}|{_PRINT_KIND}|{_TABLE_KIND})"
+    r" p[0-9]+-[0-9]+ on page [0-9])"
 )
 
 # The brackets that a reader takes for "[": it, the full-width one and the one
@@ -144,6 +161,19 @@ def print_line(element: Element) -> str | None:
     if not state:
         return None
     return f"[{_PRINT_KIND} {element.id} on page {element.page}: {state}]"
+
+
+def column_line(table: Element) -> str:
+    """The line that says ``table`` may have lost a column."""
+    return f"[{_TABLE_KIND} {table.id} on page {table.page}: {_COLUMN_STATE}]"
+
+
+def tables_with_column_lines(markdown: str) -> frozenset[str]:
+    """The IDs of the tables that the Markdown of a result says may have lost a
+    column. Recognised text cannot write such a line (``defused``)."""
+    return frozenset(
+        found[1] for found in re.finditer(TABLE_LINE, markdown, re.MULTILINE)
+    )
 
 
 def defused(markdown: str) -> tuple[str, int]:
