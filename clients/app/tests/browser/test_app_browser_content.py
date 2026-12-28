@@ -44,12 +44,16 @@ def _golden(name: str, page: int) -> list[dict[str, Any]]:
 
 
 def _cells(table: Locator) -> list[list[tuple[str, str, int, int]]]:
-    """Each row of a table of the page: each cell's tag, text, rows and columns."""
+    """Each row of a table of the page: each cell's tag, text, rows and columns,
+    without the word of a mark that stands before it."""
     return [
         [tuple(cell) for cell in row]
         for row in table.evaluate(
             "(table) => [...table.rows].map((row) => [...row.cells].map((cell) =>"
-            " [cell.localName, cell.textContent.trim(), cell.rowSpan, cell.colSpan]))"
+            " { const own = cell.cloneNode(true);"
+            " own.querySelector('.sign + .away')?.remove();"
+            " return [cell.localName, own.textContent.trim(), cell.rowSpan,"
+            " cell.colSpan]; }))"
         )
     ]
 
@@ -594,7 +598,9 @@ def test_the_lettering_of_a_figure_follows_its_picture(
         expect(figure.locator(".part-failed")).to_have_count(0)
         assert figure.get_attribute("data-kind") is None
     expect(page.locator(".pin")).to_have_count(0)
-    expect(page.locator(".dock h2")).to_have_text("No problem found")
+    # No part needs a look. The third page was read whole, which the table check
+    # does not look into, so it is not said that no problem was found.
+    expect(page.locator(".dock h2")).to_have_text("Not everything was checked")
     expect(figures.last).to_contain_text(
         "Only the lettering of this chart was read, not what it shows."
     )

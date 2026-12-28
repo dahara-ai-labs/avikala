@@ -174,9 +174,9 @@ def test_a_part_on_a_page_not_yet_filled_is_brought_into_view(
 ) -> None:
     _, page = viewing
     expect(page.locator('.paper[data-page="25"] img')).to_have_count(0)
-    expect(page.locator(".dock h2")).to_have_text("One part was not read")
+    expect(page.locator(".dock h2")).to_have_text("One place was not read")
 
-    show = page.get_by_role("button", name="Show the first")
+    show = page.get_by_role("button", name="Start with the first")
     show.focus()
     page.keyboard.press("Enter")
 
@@ -203,16 +203,7 @@ def test_the_places_of_later_tasks_are_there_and_hold_nothing(
     viewing: tuple[Tab, Page],
 ) -> None:
     _, page = viewing
-    names = [
-        "views",
-        "remote",
-        "found",
-        "search",
-        "downloads",
-        "keys",
-        "overview",
-        "progress",
-    ]
+    names = ["remote", "search", "downloads", "overview", "progress"]
 
     for name in names:
         place = page.locator(f'[data-place="{name}"]')
@@ -222,7 +213,7 @@ def test_the_places_of_later_tasks_are_there_and_hold_nothing(
     expect(page.locator('[data-place="actions"]')).to_have_count(1)
     expect(page.locator('[data-place="actions"] *')).to_have_count(0)
     # So nothing is offered that does nothing.
-    for name in ("Download", "Find", "Keys", "One at a time", "Change it"):
+    for name in ("Download", "Find", "Change it", "Right as read"):
         expect(page.get_by_role("button", name=name)).to_have_count(0)
 
 
@@ -450,7 +441,7 @@ def test_the_mark_is_shown_soon_after_the_key(
     near = [_timed(page, "ArrowDown") for _ in range(20)]
 
     far: list[float] = []
-    show = page.get_by_role("button", name="Show the first")
+    show = page.get_by_role("button", name="Start with the first")
     for _ in range(20):
         page.keyboard.press("Escape")
         page.locator('.thumb[data-page="1"]').dispatch_event("click")
@@ -826,7 +817,7 @@ def test_a_state_of_a_document_shows_as_designed(
         if state == "nothing-found":
             expect(page.locator(".dock h2")).to_have_text("No problem found")
         if state == "failed-element":
-            page.get_by_role("button", name="Show the first").click()
+            page.get_by_role("button", name="Start with the first").click()
             expect(page.locator(".dock h2")).to_have_text("Not read")
         if state == "blank-page":
             expect(page.locator('.page[data-page="2"]')).to_contain_text(

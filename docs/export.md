@@ -2,7 +2,7 @@
 
 The tables of a result go into a spreadsheet with merged cells kept, and beside them a list of where each table is and what the [check](table-check.md) found in it. It is made from a finished result, so it needs no engine.
 
-**The files have not been opened in Excel or LibreOffice.** The tests read the workbook back with a reader of their own.
+**A sample workbook was opened in Excel 16 on macOS without a warning.** No file has been opened in LibreOffice. The tests read the workbook back with a reader of their own.
 
 ```sh
 slm-ocr parse document.pdf --output result.json --tables tables.xlsx
