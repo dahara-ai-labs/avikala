@@ -10,6 +10,7 @@ import { correcting } from "./corrections/controller.js";
 import { elementChecked } from "./corrections/dealt.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
+import { openDownloads } from "./downloads/downloads.js";
 import { figures } from "./figure/figure.js";
 import { pictureWidth, shownWidth } from "./figure/words.js";
 import { drawFormulas } from "./formula/formula.js";
@@ -685,7 +686,23 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         const dialog = /** @type {HTMLDialogElement} */ (one("dialog.keys"));
         if (!dialog.open) dialog.showModal();
       },
+      download: () => void download(),
     };
+  }
+
+  /** Open the files of the document. What is typed or on its way is saved first;
+   * what still is not is said there. */
+  async function download() {
+    if (document.querySelector("dialog.take")) return;
+    await fixes.settled();
+    if (leaving.signal.aborted || !shown) return;
+    openDownloads({
+      key,
+      send,
+      id,
+      name: shown.name,
+      unsaved: () => fixes.unsaved(),
+    });
   }
 
   /** The address of a view, with the mark at hand as its page and number there.

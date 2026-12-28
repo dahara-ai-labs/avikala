@@ -12,7 +12,7 @@ import { nothing } from "./vendor/lit-html/lit-html.js";
  * - `remote`, that pictures go to an engine elsewhere (14.5)
  * - `found`, the button that counts what was found (14.7)
  * - `search`, finding in the document (14.10)
- * - `downloads` (14.9)
+ * - `downloads`, the button by which the document is taken away (14.9)
  * - `keys`, the list of the keys (14.7)
  * - `overview`, everything that was found (14.7)
  * - `progress`, how far the reading is (14.5)

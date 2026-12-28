@@ -24,6 +24,7 @@ const ICONS = {
   right: () => line("M6 4l4 4-4 4"),
   check: () => line("M3 8.5l3.2 3.2L13 4.8", 1.8),
   minus: () => line("M3.5 8h9"),
+  download: () => line("M8 2.5v7.7M4.7 7.2L8 10.5l3.3-3.3M3 13.5h10"),
   stop: () => solid("M4.5 4.5h7v7h-7z"),
   plus: () => line("M3.5 8h9M8 3.5v9"),
   here: () => line("M3 8.5l3.2 3.2L13 4.8"),

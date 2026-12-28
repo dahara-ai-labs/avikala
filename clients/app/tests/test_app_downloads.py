@@ -8,9 +8,11 @@ import json
 import random
 import shutil
 import sys
+import time
 import unicodedata
 import urllib.parse
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,7 @@ from jsonschema import Draft202012Validator
 from avikala.result import Result
 from avikala_app.downloads import disposition, file_name, stem_of
 from avikala_app.sources.recording import SAMPLES
-from findings_support import answered, corrected, looked_at, put
+from findings_support import answered, corrected, looked_at, opened_document, put
 from opened_support import element, files, plain_pages
 from webapp_support import Answer, Running, running
 from xlsx_reader import external_targets, formulas, read_xlsx
@@ -187,7 +189,21 @@ def test_a_row_that_was_added_stands_in_its_place_in_the_download() -> None:
         xlsx = download(app, "statement", "xlsx").body
 
     assert status == 200, said
-    assert "=Paper bags" in markdown
+    pages = SAMPLES / "statement" / "pages"
+    [table] = [
+        one
+        for one in json.loads((pages / "2.json").read_text("utf-8"))["elements"]
+        if one["id"] == "p2-2"
+    ]
+    cells = table["blocks"][0]["table"]["cells"]
+    above, below = (
+        next(
+            cell["text"] for cell in cells if (cell["row"], cell["column"]) == (row, 2)
+        )
+        for row in (6, 7)
+    )
+    assert markdown.index(above) < markdown.index("=Paper bags")
+    assert markdown.index("=Paper bags") < markdown.index(below)
     rows = [
         row
         for row in read_xlsx(xlsx)["Table 2"].from_row(6).rows()
@@ -212,8 +228,12 @@ def _opened(tmp_path: Path, name: str) -> tuple[Path, Path]:
 def test_a_hostile_name_makes_a_safe_file_name(tmp_path: Path) -> None:
     name = 'a\u202etxt.\nb<c>:d"e|f?g*h বাংলা.pdf'
     with running(opened=_opened(tmp_path, name)) as app:
+        opening = download(app, "opened", "markdown")
+        opened_document(app)
         made = download(app, "opened", "markdown")
 
+    # While it is being opened there is nothing to take yet.
+    assert opening.status in (200, 409)
     assert made.status == 200
     assert saved_as(made) == "atxt. b-c--d-e-f-g-h বাংলা.md"
     [header] = made.headers["content-disposition"]
@@ -276,6 +296,28 @@ def test_a_process_that_hangs_is_ended_and_the_app_goes_on(tmp_path: Path) -> No
     assert plain.status == 200
     assert state.status == 200
     assert any("the files were not made" in line for line in said)
+
+
+def test_files_being_made_hold_nothing_else_up() -> None:
+    hangs = (sys.executable, "-c", "import time; time.sleep(600)")
+    with (
+        running(files_command=hangs, files_time_limit=8.0) as app,
+        ThreadPoolExecutor(1) as other,
+    ):
+        began = time.monotonic()
+        made = other.submit(download, app, "delivery", "xlsx")
+        time.sleep(0.5)
+        statuses = [
+            app.call("/api/state").status,
+            app.call("/api/documents/delivery/pages/1").status,
+            download(app, "delivery", "json").status,
+        ]
+        answered_in = time.monotonic() - began
+
+        assert statuses == [200, 200, 200]
+        assert answered_in < 6
+        assert not made.done()
+        assert made.result().status == 503
 
 
 def test_a_file_of_changes_that_cannot_be_read_is_said_and_not_downloaded(

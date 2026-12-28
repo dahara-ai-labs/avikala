@@ -35,6 +35,7 @@
  *   is drawn in full, near what is in sight, or keeps its place empty.
  * @property {() => void} look Draw the entries that are in sight now.
  * @property {() => void} showKeys
+ * @property {() => void} download Open the files of the document.
  * @property {boolean} marked Whether there are marks to step through.
  * @property {Correcting} [correcting] What can be done with what is chosen (14.8),
  *   where corrections can be kept.
