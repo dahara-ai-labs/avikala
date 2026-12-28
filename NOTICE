@@ -596,6 +596,21 @@ mmproj-Qwen3.5-4B-BF16.gguf:
 Licence statement: the conversion's repository declares Apache License,
 Version 2.0, as the original does.
 
+PaddleOCR-VL-1.8 in GGUF form: the model is PaddleOCR-VL-1.8, and the
+conversion is by its publisher, PaddlePaddle. PaddleOCR-VL-1.8-GGUF.gguf and
+PaddleOCR-VL-1.8-GGUF-mmproj.gguf:
+
+    https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF
+    at revision 160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2
+
+    original: https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8
+    at revision a8037ff7afecd809e9e9fc171494e3a5e2cb80cf, as the conversion
+    records
+
+Licence statement: the conversion's card declares "apache-2.0"; its licence
+badge links to a LICENSE file that the repository does not contain. It is
+treated as Apache-2.0, as the original is (above).
+
 ---
 
 The recognisers' weights that `just modal-weights` (targets/modal, docs/modal.md)

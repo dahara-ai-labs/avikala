@@ -57,7 +57,8 @@ The package is not on a package index, and the project holds no name on one: ins
 |---|---|---|---|
 | The layout model, PP-DocLayoutV3 | 131 MB | Apache-2.0 | `~/.cache/slm-ocr/models` |
 | The engine, llama.cpp's `llama-server` b13681 | 18 MB | MIT | `~/.cache/slm-ocr/mac-engine` |
-| GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/slm-ocr/mac-engine` |
+| PaddleOCR-VL-1.8 in GGUF form, the default | 1.82 GB | Apache-2.0 | `~/.cache/slm-ocr/mac-engine` |
+| `--profile glm-ocr` instead: GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/slm-ocr/mac-engine` |
 | `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/slm-ocr/mac-engine` |
 
 It ends by saying where the files are and the command that removes them.
@@ -74,14 +75,16 @@ It ends by saying where the files are and the command that removes them.
 The memory figures are the least the command asks for before it starts an engine, not measurements. The engine of an address is any [engine](#configuration) that serves one of the recogniser profiles:
 
 ```sh
-slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile glm-ocr
+slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile paddleocr-vl-1.8
 ```
 
 ### The local engine
 
-Given no `--engine-url`, `parse` starts `llama-server` for the profile (`glm-ocr` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
+Given no `--engine-url`, `parse` starts `llama-server` for the profile (`paddleocr-vl-1.8` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
 
-It reads with converted and partly quantised weights ([what differs](#what-differs-from-the-measured-engines)). No accuracy, speed or cost of it has been published.
+The default reads one region at a time, so `--shape single-stage` needs a `--profile` that reads whole pages, `glm-ocr` or `qwen3.5-4b`, and without one is refused.
+
+It reads with converted weights, GLM-OCR's partly quantised ([what differs](#what-differs-from-the-measured-engines)). No accuracy, speed or cost of it has been published.
 
 ## Running it
 
@@ -114,7 +117,7 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 |---|---|---|---|
 | `--engine-url` | `SLM_OCR_ENGINE_URL` | [the local engine](#the-local-engine) | Where the engine is, `http` or `https`, without `/v1`. |
 | `--model` | `SLM_OCR_MODEL` | required with `--engine-url` | The name the engine serves the **recogniser** under. Refused without an address. |
-| `--profile` | `SLM_OCR_PROFILE` | required with `--engine-url`, else `glm-ocr` | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. The local engine has none for `paddleocr-vl-1.8` yet. |
+| `--profile` | `SLM_OCR_PROFILE` | required with `--engine-url`, else `paddleocr-vl-1.8` | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. |
 | `--shape` | `SLM_OCR_SHAPE` | `two-stage` | `two-stage` or `single-stage`. |
 | `--concurrency` | `SLM_OCR_CONCURRENCY` | 32 | The most recognition requests in flight. |
 | `--dpi` | `SLM_OCR_DPI` | 200 | The resolution a PDF page is rendered at. |
@@ -148,7 +151,7 @@ export SLM_OCR_ENGINE_HEADERS="Modal-Key: $MODAL_PROXY_TOKEN_ID
 Modal-Secret: $MODAL_PROXY_TOKEN_SECRET"
 
 uv run slm-ocr parse document.pdf \
-  --engine-url "$ENGINE_URL" --model zai-org/GLM-OCR --profile glm-ocr \
+  --engine-url "$ENGINE_URL" --model PaddlePaddle/PaddleOCR-VL-1.8 --profile paddleocr-vl-1.8 \
   --wait-ready 900 --overall-timeout 900
 ```
 
@@ -166,43 +169,44 @@ Modal [ends a web request after 150 s](https://modal.com/docs/guide/webhook-time
 
 The [local engine](#the-local-engine) lets the pipeline run against a real recogniser on an Apple-silicon Mac, with no GPU account and no spend. From a checkout it can also be run by itself, to see the pipeline work from end to end. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
 
-The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with the GGUF conversions of the two recognisers that `ggml-org` publishes. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
+The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with GGUF conversions of three recognisers: PaddleOCR-VL-1.8's from its publisher, the other two from `ggml-org`. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
 
 ### The commands
 
 ```sh
 just fetch-models             # the layout model, once
-just mac-engine glm-ocr       # or: just mac-engine qwen3.5-4b
+just mac-engine paddleocr-vl-1.8   # or glm-ocr, or qwen3.5-4b
 ```
 
-`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only, with no key. On its first run it downloads, without asking, the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`, the directory `slm-ocr setup` uses. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one `just mac-engine` before starting another: both profiles use the same port and the same unpacked copy. The downloads are those of [the table above](#what-setup-fetches), and the unpacked engine takes a little more disk.
+`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only, with no key. On its first run it downloads, without asking, the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`, the directory `slm-ocr setup` uses. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one `just mac-engine` before starting another: all profiles use the same port and the same unpacked copy. The downloads are those of [the table above](#what-setup-fetches), and the unpacked engine takes a little more disk.
 
 Then, in another terminal, from the repository root:
 
 ```sh
 uv run slm-ocr parse core/tests/documents/text-page.pdf \
-  --engine-url http://127.0.0.1:18080 --model zai-org/GLM-OCR --profile glm-ocr \
+  --engine-url http://127.0.0.1:18080 --model PaddlePaddle/PaddleOCR-VL-1.8 --profile paddleocr-vl-1.8 \
   --concurrency 2 --wait-ready 900 --read-timeout 1800 --overall-timeout 1800 \
   --output result.json --markdown result.md
 ```
 
-For the other recogniser give `--model Qwen/Qwen3.5-4B --profile qwen3.5-4b`, and for a single-stage pipeline add `--shape single-stage`.
+For another recogniser give `--model zai-org/GLM-OCR --profile glm-ocr` or `--model Qwen/Qwen3.5-4B --profile qwen3.5-4b`. Either of those two also reads whole pages: add `--shape single-stage` for a single-stage pipeline.
 
 Keep `--concurrency 2`: the engine takes two requests at once, and a third would wait in its queue while its timeouts run. An answer is not streamed, so the client hears nothing until the whole of it is ready; the timeouts above are generous for that reason, and can be raised further.
 
 ### What differs from the measured engines
 
-The [recogniser profiles](#recogniser-profiles) of the two run unchanged (there is no Mac engine for `paddleocr-vl-1.8` yet), and the engine is set to match them: served under the recogniser's repository name, with a context that holds the largest page and the longest answer (never lowered to fit the memory there is), image sizes bounded as the profile bounds them, prompt caching off, no speculative decoding and, for Qwen 3.5, thinking off. What stays different:
+The [recogniser profiles](#recogniser-profiles) run unchanged, and the engine is set to match them: served under the recogniser's repository name, with a context that holds the largest page and the longest answer (never lowered to fit the memory there is), image sizes bounded as the profile bounds them, prompt caching off, no speculative decoding and, for Qwen 3.5, thinking off. What stays different:
 
-- **The weights.** GLM-OCR's text model is cast from bfloat16 to float16 and its vision projector is quantised to 8 bits, the only projector that repository offers. Qwen 3.5 4B is converted at bfloat16. The measured engines run the original weights.
+- **The weights.** PaddleOCR-VL-1.8's files are its publisher's own, at bfloat16. GLM-OCR's text model is cast from bfloat16 to float16 and its vision projector is quantised to 8 bits, the only projector that repository offers. Qwen 3.5 4B is converted at bfloat16. The measured engines run the original weights.
+- **Where PaddleOCR-VL-1.8's conversion comes from.** Its repository names revision `a8037ff7` of the model, whose weights and chat template are the same files as at the revision the profile is written from.
 - **Where GLM-OCR's conversion comes from.** Its repository records no source revision. That it was converted from the weights of the pinned revision is inferred, because they have not changed since the first upload.
 - **The image path.** llama.cpp decodes and preprocesses images its own way, and runs on Apple's Metal through its own kernels.
-- **The chat templates.** Qwen 3.5's GGUF file embeds the template of the recogniser's pinned revision. GLM-OCR's does not: the one in its file has no tool calling and no thinking switch. For the request the pipeline sends, this engine's rendering of the two differs by one line break, at the end of the prompt: the pinned template ends it after `<|assistant|>`, the embedded one does not. The embedded one is used.
+- **The chat templates.** PaddleOCR-VL-1.8's GGUF file embeds a template of its own, which renders the request the pipeline sends as the pinned revision's does. Qwen 3.5's GGUF file embeds the template of the recogniser's pinned revision. GLM-OCR's does not: the one in its file has no tool calling and no thinking switch. For the request the pipeline sends, this engine's rendering of the two differs by one line break, at the end of the prompt: the pinned template ends it after `<|assistant|>`, the embedded one does not. The embedded one is used.
 - **The engine's own settings.** It runs two slots, has its built-in chat app and its slots endpoint off, answers browser requests from the engine's own origin only, and downloads no model files (`--offline`).
 
 ## Recogniser profiles
 
-A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit and the pictures it is not sent. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
+A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit, the pictures it is not sent and whether it reads a whole page. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
 
 | Profile | Image sides a multiple of | Pixels | Sampling | Token limit |
 |---|---|---|---|---|
@@ -212,7 +216,7 @@ A **recogniser profile** holds what depends on the recogniser: one prompt for ea
 
 None is tuned: that waits for real recognisers (milestones 4 and 5).
 
-`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. The owner chose it as the default, to be confirmed on a GPU; until then nothing uses it unless it is named. It reads elements and not whole pages, so use it in the two-stage shape.
+`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. It is the default recogniser ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)). It reads elements and not whole pages, so it is for the two-stage shape.
 
 ### Pictures a recogniser is not sent
 

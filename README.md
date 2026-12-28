@@ -33,11 +33,11 @@ No checkout is needed. With [uv](https://docs.astral.sh/uv/getting-started/insta
 
 ```sh
 uv tool install "git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=core"
-slm-ocr setup      # lists what it will download, about 2.4 GB, and asks
+slm-ocr setup      # lists what it will download, about 2 GB, and asks
 slm-ocr parse my.pdf --markdown my.md --output my.json
 ```
 
-`parse` starts a local **engine** with GLM-OCR in converted and partly quantised form, reads the document and ends it. No accuracy or speed of that has been measured and published. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
+`parse` starts a local **engine** with PaddleOCR-VL-1.8 in its publisher's converted form, reads the document and ends it. No accuracy or speed of that has been measured and published. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
 
 ---
 
