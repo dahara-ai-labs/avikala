@@ -1,5 +1,5 @@
 # The image of the Kubernetes target's API (C92 of the milestone 9 breakdown):
-# the Rust API and the locked environment of `slm-ocr`, which holds the checker.
+# the Rust API and the locked environment of `avikala`, which holds the checker.
 # Built from the repository's root, by `just images`; docs/kubernetes.md says
 # what it holds and runs as. Every base is pinned by its multi-platform index
 # digest, and NOTICE names each.
@@ -13,11 +13,11 @@ COPY services/api/Cargo.toml services/api/
 RUN mkdir services/api/src \
     && touch services/api/src/lib.rs \
     && echo 'fn main() {}' > services/api/src/main.rs \
-    && cargo build --release --locked --package slm-ocr-api
+    && cargo build --release --locked --package avikala-api
 COPY services/api/src services/api/src
 # Newer than what the empty sources built, so that Cargo builds these.
 RUN touch services/api/src/lib.rs services/api/src/main.rs \
-    && cargo build --release --locked --package slm-ocr-api
+    && cargo build --release --locked --package avikala-api
 
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
@@ -42,19 +42,21 @@ COPY contract-suite/pyproject.toml contract-suite/
 COPY core/pyproject.toml core/
 COPY services/worker/pyproject.toml services/worker/
 COPY targets/modal/pyproject.toml targets/modal/
-RUN uv sync --locked --no-dev --package slm-ocr --no-install-workspace
+RUN uv sync --locked --no-dev --package avikala --no-install-workspace
+# The pipeline's build reads the files its metadata names, too.
+COPY core/README.md core/LICENSE core/NOTICE core/
 COPY core/src core/src
-RUN uv sync --locked --no-dev --package slm-ocr --no-editable
+RUN uv sync --locked --no-dev --package avikala --no-editable
 
 FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 # The base ships the standard library without bytecode, and on a read-only root
 # file system every process would compile it again.
 RUN python -m compileall -q -j 0 /usr/local/lib/python3.12
 COPY --from=python-env /opt/venv /opt/venv
-COPY --from=api-build /build/target/release/slm-ocr-api /usr/local/bin/slm-ocr-api
-# The checker, `slm-ocr-check-document`, is found on PATH.
+COPY --from=api-build /build/target/release/avikala-api /usr/local/bin/avikala-api
+# The checker, `avikala-check-document`, is found on PATH.
 ENV PATH=/opt/venv/bin:$PATH \
     ORT_DISABLE_TELEMETRY=1 \
     PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/slm-ocr-api"]
+ENTRYPOINT ["/usr/local/bin/avikala-api"]

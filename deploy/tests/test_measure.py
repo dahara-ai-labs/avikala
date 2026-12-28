@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from slm_kube import cluster, measure, scaling
-from slm_kube.measure import Latency
+from avikala_kube import cluster, measure, scaling
+from avikala_kube.measure import Latency
 
 # As valkey-benchmark 9.2.2 ends a run.
 SUMMARY = """Summary:
@@ -35,7 +35,7 @@ def _fake_server(
         return SUMMARY
 
     def cli(user: str, *command: str) -> str:
-        assert (user, *command) == ("inspect", "XLEN", "slm-ocr:jobs")
+        assert (user, *command) == ("inspect", "XLEN", "avikala:jobs")
         return f"{entries}\n"
 
     monkeypatch.setattr(measure, "_benchmark", benchmark)

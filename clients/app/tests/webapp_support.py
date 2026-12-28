@@ -1,6 +1,7 @@
 """What the app's tests share: the server in a thread of the test, and calls to it
 with any headers, a browser's or not."""
 
+import asyncio
 import http.client
 import json
 import os
@@ -23,12 +24,12 @@ import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr.local.engine import Local
-from slm_ocr_app import findings, reading, server
-from slm_ocr_app.engine import EngineAddress, read_settings
-from slm_ocr_app.sources.library import Limits
-from slm_ocr_app.sources.opened import Files
-from slm_ocr_app.sources.recording import SAMPLES
+from avikala.local.engine import Local
+from avikala_app import findings, reading, server
+from avikala_app.engine import EngineAddress, read_settings
+from avikala_app.sources.library import Limits
+from avikala_app.sources.opened import Files
+from avikala_app.sources.recording import SAMPLES
 from standin_engine import MODEL
 
 _LIMITS = Limits()
@@ -101,6 +102,25 @@ def nothing_listens() -> str:
         return f"http://127.0.0.1:{taken.getsockname()[1]}"
 
 
+async def _serve(serving: uvicorn.Server, listening: socket.socket) -> None:
+    """Serve until told to end, and close what that ending passed over.
+
+    uvicorn goes through the connections it holds once, and one that was accepted
+    just then is not among them: a browser may open one at any moment, and nothing
+    would close it. It is closed here as the others were, so that what is left
+    after this is what the server itself does not let go of.
+    """
+    await serving.serve(sockets=[listening])
+    held = serving.server_state.connections
+    for _ in range(40):
+        await asyncio.sleep(0.05)  # What was just accepted is made meanwhile.
+        for one in list(held):
+            if not one.transport.is_closing():
+                one.shutdown()
+        if not held:
+            break
+
+
 @contextmanager
 def running(
     engine: EngineAddress | None = None,
@@ -121,7 +141,7 @@ def running(
     check_time_limit: float = findings.TIME_LIMIT,
     samples: Path | None = None,
 ) -> Generator[Running]:
-    """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
+    """The app's server, as ``avikala app`` runs it, on a free port unless one is
     given. It keeps what it takes in under ``folder``, or in a folder that is
     removed afterwards, and reads with the settings of ``flags``."""
     address = engine or EngineAddress(nothing_listens())
@@ -131,7 +151,7 @@ def running(
     port: int = listening.getsockname()[1]
     removed = None
     if folder is None:
-        removed = tempfile.TemporaryDirectory(prefix="slm-ocr-app-test-")
+        removed = tempfile.TemporaryDirectory(prefix="avikala-app-test-")
         folder = Path(removed.name) / "kept"
     made = server.create_app(
         port=port,
@@ -169,7 +189,11 @@ def running(
         await made(scope, receive, noted)
 
     serving = uvicorn.Server(server.config(recording))
-    thread = threading.Thread(target=serving.run, kwargs={"sockets": [listening]})
+    thread = threading.Thread(
+        target=asyncio.run,
+        args=(_serve(serving, listening),),
+        kwargs={"loop_factory": serving.config.get_loop_factory()},
+    )
     thread.start()
     try:
         until = time.monotonic() + 10
@@ -256,7 +280,7 @@ def listening(
 # --- The command, as a person runs it ---
 
 BIN = Path(sys.executable).parent
-SLM_OCR = str(BIN / "slm-ocr")
+AVIKALA = str(BIN / "avikala")
 SERVED = re.compile(r"http://127\.0\.0\.1:(\d+)/(#token=([A-Za-z0-9_-]+))?")
 
 
@@ -333,7 +357,7 @@ def started(
     else:
         read, write = os.pipe()
     process = subprocess.Popen(  # noqa: S603 - the command under test
-        [SLM_OCR, "app", *arguments],
+        [AVIKALA, "app", *arguments],
         stdin=subprocess.DEVNULL,
         stdout=write,
         stderr=write,

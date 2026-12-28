@@ -23,7 +23,7 @@ from browser.viewer_support import (
 from opened_support import element, files, plain_pages
 from webapp_support import running
 
-SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+SAMPLES = Path(__file__).resolve().parents[2] / "src/avikala_app/samples"
 GOLDEN = Path(__file__).resolve().parents[4] / "core" / "tests" / "golden"
 
 

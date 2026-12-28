@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr.pipeline import models
-from slm_ocr_modal import cold_start, engine_dry_run, engine_session, engine_steps
-from slm_ocr_modal.engine_probe import Engine
-from slm_ocr_modal.engine_steps import Context, Report, Step
-from slm_ocr_modal.engines import ENGINES
+from avikala.pipeline import models
+from avikala_modal import cold_start, engine_dry_run, engine_session, engine_steps
+from avikala_modal.engine_probe import Engine
+from avikala_modal.engine_steps import Context, Report, Step
+from avikala_modal.engines import ENGINES
 
 REPOSITORY = Path(__file__).resolve().parents[3]
-REQUIRE_LAYOUT_MODEL_VARIABLE = "SLM_OCR_REQUIRE_LAYOUT_MODEL"
+REQUIRE_LAYOUT_MODEL_VARIABLE = "AVIKALA_REQUIRE_LAYOUT_MODEL"
 GLM = "vllm-glm-ocr"
 
 
@@ -59,7 +59,7 @@ def record(run_dir: Path, step: str) -> dict[str, object]:
 def test_every_step_of_a_dry_run_is_run(
     tmp_path: Path, layout_weights: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(layout_weights.parents[1]))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(layout_weights.parents[1]))
 
     code, printed = dry_run(tmp_path, GLM)
 

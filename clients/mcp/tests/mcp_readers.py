@@ -7,14 +7,14 @@ from dataclasses import dataclass, field
 
 import anyio
 
-from slm_ocr_mcp.local import NotReadError, Report
+from avikala_mcp.local import NotReadError, Report
 
 
 def local_environment(workspace: str, **changed: str) -> Mapping[str, str]:
     """The server's environment for the local mode; the names are without their
     prefix."""
     variables = {"WORKSPACE": workspace, **changed}
-    return {f"SLM_OCR_MCP_{name}": value for name, value in variables.items() if value}
+    return {f"AVIKALA_MCP_{name}": value for name, value in variables.items() if value}
 
 
 def element(number: int, page: object, **changed: object) -> dict[str, object]:

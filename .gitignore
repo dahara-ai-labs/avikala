@@ -21,7 +21,7 @@ test-results/
 # Rust
 target/
 # Not the Modal target's package, which has the same name (C171).
-!targets/modal/src/slm_ocr_modal/target/
+!targets/modal/src/avikala_modal/target/
 
 # Secrets and local configuration
 .env

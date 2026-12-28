@@ -6,8 +6,7 @@ import re
 
 import pytest
 
-from export_support import BOX, element, failed, html, of_tables, result
-from slm_ocr.pipeline.export import (
+from avikala.pipeline.export import (
     Correction,
     ExportError,
     ExportFinding,
@@ -15,9 +14,10 @@ from slm_ocr.pipeline.export import (
     Kind,
     SheetTable,
 )
-from slm_ocr.pipeline.export_csv import to_csv
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import TextFormat
+from avikala.pipeline.export_csv import to_csv
+from avikala.pipeline.table_grid import read_table
+from avikala.result import TextFormat
+from export_support import BOX, element, failed, html, of_tables, result
 
 
 def rows(written: bytes, delimiter: str = ",") -> list[list[str]]:
@@ -330,7 +330,7 @@ def test_corrections_can_be_listed_in_csv_without_being_put_in() -> None:
 def test_a_result_past_the_bound_of_any_export_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("slm_ocr.pipeline.export_csv._MAX_AREA", 3)
+    monkeypatch.setattr("avikala.pipeline.export_csv._MAX_AREA", 3)
 
     with pytest.raises(ExportError, match="more than 3 cells"):
         to_csv(of_tables(html(["a", "b"], ["c", "d"])))
@@ -348,7 +348,7 @@ def test_a_finding_about_a_page_is_listed_without_a_table() -> None:
 def test_lines_left_out_count_towards_the_size_of_the_csv_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("slm_ocr.pipeline.export_csv._MAX_LEFT_LINES", 1)
+    monkeypatch.setattr("avikala.pipeline.export_csv._MAX_LEFT_LINES", 1)
     source = result(element("| A |\n|---|\n| 1 |\n\na\nb", text_format="markdown"))
 
     with pytest.raises(ExportError, match="leave out more than 1 lines"):

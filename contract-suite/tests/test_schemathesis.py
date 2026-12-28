@@ -1,5 +1,5 @@
 """Schemathesis run as ``just schemathesis`` runs it: the headers of
-``SLM_OCR_CONTRACT_HEADERS`` are sent with every request, and no header's value
+``AVIKALA_CONTRACT_HEADERS`` are sent with every request, and no header's value
 is in the requests it prints. A response is printed as the target sent it."""
 
 import os
@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADERS_VARIABLE = "SLM_OCR_CONTRACT_HEADERS"
+HEADERS_VARIABLE = "AVIKALA_CONTRACT_HEADERS"
 # Made up. The second name does not look secret, so Schemathesis would print it.
 PLANTED = "planted-token-9f8e7d6c5b4a"
 PLANTED_ID = "planted-id-0a1b2c3d4e5f"

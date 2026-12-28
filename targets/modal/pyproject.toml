@@ -2,7 +2,7 @@
 # this repository, and it is the only package that depends on `modal`.
 
 [project]
-name = "slm-ocr-modal"
+name = "avikala-modal"
 version = "0.0.0"
 description = "What runs on or talks to Modal: the budget guard and the launcher."
 license = "Apache-2.0"
@@ -18,9 +18,9 @@ dependencies = [
     "pydantic>=2.14.4",
     # The multipart parser of a submission.
     "python-multipart>=0.0.37",
-    "slm-ocr",
+    "avikala",
     # The parse process, its `Parser` (C178) and the worker's JSON logs.
-    "slm-ocr-worker",
+    "avikala-worker",
     # The Modal target's application, and the server it runs under here.
     "starlette>=1.11.2",
     "uvicorn>=0.58.0",
@@ -34,5 +34,5 @@ requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-slm-ocr = { workspace = true }
-slm-ocr-worker = { workspace = true }
+avikala = { workspace = true }
+avikala-worker = { workspace = true }

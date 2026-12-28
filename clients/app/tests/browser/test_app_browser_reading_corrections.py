@@ -17,6 +17,7 @@ from playwright.sync_api import Page, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import open_document
 from document_support import STANDIN_READING, scripted
@@ -24,7 +25,6 @@ from engine_support import standin_engine
 from library_support import page as page_of
 from library_support import post, read, taken, until
 from marks_support import recording
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import TOKEN, Running, running
 
 

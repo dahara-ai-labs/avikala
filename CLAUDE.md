@@ -1,4 +1,4 @@
-# slm-ocr-pipeline
+# Avikala
 
 A self-hosted service that turns documents into Markdown and structured elements with small open-weight models. It re-implements a public reference course from scratch and re-measures every claim the reference makes.
 

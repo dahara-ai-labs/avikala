@@ -1,8 +1,8 @@
 # Testing typed decisions
 
-A **decision** is a question about a piece of what was read, with a fixed set of answers: whether a line is a title or a running header, say. A **decider** answers it with one of the options. The bench compares two deciders on labels that neither was set up with: a plain rule, and a small decision model that `llama-server` serves on this machine. [Issue #286](https://github.com/daharalabs/slm-ocr-pipeline/issues/286) states why.
+A **decision** is a question about a piece of what was read, with a fixed set of answers: whether a line is a title or a running header, say. A **decider** answers it with one of the options. The bench compares two deciders on labels that neither was set up with: a plain rule, and a small decision model that `llama-server` serves on this machine. [Issue #286](https://github.com/daharalabs/avikala/issues/286) states why.
 
-The bench is a measuring tool in [`benchmarks/src/slm_ocr_bench/decisions/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/benchmarks/src/slm_ocr_bench/decisions). The pipeline does not import it, and nothing here changes how a document is parsed. Its constants (the parts, the cut-offs and the limits) are all in [`limits.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/benchmarks/src/slm_ocr_bench/decisions/limits.py).
+The bench is a measuring tool in [`benchmarks/src/avikala_bench/decisions/`](https://github.com/daharalabs/avikala/tree/main/benchmarks/src/avikala_bench/decisions). The pipeline does not import it, and nothing here changes how a document is parsed. Its constants (the parts, the cut-offs and the limits) are all in [`limits.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/src/avikala_bench/decisions/limits.py).
 
 Label files, question files, answers and outputs stay **outside the repository**: labels hold text of pages, and a run refuses a tree with uncommitted files.
 
@@ -39,7 +39,7 @@ JSON Lines, one item a line:
 - `evidence` has `state`, the text or the object of named fields a decider sees, and may have `pictures`, a list of PNG or JPEG files by their path from the label file's directory. A model such as MiniCPM-OCR Jev takes a text, two pictures, options named `"0"` and `"1"` without descriptions, and no instructions.
 - `source` says where the right answer comes from.
 
-Every line is checked before anything runs, and an error names the line. A small hand-made file of invented text is in [`benchmarks/tests/fixtures/decisions/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/benchmarks/tests/fixtures/decisions).
+Every line is checked before anything runs, and an error names the line. A small hand-made file of invented text is in [`benchmarks/tests/fixtures/decisions/`](https://github.com/daharalabs/avikala/tree/main/benchmarks/tests/fixtures/decisions).
 
 ## Rules
 
@@ -91,12 +91,12 @@ A decision needs at least 600 labels from at least 400 units, with at least 60 f
 Start `llama-server` with a decision model on this machine; the bench accepts only a loopback address. Every step with an engine needs `--model-file`, and the file the engine serves (`model_path` at `/props`) must be among those given. The files' checksums are recorded, with the engine's build and a checksum of the settings it tells at `/props` (`modalities`, `default_generation_settings`, `total_slots`, `model_ftype`, `chat_template`). Say in `--engine-args` what it does not tell.
 
 ```
-slm-ocr-bench decide choose    --question q.json --labels labels.jsonl --rule MODULE:FUNCTION \
+avikala-bench decide choose    --question q.json --labels labels.jsonl --rule MODULE:FUNCTION \
     --engine-url http://127.0.0.1:8080 --model NAME --model-file model.gguf --out choose.json
-slm-ocr-bench decide freeze    --question q.json --labels labels.jsonl --chosen choose.json --out frozen.json
-slm-ocr-bench decide calibrate --question q.json --labels labels.jsonl --frozen frozen.json \
+avikala-bench decide freeze    --question q.json --labels labels.jsonl --chosen choose.json --out frozen.json
+avikala-bench decide calibrate --question q.json --labels labels.jsonl --frozen frozen.json \
     --engine-url http://127.0.0.1:8080 --model-file model.gguf --out calibrate.json
-slm-ocr-bench decide test      --question q.json --labels labels.jsonl --frozen frozen.json \
+avikala-bench decide test      --question q.json --labels labels.jsonl --frozen frozen.json \
     --calibration calibrate.json --engine-url http://127.0.0.1:8080 --model-file model.gguf --out test.json
 ```
 

@@ -5,8 +5,8 @@ import json
 import shutil
 from pathlib import Path
 
+from avikala_app import server
 from browser.conftest import Open
-from slm_ocr_app import server
 from webapp_support import listening, running
 
 # Recorded before anything else of the page is read.

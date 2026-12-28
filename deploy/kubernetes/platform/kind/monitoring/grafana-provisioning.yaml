@@ -20,8 +20,8 @@ data:
   dashboards.yaml: |
     apiVersion: 1
     providers:
-      - name: slm-ocr
-        folder: slm-ocr
+      - name: avikala
+        folder: avikala
         type: file
         disableDeletion: true
         allowUiUpdates: false

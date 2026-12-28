@@ -11,11 +11,11 @@ import pytest
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala_app.engine import EngineAddress
 from document_support import STANDIN_READING, scripted, text_pages
 from engine_support import standin_engine
 from findings_support import corrected, looked_at, put
 from library_support import document, listed, page, post, read, taken, until
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")

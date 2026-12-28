@@ -18,8 +18,8 @@ from typing import cast
 import modal
 import pytest
 
-from slm_ocr_modal import session as session_module
-from slm_ocr_modal.budget import (
+from avikala_modal import session as session_module
+from avikala_modal.budget import (
     Budget,
     FunctionResources,
     Guard,
@@ -28,7 +28,7 @@ from slm_ocr_modal.budget import (
     create_ledger,
     read_ledger,
 )
-from slm_ocr_modal.session import (
+from avikala_modal.session import (
     Admitted,
     AppRow,
     ModalApp,
@@ -166,7 +166,7 @@ def test_the_line_that_starts_a_session_does_not_name_the_home_folder(
     home: Path,
 ) -> None:
     """The folder holds the user's name, and the line is pasted elsewhere."""
-    ledger = home / ".config" / "slm-ocr" / "modal-ledger.json"
+    ledger = home / ".config" / "avikala" / "modal-ledger.json"
     create_ledger(ledger)
     time_, out = Time(), io.StringIO()
 
@@ -178,7 +178,7 @@ def test_the_line_that_starts_a_session_does_not_name_the_home_folder(
         out=out,
     )
 
-    assert "recorded in ~/.config/slm-ocr/modal-ledger.json" in out.getvalue()
+    assert "recorded in ~/.config/avikala/modal-ledger.json" in out.getvalue()
     assert str(home) not in out.getvalue()
 
 
@@ -510,7 +510,7 @@ def test_without_a_budget_that_is_said_before_a_ceiling_that_is_missing(
     app = StandInApp(ledger, (replace(ENGINE, memory_limit_mib=None),))
     unset = replace(guard(ledger, at), budget=None)
 
-    with pytest.raises(RefusedError, match="SLM_OCR_MODAL_BUDGET is not set"):
+    with pytest.raises(RefusedError, match="AVIKALA_MODAL_BUDGET is not set"):
         launch(app, unset, sleep=at.sleep, out=io.StringIO())
 
     assert app.events == []
@@ -656,7 +656,7 @@ def serve() -> None:
     """A function for the apps below. It is never run."""
 
 
-def modal_app(name: str = "slm-ocr-test") -> tuple[modal.App, object]:
+def modal_app(name: str = "avikala-test") -> tuple[modal.App, object]:
     """An app built locally: nothing is sent to Modal until it runs."""
     app = modal.App(name)
     function = cast("object", app.function(serialized=True, name="serve")(serve))
@@ -674,7 +674,7 @@ def test_a_modal_app_names_every_function_it_has() -> None:
 
 
 def test_a_modal_app_with_a_class_is_refused() -> None:
-    app = modal.App("slm-ocr-test")
+    app = modal.App("avikala-test")
 
     @app.cls(serialized=True)
     class Served:
@@ -696,7 +696,7 @@ class EngineRun:
     def __init__(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        name: str = "slm-ocr-test",
+        name: str = "avikala-test",
         app_id: str = APP_ID,
     ) -> None:
         self.app, function = modal_app(name)
@@ -747,7 +747,7 @@ class EngineRun:
         if self.listed is not None:
             return self.listed
         state = "ephemeral" if self.running else "stopped"
-        return [AppRow(APP_ID, "slm-ocr-test", state, "0")]
+        return [AppRow(APP_ID, "avikala-test", state, "0")]
 
     def launch(
         self, ledger: Path, at: Time, out: io.StringIO, *, default_list: bool = False
@@ -800,7 +800,7 @@ def test_a_modal_app_runs_ephemerally_gives_its_urls_and_is_recorded_ended(
     assert engine.launch(ledger, at, out) == "limit"
 
     assert engine.events == ["entering", "left", "list"]
-    assert "slm-ocr-test" in out.getvalue()
+    assert "avikala-test" in out.getvalue()
     assert "https://served.modal.run" in out.getvalue()
     [session] = read_ledger(ledger).sessions
     assert session.ended is not None
@@ -872,7 +872,7 @@ def answers(engine: EngineRun, *rows: AppRow) -> None:
 
 
 def listed(state: str, tasks: str) -> AppRow:
-    return AppRow(APP_ID, "slm-ocr-test", state, tasks)
+    return AppRow(APP_ID, "avikala-test", state, tasks)
 
 
 def test_an_app_not_yet_listed_as_stopped_is_not_said_to_be_a_failure(
@@ -900,7 +900,7 @@ def test_a_stopped_app_with_a_task_is_looked_at_until_it_has_none(
 
     printed = out.getvalue()
     assert "a container of a stopped app is still ending: look 1 of 4" in printed
-    assert "slm-ocr-test stopped, tasks 0" in printed
+    assert "avikala-test stopped, tasks 0" in printed
     assert "stopped, tasks 1" not in printed
     assert "failed" not in printed
     assert read_ledger(ledger).sessions[0].ended is not None
@@ -919,7 +919,7 @@ def test_a_container_that_goes_on_ending_is_said_and_the_session_ended(
     printed = out.getvalue()
     assert "look 4 of 4" in printed
     assert "a container was still ending at the last look" in printed
-    assert "slm-ocr-test stopped, tasks 1" in printed
+    assert "avikala-test stopped, tasks 1" in printed
     assert read_ledger(ledger).sessions[0].ended is not None
 
 
@@ -949,7 +949,7 @@ def test_an_engine_app_the_list_does_not_show_stopped_stays_open(
     ledger: Path, monkeypatch: pytest.MonkeyPatch, state: str
 ) -> None:
     engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
-    engine.listed = [AppRow(APP_ID, "slm-ocr-test", state, "1")]
+    engine.listed = [AppRow(APP_ID, "avikala-test", state, "1")]
 
     with pytest.raises(NotStoppedError):
         engine.launch(ledger, at, out)
@@ -960,8 +960,8 @@ def test_an_engine_app_the_list_does_not_show_stopped_stays_open(
 @pytest.mark.parametrize(
     "row",
     [
-        AppRow("ap-another", "slm-ocr-test", "ephemeral", "1"),
-        AppRow("ap-another", "slm-ocr-other", "ephemeral", "1"),
+        AppRow("ap-another", "avikala-test", "ephemeral", "1"),
+        AppRow("ap-another", "avikala-other", "ephemeral", "1"),
     ],
     ids=["another session's", "another app's"],
 )
@@ -1013,7 +1013,7 @@ def test_a_start_that_leaves_an_app_listed_stays_open(
     engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
     engine.entering = starting
     # Its ID is not known, so any such app of the name may be it.
-    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", state, "1")]
+    engine.listed = [AppRow("ap-unknown", "avikala-test", state, "1")]
 
     with pytest.raises(NotStoppedError):
         engine.launch(ledger, at, out)
@@ -1027,7 +1027,7 @@ def test_another_app_s_row_does_not_keep_a_failed_start_open(
     """With the ID not known, the app's name is what is left to go by."""
     engine, at = EngineRun(monkeypatch), Time()
     engine.entering = raising(RuntimeError("image build failed"))
-    engine.listed = [AppRow("ap-unknown", "slm-ocr-other", "ephemeral", "1")]
+    engine.listed = [AppRow("ap-unknown", "avikala-other", "ephemeral", "1")]
 
     with pytest.raises(RuntimeError, match="image build failed"):
         engine.launch(ledger, at, io.StringIO())
@@ -1055,7 +1055,7 @@ def test_a_ctrl_c_after_a_failed_start_does_not_record_a_listed_app_as_ended(
     the signals."""
     engine, at, out = EngineRun(monkeypatch), Time(), io.StringIO()
     engine.entering = raising(RuntimeError("image build failed"))
-    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "ephemeral", "1")]
+    engine.listed = [AppRow("ap-unknown", "avikala-test", "ephemeral", "1")]
     engine.waiting = once(ctrl_c)
 
     with pytest.raises(NotStoppedError):
@@ -1069,7 +1069,7 @@ def test_a_ctrl_c_after_a_failed_start_does_not_cut_the_confirmation_short(
 ) -> None:
     engine, at = EngineRun(monkeypatch), Time()
     engine.entering = raising(RuntimeError("image build failed"))
-    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "stopping...", "1")]
+    engine.listed = [AppRow("ap-unknown", "avikala-test", "stopping...", "1")]
 
     def interrupted() -> None:
         # The app has stopped by the next read of the list.
@@ -1112,13 +1112,13 @@ def test_an_engine_app_is_confirmed_from_modal_s_own_app_list(
     command line is read, here the pinned client's with its connection
     replaced."""
     monkeypatch.setattr(session_module, "MODAL_CLI", (sys.executable, str(STUB_CLI)))
-    engine = EngineRun(monkeypatch, "slm-ocr-sglang-glm-ocr", "ap-running")
+    engine = EngineRun(monkeypatch, "avikala-sglang-glm-ocr", "ap-running")
     at, out = Time(), io.StringIO()
 
     with pytest.raises(NotStoppedError):
         engine.launch(ledger, at, out, default_list=True)
 
-    assert "ap-running slm-ocr-sglang-glm-ocr ephemeral" in out.getvalue()
+    assert "ap-running avikala-sglang-glm-ocr ephemeral" in out.getvalue()
 
 
 @pytest.mark.parametrize("name", ["weights-download", None], ids=["other", "none"])
@@ -1128,7 +1128,7 @@ def test_an_app_whose_end_could_not_be_confirmed_is_refused(name: str | None) ->
     app = modal.App(name)
     app.function(serialized=True, name="serve")(serve)
 
-    with pytest.raises(RefusedError, match="slm-ocr-"):
+    with pytest.raises(RefusedError, match="avikala-"):
         ModalApp(app, [ENGINE])
 
 
@@ -1138,7 +1138,7 @@ def test_what_modal_said_is_not_chained_to_the_error(
     """A command that lets the error through must not print it."""
     engine, at = EngineRun(monkeypatch), Time()
     engine.entering = raising(RuntimeError("someone's workspace"))
-    engine.listed = [AppRow("ap-unknown", "slm-ocr-test", "ephemeral", "1")]
+    engine.listed = [AppRow("ap-unknown", "avikala-test", "ephemeral", "1")]
 
     with pytest.raises(NotStoppedError) as stopped:
         engine.launch(ledger, at, io.StringIO())

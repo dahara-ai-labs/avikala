@@ -7,8 +7,7 @@ from collections.abc import Sequence
 import pytest
 from xlsxwriter.worksheet import Worksheet
 
-from export_support import BOX, element, failed, html, of_tables, result
-from slm_ocr.pipeline.export import (
+from avikala.pipeline.export import (
     Correction,
     ExportError,
     ExportFinding,
@@ -17,9 +16,10 @@ from slm_ocr.pipeline.export import (
     SheetTable,
     sheet_tables,
 )
-from slm_ocr.pipeline.export_xlsx import to_xlsx
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import Result, TextFormat
+from avikala.pipeline.export_xlsx import to_xlsx
+from avikala.pipeline.table_grid import read_table
+from avikala.result import Result, TextFormat
+from export_support import BOX, element, failed, html, of_tables, result
 from xlsx_reader import Sheet, external_targets, formulas, read_xlsx
 
 STATEMENT = html(
@@ -521,7 +521,7 @@ def test_everything_of_an_element_is_in_the_file_or_listed_as_left_out(
 def test_lines_left_out_count_towards_the_size_of_a_workbook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_LEFT_LINES", 3)
+    monkeypatch.setattr("avikala.pipeline.export_xlsx._MAX_LEFT_LINES", 3)
     table = "| A |\n|---|\n| 1 |\n\n"
     source = result(element(table + "a\nb\n\nc\nd", text_format="markdown"))
 
@@ -573,13 +573,13 @@ def test_comments_hold_a_few_reasons_and_point_to_the_rest() -> None:
 def test_a_result_too_large_for_one_workbook_is_refused_before_the_checks(
     tables: list[str], limit: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_TABLES", 3)
-    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_AREA", 10)
+    monkeypatch.setattr("avikala.pipeline.export_xlsx._MAX_TABLES", 3)
+    monkeypatch.setattr("avikala.pipeline.export_xlsx._MAX_AREA", 10)
 
     def checked(table: object) -> object:
         raise AssertionError("checked")
 
-    monkeypatch.setattr("slm_ocr.pipeline.export.check_table", checked)
+    monkeypatch.setattr("avikala.pipeline.export.check_table", checked)
 
     with pytest.raises(ExportError, match=limit) as raised:
         to_xlsx(of_tables(*tables))
@@ -765,7 +765,7 @@ def test_tables_of_a_callers_own_are_checked_where_no_findings_are_given() -> No
 def test_past_the_links_a_sheet_takes_a_table_is_named_without_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("slm_ocr.pipeline.export_xlsx._MAX_LINKS", 1)
+    monkeypatch.setattr("avikala.pipeline.export_xlsx._MAX_LINKS", 1)
 
     index = book(of_tables(html(["a"]), html(["b"])))["Tables"]
 
@@ -961,7 +961,7 @@ def test_a_table_the_checks_fail_on_is_written_and_said_not_checked(
     def fails(table: object) -> object:
         raise ValueError("words of the document")
 
-    monkeypatch.setattr("slm_ocr.pipeline.export.check_table", fails)
+    monkeypatch.setattr("avikala.pipeline.export.check_table", fails)
 
     sheets = book(of_tables(html(["a"])))
 

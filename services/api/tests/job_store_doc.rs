@@ -5,7 +5,7 @@ mod support;
 
 use std::path::PathBuf;
 
-use slm_ocr_api::store::JobStore;
+use avikala_api::store::JobStore;
 
 /// The first cell of each row of the table under the heading `## Keys`.
 fn listed_keys(document: &str) -> Vec<&str> {

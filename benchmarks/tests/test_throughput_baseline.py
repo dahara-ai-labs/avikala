@@ -14,11 +14,11 @@ from typing import Any
 
 import pytest
 
+from avikala_bench import throughput
+from avikala_bench.glmocr_sdk import Completed
 from engine_server_support import Answer, Asked, EngineServer, engine_server, reads
 from glmocr_support import FakeSdk, Page, dataset_of, named
 from runner_support import MODAL_ENGINE, MODEL, SIMULATOR_ENGINE, engine_file
-from slm_ocr_bench import throughput
-from slm_ocr_bench.glmocr_sdk import Completed
 from test_throughput import billing, no_billing
 from throughput_support import nearest_rank
 
@@ -85,7 +85,7 @@ class Harness:
     ) -> Ran:
         arguments = throughput.Arguments(
             engine=engine_file(self.tmp_path, engine),
-            command="slm-ocr-bench throughput --system glmocr",
+            command="avikala-bench throughput --system glmocr",
             max_num_seqs=64,
             system="glmocr",
             concurrency=concurrency,
@@ -103,10 +103,10 @@ class Harness:
             environ={
                 "PATH": os.environ["PATH"],
                 "HOME": str(self.tmp_path / "home"),
-                "SLM_OCR_ENGINE_URL": self.engine.base_url,
-                "SLM_OCR_MODEL": MODEL,
-                "SLM_OCR_ENGINE_HEADERS": f"Modal-Secret: {PROXY_VALUE}",
-                "SLM_OCR_MODELS_DIR": str(self.tmp_path / "models"),
+                "AVIKALA_ENGINE_URL": self.engine.base_url,
+                "AVIKALA_MODEL": MODEL,
+                "AVIKALA_ENGINE_HEADERS": f"Modal-Secret: {PROXY_VALUE}",
+                "AVIKALA_MODELS_DIR": str(self.tmp_path / "models"),
             },
             repository=self.repository,
             say=said.append,

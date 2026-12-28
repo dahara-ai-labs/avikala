@@ -12,9 +12,9 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from pydantic import ValidationError
 
+from avikala_modal import cold_start
+from avikala_modal.published import Machine, SecretFoundError, Secrets
 from cold_start_support import DOCUMENTS, end_to_end_document, engine_document
-from slm_ocr_modal import cold_start
-from slm_ocr_modal.published import Machine, SecretFoundError, Secrets
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[3] / "results/schema/cold-start.v1.schema.json"
@@ -174,7 +174,7 @@ def test_every_point_that_is_not_the_container_s_is_required(
         ("images.engine", "sha256:123"),
         ("images.base", "latest"),
         ("compile_cache", "cold"),
-        ("app", "Slm Ocr"),
+        ("app", "Avi Kala"),
         ("app", "someone--app-api.modal.run"),
         ("engine.name", "vllm.modal.run"),
         ("id", "A/b"),
@@ -491,7 +491,7 @@ def test_the_writer_puts_a_file_under_its_app_by_the_day_and_the_id(
 ) -> None:
     path = cold_start.write(built(), tmp_path, secrets=SECRETS, machine=machine())
 
-    assert path == tmp_path / "slm-ocr-target/2027-01-05-0a1b2c3d.json"
+    assert path == tmp_path / "avikala-target/2027-01-05-0a1b2c3d.json"
     text = path.read_text(encoding="utf-8")
     assert text.endswith("}\n")
     assert json.loads(text) == end_to_end_document()

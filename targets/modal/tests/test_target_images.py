@@ -10,9 +10,9 @@ import pytest
 
 import modal_images
 from app_support import files
-from slm_ocr.pipeline import models
-from slm_ocr_modal import engines
-from slm_ocr_modal.target import images
+from avikala.pipeline import models
+from avikala_modal import engines
+from avikala_modal.target import images
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 # A registry image that a step names.
@@ -60,7 +60,7 @@ def test_the_target_s_image_installs_the_locked_packages_and_no_others(
     third_party, ours = installs
     assert "--require-hashes --no-deps --requirements " in third_party
     assert "--no-deps --no-index" in ours
-    for package in ("slm_ocr-", "slm_ocr_worker-", "slm_ocr_modal-"):
+    for package in ("avikala-", "avikala_worker-", "avikala_modal-"):
         assert f"/wheels/{package}0.5.0-py3-none-any.whl" in ours
     every = commands("target", tmp_path)
     assert not any("uv sync" in command for command in every)
@@ -80,7 +80,7 @@ def test_the_weights_are_added_and_checked_again_in_the_image(tmp_path: Path) ->
     every = [command for layer in steps for command in layer.commands]
 
     assert "/opt/models/layout/inference.onnx" in copied
-    assert "ENV SLM_OCR_MODELS_DIR=/opt/models" in every
+    assert "ENV AVIKALA_MODELS_DIR=/opt/models" in every
     assert every[-1].startswith("RUN python -c ")
     assert "models.check_layout_model()" in every[-1]
 
@@ -139,7 +139,7 @@ def test_the_requirements_are_a_fresh_export_of_the_lock() -> None:
     names = re.findall(r"^([a-z0-9._-]+)==", held, flags=re.MULTILINE)
     assert {"starlette", "onnxruntime"} <= set(names)
     assert "modal" not in names
-    assert not [n for n in names if n.startswith("slm-ocr")]
+    assert not [n for n in names if n.startswith("avikala")]
     assert held.count("--hash=sha256:") >= len(names)
 
 
@@ -163,15 +163,15 @@ def test_the_wheels_and_the_weights_are_what_an_image_is_built_from(
     built = images.local_files(tmp_path / "wheels")
 
     assert [wheel.name.split("-")[0] for wheel in built.wheels] == [
-        "slm_ocr",
-        "slm_ocr_modal",
-        "slm_ocr_worker",
+        "avikala",
+        "avikala_modal",
+        "avikala_worker",
     ]
     held = {
         name for wheel in built.wheels for name in zipfile.ZipFile(wheel).namelist()
     }
-    assert "slm_ocr_modal/target/functions.py" in held
-    assert "slm_ocr/pipeline/recogniser_profiles/glm-ocr.toml" in held
+    assert "avikala_modal/target/functions.py" in held
+    assert "avikala/pipeline/recogniser_profiles/glm-ocr.toml" in held
     assert [(source, inside) for source, inside in built.layout] == [
         (
             weights / file.name,
@@ -202,8 +202,8 @@ def test_both_images_are_built_with_docker_from_their_steps(
     modal_images.build(tmp_path)
 
     assert [command[:4] for command in ran] == [
-        ["docker", "build", "--tag", "slm-ocr-modal-target:local"],
-        ["docker", "build", "--tag", "slm-ocr-modal-simulator:local"],
+        ["docker", "build", "--tag", "avikala-modal-target:local"],
+        ["docker", "build", "--tag", "avikala-modal-simulator:local"],
     ]
     for command in ran:
         assert (Path(command[4]) / "Dockerfile").is_file()

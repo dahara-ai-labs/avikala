@@ -19,10 +19,10 @@ from typing import Literal
 
 import pytest
 
-from slm_ocr.pipeline.report import ParseReport, StageSeconds
-from slm_ocr_worker import parsing
-from slm_ocr_worker.config import Config
-from slm_ocr_worker.parsing import (
+from avikala.pipeline.report import ParseReport, StageSeconds
+from avikala_worker import parsing
+from avikala_worker.config import Config
+from avikala_worker.parsing import (
     ANSWER_ALLOWANCE,
     Attempt,
     DocumentFault,
@@ -425,7 +425,7 @@ def test_the_parse_process_gets_no_variable_of_the_worker_s(
 ) -> None:
     monkeypatch.setenv("WORKER_REDIS_URL", "redis://:secret@example:6379")
     monkeypatch.setenv("WORKER_ANYTHING", "secret")
-    monkeypatch.setenv("SLM_OCR_MODEL", "kept")
+    monkeypatch.setenv("AVIKALA_MODEL", "kept")
     body = (
         "import json, os\n"
         "print(json.dumps({'outcome': 'failed', 'code': 'environment', "
@@ -437,7 +437,7 @@ def test_the_parse_process_gets_no_variable_of_the_worker_s(
     assert isinstance(attempt, ParseFailed)
     environment = json.loads(attempt.message)
     assert not [name for name in environment if name.startswith("WORKER_")]
-    assert environment["SLM_OCR_MODEL"] == "kept"
+    assert environment["AVIKALA_MODEL"] == "kept"
     assert "secret" not in attempt.message
 
 

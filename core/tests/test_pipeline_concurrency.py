@@ -11,19 +11,13 @@ from functools import partial
 import pytest
 from PIL import Image
 
-from pipeline_support import (
-    StandInLayout,
-    grid_of_regions,
-    pipeline_config,
-    small_pdf,
-)
-from slm_ocr.pipeline import parsing
-from slm_ocr.pipeline.config import PipelineConfig, Shape
-from slm_ocr.pipeline.documents import Document, DocumentConfig, PageImage
-from slm_ocr.pipeline.events import Observer, ParseEvent
-from slm_ocr.pipeline.layout import Region
-from slm_ocr.pipeline.parsing import Outcome, Pipeline
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline import parsing
+from avikala.pipeline.config import PipelineConfig, Shape
+from avikala.pipeline.documents import Document, DocumentConfig, PageImage
+from avikala.pipeline.events import Observer, ParseEvent
+from avikala.pipeline.layout import Region
+from avikala.pipeline.parsing import Outcome, Pipeline
+from avikala.pipeline.recognition import (
     RecognisedText,
     Recogniser,
     Recognition,
@@ -31,7 +25,13 @@ from slm_ocr.pipeline.recognition import (
     RegionRef,
     crop_region,
 )
-from slm_ocr.result import ElementType
+from avikala.result import ElementType
+from pipeline_support import (
+    StandInLayout,
+    grid_of_regions,
+    pipeline_config,
+    small_pdf,
+)
 
 pytestmark = pytest.mark.anyio
 

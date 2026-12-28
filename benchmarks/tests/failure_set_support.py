@@ -7,7 +7,7 @@ from html import escape
 from itertools import groupby
 from string import punctuation
 
-from slm_ocr.result import (
+from avikala.result import (
     Element,
     ElementError,
     ElementStatus,
@@ -17,7 +17,7 @@ from slm_ocr.result import (
     Result,
     TextFormat,
 )
-from slm_ocr_bench.failures.answers import (
+from avikala_bench.failures.answers import (
     Answer,
     Expectation,
     Header,
@@ -27,7 +27,7 @@ from slm_ocr_bench.failures.answers import (
     Text,
     Unread,
 )
-from slm_ocr_bench.failures.cases import CASES
+from avikala_bench.failures.cases import CASES
 
 FAILED = "<!-- element e failed -->"
 

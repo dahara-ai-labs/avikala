@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from slm_ocr_app.sources.recording import SAMPLES
+from avikala_app.sources.recording import SAMPLES
 
 _PICTURE = SAMPLES / "invoice" / "pages" / "1.webp"
 _KINDS = ("failed", "doubtful", "does_not_add_up", "could_not_be_judged")

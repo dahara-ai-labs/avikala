@@ -73,7 +73,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 
 **Fixes.** S1, S6, P5.
 
-**Work done** (2026-12-28); the milestone closes with `v0.7.0`. `slm-ocr parse` returns Markdown through Modal from all three engines, and each engine has three [recorded cold starts](../docs/modal.md#cold-starts-and-spend); [the breakdown](milestone-04-inference-on-modal.md) gives each task's pull request.
+**Work done** (2026-12-28); the milestone closes with `v0.7.0`. `avikala parse` returns Markdown through Modal from all three engines, and each engine has three [recorded cold starts](../docs/modal.md#cold-starts-and-spend); [the breakdown](milestone-04-inference-on-modal.md) gives each task's pull request.
 
 ## 5. Evaluation harness
 

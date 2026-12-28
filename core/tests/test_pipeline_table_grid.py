@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from slm_ocr.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
-from slm_ocr.result import TextFormat
+from avikala.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
+from avikala.result import TextFormat
 
 
 def read(html: str) -> Table:

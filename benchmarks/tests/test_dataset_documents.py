@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_bench.datasets import (
+from avikala_bench.datasets import (
     DATASETS,
     load_manifest,
     pages_over_document_limit,

@@ -126,13 +126,13 @@ impl Config {
                 .read("API_BODY_IDLE_TIMEOUT", seconds, || Duration::from_secs(10))?,
             submission_wait: vars
                 .read("API_SUBMISSION_WAIT", seconds, || Duration::from_secs(10))?,
-            key_prefix: vars.read("API_KEY_PREFIX", key_prefix, || "slm-ocr".to_owned())?,
+            key_prefix: vars.read("API_KEY_PREFIX", key_prefix, || "avikala".to_owned())?,
             job_ttl: vars.read("API_JOB_TTL", seconds, || Duration::from_hours(24))?,
             page_limit: vars.read("API_PAGE_LIMIT", positive, || 500)?,
             check_timeout: vars.read("API_CHECK_TIMEOUT", seconds, || Duration::from_secs(10))?,
             max_checks: vars.read("API_MAX_CHECKS", at_once, || cpus)?,
             checker: vars.read("API_CHECKER", program, || {
-                "slm-ocr-check-document".to_owned()
+                "avikala-check-document".to_owned()
             })?,
         })
     }

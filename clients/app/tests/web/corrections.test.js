@@ -13,7 +13,7 @@ import {
   put,
   removeRow,
   stateOf,
-} from "../../src/slm_ocr_app/web/corrections/model.js";
+} from "../../src/avikala_app/web/corrections/model.js";
 import { between, chance } from "./tables_support.js";
 
 const AT = "2027-01-05T10:12:00Z";

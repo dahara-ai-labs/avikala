@@ -1,4 +1,4 @@
-"""Opening and rasterising documents: ``slm_ocr.pipeline.documents``."""
+"""Opening and rasterising documents: ``avikala.pipeline.documents``."""
 
 import importlib
 import logging
@@ -15,9 +15,7 @@ import pytest
 from openapi_spec_validator.readers import read_from_filename
 from PIL import ExifTags, Image, ImageOps, PngImagePlugin
 
-from document_verdicts import ACCEPTED_FIXTURES
-from large_documents import blank_png, png_chunk
-from slm_ocr.pipeline.documents import (
+from avikala.pipeline.documents import (
     DocumentConfig,
     DocumentError,
     ErrorCode,
@@ -27,7 +25,9 @@ from slm_ocr.pipeline.documents import (
     UnreadableDocumentError,
     open_document,
 )
-from slm_ocr.result import PageUnit
+from avikala.result import PageUnit
+from document_verdicts import ACCEPTED_FIXTURES
+from large_documents import blank_png, png_chunk
 
 CONTRACT_DOCUMENTS = (
     Path(__file__).resolve().parents[2] / "contracts" / "examples" / "documents"
@@ -938,7 +938,7 @@ def test_a_page_that_cannot_be_rendered_is_unreadable_and_left_closed(
 def test_pdfium_is_only_called_under_its_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    documents: Any = importlib.import_module("slm_ocr.pipeline.documents")
+    documents: Any = importlib.import_module("avikala.pipeline.documents")
     calls: list[tuple[str, bool]] = []
     get_page_size = pdfium.PdfDocument.get_page_size
     render_page = pdfium.PdfPage.render
@@ -962,7 +962,7 @@ def test_pdfium_is_only_called_under_its_lock(
 def test_pdfium_reads_what_a_page_holds_only_under_its_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    documents: Any = importlib.import_module("slm_ocr.pipeline.documents")
+    documents: Any = importlib.import_module("avikala.pipeline.documents")
     calls: set[tuple[str, bool]] = set()
 
     def watch(owner: type, name: str) -> None:

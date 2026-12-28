@@ -13,13 +13,11 @@ from typing import Any
 import pytest
 
 import checks_standin
-from findings_support import answered, opened_document, opened_page
-from opened_support import element, files, plain_pages
-from slm_ocr.pipeline.table_check import TableChecked, check_table
-from slm_ocr.pipeline.table_grid import Table
-from slm_ocr.result import Result
-from slm_ocr_app import findings
-from slm_ocr_app.shapes import (
+from avikala.pipeline.table_check import TableChecked, check_table
+from avikala.pipeline.table_grid import Table
+from avikala.result import Result
+from avikala_app import findings
+from avikala_app.shapes import (
     Document,
     Element,
     Finding,
@@ -27,6 +25,8 @@ from slm_ocr_app.shapes import (
     SourceBlock,
     TableBlock,
 )
+from findings_support import answered, opened_document, opened_page
+from opened_support import element, files, plain_pages
 from webapp_support import running
 
 
@@ -552,7 +552,7 @@ def test_a_check_run_in_the_server_that_raises_counts_as_not_run(
         ("could_not_run", "It failed while it ran.")
     ]
     # The terminal is told the kind of fault, and nothing it said.
-    assert said == ["slm-ocr app: the check here did not run: ValueError"]
+    assert said == ["avikala app: the check here did not run: ValueError"]
 
 
 def test_a_check_still_running_does_not_hold_the_app_open(tmp_path: Path) -> None:
@@ -589,7 +589,7 @@ def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> No
     _, result = files(tmp_path, plain_pages(1), elements)
     data = result.read_bytes()
     request: dict[str, Any] = {
-        "check": "slm_ocr_app.findings:table_shapes_and_totals",
+        "check": "avikala_app.findings:table_shapes_and_totals",
         "paths": [],
         "result": str(result),
         "sha256": hashlib.sha256(data).hexdigest(),
@@ -665,7 +665,7 @@ def test_a_table_the_check_fails_on_is_named_and_the_others_are_checked(
             raise ValueError("canary")
         return check_table(table)
 
-    monkeypatch.setattr("slm_ocr_app.findings.check_table", fails_on_two_columns)
+    monkeypatch.setattr("avikala_app.findings.check_table", fails_on_two_columns)
     other = _table(("A", "B", "C"), ("1", "2", "3"))
 
     answer = _table_findings(

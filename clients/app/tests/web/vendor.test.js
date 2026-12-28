@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const WEB = join(APP, "src/slm_ocr_app/web");
+const WEB = join(APP, "src/avikala_app/web");
 const MODULES = join(APP, "node_modules");
 
 const read = (path) => readFileSync(path);

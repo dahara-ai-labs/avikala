@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from slm_ocr_app.split import split
+from avikala_app.split import split
 
 # Pieces that a cut depends on, to be put together in any order.
 _PIECES = (

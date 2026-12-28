@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from slm_ocr_app.findings import Answer, Found, Subject
+from avikala_app.findings import Answer, Found, Subject
 
 
 def long_names(subject: Subject) -> Answer:

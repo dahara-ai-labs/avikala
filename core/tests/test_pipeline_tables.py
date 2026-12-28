@@ -5,9 +5,9 @@ from decimal import Decimal
 
 import pytest
 
-from slm_ocr.pipeline import tables
-from slm_ocr.pipeline.table_grid import Table, read_table
-from slm_ocr.pipeline.tables import (
+from avikala.pipeline import tables
+from avikala.pipeline.table_grid import Table, read_table
+from avikala.pipeline.tables import (
     Certainty,
     Column,
     column_reading,
@@ -15,7 +15,7 @@ from slm_ocr.pipeline.tables import (
     rows_above_values,
     tables_of,
 )
-from slm_ocr.result import Result, TextFormat
+from avikala.result import Result, TextFormat
 
 
 def table_of(*rows: str, head: str = "", caption: str = "") -> Table:

@@ -1,4 +1,4 @@
-# The calls slm_ocr.pipeline.layout_onnx makes. ONNX Runtime has no type
+# The calls avikala.pipeline.layout_onnx makes. ONNX Runtime has no type
 # information of its own.
 from collections.abc import Mapping, Sequence
 

@@ -3,12 +3,12 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:
-  name: slm-ocr
+  name: avikala
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: slm-ocr
+      name: avikala
   tls:
     minVersion: "1.2"
   # Every connection counts, with a key or without one. Production's value; the

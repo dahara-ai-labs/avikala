@@ -1,8 +1,8 @@
 {
-  "uid": "slm-ocr-engine",
-  "title": "slm-ocr / Engine",
+  "uid": "avikala-engine",
+  "title": "Avikala / Engine",
   "tags": [
-    "slm-ocr"
+    "avikala"
   ],
   "schemaVersion": 41,
   "editable": false,
@@ -31,8 +31,8 @@
         "definition": "label_values(up, namespace)",
         "query": "label_values(up, namespace)",
         "current": {
-          "text": "slm-ocr",
-          "value": "slm-ocr"
+          "text": "avikala",
+          "value": "avikala"
         },
         "refresh": 2
       }

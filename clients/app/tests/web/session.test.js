@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { put } from "../../src/slm_ocr_app/web/corrections/model.js";
-import { session } from "../../src/slm_ocr_app/web/corrections/session.js";
+import { put } from "../../src/avikala_app/web/corrections/model.js";
+import { session } from "../../src/avikala_app/web/corrections/session.js";
 
 const AT = "2027-01-05T10:12:00Z";
 const FILE = {

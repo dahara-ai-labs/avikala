@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from slm_ocr_bench.blind import materials
+from avikala_bench.blind import materials
 
 _PAGES = [f"made_up/page.{n}.pdf" for n in range(6)]
 

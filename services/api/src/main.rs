@@ -4,11 +4,11 @@
 use std::future::IntoFuture;
 use std::process::ExitCode;
 
-use slm_ocr_api::checks::Checker;
-use slm_ocr_api::config::Config;
-use slm_ocr_api::metrics::{self, Metrics};
-use slm_ocr_api::store::JobStore;
-use slm_ocr_api::{health, logging};
+use avikala_api::checks::Checker;
+use avikala_api::config::Config;
+use avikala_api::metrics::{self, Metrics};
+use avikala_api::store::JobStore;
+use avikala_api::{health, logging, old_settings};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -16,6 +16,9 @@ use tokio::sync::oneshot;
 async fn main() -> ExitCode {
     // The only subscriber the process sets.
     let _ = tracing::subscriber::set_global_default(logging::subscriber(std::io::stdout));
+    if let Some(line) = old_settings::line(std::env::vars_os()) {
+        tracing::warn!("{line}");
+    }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -65,7 +68,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // are finished, but not past the drain's deadline: one that stalls would
     // otherwise hold the process until it is killed.
     let (signalled, signal) = oneshot::channel();
-    let router = slm_ocr_api::router(&config, store, checker, &counted);
+    let router = avikala_api::router(&config, store, checker, &counted);
     let serving = axum::serve(listener, router).with_graceful_shutdown(async move {
         stop.await;
         let _ = signalled.send(());

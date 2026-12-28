@@ -11,9 +11,9 @@ import anyio
 import httpx
 import pytest
 
+from avikala_mcp.target import Call, Deadline, Limits
 from mcp_calls import DOCUMENTS, FAST, call, texts
 from mcp_targets import environment
-from slm_ocr_mcp.target import Call, Deadline, Limits
 
 _URL = "http://127.0.0.1:9"
 _KEY = "canary-gateway-key"

@@ -1,4 +1,4 @@
-"""``slm-ocr app``: how it starts, what it says and opens, and how it ends. The
+"""``avikala app``: how it starts, what it says and opens, and how it ends. The
 key of a start is in no log, address bar or process list (C313)."""
 
 import contextlib
@@ -26,8 +26,8 @@ pytest.importorskip(
 )
 
 
+from avikala_app import cli
 from opened_support import element, files, pdf, plain_pages, result_of
-from slm_ocr_app import cli
 from webapp_support import (
     BIN,
     SERVED,
@@ -50,7 +50,7 @@ def test_it_serves_the_page_without_node(tmp_path: Path) -> None:
         token = token_in(private_file(app.said))
         state = get(app.port, "/api/state", token)
 
-    assert "<title>slm-ocr</title>" in page.text
+    assert "<title>Avikala</title>" in page.text
     assert state.json()["engine"]["host"] == "127.0.0.1:18080"
     assert not (tmp_path / "opened").exists()
 
@@ -85,7 +85,7 @@ def test_the_key_is_in_no_argument_of_a_process(tmp_path: Path) -> None:
             [ps, "-A", "-ww", "-o", "args="], capture_output=True, check=True
         ).stdout.decode(errors="replace")
 
-    assert "slm-ocr app" in listed
+    assert "avikala app" in listed
     assert token not in listed
 
 
@@ -102,7 +102,7 @@ def test_what_is_written_where_no_person_reads_it_holds_no_key(
     tmp_path: Path,
 ) -> None:
     """Through calls that are answered, refused and not found."""
-    secret = {"SLM_OCR_ENGINE_HEADERS": "Modal-Secret: canary-engine-header"}
+    secret = {"AVIKALA_ENGINE_HEADERS": "Modal-Secret: canary-engine-header"}
     with started(tmp_path, "--no-open", environment=secret) as app:
         file = private_file(app.said)
         token = token_in(file)
@@ -207,7 +207,7 @@ def _run(
 ) -> "subprocess.CompletedProcess[str]":
     """A command that does not start a server, run to its end."""
     return subprocess.run(  # noqa: S603 - the command under test
-        [str(BIN / "slm-ocr"), "app", "--no-open", *arguments],
+        [str(BIN / "avikala"), "app", "--no-open", *arguments],
         capture_output=True,
         encoding="utf-8",
         env=environment_of(tmp_path, environment),
@@ -221,7 +221,7 @@ def test_a_port_that_is_taken_is_said(tmp_path: Path) -> None:
         ran = _run(tmp_path, "--port", str(other.port))
 
     assert ran.returncode == 1
-    assert ran.stderr.startswith(f"slm-ocr app: port {other.port} cannot be used: ")
+    assert ran.stderr.startswith(f"avikala app: port {other.port} cannot be used: ")
     assert "Traceback" not in ran.stderr
 
 
@@ -241,7 +241,7 @@ def test_an_engine_elsewhere_is_refused_without_the_flag(
     ran = (
         _run(tmp_path, "--engine-url", url)
         if given == "flag"
-        else _run(tmp_path, environment={"SLM_OCR_ENGINE_URL": url})
+        else _run(tmp_path, environment={"AVIKALA_ENGINE_URL": url})
     )
 
     assert ran.returncode == 2
@@ -268,8 +268,8 @@ def test_an_engine_elsewhere_is_taken_with_the_flag(tmp_path: Path) -> None:
 def test_the_engine_is_named_by_the_variable_too(tmp_path: Path) -> None:
     with listening(200) as engine:
         environment = {
-            "SLM_OCR_ENGINE_URL": engine.url,
-            "SLM_OCR_ENGINE_HEADERS": "Modal-Key: a-key",
+            "AVIKALA_ENGINE_URL": engine.url,
+            "AVIKALA_ENGINE_HEADERS": "Modal-Key: a-key",
         }
         with started(tmp_path, "--no-open", environment=environment) as app:
             token = token_in(private_file(app.said))
@@ -280,7 +280,7 @@ def test_the_engine_is_named_by_the_variable_too(tmp_path: Path) -> None:
 
 
 def test_a_flag_wins_over_the_variable(tmp_path: Path) -> None:
-    environment = {"SLM_OCR_ENGINE_URL": "http://elsewhere.invalid"}
+    environment = {"AVIKALA_ENGINE_URL": "http://elsewhere.invalid"}
     with started(
         tmp_path,
         "--no-open",
@@ -298,11 +298,11 @@ def test_a_flag_wins_over_the_variable(tmp_path: Path) -> None:
     ("arguments", "environment"),
     [
         (["--engine-url", "canary-not-a-url"], {}),
-        ([], {"SLM_OCR_ENGINE_URL": "ftp://canary"}),
-        ([], {"SLM_OCR_ENGINE_HEADERS": "canary-without-a-colon"}),
+        ([], {"AVIKALA_ENGINE_URL": "ftp://canary"}),
+        ([], {"AVIKALA_ENGINE_HEADERS": "canary-without-a-colon"}),
         (["--engine-header", "Authorization: canary"], {}),
         (["--no-open=canary"], {}),
-        ([], {"SLM_OCR_CONCURRENCY": "canary"}),
+        ([], {"AVIKALA_CONCURRENCY": "canary"}),
         (["--concurrency", "canary"], {}),
         (["--profile", "canary"], {}),
     ],
@@ -322,8 +322,8 @@ def test_the_help_is_the_app_s(tmp_path: Path) -> None:
 
     assert ran.returncode == 0
     assert "--remote-engine" in ran.stdout
-    assert ran.stdout.startswith("usage: slm-ocr app")
-    assert "SLM_OCR_ENGINE_URL" in ran.stdout
+    assert ran.stdout.startswith("usage: avikala app")
+    assert "AVIKALA_ENGINE_URL" in ran.stdout
     assert "{" + "ENGINE" not in ran.stdout
     for option in ("--forget", "--profile", "--model", "--concurrency"):
         assert option in ran.stdout
@@ -368,8 +368,8 @@ def test_the_command_serves_opens_and_cleans_up(
     opened: list[str] = []
     statuses: list[int] = []
     _opening(monkeypatch, opened, statuses)
-    monkeypatch.delenv("SLM_OCR_ENGINE_URL", raising=False)
-    monkeypatch.delenv("SLM_OCR_ENGINE_HEADERS", raising=False)
+    monkeypatch.delenv("AVIKALA_ENGINE_URL", raising=False)
+    monkeypatch.delenv("AVIKALA_ENGINE_HEADERS", raising=False)
     before = signal.getsignal(signal.SIGINT)
 
     assert cli.main([]) == 0
@@ -386,11 +386,11 @@ def test_the_headers_go_only_to_an_engine_that_was_named(
     """At the default address is whatever happens to listen there."""
     statuses: list[int] = []
     _opening(monkeypatch, [], statuses)
-    monkeypatch.delenv("SLM_OCR_ENGINE_URL", raising=False)
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Secret: canary-header")
+    monkeypatch.delenv("AVIKALA_ENGINE_URL", raising=False)
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", "Modal-Secret: canary-header")
 
     with listening(200) as engine:
-        monkeypatch.setattr("slm_ocr_app.engine.DEFAULT_URL", engine.url)
+        monkeypatch.setattr("avikala_app.engine.DEFAULT_URL", engine.url)
         assert cli.main([]) == 0
 
     assert statuses == [200]
@@ -399,10 +399,10 @@ def test_the_headers_go_only_to_an_engine_that_was_named(
         assert "modal-secret" not in headers
     said = capsys.readouterr()
     [notice] = [
-        line for line in said.err.splitlines() if "SLM_OCR_ENGINE_HEADERS" in line
+        line for line in said.err.splitlines() if "AVIKALA_ENGINE_HEADERS" in line
     ]
     assert "--engine-url" in notice
-    assert "SLM_OCR_ENGINE_URL" in notice
+    assert "AVIKALA_ENGINE_URL" in notice
     everything = (said.out + said.err).lower()
     assert "canary" not in everything
     assert "modal-secret" not in everything
@@ -422,7 +422,7 @@ def test_a_wrong_command_line_exits_2(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("SLM_OCR_ENGINE_HEADERS", raising=False)
+    monkeypatch.delenv("AVIKALA_ENGINE_HEADERS", raising=False)
 
     with pytest.raises(SystemExit) as exited:
         cli.main(arguments)
@@ -567,7 +567,7 @@ def test_why_a_document_is_not_opened_is_said_in_the_terminal(tmp_path: Path) ->
         app.end()
         written = app.rest()
 
-    assert "slm-ocr app: not opened: The result describes 2 pages" in written
+    assert "avikala app: not opened: The result describes 2 pages" in written
 
 
 def test_a_result_needs_the_document_it_was_read_from(tmp_path: Path) -> None:
@@ -581,7 +581,7 @@ def test_a_document_to_read_that_is_not_there_stops_it(tmp_path: Path) -> None:
     ran = _run(tmp_path, str(tmp_path / "canary.pdf"))
 
     assert ran.returncode == 1
-    assert ran.stderr.startswith("slm-ocr app: the document cannot be opened: ")
+    assert ran.stderr.startswith("avikala app: the document cannot be opened: ")
     assert "canary" not in ran.stdout + ran.stderr
 
 
@@ -591,7 +591,7 @@ def test_a_document_given_is_opened_at_once_in_the_browser(tmp_path: Path) -> No
     hashed = hashlib.sha256(document.read_bytes()).hexdigest()
     kept = tmp_path / "kept"
 
-    environment = {"SLM_OCR_APP_DIR": str(kept)}
+    environment = {"AVIKALA_APP_DIR": str(kept)}
     with started(tmp_path, str(document), environment=environment) as app:
         [address] = opened_with(tmp_path)
         text = Path(url2pathname(urlsplit(address).path)).read_text(encoding="utf-8")
@@ -620,7 +620,7 @@ def test_a_file_that_is_not_there_stops_it_before_it_starts(
     ran = _run(tmp_path, str(document), "--result", str(result))
 
     assert ran.returncode == 1
-    assert ran.stderr.startswith(f"slm-ocr app: the {missing} cannot be opened: ")
+    assert ran.stderr.startswith(f"avikala app: the {missing} cannot be opened: ")
     assert "Traceback" not in ran.stderr
     assert ran.stdout == ""
 
@@ -641,7 +641,7 @@ def test_the_command_takes_a_document_in_this_process(
         return True
 
     monkeypatch.setattr(webbrowser, "open", open_)
-    monkeypatch.delenv("SLM_OCR_ENGINE_HEADERS", raising=False)
+    monkeypatch.delenv("AVIKALA_ENGINE_HEADERS", raising=False)
 
     assert cli.main([str(document), "--result", str(result)]) == 0
 

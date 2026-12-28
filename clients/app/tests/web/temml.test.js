@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { macros, REFUSED } from "../../src/slm_ocr_app/web/formula/rules.js";
+import { macros, REFUSED } from "../../src/avikala_app/web/formula/rules.js";
 
 const SOURCE = new URL(
-  "../../src/slm_ocr_app/web/vendor/temml/temml.mjs",
+  "../../src/avikala_app/web/vendor/temml/temml.mjs",
   import.meta.url,
 );
 

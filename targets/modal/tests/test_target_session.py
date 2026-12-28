@@ -17,14 +17,13 @@ from typing import NamedTuple
 
 import pytest
 
-import slm_ocr
-import slm_ocr_modal
-import slm_ocr_worker
+import avikala
+import avikala_modal
+import avikala_worker
 from app_support import files
-from rates_support import rates
-from slm_ocr_modal import target_session
-from slm_ocr_modal.apps import target as apps
-from slm_ocr_modal.budget import (
+from avikala_modal import target_session
+from avikala_modal.apps import target as apps
+from avikala_modal.budget import (
     LedgerData,
     RefusedError,
     Session,
@@ -32,20 +31,21 @@ from slm_ocr_modal.budget import (
     read_ledger,
     target_resources,
 )
-from slm_ocr_modal.session import (
+from avikala_modal.session import (
     Admitted,
     AppRow,
     _signals_as_interrupts,  # pyright: ignore[reportPrivateUsage]
     printer,
 )
-from slm_ocr_modal.target import images
-from slm_ocr_modal.target_session import TargetSession
+from avikala_modal.target import images
+from avikala_modal.target_session import TargetSession
+from rates_support import rates
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
-APP = "slm-ocr-target"
+APP = "avikala-target"
 APP_ID = "ap-StandInAppStandInApp01"
-COLD_START = "slm-ocr-cold-start"
-STOP_APP = "uv run modal app stop slm-ocr-target"
+COLD_START = "avikala-cold-start"
+STOP_APP = "uv run modal app stop avikala-target"
 LIST_APPS = "uv run modal app list"
 SIGNALS = [
     each for each in signal.Signals if each.name in ("SIGINT", "SIGTERM", "SIGHUP")
@@ -263,7 +263,7 @@ class Sessions:
     modal: StandInModal
     time: Time = field(default_factory=Time)
     environment: dict[str, str] = field(
-        default_factory=lambda: {"SLM_OCR_MODAL_BUDGET": "50"}
+        default_factory=lambda: {"AVIKALA_MODAL_BUDGET": "50"}
     )
     out: io.StringIO = field(default_factory=io.StringIO)
 
@@ -301,7 +301,7 @@ class Sessions:
         return session
 
     def dict_name(self) -> str:
-        return f"slm-ocr-target-jobs-{self.session().id}"
+        return f"avikala-target-jobs-{self.session().id}"
 
     def assert_nothing_started(self) -> None:
         assert read_ledger(self.ledger).sessions == []
@@ -814,20 +814,20 @@ def test_only_the_dicts_of_sessions_that_are_over_are_deleted_at_the_start(
         ("running", None, 5),
     )
     others = {
-        "slm-ocr-target-jobs-running",
-        "slm-ocr-target-jobs-unknown",
+        "avikala-target-jobs-running",
+        "avikala-target-jobs-unknown",
         "another-dict",
         COLD_START,
     }
     sessions.modal.dicts |= others | {
-        "slm-ocr-target-jobs-ended",
-        "slm-ocr-target-jobs-pastlimit",
+        "avikala-target-jobs-ended",
+        "avikala-target-jobs-pastlimit",
     }
 
     assert sessions.run() == 0, sessions.printed
 
     assert sessions.modal.dicts == others
-    assert "slm-ocr-target-jobs-unknown" in sessions.printed
+    assert "avikala-target-jobs-unknown" in sessions.printed
     # What may still be running is said.
     assert "--end-session pastlimit" in sessions.printed
     assert "--end-session running" in sessions.printed
@@ -838,12 +838,12 @@ def test_an_old_dict_that_cannot_be_deleted_does_not_stop_the_session(
     sessions: Sessions,
 ) -> None:
     held(sessions.ledger, ("ended", NOW, 5))
-    sessions.modal.dicts.add("slm-ocr-target-jobs-ended")
+    sessions.modal.dicts.add("avikala-target-jobs-ended")
     sessions.modal.fail["delete_dict"] = [ConnectionError("lost")] * 4
 
     assert sessions.run() == 1, sessions.printed
 
-    assert "uv run modal dict delete slm-ocr-target-jobs-ended" in sessions.printed
+    assert "uv run modal dict delete avikala-target-jobs-ended" in sessions.printed
     assert "start" in sessions.modal.events
     # The session itself ended well.
     assert all(each.ended for each in read_ledger(sessions.ledger).sessions)
@@ -988,7 +988,7 @@ def test_a_session_outside_an_export_is_refused(
     assert "not an export" in sessions.printed
 
 
-PACKAGES = (slm_ocr, slm_ocr_worker, slm_ocr_modal)
+PACKAGES = (avikala, avikala_worker, avikala_modal)
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -1091,7 +1091,7 @@ def test_a_layout_model_that_is_not_fetched_refuses(sessions: Sessions) -> None:
 
 
 def test_a_refusal_of_the_guard_starts_nothing(sessions: Sessions) -> None:
-    sessions.environment["SLM_OCR_MODAL_BUDGET"] = "5.50"
+    sessions.environment["AVIKALA_MODAL_BUDGET"] = "5.50"
 
     assert sessions.run("--deploy") == 1
 
@@ -1113,18 +1113,18 @@ def test_a_missing_ledger_refuses_before_anything(sessions: Sessions) -> None:
 def test_without_a_budget_nothing_is_started(
     sessions: Sessions, kind: tuple[str, ...]
 ) -> None:
-    del sessions.environment["SLM_OCR_MODAL_BUDGET"]
+    del sessions.environment["AVIKALA_MODAL_BUDGET"]
 
     assert sessions.run(*kind) == 1
 
     assert sessions.modal.events == []
     sessions.assert_nothing_started()
-    assert "SLM_OCR_MODAL_BUDGET is not set" in sessions.printed
-    assert "export SLM_OCR_MODAL_BUDGET=<dollars>" in sessions.printed
+    assert "AVIKALA_MODAL_BUDGET is not set" in sessions.printed
+    assert "export AVIKALA_MODAL_BUDGET=<dollars>" in sessions.printed
 
 
 def test_a_wrong_setting_is_refused(sessions: Sessions) -> None:
-    sessions.environment["SLM_OCR_MODAL_BUDGET"] = "plenty"
+    sessions.environment["AVIKALA_MODAL_BUDGET"] = "plenty"
 
     assert sessions.run() == 2
 
@@ -1162,7 +1162,7 @@ def test_of_two_sessions_that_together_pass_the_budget_one_starts(
     sessions: Sessions,
 ) -> None:
     # A session's ceiling is $0.8859033, so $1 holds one and not two.
-    sessions.environment["SLM_OCR_MODAL_BUDGET"] = "6"
+    sessions.environment["AVIKALA_MODAL_BUDGET"] = "6"
     second = io.StringIO()
     codes: list[int] = []
 
@@ -1243,7 +1243,7 @@ def test_the_simulator_s_session_is_priced_as_the_simulator(
 def test_no_output_holds_what_modal_answered(
     sessions: Sessions, kind: tuple[str, ...]
 ) -> None:
-    secret = RuntimeError("https://someone--slm-ocr-target.modal.run refused")
+    secret = RuntimeError("https://someone--avikala-target.modal.run refused")
     for step in ("deploy", "start", "delete_dict", "stop", "app_list"):
         sessions.modal.fail[step] = [secret] * 10
 

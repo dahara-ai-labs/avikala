@@ -8,7 +8,7 @@ import pytest
 import docs_site
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-BASE_PATH = "/slm-ocr-pipeline/"
+BASE_PATH = "/avikala/"
 
 
 def copy_of_the_sources(tmp_path: Path) -> Path:
@@ -146,7 +146,7 @@ def test_links_a_reader_follows_are_not_loads(tmp_path: Path) -> None:
         tmp_path,
         {
             "page.html": '<link rel="canonical" href="https://site.example/page.html">'
-            '<a href="https://github.com/daharalabs/slm-ocr-pipeline">source</a>'
+            '<a href="https://github.com/daharalabs/avikala">source</a>'
             '<img src="data:image/svg+xml,%3Csvg/%3E">',
             "assets/main.css": "a { background: url(data:image/png;base64,AA==) }",
         },

@@ -49,4 +49,4 @@ WCAG 2.2 AA, in light and dark. Every action works by keyboard, by pointer witho
 
 ## Evidence on Hand
 
-Five sample documents of our own, with invented names and planted mistakes, in `samples/`, made by `scripts/make_samples.py`. There are no customers, testimonials or measured figures to show, and none may be made up.
+Five sample documents of our own, with invented names and planted mistakes, in `src/avikala_app/samples/`, made by `scripts/make_samples.py`. There are no customers, testimonials or measured figures to show, and none may be made up.

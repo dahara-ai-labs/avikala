@@ -11,13 +11,13 @@ import httpx
 import pytest
 from PIL import Image, ImageChops
 
+from avikala.engine import EngineClient
+from avikala.pipeline.engine_recogniser import EngineRecogniser
+from avikala.pipeline.layout import LayoutConfig, Region, postprocess
+from avikala.pipeline.parsing import ParseOutcome, Pipeline
+from avikala.pipeline.profiles import load_profile
+from avikala.pipeline.recognition import RecognitionConfig
 from pipeline_support import StandInLayout, completion, pipeline_config
-from slm_ocr.engine import EngineClient
-from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
-from slm_ocr.pipeline.layout import LayoutConfig, Region, postprocess
-from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
-from slm_ocr.pipeline.profiles import load_profile
-from slm_ocr.pipeline.recognition import RecognitionConfig
 
 pytestmark = pytest.mark.anyio
 

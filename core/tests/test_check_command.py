@@ -1,11 +1,11 @@
-"""``slm-ocr check``, which checks the tables of a result."""
+"""``avikala check``, which checks the tables of a result."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from slm_ocr.pipeline import cli
+from avikala.pipeline import cli
 
 WRONG = (
     "<table><tr><td>a</td><td>1.00</td></tr><tr><td>b</td><td>2.00</td></tr>"
@@ -52,7 +52,7 @@ def test_findings_are_said_and_written_as_json_and_exit_3(
     assert finding["reason"] == "total_does_not_add_up"
     assert out.err.splitlines() == [
         f"page 1, element p1-1: {finding['message']}",
-        "slm-ocr: tables checked: 1, not checked: 0; findings: 1; stated totals "
+        "avikala: tables checked: 1, not checked: 0; findings: 1; stated totals "
         "that hold: 0, do not add up: 1, could not be judged: 0",
     ]
 
@@ -128,7 +128,7 @@ def test_a_file_that_is_no_result_exits_1_and_is_not_quoted(
     assert code == 1
     assert out.out == ""
     [line] = out.err.splitlines()
-    assert line.startswith("slm-ocr: ")
+    assert line.startswith("avikala: ")
     assert "SECRET" not in line
 
 
@@ -140,7 +140,7 @@ def test_an_output_that_cannot_be_written_exits_1(
     code = cli.main(["check", str(result), "--output", str(tmp_path)])
 
     assert code == 1
-    assert capsys.readouterr().err.startswith("slm-ocr: ")
+    assert capsys.readouterr().err.startswith("avikala: ")
 
 
 def test_a_column_not_summed_for_raised_digits_is_said_without_being_asked(

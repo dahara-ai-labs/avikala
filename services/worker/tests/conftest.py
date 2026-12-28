@@ -3,8 +3,8 @@
 weights.
 
 Without Docker or the weights those tests are skipped. With
-``SLM_OCR_REQUIRE_VALKEY=1``, ``SLM_OCR_REQUIRE_SIMULATOR=1`` and
-``SLM_OCR_REQUIRE_LAYOUT_MODEL=1``, as in CI, they fail instead.
+``AVIKALA_REQUIRE_VALKEY=1``, ``AVIKALA_REQUIRE_SIMULATOR=1`` and
+``AVIKALA_REQUIRE_LAYOUT_MODEL=1``, as in CI, they fail instead.
 """
 
 import os
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from avikala.pipeline import models
 from layout_model_support import REQUIRE_LAYOUT_MODEL_VARIABLE
 from loop_support import Engine, running_engine
 from simulator_support import (
@@ -21,7 +22,6 @@ from simulator_support import (
     running_simulator,
     why_docker_is_unavailable,
 )
-from slm_ocr.pipeline import models
 from valkey_support import client_of, require_docker, running_valkey
 from worker_support import MAXMEMORY, Server
 
@@ -30,7 +30,7 @@ from worker_support import MAXMEMORY, Server
 # needs it may be skipped.
 collect_ignore = (
     []
-    if os.environ.get("SLM_OCR_MEASURE_PARSE") == "1"
+    if os.environ.get("AVIKALA_MEASURE_PARSE") == "1"
     else ["test_parse_job_limits.py"]
 )
 

@@ -106,7 +106,7 @@ def assert_no_finding_of_axe(tab: Tab) -> None:
     """axe-core, put in by the test tool itself, which the page's policy does not
     bind, finds nothing."""
     if not AXE.is_file():
-        if os.environ.get("SLM_OCR_REQUIRE_BROWSERS"):
+        if os.environ.get("AVIKALA_REQUIRE_BROWSERS"):
             pytest.fail("axe-core is not installed: just check-app")
         pytest.skip("axe-core is not installed: just check-app")
     page = tab.page

@@ -18,18 +18,18 @@ import modal
 import pytest
 
 from app_support import files, settings
-from slm_ocr_modal import engines
-from slm_ocr_modal.apps import engine as engine_apps
-from slm_ocr_modal.apps import target as apps
-from slm_ocr_modal.budget import session_ceiling, target_resources
-from slm_ocr_modal.session import ModalApp
-from slm_ocr_modal.target import functions
-from slm_ocr_modal.target.delivery import AT_ONCE
-from slm_ocr_modal.target.parse import CALL_TIMEOUT
-from slm_ocr_modal.target.settings import SettingsError
+from avikala_modal import engines
+from avikala_modal.apps import engine as engine_apps
+from avikala_modal.apps import target as apps
+from avikala_modal.budget import session_ceiling, target_resources
+from avikala_modal.session import ModalApp
+from avikala_modal.target import functions
+from avikala_modal.target.delivery import AT_ONCE
+from avikala_modal.target.parse import CALL_TIMEOUT
+from avikala_modal.target.settings import SettingsError
 
 STOP_AT = datetime(2026, 12, 26, 13, 0, tzinfo=UTC)
-JOBS_DICT = "slm-ocr-target-jobs-7f3a"
+JOBS_DICT = "avikala-target-jobs-7f3a"
 EVERY = ("vllm-paddleocr-vl-1.8", "vllm-glm-ocr", "simulator")
 FUNCTIONS = ["api", "parse", "serve", "sweep"]
 
@@ -104,7 +104,7 @@ def built(engine: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Built
 
 
 def test_the_app_has_the_four_functions(built: Built) -> None:
-    assert built.target.app.name == "slm-ocr-target"
+    assert built.target.app.name == "avikala-target"
     assert sorted(built.functions) == FUNCTIONS
 
 
@@ -183,7 +183,7 @@ def test_the_api_takes_32_requests_and_the_engine_64(built: Built) -> None:
 
 
 def test_the_secret_is_given_to_parse_only(built: Built) -> None:
-    assert built.secrets == ["slm-ocr-engine-proxy"]
+    assert built.secrets == ["avikala-engine-proxy"]
     assert len(built.functions["parse"]["secrets"]) == 1
     for name in ("api", "serve", "sweep"):
         assert not built.functions[name].get("secrets")
@@ -194,9 +194,9 @@ def test_every_function_is_told_the_session_s_dict_and_deadline(
 ) -> None:
     for name in FUNCTIONS:
         env = built.functions[name]["env"]
-        assert env["SLM_OCR_TARGET_JOBS_DICT"] == JOBS_DICT, name
-        assert env["SLM_OCR_TARGET_STOP_AT"] == "2026-12-26T13:00:00+00:00"
-        assert env["SLM_OCR_TARGET_ENGINE"] == engine
+        assert env["AVIKALA_TARGET_JOBS_DICT"] == JOBS_DICT, name
+        assert env["AVIKALA_TARGET_STOP_AT"] == "2026-12-26T13:00:00+00:00"
+        assert env["AVIKALA_TARGET_ENGINE"] == engine
         assert None not in env.values()
 
 
@@ -214,7 +214,7 @@ def test_the_extra_headers_are_given_to_parse_only(
     what = options("simulator", extra_engine_headers="X-Return-Error: 500")
     built = build(what, monkeypatch, tmp_path)
 
-    variable = "SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS"
+    variable = "AVIKALA_TARGET_EXTRA_ENGINE_HEADERS"
     assert built.functions["parse"]["env"][variable] == "X-Return-Error: 500"
     for name in ("api", "serve", "sweep"):
         assert variable not in built.functions[name]["env"]
@@ -225,15 +225,15 @@ def test_the_parse_of_a_session_may_be_given_fewer_tokens(
 ) -> None:
     built = build(options("simulator", max_tokens=2500), monkeypatch, tmp_path)
 
-    assert built.functions["parse"]["env"]["SLM_OCR_MAX_TOKENS"] == "2500"
-    assert "SLM_OCR_MAX_TOKENS" not in built.functions["api"]["env"]
+    assert built.functions["parse"]["env"]["AVIKALA_MAX_TOKENS"] == "2500"
+    assert "AVIKALA_MAX_TOKENS" not in built.functions["api"]["env"]
 
 
 @pytest.mark.parametrize(
     ("changes", "variable"),
     [
         ({"extra_engine_headers": "X-Return-Error: 500"}, "EXTRA_ENGINE_HEADERS"),
-        ({"max_tokens": 2500}, "SLM_OCR_MAX_TOKENS"),
+        ({"max_tokens": 2500}, "AVIKALA_MAX_TOKENS"),
     ],
 )
 def test_the_real_engine_takes_no_test_setting(
@@ -247,12 +247,12 @@ def test_the_real_engine_takes_no_test_setting(
 def test_a_deadline_without_a_time_zone_is_refused(engine_name: str) -> None:
     """A container reads it from text, and refuses one without a zone, so the app
     must not be built with one."""
-    with pytest.raises(SettingsError, match="SLM_OCR_TARGET_STOP_AT"):
+    with pytest.raises(SettingsError, match="AVIKALA_TARGET_STOP_AT"):
         options(engine_name, stop_at=STOP_AT.replace(tzinfo=None))
 
 
 def test_an_engine_that_the_app_is_not_built_for_is_refused() -> None:
-    with pytest.raises(SettingsError, match="SLM_OCR_TARGET_ENGINE"):
+    with pytest.raises(SettingsError, match="AVIKALA_TARGET_ENGINE"):
         options("sglang-glm-ocr")
 
 
@@ -290,8 +290,8 @@ def test_the_engine_is_built_as_milestone_4_builds_it(
     assert {
         path: (volume.name, volume.read_only) for path, volume in info.volumes.items()
     } == {
-        "/weights": ("slm-ocr-weights", True),
-        "/cache": ("slm-ocr-engine-cache", False),
+        "/weights": ("avikala-weights", True),
+        "/cache": ("avikala-engine-cache", False),
     }
     assert os.environ["MODAL_IMAGE_BUILDER_VERSION"] == "2026.10"
 
@@ -365,13 +365,13 @@ class Absent:
 sys.meta_path.insert(0, Absent())
 import modal
 modal.is_local = lambda: False
-import slm_ocr_modal.apps.target as target
+import avikala_modal.apps.target as target
 built = target.built()
-assert built.app.name == "slm-ocr-target"
+assert built.app.name == "avikala-target"
 # Where a container looks for the app of a function that names no handle: there
 # must be one of that name.
 from modal.app import _App
-assert len(_App._all_apps["slm-ocr-target"]) == 1
+assert len(_App._all_apps["avikala-target"]) == 1
 print(sorted(built.app.registered_functions))
 """
 
@@ -383,8 +383,8 @@ def test_a_container_builds_the_same_functions_with_modal_and_the_stdlib_only(
     """The simulator's image has Python and Modal's client, and nothing of this
     project's dependencies."""
     absent = (
-        "slm_ocr",
-        "slm_ocr_worker",
+        "avikala",
+        "avikala_worker",
         "filelock",
         "pydantic",
         "httpx",
@@ -440,7 +440,7 @@ def test_each_body_is_what_modal_imports_by_its_name() -> None:
 
 
 @pytest.mark.parametrize(
-    "missing", ["SLM_OCR_TARGET_JOBS_DICT", "SLM_OCR_TARGET_STOP_AT"]
+    "missing", ["AVIKALA_TARGET_JOBS_DICT", "AVIKALA_TARGET_STOP_AT"]
 )
 def test_a_function_without_its_session_s_dict_or_deadline_is_refused(
     missing: str,

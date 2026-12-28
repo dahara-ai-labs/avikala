@@ -11,8 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
+from avikala_bench.decisions.interface import Option, Question
 from engine_server_support import Answer, Asked, EngineServer, engine_server
-from slm_ocr_bench.decisions.interface import Option, Question
 
 BUILD = "b0000-0000000"
 MODEL_FILE = "made-up-decision.gguf"

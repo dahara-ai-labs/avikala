@@ -11,7 +11,7 @@ import httpx
 import pytest
 from jsonschema import ValidationError
 
-from slm_ocr_contract.suite.checks import (
+from avikala_contract.suite.checks import (
     CONTRACTS,
     check_response,
     check_transitions,

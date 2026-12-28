@@ -12,6 +12,6 @@ if __name__ == "__main__":
     with Path(os.environ["FAKE_CLI_LOG"]).open("a", encoding="utf-8") as log:
         log.write(json.dumps(sys.argv[1:]) + "\n")
     if os.environ.get("FAKE_CLI_FAILS"):
-        sys.stderr.write("someone--slm-ocr.modal.run is not yours\n")
+        sys.stderr.write("someone--avikala.modal.run is not yours\n")
         sys.exit(3)
     sys.stdout.write(os.environ.get("FAKE_CLI_PRINTS", ""))

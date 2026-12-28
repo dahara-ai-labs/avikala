@@ -19,6 +19,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from avikala.local import engine, files, supervise
+from avikala.local.engine import Local, LocalEngineError
+from avikala.local.pins import Pins
 from local_engine_support import (
     SERVER,
     FileServer,
@@ -28,9 +31,6 @@ from local_engine_support import (
     stand_in_installed,
     stranger,
 )
-from slm_ocr.local import engine, files, supervise
-from slm_ocr.local.engine import Local, LocalEngineError
-from slm_ocr.local.pins import Pins
 
 TESTS = Path(__file__).resolve().parent
 
@@ -184,7 +184,7 @@ def test_on_linux_the_engine_dies_with_its_supervisor_whoever_else_is_gone(
         "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(60)"
     )
     supervisor = subprocess.Popen(  # noqa: S603 - this interpreter
-        [sys.executable, "-m", "slm_ocr.local.supervise", str(tmp_path / "log"),
+        [sys.executable, "-m", "avikala.local.supervise", str(tmp_path / "log"),
          str(tmp_path / "run"), sys.executable, "-c", command, str(written)],
         stdin=subprocess.PIPE,
     )  # fmt: skip
@@ -285,7 +285,7 @@ def test_no_engine_is_left_when_the_process_that_started_it_is_killed(
         import sys, time
         sys.path.insert(0, sys.argv[1])
         from local_engine_support import load
-        from slm_ocr.local import engine
+        from avikala.local import engine
 
         local = load(sys.argv[2])
         with engine.running(local, "glm-ocr", timeout=30):
@@ -455,15 +455,20 @@ def test_a_file_that_is_missing_or_wrong_names_itself(local: Local) -> None:
         engine.check_installed(local, "glm-ocr")
 
 
-def test_the_engine_is_kept_under_the_home_directory() -> None:
-    assert Local().directory == Path.home() / ".cache/slm-ocr/mac-engine"
+def test_the_engine_is_kept_under_the_home_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    assert Local().directory == Path.home() / ".cache/avikala/mac-engine"
 
 
 def test_a_command_names_the_profile_only_where_it_is_not_the_default() -> None:
-    default = engine.with_options("slm-ocr setup", "paddleocr-vl-1.8")
-    assert default == "slm-ocr setup"
-    assert engine.with_options("slm-ocr setup", "glm-ocr") == (
-        "slm-ocr setup --profile glm-ocr"
+    default = engine.with_options("avikala setup", "paddleocr-vl-1.8")
+    assert default == "avikala setup"
+    assert engine.with_options("avikala setup", "glm-ocr") == (
+        "avikala setup --profile glm-ocr"
     )
 
 

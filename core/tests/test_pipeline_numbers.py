@@ -4,16 +4,16 @@ from decimal import Decimal
 
 import pytest
 
-from slm_ocr.pipeline import numbers
-from slm_ocr.pipeline.numbers import (
+from avikala.pipeline import numbers
+from avikala.pipeline.numbers import (
     Ambiguous,
     Number,
     decimal_mark_of,
     is_blank,
     read_number,
 )
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import TextFormat
+from avikala.pipeline.table_grid import read_table
+from avikala.result import TextFormat
 
 
 @pytest.mark.parametrize(

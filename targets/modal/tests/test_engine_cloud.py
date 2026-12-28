@@ -14,8 +14,8 @@ from typing import Any
 import modal
 import pytest
 
-from slm_ocr_modal import engines, weights
-from slm_ocr_modal.engine_cloud import CloudError, ModalCloud, RunningContainer
+from avikala_modal import engines, weights
+from avikala_modal.engine_cloud import CloudError, ModalCloud, RunningContainer
 
 STUB_CLI = Path(__file__).with_name("app_list_cli.py")
 FAKE_CLI = Path(__file__).with_name("fake_cli.py")
@@ -36,7 +36,7 @@ def test_the_containers_of_the_project_are_read(
         monkeypatch.setenv(name, value)
 
     assert pinned().containers() == [
-        RunningContainer(CONTAINER, "ap-ours", "slm-ocr-vllm-glm-ocr")
+        RunningContainer(CONTAINER, "ap-ours", "avikala-vllm-glm-ocr")
     ]
 
 
@@ -189,7 +189,7 @@ def test_the_timeline_is_the_engine_s_entry_of_the_dict() -> None:
         "engine_ready": datetime(2027, 1, 5, 10, tzinfo=UTC)
     }
     assert cloud.timeline("sglang-glm-ocr") == {}
-    assert made[0] == ("slm-ocr-cold-start", True)
+    assert made[0] == ("avikala-cold-start", True)
 
 
 def test_the_cost_is_the_month_s_metered() -> None:
@@ -206,8 +206,8 @@ def test_the_cost_is_the_month_s_metered() -> None:
 def test_an_app_s_cost_is_that_of_its_hours_in_the_report() -> None:
     asked: list[dict[str, Any]] = []
     rows = [
-        SimpleNamespace(description="slm-ocr-vllm-glm-ocr", cost=Decimal("0.25")),
-        SimpleNamespace(description="slm-ocr-vllm-glm-ocr", cost=Decimal("0.13")),
+        SimpleNamespace(description="avikala-vllm-glm-ocr", cost=Decimal("0.25")),
+        SimpleNamespace(description="avikala-vllm-glm-ocr", cost=Decimal("0.13")),
         SimpleNamespace(description="another-app", cost=Decimal(9)),
     ]
 
@@ -220,8 +220,8 @@ def test_an_app_s_cost_is_that_of_its_hours_in_the_report() -> None:
     since = datetime(2027, 1, 5, 18, 29, 2, tzinfo=UTC)
     now = datetime(2027, 1, 5, 19, 1, 30, tzinfo=UTC)
 
-    assert cloud.app_cost("slm-ocr-vllm-glm-ocr", since, now) == Decimal("0.38")
-    assert cloud.app_cost("slm-ocr-not-there", since, now) is None
+    assert cloud.app_cost("avikala-vllm-glm-ocr", since, now) == Decimal("0.38")
+    assert cloud.app_cost("avikala-not-there", since, now) is None
     # Whole hours: an interval that is not whole is left out of a report.
     assert asked[0] == {
         "start": datetime(2027, 1, 5, 18, tzinfo=UTC),
@@ -235,9 +235,9 @@ import sys
 from datetime import UTC, datetime
 sys.path.insert(0, sys.argv[1])
 import app_list_cli
-from slm_ocr_modal.engine_cloud import ModalCloud
+from avikala_modal.engine_cloud import ModalCloud
 since = datetime(2027, 1, 5, 18, 29, tzinfo=UTC)
-print(ModalCloud().app_cost("slm-ocr-vllm-glm-ocr", since, since))
+print(ModalCloud().app_cost("avikala-vllm-glm-ocr", since, since))
 """
 
 
@@ -256,7 +256,7 @@ _ASK = """
 import sys
 sys.path.insert(0, sys.argv[1])
 import app_list_cli
-from slm_ocr_modal.engine_cloud import ModalCloud
+from avikala_modal.engine_cloud import ModalCloud
 cloud = ModalCloud()
 for token in ("wk-allowed", "wk-nowhere", "wk-unscoped", "wk-unknown"):
     print(token, cloud.token_allowed(token))

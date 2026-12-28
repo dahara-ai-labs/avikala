@@ -13,7 +13,7 @@ metadata:
   name: api
 spec:
   parentRefs:
-    - name: slm-ocr
+    - name: avikala
   rules:
     - matches:
         - path:

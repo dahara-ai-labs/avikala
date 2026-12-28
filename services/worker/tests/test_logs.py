@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from slm_ocr_worker import logs
+from avikala_worker import logs
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def lines(stream: io.StringIO) -> list[dict[str, object]]:
 def test_a_line_about_a_job_is_one_json_object_holding_its_id(
     stream: io.StringIO,
 ) -> None:
-    logging.getLogger("slm_ocr_worker.loop").info(
+    logging.getLogger("avikala_worker.loop").info(
         "job %s", "taken", extra={"job_id": "job-1", "attempt": 2}
     )
 
@@ -44,7 +44,7 @@ def test_a_line_about_a_job_is_one_json_object_holding_its_id(
         "message": "job taken",
         "job_id": "job-1",
         "attempt": 2,
-        "target": "slm_ocr_worker.loop",
+        "target": "avikala_worker.loop",
     }
 
 

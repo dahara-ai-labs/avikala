@@ -2,9 +2,9 @@
 # but Material's own search, so that Zensical, which reads this file, can take
 # over when Material reaches its end of life (docs/site.md). `just docs-build`
 # builds it strictly, and `just docs-serve` previews it.
-site_name: slm-ocr-pipeline
+site_name: Avikala
 site_description: Documents into Markdown and structured elements with small open-weight models.
-site_url: https://daharalabs.github.io/slm-ocr-pipeline/
+site_url: https://daharalabs.github.io/avikala/
 # No repo_url: for it, Material fetches the repository's stars from
 # api.github.com, and the site loads nothing from another host (D31).
 copyright: Apache License 2.0
@@ -25,7 +25,7 @@ exclude_docs: |
   !/assets/accuracy-cost-*.svg
   /assets/README.md
   /assets/logos/
-  /assets/tapes/
+  /assets/recordings/
   /assets/terminal/
   /assets/tests/
 
@@ -65,6 +65,8 @@ nav:
       - adr/0011-the-modal-target-keeps-jobs-in-a-modal-dict.md
       - adr/0012-the-app-has-a-local-server-of-its-own.md
       - adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md
+      - adr/0014-the-product-is-named-avikala.md
+  - Publishing to PyPI: publishing.md
   - About this site: site.md
 
 theme:

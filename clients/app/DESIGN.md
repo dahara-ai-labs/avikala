@@ -2,7 +2,7 @@
 
 How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of the screens are in [`design/screens/`](design/screens/), those of the marks, of correcting, the list of what was found, the turned scan and the page read whole as the app now shows them and the rest as that design drew them, and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
-The values are in [`src/slm_ocr_app/web/tokens.css`](src/slm_ocr_app/web/tokens.css), which the app uses. That file is the record of them, and this one says what they are for.
+The values are in [`src/avikala_app/web/tokens.css`](src/avikala_app/web/tokens.css), which the app uses. That file is the record of them, and this one says what they are for.
 
 ## The idea
 
@@ -28,6 +28,8 @@ The greys have no tint and the paper is white, so that a page keeps its own colo
 - A mark that was looked at and left is neutral, with a tick. While something is being corrected, the mark keeps its colour until it is saved.
 - A document with marks of several kinds has a neutral sign for their count.
 - On the page's picture the colours are those of the light theme in both themes, as a page is never dark.
+
+The app's name stands in the masthead of the start page, in both scripts and in the colours of the logo: ink and gold on white, ivory and gold on dark. The colours are the logo's alone. Beside a document they would read as a mark, since yellow is for what is doubtful, so the logo does not stand there. The files are copies of those in `docs/assets/logo/`, and a test holds them the same.
 
 ## Type
 

@@ -1,5 +1,5 @@
 """The app's sample documents and their recordings, held to "The shapes" as the
-app's own models set them out (`slm_ocr_app.shapes`)."""
+app's own models set them out (`avikala_app.shapes`)."""
 
 import json
 from pathlib import Path
@@ -10,8 +10,8 @@ from PIL import Image, ImageChops, ImageStat
 from pydantic import ValidationError
 
 import make_samples
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr_app.shapes import (
+from avikala.pipeline.documents import open_document
+from avikala_app.shapes import (
     Cell,
     Correction,
     CorrectionsFile,
@@ -248,7 +248,7 @@ def test_a_row_without_its_column_is_no_place() -> None:
 
 
 def test_no_sample_lies_outside_the_app_s_folder() -> None:
-    assert Path(__file__).resolve().parents[1] / "samples" == SAMPLES
+    assert Path(__file__).resolve().parents[1] / "src/avikala_app/samples" == SAMPLES
 
 
 def test_the_statement_says_where_a_row_may_be_missing() -> None:

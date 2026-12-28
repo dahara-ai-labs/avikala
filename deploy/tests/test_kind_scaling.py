@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from avikala_kube import NAMESPACE, scaling
 from kind_jobs import (
     IDLE,
     api_client,
@@ -46,7 +47,6 @@ from kind_support import (
     unfinished,
     wait_until,
 )
-from slm_kube import NAMESPACE, scaling
 
 pytestmark = pytest.mark.kubernetes
 
@@ -209,7 +209,7 @@ def test_with_the_job_store_stopped_the_replicas_stay_until_it_is_back() -> None
 # The engine's trigger queue (task 9.6), which reads the requests waiting at the
 # engines from Prometheus.
 
-QUEUE = 'sum(vllm:num_requests_waiting{namespace="slm-ocr"})'
+QUEUE = 'sum(vllm:num_requests_waiting{namespace="avikala"})'
 _QUEUE_READ = 'keda_scaler_metrics_value{scaledObject="engine",scaler="queue"}'
 _QUEUE_ERRORS = (
     'sum(keda_scaler_detail_errors_total{scaledObject="engine",scaler="queue"})'
@@ -308,7 +308,7 @@ def _queue_empties_within() -> float:
     [engine] = get("deployment", "engine", IN)["spec"]["template"]["spec"]["containers"]
     arguments = dict(a.removeprefix("--").split("=", 1) for a in engine["args"])
     answered = requests / int(arguments["max-num-seqs"])
-    scrape = get("prometheus", "slm-ocr", "--namespace=monitoring")["spec"]
+    scrape = get("prometheus", "avikala", "--namespace=monitoring")["spec"]
     return 2 * (
         answered * _seconds(arguments["time-to-first-token"])
         + _seconds(scrape["scrapeInterval"])
@@ -341,7 +341,7 @@ def _wait_for_an_empty_queue(metrics: Prometheus) -> None:
     assert gone is not None, "Prometheus answered nothing to vector(time())"
     # The older of the engines' last scrapes. ``timestamp`` gives a sample's own
     # time only straight from a selector.
-    scraped = 'min(timestamp(vllm:num_requests_waiting{namespace="slm-ocr"}))'
+    scraped = 'min(timestamp(vllm:num_requests_waiting{namespace="avikala"}))'
     # Nothing unless both hold.
     empty_since = f"({QUEUE}) == 0 and {scraped} > {gone}"
     wait_until(

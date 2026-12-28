@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from slm_ocr_app.shapes import Document, Documents, Page
-from slm_ocr_app.sources.recording import SAMPLES
+from avikala_app.shapes import Document, Documents, Page
+from avikala_app.sources.recording import SAMPLES
 from webapp_support import Answer, Running, running
 
 _SAMPLES = ["statement", "invoice", "delivery", "report", "report-whole"]

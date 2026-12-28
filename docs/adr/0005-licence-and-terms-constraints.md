@@ -37,7 +37,7 @@ The rule above stands, with one further allowance. A third-party engine containe
 
 ## Amendment, 2026-12-24: the job store's server image
 
-The rule above stands, and the allowance for third-party images extends to one more, the job store's server: the official `valkey/valkey` image. It is allowed when it is pulled from its publisher at a pinned digest, used unmodified and never redistributed by the project, even though it carries components the rule would otherwise exclude. The owner decided this after the review of [pull request #89](https://github.com/daharalabs/slm-ocr-pipeline/pull/89).
+The rule above stands, and the allowance for third-party images extends to one more, the job store's server: the official `valkey/valkey` image. It is allowed when it is pulled from its publisher at a pinned digest, used unmodified and never redistributed by the project, even though it carries components the rule would otherwise exclude. The owner decided this after the review of [pull request #89](https://github.com/daharalabs/avikala/pull/89).
 
 - The image is built on Debian and carries GNU tools under the GPL, Bash, coreutils, grep, gzip, sed, tar and findutils among them. Valkey itself is under BSD-3-Clause.
 - Unmodified means what it means for an engine image.
@@ -46,7 +46,7 @@ The rule above stands, and the allowance for third-party images extends to one m
 
 ## Amendment, 2026-12-25: infrastructure images, and images the project does not publish
 
-The rule above stands, with two further allowances. The owner agreed them with the [milestone 9 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-09-kubernetes.md) (owner question 2). Debian's C library cannot be avoided in the project's own images, since ONNX Runtime publishes no wheel for musl.
+The rule above stands, with two further allowances. The owner agreed them with the [milestone 9 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-09-kubernetes.md) (owner question 2). Debian's C library cannot be avoided in the project's own images, since ONNX Runtime publishes no wheel for musl.
 
 **Infrastructure images.** The third-party images named here are allowed when each is pulled from its publisher at a pinned digest, used unmodified and never redistributed by the project, with its notable contents recorded in `NOTICE`:
 
@@ -69,7 +69,7 @@ Their copyleft may be in the base system (the C library, the shell and core tool
 
 ## Amendment, 2026-12-25: tools run only to measure
 
-The rule above stands, with one further allowance, proposed in the [milestone 5 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-05-evaluation-harness.md) (C113, owner question 2). A tool run only to measure, such as a benchmark's official scorer, a baseline or a compared toolkit, is allowed whatever its licence, provided that licence permits the use, when it runs in an isolated environment of its own, is never imported by the workspace's packages or by anything the project ships, and is never redistributed by the project. A driver script of the project's that runs only inside the tool's environment may import it.
+The rule above stands, with one further allowance, proposed in the [milestone 5 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-05-evaluation-harness.md) (C113, owner question 2). A tool run only to measure, such as a benchmark's official scorer, a baseline or a compared toolkit, is allowed whatever its licence, provided that licence permits the use, when it runs in an isolated environment of its own, is never imported by the workspace's packages or by anything the project ships, and is never redistributed by the project. A driver script of the project's that runs only inside the tool's environment may import it.
 
 - The first such cases: OmniDocBench's scorer, which needs `Levenshtein` (GPL-2.0-or-later) and `func-timeout` (LGPL-2.1), and the image its formula metric runs in, which carries TeX Live, ImageMagick and Ghostscript (AGPL-3.0); the GLM-OCR SDK, which imports PyMuPDF (AGPL-3.0); and olmOCR-bench's scorer, whose `wordfreq` carries data under CC BY-SA 4.0, with the Chromium build that Playwright downloads for its math tests.
 - An isolated environment is one of: a locked uv project under `benchmarks/envs/`, outside the uv workspace; a third-party image pulled at a pinned digest and run unmodified, in the sense the engine images' amendment gives; or a tool fetched by a pinned installer, such as Playwright's Chromium, fixed by the Playwright version the lock pins. The pin is recorded in every result file the tool helped produce, and the project's packages read only the files the tool writes.
@@ -88,7 +88,7 @@ The rule above stands. The named infrastructure images of the amendment on infra
 
 ## Amendment, 2026-12-25: the gateway's images
 
-The rule above stands. The named infrastructure images of the amendment on infrastructure images, above, gain two. The owner agreed them on 2026-12-26 with the [milestone 12 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md) (C131, owner question 2). Each is allowed on the terms of the amendment on infrastructure images: pulled from its publisher at a pinned digest, used unmodified and never redistributed by the project, with its notable contents recorded in `NOTICE`.
+The rule above stands. The named infrastructure images of the amendment on infrastructure images, above, gain two. The owner agreed them on 2026-12-26 with the [milestone 12 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md) (C131, owner question 2). Each is allowed on the terms of the amendment on infrastructure images: pulled from its publisher at a pinned digest, used unmodified and never redistributed by the project, with its notable contents recorded in `NOTICE`.
 
 - Envoy Gateway's image, `envoyproxy/gateway` (Apache-2.0), which runs the gateway's controller, its certificate job and the proxies' shutdown manager. It is built on Google's distroless `base-nossl` image, which carries the GNU C library (LGPL-2.1).
 - Envoy's distroless image, `envoyproxy/envoy` (Apache-2.0), which runs the proxies. It is built on distroless `base-nossl-debian13`, which carries the GNU C library too.
@@ -105,7 +105,7 @@ The rule above stands, with two further allowances, decided by the owner on 2026
 
 ## Amendment, 2026-12-27: fonts under the SIL Open Font License
 
-The rule above stands, with one further allowance, agreed by the owner with the app's design ([milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md), task 14.1). A font under the SIL Open Font License 1.1 may be shipped. That licence lets a font be used, bundled and passed on, with software of any licence. It asks that the font is not sold by itself, that its copyright and licence go with it, that a changed version does not carry a reserved name, and that the font itself stays under the same licence, which does not reach what is set in it or shipped beside it.
+The rule above stands, with one further allowance, agreed by the owner with the app's design ([milestone 14](https://github.com/daharalabs/avikala/blob/main/plans/milestone-14-app.md), task 14.1). A font under the SIL Open Font License 1.1 may be shipped. That licence lets a font be used, bundled and passed on, with software of any licence. It asks that the font is not sold by itself, that its copyright and licence go with it, that a changed version does not carry a reserved name, and that the font itself stays under the same licence, which does not reach what is set in it or shipped beside it.
 
 - The first such cases are Redaction and Atkinson Hyperlegible Next, in the app.
 - A font is kept as its publisher ships it, a subset its publisher makes included, with its licence beside it and an entry in `NOTICE`. A version that the project cuts or converts itself needs a further look at reserved names.
@@ -113,7 +113,7 @@ The rule above stands, with one further allowance, agreed by the owner with the 
 
 ## Amendment, 2026-12-27: browsers used only in tests
 
-The rule above stands, with one further allowance, agreed by the owner with the [milestone 14 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md) (C322, owner question 5). A tool run only to test is allowed when its licence permits the use, its version is pinned, and it is neither shipped nor redistributed.
+The rule above stands, with one further allowance, agreed by the owner with the [milestone 14 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-14-app.md) (C322, owner question 5). A tool run only to test is allowed when its licence permits the use, its version is pinned, and it is neither shipped nor redistributed.
 
 - The first such cases are the browsers that the app's tests drive, at the builds of Playwright 1.66.1: Chromium's headless shell 161.0.8219.4, WebKit 27.2 and Firefox 162.0.1, with the FFmpeg build that Playwright downloads beside them. `uv.lock` pins that version, and `just app-browsers` downloads them. CI keeps them in the repository's own Actions cache and passes them on to nobody.
 - What the builds carry, as read on 2026-12-27:

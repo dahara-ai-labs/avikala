@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from avikala.pipeline.documents import open_document
+from avikala_app.pictures import NotOpenedError, Pictures, handle
+from avikala_app.sources import PictureError
 from opened_support import plain_pages
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr_app.pictures import NotOpenedError, Pictures, handle
-from slm_ocr_app.sources import PictureError
 
 
 def _named(path: Path) -> str:
@@ -126,8 +126,8 @@ _FAILING = """
 import os
 import time
 
-from slm_ocr_app.pictures import handle
-from slm_ocr_app.processes import serve
+from avikala_app.pictures import handle
+from avikala_app.processes import serve
 
 
 def noting(request):

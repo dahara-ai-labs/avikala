@@ -5,9 +5,9 @@ import time
 
 import pytest
 
+from avikala_bench import engine_metrics
 from engine_server_support import Answer, Asked, closed_port_url, engine_server
 from simulator_support import Simulator
-from slm_ocr_bench import engine_metrics
 
 # As vLLM writes them: a series for each engine, and gauges whose names start
 # like the two that are read.

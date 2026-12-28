@@ -1,0 +1,193 @@
+// What the calls of the app's interface carry, as `avikala_app.shapes` writes it
+// ("The shapes" of the milestone 14 breakdown). A field that does not apply is
+// absent, and one that is not known here is ignored. The sample recordings are held
+// to these types and to the app's own models.
+
+/**
+ * @typedef {"library" | "opened" | "recording"} SourceName
+ * @typedef {"waiting" | "opening" | "reading" | "finished" | "stopped" | "failed"}
+ *   DocumentState
+ * @typedef {"failed" | "doubtful" | "does_not_add_up" | "could_not_be_judged"}
+ *   FindingKind
+ *
+ * @typedef {object} DocumentError Why a document is failed.
+ * @property {"document_too_large" | "unsupported_document_type"
+ *   | "unreadable_document" | "too_many_pages" | "processing_failed"
+ *   | "result_too_large" | "result_invalid" | "result_mismatch"
+ *   | "no_engine" | "engine_not_answering" | "engine_stopped"
+ *   | "engine_wrong_model" | "engine_not_started" | "layout_model_missing"} code
+ * @property {string} message
+ * @property {string} [command] What to run in a terminal to put it right.
+ *
+ * @typedef {object} ReadBy
+ * @property {string} recogniser
+ * @property {"two-stage" | "single-stage"} shape
+ * @property {string} [engine_at] The host of the engine that read it, where that
+ *   is on this computer and the app did not start it.
+ *
+ * @typedef {object} DocumentPage
+ * @property {number} number From 1.
+ * @property {number} width
+ * @property {number} height
+ * @property {"point" | "pixel"} unit
+ * @property {"waiting" | "reading" | "done" | "failed"} state
+ * @property {true} [in_part] Of a `failed` page: some of it was read.
+ *
+ * @typedef {Record<FindingKind, number>} Counts
+ *
+ * @typedef {object} Check
+ * @property {string} id
+ * @property {string} name
+ * @property {"done" | "could_not_run"} state
+ * @property {string} [why]
+ *
+ * @typedef {object} DocumentShape `GET /api/documents/{id}`.
+ * @property {string} id
+ * @property {string} name
+ * @property {SourceName} source
+ * @property {true} [made_up]
+ * @property {DocumentState} state
+ * @property {DocumentError} [error]
+ * @property {"person" | "app"} [stopped_by]
+ * @property {string} [sent_to] The host that pictures of its regions go to.
+ * @property {number} revision
+ * @property {number[]} changed
+ * @property {ReadBy} [read_by]
+ * @property {boolean} [engine_starting] Being read, and the app's own engine is
+ *   not yet there.
+ * @property {number} [parts_not_read] Parts found and not read, as the reading
+ *   ended.
+ * @property {DocumentPage[]} pages
+ * @property {Counts} findings
+ * @property {Check[]} checks
+ *
+ * @typedef {object} Listed One document of `GET /api/documents`.
+ * @property {string} id
+ * @property {string} name
+ * @property {SourceName} source
+ * @property {true} [made_up]
+ * @property {DocumentState} state
+ * @property {DocumentError} [error]
+ * @property {"person" | "app"} [stopped_by]
+ * @property {ReadBy} [read_by]
+ * @property {number} pages
+ * @property {number} [pages_read] For a document read here.
+ * @property {number} [pages_in_part] Of those not read, the ones read in part.
+ * @property {Counts} findings
+ * @property {Check[]} checks
+ * @property {{ changed: number, left: number }} [corrected] What a person has
+ *   changed and left as read.
+ * @property {true} [earlier] Changes of an earlier reading are not on this one,
+ *   and their list has not been closed.
+ *
+ * @typedef {{ text: string } | { math: string }} Run
+ *
+ * @typedef {{ kind: "text", heading?: number, runs: Run[], source?: string }} TextBlock
+ * @typedef {{ kind: "code", text: string }} CodeBlock
+ * @typedef {{ kind: "formula", latex: string }} FormulaBlock
+ * @typedef {{ kind: "source", text: string, why: string }} SourceBlock
+ *
+ * @typedef {object} Cell
+ * @property {number} row
+ * @property {number} column
+ * @property {string} text
+ * @property {true} [header]
+ * @property {number} [row_span]
+ * @property {number} [column_span]
+ *
+ * @typedef {object} Table
+ * @property {number} rows
+ * @property {number} columns
+ * @property {number} header_rows
+ * @property {string} [caption]
+ * @property {Cell[]} cells
+ *
+ * @typedef {{ kind: "table", table: Table }} TableBlock
+ *
+ * @typedef {TextBlock | CodeBlock | FormulaBlock | TableBlock | SourceBlock} Block
+ *
+ * @typedef {"title" | "section_heading" | "paragraph" | "list_item" | "table"
+ *   | "formula" | "figure" | "caption" | "page_header" | "page_footer"
+ *   | "page_number" | "footnote" | "code" | "other"} ElementKind
+ *
+ * @typedef {object} Element
+ * @property {string} id A string of the result: shown, and never an id, class or
+ *   address of the web page (C310).
+ * @property {ElementKind} type
+ * @property {string} [label]
+ * @property {[number, number, number, number]} box
+ * @property {"waiting" | "succeeded" | "failed"} status
+ * @property {string} [error]
+ * @property {true} [whole_page]
+ * @property {Block[]} blocks
+ *
+ * @typedef {object} Finding
+ * @property {string} id
+ * @property {string} check
+ * @property {FindingKind} kind
+ * @property {number} page
+ * @property {string} [element]
+ * @property {number} [block]
+ * @property {number[]} [rows]
+ * @property {number[]} [columns]
+ * @property {string[]} [rows_added]
+ * @property {string} reason
+ * @property {string} [found]
+ * @property {string} [expected]
+ * @property {true} [missing_above] A row may be missing above the first of `rows`.
+ *
+ * @typedef {object} PageShape `GET /api/documents/{id}/pages/{n}`.
+ * @property {number} number
+ * @property {Element[]} elements
+ * @property {Finding[]} findings
+ *
+ * @typedef {{ element: string, block: number, row?: number, column?: number }} Place
+ *
+ * @typedef {object} Correction
+ * @property {Place} place
+ * @property {string} read
+ * @property {string} now
+ * @property {string} at
+ *
+ * @typedef {object} RowAdded
+ * @property {{ id: string, element: string, block: number, before: number }} row_added
+ * @property {string[]} now
+ * @property {string} at
+ *
+ * @typedef {{ finding: string, looked_at: true, at: string }} LookedAt
+ *
+ * @typedef {object} CorrectionsFile
+ * @property {"1.0.0"} schema_version
+ * @property {string} document
+ * @property {string} result
+ * @property {number} revision
+ * @property {(Correction | RowAdded | LookedAt)[]} corrections
+ * @property {string[]} [sends] The IDs of the last saves, the latest last.
+ *
+ * @typedef {object} EarlierChange One change of an earlier reading.
+ * @property {Correction | RowAdded | LookedAt} change
+ * @property {number} [page] Where it was, if that is known.
+ * @property {string} [part] The type of the element.
+ *
+ * @typedef {object} EarlierReadings `GET /api/documents/{id}/corrections/earlier`:
+ *   the changes that the reading shown does not have, of readings whose list has
+ *   not been closed. `POST .../earlier/close` closes it, for the readings named at
+ *   the revisions named.
+ * @property {{ result: string, revision: number, items: EarlierChange[] }[]} readings
+ * @property {{ result: string, path: string }[]} unread Readings whose file of
+ *   changes cannot be read.
+ *
+ * `GET /api/documents/{id}/corrections` answers a `CorrectionsFile`, an empty one
+ * where nothing is kept. `PUT` takes one, with the revision last seen, and answers:
+ *
+ * @typedef {object} Saved It was kept.
+ * @property {number} revision Of the file now; the next `PUT` carries it.
+ *
+ * @typedef {object} NotSaved It was not: 409 for a revision or a reading that is
+ *   not the one kept, 422 for what does not fit the document, 413 for too much,
+ *   500 and 507 for a file or a folder that cannot be read or written.
+ * @property {string} error Why, in words the screen can show.
+ * @property {CorrectionsFile} [current] The file as it is kept, with a 409.
+ */
+
+export {};

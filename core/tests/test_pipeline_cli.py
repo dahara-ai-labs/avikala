@@ -1,18 +1,19 @@
-"""The ``slm-ocr`` command."""
+"""The ``avikala`` command."""
 
 import importlib
 import importlib.util
 import subprocess
 import sys
 from collections.abc import Sequence
+from importlib.metadata import version
 from pathlib import Path
 from typing import NoReturn
 
 import httpx
 import pytest
 
-from slm_ocr.pipeline import cli, models
-from slm_ocr_app import cli as app_cli
+from avikala.pipeline import cli, models
+from avikala_app import cli as app_cli
 
 
 def _refuse(request: httpx.Request) -> httpx.Response:
@@ -47,7 +48,7 @@ def test_models_fetch_exits_1_and_says_why_when_the_files_cannot_be_written(
     out = capsys.readouterr()
     assert code == 1
     [line] = out.err.splitlines()
-    assert line.startswith("slm-ocr: ")
+    assert line.startswith("avikala: ")
     assert str(models_dir) in line
     assert out.out == ""
 
@@ -55,7 +56,7 @@ def test_models_fetch_exits_1_and_says_why_when_the_files_cannot_be_written(
 def test_models_fetch_reads_the_directory_from_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path))
     asked: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -81,12 +82,12 @@ def test_a_wrong_command_line_is_a_usage_error(
 
     out = capsys.readouterr()
     assert exit_info.value.code == 2
-    assert "usage: slm-ocr" in out.err
+    assert "usage: avikala" in out.err
     assert out.out == ""
 
 
 def test_the_console_script_is_installed() -> None:
-    script = Path(sys.executable).with_name("slm-ocr")
+    script = Path(sys.executable).with_name("avikala")
 
     run = subprocess.run(  # noqa: S603 - the project's own script
         [str(script), "models", "fetch", "--help"],
@@ -124,17 +125,20 @@ def _missing(monkeypatch: pytest.MonkeyPatch, module: str) -> None:
 def test_app_says_how_to_install_the_app_where_it_is_missing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An installation of ``slm-ocr`` alone, such as an image, has no app."""
-    _missing(monkeypatch, "slm_ocr_app")
+    """An installation of ``avikala`` alone, such as an image, has no app."""
+    _missing(monkeypatch, "avikala_app")
 
     code = cli.main(["app"])
 
     out = capsys.readouterr()
     assert code == 1
     assert out.out == ""
+    # From the package index, at the version that answers and no other.
     assert out.err == (
-        "slm-ocr: the app is not installed. It runs from a checkout of the "
-        "repository: there, run `uv run slm-ocr app`.\n"
+        "avikala: the app is not installed. It is this package's extra `app`: "
+        "`uv tool install --reinstall --python 3.12 "
+        f'"avikala[app]=={version("avikala")}"` installs it. From a checkout of '
+        "the repository, `uv run avikala app` runs it.\n"
     )
 
 
@@ -161,7 +165,7 @@ def test_the_help_leaves_the_app_out_where_it_is_not_installed(
     found = importlib.util.find_spec
 
     def without_the_app(name: str, package: str | None = None) -> object:
-        return None if name == "slm_ocr_app" else found(name, package)
+        return None if name == "avikala_app" else found(name, package)
 
     monkeypatch.setattr(importlib.util, "find_spec", without_the_app)
 

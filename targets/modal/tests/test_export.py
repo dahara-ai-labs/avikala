@@ -12,20 +12,20 @@ from typing import Any
 
 import pytest
 
-from slm_ocr_modal import budget
+from avikala_modal import budget
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROBE = Path(__file__).with_name("export_probe.py")
 
 # Where files are built into a wheel or mounted from.
 PACKAGES = (
-    "core/src/slm_ocr",
-    "services/worker/src/slm_ocr_worker",
-    "targets/modal/src/slm_ocr_modal",
+    "core/src/avikala",
+    "services/worker/src/avikala_worker",
+    "targets/modal/src/avikala_modal",
 )
 # Git ignores these, at any depth; the last it does not know.
 PLANTED = (".env", "data/planted.py", "proxy.api-key", "untracked_planted.py")
-TRACKED = "targets/modal/src/slm_ocr_modal/budget.py"
+TRACKED = "targets/modal/src/avikala_modal/budget.py"
 
 
 def git(directory: Path, *arguments: str) -> str:
@@ -104,9 +104,9 @@ def test_the_planted_files_are_ones_git_would_not_show(repository: Path) -> None
 def test_the_wheels_hold_only_what_is_committed(uploaded: dict[str, Any]) -> None:
     names: list[str] = uploaded["wheels"]
 
-    assert "slm_ocr_modal/target_session.py" in names
-    assert "slm_ocr/pipeline/models.py" in names
-    assert "slm_ocr_worker/logs.py" in names
+    assert "avikala_modal/target_session.py" in names
+    assert "avikala/pipeline/models.py" in names
+    assert "avikala_worker/logs.py" in names
     assert [name for name in names if is_planted(name)] == []
 
 
@@ -140,7 +140,7 @@ def script(repository: Path, *arguments: str, home: Path) -> str:
         text=True,
         env=os.environ
         | {"HOME": str(home), "USERPROFILE": str(home)}
-        | {"SLM_OCR_MODAL_BUDGET": "50"},
+        | {"AVIKALA_MODAL_BUDGET": "50"},
     )
     return done.stdout + done.stderr
 
@@ -157,7 +157,7 @@ def test_the_script_s_session_knows_it_runs_from_an_export(
 ) -> None:
     """With no ledger it stops before it would do anything, and after it has
     taken the export for one."""
-    budget.create_ledger(tmp_path / ".config/slm-ocr/modal-ledger.json")
+    budget.create_ledger(tmp_path / ".config/avikala/modal-ledger.json")
 
     printed = script(repository, "simulator", "--deploy", home=tmp_path)
 

@@ -17,15 +17,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from layout_model_support import environment_of_a_user
-from slm_ocr.pipeline import cli, layout_onnx
-from slm_ocr.pipeline.documents import PageImage, open_document
-from slm_ocr.pipeline.layout import (
+from avikala.pipeline import cli, layout_onnx
+from avikala.pipeline.documents import PageImage, open_document
+from avikala.pipeline.layout import (
     LABEL_TABLE,
     LayoutConfig,
     LayoutDetector,
     postprocess,
 )
+from layout_model_support import environment_of_a_user
 
 TEXT_PAGE = Path(__file__).parent / "documents" / "text-page.pdf"
 
@@ -113,7 +113,7 @@ def test_the_thread_count_is_given_to_onnx_runtime(
     layout_weights: Path, monkeypatch: pytest.MonkeyPatch, page: PageImage
 ) -> None:
     # Through the adapter, which turns its telemetry off first.
-    from slm_ocr.pipeline.layout_onnx import onnxruntime
+    from avikala.pipeline.layout_onnx import onnxruntime
 
     threads: list[int] = []
 
@@ -151,8 +151,8 @@ def test_one_detector_serves_several_threads(
 _READ_A_PAGE = """
 import sys
 from pathlib import Path
-from slm_ocr.pipeline.layout_onnx import OnnxLayoutDetector
-from slm_ocr.pipeline.documents import open_document
+from avikala.pipeline.layout_onnx import OnnxLayoutDetector
+from avikala.pipeline.documents import open_document
 page = open_document(Path(sys.argv[1]).read_bytes()).render(1)
 assert OnnxLayoutDetector().detect(page)
 """
@@ -166,7 +166,7 @@ def test_reading_a_page_writes_nothing_in_the_home_directory(
     # the home directory.
     environment = environment_of_a_user(tmp_path)
     # The weights stay where they are; the default would be under the new home.
-    environment["SLM_OCR_MODELS_DIR"] = str(layout_weights.parents[1])
+    environment["AVIKALA_MODELS_DIR"] = str(layout_weights.parents[1])
 
     subprocess.run(  # noqa: S603 - this interpreter, running the code above
         [sys.executable, "-c", _READ_A_PAGE, str(TEXT_PAGE)],

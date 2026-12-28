@@ -20,15 +20,8 @@ import pytest
 from markdown_it import MarkdownIt
 from PIL import Image, ImageDraw, ImageFont
 
-from markdown_support import check_safe, comments
-from pipeline_support import (
-    ScriptedRecogniser,
-    StandInLayout,
-    completion,
-    pipeline_config,
-)
-from slm_ocr.pipeline._table_html import MAX_REFERENCE_DIGITS, reduce_table_html
-from slm_ocr.pipeline.figure_lines import (
+from avikala.pipeline._table_html import MAX_REFERENCE_DIGITS, reduce_table_html
+from avikala.pipeline.figure_lines import (
     END_OF_LETTERING,
     FIGURE_LINE,
     FURNITURE_LETTERING_ELSEWHERE,
@@ -40,29 +33,36 @@ from slm_ocr.pipeline.figure_lines import (
     PRINT_LINE,
     READING_FAILED,
 )
-from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
-from slm_ocr.pipeline.markdown import (
+from avikala.pipeline.layout import LabelMapping, LayoutConfig, Region
+from avikala.pipeline.markdown import (
     Written,
     page_markdown,
     to_markdown,
     write_markdown,
 )
-from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
-from slm_ocr.pipeline.profiles import load_profile
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
+from avikala.pipeline.profiles import load_profile
+from avikala.pipeline.recognition import (
     RecognisedText,
     Recognition,
     RecognitionKind,
     RegionRef,
 )
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import (
+from avikala.pipeline.table_grid import read_table
+from avikala.result import (
     Element,
     ElementError,
     ElementStatus,
     ElementType,
     Result,
     TextFormat,
+)
+from markdown_support import check_safe, comments
+from pipeline_support import (
+    ScriptedRecogniser,
+    StandInLayout,
+    completion,
+    pipeline_config,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -261,7 +261,7 @@ async def test_a_parse_writes_the_markdown_once(
         written.append(1)
         return write_markdown(elements)
 
-    monkeypatch.setattr("slm_ocr.pipeline.assembly.write_markdown", counted)
+    monkeypatch.setattr("avikala.pipeline.assembly.write_markdown", counted)
     pipeline = Pipeline(
         pipeline_config(),
         layout=StandInLayout(

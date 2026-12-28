@@ -1,12 +1,12 @@
-# For the namespace slm-ocr, where the overlays put the Secret.
+# For the namespace avikala, where the overlays put the Secret.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: slm-ocr-gateway-api-keys
+  name: avikala-gateway-api-keys
 spec:
-  policyName: slm-ocr-gateway-api-keys
+  policyName: avikala-gateway-api-keys
   validationActions: ["Deny"]
   matchResources:
     namespaceSelector:
       matchLabels:
-        kubernetes.io/metadata.name: slm-ocr
+        kubernetes.io/metadata.name: avikala

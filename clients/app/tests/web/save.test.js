@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { saver } from "../../src/slm_ocr_app/web/corrections/save.js";
+import { saver } from "../../src/avikala_app/web/corrections/save.js";
 
 const entry = (now) => ({
   place: { element: "p1-3", block: 1 },

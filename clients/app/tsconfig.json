@@ -11,6 +11,6 @@
     "types": ["trusted-types"],
     "skipLibCheck": true
   },
-  "include": ["src/slm_ocr_app/web/**/*.js"],
-  "exclude": ["src/slm_ocr_app/web/vendor"]
+  "include": ["src/avikala_app/web/**/*.js"],
+  "exclude": ["src/avikala_app/web/vendor"]
 }

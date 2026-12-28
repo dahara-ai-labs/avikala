@@ -1,26 +1,38 @@
 # The app
 
-`slm-ocr app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/app/) (`slm_ocr_app`) and is being built in [milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
+`avikala app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/avikala/tree/main/clients/app/) (`avikala_app`) and is being built in [milestone 14](https://github.com/daharalabs/avikala/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
 **What it does today:** you drop a **document** on it, it reads it with your **engine**, and you watch it being read: the page on the left, what was read on the right, tables, formulas and pictures among it. It also shows a document beside a result you already have, and the samples. It checks what was read, draws each **finding** on the page and in the text, takes you through them, and keeps what you [correct](#corrections). It does not yet download anything. Those follow, task by task.
 
 ## Running it
 
-It needs [uv](https://docs.astral.sh/uv/) and a checkout of the [repository](https://github.com/daharalabs/slm-ocr-pipeline); no package is published. It does not need Node.
-
-To read documents it needs the layout model's weights and an engine. On a Mac with Apple silicon:
+It needs [uv](https://docs.astral.sh/uv/) and does not need Node. Install it from the [package index](https://pypi.org/project/avikala/), as the extra `app` of `avikala`. To read documents it needs the layout model's weights and an engine, which `avikala setup` fetches on a Mac with Apple silicon:
 
 ```sh
-uv run slm-ocr setup             # the layout model, the engine and the recogniser, once
-uv run slm-ocr app               # then drop a document on the page
+uv tool install --python 3.12 "avikala[app]"
+avikala setup      # the layout model, the engine and the recogniser, once
+avikala app        # then drop a document on the page
 ```
 
-The app starts that engine for the first document it reads, and says so on the document while it does, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. What already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead only if its list of models (`/v1/models`) names the one the profile reads with, and the page then says that the document was read by the engine there. Anything else there is sent no page: the app starts its own engine, or, where none is installed, says that something else listens there. It asks again as each reading begins. Any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
+To try a commit that no release holds, install it from the repository instead, which needs Git:
 
 ```sh
-uv run slm-ocr app statement.pdf                          # read this one
-uv run slm-ocr app statement.pdf --result statement.json  # show a result you have
-uv run slm-ocr app --forget                               # keep nothing
+uv tool install --python 3.12 "avikala[app] @ git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+```
+
+In a checkout of the repository, run the commands with `uv run`, as below:
+
+```sh
+uv run avikala setup             # the layout model, the engine and the recogniser, once
+uv run avikala app               # then drop a document on the page
+```
+
+The app starts that engine for the first document it reads, and says so on the document while it does, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. What already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead only if its list of models (`/v1/models`) names the one the profile reads with, and the page then says that the document was read by the engine there. Anything else there is sent no page: the app starts its own engine, or, where none is installed, says that something else listens there. It asks again as each reading begins. Any other engine that `avikala parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
+
+```sh
+uv run avikala app statement.pdf                          # read this one
+uv run avikala app statement.pdf --result statement.json  # show a result you have
+uv run avikala app --forget                               # keep nothing
 ```
 
 It listens on a free port of `127.0.0.1`, opens your browser and prints the address. Ctrl-C stops it.
@@ -28,16 +40,16 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | Option | Variable | What it does |
 | --- | --- | --- |
 | `DOCUMENT` | | Take in a PDF, PNG or JPEG and read it, as dropping it on the page does. |
-| `DOCUMENT --result RESULT.json` | | Show the document beside a [`result.v1`](contract.md) of it, as [`slm-ocr parse`](pipeline.md) or a target made it. Nothing is read or kept. |
+| `DOCUMENT --result RESULT.json` | | Show the document beside a [`result.v1`](contract.md) of it, as [`avikala parse`](pipeline.md) or a target made it. Nothing is read or kept. |
 | `--forget` | | Keep what is taken in only until the app stops, in a temporary folder that it then removes. |
 | `--port N` | | Listen on this port instead of a free one. |
 | `--no-open` | | Open no browser; only say where the app is. |
-| `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default one that listens at `http://127.0.0.1:18080` and serves the model, or else the one `slm-ocr setup` installed, which the app starts. |
+| `--engine-url URL` | `AVIKALA_ENGINE_URL` | Where the engine is, without `/v1`. By default one that listens at `http://127.0.0.1:18080` and serves the model, or else the one `avikala setup` installed, which the app starts. |
 | `--remote-engine` | | Allow an engine on another computer. |
-| | `SLM_OCR_APP_DIR` | Where what is taken in and its [corrections](#corrections) are kept: `~/.local/share/slm-ocr/app` if not set. |
-| | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). No flag takes them, as others on the computer can read a command line. |
+| | `AVIKALA_APP_DIR` | Where what is taken in and its [corrections](#corrections) are kept: `~/.local/share/avikala/app` if not set. |
+| | `AVIKALA_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `AVIKALA_ENGINE_URL`, one `Name: value` a line, as for [`avikala parse`](pipeline.md). No flag takes them, as others on the computer can read a command line. |
 
-What a document is read with are the settings of [`slm-ocr parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `slm-ocr app --help`. The model's name is by default the one the local engine serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MB.
+What a document is read with are the settings of [`avikala parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `avikala app --help`. The model's name is by default the one the local engine serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MB.
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken or a file it was given is not there, and 2 for a wrong command line or variable.
 
@@ -53,15 +65,15 @@ While an engine loads its model the page says that it is starting, and goes on b
 
 ## What is kept
 
-The documents you give it, and what was read on them, are kept in `SLM_OCR_APP_DIR`, or `~/.local/share/slm-ocr/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder. A document that one is reading, or has waiting, the other can only be shown: it writes nothing of it, and says that the other copy is reading it. Each copy that starts an engine starts its own, so two that read at once hold the model in memory twice.
+The documents you give it, and what was read on them, are kept in `AVIKALA_APP_DIR`, or `~/.local/share/avikala/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder. A document that one is reading, or has waiting, the other can only be shown: it writes nothing of it, and says that the other copy is reading it. Each copy that starts an engine starts its own, so two that read at once hold the model in memory twice.
 
 With `--forget` they are kept in a temporary folder, which is removed when the app stops. A process that is killed outright cannot remove it.
 
 ## A result you already have
 
 ```sh
-uv run slm-ocr parse statement.pdf --engine-url http://127.0.0.1:18080 --output statement.json
-uv run slm-ocr app statement.pdf --result statement.json
+uv run avikala parse statement.pdf --engine-url http://127.0.0.1:18080 --output statement.json
+uv run avikala app statement.pdf --result statement.json
 ```
 
 The browser opens at the document. Nothing of either file is copied or kept: the app reads them where they are, and writes to neither. It is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MB or has more than 500 pages, or when the result is over 64 MB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
@@ -74,7 +86,7 @@ What was read is shown as text, never as markup: [How it is shown](#how-what-was
 
 If the app is stopped, the page it opened says so, keeps what it shows and how far you had come, and says how to go on: start the app again and open the address it prints, which has a new key.
 
-Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They need no engine and no model. An installed package has none; they are in the checkout.
+Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They come with the package and need no engine and no model.
 
 ## How what was read is shown
 
@@ -136,9 +148,9 @@ Each check but the first runs in a process of its own, like the ones that [open 
 
 Nothing is corrected while a document is being read; once the reading has ended, to the end or not, it can be. Choose a cell, a text, a formula or a table's caption, or go to a mark, then press **Change it** (or E), type, and press Enter. What was read stays beside what you put, struck through, and the app waits: once the change is saved it says that it is kept and was not checked, and one more Enter goes to the next mark. Escape leaves it as it was. Going anywhere else keeps what you typed, and looking at the page does not end the typing. A changed place says **Changed by you** and **Not checked since you changed it**, and the checks that ran are listed as not run on it. A part that was not read can be typed out, and so can print that no layout region covers. A cell is typed as the app shows it, marks among it, such as `10^6` or `~~850.00~~ 900.00`. Where a row may be missing, **Add the missing row** puts it above the row where the sums show it; a row can be added above any other row too, and one that was added can be taken out; the arrows reach the cells of an added row as they do any other. A mark that is still open, on a table where you changed something else, says that it was worked out before your change. **Right as read** (or A) answers a mark without changing anything, and is as good an answer as a change. U takes back the last change and ⇧U makes it again, as the buttons **Undo** and **Redo** do, and **Put back what was read** restores one place. A change is saved as it is made; the masthead says *Saved*, and says so plainly if it could not be. What is not saved yet is kept when you leave the document, the list of documents says so and says nothing of the checks of that document meanwhile, and the browser asks before the page is closed. Where the app's answer to a save is lost, nothing is called saved until the app has been asked what its file holds.
 
-What you put in place of something that was read is a **correction**: a text, a formula, a cell of a table, a table's caption (which holds the text written ahead of the table, and can hold figures), a row that was lost, or a finding you looked at and left as read. They are kept apart from the result, in `corrections.json`, which is described by [its JSON Schema](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/src/slm_ocr_app/corrections.schema.json) and [an example](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/src/slm_ocr_app/corrections.example.json). Each names its place and what was read there before. A place is a part, one of its blocks and, in a table, a row and a column, as the app shows them; a table's block with no row or column is its caption, corrected as a whole. A text with math in it is corrected in its source form. Boxes, the order and the types of parts cannot be corrected, and a caption that was not read cannot be added. The result file is never changed.
+What you put in place of something that was read is a **correction**: a text, a formula, a cell of a table, a table's caption (which holds the text written ahead of the table, and can hold figures), a row that was lost, or a finding you looked at and left as read. They are kept apart from the result, in `corrections.json`, which is described by [its JSON Schema](https://github.com/daharalabs/avikala/blob/main/clients/app/src/avikala_app/corrections.schema.json) and [an example](https://github.com/daharalabs/avikala/blob/main/clients/app/src/avikala_app/corrections.example.json). Each names its place and what was read there before. A place is a part, one of its blocks and, in a table, a row and a column, as the app shows them; a table's block with no row or column is its caption, corrected as a whole. A text with math in it is corrected in its source form. Boxes, the order and the types of parts cannot be corrected, and a caption that was not read cannot be added. The result file is never changed.
 
-They are kept in `SLM_OCR_APP_DIR`, or `~/.local/share/slm-ocr/app`, readable by you alone, in a folder for each document and, inside it, for each result, both named by the hash of their content. So a document that is read again has a new, empty file, and the old corrections stay beside the old result; of one that was not read to its end, what was read stands for the result. Where a second reading gives the same result to the letter, it is that result, and its corrections are there. A sample's corrections are kept there too, never in the sample's folder.
+They are kept in `AVIKALA_APP_DIR`, or `~/.local/share/avikala/app`, readable by you alone, in a folder for each document and, inside it, for each result, both named by the hash of their content. So a document that is read again has a new, empty file, and the old corrections stay beside the old result; of one that was not read to its end, what was read stands for the result. Where a second reading gives the same result to the letter, it is that result, and its corrections are there. A sample's corrections are kept there too, never in the sample's folder.
 
 A save replaces the whole file, and is on the disk before the app answers, so ending the app loses nothing that was answered as saved. If the disk takes the new file and then cannot confirm its folder, the change is in the file and is answered as saved, and the terminal says that it may not survive a power cut. Two windows on one document cannot overwrite each other: a save from one that did not see the latest is refused, with what is kept, and you are asked what to keep. What that came to stays on the screen until you close it, with each change of yours that was not kept. A save that is under way while its document is deleted is refused, and nothing is made anew for it.
 
@@ -161,7 +173,7 @@ Measured on an Apple M6 with macOS 27.3.1, Python 3.12.16 and Pillow 13.0.0, the
 
 ## What leaves your computer
 
-The one host the app contacts is the engine. As the page opens it asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect; to read a document it asks which models the engine serves and sends it pictures of the document's parts, or of its pages where a page is read whole. The headers of `SLM_OCR_ENGINE_HEADERS`, which can hold a secret, go only to an engine that you named, and only the server and the process that reads hold them: where you named none, whatever listens at the default address gets no header, and the app says in one line that they are not sent. The page loads nothing from anywhere but the app: the typefaces and the two libraries it uses are part of the package. It checks for no update and sends no usage figures.
+The one host the app contacts is the engine. As the page opens it asks the engine's `/health` whether it is ready, without any proxy of the environment and without following a redirect; to read a document it asks which models the engine serves and sends it pictures of the document's parts, or of its pages where a page is read whole. The headers of `AVIKALA_ENGINE_HEADERS`, which can hold a secret, go only to an engine that you named, and only the server and the process that reads hold them: where you named none, whatever listens at the default address gets no header, and the app says in one line that they are not sent. The page loads nothing from anywhere but the app: the typefaces and the two libraries it uses are part of the package. It checks for no update and sends no usage figures.
 
 An engine that is not on your computer, by `localhost` or a loopback address, is refused unless you give `--remote-engine`, and then the page names it all the time, beside each document it reads, can read again or has read: pictures of its regions go there. Where a document was read by another engine before, both are named. A document opened with its result, and a sample, are not read, and nothing of them goes anywhere. The start page asks such an engine whether it is ready once as it is opened, and does not ask again by itself, since each request can start a machine that was stopped to save money; opening a document or a sample asks it nothing, and a reading asks before it begins.
 
@@ -188,14 +200,14 @@ The server never decodes a document. That is done in processes of their own: one
 
 ## Changing it
 
-The files in `clients/app/src/slm_ocr_app/web/` are the files the browser runs: plain JavaScript modules and CSS, with no build step. Their types are written as JSDoc.
+The files in `clients/app/src/avikala_app/web/` are the files the browser runs: plain JavaScript modules and CSS, with no build step. Their types are written as JSDoc.
 
 - `just check-app` checks types (TypeScript), format and lint (Biome) and runs Node's tests. It needs [Node.js](https://nodejs.org/) 22 or later.
-- `just app-browsers` downloads the browsers for the tests, and `just test-app` runs all of the app's tests, in Chromium, WebKit and Firefox. `SLM_OCR_APP_BROWSERS` names fewer. Those that read documents use the layout model's weights and are skipped without them; the engine is always a stand-in. `just test-app-loopback` reads one in a network namespace with only a loopback interface, on Linux. Screenshots of each state, in both themes and at three widths, the browser's traces and a drawing of any box that does not fit are written to `clients/app/test-results/`. The accessibility check there uses [axe-core](https://github.com/dequelabs/axe-core) (MPL-2.0, unmodified, in tests only), which `just check-app` installs.
-- The shapes of the interface are the models of `slm_ocr_app.shapes`; the browser's types of them are in `web/types.js`, and the sample recordings are held to both. A recording is a folder with `document.json`, `pages/1.json` and so on, and a picture beside each page.
-- `vendor/` and `fonts/` hold files of the packages that [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) names, byte for byte. To take a new version, change it in `package.json`, run `npm install --ignore-scripts` in `clients/app/`, copy the files again and update `NOTICE`; a test fails until they agree.
+- `just app-browsers` downloads the browsers for the tests, and `just test-app` runs all of the app's tests, in Chromium, WebKit and Firefox. `AVIKALA_APP_BROWSERS` names fewer. Those that read documents use the layout model's weights and are skipped without them; the engine is always a stand-in. `just test-app-loopback` reads one in a network namespace with only a loopback interface, on Linux. Screenshots of each state, in both themes and at three widths, the browser's traces and a drawing of any box that does not fit are written to `clients/app/test-results/`. The accessibility check there uses [axe-core](https://github.com/dequelabs/axe-core) (MPL-2.0, unmodified, in tests only), which `just check-app` installs.
+- The shapes of the interface are the models of `avikala_app.shapes`; the browser's types of them are in `web/types.js`, and the sample recordings are held to both. A recording is a folder with `document.json`, `pages/1.json` and so on, and a picture beside each page.
+- `vendor/` and `fonts/` hold files of the packages that [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE) names, byte for byte. To take a new version, change it in `package.json`, run `npm install --ignore-scripts` in `clients/app/`, copy the files again and update `NOTICE`; a test fails until they agree.
 
-The design and its words are in [`DESIGN.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/DESIGN.md).
+The design and its words are in [`DESIGN.md`](https://github.com/daharalabs/avikala/blob/main/clients/app/DESIGN.md).
 
 ## What it will not do
 

@@ -4,8 +4,8 @@ from typing import Literal
 
 import pytest
 
-from slm_ocr_bench.blind import count
-from slm_ocr_bench.blind.materials import Side
+from avikala_bench.blind import count
+from avikala_bench.blind.materials import Side
 
 
 def _fault(

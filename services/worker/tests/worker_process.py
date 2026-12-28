@@ -1,12 +1,12 @@
-"""``slm-ocr-worker`` with a ``Parser`` of the tests' own, for a test that sends
+"""``avikala-worker`` with a ``Parser`` of the tests' own, for a test that sends
 it signals: each attempt takes ``TEST_ATTEMPT_SECONDS`` and succeeds."""
 
 import asyncio
 import os
 import sys
 
-from slm_ocr_worker import cli
-from slm_ocr_worker.parsing import Attempt, Parsed
+from avikala_worker import cli
+from avikala_worker.parsing import Attempt, Parsed
 
 
 class _Slow:

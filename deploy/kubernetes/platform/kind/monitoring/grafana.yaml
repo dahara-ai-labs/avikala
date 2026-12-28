@@ -100,9 +100,9 @@ spec:
             name: grafana-provisioning
             items:
               - key: datasources.yaml
-                path: datasources/slm-ocr.yaml
+                path: datasources/avikala.yaml
               - key: dashboards.yaml
-                path: dashboards/slm-ocr.yaml
+                path: dashboards/avikala.yaml
         - name: dashboards
           configMap:
             name: grafana-dashboards

@@ -1,8 +1,14 @@
-# slm-ocr-pipeline
+# Avikala
 
 A self-hosted service that turns documents into Markdown and structured elements using small open-weight models, built to be measured: every quality, speed and cost figure it reports is reproducible.
 
 ## Language
+
+### The product
+
+**Avikala**:
+The product and its repository: Sanskrit अविकल, whole, with nothing missing. Prose says Avikala; code, commands and packages say `avikala` (ADR 0014).
+_Avoid_: `slm-ocr`, the former name
 
 ### What flows through the system
 

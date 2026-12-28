@@ -20,7 +20,7 @@ from modal_target import REPOSITORY, load_export
 
 def main() -> int:
     arguments = sys.argv[1:]
-    with tempfile.TemporaryDirectory(prefix="slm-ocr-export-") as directory:
+    with tempfile.TemporaryDirectory(prefix="avikala-export-") as directory:
         if "--dry-run" not in arguments:
             try:
                 load_export(REPOSITORY, Path(directory) / "export")
@@ -32,7 +32,7 @@ def main() -> int:
                 )
                 return 1
 
-        from slm_ocr_modal import engine_session
+        from avikala_modal import engine_session
 
         return engine_session.main(
             arguments, os.environ, sys.stdout, repository=REPOSITORY

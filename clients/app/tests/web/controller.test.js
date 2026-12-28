@@ -12,9 +12,9 @@ globalThis.document = /** @type {Document} */ (
   })
 );
 const { correcting } = await import(
-  "../../src/slm_ocr_app/web/corrections/controller.js"
+  "../../src/avikala_app/web/corrections/controller.js"
 );
-const { forget } = await import("../../src/slm_ocr_app/web/corrections/held.js");
+const { forget } = await import("../../src/avikala_app/web/corrections/held.js");
 
 const ELEMENT = {
   id: "q",

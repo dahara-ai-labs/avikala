@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from slm_ocr.pipeline.layout import LayoutConfig, Region, postprocess
+from avikala.pipeline.layout import LayoutConfig, Region, postprocess
 
 PAGE = (1000, 1000)
 PORTRAIT = (500, 1000)

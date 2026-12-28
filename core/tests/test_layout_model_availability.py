@@ -18,7 +18,7 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 def run_layout_model_tests_without_the_weights(
     models_dir: Path, require: str
 ) -> subprocess.CompletedProcess[str]:
-    environment = {**os.environ, "SLM_OCR_MODELS_DIR": str(models_dir)}
+    environment = {**os.environ, "AVIKALA_MODELS_DIR": str(models_dir)}
     environment[REQUIRE_LAYOUT_MODEL_VARIABLE] = require
     # Options meant for the outer run.
     environment.pop("PYTEST_ADDOPTS", None)
@@ -52,6 +52,6 @@ def test_without_the_weights_the_layout_model_tests_say_how_to_get_them(
     run = run_layout_model_tests_without_the_weights(tmp_path, require)
 
     assert run.returncode == exit_code, run.stdout
-    assert "slm-ocr models fetch" in run.stdout
+    assert "avikala models fetch" in run.stdout
     assert outcome in run.stdout
     assert " passed" not in run.stdout

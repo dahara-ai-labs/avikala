@@ -27,13 +27,13 @@ globalThis.document = /** @type {Document} */ (
   })
 );
 const { correcting } = await import(
-  "../../src/slm_ocr_app/web/corrections/controller.js"
+  "../../src/avikala_app/web/corrections/controller.js"
 );
 const { forget, forgetDeleted, noteOf, notSaved } = await import(
-  "../../src/slm_ocr_app/web/corrections/held.js"
+  "../../src/avikala_app/web/corrections/held.js"
 );
-const { placeIn } = await import("../../src/slm_ocr_app/web/table/grid.js");
-const { listedWords, verdict } = await import("../../src/slm_ocr_app/web/state.js");
+const { placeIn } = await import("../../src/avikala_app/web/table/grid.js");
+const { listedWords, verdict } = await import("../../src/avikala_app/web/state.js");
 
 // --- The document: a table with cells that span, a text, and marks on them ---
 

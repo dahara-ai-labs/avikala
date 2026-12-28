@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from slm_kube.manifests import Object
+from avikala_kube.manifests import Object
 
 _NAMESPACE_LABEL = "kubernetes.io/metadata.name"
 

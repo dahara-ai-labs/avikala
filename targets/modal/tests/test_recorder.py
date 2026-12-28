@@ -27,10 +27,10 @@ import httpx
 import modal
 import pytest
 
+from avikala_modal import cold_start
+from avikala_modal.target import recorder
 from engine_server_support import Answer, Asked, engine_server
 from parse_program_support import answers_with_the_example
-from slm_ocr_modal import cold_start
-from slm_ocr_modal.target import recorder
 
 ROOT = Path(__file__).resolve().parents[3]
 DOCUMENT = ROOT / "contracts/examples/documents/two-page-text.pdf"
@@ -287,10 +287,10 @@ def local_server(tmp_path: Path, wrapper: Wrapper) -> Generator[str]:
         environment = dict(os.environ)
         environment |= {
             "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}",
-            "SLM_OCR_ENGINE_URL": engine.base_url,
+            "AVIKALA_ENGINE_URL": engine.base_url,
         }
         server = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "slm_ocr_modal.target.local", "--port", str(port)],
+            [sys.executable, "-m", "avikala_modal.target.local", "--port", str(port)],
             env=environment,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -358,7 +358,7 @@ def test_against_the_local_server_it_writes_every_point_of_an_end_to_end_run(
     ]
     assert chain == sorted(chain)
     assert path == repository / "results/cold-start" / cold_start.place(file)
-    assert file.app == "slm-ocr-target"
+    assert file.app == "avikala-target"
     assert file.commit == head(repository)
     assert (file.engine.name, file.engine.version) == ("vllm-glm-ocr", "0.35.0")
     images = file.images
@@ -372,13 +372,13 @@ def test_against_the_local_server_it_writes_every_point_of_an_end_to_end_run(
     assert (file.gpu, file.compile_cache) == ("NVIDIA L4", "filled")
     assert file.command.startswith("just modal-target-cold-start '<base-url>' ")
     assert "--timeline-dict a-timeline" in file.command
-    assert counts.asked == ["slm-ocr-target"]
+    assert counts.asked == ["avikala-target"]
     # Once before the run and once after it.
     assert wrapper.names == ["a-timeline", "a-timeline"]
     for unwanted in (url, "127.0.0.1", PLANTED, PLANTED_ID, "Modal-", str(tmp_path)):
         assert unwanted not in text, unwanted
         assert unwanted not in output.out + output.err, unwanted
-    assert "results/cold-start/slm-ocr-target/" in output.out
+    assert "results/cold-start/avikala-target/" in output.out
 
 
 def test_the_headers_of_the_variable_go_with_every_request(
@@ -742,13 +742,13 @@ def test_modal_counts_the_containers_of_every_function_of_the_app() -> None:
         return app
 
     containers = recorder.ModalContainers(
-        "slm-ocr-target",
+        "avikala-target",
         lookup=lookup,
         function=stats_of({"api": 1, "parse": 0, "sweep": 2}),
     )
 
     assert containers.running() == {"api": 1, "parse": 0, "sweep": 2}
-    assert looked_up == ["slm-ocr-target"]
+    assert looked_up == ["avikala-target"]
     # As the app is now, not as it was when it was looked up.
     assert app.refreshed == [True]
 
@@ -756,7 +756,7 @@ def test_modal_counts_the_containers_of_every_function_of_the_app() -> None:
 @pytest.mark.parametrize("app", [modal_app([]), modal_app(["api"], servers=["engine"])])
 def test_modal_counts_nothing_of_an_app_it_cannot_count_in_full(app: Any) -> None:
     containers = recorder.ModalContainers(
-        "slm-ocr-target", lookup=lambda name: app, function=stats_of({"api": 0})
+        "avikala-target", lookup=lambda name: app, function=stats_of({"api": 0})
     )
 
     with pytest.raises(recorder.RecorderError, match="cannot be counted"):
@@ -796,16 +796,16 @@ def test_the_entry_of_the_engine_is_read_as_the_wrapper_writes_it() -> None:
     named: list[str] = []
     timeline = stand_in_dict(entries, named)
 
-    assert timeline("slm-ocr-cold-start", "vllm-glm-ocr")() == {
+    assert timeline("avikala-cold-start", "vllm-glm-ocr")() == {
         "container_started": datetime(2027, 1, 5, 10, 0, 20, 1, tzinfo=UTC),
         "engine_process_started": datetime(2027, 1, 5, 10, 0, 21, tzinfo=UTC),
         "weights_loaded": datetime(2027, 1, 5, 10, 1, 30, 500_000, tzinfo=UTC),
         "engine_ready": datetime(2027, 1, 5, 10, 2, tzinfo=UTC),
     }
-    assert timeline("slm-ocr-cold-start", "sglang-glm-ocr")() == {}
+    assert timeline("avikala-cold-start", "sglang-glm-ocr")() == {}
     # An engine that has written nothing yet.
-    assert timeline("slm-ocr-cold-start", "vllm-qwen3.5-4b")() == {}
-    assert set(named) == {"slm-ocr-cold-start"}
+    assert timeline("avikala-cold-start", "vllm-qwen3.5-4b")() == {}
+    assert set(named) == {"avikala-cold-start"}
 
 
 def of(**points: object) -> dict[str, object]:
@@ -954,10 +954,10 @@ def test_every_image_of_an_end_to_end_run_has_to_be_given(
 # server at a closed port (conftest), so it gets as far as the network would.
 _OFFLINE = """
 import modal
-from slm_ocr_modal.target import recorder
+from avikala_modal.target import recorder
 
 for call in (
-    recorder.ModalContainers("slm-ocr-target").running,
+    recorder.ModalContainers("avikala-target").running,
     recorder.modal_dict_timeline("a-timeline", "vllm-glm-ocr"),
 ):
     try:

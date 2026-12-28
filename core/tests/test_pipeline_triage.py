@@ -1,18 +1,18 @@
-"""Page triage: ``slm_ocr.pipeline.triage``."""
+"""Page triage: ``avikala.pipeline.triage``."""
 
 import time
 from pathlib import Path
 
 import pytest
 
-from document_verdicts import ACCEPTED_FIXTURES
-from slm_ocr.pipeline.documents import Document, DocumentPage, open_document
-from slm_ocr.pipeline.triage import (
+from avikala.pipeline.documents import Document, DocumentPage, open_document
+from avikala.pipeline.triage import (
     PageTriage,
     RecogniseEveryPage,
     Triage,
     TriageDecision,
 )
+from document_verdicts import ACCEPTED_FIXTURES
 
 DOCUMENTS = Path(__file__).resolve().parent / "documents"
 

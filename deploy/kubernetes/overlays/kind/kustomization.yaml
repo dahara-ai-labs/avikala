@@ -2,7 +2,7 @@
 # writes the files of secrets/, which git ignores (C98).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: slm-ocr
+namespace: avikala
 resources:
   - namespace.yaml
   - ../../base
@@ -77,7 +77,7 @@ patches:
 replacements:
   - source:
       kind: Namespace
-      name: slm-ocr
+      name: avikala
       fieldPath: metadata.name
     targets:
       - select:
@@ -114,14 +114,14 @@ configMapGenerator:
       - API_MAX_CHECKS=2
     options:
       annotations:
-        slm-ocr.dev/api-replicas: "1"
+        avikala.dev/api-replicas: "1"
   - name: worker-config
     behavior: merge
     literals:
       - WORKER_MAX_RESULT_BYTES=2097152
       # As contract-api's workers, so that the contract suite's PDF of 500 pages
       # ends at once (C91).
-      - SLM_OCR_MAX_PAGES=10
+      - AVIKALA_MAX_PAGES=10
       # So that the tests can make a hand-back happen with jobs of seconds (C100).
       - WORKER_SHUTDOWN_TIMEOUT=5
 secretGenerator:

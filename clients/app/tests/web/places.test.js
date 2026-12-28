@@ -13,7 +13,7 @@ import {
   move,
   placeIn,
   windowed,
-} from "../../src/slm_ocr_app/web/table/grid.js";
+} from "../../src/avikala_app/web/table/grid.js";
 import { between, chance, madeTable } from "./tables_support.js";
 
 const SEEDS = Array.from({ length: 400 }, (_, at) => at + 1);

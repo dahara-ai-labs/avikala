@@ -23,8 +23,8 @@ pytest.importorskip(
     "termios", reason="document processes are started and ended by POSIX means"
 )
 
-from slm_ocr_app import processes
-from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, serve
+from avikala_app import processes
+from avikala_app.processes import DocumentProcess, DocumentProcessError, serve
 
 _STANDIN = [sys.executable, str(Path(__file__).with_name("standin_process.py"))]
 _RAW = [sys.executable, str(Path(__file__).with_name("standin_raw.py"))]
@@ -370,7 +370,7 @@ def test_a_process_that_has_used_half_its_cpu_time_is_replaced() -> None:
 def test_the_process_is_given_no_secret_and_no_telemetry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Secret: canary")
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", "Modal-Secret: canary")
     monkeypatch.setenv("SOME_API_KEY", "canary")
     monkeypatch.setenv("HTTPS_PROXY", "http://canary:canary@proxy:1")
     monkeypatch.delenv("ORT_DISABLE_TELEMETRY", raising=False)
@@ -404,7 +404,7 @@ def test_the_process_ends_when_the_server_is_killed(do: str) -> None:
             sys.executable,
             "-c",
             f"import asyncio, sys\ndo = {do!r}\n"
-            "from slm_ocr_app.processes import DocumentProcess\n"
+            "from avikala_app.processes import DocumentProcess\n"
             "async def main():\n"
             f"    process = DocumentProcess({_STANDIN!r}, time_limit=600)\n"
             "    first = await process.ask({'do': 'echo'}, document='one')\n"

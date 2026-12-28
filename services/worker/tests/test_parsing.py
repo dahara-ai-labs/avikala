@@ -2,7 +2,7 @@
 
 from typing import get_args
 
-from slm_ocr_worker.parsing import Attempt
+from avikala_worker.parsing import Attempt
 
 
 def test_an_attempt_ends_in_one_of_the_ways_the_breakdown_names() -> None:

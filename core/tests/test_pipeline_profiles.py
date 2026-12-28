@@ -6,10 +6,10 @@ from importlib import resources
 import pytest
 from pydantic import ValidationError
 
-from slm_ocr.pipeline.profiles import load_profile, parse_profile, profile_names
-from slm_ocr.pipeline.recognition import RecognitionConfig
+from avikala.pipeline.profiles import load_profile, parse_profile, profile_names
+from avikala.pipeline.recognition import RecognitionConfig
 
-SHIPPED = resources.files("slm_ocr.pipeline") / "recogniser_profiles"
+SHIPPED = resources.files("avikala.pipeline") / "recogniser_profiles"
 
 
 SHIPPED_NAMES = ["glm-ocr", "paddleocr-vl-1.8", "qwen3.5-4b"]

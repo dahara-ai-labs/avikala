@@ -4,7 +4,7 @@ local delivery, which runs the body of ``parse`` in the server's process. CI's
 simulator as its engine.
 
 Here the engine is a stand-in that only answers that it is ready, and the parse
-program is a stand-in too, found on ``PATH`` in place of ``slm-ocr-parse-job``,
+program is a stand-in too, found on ``PATH`` in place of ``avikala-parse-job``,
 so that no weights are needed."""
 
 import asyncio
@@ -26,19 +26,19 @@ import pytest
 import uvicorn
 from starlette.applications import Starlette
 
-from engine_server_support import Answer, Asked, engine_server
-from parse_program_support import EXAMPLE, answers_with_the_example, program
-from slm_ocr_contract.suite.checks import check_response
-from slm_ocr_contract.suite.documents import (
+from avikala_contract.suite.checks import check_response
+from avikala_contract.suite.documents import (
     MULTIPART,
     document_part,
     multipart,
     pdf_of_pages,
 )
-from slm_ocr_modal.target import local
-from slm_ocr_modal.target.delivery import LocalDelivery
+from avikala_modal.target import local
+from avikala_modal.target.delivery import LocalDelivery
+from engine_server_support import Answer, Asked, engine_server
+from parse_program_support import EXAMPLE, answers_with_the_example, program
 
-_ENGINE_VARIABLES = ("SLM_OCR_ENGINE_URL", "SLM_OCR_MODEL", "SLM_OCR_PROFILE")
+_ENGINE_VARIABLES = ("AVIKALA_ENGINE_URL", "AVIKALA_MODEL", "AVIKALA_PROFILE")
 
 On = Callable[[Starlette], None]
 
@@ -69,7 +69,7 @@ def programs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: str) -> Pa
     directory = tmp_path / "bin"
     directory.mkdir()
     monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("SLM_OCR_ENGINE_URL", engine)
+    monkeypatch.setenv("AVIKALA_ENGINE_URL", engine)
     return directory
 
 
@@ -136,9 +136,9 @@ def test_a_document_is_parsed_by_the_parse_process(
     monkeypatch: pytest.MonkeyPatch, programs: Path, engine: str
 ) -> None:
     seen = answers_with_the_example(programs)
-    monkeypatch.setenv("SLM_OCR_TARGET_PAGE_LIMIT", "10")
-    monkeypatch.setenv("SLM_OCR_MAX_PAGES", "7")
-    monkeypatch.delenv("SLM_OCR_MODEL", raising=False)
+    monkeypatch.setenv("AVIKALA_TARGET_PAGE_LIMIT", "10")
+    monkeypatch.setenv("AVIKALA_MAX_PAGES", "7")
+    monkeypatch.delenv("AVIKALA_MODEL", raising=False)
 
     accepted, job, result = answers(monkeypatch, pdf_of_pages(1))
 
@@ -149,21 +149,21 @@ def test_a_document_is_parsed_by_the_parse_process(
     )
     environment = json.loads(seen.read_text())
     # The target's page limit is the parse's.
-    assert environment["SLM_OCR_MAX_PAGES"] == "10"
-    assert environment["SLM_OCR_ENGINE_URL"] == engine
-    assert environment["SLM_OCR_MODEL"] == "test/recogniser"
-    assert environment["SLM_OCR_PROFILE"] == "glm-ocr"
+    assert environment["AVIKALA_MAX_PAGES"] == "10"
+    assert environment["AVIKALA_ENGINE_URL"] == engine
+    assert environment["AVIKALA_MODEL"] == "test/recogniser"
+    assert environment["AVIKALA_PROFILE"] == "glm-ocr"
 
 
 def test_the_engine_settings_given_are_the_parse_s(
     monkeypatch: pytest.MonkeyPatch, programs: Path
 ) -> None:
     seen = answers_with_the_example(programs)
-    monkeypatch.setenv("SLM_OCR_MODEL", "another/recogniser")
+    monkeypatch.setenv("AVIKALA_MODEL", "another/recogniser")
 
     answers(monkeypatch, pdf_of_pages(1))
 
-    assert json.loads(seen.read_text())["SLM_OCR_MODEL"] == "another/recogniser"
+    assert json.loads(seen.read_text())["AVIKALA_MODEL"] == "another/recogniser"
 
 
 async def never_run(job_id: str) -> None:
@@ -205,7 +205,7 @@ def test_without_engine_settings_the_engine_is_the_simulator(
 def test_the_parse_ends_at_the_deadline_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_TARGET_STOP_AT", "9999-01-01T00:00:00Z")
+    monkeypatch.setenv("AVIKALA_TARGET_STOP_AT", "9999-01-01T00:00:00Z")
 
     [(_, stop_at)] = what_the_delivery_is_given(monkeypatch)
 
@@ -215,7 +215,7 @@ def test_the_parse_ends_at_the_deadline_too(
 def test_the_targets_settings_are_read_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_TARGET_PAGE_LIMIT", "2")
+    monkeypatch.setenv("AVIKALA_TARGET_PAGE_LIMIT", "2")
 
     (refused,) = answers(monkeypatch, pdf_of_pages(3))
 
@@ -230,7 +230,7 @@ def test_the_deadline_is_judged_by_the_clock(
     monkeypatch: pytest.MonkeyPatch, programs: Path, stop_at: str, status: int
 ) -> None:
     answers_with_the_example(programs)
-    monkeypatch.setenv("SLM_OCR_TARGET_STOP_AT", stop_at)
+    monkeypatch.setenv("AVIKALA_TARGET_STOP_AT", stop_at)
 
     accepted = answers(monkeypatch, pdf_of_pages(1))[0]
 
@@ -252,9 +252,9 @@ def test_it_runs_as_a_program(
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
-        ("SLM_OCR_TARGET_PAGE_LIMIT", "none"),
-        ("SLM_OCR_ENGINE_URL", "not a URL"),
-        ("SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS", "Authorization: planted"),
+        ("AVIKALA_TARGET_PAGE_LIMIT", "none"),
+        ("AVIKALA_ENGINE_URL", "not a URL"),
+        ("AVIKALA_TARGET_EXTRA_ENGINE_HEADERS", "Authorization: planted"),
     ],
 )
 def test_a_setting_that_cannot_be_used_is_refused_by_its_name(
@@ -422,7 +422,7 @@ def test_no_parse_process_outlives_the_server(programs: Path, name: str) -> None
     )
     port = a_free_port()
     server = subprocess.Popen(  # noqa: S603 - this interpreter and a port
-        [sys.executable, "-m", "slm_ocr_modal.target.local", f"--port={port}"],
+        [sys.executable, "-m", "avikala_modal.target.local", f"--port={port}"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

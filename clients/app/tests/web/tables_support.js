@@ -26,7 +26,7 @@ export function madeTable(next) {
   const columns = between(next, 1, 5);
   const headings = between(next, 0, Math.min(2, rows - 1));
   const taken = new Set();
-  /** @type {import("../../src/slm_ocr_app/web/types.js").Cell[]} */
+  /** @type {import("../../src/avikala_app/web/types.js").Cell[]} */
   const cells = [];
   for (let row = 1; row <= rows; row += 1) {
     for (let column = 1; column <= columns; column += 1) {

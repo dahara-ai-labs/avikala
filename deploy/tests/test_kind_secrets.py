@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.x509.verification import PolicyBuilder, Store
 
-from slm_kube import kind_secrets
+from avikala_kube import kind_secrets
 
 DEPLOY = Path(__file__).resolve().parents[1]
 
@@ -80,7 +80,7 @@ def test_kind_deploy_without_the_files_names_kind_secrets(tmp_path: Path) -> Non
         ),
     )
     ran = subprocess.run(
-        [sys.executable, "-m", "slm_kube", "deploy"],
+        [sys.executable, "-m", "avikala_kube", "deploy"],
         cwd=copy,
         capture_output=True,
         text=True,
@@ -100,7 +100,7 @@ def _certificate(directory: Path, name: str) -> x509.Certificate:
     return x509.load_pem_x509_certificate((directory / name).read_bytes())
 
 
-@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "api.slm-ocr.test"])
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "api.avikala.test"])
 def test_the_gateways_certificate_is_trusted_through_its_authority(
     tmp_path: Path, host: str
 ) -> None:
@@ -157,6 +157,20 @@ def test_the_certificate_is_kept_until_30_days_before_it_expires(
     )
 
 
+def test_a_certificate_for_other_names_is_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As one kept from before the gateway was given another name."""
+    with monkeypatch.context() as before:
+        before.setattr(kind_secrets, "_NAMES", ("localhost", "api.earlier.test"))
+        kind_secrets.write(tmp_path)
+
+    assert "api.avikala.test" in (kind_secrets.problem(tmp_path) or "")
+    kind_secrets.write(tmp_path)
+
+    assert kind_secrets.problem(tmp_path) is None
+
+
 @pytest.mark.parametrize(
     "name", ["gateway-ca.crt", "gateway-tls.crt", "gateway-tls.key"]
 )
@@ -196,7 +210,7 @@ def test_each_test_client_of_the_gateway_has_a_key_of_its_own(tmp_path: Path) ->
     kind_secrets.write(tmp_path)
     keys = [kind_secrets.api_key(client, tmp_path) for client in _CLIENTS]
     for key in keys:
-        assert re.fullmatch(r"slmocr_[A-Za-z0-9_-]{43}", key), "not a key"
+        assert re.fullmatch(r"avikala_[A-Za-z0-9_-]{43}", key), "not a key"
     assert len(set(keys)) == 3
     kind_secrets.write(tmp_path)
     assert [kind_secrets.api_key(c, tmp_path) for c in _CLIENTS] == keys

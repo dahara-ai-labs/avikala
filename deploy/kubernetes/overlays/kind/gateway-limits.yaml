@@ -5,21 +5,21 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
-  name: slm-ocr
+  name: avikala
 spec:
   rateLimit:
     local:
       rules:
         - clientSelectors:
             - headers:
-                - name: x-slm-ocr-client
+                - name: x-avikala-client
                   type: Distinct
           limit:
             requests: 600
             unit: Minute
         - clientSelectors:
             - headers:
-                - name: x-slm-ocr-client
+                - name: x-avikala-client
                   type: Distinct
               methods:
                 - value: POST
@@ -28,7 +28,7 @@ spec:
             unit: Minute
         - clientSelectors:
             - headers:
-                - name: x-slm-ocr-client
+                - name: x-avikala-client
                   type: Exact
                   value: limit-test
           limit:

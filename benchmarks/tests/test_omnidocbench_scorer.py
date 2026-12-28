@@ -17,13 +17,13 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala_bench import omnidocbench
+from avikala_bench.omnidocbench_scorer import COMMIT, Answer, EnvironmentScorer
+from avikala_bench.pages import RunDirectory
+from avikala_bench.results import ResultFile
 from conftest import SCHEMA_PATH
 from omnidocbench_support import FIXTURE, ground_truth, perfect_predictions
 from simulator_support import MODEL, Simulator, running_simulator, send
-from slm_ocr_bench import omnidocbench
-from slm_ocr_bench.omnidocbench_scorer import COMMIT, Answer, EnvironmentScorer
-from slm_ocr_bench.pages import RunDirectory
-from slm_ocr_bench.results import ResultFile
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -153,7 +153,7 @@ def _run(
     code = omnidocbench.run(
         omnidocbench.Arguments(
             engine=engine,
-            command="slm-ocr-bench omnidocbench --no-cdm",
+            command="avikala-bench omnidocbench --no-cdm",
             run_id="fixture",
             runs=tmp_path / "runs",
             cdm=False,
@@ -161,9 +161,9 @@ def _run(
         ),
         environ={
             **os.environ,
-            "SLM_OCR_ENGINE_URL": url,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": url,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_PROFILE": "glm-ocr",
             **(environ or {}),
         },
         repository=tmp_path / "repository",
@@ -175,7 +175,7 @@ def _run(
 
 
 def _result(tmp_path: Path) -> ResultFile:
-    (path,) = tmp_path.glob("runs/fixture/results/omnidocbench/slm-ocr/*.json")
+    (path,) = tmp_path.glob("runs/fixture/results/omnidocbench/avikala/*.json")
     text = path.read_text("utf-8")
     _SCHEMA.validate(json.loads(text))
     return ResultFile.model_validate_json(text)
@@ -189,7 +189,7 @@ def test_a_run_against_the_simulator_writes_a_valid_result_file(
 ) -> None:
     _repository(tmp_path)
     # The simulator echoes each crop, so the token limit is far above any echo.
-    environ = {"SLM_OCR_MAX_TOKENS": "1000000"}
+    environ = {"AVIKALA_MAX_TOKENS": "1000000"}
 
     code, said = _run(tmp_path, simulator.url, environ=environ, dataset=FIXTURE)
 
@@ -238,7 +238,7 @@ def test_a_run_whose_simulator_dies_leaves_no_failure_behind(
     _repository(tmp_path)
     dataset = _many_pages(tmp_path, 6)
     # A single stage, one request a page, so that each page takes a second.
-    environ = {"SLM_OCR_SHAPE": "single-stage", "SLM_OCR_MAX_TOKENS": "1000000"}
+    environ = {"AVIKALA_SHAPE": "single-stage", "AVIKALA_MAX_TOKENS": "1000000"}
     run = RunDirectory(tmp_path / "runs" / "fixture")
 
     with running_simulator() as simulator:

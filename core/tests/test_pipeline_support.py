@@ -8,16 +8,15 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from pipeline_support import RecogniserCall, ScriptedRecogniser, StandInLayout
-from slm_ocr.pipeline.documents import (
+from avikala.pipeline.documents import (
     Document,
     DocumentPage,
     PageImage,
     SourceKind,
     open_document,
 )
-from slm_ocr.pipeline.layout import LayoutDetector, Region
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.layout import LayoutDetector, Region
+from avikala.pipeline.recognition import (
     RecognisedText,
     Recogniser,
     Recognition,
@@ -25,8 +24,9 @@ from slm_ocr.pipeline.recognition import (
     RecognitionKind,
     RegionRef,
 )
-from slm_ocr.pipeline.triage import PageTriage, Triage, TriageDecision, TriageSignals
-from slm_ocr.result import ElementType, PageUnit, TextFormat
+from avikala.pipeline.triage import PageTriage, Triage, TriageDecision, TriageSignals
+from avikala.result import ElementType, PageUnit, TextFormat
+from pipeline_support import RecogniserCall, ScriptedRecogniser, StandInLayout
 
 DOCUMENTS = Path(__file__).resolve().parent / "documents"
 

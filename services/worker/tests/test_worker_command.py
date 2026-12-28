@@ -1,4 +1,4 @@
-"""``slm-ocr-worker`` with its **parse processes**, as it runs (tasks 8.2 and
+"""``avikala-worker`` with its **parse processes**, as it runs (tasks 8.2 and
 8.3): a job from the stream to its result, against the **simulator**, and a stop
 while a parse process runs, which has to end within the time a stop has."""
 
@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from avikala.result import Result
 from http_support import free_port, get, samples
 from loop_support import Engine
 from simulator_support import MODEL, Simulator
-from slm_ocr.result import Result
 from worker_support import (
     STREAM,
     Server,
@@ -36,24 +36,24 @@ pytestmark = pytest.mark.skipif(
 ROOT = Path(__file__).resolve().parents[3]
 TWO_PAGES = ROOT / "contracts/examples/documents/two-page-text.pdf"
 # The console script, beside the interpreter that runs the tests.
-WORKER = str(Path(sys.executable).with_name("slm-ocr-worker"))
+WORKER = str(Path(sys.executable).with_name("avikala-worker"))
 
 
 @contextmanager
 def worker(url: str, engine: str, **variables: str) -> Generator[subprocess.Popen[str]]:
-    """``slm-ocr-worker`` as a process of its own, with the engine at ``engine``."""
+    """``avikala-worker`` as a process of its own, with the engine at ``engine``."""
     others = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("WORKER_", "SLM_OCR_"))
+        if not name.startswith(("WORKER_", "AVIKALA_"))
     }
     process = subprocess.Popen(  # noqa: S603 - the project's own script
         [WORKER],
         env=others
         | {
-            "SLM_OCR_ENGINE_URL": engine,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": engine,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_PROFILE": "glm-ocr",
             "WORKER_REDIS_URL": url,
             "WORKER_LISTEN_ADDR": "127.0.0.1:0",
         }
@@ -99,7 +99,7 @@ def test_the_worker_parses_a_job_in_a_parse_process(
     with worker(
         valkey_url,
         simulator.url,
-        SLM_OCR_MAX_TOKENS="1000000",
+        AVIKALA_MAX_TOKENS="1000000",
         WORKER_LISTEN_ADDR=f"127.0.0.1:{port}",
     ) as process:
         wait_until(lambda: status(valkey) == "succeeded", "the job did not succeed")
@@ -123,12 +123,12 @@ def test_the_worker_parses_a_job_in_a_parse_process(
     for stage, seconds in report["seconds"].items():
         if stage != "total":
             of_stage = (("stage", stage),)
-            assert metrics[("slm_ocr_worker_stage_seconds_count", of_stage)] == 1
-            found = metrics[("slm_ocr_worker_stage_seconds_sum", of_stage)]
+            assert metrics[("avikala_worker_stage_seconds_count", of_stage)] == 1
+            found = metrics[("avikala_worker_stage_seconds_sum", of_stage)]
             assert found == pytest.approx(seconds)
-    assert metrics[("slm_ocr_worker_pages_total", ())] == 2
+    assert metrics[("avikala_worker_pages_total", ())] == 2
     assert (
-        metrics[("slm_ocr_worker_recognition_requests_total", ())]
+        metrics[("avikala_worker_recognition_requests_total", ())]
         == (report["recognition_requests"])
     )
 

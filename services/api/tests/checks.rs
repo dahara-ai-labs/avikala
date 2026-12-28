@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use avikala_api::checks::{CheckError, Checker, Refusal, Verdict};
+use avikala_api::config::Config;
+use avikala_api::problem::Problem;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use slm_ocr_api::checks::{CheckError, Checker, Refusal, Verdict};
-use slm_ocr_api::config::Config;
-use slm_ocr_api::problem::Problem;
 use support::documents::pdf_of_pages;
 use support::{real_checker, root, scratch};
 

@@ -10,8 +10,8 @@ globalThis.document = /** @type {Document} */ (
     createComment: () => ({}),
   })
 );
-const { beforeReading } = await import("../../src/slm_ocr_app/web/reading/acts.js");
-const { listedWords } = await import("../../src/slm_ocr_app/web/state.js");
+const { beforeReading } = await import("../../src/avikala_app/web/reading/acts.js");
+const { listedWords } = await import("../../src/avikala_app/web/state.js");
 
 const found = (more) => ({
   changes: 0,

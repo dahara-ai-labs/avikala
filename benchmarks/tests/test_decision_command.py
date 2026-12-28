@@ -1,4 +1,4 @@
-"""Tests of ``slm-ocr-bench decide``: choose on one part and freeze, work out
+"""Tests of ``avikala-bench decide``: choose on one part and freeze, work out
 the cut-off on the second, compare on the third, once."""
 
 import hashlib
@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from avikala_bench import cli
 from decision_support import (
     BUILD,
     MODEL_FILE,
@@ -21,7 +22,6 @@ from decision_support import (
 )
 from engine_server_support import Answer, Asked, EngineServer, engine_server
 from runner_support import head
-from slm_ocr_bench import cli
 
 FIXTURES = Path(__file__).parent / "fixtures" / "decisions"
 # The documents of the hand-made labels that each part holds: four lines to
@@ -322,7 +322,7 @@ def test_choose_gives_the_figures_of_the_choosing_part_alone(
     assert found["orders"] == [["title", "running header"]]
     assert (found["seed"], found["bootstrap_resamples"]) == (20261227, 10_000)
     assert found["commit"] == head(repository)
-    assert set(found["versions"]) == {"slm-ocr-bench", "numpy"}
+    assert set(found["versions"]) == {"avikala-bench", "numpy"}
     # The hardware the times were taken on, and never the machine's name (C362).
     assert {"architecture", "operating_system"} <= set(found["machine"])
     for written in bench.directory.iterdir():
@@ -835,7 +835,7 @@ def test_a_command_that_cannot_run_says_why(
 
     said = capsys.readouterr().err
     assert why in said
-    assert "slm-ocr-bench decide: error:" in said
+    assert "avikala-bench decide: error:" in said
     assert server.served == 0
 
 

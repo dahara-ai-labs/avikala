@@ -2,8 +2,8 @@
 
 import pytest
 
-from slm_ocr.pipeline.otsl import OtslError, otsl_to_html
-from slm_ocr.pipeline.table_grid import (
+from avikala.pipeline.otsl import OtslError, otsl_to_html
+from avikala.pipeline.table_grid import (
     MAX_CHARACTERS,
     MAX_COLUMNS,
     MAX_PLACES,
@@ -11,7 +11,7 @@ from slm_ocr.pipeline.table_grid import (
     Table,
     read_table,
 )
-from slm_ocr.result import TextFormat
+from avikala.result import TextFormat
 
 
 def grid(answer: str) -> Table:

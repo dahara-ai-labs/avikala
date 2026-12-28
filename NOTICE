@@ -1,4 +1,4 @@
-slm-ocr-pipeline
+Avikala
 Copyright 2026 Sourav Dhar
 
 This project is an independent, from-scratch re-implementation of the system
@@ -24,7 +24,7 @@ included here.
 
 ---
 
-Recogniser profiles (core/src/slm_ocr/pipeline/recogniser_profiles/):
+Recogniser profiles (core/src/avikala/pipeline/recogniser_profiles/):
 
   - glm-ocr.toml takes its prompts, its greedy decoding and its image sizes
     from the model card and configuration files of GLM-OCR, MIT License:
@@ -42,7 +42,7 @@ Recogniser profiles (core/src/slm_ocr/pipeline/recogniser_profiles/):
     the pictures it leaves unread from PaddleX 3.8.0, named below.
 
 The rule that resizes a crop to a recogniser's geometry (CropGeometry.resized
-in core/src/slm_ocr/pipeline/profiles.py) follows the approach of smart_resize
+in core/src/avikala/pipeline/profiles.py) follows the approach of smart_resize
 in the Qwen2-VL image processor of Hugging Face Transformers, Apache License,
 Version 2.0; the code is our own:
 
@@ -54,7 +54,7 @@ XlsxWriter, copyright John McNamara, BSD 2-Clause License:
 
     https://github.com/jmcnamara/XlsxWriter
 
-The package slm-ocr's `excel` extra installs it from PyPI (3.3.7 in uv.lock), to
+The package avikala's `excel` extra installs it from PyPI (3.3.7 in uv.lock), to
 write the Excel files of `--tables`; it is not included here, and the project's
 images do not carry it. It only writes, and needs no other package.
 
@@ -78,7 +78,7 @@ PaddleX 3.8.0, by PaddlePaddle, licensed under the Apache License, Version 2.0:
     https://github.com/PaddlePaddle/PaddleX
 
 The settings of the paddleocr-vl-1.8 recogniser profile named above follow its
-PaddleOCR-VL pipeline. core/src/slm_ocr/pipeline/otsl.py reads the OTSL tokens
+PaddleOCR-VL pipeline. core/src/avikala/pipeline/otsl.py reads the OTSL tokens
 and the merged cells as its paddlex/inference/pipelines/paddleocr_vl/utils.py
 does, but refuses what that pads or cuts. It is written anew; no source code is
 copied.
@@ -86,7 +86,7 @@ copied.
 ---
 
 PP-DocLayoutV3, the layout model, published by PaddlePaddle. The project uses
-the official ONNX export, not included here: `slm-ocr models fetch` downloads
+the official ONNX export, not included here: `avikala models fetch` downloads
 it.
 
     https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx
@@ -104,7 +104,7 @@ Version 2.0:
 
     https://github.com/zai-org/glm-ocr
 
-The layout post-processing in core/src/slm_ocr/pipeline/layout.py follows the
+The layout post-processing in core/src/avikala/pipeline/layout.py follows the
 rules and thresholds of its glmocr/utils/layout_postprocess_utils.py: the two
 duplicate thresholds, the limits on a page-sized image, and containment with
 pictures, charts and seals kept. It is written anew; no source code is copied.
@@ -116,7 +116,7 @@ included: its environment installs glmocr 0.1.5, by zai-org, Apache License,
 Version 2.0, with its dependencies, among them PyMuPDF, under the GNU Affero
 General Public License, version 3. It is run only to measure, and is never
 redistributed (the amendment of 2026-12-25 to docs/adr/0005).
-`slm-ocr-bench fetch glmocr-layout` downloads its layout model, not included
+`avikala-bench fetch glmocr-layout` downloads its layout model, not included
 here either:
 
     https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_safetensors
@@ -304,7 +304,7 @@ not publish.
     rust:1.100.1-slim-trixie at index digest
     sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e
 
-A build stage of the API's image only. The image keeps the compiled `slm-ocr-api`
+A build stage of the API's image only. The image keeps the compiled `avikala-api`
 alone, which links the Rust standard library (MIT License or Apache License,
 Version 2.0) and the crates of Cargo.lock, whose licences CI checks against
 deny.toml.
@@ -551,8 +551,8 @@ program, is under a Creative Commons licence.
 
 ---
 
-The local engine (core/src/slm_ocr/local), for reading documents on an
-Apple-silicon Mac. `slm-ocr setup` and `just mac-engine` download it and the
+The local engine (core/src/avikala/local), for reading documents on an
+Apple-silicon Mac. `avikala setup` and `just mac-engine` download it and the
 weights below; none of them is included in this repository or in the package.
 
 llama.cpp, by The ggml authors, MIT License: the official build for macOS on
@@ -626,7 +626,7 @@ treated as Apache-2.0, as the original is (above).
 The recognisers' weights that `just modal-weights` (targets/modal, docs/modal.md)
 downloads from their publishers onto a Modal Volume, for the engines below. None
 is included in this repository or redistributed by the project; each file's name,
-size and SHA-256 are in targets/modal/src/slm_ocr_modal/weights.py.
+size and SHA-256 are in targets/modal/src/avikala_modal/weights.py.
 
   - GLM-OCR, by zai-org, MIT License:
     https://huggingface.co/zai-org/GLM-OCR at revision
@@ -707,9 +707,9 @@ licences of the files inside their Python packages from those packages on PyPI.
 
 ---
 
-The benchmarks' datasets are not included in this repository. `slm-ocr-bench
+The benchmarks' datasets are not included in this repository. `avikala-bench
 fetch` downloads them, and the manifests in
-benchmarks/src/slm_ocr_bench/manifests/ list each file's name, size and SHA-256
+benchmarks/src/avikala_bench/manifests/ list each file's name, size and SHA-256
 as the Hugging Face Hub lists them.
 
 olmOCR-bench, by the Allen Institute for AI:
@@ -749,20 +749,20 @@ Redaction, in its regular cut and the cuts 35, 50 and 70:
     (https://github.com/jeremymickel/Redaction)
     from @fontsource/redaction, @fontsource/redaction-35,
     @fontsource/redaction-50 and @fontsource/redaction-70, version 6.0.0
-    clients/app/src/slm_ocr_app/web/fonts/LICENSE-Redaction.txt
+    clients/app/src/avikala_app/web/fonts/LICENSE-Redaction.txt
 
 Atkinson Hyperlegible Next, in the weights 400, 500 and 600:
 
     Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
     (https://github.com/googlefonts/atkinson-hyperlegible-next)
     from @fontsource/atkinson-hyperlegible-next, version 6.0.0
-    clients/app/src/slm_ocr_app/web/fonts/LICENSE-Atkinson-Hyperlegible-Next.txt
+    clients/app/src/avikala_app/web/fonts/LICENSE-Atkinson-Hyperlegible-Next.txt
 
 ---
 
 lit-html 3.3.3, by Google LLC, BSD 3-Clause License, in the app: the file
 lit-html.js of the npm package, byte for byte, with its licence beside it, in
-clients/app/src/slm_ocr_app/web/vendor/lit-html/:
+clients/app/src/avikala_app/web/vendor/lit-html/:
 
     https://github.com/lit/lit
 
@@ -770,11 +770,11 @@ clients/app/src/slm_ocr_app/web/vendor/lit-html/:
 
 Temml 0.14.1, by Ron Kok, MIT License, in the app: the file dist/temml.mjs of the
 npm package temml, byte for byte, with its licence beside it, in
-clients/app/src/slm_ocr_app/web/vendor/temml/:
+clients/app/src/avikala_app/web/vendor/temml/:
 
     https://github.com/ronkok/Temml
 
-clients/app/src/slm_ocr_app/web/formula/formula.css is adapted from the package's
+clients/app/src/avikala_app/web/formula/formula.css is adapted from the package's
 dist/Temml-Local.css. The package's font file dist/Temml.woff2 is left out: its
 name table says that it may not be used commercially.
 

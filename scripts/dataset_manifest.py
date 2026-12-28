@@ -2,7 +2,7 @@
 
     uv run --locked python scripts/dataset_manifest.py
 
-For each dataset pinned in ``slm_ocr_bench.datasets`` it lists the revision's
+For each dataset pinned in ``avikala_bench.datasets`` it lists the revision's
 files and writes their paths, sizes and SHA-256s. A file in Git LFS has its
 SHA-256 in the listing (the LFS object ID). A file outside LFS is downloaded to
 be hashed, and checked against the Git object ID the listing gives it: these are
@@ -18,8 +18,8 @@ from typing import Any, cast
 
 import httpx
 
-from slm_ocr_bench import datasets
-from slm_ocr_bench.datasets import (
+from avikala_bench import datasets
+from avikala_bench.datasets import (
     HUB_ENDPOINT,
     DatasetFile,
     FetchError,

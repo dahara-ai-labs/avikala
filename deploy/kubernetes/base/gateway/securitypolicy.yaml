@@ -1,6 +1,6 @@
 # Every route on the gateway needs an API key (C133), read from
 # "Authorization: Bearer <key>". Envoy takes the key out of the request and sends
-# the client's ID on in x-slm-ocr-client, replacing any the client sent. The keys
+# the client's ID on in x-avikala-client, replacing any the client sent. The keys
 # are in the Secret gateway-api-keys, one entry per client ID, which the kind
 # overlay generates and a production cluster's operator creates.
 #
@@ -10,12 +10,12 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
-  name: slm-ocr
+  name: avikala
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: slm-ocr
+      name: avikala
   apiKeyAuth:
     credentialRefs:
       - group: ""
@@ -24,5 +24,5 @@ spec:
     extractFrom:
       - headers:
           - Authorization
-    forwardClientIDHeader: x-slm-ocr-client
+    forwardClientIDHeader: x-avikala-client
     sanitize: true

@@ -15,9 +15,8 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
-from failure_set_support import answer
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr_bench.failures.answers import (
+from avikala.pipeline.documents import open_document
+from avikala_bench.failures.answers import (
     Absent,
     Answer,
     Box,
@@ -26,13 +25,14 @@ from slm_ocr_bench.failures.answers import (
     Spot,
     Text,
 )
-from slm_ocr_bench.failures.cases import (
+from avikala_bench.failures.cases import (
     CASES,
     _case,  # pyright: ignore[reportPrivateUsage]
 )
-from slm_ocr_bench.failures.draft import Case, Draft
-from slm_ocr_bench.failures.drawing import Scan, Sheet, pdf, text_boxes
-from slm_ocr_bench.failures.reading import words
+from avikala_bench.failures.draft import Case, Draft
+from avikala_bench.failures.drawing import Scan, Sheet, pdf, text_boxes
+from avikala_bench.failures.reading import words
+from failure_set_support import answer
 
 # The page of the unreadable-page case that cannot be loaded.
 BROKEN = ("unreadable-page", 3)
@@ -91,7 +91,7 @@ def test_a_case_is_made_the_same_every_time(name: str) -> None:
 def test_another_process_makes_the_same_bytes() -> None:
     script = (
         "import sys, hashlib\n"
-        "from slm_ocr_bench.failures.cases import CASES\n"
+        "from avikala_bench.failures.cases import CASES\n"
         "for case in CASES.values():\n"
         "    data = case.document() + case.answer().model_dump_json().encode()\n"
         "    print(case.name, hashlib.sha256(data).hexdigest())\n"

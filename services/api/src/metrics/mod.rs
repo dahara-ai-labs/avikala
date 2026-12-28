@@ -1,4 +1,4 @@
-//! The API's metrics (C105), all named `slm_ocr_api_…`, in the `OpenMetrics` text
+//! The API's metrics (C105), all named `avikala_api_…`, in the `OpenMetrics` text
 //! format, served by a listener of their own. `docs/api.md` describes each.
 //!
 //! No label takes its value from a job or a document: each has a fixed set of
@@ -133,7 +133,7 @@ impl Metrics {
     /// Metrics with nothing counted yet.
     #[must_use]
     pub fn new() -> Self {
-        let mut registry = Registry::with_prefix("slm_ocr_api");
+        let mut registry = Registry::with_prefix("avikala_api");
         let requests = Family::<RequestLabels, Histogram>::new_with_constructor(|| {
             Histogram::new(REQUEST_BUCKETS)
         });
@@ -270,7 +270,7 @@ impl Metrics {
 
 /// The gauges of one reading of the job store.
 fn queue_registry(queue: &Queue) -> Registry {
-    let mut registry = Registry::with_prefix("slm_ocr_api");
+    let mut registry = Registry::with_prefix("avikala_api");
     let mut gauge = |name: &str, help: &str, unit: Option<Unit>, value: Option<u64>| {
         let Some(value) = value else { return };
         let metric = ConstGauge::new(value);

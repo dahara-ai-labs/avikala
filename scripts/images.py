@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BAKE_FILE = "docker-bake.hcl"
 
 # Each image's name and its Dockerfile. Both are built from the repository's root.
-API = "slm-ocr-api"
-WORKER = "slm-ocr-worker"
+API = "avikala-api"
+WORKER = "avikala-worker"
 DOCKERFILES = {
     API: "services/api/Dockerfile",
     WORKER: "services/worker/Dockerfile",

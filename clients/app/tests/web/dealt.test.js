@@ -8,15 +8,15 @@ import {
   changesOf,
   dealt,
   openCounts,
-} from "../../src/slm_ocr_app/web/corrections/dealt.js";
+} from "../../src/avikala_app/web/corrections/dealt.js";
 import {
   announcement,
   kindOf,
   places,
   wordOf,
   worst,
-} from "../../src/slm_ocr_app/web/marks/model.js";
-import { verdict } from "../../src/slm_ocr_app/web/state.js";
+} from "../../src/avikala_app/web/marks/model.js";
+import { verdict } from "../../src/avikala_app/web/state.js";
 
 const AT = "2027-01-05T10:12:00Z";
 const place = { element: "t", block: 1, row: 2, column: 1 };

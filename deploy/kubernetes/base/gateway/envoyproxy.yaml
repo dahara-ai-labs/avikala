@@ -6,7 +6,7 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
-  name: slm-ocr
+  name: avikala
 spec:
   # Envoy Gateway's own JSON access log, but for the path: the default writes it
   # with its query, where a key sent there by mistake would be, and %PATH(NQ)%
@@ -51,7 +51,7 @@ spec:
       envoyDeployment:
         pod:
           nodeSelector:
-            slm-ocr.dev/pool: cpu
+            avikala.dev/pool: cpu
         container:
           image: docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
           securityContext:

@@ -7,22 +7,22 @@ from random import Random
 
 import pytest
 
-from slm_ocr.pipeline._table_html import reduce_table_html
-from slm_ocr.pipeline.markdown import to_markdown
-from slm_ocr.pipeline.normalisation import normalise
-from slm_ocr.pipeline.numbers import read_number
-from slm_ocr.pipeline.recognition import RecognitionKind
-from slm_ocr.pipeline.table_check import Answer, Reason, Why, check_table
-from slm_ocr.pipeline.table_grid import Cell, read_table
-from slm_ocr.pipeline.table_marks import (
+from avikala.pipeline._table_html import reduce_table_html
+from avikala.pipeline.markdown import to_markdown
+from avikala.pipeline.normalisation import normalise
+from avikala.pipeline.numbers import read_number
+from avikala.pipeline.recognition import RecognitionKind
+from avikala.pipeline.table_check import Answer, Reason, Why, check_table
+from avikala.pipeline.table_grid import Cell, read_table
+from avikala.pipeline.table_marks import (
     Part,
     in_plain_characters,
     may_hold_a_mark,
     parts_of,
     written,
 )
-from slm_ocr.pipeline.tables import Certainty, column_reading, rows_above_values
-from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
+from avikala.pipeline.tables import Certainty, column_reading, rows_above_values
+from avikala.result import Element, ElementStatus, ElementType, TextFormat
 
 
 def cell(markup: str, text_format: TextFormat = TextFormat.HTML) -> Cell:
@@ -1136,7 +1136,7 @@ def test_a_cell_with_nothing_to_mark_is_not_looked_through(
     def looked_through(pieces: object) -> tuple[Part, ...]:
         raise AssertionError(pieces)
 
-    monkeypatch.setattr("slm_ocr.pipeline.table_grid.parts_of", looked_through)
+    monkeypatch.setattr("avikala.pipeline.table_grid.parts_of", looked_through)
 
     read = cell("1,265.30 (net) <br> 12 500 [a] * 5%", text_format)
 

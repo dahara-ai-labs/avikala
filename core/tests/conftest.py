@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from avikala.pipeline import models
 from layout_model_support import REQUIRE_LAYOUT_MODEL_VARIABLE
 from simulator_support import (
     REQUIRE_VARIABLE,
@@ -11,7 +12,6 @@ from simulator_support import (
     running_simulator,
     why_docker_is_unavailable,
 )
-from slm_ocr.pipeline import models
 
 
 @pytest.fixture(scope="session")

@@ -16,6 +16,9 @@ from pathlib import Path
 import pytest
 import redis
 
+from avikala_worker import cli
+from avikala_worker.metrics import Metrics
+from avikala_worker.parsing import Attempt, Parsed
 from loop_support import (
     RESULT,
     Engine,
@@ -26,9 +29,6 @@ from loop_support import (
     working,
 )
 from metrics_support import ended, read
-from slm_ocr_worker import cli
-from slm_ocr_worker.metrics import Metrics
-from slm_ocr_worker.parsing import Attempt, Parsed
 from store_support import Rigged, rigged
 from worker_support import (
     PIPELINE,
@@ -441,12 +441,12 @@ def test_the_command_exits_0_once_it_is_told_to_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name in list(os.environ):
-        if name.startswith(("WORKER_", "SLM_OCR_")):
+        if name.startswith(("WORKER_", "AVIKALA_")):
             monkeypatch.delenv(name)
     for name, value in PIPELINE.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setenv("SLM_OCR_ENGINE_URL", engine.url)
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "X-Key: k")
+    monkeypatch.setenv("AVIKALA_ENGINE_URL", engine.url)
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", "X-Key: k")
     monkeypatch.setenv("WORKER_REDIS_URL", valkey_url)
     monkeypatch.setenv("WORKER_LISTEN_ADDR", "127.0.0.1:0")
     root = logging.getLogger()
@@ -473,14 +473,14 @@ def test_the_command_exits_0_once_it_is_told_to_stop(
 def worker_process(
     url: str, engine: Engine, attempt_seconds: float, **variables: str
 ) -> Generator[subprocess.Popen[str]]:
-    """``slm-ocr-worker`` as a process of its own, with a parser of the tests'."""
+    """``avikala-worker`` as a process of its own, with a parser of the tests'."""
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("WORKER_", "SLM_OCR_"))
+        if not name.startswith(("WORKER_", "AVIKALA_"))
     }
     environment |= PIPELINE | {
-        "SLM_OCR_ENGINE_URL": engine.url,
+        "AVIKALA_ENGINE_URL": engine.url,
         "WORKER_REDIS_URL": url,
         "WORKER_LISTEN_ADDR": "127.0.0.1:0",
         "TEST_ATTEMPT_SECONDS": str(attempt_seconds),
@@ -599,7 +599,7 @@ def test_a_fault_of_the_deployment_exits_1_with_a_line_naming_it(
         output, _ = process.communicate(timeout=20)
 
     assert process.returncode == 1, output
-    assert '"level": "ERROR", "message": "SLM_OCR_ENGINE_URL: ' in output
+    assert '"level": "ERROR", "message": "AVIKALA_ENGINE_URL: ' in output
 
 
 def test_a_hand_back_that_never_ends_does_not_hold_the_worker(

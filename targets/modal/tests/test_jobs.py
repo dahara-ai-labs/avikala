@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from slm_ocr_modal.target.jobs import (
+from avikala_modal.target.jobs import (
     JobError,
     JobRecord,
     JobStatus,

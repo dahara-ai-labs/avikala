@@ -1,4 +1,4 @@
-"""A stand-in for the installed parse program, ``slm-ocr-parse-job``, which a test
+"""A stand-in for the installed parse program, ``avikala-parse-job``, which a test
 puts first on ``PATH``: no weights are needed."""
 
 import sys
@@ -9,7 +9,7 @@ EXAMPLE = Path(__file__).parents[3] / "contracts/examples/valid/two-stage-pdf.js
 
 def program(directory: Path, body: str) -> None:
     """A parse program in ``directory``, which stands in for the installed one."""
-    path = directory / "slm-ocr-parse-job"
+    path = directory / "avikala-parse-job"
     path.write_text(f"#!{sys.executable}\n{body}")
     path.chmod(0o755)
 

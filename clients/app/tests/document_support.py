@@ -57,7 +57,7 @@ def locked_pdf(password: bytes = b"secret") -> bytes:
     """A PDF of one page that opens only with ``password``: version 1, revision 2
     of the standard security handler, with 40-bit RC4."""
     padded = (password + _PADDING)[:32]
-    identifier = hashlib.md5(b"slm-ocr test").digest()  # noqa: S324 - as PDF asks
+    identifier = hashlib.md5(b"avikala test").digest()  # noqa: S324 - as PDF asks
     permissions = -4
     owner = _rc4(hashlib.md5(padded).digest()[:5], padded)  # noqa: S324
     key = hashlib.md5(  # noqa: S324

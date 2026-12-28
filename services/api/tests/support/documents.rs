@@ -1,5 +1,5 @@
 //! The documents the contract suite submits, and the requests that carry them,
-//! as `contract-suite/src/slm_ocr_contract/suite/documents.py` builds them.
+//! as `contract-suite/src/avikala_contract/suite/documents.py` builds them.
 
 use std::fmt::Write as _;
 

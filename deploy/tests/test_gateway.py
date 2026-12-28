@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 import yaml
 
+from avikala_kube import PLATFORM, api_keys, gateway, manifests, pins, tools
+from avikala_kube.manifests import Manifests
 from kind_jobs import run_contract_suite
 from render_support import require_kubectl
-from slm_kube import PLATFORM, api_keys, gateway, manifests, pins, tools
-from slm_kube.manifests import Manifests
 
 ROOT = Path(__file__).resolve().parents[2]
 OVERLAYS = ("kind", "production")
@@ -37,19 +37,19 @@ def _of_kind(objects: Manifests, kind: str) -> list[dict[str, Any]]:
 # The gateway.
 
 
-def test_there_is_one_gateway_of_the_class_slm_ocr(overlay: Manifests) -> None:
+def test_there_is_one_gateway_of_the_class_avikala(overlay: Manifests) -> None:
     [class_] = _of_kind(overlay, "GatewayClass")
-    assert class_["metadata"]["name"] == "slm-ocr"
+    assert class_["metadata"]["name"] == "avikala"
     assert class_["spec"]["controllerName"] == (
         "gateway.envoyproxy.io/gatewayclass-controller"
     )
     [found] = _of_kind(overlay, "Gateway")
-    assert found["metadata"]["name"] == "slm-ocr"
-    assert found["spec"]["gatewayClassName"] == "slm-ocr"
+    assert found["metadata"]["name"] == "avikala"
+    assert found["spec"]["gatewayClassName"] == "avikala"
 
 
 def test_every_listener_serves_tls(overlay: Manifests) -> None:
-    [listener] = overlay.one("Gateway", "slm-ocr")["spec"]["listeners"]
+    [listener] = overlay.one("Gateway", "avikala")["spec"]["listeners"]
     assert listener["port"] == 443
     assert gateway.listeners_without_tls(overlay) == []
     assert listener["tls"]["certificateRefs"] == [
@@ -70,9 +70,9 @@ def test_the_listener_check_fails_a_listener_that_does_not_end_tls(
     rendered: dict[str, Manifests], change: dict[str, object]
 ) -> None:
     broken = copy.deepcopy(rendered["kind"])
-    [listener] = broken.one("Gateway", "slm-ocr")["spec"]["listeners"]
+    [listener] = broken.one("Gateway", "avikala")["spec"]["listeners"]
     listener.update(change)
-    assert gateway.listeners_without_tls(broken) == ["slm-ocr/https"]
+    assert gateway.listeners_without_tls(broken) == ["avikala/https"]
 
 
 def test_the_listener_asks_for_tls_1_2_at_least(overlay: Manifests) -> None:
@@ -81,7 +81,7 @@ def test_the_listener_asks_for_tls_1_2_at_least(overlay: Manifests) -> None:
         {
             "group": "gateway.networking.k8s.io",
             "kind": "Gateway",
-            "name": "slm-ocr",
+            "name": "avikala",
         }
     ]
     assert policy["spec"]["tls"]["minVersion"] == "1.2"
@@ -91,7 +91,7 @@ def test_only_v1_jobs_is_routed_to_the_api(overlay: Manifests) -> None:
     routes = [o for o in overlay.objects if o["kind"] in gateway.ROUTE_KINDS]
     [route] = routes
     assert route["kind"] == "HTTPRoute"
-    assert route["spec"]["parentRefs"] == [{"name": "slm-ocr"}]
+    assert route["spec"]["parentRefs"] == [{"name": "avikala"}]
     [rule] = route["spec"]["rules"]
     assert rule["matches"] == [{"path": {"type": "PathPrefix", "value": "/v1/jobs"}}]
     assert rule["backendRefs"] == [{"name": "api", "port": 8080}]
@@ -143,7 +143,7 @@ def test_the_defaults_it_reads_are_those_of_the_apis_code() -> None:
 
 
 def _proxy(overlay: Manifests) -> dict[str, Any]:
-    return overlay.one("EnvoyProxy", "slm-ocr")["spec"]["provider"]["kubernetes"]
+    return overlay.one("EnvoyProxy", "avikala")["spec"]["provider"]["kubernetes"]
 
 
 def test_the_proxies_are_as_many_as_the_overlay_says(overlay: Manifests) -> None:
@@ -152,11 +152,11 @@ def test_the_proxies_are_as_many_as_the_overlay_says(overlay: Manifests) -> None
 
 
 def test_the_gateway_names_its_proxies_settings(overlay: Manifests) -> None:
-    spec = overlay.one("Gateway", "slm-ocr")["spec"]
+    spec = overlay.one("Gateway", "avikala")["spec"]
     assert spec["infrastructure"]["parametersRef"] == {
         "group": "gateway.envoyproxy.io",
         "kind": "EnvoyProxy",
-        "name": "slm-ocr",
+        "name": "avikala",
     }
 
 
@@ -176,7 +176,7 @@ def test_the_proxies_run_the_pinned_image_on_the_cpu_pool(
     overlay: Manifests,
 ) -> None:
     deployment = _proxy(overlay)["envoyDeployment"]
-    assert deployment["pod"]["nodeSelector"] == {"slm-ocr.dev/pool": "cpu"}
+    assert deployment["pod"]["nodeSelector"] == {"avikala.dev/pool": "cpu"}
     assert deployment["container"]["image"] == (
         "docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:"
         "09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded"
@@ -206,13 +206,13 @@ def test_every_image_of_the_gateway_is_pinned(overlay: Manifests) -> None:
 _API_KEY_AUTH = {
     "credentialRefs": [{"group": "", "kind": "Secret", "name": "gateway-api-keys"}],
     "extractFrom": [{"headers": ["Authorization"]}],
-    "forwardClientIDHeader": "x-slm-ocr-client",
+    "forwardClientIDHeader": "x-avikala-client",
     "sanitize": True,
 }
 _TO_THE_GATEWAY = {
     "group": "gateway.networking.k8s.io",
     "kind": "Gateway",
-    "name": "slm-ocr",
+    "name": "avikala",
 }
 _TO_THE_ROUTE = {
     "group": "gateway.networking.k8s.io",
@@ -232,7 +232,7 @@ def test_every_route_on_the_gateway_needs_a_key(overlay: Manifests) -> None:
 
 
 def _policy(objects: Manifests) -> dict[str, Any]:
-    return objects.one("SecurityPolicy", "slm-ocr")
+    return objects.one("SecurityPolicy", "avikala")
 
 
 def _without_the_policy(objects: Manifests) -> None:
@@ -272,7 +272,7 @@ def _second_policy(spec: dict[str, object]) -> Callable[[Manifests], None]:
             {
                 "apiVersion": "gateway.envoyproxy.io/v1alpha1",
                 "kind": "SecurityPolicy",
-                "metadata": {"name": "second", "namespace": "slm-ocr"},
+                "metadata": {"name": "second", "namespace": "avikala"},
                 "spec": copy.deepcopy(spec),
             }
         )
@@ -351,22 +351,22 @@ _DIRECT: dict[str, tuple[Callable[[Manifests], None], str]] = {
         "attached to the Gateway",
     ),
     "the-policy-in-another-namespace": (
-        _moved("SecurityPolicy", "slm-ocr"),
+        _moved("SecurityPolicy", "avikala"),
         "attached to the Gateway",
     ),
     # Its parent, named with no namespace, is a Gateway of its own namespace.
     "a-route-of-another-namespace": (_moved("HTTPRoute", "api"), "HTTPRoute/api"),
     "a-route-on-another-gateway": (_route_parents({"name": "other"}), "HTTPRoute/api"),
     "a-route-on-two-gateways": (
-        _route_parents({"name": "slm-ocr"}, {"name": "other"}),
+        _route_parents({"name": "avikala"}, {"name": "other"}),
         "HTTPRoute/api",
     ),
     "a-route-on-a-gateway-of-that-name-elsewhere": (
-        _route_parents({"name": "slm-ocr", "namespace": "other"}),
+        _route_parents({"name": "avikala", "namespace": "other"}),
         "HTTPRoute/api",
     ),
     "a-route-on-a-listener-set": (
-        _route_parents({"name": "slm-ocr", "kind": "ListenerSet"}),
+        _route_parents({"name": "avikala", "kind": "ListenerSet"}),
         "HTTPRoute/api",
     ),
 }
@@ -444,7 +444,7 @@ def test_production_names_the_keys_and_makes_none(
 
 # What the keys' Secret may hold (C133).
 
-_KEYS_POLICY = "slm-ocr-gateway-api-keys"
+_KEYS_POLICY = "avikala-gateway-api-keys"
 
 
 def test_the_keys_secret_is_held_to_values_the_gateway_can_read(
@@ -520,7 +520,7 @@ def test_the_policys_pattern_takes_the_base64_of_ascii_alone(
 
 def _rule(requests: int, *, header: dict[str, str] | None = None, post: bool = False):
     """A rule of one bucket, or one for each client, of ``requests`` a minute."""
-    header = header or {"name": "x-slm-ocr-client", "type": "Distinct"}
+    header = header or {"name": "x-avikala-client", "type": "Distinct"}
     selector: dict[str, Any] = {"headers": [header]}
     if post:
         selector["methods"] = [{"value": "POST"}]
@@ -530,7 +530,7 @@ def _rule(requests: int, *, header: dict[str, str] | None = None, post: bool = F
     }
 
 
-_LIMIT_TEST = {"name": "x-slm-ocr-client", "type": "Exact", "value": "limit-test"}
+_LIMIT_TEST = {"name": "x-avikala-client", "type": "Exact", "value": "limit-test"}
 _RULES = {
     "production": [_rule(600), _rule(60, post=True)],
     # So that the contract suite can run several times within a minute, and the
@@ -540,7 +540,7 @@ _RULES = {
 
 
 def _limits(objects: Manifests) -> dict[str, Any]:
-    return objects.one("BackendTrafficPolicy", "slm-ocr")
+    return objects.one("BackendTrafficPolicy", "avikala")
 
 
 @pytest.mark.parametrize("name", OVERLAYS)
@@ -592,7 +592,7 @@ def _second_limits(spec: dict[str, object]) -> Callable[[Manifests], None]:
             {
                 "apiVersion": "gateway.envoyproxy.io/v1alpha1",
                 "kind": "BackendTrafficPolicy",
-                "metadata": {"name": "second", "namespace": "slm-ocr"},
+                "metadata": {"name": "second", "namespace": "avikala"},
                 "spec": copy.deepcopy(spec),
             }
         )
@@ -607,7 +607,7 @@ def _selecting(*selectors: dict[str, Any]) -> dict[str, Any]:
     return {"clientSelectors": list(selectors)} | _FOR_ALL
 
 
-_EACH: dict[str, Any] = {"headers": [{"name": "x-slm-ocr-client", "type": "Distinct"}]}
+_EACH: dict[str, Any] = {"headers": [{"name": "x-avikala-client", "type": "Distinct"}]}
 _POST: dict[str, Any] = {"methods": [{"value": "POST"}]}
 _PUT: dict[str, Any] = {"methods": [{"value": "PUT"}]}
 _BY_METHOD: dict[str, Any] = {
@@ -634,7 +634,7 @@ _FAILING_LIMITS: dict[str, tuple[Callable[[Manifests], None], str]] = {
         "HTTPRoute/api",
     ),
     "in-another-namespace": (
-        _moved("BackendTrafficPolicy", "slm-ocr"),
+        _moved("BackendTrafficPolicy", "avikala"),
         "HTTPRoute/api",
     ),
     "a-route-without-limits": (_second_route, "HTTPRoute/another"),
@@ -702,7 +702,7 @@ def test_the_limit_check_fails_what_would_leave_a_route_unlimited(
 
 
 def _client_policy(objects: Manifests) -> dict[str, Any]:
-    return objects.one("ClientTrafficPolicy", "slm-ocr")
+    return objects.one("ClientTrafficPolicy", "avikala")
 
 
 @pytest.mark.parametrize(("name", "connections"), [("kind", 64), ("production", 1024)])
@@ -754,7 +754,7 @@ def _second_client_policy(objects: Manifests) -> None:
         {
             "apiVersion": "gateway.envoyproxy.io/v1alpha1",
             "kind": "ClientTrafficPolicy",
-            "metadata": {"name": "second", "namespace": "slm-ocr"},
+            "metadata": {"name": "second", "namespace": "avikala"},
             "spec": {"targetRefs": [_TO_THE_GATEWAY | {"sectionName": "https"}]},
         }
     )
@@ -806,7 +806,7 @@ def test_the_client_limit_check_fails_what_would_lose_a_limit(
 
 # What a BackendTrafficPolicy may say of limits (C134).
 
-_LIMITS_POLICY = "slm-ocr-gateway-rate-limits"
+_LIMITS_POLICY = "avikala-gateway-rate-limits"
 
 
 def test_the_limits_are_held_to_values_the_proxy_takes(overlay: Manifests) -> None:
@@ -883,7 +883,7 @@ _ACCESS_LOG = {
 def test_the_access_log_is_the_default_without_the_query(
     overlay: Manifests,
 ) -> None:
-    telemetry = overlay.one("EnvoyProxy", "slm-ocr")["spec"]["telemetry"]
+    telemetry = overlay.one("EnvoyProxy", "avikala")["spec"]["telemetry"]
     [setting] = telemetry["accessLog"]["settings"]
     assert setting == {
         "format": {"type": "JSON", "json": _ACCESS_LOG},
@@ -1028,11 +1028,11 @@ def test_the_contract_suite_gets_the_key_from_the_environment(
         environment.update(env)
         raise subprocess.TimeoutExpired(command, timeout)
 
-    monkeypatch.setenv("SLM_OCR_CONTRACT_HEADERS", "Modal-Key: of-this-shell")
+    monkeypatch.setenv("AVIKALA_CONTRACT_HEADERS", "Modal-Key: of-this-shell")
     monkeypatch.setattr(subprocess, "run", run)
     with pytest.raises(subprocess.TimeoutExpired) as raised:
         run_contract_suite("http://target.invalid", key=key)
-    assert environment["SLM_OCR_CONTRACT_HEADERS"] == f"Authorization: Bearer {key}"
+    assert environment["AVIKALA_CONTRACT_HEADERS"] == f"Authorization: Bearer {key}"
     # On no command line, so in no process list, and not in the message of a
     # time-out, which holds the command.
     assert not any(key in argument for argument in given)
@@ -1048,6 +1048,6 @@ def test_without_kubectl_a_render_test_fails_where_it_is_required(
     monkeypatch: pytest.MonkeyPatch, required: str, outcome: type[BaseException]
 ) -> None:
     monkeypatch.setattr(tools, "find_kubectl", lambda: None)
-    monkeypatch.setenv("SLM_OCR_REQUIRE_KUBECTL", required)
+    monkeypatch.setenv("AVIKALA_REQUIRE_KUBECTL", required)
     with pytest.raises(outcome):
         require_kubectl()

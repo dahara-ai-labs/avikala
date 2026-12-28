@@ -3,10 +3,10 @@ amounts with cents is read as their heading."""
 
 import pytest
 
-from slm_ocr.pipeline.table_check import Answer, Reason, TableChecked, Why, check_table
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.pipeline.tables import years_head_amounts
-from slm_ocr.result import TextFormat
+from avikala.pipeline.table_check import Answer, Reason, TableChecked, Why, check_table
+from avikala.pipeline.table_grid import read_table
+from avikala.pipeline.tables import years_head_amounts
+from avikala.result import TextFormat
 
 
 def table_of(*rows: str, head: tuple[str, ...] = ()) -> str:

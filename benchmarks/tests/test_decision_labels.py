@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
+from avikala_bench.decisions import labels
+from avikala_bench.decisions.labels import LabelError
 from decision_support import QUESTION
-from slm_ocr_bench.decisions import labels
-from slm_ocr_bench.decisions.labels import LabelError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "decisions"
 PNG = b"\x89PNG\r\n\x1a\n" + b"made up"

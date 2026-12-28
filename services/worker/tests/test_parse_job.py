@@ -1,4 +1,4 @@
-"""The parse process itself, ``slm-ocr-parse-job`` (task 8.3): what it answers
+"""The parse process itself, ``avikala-parse-job`` (task 8.3): what it answers
 and writes. These run it in this process, with the kernel's caps faked, and with
 a **single-stage** pipeline, which loads no layout model, against a stand-in
 engine. ``test_parse_job_processes.py`` runs it as the worker does.
@@ -18,6 +18,12 @@ from typing import Any
 
 import pytest
 
+from avikala.pipeline import layout_onnx, process_caps
+from avikala.pipeline.documents import PageImage
+from avikala.pipeline.layout import Region
+from avikala.pipeline.report import ParseReport
+from avikala.result import Result
+from avikala_worker import parse_job
 from engine_server_support import (
     ENGINE_DIED,
     Answer,
@@ -27,12 +33,6 @@ from engine_server_support import (
     vllm_error,
 )
 from pipeline_support import small_pdf
-from slm_ocr.pipeline import layout_onnx, process_caps
-from slm_ocr.pipeline.documents import PageImage
-from slm_ocr.pipeline.layout import Region
-from slm_ocr.pipeline.report import ParseReport
-from slm_ocr.result import Result
-from slm_ocr_worker import parse_job
 
 DOCUMENTS = Path(__file__).resolve().parents[3] / "contracts/examples/documents"
 TWO_PAGES = DOCUMENTS / "two-page-text.pdf"
@@ -86,12 +86,12 @@ def pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
     """The pipeline's settings, and no other: single-stage, so that no weights are
     needed, with the engine's URL still to be set."""
     for name in list(os.environ):
-        if name.startswith("SLM_OCR_"):
+        if name.startswith("AVIKALA_"):
             monkeypatch.delenv(name)
-    monkeypatch.setenv("SLM_OCR_MODEL", "test/recogniser")
-    monkeypatch.setenv("SLM_OCR_PROFILE", "glm-ocr")
-    monkeypatch.setenv("SLM_OCR_SHAPE", "single-stage")
-    monkeypatch.setenv("SLM_OCR_ENGINE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("AVIKALA_MODEL", "test/recogniser")
+    monkeypatch.setenv("AVIKALA_PROFILE", "glm-ocr")
+    monkeypatch.setenv("AVIKALA_SHAPE", "single-stage")
+    monkeypatch.setenv("AVIKALA_ENGINE_URL", "http://127.0.0.1:9")
 
 
 def give(monkeypatch: pytest.MonkeyPatch, document: bytes) -> None:
@@ -113,7 +113,7 @@ def answered(
         return answer
 
     with engine_server(with_answer) as engine:
-        monkeypatch.setenv("SLM_OCR_ENGINE_URL", engine.base_url)
+        monkeypatch.setenv("AVIKALA_ENGINE_URL", engine.base_url)
         give(monkeypatch, document)
         assert parse_job.main(["--job-id=job-1", *arguments]) == 0
     return json.loads(capsysbinary.readouterr().out)
@@ -175,17 +175,17 @@ def test_a_result_over_the_limit_is_not_sent(
 def test_a_long_report_is_cut_to_stay_beside_a_result_at_the_limit(
     monkeypatch: pytest.MonkeyPatch, capsysbinary: pytest.CaptureFixture[bytes]
 ) -> None:
-    from slm_ocr_contract.suite.documents import pdf_of_pages
+    from avikala_contract.suite.documents import pdf_of_pages
 
     # Every page fails with a long message, and one succeeds.
     def answer(number: int, asked: Asked) -> Answer:
         return reads("read") if number == 0 else (500, {}, "broken " * 1000)
 
     with engine_server(answer) as engine:
-        monkeypatch.setenv("SLM_OCR_ENGINE_URL", engine.base_url)
-        monkeypatch.setenv("SLM_OCR_CONCURRENCY", "1")
+        monkeypatch.setenv("AVIKALA_ENGINE_URL", engine.base_url)
+        monkeypatch.setenv("AVIKALA_CONCURRENCY", "1")
         # Small page images: the report is what is long here.
-        monkeypatch.setenv("SLM_OCR_DPI", "10")
+        monkeypatch.setenv("AVIKALA_DPI", "10")
         give(monkeypatch, pdf_of_pages(200))
         assert parse_job.main(["--job-id=job-1"]) == 0
     written = capsysbinary.readouterr().out
@@ -335,7 +335,7 @@ def test_a_refused_allocation_is_answered_as_one(
     async def refuse(*args: object) -> None:
         raise raised
 
-    monkeypatch.setattr("slm_ocr.pipeline.parsing.Pipeline.parse", refuse)
+    monkeypatch.setattr("avikala.pipeline.parsing.Pipeline.parse", refuse)
     give(monkeypatch, b"%PDF-")
 
     assert parse_job.main([]) == 0
@@ -350,14 +350,14 @@ def test_any_other_error_is_reported_by_its_type_and_module_only(
     async def fail(*args: object) -> None:
         raise ValueError("a line of the document")
 
-    monkeypatch.setattr("slm_ocr.pipeline.parsing.Pipeline.parse", fail)
+    monkeypatch.setattr("avikala.pipeline.parsing.Pipeline.parse", fail)
     give(monkeypatch, b"%PDF-")
 
     assert parse_job.main([]) == 1
 
     written = capsys.readouterr()
     assert written.out == ""
-    assert written.err == f"slm-ocr-parse-job: ValueError raised in {__name__}\n"
+    assert written.err == f"avikala-parse-job: ValueError raised in {__name__}\n"
 
 
 class OwnError(Exception):
@@ -388,13 +388,13 @@ def test_an_error_is_named_with_its_type_s_module(
     async def fail(*args: object) -> None:
         raise error
 
-    monkeypatch.setattr("slm_ocr.pipeline.parsing.Pipeline.parse", fail)
+    monkeypatch.setattr("avikala.pipeline.parsing.Pipeline.parse", fail)
     give(monkeypatch, b"%PDF-")
 
     assert parse_job.main([]) == 1
 
     assert (
-        capsys.readouterr().err == f"slm-ocr-parse-job: {name} raised in {__name__}\n"
+        capsys.readouterr().err == f"avikala-parse-job: {name} raised in {__name__}\n"
     )
 
 
@@ -417,7 +417,7 @@ def test_what_python_would_write_about_an_error_nothing_caught_is_cut_too(
         logging.getLogger("a_library").error("a line of the document")
         raise MemoryError
 
-    monkeypatch.setattr("slm_ocr.pipeline.parsing.Pipeline.parse", stray)
+    monkeypatch.setattr("avikala.pipeline.parsing.Pipeline.parse", stray)
     # As in a process of its own, with no handler but what it adds itself.
     monkeypatch.setattr(logging.getLogger(), "handlers", [])
     give(monkeypatch, b"%PDF-")
@@ -425,7 +425,7 @@ def test_what_python_would_write_about_an_error_nothing_caught_is_cut_too(
     assert parse_job.main([]) == 0
 
     written = capsys.readouterr()
-    assert written.err == f"slm-ocr-parse-job: ValueError raised in {__name__}\n" * 2
+    assert written.err == f"avikala-parse-job: ValueError raised in {__name__}\n" * 2
     assert written.out == '{"outcome": "memory_limit"}'
 
 
@@ -434,7 +434,7 @@ def test_the_engine_client_s_warnings_reach_the_worker_s_log(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_CONCURRENCY", "1")
+    monkeypatch.setenv("AVIKALA_CONCURRENCY", "1")
 
     def died(number: int, asked: Asked) -> Answer:
         return (500, {}, vllm_error(ENGINE_DIED))
@@ -442,14 +442,14 @@ def test_the_engine_client_s_warnings_reach_the_worker_s_log(
     # As in a process of its own, with no handler but what it adds itself.
     monkeypatch.setattr(logging.getLogger(), "handlers", [])
     with engine_server(died) as engine:
-        monkeypatch.setenv("SLM_OCR_ENGINE_URL", engine.base_url)
+        monkeypatch.setenv("AVIKALA_ENGINE_URL", engine.base_url)
         give(monkeypatch, small_pdf(["page one"]))
         assert parse_job.main(["--job-id=job-1"]) == 0
 
     said = capsys.readouterr().err.splitlines()
     assert said == [
-        "slm-ocr-parse-job: the engine said it had died, status 500, attempt 1",
-        "slm-ocr-parse-job: the engine said twice that it had died, status 500; "
+        "avikala-parse-job: the engine said it had died, status 500, attempt 1",
+        "avikala-parse-job: the engine said twice that it had died, status 500; "
         "the request is not sent again",
     ]
 
@@ -472,7 +472,7 @@ def test_a_check_of_the_pipeline_s_configuration_answers_ready(
 def test_a_check_of_a_two_stage_pipeline_runs_the_layout_model_once(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_SHAPE", "two-stage")
+    monkeypatch.setenv("AVIKALA_SHAPE", "two-stage")
     ran: list[tuple[int, int]] = []
     # The class as the module has it now: a test of the core's reloads it.
     detector_class = layout_onnx.OnnxLayoutDetector
@@ -498,8 +498,8 @@ def test_a_check_says_what_the_pipeline_cannot_work_without(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_SHAPE", "two-stage")
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("AVIKALA_SHAPE", "two-stage")
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path))
 
     assert parse_job.main(["--check-config"]) == 0
 
@@ -516,8 +516,8 @@ def test_the_command_keeps_standard_output_for_the_answer(
         os.write(1, b"printed by a library\n")
         raise MemoryError
 
-    monkeypatch.setattr("slm_ocr.pipeline.parsing.Pipeline.parse", noisy)
-    monkeypatch.setattr(sys, "argv", ["slm-ocr-parse-job"])
+    monkeypatch.setattr("avikala.pipeline.parsing.Pipeline.parse", noisy)
+    monkeypatch.setattr(sys, "argv", ["avikala-parse-job"])
     give(monkeypatch, b"%PDF-")
 
     # The command never puts descriptor 1 back, so the test does.

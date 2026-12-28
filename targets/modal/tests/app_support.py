@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any, cast
 
-from slm_ocr_modal.target import images
+from avikala_modal.target import images
 
 
 def settings(handle: Any) -> Any:
@@ -20,7 +20,7 @@ def settings(handle: Any) -> Any:
 def files(tmp_path: Path) -> images.Files:
     """Stand-ins for what the images are built from."""
     wheels: list[Path] = []
-    for name in ("slm_ocr", "slm_ocr_worker", "slm_ocr_modal"):
+    for name in ("avikala", "avikala_worker", "avikala_modal"):
         wheel = tmp_path / f"{name}-0.5.0-py3-none-any.whl"
         wheel.write_bytes(b"a wheel")
         wheels.append(wheel)

@@ -57,7 +57,7 @@ def write_predictions(directory: Path, predictions: dict[str, str]) -> None:
 
 def bench_with(directory: Path, predictions: dict[str, str]) -> Path:
     """A folder the scorer can score: the fixture's tests and PDFs, and the
-    candidate ``slm-ocr`` with ``predictions``."""
+    candidate ``avikala`` with ``predictions``."""
     shutil.copytree(BENCH, directory)
-    write_predictions(directory / "slm-ocr", predictions)
+    write_predictions(directory / "avikala", predictions)
     return directory

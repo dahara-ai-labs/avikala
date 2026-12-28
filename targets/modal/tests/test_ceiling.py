@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 
-from slm_ocr_modal.budget import FunctionResources, RefusedError, session_ceiling
+from avikala_modal.budget import FunctionResources, RefusedError, session_ceiling
 
 # The engine container of C54: an L4, limited to 4 cores and 24 GiB, one at most.
 ENGINE = FunctionResources(

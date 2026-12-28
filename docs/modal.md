@@ -1,6 +1,6 @@
 # Running on Modal
 
-Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/targets/modal/) (`slm_ocr_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md), C51).
+Real GPUs are only on [Modal](https://modal.com), which bills by the second. What runs on or talks to Modal is in [`targets/modal/`](https://github.com/daharalabs/avikala/tree/main/targets/modal/) (`avikala_modal`), a package of its own with the only dependency on the `modal` client ([milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md), C51).
 
 So far it holds the **budget guard**, the **launcher** that every spending command goes through, [the download of the weights](#the-weights), [the engines' definitions](#the-engines), [the Modal target's app](#the-modal-target) and [its sessions](#sessions-of-the-modal-target). The commands that spend are `just modal-weights`, `just modal-target`, `just modal-engine`, `just modal-session` and `just modal-cold-start` ([running an engine](#running-an-engine)).
 
@@ -14,7 +14,7 @@ Set these on Modal before the first command that spends, in each workspace that 
 2. A spend limit, as the owner prefers.
 3. A payment method on file, which Modal requires for GPUs.
 4. Before an engine is served: a proxy token (the dashboard's `/settings/proxy-auth-tokens`, or `uv run modal workspace proxy-tokens create`), named for this project, with its secret kept outside the repository. On a workspace with RBAC, allow the new token into the environment the app runs in (`uv run modal workspace proxy-tokens allow <token ID> main`, checked with `uv run modal workspace proxy-tokens list -e main`): a scoped token that is allowed nowhere is answered 401.
-5. Before the Modal target runs: a Modal Secret made from that token, `slm-ocr-engine-proxy`, holding `SLM_OCR_ENGINE_HEADERS` with the two header lines `Modal-Key: …` and `Modal-Secret: …`, made in the dashboard, or with `uv run modal secret create slm-ocr-engine-proxy --from-dotenv <file>` from a file outside the checkout that you delete afterwards.
+5. Before the Modal target runs: a Modal Secret made from that token, `avikala-engine-proxy`, holding `AVIKALA_ENGINE_HEADERS` with the two header lines `Modal-Key: …` and `Modal-Secret: …`, made in the dashboard, or with `uv run modal secret create avikala-engine-proxy --from-dotenv <file>` from a file outside the checkout that you delete afterwards.
 
 ## Setting up
 
@@ -32,7 +32,7 @@ just modal-spend --create-ledger
 
 ## The budget guard
 
-Before an app starts, the guard adds the session's ceiling to what the month has cost, and refuses the session if the sum passes the budget less a reserve. The budget has **no default**: until `SLM_OCR_MODAL_BUDGET` is [set](#settings), no session starts. The reserve is $5 unless set, so a budget of $30 lets $25 be spent. It **fails closed**: no budget, a ledger that is missing or cannot be read, a billing read that fails, a clock that is behind the ledger, or a function whose cost has no bound, refuses. [ADR 0009](adr/0009-budget-guard-fails-closed.md) records why it is made this way.
+Before an app starts, the guard adds the session's ceiling to what the month has cost, and refuses the session if the sum passes the budget less a reserve. The budget has **no default**: until `AVIKALA_MODAL_BUDGET` is [set](#settings), no session starts. The reserve is $5 unless set, so a budget of $30 lets $25 be spent. It **fails closed**: no budget, a ledger that is missing or cannot be read, a billing read that fails, a clock that is behind the ledger, or a function whose cost has no bound, refuses. [ADR 0009](adr/0009-budget-guard-fails-closed.md) records why it is made this way.
 
 ### The ceiling of a session
 
@@ -44,7 +44,7 @@ For each function of the app, the price a second of its GPU, its CPU **limit** a
 | One physical CPU core | 0.00001314 |
 | One GiB of memory | 0.000002223 |
 
-These are the guard's prices of 2026-12-27, for preemptible functions with no region pinned: the GPU's from <https://modal.com/pricing>, and the core's and the gibibyte's from `modal billing rates` ($0.04730 and $0.00800 an hour), taken up to the next figure a second. The table the guard uses is in [`budget.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py). `just modal-spend` prints it beside the rates Modal returns, where the plan offers them. With the `billing` reader, the guard reads `rates()` before every session and refuses if Modal's rate for a resource the ceiling prices (a core, a GiB, the GPU) is above the table's, or cannot be read. Rates it does not price are not looked at. With the `ledger` reader, which is for a plan that offers no billing read, nothing is compared.
+These are the guard's prices of 2026-12-27, for preemptible functions with no region pinned: the GPU's from <https://modal.com/pricing>, and the core's and the gibibyte's from `modal billing rates` ($0.04730 and $0.00800 an hour), taken up to the next figure a second. The table the guard uses is in [`budget.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py). `just modal-spend` prints it beside the rates Modal returns, where the plan offers them. With the `billing` reader, the guard reads `rates()` before every session and refuses if Modal's rate for a resource the ceiling prices (a core, a GiB, the GPU) is above the table's, or cannot be read. Rates it does not price are not looked at. With the `ledger` reader, which is for a plan that offers no billing read, nothing is compared.
 
 For example, one L4 container limited to 4 cores and 24 GiB costs at most $1.13 in an hour ($1.1228832, rounded up to the cent as the guard rounds).
 
@@ -67,13 +67,15 @@ A launcher that is killed (SIGKILL), or whose machine stops, leaves its session 
 
 ### The ledger
 
-The ledger is `~/.config/slm-ocr/modal-ledger.json`, outside the repository, so every clone and worktree of one machine reads the same one. With `MODAL_PROFILE` set it is `modal-ledger-<digest>.json` beside it, the digest being of the profile's name, so that neither the file's name nor any output names the workspace; create it with `just modal-spend --create-ledger` with the variable set. Name a workspace's profile the same way every time: a session run with the variable and one run without it are in two ledgers, and neither command sees the other's, even in one workspace. A session is written to it **before** its app starts, under a lock that every launcher takes: a killed launcher still counts, and two started side by side cannot both take the last of the budget. A month is a calendar month in UTC.
+A ledger made before the project was renamed Avikala is moved by hand, with no session running and where `~/.config/avikala` is not there: `mv ~/.config/slm-ocr ~/.config/avikala`. Do it before `--create-ledger`, as a new ledger does not know what has been spent. The Volumes of such a workspace are renamed with `modal volume rename`, and its Secret is made again, under the names on this page.
+
+The ledger is `~/.config/avikala/modal-ledger.json`, outside the repository, so every clone and worktree of one machine reads the same one. With `MODAL_PROFILE` set it is `modal-ledger-<digest>.json` beside it, the digest being of the profile's name, so that neither the file's name nor any output names the workspace; create it with `just modal-spend --create-ledger` with the variable set. Name a workspace's profile the same way every time: a session run with the variable and one run without it are in two ledgers, and neither command sees the other's, even in one workspace. A session is written to it **before** its app starts, under a lock that every launcher takes: a killed launcher still counts, and two started side by side cannot both take the last of the budget. A month is a calendar month in UTC.
 
 The guard refuses a clock more than five minutes behind the latest time in the ledger, as it could read an earlier month, whose spend says nothing of this one. A clock that was once ahead while a session was recorded is refused the same way until the real time passes that session's, unless its times in the ledger are corrected by hand.
 
 ### Where the month's cost comes from
 
-One **reader** gives it, chosen by `SLM_OCR_MODAL_SPEND_READER`. The guard never turns to the other one when the chosen one fails.
+One **reader** gives it, chosen by `AVIKALA_MODAL_SPEND_READER`. The guard never turns to the other one when the chosen one fails.
 
 | Reader | The month's cost | Refuses when |
 | --- | --- | --- |
@@ -84,13 +86,13 @@ One **reader** gives it, chosen by `SLM_OCR_MODAL_SPEND_READER`. The guard never
 
 ### Settings
 
-An empty variable counts as not set.
+An empty variable counts as not set. A setting of the guard's that is set under the project's old name, and not under its new one, is named and refuses every session, as the default it would otherwise take can allow more.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SLM_OCR_MODAL_SPEND_READER` | `billing` | `billing` or `ledger` |
-| `SLM_OCR_MODAL_BUDGET` | none: a session needs it | the budget agreed for the month, in dollars, as `export SLM_OCR_MODAL_BUDGET=<dollars>` |
-| `SLM_OCR_MODAL_RESERVE` | `5` | kept back from the budget, in dollars |
+| `AVIKALA_MODAL_SPEND_READER` | `billing` | `billing` or `ledger` |
+| `AVIKALA_MODAL_BUDGET` | none: a session needs it | the budget agreed for the month, in dollars, as `export AVIKALA_MODAL_BUDGET=<dollars>` |
+| `AVIKALA_MODAL_RESERVE` | `5` | kept back from the budget, in dollars |
 
 ### What the guard does not cover
 
@@ -98,15 +100,15 @@ An empty variable counts as not set.
 - **Sessions of another machine.** Each machine has its own ledger. With the `billing` reader they show once Modal's figure holds them; with the `ledger` reader only through the outside-spend figure.
 - **Costs outside the functions' containers**, such as building an image, storing a Volume or sending data out, are not in a ceiling. The `billing` reader counts them once Modal has metered them.
 - **Dearer placements.** Pinning a region, or asking not to be preempted, costs more than the table says, and the guard cannot see either.
-- **What an app is really built with.** The launcher checks that the resources it is given name exactly the app's functions; their values must come from the same place the app is built from. For an engine's app, `engine_resources` in [`budget.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py) takes them from its specification.
+- **What an app is really built with.** The launcher checks that the resources it is given name exactly the app's functions; their values must come from the same place the app is built from. For an engine's app, `engine_resources` in [`budget.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py) takes them from its specification.
 - **Billing later than 24 hours.** A session that Modal's figure does not hold a day after it ended is counted by neither.
 - **The ceiling of a task.** The guard holds the month only. How many sessions a task may run is what the owner approves.
 
 ## The weights
 
-`just modal-weights` downloads every **recogniser**'s files from the Hugging Face Hub onto the Volume `slm-ocr-weights` (Volumes v2), in one session of at most 15 minutes through the launcher and [the guard](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
+`just modal-weights` downloads every **recogniser**'s files from the Hugging Face Hub onto the Volume `avikala-weights` (Volumes v2), in one session of at most 15 minutes through the launcher and [the guard](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
 
-What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes), Qwen 3.5 4B (11 files, 9,342,816,694 bytes) and PaddleOCR-VL-1.8 (11 files, 1,930,277,466 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
+What it downloads is the list `MANIFESTS` in [`weights.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/weights.py): now GLM-OCR (8 files, 2,657,427,420 bytes), Qwen 3.5 4B (11 files, 9,342,816,694 bytes) and PaddleOCR-VL-1.8 (11 files, 1,930,277,466 bytes), each at one commit. Another recogniser is a `Manifest` there, with its repository, its commit and each file's name, size and SHA-256, added to that list, and an entry in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE). The session limit and the function's timeout cover every entry together.
 
 Each file comes from `resolve/<commit>/` with the certificate verified, and a redirect is followed only to another https address. It is written under a temporary name, renamed once its size and SHA-256 match, and committed to the Volume. A file already there is hashed again, never trusted: it is kept if it matches and replaced if not. The marker, `.manifest-sha256`, is removed before anything changes and written last. A run that fails keeps what it had checked, so the next one downloads only the rest.
 
@@ -114,13 +116,13 @@ The function has no GPU: 2 cores and 4 GiB, limited to 2 cores and 8 GiB, one co
 
 ### What it costs
 
-A session's ceiling is **$0.04**: 900 s of the function at its limits, at [the guard's prices](#the-ceiling-of-a-session). The [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md) plans two sessions, one that downloads and one that confirms, at **$0.06**, with a ceiling of **$0.12** for those and one retry. These are planned figures, not measured ones. Building the image is outside the ceiling, and the breakdown read Modal's storage as free under 1 TiB.
+A session's ceiling is **$0.04**: 900 s of the function at its limits, at [the guard's prices](#the-ceiling-of-a-session). The [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md) plans two sessions, one that downloads and one that confirms, at **$0.06**, with a ceiling of **$0.12** for those and one retry. These are planned figures, not measured ones. Building the image is outside the ceiling, and the breakdown read Modal's storage as free under 1 TiB.
 
 ### Running it
 
 ```sh
 export MODAL_PROFILE=<profile>       # only for another workspace than the active one
-export SLM_OCR_MODAL_BUDGET=30       # the budget agreed for this month
+export AVIKALA_MODAL_BUDGET=30       # the budget agreed for this month
 uv sync --locked
 just modal-spend --create-ledger     # once, if this profile has no ledger yet
 just modal-spend                     # spends nothing
@@ -134,9 +136,9 @@ A first run prints this, with its own session and app IDs and times. The termina
 
 ```text
 Modal profile: the one MODAL_PROFILE names
-session <session>: starting slm-ocr-weights for at most 0:15:00, ceiling $0.04, recorded in <ledger>
+session <session>: starting avikala-weights for at most 0:15:00, ceiling $0.04, recorded in <ledger>
 to stop it by hand: `uv run modal app stop <app ID>`
-slm-ocr-weights is running; Ctrl-C stops it
+avikala-weights is running; Ctrl-C stops it
 the download has started
 zai-org/GLM-OCR at 2e85a62840ccac27daa451df36c736c4636b8628
 zai-org/GLM-OCR chat_template.jinja: 4606 bytes, sha256 062e7ee4cc8defa88a5938b5d456dc60366ffd80647f918946ee747bf09ddc7c, downloaded
@@ -149,7 +151,7 @@ Qwen/Qwen3.5-4B: marker a75c5020acfc917b8c0da8e9f15727b4ed48b0d752354e9f4944aca4
 Qwen/Qwen3.5-4B: 11 files, 9342816694 bytes, 11 downloaded, in <seconds> s
 the work is done: stopping
 `uv run modal app list`, this project's apps:
-  <app ID> slm-ocr-weights stopped, tasks 0
+  <app ID> avikala-weights stopped, tasks 0
 session <session> ended
 ```
 
@@ -160,10 +162,10 @@ The command exits with 0 only once the function has answered and the app list sh
 ### Checking and undoing it
 
 - **That it stopped:** the last lines above. Again at any time, `uv run modal app list` shows the app `stopped` with 0 tasks, and `just modal-spend` shows the session ended.
-- **What is on the Volume:** `uv run modal volume ls slm-ocr-weights zai-org/GLM-OCR/2e85a62840ccac27daa451df36c736c4636b8628`.
+- **What is on the Volume:** `uv run modal volume ls avikala-weights zai-org/GLM-OCR/2e85a62840ccac27daa451df36c736c4636b8628`.
 - **What the function did**, after a failure: `uv run modal app logs <app ID>`.
 - **A launcher that was killed:** `uv run modal app stop <app ID>`, then `just modal-spend --end-session <session>`.
-- **Undo:** `uv run modal volume delete slm-ocr-weights`, which asks first and removes every file. Nothing else is left: the app is ephemeral. The ledger keeps the session, as the record of what was spent.
+- **Undo:** `uv run modal volume delete avikala-weights`, which asks first and removes every file. Nothing else is left: the app is ephemeral. The ledger keeps the session, as the record of what was spent.
 
 ## Running an engine
 
@@ -171,7 +173,7 @@ The command exits with 0 only once the function has answered and the app list sh
 
 ## The engines
 
-Four **engines** are defined, each in an app of its own, `slm-ocr-<engine>`. All four have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal), [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal) and [vLLM with PaddleOCR-VL-1.8](#what-vllm-with-paddleocr-vl-18-did-on-modal). The values are in [`engines.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/engine.py) builds the apps from them.
+Four **engines** are defined, each in an app of its own, `avikala-<engine>`. All four have run on Modal: [vLLM with GLM-OCR](#what-vllm-with-glm-ocr-did-on-modal), [vLLM with Qwen 3.5 4B](#what-vllm-with-qwen-35-4b-did-on-modal), [SGLang with GLM-OCR](#what-sglang-with-glm-ocr-did-on-modal) and [vLLM with PaddleOCR-VL-1.8](#what-vllm-with-paddleocr-vl-18-did-on-modal). The values are in [`engines.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/engines.py), and [`apps/engine.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/apps/engine.py) builds the apps from them.
 
 | Engine | Software | **Recogniser** | Context length, tokens |
 | --- | --- | --- | --- |
@@ -186,19 +188,19 @@ PaddleOCR-VL-1.8's card serves it with vLLM 0.19.0 and `--trust-remote-code`. vL
 
 ### The container
 
-Each engine has one function on one `L4`, requesting 4 cores and 16 GiB and limited to 4 cores and 24 GiB, behind Modal's proxy authentication. No container is kept warm: `min_containers` is never set, there are no buffer containers, at most one container runs, and it scales down 60 s after its last request. A container takes 64 requests at once, a request may take an hour, and the engine's port is waited for up to 20 minutes. The weights Volume, `slm-ocr-weights`, is mounted read-only at `/weights`, and `slm-ocr-engine-cache` at `/cache`, where each engine keeps what it compiles in a directory of its own.
+Each engine has one function on one `L4`, requesting 4 cores and 16 GiB and limited to 4 cores and 24 GiB, behind Modal's proxy authentication. No container is kept warm: `min_containers` is never set, there are no buffer containers, at most one container runs, and it scales down 60 s after its last request. A container takes 64 requests at once, a request may take an hour, and the engine's port is waited for up to 20 minutes. The weights Volume, `avikala-weights`, is mounted read-only at `/weights`, and `avikala-engine-cache` at `/cache`, where each engine keeps what it compiles in a directory of its own.
 
 ### The image
 
-Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) has the digests and what each carries). On top of it go the environment's variables, an empty entrypoint and, for vLLM, a `python` link to the image's `python3`, which Modal needs. No package is installed or changed. That holds with Modal's image builder of 2025.06 and later only, as older builders install the client's packages into an image, so building an engine's app sets `MODAL_IMAGE_BUILDER_VERSION` to `2026.10`. It stays set for the whole process, as Modal reads it when it builds an image, so any other image that process builds gets that builder too.
+Each image is the publisher's, pinned by its index digest ([`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE) has the digests and what each carries). On top of it go the environment's variables, an empty entrypoint and, for vLLM, a `python` link to the image's `python3`, which Modal needs. No package is installed or changed. That holds with Modal's image builder of 2025.06 and later only, as older builders install the client's packages into an image, so building an engine's app sets `MODAL_IMAGE_BUILDER_VERSION` to `2026.10`. It stays set for the whole process, as Modal reads it when it builds an image, so any other image that process builds gets that builder too.
 
 ### Inside the container
 
-A wrapper, [`timeline.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `slm-ocr-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
+A wrapper, [`timeline.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/timeline.py), starts the engine as a child process and passes its output through. It refuses to start one unless the weights' marker names the manifest in [`weights.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/weights.py), records when the container started, when the engine's process started, when its log says the weights are loaded and when `/health` first answers 200 (`container_started`, `engine_process_started`, `weights_loaded` and `engine_ready`, the points of C60), writes those times to the `modal.Dict` `avikala-cold-start` under the engine's name, and ends the container with the engine's exit status. It runs on the image's own Python, so it uses the standard library and `modal` only. [`just modal-weights`](#the-weights) writes the weights and their marker; until it has run in the workspace, no engine starts.
 
 ## Cold starts and spend
 
-The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](https://github.com/daharalabs/slm-ocr-pipeline/issues/244)), each on one `L4` with the client on an Apple M6 with macOS 27.3.1, on 2026-12-27 (UTC). The `L4` was requested in each; for all three starts of PaddleOCR-VL-1.8 and one of Qwen's, the GPU was not read in the container. Each start began with no container running. In seconds after the request was sent:
+The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](https://github.com/daharalabs/avikala/issues/244)), each on one `L4` with the client on an Apple M6 with macOS 27.3.1, on 2026-12-27 (UTC). The `L4` was requested in each; for all three starts of PaddleOCR-VL-1.8 and one of Qwen's, the GPU was not read in the container. Each start began with no container running. In seconds after the request was sent:
 
 | Engine and recogniser | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|---|
@@ -215,9 +217,9 @@ The three engines of milestone 4, and vLLM with PaddleOCR-VL-1.8 ([issue #244](h
 | | filled | 6.6 | 51.9 | 100.6 | 101.2 |
 | | filled | 5.8 | 52.2 | 92.1 | 92.4 |
 
-The files are in [`results/cold-start/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start), with each run's image digest, GPU, engine version and command. They were run as `just modal-session <engine>`: vLLM with GLM-OCR at `577970f` with `--only unauthorised,cold-starts --limit 20`, Qwen at `3185b18` and SGLang at `577970f` with `--limit 60`, and PaddleOCR-VL-1.8 at `febcb41` with `--limit 60`, [a merge that was never pushed](#what-vllm-with-paddleocr-vl-18-did-on-modal). SGLang's first token comes before its `engine_ready`, [as it answers during its warm-up](#what-sglang-with-glm-ocr-did-on-modal).
+The files are in [`results/cold-start/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start), with each run's image digest, GPU, engine version and command. They were run as `just modal-session <engine>`: vLLM with GLM-OCR at `577970f` with `--only unauthorised,cold-starts --limit 20`, Qwen at `3185b18` and SGLang at `577970f` with `--limit 60`, and PaddleOCR-VL-1.8 at `febcb41` with `--limit 60`, [a merge that was never pushed](#what-vllm-with-paddleocr-vl-18-did-on-modal). SGLang's first token comes before its `engine_ready`, [as it answers during its warm-up](#what-sglang-with-glm-ocr-did-on-modal).
 
-**What the milestone spent**, by `modal billing report -r h` for each app alone, read at 22:36 UTC on 2026-12-27; billing may still settle. The plan's figures are those of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md#what-it-costs):
+**What the milestone spent**, by `modal billing report -r h` for each app alone, read at 22:36 UTC on 2026-12-27; billing may still settle. The plan's figures are those of the [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md#what-it-costs):
 
 | Task | Spent | Planned | Ceiling |
 |---|---|---|---|
@@ -231,7 +233,7 @@ The session of PaddleOCR-VL-1.8 is not part of the milestone: it cost $0.29 more
 
 ## What vLLM with GLM-OCR did on Modal
 
-From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr).
+From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.36.0` at the digest in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE), `zai-org/GLM-OCR` at `2e85a62840ccac27daa451df36c736c4636b8628`, one `L4`, the client on an Apple M6 with macOS, at commit `3185b18`, run as `just modal-session vllm-glm-ocr --limit 45`; the cold starts were measured again at `577970f`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-glm-ocr).
 
 That Markdown is what came back, not checked against the pages: the session looks at the exit status and at the result's schema. Of the 12 identical lines of the scanned page 9 came back, in both shapes, and single-stage left out the title of the text fixture.
 
@@ -239,7 +241,7 @@ That Markdown is what came back, not checked against the pages: the session look
 
 **Without credentials** a request was answered 401 and no container started. With the app still served, no container ran 108 s after the last request.
 
-**Cold starts.** Three from zero, at `577970f`, run as `just modal-session vllm-glm-ocr --only unauthorised,cold-starts --limit 20`, the client on macOS 27.3.1; their files, of kind `engine`, are in [`results/cold-start/slm-ocr-vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-vllm-glm-ocr). In seconds after the request was sent:
+**Cold starts.** Three from zero, at `577970f`, run as `just modal-session vllm-glm-ocr --only unauthorised,cold-starts --limit 20`, the client on macOS 27.3.1; their files, of kind `engine`, are in [`results/cold-start/slm-ocr-vllm-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-vllm-glm-ocr). In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -249,7 +251,7 @@ That Markdown is what came back, not checked against the pages: the session look
 
 The session at `3185b18`, about an hour earlier, measured the same three and took 166.1 s with the cache empty, then 121.7 s and 118.2 s with it filled, to the first token. Those starts have no file: the writer refused the command they recorded.
 
-**The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
+**The processor's pixel limit counts two frames.** A 3,024 × 3,024 image sent as it is had 6,096 prompt tokens, and the text prompt alone 10, so the image had about 6,084: the reading `frames × height × width` of [the context-length check](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md) holds, not `height × width` (11,664).
 
 **The profile's largest image does not fit the encoder cache.** vLLM sizes it for a square image, 6,084 tokens, and refuses 6,144 with a 400: "… contains a(n) image item with 6144 embedding tokens, which exceeds the pre-allocated encoder cache size 6084 …"; its start-up log says "Raising encoder_cache_size from 2048 to 6084 tokens so one image item fits." A 2,184 × 2,184 image was answered and a 2,688 × 1,792 one refused. The region or page is then `failed`, not silent. It takes an image above 6,084 × 28 × 28 pixels, about 4.77 megapixels, to meet this. No change is made yet. `--encoder-cache-size` alone would not do: by vLLM's [source at v0.36.0](https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/v1/core/encoder_cache_manager.py#L525-L541), the budget for one step of the encoder would stay at 6,084, and the larger image would be let in and never scheduled. The choices are a smaller largest image for this profile in the client, which holds on any vLLM with default flags, or `--max-num-batched-tokens` of 6,144 or more on the engine.
 
@@ -262,15 +264,15 @@ The session at `3185b18`, about an hour earlier, measured the same three and too
 
 No request was answered with `finish_reason: "abort"`. A stop of the container does reach vLLM: its log shows the engine core receiving SIGINT, then aborting three requests in flight, but Modal answers them itself. Each connection stayed open.
 
-What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
+What the pipeline's client does with these, from [its code](pipeline.md#configuration), not observed through it: the first message is vLLM's for a dead engine, sent again once, and a request sent again while no engine serves is held by Modal until one does, which the default read timeout of 180 s and overall timeout of 300 s cover for the 2 minutes seen. **The second message is Modal's and is not sent again**: the region fails ([issue #314](https://github.com/daharalabs/avikala/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.58 for the three sessions of 2026-12-27 (UTC), of which the first ended at the cold starts on a 401 and the third measured the cold starts alone; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24 for two sessions; the ceilings of the three add to $2.34.
 
 ## What vLLM with Qwen 3.5 4B did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `Qwen/Qwen3.5-4B` at `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `3185b18`, run as `just modal-session vllm-qwen3.5-4b --limit 60`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-qwen3.5-4b/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-qwen3.5-4b): the six parses exited 0 with valid results, the scanned page came back with all 12 of its lines in both shapes, and the text fixtures with every word.
+From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `Qwen/Qwen3.5-4B` at `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `3185b18`, run as `just modal-session vllm-qwen3.5-4b --limit 60`. The Markdown it returned for the fixtures is in [`results/smoke/vllm-qwen3.5-4b/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-qwen3.5-4b): the six parses exited 0 with valid results, the scanned page came back with all 12 of its lines in both shapes, and the text fixtures with every word.
 
-**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-qwen3.5-4b/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-vllm-qwen3.5-4b). In seconds after the request was sent:
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-qwen3.5-4b/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-vllm-qwen3.5-4b). In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -301,13 +303,13 @@ In the second, the engine's log shows vLLM answering the three with a 500 and Mo
 
 ## What SGLang with GLM-OCR did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.1` at the digest in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE), `zai-org/GLM-OCR` at the same revision as on vLLM, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `577970f`, run as `just modal-session sglang-glm-ocr --limit 60`.
+From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.1` at the digest in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE), `zai-org/GLM-OCR` at the same revision as on vLLM, one `L4`, the client on an Apple M6 with macOS 27.3.1, at commit `577970f`, run as `just modal-session sglang-glm-ocr --limit 60`.
 
-**The same fixtures from both engines.** The Markdown is in [`results/smoke/sglang-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/sglang-glm-ocr), beside vLLM's in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-glm-ocr); the six parses exited 0 with valid results, and no request was refused for its length (C59). The differences are listed, not judged: of the six files only `text-page-pdf.single-stage.md` differs, by two blank lines and by the formula's `\left(x_i - \mu\right)`, which SGLang's gives as `(x_i - \mu)`. The other five are the same byte for byte, with 9 of the scanned page's 12 lines in both shapes ([issue #317](https://github.com/daharalabs/slm-ocr-pipeline/issues/317)), and, as on vLLM, single-stage left out the title of the text fixture.
+**The same fixtures from both engines.** The Markdown is in [`results/smoke/sglang-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/sglang-glm-ocr), beside vLLM's in [`results/smoke/vllm-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-glm-ocr); the six parses exited 0 with valid results, and no request was refused for its length (C59). The differences are listed, not judged: of the six files only `text-page-pdf.single-stage.md` differs, by two blank lines and by the formula's `\left(x_i - \mu\right)`, which SGLang's gives as `(x_i - \mu)`. The other five are the same byte for byte, with 9 of the scanned page's 12 lines in both shapes ([issue #317](https://github.com/daharalabs/avikala/issues/317)), and, as on vLLM, single-stage left out the title of the text fixture.
 
 **SGLang answers before it says it is ready.** It listens, and takes requests, while its warm-up runs, and [`/health` answers 503](https://github.com/sgl-project/sglang/blob/v1.0.1/python/sglang/srt/entrypoints/http_server.py#L799-L800) until the warm-up has ended. In each cold start the engine's log shows the client's request answered before the warm-up's own, so the first token came before `engine_ready`. The client's readiness check asks `/health`, so it waits for the warm-up. The health checks did not keep the container up: none ran 79 s after the last request.
 
-**Cold starts.** Their files are in [`results/cold-start/slm-ocr-sglang-glm-ocr/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-sglang-glm-ocr). The session's writer refused them, as the format then held `engine_ready` before the first token; they were written afterwards from the points and facts that the session saved, none of them changed, and only each file's identifier is new. In seconds after the request was sent:
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-sglang-glm-ocr/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-sglang-glm-ocr). The session's writer refused them, as the format then held `engine_ready` before the first token; they were written afterwards from the points and facts that the session saved, none of them changed, and only each file's identifier is new. In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -328,17 +330,17 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.
 | SIGTERM to SGLang's process | finished, 200, 32 to 36 s after | 200, 8.6 s after the stop, from the same engine, still draining |
 | `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 8.7 s after | 200, 181 s after the stop, through one 303 |
 
-On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
+On SIGTERM SGLang drains, as [read from its source](kubernetes.md#scaling-on-the-engines-queue). The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/avikala/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.50 for the session; read at 22:36 UTC on 2026-12-27; billing may still settle. The task's plan has $0.79, with a ceiling of $2.24.
 
 ## What vLLM with PaddleOCR-VL-1.8 did on Modal
 
-From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `PaddlePaddle/PaddleOCR-VL-1.8` at `7ce6ff8e4aac449e61f6086641912161b09216ae`, one `L4`, the client on an Apple M6 with macOS 27.3.1, run as `just modal-session vllm-paddleocr-vl-1.8 --limit 60`. It ran at commit `febcb41`, a merge made on the machine that ran it and never pushed, of `ebce522` ([#307](https://github.com/daharalabs/slm-ocr-pipeline/pull/307)) and `df207b0` ([#306](https://github.com/daharalabs/slm-ocr-pipeline/pull/306)). The Markdown it returned for the fixtures is in [`results/smoke/vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/smoke/vllm-paddleocr-vl-1.8). The engine started with no flag for remote code. In two-stage the fixtures' table came back as HTML, so the [OTSL tokens](pipeline.md#tables-in-otsl) arrive with no field of a request. In single-stage, which this profile is not meant for, it came back as lines of spaced text, not as a table.
+From one [session](modal-session.md) on 2026-12-27 (UTC): the same `vllm/vllm-openai:v0.36.0` image, `PaddlePaddle/PaddleOCR-VL-1.8` at `7ce6ff8e4aac449e61f6086641912161b09216ae`, one `L4`, the client on an Apple M6 with macOS 27.3.1, run as `just modal-session vllm-paddleocr-vl-1.8 --limit 60`. It ran at commit `febcb41`, a merge made on the machine that ran it and never pushed, of `ebce522` ([#307](https://github.com/daharalabs/avikala/pull/307)) and `df207b0` ([#306](https://github.com/daharalabs/avikala/pull/306)). The Markdown it returned for the fixtures is in [`results/smoke/vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/avikala/tree/main/results/smoke/vllm-paddleocr-vl-1.8). The engine started with no flag for remote code. In two-stage the fixtures' table came back as HTML, so the [OTSL tokens](pipeline.md#tables-in-otsl) arrive with no field of a request. In single-stage, which this profile is not meant for, it came back as lines of spaced text, not as a table.
 
-**The fixtures.** Four of the six parses exited 0 with valid results, the text fixtures with every word, as PDF and as PNG, in both shapes. Both parses of the scanned page, whose 12 lines are the same, failed: the answer did not end within the 4,096-token limit. A cut-off answer is not kept, so what it held was not seen; a line repeated without end is the likely reason. In two-stage the heading was read and the paragraph was marked `failed` (exit 3); in single-stage the page was (exit 1). Nothing of the 12 lines is kept, and nothing is silent. The profile sends temperature 0 and the token limit and no repetition penalty, and the model's `generation_config.json` sets none. [Issue #242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242#issuecomment-8130206699) proposes what to keep of such an answer.
+**The fixtures.** Four of the six parses exited 0 with valid results, the text fixtures with every word, as PDF and as PNG, in both shapes. Both parses of the scanned page, whose 12 lines are the same, failed: the answer did not end within the 4,096-token limit. A cut-off answer is not kept, so what it held was not seen; a line repeated without end is the likely reason. In two-stage the heading was read and the paragraph was marked `failed` (exit 3); in single-stage the page was (exit 1). Nothing of the 12 lines is kept, and nothing is silent. The profile sends temperature 0 and the token limit and no repetition penalty, and the model's `generation_config.json` sets none. [Issue #242](https://github.com/daharalabs/avikala/issues/242#issuecomment-8130206699) proposes what to keep of such an answer.
 
-**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8). In seconds after the request was sent:
+**Cold starts.** Their files are in [`results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/slm-ocr-vllm-paddleocr-vl-1.8). In seconds after the request was sent:
 
 | Compile cache | Container started | Weights loaded | Engine ready | First token |
 |---|---|---|---|---|
@@ -361,13 +363,13 @@ A request without credentials was answered 401 and started no container, and non
 | SIGTERM to vLLM's process | 500, "The server had an error while processing your request.", 6.0 s after | 200, 91 s after the stop, with no 303 |
 | `modal container stop` | 500, "modal-http: internal error: function was terminated by signal", 8.3 s after | the same 500, 8.3 s after |
 
-The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/slm-ocr-pipeline/issues/314)).
+The second 500 is Modal's, which the client does not send again ([issue #314](https://github.com/daharalabs/avikala/issues/314)).
 
 **What it cost.** By `modal billing report -r h`, for this app alone, $0.29 for the session, read that day; billing can lag. The session ran under a ceiling of $1.12.
 
 ## The Modal target
 
-The Modal **target** serves the [contract](contract.md) with one Modal app, `slm-ocr-target`, built by [`apps/target.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C172). It has not run on Modal yet. `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time, and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
+The Modal **target** serves the [contract](contract.md) with one Modal app, `avikala-target`, built by [`apps/target.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md), C172). It has not run on Modal yet. `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time, and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
 
 | Function | What it does | Endpoint | CPU cores, memory | Containers | Dollars a second |
 | --- | --- | --- | --- | --- | --- |
@@ -377,9 +379,9 @@ The Modal **target** serves the [contract](contract.md) with one Modal app, `slm
 | `serve`, the simulator | The [simulator](simulator.md), in the engine's place, for runs that need no recognition | Web, proxy authentication | 1, 1 GiB | 1 | 0.000015363 |
 | `sweep` | Every hour while deployed, deletes expired jobs; past the session's deadline, stops the app | None | 0.25, 256 to 512 MiB | 1 | 0.000004397 |
 
-Dollars a second are at the function's limits, over all the containers it may have, at [the guard's prices](#the-ceiling-of-a-session). The app costs at most **$0.000492169 a second** with the real engine and **$0.00019562** with the simulator; the guard takes its figures from what the app is built from ([`target_resources`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/budget.py)). `max_containers` is set on every function, none is kept warm, and each scales down 60 s after its last input.
+Dollars a second are at the function's limits, over all the containers it may have, at [the guard's prices](#the-ceiling-of-a-session). The app costs at most **$0.000492169 a second** with the real engine and **$0.00019562** with the simulator; the guard takes its figures from what the app is built from ([`target_resources`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/budget.py)). `max_containers` is set on every function, none is kept warm, and each scales down 60 s after its last input.
 
-`api` also sweeps expired jobs when a container starts. `parse` reaches the engine at its web URL, through Modal's proxy. It sends the proxy token's headers from the Modal Secret `slm-ocr-engine-proxy`, which holds `SLM_OCR_ENGINE_HEADERS`; no other function is given it.
+`api` also sweeps expired jobs when a container starts. `parse` reaches the engine at its web URL, through Modal's proxy. It sends the proxy token's headers from the Modal Secret `avikala-engine-proxy`, which holds `AVIKALA_ENGINE_HEADERS`; no other function is given it.
 
 ### What a session fixes
 
@@ -387,11 +389,11 @@ The app is built for one **session**, from these, which each function gets as va
 
 | Variable | Given to | Meaning |
 | --- | --- | --- |
-| `SLM_OCR_TARGET_ENGINE` | every function | `vllm-paddleocr-vl-1.8`, the default **recogniser**'s ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)), `vllm-glm-ocr` or `simulator` |
-| `SLM_OCR_TARGET_JOBS_DICT` | every function | The session's `modal.Dict`, which holds its jobs ([ADR 0011](adr/0011-the-modal-target-keeps-jobs-in-a-modal-dict.md)) and which must exist before the app runs |
-| `SLM_OCR_TARGET_STOP_AT` | every function | The session's deadline: from then on `api` takes no document, `parse` ends its job and `sweep` stops the app |
-| `SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS` | `parse` | Test-only headers for the engine; refused unless the engine is the simulator |
-| `SLM_OCR_MAX_TOKENS` | `parse` | The most a response may have, for the suite's `partial` outcome; refused unless the engine is the simulator |
+| `AVIKALA_TARGET_ENGINE` | every function | `vllm-paddleocr-vl-1.8`, the default **recogniser**'s ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)), `vllm-glm-ocr` or `simulator` |
+| `AVIKALA_TARGET_JOBS_DICT` | every function | The session's `modal.Dict`, which holds its jobs ([ADR 0011](adr/0011-the-modal-target-keeps-jobs-in-a-modal-dict.md)) and which must exist before the app runs |
+| `AVIKALA_TARGET_STOP_AT` | every function | The session's deadline: from then on `api` takes no document, `parse` ends its job and `sweep` stops the app |
+| `AVIKALA_TARGET_EXTRA_ENGINE_HEADERS` | `parse` | Test-only headers for the engine; refused unless the engine is the simulator |
+| `AVIKALA_MAX_TOKENS` | `parse` | The most a response may have, for the suite's `partial` outcome; refused unless the engine is the simulator |
 
 In a container, Modal imports the app's module, which builds the same functions again from these variables.
 
@@ -400,7 +402,7 @@ In a container, Modal imports the app's module, which builds the same functions 
 `just modal-target` runs the target for one session, through the launcher and the guard of [every session](#the-budget-guard). It spends, so in a working session it runs only after the owner approves it there.
 
 ```sh
-export SLM_OCR_MODAL_BUDGET=30
+export AVIKALA_MODAL_BUDGET=30
 just modal-target simulator                          # an ephemeral session of 30 minutes
 just modal-target simulator --max-tokens 2500
 just modal-target simulator --engine-header 'X-Return-Error: 500'
@@ -416,15 +418,15 @@ The breakdown's sessions run with a budget of $30 (C184), the workspace's monthl
 | `--limit MINUTES` | The session limit: 30 if not given, more than 3 and at most 90 |
 | `--deploy` | A deployed session |
 | `--engine-header 'Name: value'` | A test header for the simulator; it can be given more than once. Refused for the real engine, and `Authorization` and the proxy token's headers are refused for both |
-| `--max-tokens N` | `parse`'s `SLM_OCR_MAX_TOKENS`, for the simulator alone |
+| `--max-tokens N` | `parse`'s `AVIKALA_MAX_TOKENS`, for the simulator alone |
 
 #### What is uploaded
 
-`just modal-target` runs from an export of the checked-out commit ([`scripts/modal_target.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/modal_target.py)), made with `git archive` in a temporary directory: the launcher loads its packages from it, the wheels of the images are built from it, and the source Modal mounts, the requirements and the simulator's settings are read from it. So nothing that Git does not track at that commit is uploaded: no ignored file, such as a `.env` or an API key, no untracked file, and no uncommitted change. `scripts/modal_target.py` itself runs from the checkout, with `scripts/` on Python's import path, so an ephemeral session can run an uncommitted change to the script, or an untracked module beside it; a deployed session's check for a clean tree covers both. An ephemeral session names what is not committed, and so not in it. The command refuses to run from anything but such an export. The layout model's weights come from the local copy, each file checked against its SHA-256.
+`just modal-target` runs from an export of the checked-out commit ([`scripts/modal_target.py`](https://github.com/daharalabs/avikala/blob/main/scripts/modal_target.py)), made with `git archive` in a temporary directory: the launcher loads its packages from it, the wheels of the images are built from it, and the source Modal mounts, the requirements and the simulator's settings are read from it. So nothing that Git does not track at that commit is uploaded: no ignored file, such as a `.env` or an API key, no untracked file, and no uncommitted change. `scripts/modal_target.py` itself runs from the checkout, with `scripts/` on Python's import path, so an ephemeral session can run an uncommitted change to the script, or an untracked module beside it; a deployed session's check for a clean tree covers both. An ephemeral session names what is not committed, and so not in it. The command refuses to run from anything but such an export. The layout model's weights come from the local copy, each file checked against its SHA-256.
 
 #### What is checked first
 
-Before anything is recorded or spent, the command checks the ledger, the layout model (`just fetch-models`), which goes into the target's image, and the Secret `slm-ocr-engine-proxy` with its key, whose value it cannot read. It makes the Dict `slm-ocr-cold-start` if it is not there, as the [cold-start recorder](#recording-a-cold-start) reads it before it sends anything.
+Before anything is recorded or spent, the command checks the ledger, the layout model (`just fetch-models`), which goes into the target's image, and the Secret `avikala-engine-proxy` with its key, whose value it cannot read. It makes the Dict `avikala-cold-start` if it is not there, as the [cold-start recorder](#recording-a-cold-start) reads it before it sends anything.
 
 #### The two kinds
 
@@ -432,15 +434,15 @@ Before anything is recorded or spent, the command checks the ledger, the layout 
 | --- | --- | --- |
 | The app | `App.run()`, which Modal ties to the launcher | `App.deploy()`, which persists until it is stopped |
 | `sweep`'s hourly schedule | Not activated | Activated |
-| Starts from | Any checkout | A clean checkout of a commit on `origin/main` as last fetched, or of a release tag that `origin` has (D17), with no `slm-ocr-target` deployed and no other deployed session of this machine running |
+| Starts from | Any checkout | A clean checkout of a commit on `origin/main` as last fetched, or of a release tag that `origin` has (D17), with no `avikala-target` deployed and no other deployed session of this machine running |
 | If the launcher is killed | Modal should stop it, as it is ephemeral; this has not been observed yet | It stays deployed, and takes no document from its deadline |
 | Left behind by a session that ends | Nothing | Nothing |
 
-In both, the session is in the ledger before the app starts. Each has a Dict of its own for its jobs, `slm-ocr-target-jobs-<session>`, created before the app and deleted after it has stopped, so that no document or result outlives the session. The app is stopped at the limit, on Ctrl-C, SIGTERM or SIGHUP. At the start, the command deletes the Dicts of the sessions the ledger shows ended or past their limit, and says which sessions of the target are still open. A Dict of a session this machine's ledger does not hold is left, and named. At the end it reads `uv run modal app list`, and prints this project's apps.
+In both, the session is in the ledger before the app starts. Each has a Dict of its own for its jobs, `avikala-target-jobs-<session>`, created before the app and deleted after it has stopped, so that no document or result outlives the session. The app is stopped at the limit, on Ctrl-C, SIGTERM or SIGHUP. At the start, the command deletes the Dicts of the sessions the ledger shows ended or past their limit, and says which sessions of the target are still open. A Dict of a session this machine's ledger does not hold is left, and named. At the end it reads `uv run modal app list`, and prints this project's apps.
 
 #### The exit status
 
-The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. So does every deploy that fails before it publishes anything, such as one whose image does not build: nothing is deployed when a deployed session starts, so there is nothing to find. The command then says so: check `uv run modal app list` after a few minutes. If every `slm-ocr-target` row is `stopped`, or there is none, end the session with `just modal-spend --end-session <session>`; otherwise first stop it with `uv run modal app stop slm-ocr-target`, as a deployed app can still start a billed container until it is stopped.
+The command exits with 0 only once the app list shows nothing of the session running, and nothing is left to delete. Whenever it cannot tell that the app has stopped, it exits with 1, leaves the session open in the ledger, so that it still counts, and prints how to check, stop the app and end the session. That is so when a stop cannot be confirmed, when the list still shows the app or cannot be read, and when a deploy did not return and nothing it published was found: the command looks for 60 s and stops what appears, but a publish still on its way can land later. So does every deploy that fails before it publishes anything, such as one whose image does not build: nothing is deployed when a deployed session starts, so there is nothing to find. The command then says so: check `uv run modal app list` after a few minutes. If every `avikala-target` row is `stopped`, or there is none, end the session with `just modal-spend --end-session <session>`; otherwise first stop it with `uv run modal app stop avikala-target`, as a deployed app can still start a billed container until it is stopped.
 
 A Dict that cannot be deleted, the session's own or an earlier one's, or Dicts that cannot be listed, also make it exit with 1; an app confirmed stopped is recorded as ended all the same.
 
@@ -460,18 +462,18 @@ So stop such an app by hand.
 The command prints these, with its own names, before the app starts.
 
 1. `uv run modal app list`, to see what runs.
-2. `uv run modal app stop slm-ocr-target` for a deployed app, or `uv run modal app stop <app ID>` for an ephemeral one.
-3. `uv run modal dict list`, then `uv run modal dict delete slm-ocr-target-jobs-<session>`.
+2. `uv run modal app stop avikala-target` for a deployed app, or `uv run modal app stop <app ID>` for an ephemeral one.
+3. `uv run modal dict list`, then `uv run modal dict delete avikala-target-jobs-<session>`.
 4. `just modal-spend --end-session <session>`.
 
 A stop, a Dict's deletion and the read of the app list are each tried four times, and each attempt that fails is said; with no network, the client's own retries can make one take minutes. The Dict is deleted even when the app could not be stopped.
 
 ### The images
 
-Two images, the project's own, built by Modal and published nowhere ([ADR 0005](adr/0005-licence-and-terms-constraints.md), amendment of 2026-12-26), both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/src/slm_ocr_modal/target/images.py); [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE) has what each carries):
+Two images, the project's own, built by Modal and published nowhere ([ADR 0005](adr/0005-licence-and-terms-constraints.md), amendment of 2026-12-26), both on the worker's base, `python:3.12-slim-trixie`, with the variables that turn telemetry off ([`target/images.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/target/images.py); [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE) has what each carries):
 
-- **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `slm-ocr`, `slm-ocr-worker` and `slm-ocr-modal`, built by a session from [an export of the commit](#what-is-uploaded), and by `just modal-images` from the checkout, and installed with `--no-deps`. Modal mounts its own client into the container.
-- **The simulator's**: the simulator's program, copied out of its pinned image, which is distroless and so cannot run as a Modal function, and [`simulator/config.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/simulator/config.yaml).
+- **The target's**, for `api`, `parse` and `sweep`: the third-party packages of [`targets/modal/requirements.txt`](https://github.com/daharalabs/avikala/blob/main/targets/modal/requirements.txt), an export of `uv.lock` installed with `--require-hashes`; the layout model's weights, added from the checked local copy and checked again; and wheels of `avikala`, `avikala-worker` and `avikala-modal`, built by a session from [an export of the commit](#what-is-uploaded), and by `just modal-images` from the checkout, and installed with `--no-deps`. Modal mounts its own client into the container.
+- **The simulator's**: the simulator's program, copied out of its pinned image, which is distroless and so cannot run as a Modal function, and [`simulator/config.yaml`](https://github.com/daharalabs/avikala/blob/main/simulator/config.yaml).
 
 After `uv.lock` changes, `just modal-target-requirements` writes the export again; `just check` fails until it matches.
 
@@ -501,14 +503,14 @@ A ledger that is lost takes its sessions with it: after creating a new one, the 
 
 ## Recording a cold start
 
-`just modal-target-cold-start <base-url>` records one **cold start** of the Modal target, end to end: from submitting a document while nothing runs to receiving its result ([milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md), C182). It is to be run against a [deployed session](#sessions-of-the-modal-target), which spends ([what a session costs](#the-budget-guard)).
+`just modal-target-cold-start <base-url>` records one **cold start** of the Modal target, end to end: from submitting a document while nothing runs to receiving its result ([milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md), C182). It is to be run against a [deployed session](#sessions-of-the-modal-target), which spends ([what a session costs](#the-budget-guard)).
 
-It first counts the containers of every function of the app, and refuses to start if one runs, or if they cannot be counted. It then submits [`two-page-text.pdf`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/examples/documents/two-page-text.pdf), reads the job every 0.5 s until it has succeeded, reads the result, and writes a [cold-start file](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/results/README.md#cold-start-files) of kind `end-to-end` under `results/cold-start/`. One command records one run: for another, wait until every container has stopped.
+It first counts the containers of every function of the app, and refuses to start if one runs, or if they cannot be counted. It then submits [`two-page-text.pdf`](https://github.com/daharalabs/avikala/blob/main/contracts/examples/documents/two-page-text.pdf), reads the job every 0.5 s until it has succeeded, reads the result, and writes a [cold-start file](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files) of kind `end-to-end` under `results/cold-start/`. One command records one run: for another, wait until every container has stopped.
 
 ```console
 $ just modal-target-cold-start <base-url> --engine vllm-glm-ocr --engine-version <version> \
     --image engine=sha256:<digest> --image base=sha256:<digest> --image uv=sha256:<digest> \
-    "--gpu 'NVIDIA L4'" --compile-cache filled --timeline-dict slm-ocr-cold-start
+    "--gpu 'NVIDIA L4'" --compile-cache filled --timeline-dict avikala-cold-start
 ```
 
 | Option | What it gives |
@@ -517,8 +519,8 @@ $ just modal-target-cold-start <base-url> --engine vllm-glm-ocr --engine-version
 | `--image NAME=sha256:…` | The digest of each image, all three required: `engine`, and `base` and `uv` of the project's own images |
 | `--gpu` | The GPU as Modal reports it |
 | `--compile-cache {empty,filled}` | The state of the engine's compile cache as the engine started |
-| `--timeline-dict NAME` | The Modal Dict that the wrapper in the engine's container writes its [points](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/results/README.md#cold-start-files) to, `slm-ocr-cold-start`; the entry of `--engine` is read. Without it, the file has none of them |
-| `--app NAME` | The app, `slm-ocr-target` if not given |
+| `--timeline-dict NAME` | The Modal Dict that the wrapper in the engine's container writes its [points](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files) to, `avikala-cold-start`; the entry of `--engine` is read. Without it, the file has none of them |
+| `--app NAME` | The app, `avikala-target` if not given |
 | `--poll-timeout SECONDS` | How long the job may take, 1,200 if not given |
 
-The headers that Modal's proxy asks for are read from [`SLM_OCR_CONTRACT_HEADERS`](contract.md#headers). Before anything is sent, the command refuses a checkout with uncommitted changes, other than new files under `results/`, and a fact that a file cannot hold. It prints no URL and no header, and takes headers from the variable only. It also refuses an entry of the Dict that is not laid out as [the format says](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/results/README.md#cold-start-files). A run that ends in a result but whose file would be refused, as with points out of order, prints its points, so that a paid run is not lost with its file.
+The headers that Modal's proxy asks for are read from [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). Before anything is sent, the command refuses a checkout with uncommitted changes, other than new files under `results/`, and a fact that a file cannot hold. It prints no URL and no header, and takes headers from the variable only. It also refuses an entry of the Dict that is not laid out as [the format says](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files). A run that ends in a result but whose file would be refused, as with points out of order, prints its points, so that a paid run is not lost with its file.

@@ -10,7 +10,7 @@ import {
   screen,
   sinceChanged,
   verdict,
-} from "../../src/slm_ocr_app/web/state.js";
+} from "../../src/avikala_app/web/state.js";
 
 function engine(state, more = {}) {
   return {
@@ -74,13 +74,13 @@ test("an engine that is loading its model is said to be starting", () => {
 
 test("with no engine it shows the command that sets one up", () => {
   const known = engine("none", {
-    command: "uv run slm-ocr setup",
+    command: "uv run avikala setup",
     command_download_bytes: 2_288_081_786,
   });
   const { status, cover } = screen(known);
 
   assert.equal(status.words, "No engine is running.");
-  assert.equal(cover.command, "uv run slm-ocr setup");
+  assert.equal(cover.command, "uv run avikala setup");
   assert.match(cover.note, /2\.3 GB/);
   assert.match(cover.lead, /this page will notice/);
 });
@@ -99,7 +99,7 @@ test("what the command downloads is the size the app was told", () => {
   const of = (bytes) =>
     screen(
       engine("none", {
-        command: "uv run slm-ocr setup --profile another",
+        command: "uv run avikala setup --profile another",
         command_download_bytes: bytes,
       }),
     ).cover.note;
@@ -117,13 +117,13 @@ test("where no command starts one, it says how to name an engine", () => {
 });
 
 test("what else listens there is named as that, with what to run", () => {
-  const screenShown = screen(engine("other", { command: "slm-ocr setup" }));
+  const screenShown = screen(engine("other", { command: "avikala setup" }));
   const without = screen(engine("other"));
 
   assert.equal(screenShown.status?.words, "No engine is running.");
   assert.match(screenShown.cover?.lead ?? "", /^Something else listens at /);
   assert.match(screenShown.cover?.lead ?? "", /nothing is sent to it/);
-  assert.equal(screenShown.cover?.command, "slm-ocr setup");
+  assert.equal(screenShown.cover?.command, "avikala setup");
   assert.match(without.cover?.lead ?? "", /^Something else listens at /);
   assert.match(without.cover?.lead ?? "", /--engine-url/);
   assert.equal(without.cover?.command, undefined);
@@ -145,7 +145,7 @@ test("a page with no key says where to get one", () => {
 });
 
 test("a server that is gone is said", () => {
-  assert.match(screen({ kind: "gone" }).cover.lead, /slm-ocr app/);
+  assert.match(screen({ kind: "gone" }).cover.lead, /avikala app/);
 });
 
 test("nothing is said before anything is known", () => {
@@ -330,9 +330,9 @@ test("no verdict, list or refusal says that anything is correct", () => {
 });
 
 test("a server that is gone is to be started as the page was told", () => {
-  const { cover } = screen({ kind: "gone" }, "uv run slm-ocr app");
+  const { cover } = screen({ kind: "gone" }, "uv run avikala app");
 
-  assert.match(cover.lead, /Run uv run slm-ocr app again/);
+  assert.match(cover.lead, /Run uv run avikala app again/);
 });
 
 // What was not looked at, or could not be judged, is said wherever what was found

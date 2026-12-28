@@ -15,20 +15,18 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue
 
-from engine_server_support import Answer, Asked, engine_server
-from fake_dict import FakeDict
-from slm_ocr.engine import EngineRejectedError, EngineTimeoutError
-from slm_ocr.pipeline.report import ParseReport, StageSeconds
-from slm_ocr.pipeline.settings import SettingsError
-from slm_ocr_modal.target.jobs import JobRecord, JobStatus
-from slm_ocr_modal.target.parse import (
+from avikala.engine import EngineRejectedError, EngineTimeoutError
+from avikala.pipeline.report import ParseReport, StageSeconds
+from avikala.pipeline.settings import SettingsError
+from avikala_modal.target.jobs import JobRecord, JobStatus
+from avikala_modal.target.parse import (
     Limits,
     ParseBody,
     parse_body,
     parse_environment,
 )
-from slm_ocr_modal.target.store import Store
-from slm_ocr_worker.parsing import (
+from avikala_modal.target.store import Store
+from avikala_worker.parsing import (
     Attempt,
     DocumentFault,
     NotStarted,
@@ -38,6 +36,8 @@ from slm_ocr_worker.parsing import (
     TimedOut,
     Unanswered,
 )
+from engine_server_support import Answer, Asked, engine_server
+from fake_dict import FakeDict
 
 JOB = "0b6a3f0e-8f53-4f43-9c1e-2a1f0f6d9d11"
 DOCUMENT = b"%PDF-1.7"
@@ -540,7 +540,7 @@ def test_a_parse_process_that_cannot_start_is_tried_three_times_uncounted(
     target: Target, caplog: pytest.LogCaptureFixture
 ) -> None:
     target.parser = Parser(
-        NotStarted("the parse process 'slm-ocr-parse-job' could not be started")
+        NotStarted("the parse process 'avikala-parse-job' could not be started")
     )
 
     target.run()
@@ -551,7 +551,7 @@ def test_a_parse_process_that_cannot_start_is_tried_three_times_uncounted(
     assert len(target.parser.parsed) == 3
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1
-    assert "slm-ocr-parse-job" in str(vars(errors[0]))
+    assert "avikala-parse-job" in str(vars(errors[0]))
 
 
 def test_a_job_is_queued_until_the_engine_answers_ready(target: Target) -> None:
@@ -794,13 +794,13 @@ def container(url: str) -> dict[str, str]:
         "HF_HUB_OFFLINE": "1",
         "HF_HUB_DISABLE_TELEMETRY": "1",
         "VLLM_NO_USAGE_STATS": "1",
-        "SLM_OCR_ENGINE_URL": url,
-        "SLM_OCR_MODEL": "test/recogniser",
-        "SLM_OCR_PROFILE": "glm-ocr",
-        "SLM_OCR_MAX_PAGES": "500",
-        "SLM_OCR_ENGINE_HEADERS": PROXY_HEADERS,
-        "SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS": EXTRA,
-        "SLM_OCR_TARGET_STOP_AT": "2026-12-26T11:00:00Z",
+        "AVIKALA_ENGINE_URL": url,
+        "AVIKALA_MODEL": "test/recogniser",
+        "AVIKALA_PROFILE": "glm-ocr",
+        "AVIKALA_MAX_PAGES": "500",
+        "AVIKALA_ENGINE_HEADERS": PROXY_HEADERS,
+        "AVIKALA_TARGET_EXTRA_ENGINE_HEADERS": EXTRA,
+        "AVIKALA_TARGET_STOP_AT": "2026-12-26T11:00:00Z",
         "MODAL_TASK_ID": "ta-1",
         "MODAL_IDENTITY_TOKEN": "identity",
         "WORKER_PARSER": "/bin/false",
@@ -854,14 +854,14 @@ def test_the_parse_process_gets_the_allowlist_and_the_composed_headers(
     result = target.store.read_result(JOB)
     assert result is not None
     got: dict[str, str] = json.loads(result)["environment"]
-    given = container(got["SLM_OCR_ENGINE_URL"])
+    given = container(got["AVIKALA_ENGINE_URL"])
     passed_on = {
         name: value
         for name, value in given.items()
         if name
         not in {
-            "SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS",
-            "SLM_OCR_TARGET_STOP_AT",
+            "AVIKALA_TARGET_EXTRA_ENGINE_HEADERS",
+            "AVIKALA_TARGET_STOP_AT",
             "MODAL_TASK_ID",
             "MODAL_IDENTITY_TOKEN",
             "WORKER_PARSER",
@@ -871,7 +871,7 @@ def test_the_parse_process_gets_the_allowlist_and_the_composed_headers(
     assert {
         name: value for name, value in got.items() if name not in OF_THE_SYSTEM
     } == passed_on | {
-        "SLM_OCR_ENGINE_HEADERS": f"{PROXY_HEADERS}\n{EXTRA}",
+        "AVIKALA_ENGINE_HEADERS": f"{PROXY_HEADERS}\n{EXTRA}",
         "MALLOC_ARENA_MAX": "2",
     }
     # The engine is asked with them too.
@@ -896,14 +896,14 @@ def test_an_extra_header_that_could_stand_for_a_proxy_header_is_refused(
     secret: str, extra: str, simulator: bool
 ) -> None:
     environ = {
-        "SLM_OCR_ENGINE_HEADERS": secret,
-        "SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS": extra,
+        "AVIKALA_ENGINE_HEADERS": secret,
+        "AVIKALA_TARGET_EXTRA_ENGINE_HEADERS": extra,
     }
 
     with pytest.raises(SettingsError) as refused:
         parse_environment(environ, simulator=simulator)
 
-    assert str(refused.value).startswith("SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS: ")
+    assert str(refused.value).startswith("AVIKALA_TARGET_EXTRA_ENGINE_HEADERS: ")
     assert "planted" not in str(refused.value)
 
 
@@ -911,9 +911,9 @@ def test_an_extra_header_that_could_stand_for_a_proxy_header_is_refused(
     ("environ", "headers"),
     [
         ({}, None),
-        ({"SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS": ""}, None),
-        ({"SLM_OCR_ENGINE_HEADERS": PROXY_HEADERS}, PROXY_HEADERS),
-        ({"SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS": EXTRA}, EXTRA),
+        ({"AVIKALA_TARGET_EXTRA_ENGINE_HEADERS": ""}, None),
+        ({"AVIKALA_ENGINE_HEADERS": PROXY_HEADERS}, PROXY_HEADERS),
+        ({"AVIKALA_TARGET_EXTRA_ENGINE_HEADERS": EXTRA}, EXTRA),
     ],
 )
 def test_the_headers_are_the_secret_s_then_the_extra_ones(
@@ -921,17 +921,17 @@ def test_the_headers_are_the_secret_s_then_the_extra_ones(
 ) -> None:
     composed = parse_environment(environ, simulator=True)
 
-    assert composed.get("SLM_OCR_ENGINE_HEADERS") == headers
+    assert composed.get("AVIKALA_ENGINE_HEADERS") == headers
 
 
 @pytest.mark.parametrize(
     ("environ", "pages"),
     [
         ({}, "500"),
-        ({"SLM_OCR_TARGET_PAGE_LIMIT": "10"}, "10"),
-        ({"SLM_OCR_TARGET_PAGE_LIMIT": "10", "SLM_OCR_MAX_PAGES": "7"}, "10"),
+        ({"AVIKALA_TARGET_PAGE_LIMIT": "10"}, "10"),
+        ({"AVIKALA_TARGET_PAGE_LIMIT": "10", "AVIKALA_MAX_PAGES": "7"}, "10"),
         # The application reads none of it, so neither does the parse.
-        ({"SLM_OCR_MAX_PAGES": "7"}, "500"),
+        ({"AVIKALA_MAX_PAGES": "7"}, "500"),
     ],
 )
 def test_the_parse_has_the_target_s_one_page_limit(
@@ -939,7 +939,7 @@ def test_the_parse_has_the_target_s_one_page_limit(
 ) -> None:
     composed = parse_environment(environ, simulator=False)
 
-    assert composed["SLM_OCR_MAX_PAGES"] == pages
+    assert composed["AVIKALA_MAX_PAGES"] == pages
 
 
 def test_a_parse_command_that_is_not_there_fails_the_job(

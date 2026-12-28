@@ -12,9 +12,9 @@ import pytest
 import redis
 import yaml
 
-from slm_kube import ROOT, kind_secrets
-from slm_ocr_worker.config import Config, load_config
-from slm_ocr_worker.store import DeadLetterReason, JobStore
+from avikala_kube import ROOT, kind_secrets
+from avikala_worker.config import Config, load_config
+from avikala_worker.store import DeadLetterReason, JobStore
 from users_support import (
     ALLOWED,
     check_the_default_user_is_refused,
@@ -74,7 +74,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     # Readable by the image's user, which is not this one.
     (directory / "users.acl").chmod(0o644)
     passwords = {u: kind_secrets.password(u, directory) for u in kind_secrets.USERS}
-    name = f"slm-ocr-users-test-{uuid.uuid4().hex[:8]}"
+    name = f"avikala-users-test-{uuid.uuid4().hex[:8]}"
 
     def run(*arguments: str) -> str:
         ran = subprocess.run(  # noqa: S603 - fixed arguments, no shell
@@ -134,14 +134,14 @@ def _submit(server: Server, job_id: str) -> None:
         server.url_for("api")
     ) as api:
         api.execute_command("UNWATCH")  # pyright: ignore[reportUnknownMemberType]
-        api.set(f"slm-ocr:job:{job_id}:document", b"%PDF-1.7", ex=60)
+        api.set(f"avikala:job:{job_id}:document", b"%PDF-1.7", ex=60)
         with api.pipeline(transaction=True) as pipeline:  # pyright: ignore[reportUnknownMemberType]
             pipeline.hset(
-                f"slm-ocr:job:{job_id}",
+                f"avikala:job:{job_id}",
                 mapping={"status": "queued", "created_at": "2026-12-25T00:00:00.000Z"},
             )
-            pipeline.expire(f"slm-ocr:job:{job_id}", 60)
-            pipeline.xadd("slm-ocr:jobs", {"job_id": job_id})
+            pipeline.expire(f"avikala:job:{job_id}", 60)
+            pipeline.xadd("avikala:jobs", {"job_id": job_id})
             pipeline.execute()
 
 
@@ -182,9 +182,9 @@ def test_the_workers_store_is_refused_nothing(server: Server) -> None:
     config = load_config(
         {
             "WORKER_REDIS_URL": server.url_for("worker"),
-            "SLM_OCR_ENGINE_URL": "http://127.0.0.1:18000",
-            "SLM_OCR_MODEL": "test/recogniser",
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": "http://127.0.0.1:18000",
+            "AVIKALA_MODEL": "test/recogniser",
+            "AVIKALA_PROFILE": "glm-ocr",
         }
     )
     asyncio.run(_work(config, server))

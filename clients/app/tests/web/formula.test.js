@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { macros, problem, reason } from "../../src/slm_ocr_app/web/formula/rules.js";
+import { macros, problem, reason } from "../../src/avikala_app/web/formula/rules.js";
 
 test("a formula of a printed document has nothing against it", () => {
   for (const latex of [
@@ -41,7 +41,7 @@ test("a formula that could change the page or the app is not drawn", () => {
 
 test("\\pmb is drawn with \\boldsymbol and \\sideset is refused (C311)", () => {
   assert.equal(macros()["\\pmb"], "\\boldsymbol{#1}");
-  assert.equal(macros()["\\sideset"], "\\slmNoSideset");
+  assert.equal(macros()["\\sideset"], "\\avikalaNoSideset");
   // A table of its own for each formula: Temml writes into it.
   assert.notEqual(macros(), macros());
 });

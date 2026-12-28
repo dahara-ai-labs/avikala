@@ -14,11 +14,11 @@ repos:
         args: [--markdown-linebreak-ext=md]
         # The app's fonts and vendored libraries, licences included, are kept byte
         # for byte as their packages ship them; a test compares them.
-        exclude: ^clients/app/src/slm_ocr_app/web/(fonts|vendor)/
+        exclude: ^clients/app/src/avikala_app/web/(fonts|vendor)/
       - id: end-of-file-fixer
         # The vendored logos are kept byte for byte as Simple Icons ships them,
         # without a final newline; docs/assets/readme_assets.py checks their SHA-256.
-        exclude: ^(docs/assets/logos/.*\.svg$|clients/app/src/slm_ocr_app/web/(fonts|vendor)/)
+        exclude: ^(docs/assets/logos/.*\.svg$|clients/app/src/avikala_app/web/(fonts|vendor)/)
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-json
@@ -71,7 +71,7 @@ repos:
         # them can leave a figure stale. Fast; checks the whole set each time.
         entry: uv run --locked python docs/assets/readme_assets.py --check
         language: system
-        files: ^(README\.md|CONTRIBUTING\.md|docs/|plans/|results/|contracts/examples/valid/|core/src/slm_ocr/|benchmarks/src/)
+        files: ^(README\.md|CONTRIBUTING\.md|docs/|plans/|results/|contracts/examples/valid/|core/src/avikala/|benchmarks/src/)
         pass_filenames: false
       - id: cargo-fmt
         name: cargo fmt

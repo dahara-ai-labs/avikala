@@ -125,7 +125,7 @@ def fixture() -> dict[str, bytes]:
             {
                 "name": "olmocr-bench",
                 "version": "fixture",
-                "repository": "daharalabs/slm-ocr-pipeline-fixture",
+                "repository": "daharalabs/avikala-fixture",
                 "revision": "0" * 40,
             },
             indent=2,

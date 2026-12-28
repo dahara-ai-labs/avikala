@@ -31,9 +31,9 @@ def main(repository: Path) -> None:
     with tempfile.TemporaryDirectory() as directory:
         export = modal_target.load_export(repository, Path(directory) / "export")
 
-        from slm_ocr_modal import target_session
-        from slm_ocr_modal.apps import target as apps
-        from slm_ocr_modal.target import images
+        from avikala_modal import target_session
+        from avikala_modal.apps import target as apps
+        from avikala_modal.target import images
 
         commit = target_session.exported_commit()
         wheels = images.build_wheels(Path(directory) / "wheels")
@@ -78,7 +78,7 @@ def main(repository: Path) -> None:
                     "wheels": in_wheels,
                     "mounted": mounted,
                     "others": [str(p.resolve().relative_to(export)) for p in others],
-                    "last_line": (export / "targets/modal/src/slm_ocr_modal/budget.py")
+                    "last_line": (export / "targets/modal/src/avikala_modal/budget.py")
                     .read_text("utf-8")
                     .splitlines()[-1],
                 }

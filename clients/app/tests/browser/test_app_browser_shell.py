@@ -8,11 +8,11 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import expect
 
+from avikala.local import engine as local_engine
+from avikala.local.engine import Local
+from avikala.pipeline import models
+from avikala_app.engine import EngineAddress
 from browser.conftest import RESULTS, Open, Tab
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local.engine import Local
-from slm_ocr.pipeline import models
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
     Running,
@@ -227,6 +227,35 @@ def test_the_page_goes_on_when_an_engine_has_loaded(open_tab: Open) -> None:
             expect(heading).to_have_accessible_name("Drop a document here.")
 
 
+def test_the_start_page_names_the_app_in_the_colours_of_the_theme(
+    open_tab: Open,
+) -> None:
+    tab = open_tab(color_scheme="dark")
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        _open(tab, app)
+        page = tab.page
+        logo = page.get_by_role("img", name="Avikala")
+        expect(logo).to_be_visible()
+        ground = "node => getComputedStyle(node).backgroundImage"
+        origin = f"{app.origin}/logo"
+        assert logo.evaluate(ground) == f'url("{origin}/logo-on-midnight.svg")'
+
+        page.get_by_role("button", name="Light").click()
+        assert logo.evaluate(ground) == f'url("{origin}/logo-on-white.svg")'
+
+        # Whatever the width, it is whole and beside the switch.
+        page.set_viewport_size({"width": 320, "height": 640})
+        box = logo.bounding_box()
+        switch = page.get_by_role("button", name="Dark").bounding_box()
+        assert box
+        assert switch
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= switch["x"]
+        assert switch["x"] + switch["width"] <= 320
+    assert ("GET", "/logo/logo-on-white.svg", 200) in app.answered
+    assert tab.errors == []
+
+
 def test_the_theme_follows_the_system_until_it_is_switched(
     open_tab: Open, browser_name: str
 ) -> None:
@@ -294,11 +323,11 @@ def test_the_command_to_set_up_an_engine_can_be_copied(
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
     with running(EngineAddress(nothing_listens())) as app:
         _open(tab, app)
-        expect(tab.page.get_by_text("uv run slm-ocr setup", exact=True)).to_be_visible()
+        expect(tab.page.get_by_text("uv run avikala setup", exact=True)).to_be_visible()
         expect(tab.page.get_by_text(f"about {size / 1e9:.1f} GB")).to_be_visible()
         tab.page.get_by_role("button", name="Copy").click()
         expect(tab.page.get_by_role("button", name="Copied")).to_be_visible()
 
         copied = tab.page.evaluate("navigator.clipboard.readText()")
 
-    assert copied == "uv run slm-ocr setup"
+    assert copied == "uv run avikala setup"

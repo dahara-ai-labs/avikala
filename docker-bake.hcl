@@ -19,14 +19,14 @@ variable "IMAGE_SAVE_CACHE" {
 }
 
 group "default" {
-  targets = ["slm-ocr-api", "slm-ocr-worker"]
+  targets = ["avikala-api", "avikala-worker"]
 }
 
 target "image" {
   name       = image
-  matrix     = { image = ["slm-ocr-api", "slm-ocr-worker"] }
+  matrix     = { image = ["avikala-api", "avikala-worker"] }
   context    = "."
-  dockerfile = "services/${trimprefix(image, "slm-ocr-")}/Dockerfile"
+  dockerfile = "services/${trimprefix(image, "avikala-")}/Dockerfile"
   tags       = ["${image}:${IMAGE_TAG}"]
   output     = ["type=docker"]
   # No attestation beside the image, which would make a list of it.

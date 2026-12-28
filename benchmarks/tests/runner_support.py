@@ -71,10 +71,10 @@ def every_page_reads(number: int, asked: Asked) -> Answer:
 
 def variables(url: str, **more: str) -> dict[str, str]:
     return {
-        "SLM_OCR_ENGINE_URL": url,
-        "SLM_OCR_MODEL": MODEL,
-        "SLM_OCR_PROFILE": "glm-ocr",
-        "SLM_OCR_SHAPE": "single-stage",
+        "AVIKALA_ENGINE_URL": url,
+        "AVIKALA_MODEL": MODEL,
+        "AVIKALA_PROFILE": "glm-ocr",
+        "AVIKALA_SHAPE": "single-stage",
         **more,
     }
 

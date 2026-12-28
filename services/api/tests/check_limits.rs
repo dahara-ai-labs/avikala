@@ -2,7 +2,7 @@
 //! costs (task 7.3). One test in a test program of its own, so that nothing else
 //! runs while it measures. It writes its measurements to standard error.
 //!
-//! With `SLM_OCR_MEASURE_AT_ONCE=1`, as in CI, it also runs as many checks of
+//! With `AVIKALA_MEASURE_AT_ONCE=1`, as in CI, it also runs as many checks of
 //! each image at once as the API does by default, one for each CPU. That is opt
 //! in, as each holds up to about 1.75 GiB.
 
@@ -14,8 +14,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use slm_ocr_api::checks::{Checker, Refusal, Verdict};
-use slm_ocr_api::config::Config;
+use avikala_api::checks::{Checker, Refusal, Verdict};
+use avikala_api::config::Config;
 use support::{make_large_documents, real_checker, root, scratch};
 use tokio::task::JoinSet;
 
@@ -58,7 +58,7 @@ async fn the_worst_images_are_accepted_within_the_default_limits() {
         assert_eq!(verdict, Verdict::Accepted { pages: 1 }, "{name}");
         times.push((started.elapsed(), name));
     }
-    if std::env::var("SLM_OCR_MEASURE_AT_ONCE").is_ok_and(|value| value == "1") {
+    if std::env::var("AVIKALA_MEASURE_AT_ONCE").is_ok_and(|value| value == "1") {
         checks_at_once(&checker, config.max_checks, &directory).await;
     }
     for name in ["rgb-1026x87211.png", "rgb-9460x9459.png"] {

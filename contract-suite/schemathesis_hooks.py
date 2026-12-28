@@ -1,5 +1,5 @@
 """What Schemathesis cannot work out from ``contracts/openapi.yaml``, and the
-headers of ``SLM_OCR_CONTRACT_HEADERS``.
+headers of ``AVIKALA_CONTRACT_HEADERS``.
 
 The schema of the ``document`` part has no type, so Schemathesis would send it as
 a plain field, which every target refuses, and it cannot make a PDF, PNG or JPEG
@@ -19,7 +19,7 @@ from typing import Any, cast
 import schemathesis
 from hypothesis import strategies as st
 
-from slm_ocr_contract.suite import headers
+from avikala_contract.suite import headers
 
 # Read as the hooks load, so that a variable that cannot be used stops the run
 # before any request. The error quotes no value.

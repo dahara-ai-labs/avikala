@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from decision_support import QUESTION
-from slm_ocr_bench.decisions import stress
-from slm_ocr_bench.decisions.interface import (
+from avikala_bench.decisions import stress
+from avikala_bench.decisions.interface import (
     Answer,
     Evidence,
     Option,
     Question,
     decide_over,
 )
-from slm_ocr_bench.decisions.labels import Item
+from avikala_bench.decisions.labels import Item
+from decision_support import QUESTION
 
 ORDERS = [("title", "running header")]
 

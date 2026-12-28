@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
+from avikala_kube import registries, scaling
 from exit_timeline import handed_back_by_scale_down, sample, timeline
 from kind_jobs import (
     HEAR_ENDINGS,
@@ -61,7 +62,6 @@ from kind_support import (
     wait_until,
     without_restarts,
 )
-from slm_kube import registries, scaling
 
 pytestmark = pytest.mark.kubernetes
 
@@ -263,7 +263,7 @@ def test_a_worker_removed_by_a_scale_down_hands_its_job_to_the_one_left() -> Non
     )
     assert after.total_seconds() > 0
     assert handed_back_by_scale_down([log()]) == [long_job]
-    assert 'slm_ocr_worker_attempts_ended_total{ending="handed_back"} 1.0' in heard()
+    assert 'avikala_worker_attempts_ended_total{ending="handed_back"} 1.0' in heard()
     assert not logged(log(), "the job is succeeded", long_job)
     # Never a second delivery counted, and finished by the worker left.
     entries = [e for sample in samples for e in sample if e.entry == second.entry]

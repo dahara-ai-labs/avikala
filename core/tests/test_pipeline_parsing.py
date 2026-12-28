@@ -1,4 +1,4 @@
-"""The **pipeline** as a whole: ``slm_ocr.pipeline.parsing``."""
+"""The **pipeline** as a whole: ``avikala.pipeline.parsing``."""
 
 import asyncio
 import threading
@@ -8,6 +8,25 @@ from pathlib import Path
 import httpx
 import pytest
 
+from avikala.pipeline import models
+from avikala.pipeline.config import Shape
+from avikala.pipeline.documents import (
+    Document,
+    DocumentConfig,
+    ErrorCode,
+    PageImage,
+    UnreadableDocumentError,
+)
+from avikala.pipeline.layout import LabelMapping, LayoutConfig, Region
+from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
+from avikala.pipeline.recognition import (
+    RecognisedText,
+    Recognition,
+    RecognitionFailure,
+    RecognitionKind,
+    RegionRef,
+)
+from avikala.result import ElementStatus, ElementType, TextFormat
 from pipeline_support import (
     ScriptedRecogniser,
     StandInLayout,
@@ -15,25 +34,6 @@ from pipeline_support import (
     pipeline_config,
     small_pdf,
 )
-from slm_ocr.pipeline import models
-from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.documents import (
-    Document,
-    DocumentConfig,
-    ErrorCode,
-    PageImage,
-    UnreadableDocumentError,
-)
-from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
-from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
-from slm_ocr.pipeline.recognition import (
-    RecognisedText,
-    Recognition,
-    RecognitionFailure,
-    RecognitionKind,
-    RegionRef,
-)
-from slm_ocr.result import ElementStatus, ElementType, TextFormat
 
 pytestmark = pytest.mark.anyio
 
@@ -401,7 +401,7 @@ def test_without_the_layout_weights_a_pipeline_says_how_to_get_them(
 ) -> None:
     config = pipeline_config().model_copy(update={"models_dir": tmp_path})
 
-    with pytest.raises(models.MissingWeightsError, match="slm-ocr models fetch"):
+    with pytest.raises(models.MissingWeightsError, match="avikala models fetch"):
         Pipeline(config)
 
 

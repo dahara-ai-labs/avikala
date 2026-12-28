@@ -17,11 +17,11 @@ from PIL import Image, PngImagePlugin
 from pypdf import PdfReader
 from starlette.applications import Starlette
 
-from slm_ocr_contract.memory import __main__ as serve
-from slm_ocr_contract.memory import app as memory
-from slm_ocr_contract.outcomes import Outcome
-from slm_ocr_contract.suite.checks import CONTRACTS, check_response
-from slm_ocr_contract.suite.documents import (
+from avikala_contract.memory import __main__ as serve
+from avikala_contract.memory import app as memory
+from avikala_contract.outcomes import Outcome
+from avikala_contract.suite.checks import CONTRACTS, check_response
+from avikala_contract.suite.documents import (
     BODY_ALLOWANCE,
     MULTIPART,
     Part,

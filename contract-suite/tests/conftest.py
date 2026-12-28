@@ -1,7 +1,7 @@
 """The job store's server for the stand-in worker's tests: Valkey, started from
 ``compose.yaml``.
 
-Without Docker those tests are skipped. With ``SLM_OCR_REQUIRE_VALKEY=1``, as in
+Without Docker those tests are skipped. With ``AVIKALA_REQUIRE_VALKEY=1``, as in
 CI, they fail instead.
 """
 

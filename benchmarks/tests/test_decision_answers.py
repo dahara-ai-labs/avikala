@@ -3,9 +3,9 @@
 from collections.abc import Sequence
 from pathlib import Path
 
+from avikala_bench.decisions.answers import AnswerStore, Kept
+from avikala_bench.decisions.interface import Answer, Evidence, Question
 from decision_support import QUESTION
-from slm_ocr_bench.decisions.answers import AnswerStore, Kept
-from slm_ocr_bench.decisions.interface import Answer, Evidence, Question
 
 ORDER = ("title", "running header")
 

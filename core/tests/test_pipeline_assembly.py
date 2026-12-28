@@ -3,20 +3,20 @@
 import pytest
 from PIL import Image
 
-from slm_ocr.pipeline.assembly import ReadPage, ReadRegion, assemble
-from slm_ocr.pipeline.documents import DocumentPage, PageImage, SourceKind
-from slm_ocr.pipeline.layout import (
+from avikala.pipeline.assembly import ReadPage, ReadRegion, assemble
+from avikala.pipeline.documents import DocumentPage, PageImage, SourceKind
+from avikala.pipeline.layout import (
     LABEL_TABLE,
     LabelMapping,
     LayoutConfig,
     Region,
 )
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.recognition import (
     RecognisedText,
     RecognitionFailure,
     RecognitionKind,
 )
-from slm_ocr.result import (
+from avikala.result import (
     Element,
     ElementError,
     ElementStatus,

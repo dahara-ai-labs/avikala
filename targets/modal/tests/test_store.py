@@ -11,14 +11,13 @@ import pytest
 from grpclib.exceptions import StreamTerminatedError
 from h2.exceptions import ProtocolError
 
-from fake_dict import FakeDict
-from slm_ocr_modal.target.jobs import (
+from avikala_modal.target.jobs import (
     JobError,
     JobRecord,
     JobStatus,
     TransitionError,
 )
-from slm_ocr_modal.target.store import (
+from avikala_modal.target.store import (
     Dictionary,
     MemoryDictionary,
     Store,
@@ -26,6 +25,7 @@ from slm_ocr_modal.target.store import (
     UnreadableError,
     ValueTooLargeError,
 )
+from fake_dict import FakeDict
 
 START = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
 DAY = timedelta(hours=24)

@@ -17,10 +17,10 @@ from playwright.sync_api import expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open
 from browser.test_app_browser_reading import STATEMENT, dock_heading, drop, home
 from engine_support import standin_engine
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import running
 
 # Room for the layout model on a slow, shared machine.
@@ -96,7 +96,7 @@ def test_a_document_is_read_watched_stopped_and_deleted(
 
 
 @pytest.mark.skipif(
-    os.environ.get("SLM_OCR_REQUIRE_LOOPBACK_ONLY") != "1",
+    os.environ.get("AVIKALA_REQUIRE_LOOPBACK_ONLY") != "1",
     reason="run by just test-app-loopback, in a network namespace of its own",
 )
 def test_there_is_no_way_out_of_this_network() -> None:

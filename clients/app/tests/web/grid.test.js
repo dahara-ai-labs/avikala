@@ -13,7 +13,7 @@ import {
   move,
   stepped,
   windowed,
-} from "../../src/slm_ocr_app/web/table/grid.js";
+} from "../../src/avikala_app/web/table/grid.js";
 import { between, chance, madeTable } from "./tables_support.js";
 
 /** @param {number} row @param {number} column @param {string} text */

@@ -9,15 +9,15 @@ from typing import Any
 
 import pytest
 
-from https_support import Hub, Served, hub
-from slm_ocr_modal import engines, weights
-from slm_ocr_modal.weights import (
+from avikala_modal import engines, weights
+from avikala_modal.weights import (
     Manifest,
     WeightFile,
     WeightsError,
     check_marker,
     download,
 )
+from https_support import Hub, Served, hub
 
 REVISION = "0123456789abcdef0123456789abcdef01234567"
 CONFIG = b'{"a": 1}'

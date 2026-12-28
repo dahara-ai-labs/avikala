@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { offers } from "../../src/slm_ocr_app/web/corrections/offers.js";
-import { home, placeIn } from "../../src/slm_ocr_app/web/table/grid.js";
+import { offers } from "../../src/avikala_app/web/corrections/offers.js";
+import { home, placeIn } from "../../src/avikala_app/web/table/grid.js";
 import { between, chance, madeTable } from "./tables_support.js";
 
 const cells = (rows) =>

@@ -3,7 +3,7 @@
 # points each node's containerd at the local registry (C109).
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
-name: slm-ocr
+name: avikala
 containerdConfigPatches:
   # Registry hosts from /etc/containerd/certs.d, which `just kind-up` writes.
   - |-
@@ -22,8 +22,8 @@ nodes:
   - role: worker
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     labels:
-      slm-ocr.dev/pool: gpu
+      avikala.dev/pool: gpu
   - role: worker
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     labels:
-      slm-ocr.dev/pool: cpu
+      avikala.dev/pool: cpu

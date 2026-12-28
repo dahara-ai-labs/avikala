@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Awaitable, Callable
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -15,12 +16,12 @@ import pytest
 from mcp import Client
 from mcp_types import CallToolResult
 
+from avikala_mcp import local as local_module
+from avikala_mcp.local import NotReadError, open_reader
+from avikala_mcp.server import build_server
+from avikala_mcp.settings import SettingsError, load_settings
 from mcp_calls import DOCUMENTS, call, texts
 from mcp_readers import Readers, element, local_environment, result
-from slm_ocr_mcp import local as local_module
-from slm_ocr_mcp.local import NotReadError, open_reader
-from slm_ocr_mcp.server import build_server
-from slm_ocr_mcp.settings import SettingsError, load_settings
 
 ARGUMENTS = {"file_path": "one-page.pdf"}
 # What stands above the document's own text in an answer of the local mode.
@@ -72,18 +73,18 @@ def test_the_local_mode_is_chosen_by_no_url_or_local(workspace: Path, url: str) 
 def test_a_targets_credentials_without_its_url_stop_the_server(
     workspace: Path, mode: str
 ) -> None:
-    with pytest.raises(SettingsError, match=r"^SLM_OCR_MCP_AUTH .*SLM_OCR_MCP_URL"):
+    with pytest.raises(SettingsError, match=r"^AVIKALA_MCP_AUTH .*AVIKALA_MCP_URL"):
         load_settings(local_environment(str(workspace), AUTH=mode))
 
 
 def test_the_workspace_is_still_required() -> None:
-    with pytest.raises(SettingsError, match="SLM_OCR_MCP_WORKSPACE is not set"):
+    with pytest.raises(SettingsError, match="AVIKALA_MCP_WORKSPACE is not set"):
         load_settings({})
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "soon", "inf"])
 def test_a_wrong_idle_timeout_stops_the_server(workspace: Path, value: str) -> None:
-    with pytest.raises(SettingsError, match="SLM_OCR_MCP_IDLE_TIMEOUT"):
+    with pytest.raises(SettingsError, match="AVIKALA_MCP_IDLE_TIMEOUT"):
         load_settings(local_environment(str(workspace), IDLE_TIMEOUT=value))
 
 
@@ -294,7 +295,7 @@ def test_a_reading_past_the_deadline_is_stopped(workspace: Path) -> None:
     assert answer.is_error
     assert texts(answer) == [
         "The document had not been read after 0.2 s, and the reading was stopped. "
-        "Set SLM_OCR_MCP_TIMEOUT higher for a long document."
+        "Set AVIKALA_MCP_TIMEOUT higher for a long document."
     ]
     assert readers.cancelled == 1
 
@@ -314,14 +315,14 @@ def test_on_another_computer_the_answer_names_the_mac_and_the_target(
     monkeypatch.setattr(platform, "system", lambda: system)
     monkeypatch.setattr(platform, "machine", lambda: machine)
     # Also without the reader, which it would be no use to install.
-    monkeypatch.setitem(sys.modules, "slm_ocr", None)
+    monkeypatch.setitem(sys.modules, "avikala", None)
 
     [answer] = parsed(workspace, open_reader)  # type: ignore[arg-type]
 
     assert answer.is_error
     [text] = texts(answer)
     assert "needs a Mac with an Apple chip" in text
-    assert "SLM_OCR_MCP_URL" in text
+    assert "AVIKALA_MCP_URL" in text
     assert "uv tool install" not in text
 
 
@@ -329,18 +330,19 @@ def test_without_the_reader_the_answer_is_the_install_command(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a_mac_with_an_apple_chip(monkeypatch)
-    monkeypatch.setitem(sys.modules, "slm_ocr", None)
+    monkeypatch.setitem(sys.modules, "avikala", None)
 
     [answer] = parsed(workspace, open_reader)  # type: ignore[arg-type]
 
     assert answer.is_error
     [text] = texts(answer)
+    # From the package index, at the version that answers and no other.
     assert (
-        "uv tool install --reinstall "
-        '"slm-ocr-mcp[local] @ git+https://github.com/daharalabs/slm-ocr-pipeline.git'
-        '#subdirectory=clients/mcp" --with-executables-from slm-ocr'
+        "uv tool install --reinstall --python 3.12 "
+        f'"avikala-mcp[local]=={version("avikala-mcp")}" '
+        "--with-executables-from avikala"
     ) in text
-    assert "slm-ocr setup" in text
+    assert "avikala setup" in text
 
 
 def test_on_a_mac_with_the_reader_the_installed_engine_is_opened(
@@ -365,9 +367,9 @@ def test_the_server_is_built_without_loading_the_reader() -> None:
     """Without the ``local`` extra there is no reader, and with it nothing of it
     is loaded before a call reads."""
     loaded = (
-        "import sys, slm_ocr_mcp.cli\n"
+        "import sys, avikala_mcp.cli\n"
         "print(sorted(m for m in sys.modules "
-        "if m.split('.')[0] in ('slm_ocr', 'onnxruntime', 'pypdfium2')))"
+        "if m.split('.')[0] in ('avikala', 'onnxruntime', 'pypdfium2')))"
     )
 
     done = subprocess.run(  # noqa: S603 - this interpreter and this text
@@ -472,7 +474,7 @@ def test_the_timeout_covers_the_start_and_the_turn_is_given_back(
     assert [texts(answer) for answer in answers] == [
         [
             "The local engine was not ready after 0.3 s. It goes on starting: call "
-            "again in a while, or set SLM_OCR_MCP_TIMEOUT higher."
+            "again in a while, or set AVIKALA_MCP_TIMEOUT higher."
         ]
     ] * 2
     # One start for both, stopped with the server.
@@ -566,7 +568,7 @@ def test_a_calls_timeout_counts_its_wait_for_its_turn(workspace: Path) -> None:
     assert not first.is_error
     assert texts(second) == [
         "This call's 1 s ran out, part of them or all while another document was "
-        "being read. Call again when that one is done, or set SLM_OCR_MCP_TIMEOUT "
+        "being read. Call again when that one is done, or set AVIKALA_MCP_TIMEOUT "
         "higher."
     ]
 

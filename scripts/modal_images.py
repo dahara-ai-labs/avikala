@@ -4,7 +4,7 @@ would be given, without Modal.
     python scripts/modal_images.py build          both images, for this machine
     python scripts/modal_images.py requirements   write targets/modal/requirements.txt
 
-The images are defined in ``slm_ocr_modal.target.images``. ``build`` generates
+The images are defined in ``avikala_modal.target.images``. ``build`` generates
 each image's Dockerfile and build context from those definitions, as Modal's
 client does when it builds them, and runs ``docker build`` on them. No image is
 pushed anywhere, and nothing contacts Modal.
@@ -25,15 +25,15 @@ from typing import Any, cast
 import modal
 import modal.image
 
-from slm_ocr_modal.apps import engine
-from slm_ocr_modal.target import images
+from avikala_modal.apps import engine
+from avikala_modal.target import images
 
 # Each image's name, and the local tag CI and the tests run it by.
 TARGET = "target"
 SIMULATOR = "simulator"
 TAGS = {
-    TARGET: "slm-ocr-modal-target:local",
-    SIMULATOR: "slm-ocr-modal-simulator:local",
+    TARGET: "avikala-modal-target:local",
+    SIMULATOR: "avikala-modal-simulator:local",
 }
 DEFINITIONS: dict[str, Callable[[images.Files], modal.Image]] = {
     TARGET: images.target_image,

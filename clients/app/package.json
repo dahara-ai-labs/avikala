@@ -1,5 +1,5 @@
 {
-  "name": "slm-ocr-app-web",
+  "name": "avikala-app-web",
   "private": true,
   "description": "The tools that check the app's browser code. Running the app needs none of them.",
   "license": "Apache-2.0",

@@ -4,7 +4,7 @@ ones the scorer's own command prints.
 
 No test of the fixture is a math test, so only the tests here that add one need
 the browser (``just bench-chromium``). Without it those tests are skipped, or
-fail with ``SLM_OCR_REQUIRE_SCORERS=1``, as in CI.
+fail with ``AVIKALA_REQUIRE_SCORERS=1``, as in CI.
 """
 
 import json
@@ -18,17 +18,17 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from make_documents import two_sizes
 
+from avikala.pipeline.markdown import to_markdown
+from avikala.result import Element, ElementStatus, ElementType
+from avikala_bench import olmocrbench
+from avikala_bench.olmocrbench_scorer import COMMIT, Answer, EnvironmentScorer
+from avikala_bench.results import ResultFile
+from avikala_bench.scorer_environment import ScoringError
 from conftest import REQUIRE_SCORERS_VARIABLE, SCHEMA_PATH
 from make_olmocrbench_fixture import COLUMNS, HEADER, RUNNING_HEAD, STEPS
 from olmocrbench_support import CATEGORIES, FIXTURE, PDFS, PERFECT, bench_with
 from runner_support import MODEL, SIMULATOR_ENGINE, committed_tree
 from simulator_support import Simulator
-from slm_ocr.pipeline.markdown import to_markdown
-from slm_ocr.result import Element, ElementStatus, ElementType
-from slm_ocr_bench import olmocrbench
-from slm_ocr_bench.olmocrbench_scorer import COMMIT, Answer, EnvironmentScorer
-from slm_ocr_bench.results import ResultFile
-from slm_ocr_bench.scorer_environment import ScoringError
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -38,7 +38,7 @@ _SCHEMA: Validator = Draft202012Validator(json.loads(SCHEMA_PATH.read_text("utf-
 def _scored(bench: Path, work: Path, seed: int = 0) -> Answer:
     scorer = EnvironmentScorer(REPOSITORY, os.environ)
     scorer.check(bench, work / "check")
-    return scorer.score(bench, "slm-ocr", work / "score", seed=seed)
+    return scorer.score(bench, "avikala", work / "score", seed=seed)
 
 
 def _counts(answer: Answer) -> dict[str, tuple[int, int]]:
@@ -129,7 +129,7 @@ def test_the_drivers_figures_are_those_the_scorers_command_prints(
     printed = _printed_by_the_scorer(bench, tmp_path / "home", olmocrbench_environment)
 
     summary = printed[printed.index("Final Summary") :]
-    [overall] = re.findall(r"slm-ocr +: Average Score: ([0-9.]+)%", summary)
+    [overall] = re.findall(r"avikala +: Average Score: ([0-9.]+)%", summary)
     by_category = {
         name: (int(passed), int(tests))
         for name, passed, tests in re.findall(
@@ -183,15 +183,15 @@ def _run(tmp_path: Path, url: str, **environ: str) -> tuple[int, list[str]]:
     code = olmocrbench.run(
         olmocrbench.Arguments(
             engine=engine,
-            command="slm-ocr-bench olmocrbench",
+            command="avikala-bench olmocrbench",
             dataset=FIXTURE,
             run_id="fixture",
             runs=tmp_path / "runs",
         ),
         environ={
-            "SLM_OCR_ENGINE_URL": url,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": url,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_PROFILE": "glm-ocr",
             "PATH": os.environ["PATH"],
         }
         | environ,
@@ -210,12 +210,12 @@ def test_a_run_against_the_simulator_writes_a_valid_result_file_and_resumes(
     olmocrbench_environment: Path,
 ) -> None:
     # The simulator echoes each crop, so the token limit is far above any echo.
-    environ = {"SLM_OCR_MAX_TOKENS": "1000000"}
+    environ = {"AVIKALA_MAX_TOKENS": "1000000"}
 
     code, said = _run(tmp_path, simulator.url, **environ)
 
     assert code == 0, said
-    (path,) = tmp_path.glob("runs/fixture/results/olmocr-bench/slm-ocr/*.json")
+    (path,) = tmp_path.glob("runs/fixture/results/olmocr-bench/avikala/*.json")
     text = path.read_text("utf-8")
     _SCHEMA.validate(json.loads(text))
     result = ResultFile.model_validate_json(text)

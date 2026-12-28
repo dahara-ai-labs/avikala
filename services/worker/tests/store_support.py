@@ -7,9 +7,9 @@ from typing import Literal
 
 import redis
 
+from avikala_worker.config import Config
+from avikala_worker.store import DeadLetterReason, Entry, JobStore
 from loop_support import Running
-from slm_ocr_worker.config import Config
-from slm_ocr_worker.store import DeadLetterReason, Entry, JobStore
 
 
 class Rigged(JobStore):

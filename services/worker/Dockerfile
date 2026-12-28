@@ -1,5 +1,5 @@
 # The image of the Kubernetes target's worker (C92 of the milestone 9
-# breakdown): the locked environment of `slm-ocr-worker`, and the layout model's
+# breakdown): the locked environment of `avikala-worker`, and the layout model's
 # weights. Built from the repository's root, by `just images`;
 # docs/kubernetes.md says what it holds and runs as. Every base is pinned by its
 # multi-platform index digest, and NOTICE names each.
@@ -30,22 +30,24 @@ COPY contract-suite/pyproject.toml contract-suite/
 COPY core/pyproject.toml core/
 COPY services/worker/pyproject.toml services/worker/
 COPY targets/modal/pyproject.toml targets/modal/
-RUN uv sync --locked --no-dev --package slm-ocr-worker --no-install-workspace
+RUN uv sync --locked --no-dev --package avikala-worker --no-install-workspace
 
 # The layout model's weights, downloaded at build time and written only if their
-# SHA-256 is the one the code holds (`slm_ocr.pipeline.models`). That module
+# SHA-256 is the one the code holds (`avikala.pipeline.models`). That module
 # alone is copied, which imports the standard library and httpx, so that a change
 # to any other source does not download the weights again.
 FROM dependencies AS weights
 WORKDIR /fetch
-COPY core/src/slm_ocr/pipeline/models.py .
-RUN SLM_OCR_MODELS_DIR=/opt/models /opt/venv/bin/python -c \
+COPY core/src/avikala/pipeline/models.py .
+RUN AVIKALA_MODELS_DIR=/opt/models /opt/venv/bin/python -c \
     'from models import fetch_layout_model; fetch_layout_model()'
 
 FROM dependencies AS python-env
+# The pipeline's build reads the files its metadata names, too.
+COPY core/README.md core/LICENSE core/NOTICE core/
 COPY core/src core/src
 COPY services/worker/src services/worker/src
-RUN uv sync --locked --no-dev --package slm-ocr-worker --no-editable
+RUN uv sync --locked --no-dev --package avikala-worker --no-editable
 
 FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 # The base ships the standard library without bytecode, and on a read-only root
@@ -53,10 +55,10 @@ FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6
 RUN python -m compileall -q -j 0 /usr/local/lib/python3.12
 COPY --from=python-env /opt/venv /opt/venv
 COPY --from=weights /opt/models /opt/models
-# The parse process, `slm-ocr-parse-job`, is found on PATH.
+# The parse process, `avikala-parse-job`, is found on PATH.
 ENV PATH=/opt/venv/bin:$PATH \
     ORT_DISABLE_TELEMETRY=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    SLM_OCR_MODELS_DIR=/opt/models
+    AVIKALA_MODELS_DIR=/opt/models
 USER 10001:10001
-ENTRYPOINT ["/opt/venv/bin/slm-ocr-worker"]
+ENTRYPOINT ["/opt/venv/bin/avikala-worker"]

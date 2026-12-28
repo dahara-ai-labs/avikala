@@ -3,7 +3,7 @@
 import re
 from html import escape
 
-from slm_ocr.result import Result
+from avikala.result import Result
 
 BOX = (0.1, 0.2, 0.9, 0.4)
 

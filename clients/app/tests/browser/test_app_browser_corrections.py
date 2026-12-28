@@ -14,6 +14,8 @@ import pytest
 from jsonschema import Draft202012Validator
 from playwright.sync_api import Locator, Page, expect
 
+from avikala_app.shapes import CorrectionsFile
+from avikala_app.sources.recording import SAMPLES
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
     assert_no_finding_of_axe,
@@ -23,8 +25,6 @@ from browser.viewer_support import (
 )
 from marks_support import finding, paragraph, recording, table
 from opened_support import element, files, plain_pages
-from slm_ocr_app.shapes import CorrectionsFile
-from slm_ocr_app.sources.recording import SAMPLES
 from webapp_support import TOKEN, Running, running
 
 _KEPT = "The change is kept. It was not checked."
@@ -712,7 +712,7 @@ def test_after_corrections_and_undos_the_result_is_untouched_and_the_file_is_val
     (written,) = kept.rglob("corrections.json")
     file = json.loads(written.read_text("utf-8"))
     schema = json.loads(
-        resources.files("slm_ocr_app")
+        resources.files("avikala_app")
         .joinpath("corrections.schema.json")
         .read_text("utf-8")
     )

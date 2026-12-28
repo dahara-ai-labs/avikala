@@ -1,0 +1,397 @@
+// Nothing opened yet: where a document is dropped or chosen, what the app says of the
+// engine, and the documents it holds, each with its first page.
+
+import { act, ask, documentPath, fetchPicture } from "./api.js";
+import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
+import { pictureStore } from "./page/pictures.js";
+import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
+import { live, NOT_YET } from "./reading/words.js";
+import { icon, sign } from "./signs.js";
+import { BREAK, headline, listedWords, refusal } from "./state.js";
+import { marked } from "./text/marked.js";
+import { themeButton } from "./theme.js";
+import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
+
+/** @typedef {import("./types.js").Listed} Listed */
+/** @typedef {{ documents: Listed[], deleted?: string[] }} Documents */
+/** @typedef {import("./state.js").Screen} Screen */
+/** @typedef {import("./state.js").Cover} Cover */
+/** @typedef {import("./reading/intake.js").Taking} Taking */
+
+// How often the list is asked for while something on it may change.
+const AGAIN = 1000;
+const TAKEN = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
+
+// The headline comes into focus as it is read, from left to right: its parts are
+// set in cuts of the face that break up less and less, the last one whole.
+const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
+
+/** @param {string[][]} title */
+function heading(title) {
+  let left = title.flat().filter((part) => part !== BREAK).length;
+  const cut = () => CUTS[Math.max(0, CUTS.length - left--)];
+  return html`<h1 aria-label=${headline(title)}>${title.map(
+    (parts, at) =>
+      html`${at > 0 ? html`<br />` : nothing}${parts.map((part) =>
+        part === BREAK
+          ? html`<br class="narrow" />`
+          : html`<span class=${cut()} aria-hidden="true">${part}</span>`,
+      )}`,
+  )}</h1>`;
+}
+
+/**
+ * The home page. `show` draws it anew, `taking` says what is being given to the
+ * app, `close` leaves it.
+ *
+ * @param {object} options
+ * @param {HTMLElement} options.container
+ * @param {string | null} options.key
+ * @param {typeof fetch} options.send
+ * @param {(files: File[]) => void} options.give
+ * @param {Taking} options.given What is being given, as the page opens.
+ */
+export function openHome({ container, key, send, give, given }) {
+  /** @type {Screen} */
+  let screen = { status: null, remote: null, cover: null };
+  /** @type {Listed[]} */
+  let documents = [];
+  // Whether the documents have been listed, so that one can be said to be missing.
+  let known = false;
+  let intake = given;
+  let copied = false;
+  let closed = false;
+  // Whether the app did not answer when the documents were last asked for.
+  let silent = false;
+  /** @type {string | undefined} */
+  let notice;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let again;
+  /** @type {Map<string, ReturnType<typeof pictureStore>>} */
+  const stores = new Map();
+
+  /** @param {string} command */
+  async function copy(command) {
+    try {
+      await navigator.clipboard.writeText(command);
+    } catch {
+      return; // A browser that will not copy: the command is there to be selected.
+    }
+    copied = true;
+    draw();
+  }
+
+  /** @param {Event} event */
+  function chosen(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const files = [...(input.files ?? [])];
+    // The same file can be chosen again.
+    input.value = "";
+    if (files.length) give(files);
+  }
+
+  const choose = () =>
+    /** @type {HTMLInputElement} */ (container.querySelector("#file")).click();
+
+  /** @param {string} words */
+  const chooseButton = (words) =>
+    html`<button class="button main" type="button" @click=${choose}>${words}</button>`;
+
+  /** @param {Cover} cover */
+  function coverPage({ title, lead, command, note, choose: chooses }) {
+    return html`<main class=${chooses ? "cover takes" : "cover"}>
+      ${heading(title)}
+      ${lead ? html`<p class="lead">${lead}</p>` : nothing}
+      ${chooses ? html`<div class="how">${chooseButton("Choose a file")}<p>${note}</p></div>` : nothing}
+      ${
+        command
+          ? html`<div class="how">
+            <div class="command">
+              <code>${command}</code>
+              <button class="button" type="button" @click=${() => copy(command)}>
+                ${copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+            ${note ? html`<p>${note}</p>` : nothing}
+          </div>`
+          : nothing
+      }
+    </main>`;
+  }
+
+  // The documents of which the list, as it was last given, is behind what has
+  // been done here: with changes not saved, or saved since it was asked for.
+  const behind = new Set(notSaved().map(({ id }) => id));
+  // Which request for the list is the latest, so that an older answer is let go.
+  let asked = 0;
+  /** @type {Set<string>} */
+  const deleted = new Set();
+  /** The page while files are given, and where one was not taken. */
+  function takenPage() {
+    if (intake.name !== null) {
+      return html`<main class="cover takes">
+        <h1>Opening.</h1>
+        <p class="lead" role="status" dir="auto">Taking in <bdi>${marked(intake.name)}</bdi>.</p>
+      </main>`;
+    }
+    const [first, ...more] = intake.refused;
+    if (!first) return null;
+    const { title, lead } = refusal(first.name, first.error);
+    return html`<main class="cover refused field" data-kind="failed">
+      <div class="said" role="alert">
+        <h1 dir="auto">${marked(title)}</h1>
+        <p class="lead" dir="auto">${marked(lead)}</p>
+        ${more.map(({ name, error }) => {
+          const said = refusal(name, error);
+          return html`<p class="lead" dir="auto">${marked(said.title)}. ${marked(said.lead)}</p>`;
+        })}
+      </div>
+      <div class="how">${chooseButton("Choose another file")}</div>
+    </main>`;
+  }
+
+  /** @param {Listed} listed */
+  async function remove(listed) {
+    if (!(await confirmDelete(listed.name))) return;
+    const found = await act(key, send, "DELETE", documentPath(listed.id));
+    // Deleted on the person's word: what was not saved of it goes unsaid.
+    if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
+    notice = whyNot(found);
+    list();
+  }
+
+  async function removeAll() {
+    if (!(await confirmDeleteAll())) return;
+    const found = await act(key, send, "DELETE", "/api/documents");
+    // Where another app holds one, the others are gone: the list says which.
+    if (found.kind === "ok") for (const one of documents) forget(one.id);
+    notice = whyNot(found);
+    list();
+  }
+
+  /** Changes that were not saved of a document that was deleted from elsewhere. */
+  const gone = () =>
+    Array.from(
+      deleted,
+      (name) => html`<div class="unsaved field" data-kind="failed" role="alert">
+        ${sign("failed")}
+        <p><bdi>${marked(name)}</bdi> was deleted in another window, so what you had
+          changed in it was not saved, and is gone.</p>
+        <button class="button" type="button" @click=${() => {
+          deleted.delete(name);
+          draw();
+        }}>Close</button></div>`,
+    );
+
+  /** @param {Listed} listed */
+  function entry(listed) {
+    const about = [
+      listed.pages ? `${listed.pages} ${listed.pages === 1 ? "page" : "pages"}` : "",
+      listed.read_by?.shape === "single-stage" ? "read whole" : "",
+    ].filter(Boolean);
+    return html`<li>
+      <a href=${`#doc=${encodeURIComponent(listed.id)}`}>
+        <span class="front"><img alt="" data-document=${listed.id} hidden /></span>
+        <span class="what">
+          <strong dir="auto">${marked(listed.name)}</strong>
+          <span class="quiet">${about.join(", ")}</span>
+          <span class="state">${listedWords({
+            ...listed,
+            unsaved: behind.has(listed.id),
+          })}</span>
+        </span>
+      </a>
+      ${
+        listed.source === "library"
+          ? html`<button class="link bin" type="button"
+              aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
+          : nothing
+      }
+    </li>`;
+  }
+
+  /** @param {string} title @param {Listed[]} listed @param {unknown} [note] */
+  function shelf(title, listed, note) {
+    if (listed.length === 0) return nothing;
+    return html`<section class="issues" aria-label=${title}>
+      <div>
+        <h2>${title}</h2>
+        ${note ? html`<p class="quiet">${note}</p>` : nothing}
+      </div>
+      ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+      <ul>${listed.map(entry)}</ul>
+    </section>`;
+  }
+
+  /** What was changed in a document and is not saved yet. */
+  const unsaved = () =>
+    notSaved().map(({ id, name, saving }) =>
+      // One that is only not listed is not said to be deleted: it is held.
+      known && !documents.some((one) => one.id === id)
+        ? html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+            <p><bdi>${marked(name)}</bdi> is not there just now. What you changed in
+              it and had not saved is held while this page stays open.</p>
+          </div>`
+        : // A save on its way is no alarm, and is said only quietly.
+          saving
+          ? html`<p class="saving quiet" role="status">Saving the changes to
+            <bdi>${marked(name)}</bdi>…</p>`
+          : html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+            <p>Changes to <bdi>${marked(name)}</bdi> are not saved yet.
+              <a href=${`#doc=${encodeURIComponent(id)}`}>Open it</a> to see them.</p>
+          </div>`,
+    );
+
+  /** What is said of how long the documents are kept. @param {Listed[]} own */
+  function keptNote(own) {
+    if (!own.some((one) => one.source === "library")) return undefined;
+    const how =
+      screen.keeps === "until_stopped"
+        ? "Kept in a temporary folder that is removed when the app stops."
+        : "Kept where only you can read them, until you delete them.";
+    return html`${how}
+      <button class="link" type="button" @click=${removeAll}>Delete all</button>`;
+  }
+
+  function draw() {
+    if (closed) return;
+    const { status, remote, cover } = screen;
+    const own = documents.filter((one) => one.source !== "recording");
+    const samples = documents.filter((one) => one.source === "recording");
+    const keyed = screen.cover !== null && key !== null;
+    render(
+      html`<div class="home">
+        <header class="masthead">
+          <span class="logo" role="img" aria-label="Avikala"></span>
+          <p class="engine" role="status">
+            ${status ? html`${icon(status.sign)}<span>${status.words}</span>` : nothing}
+          </p>
+          <div class="rest">${themeButton(draw)}</div>
+          ${remote ? html`<p class="remote">${remote}</p>` : nothing}
+          ${
+            keyed
+              ? html`<input class="away" id="file" type="file" multiple tabindex="-1"
+                  aria-label="Choose a file" accept=${TAKEN} @change=${chosen} />`
+              : nothing
+          }
+        </header>
+        ${gone()}
+        ${unsaved()}
+        ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
+        ${
+          silent
+            ? html`<p class="silent notice" role="status">The app does not answer.
+              This page asks again.</p>`
+            : nothing
+        }
+        ${shelf("Your documents", own, keptNote(own))}
+        ${shelf("Samples", samples, "Our own documents, with what a reader might have read written by hand.")}
+      </div>`,
+      container,
+    );
+    pictures();
+  }
+
+  /** The first page of each document that has one. */
+  function pictures() {
+    for (const image of /** @type {NodeListOf<HTMLImageElement>} */ (
+      container.querySelectorAll("img[data-document]")
+    )) {
+      const id = image.dataset.document ?? "";
+      const listed = documents.find((one) => one.id === id);
+      // An entry's place may hold another document after one is deleted.
+      if (image.dataset.shows === id) continue;
+      if (image.dataset.shows) {
+        stores.get(image.dataset.shows)?.release(image);
+        delete image.dataset.shows;
+        image.removeAttribute("src");
+        image.hidden = true;
+      }
+      if (!listed?.pages) continue;
+      let store = stores.get(id);
+      if (!store) {
+        store = pictureStore({
+          load: (page, width, signal) =>
+            fetchPicture(key, send, id, page, width, signal),
+        });
+        stores.set(id, store);
+      }
+      image.dataset.shows = id;
+      store.show(image, { page: 1, width: 200, thumb: true }, (url) => {
+        if (!url || image.dataset.shows !== id) return;
+        image.src = url;
+        image.hidden = false;
+      });
+    }
+  }
+
+  async function list() {
+    clearTimeout(again);
+    asked += 1;
+    const turn = asked;
+    const found = /** @type {Awaited<ReturnType<typeof ask<Documents>>>} */ (
+      await ask(key, send, "/api/documents")
+    );
+    if (closed || turn !== asked) return;
+    if (found.kind === "no_key") {
+      documents = [];
+      draw();
+      return;
+    }
+    // What was listed stays: that the app does not answer deletes nothing.
+    silent = found.kind !== "ok";
+    if (found.kind !== "ok") {
+      draw();
+      again = setTimeout(list, AGAIN);
+      return;
+    }
+    documents = found.value.documents;
+    known = true;
+    // What was held of a document that was deleted goes with it.
+    for (const name of forgetDeleted(found.value.deleted ?? [])) deleted.add(name);
+    behind.clear();
+    for (const { id } of notSaved()) behind.add(id);
+    for (const [id, store] of stores) {
+      if (documents.some((one) => one.id === id)) continue;
+      store.close();
+      stores.delete(id);
+    }
+    draw();
+    // The list does not wait for checks that are still at work: it is asked for
+    // again until they have said what they found.
+    const unsettled = documents.some(
+      (one) => live(one.state) || one.checks.some((check) => check.why === NOT_YET),
+    );
+    if (unsettled) again = setTimeout(list, AGAIN);
+  }
+
+  // A save that arrives later changes what the list says.
+  const unwatch = onNotSaved(() => {
+    for (const { id } of notSaved()) behind.add(id);
+    draw();
+    list();
+  });
+  list();
+
+  return {
+    /** @param {Screen} next */
+    show(next) {
+      screen = next;
+      draw();
+    },
+    /** @param {Taking} next */
+    taking(next) {
+      intake = next;
+      draw();
+      // One of several may have been taken in while another was refused.
+      if (next.name === null && next.refused.length) list();
+    },
+    close() {
+      closed = true;
+      unwatch();
+      clearTimeout(again);
+      for (const store of stores.values()) store.close();
+      render(nothing, container);
+    },
+  };
+}

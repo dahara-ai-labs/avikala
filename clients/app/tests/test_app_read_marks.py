@@ -15,6 +15,9 @@ import pytest
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
 import checks_standin
+from avikala_app import content, findings
+from avikala_app.engine import EngineAddress
+from avikala_app.keep import NotKeptError
 from document_support import STANDIN_READING, a_page, scripted, text_pages
 from engine_support import StandInEngine, standin_engine
 from library_support import (
@@ -27,9 +30,6 @@ from library_support import (
     taken,
     until,
 )
-from slm_ocr_app import content, findings
-from slm_ocr_app.engine import EngineAddress
-from slm_ocr_app.keep import NotKeptError
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
@@ -37,8 +37,8 @@ pytestmark = pytest.mark.usefixtures("layout_weights")
 # One request at a time, so that regions are read in their order.
 _IN_TURN = {"--concurrency": "1"}
 # What makes a page from a result, as the library uses it.
-_PAGE_OF = "slm_ocr_app.sources.library.page_of"
-_WRITE = "slm_ocr_app.keep.Keep.write"
+_PAGE_OF = "avikala_app.sources.library.page_of"
+_WRITE = "avikala_app.keep.Keep.write"
 # A reading process that does what a document asks, step by step.
 _COMMAND = (sys.executable, STANDIN_READING)
 
