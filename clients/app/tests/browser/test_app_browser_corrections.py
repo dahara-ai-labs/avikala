@@ -171,6 +171,12 @@ def test_the_lost_row_is_added_changed_and_taken_out(
         _fill_row(page, _LOST)
         row = page.locator(f"{'.stage' if view else '.texts'} tr.added")
         expect(row).to_contain_text("Paper bags, Wick Packaging")
+        # The row's words wrap as those of the others: the table stays as wide as
+        # what it is shown in.
+        assert row.evaluate(
+            "(line) => { const frame = line.closest('.frame');"
+            " return frame.scrollWidth <= frame.clientWidth; }"
+        )
         _assert_saved(page, app, _LOST)
         assert _kept(app)[0]["row_added"]["before"] == 7
 

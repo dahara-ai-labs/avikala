@@ -311,7 +311,15 @@ export function tableView(table, choosing, budget) {
       const typing = editing?.cell?.added === id && editing.cell.column === column;
       const chosen = chosenAdded === id && choosing.cell?.column === column;
       const text = entry.now[column - 1] ?? "";
-      return html`<td class=${figures.has(column) ? "figures" : ""} dir="auto"
+      // Words wrap as they do in the rows that were read.
+      const look = figures.has(column)
+        ? "figures"
+        : text.length > 60
+          ? "words long"
+          : text.length > 14
+            ? "words"
+            : "";
+      return html`<td class=${look} dir="auto"
         tabindex="-1" aria-current=${chosen ? "true" : nothing} data-row=${before}
         data-column=${column} data-added=${id}>${
           typing && editing
