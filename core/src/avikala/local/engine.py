@@ -73,7 +73,7 @@ _CONTEXT_STEP = 4096
 _ENGINE_VARIABLES = ("LLAMA_", "MTMD_")
 
 # The computers there is a build for, as they are named to the person.
-_COMPUTERS = "an Apple-silicon Mac, Windows (x64 or Arm64) and Linux (x64 or Arm64)"
+_COMPUTERS = "an Apple-silicon Mac and for Windows and Linux on x64"
 
 # What of the fitted memory may be kept from a system other than macOS, by its
 # firmware and by graphics that have no memory of their own. macOS tells all of it.

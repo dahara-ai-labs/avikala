@@ -87,7 +87,8 @@ _WINDOWS_SERVER = "llama-server.exe"
 
 # The release's builds that run on the processor, and the Mac's, which uses its
 # graphics processor too; by what ``platform.system()`` and
-# ``platform.machine()`` say.
+# ``platform.machine()`` say. The release's Arm64 builds for Windows and Linux
+# are left out: tried on CI's machines, they took minutes to read a page.
 BUILDS: Mapping[tuple[str, str], Build] = {
     _MAC: _build(
         "macos-arm64.tar.gz",
@@ -101,22 +102,10 @@ BUILDS: Mapping[tuple[str, str], Build] = {
         "1d016eb3f2836426cbc9460136f80ae291d3780bd240757db7f193b89773ed47",
         _UNIX_SERVER,
     ),
-    ("Linux", "aarch64"): _build(
-        "ubuntu-arm64.tar.gz",
-        20_251_813,
-        "82a4a7373a84adb813ef1f35df5a110aa9263afe8b8da3f369de04effe90febd",
-        _UNIX_SERVER,
-    ),
     ("Windows", "AMD64"): _build(
         "win-cpu-x64.zip",
         27_768_959,
         "786bab26212902096b83a302f2cc6b80e45ebde00129965084f0624902338d33",
-        _WINDOWS_SERVER,
-    ),
-    ("Windows", "ARM64"): _build(
-        "win-cpu-arm64.zip",
-        15_593_423,
-        "2a07c75e209f75d39fb5717523119077919053f72824400a29015f2240a1386b",
         _WINDOWS_SERVER,
     ),
 }

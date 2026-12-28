@@ -38,22 +38,10 @@ BUILDS = {
         "1d016eb3f2836426cbc9460136f80ae291d3780bd240757db7f193b89773ed47",
         "llama-b13681/llama-server",
     ),
-    ("Linux", "aarch64"): (
-        "ubuntu-arm64.tar.gz",
-        20_251_813,
-        "82a4a7373a84adb813ef1f35df5a110aa9263afe8b8da3f369de04effe90febd",
-        "llama-b13681/llama-server",
-    ),
     ("Windows", "AMD64"): (
         "win-cpu-x64.zip",
         27_768_959,
         "786bab26212902096b83a302f2cc6b80e45ebde00129965084f0624902338d33",
-        "llama-server.exe",
-    ),
-    ("Windows", "ARM64"): (
-        "win-cpu-arm64.zip",
-        15_593_423,
-        "2a07c75e209f75d39fb5717523119077919053f72824400a29015f2240a1386b",
         "llama-server.exe",
     ),
 }
@@ -91,7 +79,14 @@ def test_the_mac_s_pins_are_what_the_code_names_as_the_pins() -> None:
 
 
 @pytest.mark.parametrize(
-    "computer", [("Darwin", "x86_64"), ("FreeBSD", "amd64"), ("Linux", "riscv64")]
+    "computer",
+    [
+        ("Darwin", "x86_64"),
+        ("FreeBSD", "amd64"),
+        # The release has builds for these, which read too slowly to be offered.
+        ("Linux", "aarch64"),
+        ("Windows", "ARM64"),
+    ],
 )
 def test_a_computer_with_no_build_is_told_which_have_one(
     monkeypatch: pytest.MonkeyPatch, computer: tuple[str, str]
@@ -101,8 +96,8 @@ def test_a_computer_with_no_build_is_told_which_have_one(
     reason = engine.unsupported(Local(cache=Path("kept")), "glm-ocr")
 
     assert reason == (
-        "there is a local engine for an Apple-silicon Mac, Windows (x64 or Arm64) "
-        f"and Linux (x64 or Arm64) only, and this is {computer[0]} on {computer[1]}"
+        "there is a local engine for an Apple-silicon Mac and for Windows and "
+        f"Linux on x64 only, and this is {computer[0]} on {computer[1]}"
     )
 
 

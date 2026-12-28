@@ -552,7 +552,7 @@ program, is under a Creative Commons licence.
 ---
 
 The local engine (core/src/avikala/local), for reading documents on your own
-computer: an Apple-silicon Mac, or Windows or Linux on x64 or Arm64. `avikala
+computer: an Apple-silicon Mac, or Windows or Linux on x64. `avikala
 setup` downloads the build for the computer and the weights below, and `just
 mac-engine` the Mac's; none of them is included in this repository or in the
 package.
@@ -582,12 +582,8 @@ The same release's builds for Windows and for Ubuntu that run on the processor:
 
     llama-b13681-bin-win-cpu-x64.zip
     sha256:786bab26212902096b83a302f2cc6b80e45ebde00129965084f0624902338d33
-    llama-b13681-bin-win-cpu-arm64.zip
-    sha256:2a07c75e209f75d39fb5717523119077919053f72824400a29015f2240a1386b
     llama-b13681-bin-ubuntu-x64.tar.gz
     sha256:1d016eb3f2836426cbc9460136f80ae291d3780bd240757db7f193b89773ed47
-    llama-b13681-bin-ubuntu-arm64.tar.gz
-    sha256:82a4a7373a84adb813ef1f35df5a110aa9263afe8b8da3f369de04effe90febd
 
 The names of the same third-party code are found in their files. The Windows
 zips also carry the LLVM OpenMP runtime (libomp.dll), Apache License, Version
