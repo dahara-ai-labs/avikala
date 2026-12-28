@@ -1,6 +1,7 @@
 """Raised, lowered and struck-out text in a table's cell (C28): kept, said, and
 never taken for part of a number."""
 
+import re
 import time
 from random import Random
 
@@ -13,7 +14,13 @@ from slm_ocr.pipeline.numbers import read_number
 from slm_ocr.pipeline.recognition import RecognitionKind
 from slm_ocr.pipeline.table_check import Answer, Reason, Why, check_table
 from slm_ocr.pipeline.table_grid import Cell, read_table
-from slm_ocr.pipeline.table_marks import Part, in_plain_characters, may_hold_a_mark
+from slm_ocr.pipeline.table_marks import (
+    Part,
+    in_plain_characters,
+    may_hold_a_mark,
+    parts_of,
+    written,
+)
 from slm_ocr.pipeline.tables import Certainty, column_reading, rows_above_values
 from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 
@@ -1030,3 +1037,92 @@ def test_saying_a_cells_marks_in_plain_characters_loses_nothing() -> None:
 )
 def test_a_cells_marks_are_said_as_the_grid_says_them(cell: str, said: str) -> None:
     assert in_plain_characters(cell) == said
+
+
+@pytest.mark.parametrize("text_format", [TextFormat.HTML, TextFormat.MARKDOWN])
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("<del>1,200\u00b9</del> 900", "~~1,200^1~~ 900"),
+        ("<s>10\u00b2</s>", "~~10^2~~"),
+        ("<strike>H\u2082O</strike>", "~~H_2O~~"),
+        ("<sup>a\u00b2</sup>", "^a^2"),
+        ("<sup>1\u00b2</sup>", "^1^2"),
+        ("<sub>x\u00b2</sub>", "_x^2"),
+        ("<s><sup>a\u00b2</sup></s>", "~~^a^2~~"),
+        ("<sup>\u00b2\u00b3</sup>", "^23"),
+        ("<sub>\u00b2</sub>", "_^2"),
+        ("<s>10$^{2}$</s>", "~~10^2~~"),
+        (r"<s>10\(^{2}\)</s>", "~~10^2~~"),
+        ("<sup>$^{2}$</sup>", "^2"),
+        ("<s>$5</s>", "~~$5~~"),
+        # Nothing but signs and space between them: they are of one level.
+        ("<sup>\u00b9,\u00b2</sup>", "^1,2"),
+        ("<sup>(\u00b9)</sup>", "^(1)"),
+        ("<sup>\u00b2 \u00b3</sup>", "^{2 3}"),
+        ("<sup>$^{2}$*</sup>", "^2*"),
+        # A struck sign keeps its strike.
+        ("<sup>\u00b9~~*~~</sup>", "^^1~~*~~"),
+    ],
+)
+def test_a_mark_inside_a_tag_is_still_set_apart(
+    markup: str, text: str, text_format: TextFormat
+) -> None:
+    read = cell(markup, text_format)
+
+    assert (read.text, read.figure) == (text, None)
+
+
+# What a cell's text can write, and how it is said.
+_UNITS = (
+    ("10\u00b2", "10^2"),
+    ("10$^{2}$", "10^2"),
+    (r"10\(^{2}\)", "10^2"),
+    ("10^{2}", "10^2"),
+    ("1,200\u00b9", "1,200^1"),
+    ("H\u2082O", "H_2O"),
+    ("5$_{2}$", "5_2"),
+    ("a\u00b2", "a^2"),
+    ("7", "7"),
+    ("word", "word"),
+)
+
+
+def test_what_a_tag_holds_is_said_as_it_is_outside_it() -> None:
+    random = Random(319)  # noqa: S311 - the same cells on every run
+    for _ in range(3000):
+        chosen = [random.choice(_UNITS) for _ in range(random.randint(1, 4))]
+        tag = random.choice(("s", "del", "strike", "sup", "sub"))
+        inner = " ".join(written for written, _ in chosen)
+        said = " ".join(shown for _, shown in chosen)
+
+        read = cell(f"<{tag}>{inner}</{tag}>")
+
+        if tag in ("sup", "sub"):
+            sign = "^" if tag == "sup" else "_"
+            said = sign + (f"{{{said}}}" if " " in said else said)
+        else:
+            said = f"~~{said}~~"
+        assert read.text == said, (tag, inner)
+
+
+def test_a_tag_runs_no_raised_character_into_a_figure_and_loses_nothing() -> None:
+    # The only figures typed are 0 and 1, and no 2: a 2 straight after one of them
+    # is a raised or lowered one run into it.
+    pieces = [
+        "a", "1", "0", ".", ",", " ", "$", "$", "^", "_", "~~", "\u00b2", "\u2082",
+        "\\(", "\\)", "\\text", "\\dagger", "*", "(", ")", "%",
+    ]  # fmt: skip
+    chosen = Random(319)  # noqa: S311 - the same cells on every run
+    for _ in range(20_000):
+        text = "".join(chosen.choices(pieces, k=chosen.randint(1, 10)))
+        for tagged in (
+            Part(text, struck=True),
+            Part(text, "raised"),
+            Part(text, "lowered"),
+        ):
+            parts = parts_of((tagged,))
+            said = written(parts) if parts else text
+
+            assert _letters_and_digits(said) == _letters_and_digits(text), tagged
+            assert not re.search("[01]2", said), tagged

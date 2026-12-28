@@ -225,6 +225,24 @@ def _scanned(text: str) -> Iterator[Part]:
     yield from _dollared(text[end:])
 
 
+def _tagged(tag: Part, text: str) -> list[Part]:
+    """The pieces of ``text``, which a tag strikes, raises or lowers as ``tag``
+    says. The marks that the text writes itself are kept apart, so that no raised
+    or lowered character is run into what stands before it."""
+    inside = parts_of((Part(text),)) or (Part(text),)
+    if tag.position is None:
+        return [replace(part, struck=True) for part in inside]
+    # Signs and space between marks are of their level.
+    alike = not any(
+        part.struck
+        or (part.position != tag.position and any(map(str.isalnum, part.text)))
+        for part in inside
+    )
+    # A mark within its mark has no place of its own, so it is written out.
+    said = "".join(part.text for part in inside) if alike else written(inside)
+    return [replace(tag, text=said)]
+
+
 def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
     """``pieces`` of a cell, as its tags give them, with the marks that their
     text writes, pieces printed alike joined. Empty if nothing is marked."""
@@ -232,10 +250,9 @@ def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
     runs: list[tuple[Position | None, bool, list[str]]] = []
     for piece in pieces:
         if (piece.position or piece.struck) and piece.text.strip():
-            inner = piece.text.strip().translate(_UNICODE)
             before = piece.text[: len(piece.text) - len(piece.text.lstrip())]
             after = piece.text[len(piece.text.rstrip()) :]
-            split = [Part(before), replace(piece, text=inner), Part(after)]
+            split = [Part(before), *_tagged(piece, piece.text.strip()), Part(after)]
         else:
             # Space alone is neither raised, lowered nor struck.
             split = list(_scanned(piece.text))
