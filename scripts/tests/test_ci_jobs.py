@@ -1,6 +1,6 @@
-"""When CI's jobs on kind, its MCP job on macOS, the app's job, `contract-api`
-and `parse-limits` run, what `ci-ok` accepts, and how the Python tests are
-shared out: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
+"""When CI's jobs on kind, its MCP and install jobs on macOS, the app's job,
+`contract-api` and `parse-limits` run, what `ci-ok` accepts, and how the Python
+tests are shared out: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
 
 import ast
 import importlib.util
@@ -256,6 +256,49 @@ def test_a_path_that_can_affect_the_app_s_job(path: str) -> None:
 )
 def test_a_path_that_cannot_affect_the_app_s_job(path: str) -> None:
     assert ci_jobs.affecting([path], "app") == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/ci.yml",
+        "scripts/ci_jobs.py",
+        "scripts/install_smoke.py",
+        "core/pyproject.toml",
+        "core/src/slm_ocr/local/engine.py",
+        # The stand-in engine of the smoke test.
+        "core/tests/local_engine_support.py",
+        # The document it reads.
+        "contracts/examples/documents/two-page-text.pdf",
+        # uv reads the workspace to build a package of it.
+        "pyproject.toml",
+        "benchmarks/pyproject.toml",
+        "clients/mcp/pyproject.toml",
+        "new-file",
+    ],
+)
+def test_a_path_that_can_affect_the_install_job_on_macos(path: str) -> None:
+    assert ci_jobs.affecting([path], "install") == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "README.md",
+        "docs/pipeline.md",
+        "plans/02-milestones.md",
+        "clients/mcp/src/slm_ocr_mcp/server.py",
+        "services/worker/src/slm_ocr_worker/store.py",
+        "targets/modal/src/slm_ocr_modal/spend.py",
+        "deploy/kubernetes/base/valkey.conf",
+        "benchmarks/src/slm_ocr_bench/cli.py",
+        "contracts/openapi.yaml",
+        "scripts/images.py",
+        "justfile",
+    ],
+)
+def test_a_path_that_cannot_affect_the_install_job_on_macos(path: str) -> None:
+    assert ci_jobs.affecting([path], "install") == []
 
 
 @pytest.mark.parametrize(
@@ -686,7 +729,8 @@ def _jobs_of(*names: str) -> frozenset[str]:
         ("pull_request", ["clients/mcp/a.py"], _jobs_of("kind", "mcp")),
         ("pull_request", ["clients/app/a.js"], _jobs_of("app")),
         ("pull_request", ["services/api/a.rs"], _jobs_of("kind", "api")),
-        ("pull_request", ["contracts/a.json"], EVERY),
+        # Of the contract, the install reads the example documents alone.
+        ("pull_request", ["contracts/a.json"], EVERY - {"install"}),
         ("pull_request", ["uv.lock"], EVERY),
         ("pull_request", ["new-file"], EVERY),
         # A name that git would quote.
@@ -724,6 +768,7 @@ def test_a_pull_request_into_another_branch_runs(
     [
         ("deploy/a.yaml", _jobs_of("kind")),
         ("clients/mcp/a.py", _jobs_of("kind", "mcp")),
+        ("core/a.py", _jobs_of("kind", "install", "app", "api", "limits")),
     ],
 )
 def test_a_file_moved_out_of_a_dependency_counts(
@@ -761,13 +806,21 @@ def _needs(
     decision: str = "success",
     kubernetes: str = "skipped",
     mcp: str | None = "false",
+    install: str | None = "false",
     app: str | None = "false",
     api: str | None = "false",
     limits: str | None = "false",
     **others: str,
 ) -> dict[str, Any]:
     """``toJSON(needs)``, as ``ci-ok`` is given it."""
-    given = {"kind": kind, "mcp": mcp, "app": app, "api": api, "limits": limits}
+    given = {
+        "kind": kind,
+        "mcp": mcp,
+        "install": install,
+        "app": app,
+        "api": api,
+        "limits": limits,
+    }
     outputs = {name: value for name, value in given.items() if value is not None}
     return {
         "changes": {"result": decision, "outputs": outputs},
@@ -814,6 +867,13 @@ def _needs(
         # What `needs` gives for a job that no runner took, and no result.
         (_needs(**{"mcp-macos": "abandoned"}), False),
         (_needs(**{"mcp-macos": ""}), False),
+        # The install job on macOS, by its own output.
+        (_needs(**{"install-macos": "skipped"}), True),
+        (_needs(install="true", **{"install-macos": "success"}), True),
+        (_needs(install="true", **{"install-macos": "skipped"}), False),
+        (_needs(install=None, **{"install-macos": "skipped"}), False),
+        (_needs(mcp="true", **{"install-macos": "skipped"}), True),
+        (_needs(**{"install-macos": "failure"}), False),
         # The app's job, by its own output.
         ({**_needs(), "app": {"result": "skipped"}}, True),
         ({**_needs(app="true"), "app": {"result": "success"}}, True),
@@ -841,8 +901,8 @@ def test_the_gate(needs: dict[str, Any], passes: bool) -> None:
         env={
             **os.environ,
             "NEEDS": json.dumps(needs),
-            "SKIPPABLE": "kubernetes=kind mcp-macos=mcp app=app "
-            "contract-api=api parse-limits=limits",
+            "SKIPPABLE": "kubernetes=kind mcp-macos=mcp install-macos=install "
+            "app=app contract-api=api parse-limits=limits",
         },
     )
     assert (result.returncode == 0) is passes, result.stdout + result.stderr
@@ -860,6 +920,7 @@ def test_the_workflow_takes_the_decision_from_the_script() -> None:
     assert job["outputs"] == {
         "kind": "${{ steps.decide.outputs.kind }}",
         "mcp": "${{ steps.decide.outputs.mcp }}",
+        "install": "${{ steps.decide.outputs.install }}",
         "app": "${{ steps.decide.outputs.app }}",
         "api": "${{ steps.decide.outputs.api }}",
         "limits": "${{ steps.decide.outputs.limits }}",
@@ -899,7 +960,7 @@ def test_the_workflows_gate_stands_for_every_job() -> None:
         if "needs.changes.outputs" in str(job.get("if", ""))
     }
     assert set(skippable) == conditional
-    assert {"kubernetes", "mcp-macos"} <= conditional
+    assert {"kubernetes", "mcp-macos", "install-macos"} <= conditional
     for name in conditional:
         assert jobs[name]["if"] == _skip_condition(skippable[name]), name
         assert jobs[name]["needs"] == "changes", name
