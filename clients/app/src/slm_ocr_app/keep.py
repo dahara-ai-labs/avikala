@@ -19,6 +19,7 @@ import contextlib
 import errno
 import os
 import re
+import sys
 import tempfile
 from collections.abc import Generator, Mapping
 from pathlib import Path
@@ -64,7 +65,8 @@ def _why(error: OSError, folder: Path) -> str:
 
 def _flush(file: int) -> None:
     """To the disk itself: on macOS ``fsync`` stops at the drive's own cache."""
-    if fcntl is not None and hasattr(fcntl, "F_FULLFSYNC"):
+    # The platform is asked, so that a type checker knows where the name is.
+    if sys.platform == "darwin" and fcntl is not None:
         with contextlib.suppress(OSError):
             fcntl.fcntl(file, fcntl.F_FULLFSYNC)
             return
