@@ -43,6 +43,15 @@ const ICONS = {
     ),
   ],
   dark: () => line("M13.5 9.6A5.9 5.9 0 0 1 6.4 2.5a5.9 5.9 0 1 0 7.1 7.1z"),
+  down: () => line("M4 6.2l4 4 4-4"),
+  list: () => line("M2.5 4h11M2.5 8h11M2.5 12h7"),
+  keys: () => [
+    line(
+      "M2.5 3.5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z",
+      1.4,
+    ),
+    line("M4.5 6.5h.01M7 6.5h.01M9.4 6.5h.01M11.7 6.5h.01M5 9.7h6"),
+  ],
 };
 
 /** @typedef {keyof typeof ICONS} IconName */
@@ -51,12 +60,33 @@ const ICONS = {
 export const icon = (name) =>
   html`<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]()}</svg>`;
 
-// The sign of a part that was not read: a filled square, crossed out. The signs of
-// the other meanings come with their marks (task 14.7).
+/** @param {Record<string, string | number>} at @param {number} [width] */
+const ring = (at, width = 1.6, dashes = "none") =>
+  svg`<circle cx="8" cy="8" r=${at.r} fill="none" stroke="currentColor"
+    stroke-width=${width} stroke-dasharray=${dashes} />`;
+
+// The signs of the meanings, each with a shape of its own (DESIGN.md).
 const SIGNS = {
+  // A filled square, crossed out.
   failed: () => [
     solid("M3 1h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z"),
     knock("M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6"),
+  ],
+  // An open circle with a question mark.
+  doubtful: () => [
+    ring({ r: 6.7 }),
+    line("M6.1 6.3a1.95 1.95 0 1 1 2.9 1.7c-.65.38-1 .8-1 1.5"),
+    svg`<circle cx="8" cy="11.7" r="0.95" fill="currentColor" />`,
+  ],
+  // A filled diamond with a crossed equals sign.
+  does_not_add_up: () => [
+    solid("M8 -.4l8.4 8.4L8 16.4-.4 8z"),
+    knock("M5 6.5h6M5 9.5h6M9.6 4.4L6.4 11.6", 1.4),
+  ],
+  // A dotted circle with a bar.
+  could_not_be_judged: () => [
+    ring({ r: 6.6 }, 1.7, "1.7 2.45"),
+    line("M5.4 8h5.2", 1.7),
   ],
 };
 

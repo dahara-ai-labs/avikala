@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "corrections.json 1.0.0",
+  "description": "What a person put in place of what was read in one reading of a document. It says how things stand and is no history. The result is never written again. Pages, blocks, rows and columns are counted from 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "document", "result", "revision", "corrections"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "document": {"$ref": "#/$defs/hash", "description": "Of the document."},
+    "result": {"$ref": "#/$defs/hash", "description": "Of its result: another reading has another, and a file of its own."},
+    "revision": {"$ref": "#/$defs/count", "description": "One more with every save. A save carries the revision last seen, and is refused if it is not the one kept."},
+    "corrections": {
+      "type": "array",
+      "maxItems": 20000,
+      "description": "One entry for each place that was changed, row that was added and finding that was looked at.",
+      "items": {"oneOf": [{"$ref": "#/$defs/correction"}, {"$ref": "#/$defs/row_added"}, {"$ref": "#/$defs/looked_at"}]}
+    }
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 1},
+    "text": {"type": "string", "maxLength": 200000},
+    "at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "When, as RFC 3339."
+    },
+    "correction": {
+      "type": "object",
+      "description": "Something that was read, and what was put in its place. A cell corrected twice has one entry.",
+      "additionalProperties": false,
+      "required": ["place", "read", "now", "at"],
+      "properties": {
+        "place": {
+          "type": "object",
+          "description": "An element and its block; for a cell of a table its row and column too, which go together.",
+          "additionalProperties": false,
+          "required": ["element", "block"],
+          "dependentRequired": {"row": ["column"], "column": ["row"]},
+          "properties": {
+            "element": {"$ref": "#/$defs/text"},
+            "block": {"$ref": "#/$defs/count"},
+            "row": {"$ref": "#/$defs/count"},
+            "column": {"$ref": "#/$defs/count"}
+          }
+        },
+        "read": {"$ref": "#/$defs/text", "description": "What was read there, as plain text: a text with math in it in its source form."},
+        "now": {"$ref": "#/$defs/text", "description": "What the person put."},
+        "at": {"$ref": "#/$defs/at"}
+      }
+    },
+    "row_added": {
+      "type": "object",
+      "description": "A row of a table that was lost. Changed by giving it another `now`, removed by leaving the entry out.",
+      "additionalProperties": false,
+      "required": ["row_added", "now", "at"],
+      "properties": {
+        "row_added": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "element", "block", "before"],
+          "properties": {
+            "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$", "description": "Unique in the file. A finding about the row names it."},
+            "element": {"$ref": "#/$defs/text"},
+            "block": {"$ref": "#/$defs/count"},
+            "before": {"type": "integer", "minimum": 1, "description": "The row of the table as read that it stands before, or one more than there are for after the last. Never a row of headings."}
+          }
+        },
+        "now": {"type": "array", "items": {"$ref": "#/$defs/text"}, "maxItems": 200, "description": "A text for each column."},
+        "at": {"$ref": "#/$defs/at"}
+      }
+    },
+    "looked_at": {
+      "type": "object",
+      "description": "A finding that was looked at and left as it was read.",
+      "additionalProperties": false,
+      "required": ["finding", "looked_at", "at"],
+      "properties": {
+        "finding": {"$ref": "#/$defs/text"},
+        "looked_at": {"const": true},
+        "at": {"$ref": "#/$defs/at"}
+      }
+    }
+  }
+}
