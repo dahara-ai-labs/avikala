@@ -9,9 +9,10 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,9 +22,10 @@ import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr_app import server
+from slm_ocr_app import findings, server
 from slm_ocr_app.engine import EngineAddress
 from slm_ocr_app.sources.opened import Files
+from slm_ocr_app.sources.recording import SAMPLES
 
 # Stands for the key of one start of the app.
 TOKEN = "test-token-that-is-in-no-real-run-0123456789"  # noqa: S105
@@ -57,6 +59,7 @@ class Running:
         host: str | None = None,
         token: str | None = TOKEN,
         headers: Sequence[tuple[str, str]] = (),
+        body: bytes | None = None,
     ) -> Answer:
         """One request with exactly these headers: ``Host`` as a browser sends it
         unless ``host`` says otherwise, and the token unless it is ``None``."""
@@ -70,7 +73,9 @@ class Running:
                 connection.putheader("Authorization", f"Bearer {token}")
             for name, value in headers:
                 connection.putheader(name, value)
-            connection.endheaders()
+            if body is not None:
+                connection.putheader("Content-Length", str(len(body)))
+            connection.endheaders(body)
             response = connection.getresponse()
             found: dict[str, list[str]] = {}
             for name, value in response.getheaders():
@@ -95,17 +100,29 @@ def running(
     opened: tuple[Path, Path] | None = None,
     at_port: int = 0,
     token: str = TOKEN,
+    checks: findings.Checks | None = None,
+    check_time_limit: float = findings.TIME_LIMIT,
+    folder: Path | None = None,
+    samples: Path | None = None,
+    say: Callable[[str], None] = lambda line: None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
-    given."""
+    given. It keeps in ``folder``, or in a folder of its own that is removed
+    afterwards."""
     listening = server.listen(at_port)
     port: int = listening.getsockname()[1]
+    own = None if folder else tempfile.TemporaryDirectory()
     made = server.create_app(
         port=port,
         token=token,
         engine=engine or EngineAddress(nothing_listens()),
         web=web,
         opened=None if opened is None else Files(*opened),
+        checks=checks,
+        check_time_limit=check_time_limit,
+        say=say,
+        folder=folder or Path(own.name),  # pyright: ignore[reportOptionalMemberAccess]
+        samples=samples or SAMPLES,
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []
@@ -138,6 +155,8 @@ def running(
         serving.should_exit = True
         thread.join(10)
         listening.close()
+        if own:
+            own.cleanup()
 
 
 @dataclass(frozen=True)

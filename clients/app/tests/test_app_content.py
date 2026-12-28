@@ -19,7 +19,7 @@ from slm_ocr.pipeline.parsing import Pipeline
 from slm_ocr.pipeline.recognition import RecognisedText, RegionRef
 from slm_ocr.result import Result, TextFormat
 from slm_ocr_app.content import by_page, page_of, runs, uncollected
-from slm_ocr_app.shapes import MathRun, Page, TextRun
+from slm_ocr_app.shapes import MathRun, Page, TextBlock, TextRun
 
 GOLDEN = Path(__file__).resolve().parents[3] / "core" / "tests" / "golden"
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
@@ -84,6 +84,27 @@ def test_math_is_found_by_the_pipeline_s_own_rule(
         MathRun(math=part[0]) if isinstance(part, tuple) else TextRun(text=part)
         for part in expected
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        ("a mix of $S$ over", False),
+        ("a mix of 5 bars", False),
+        ("a mix of \\(S\\) over", True),
+        ("a mix of $ S $ over", False),
+        ("a mix of $$S$$ over", True),
+    ],
+)
+def test_text_comes_with_its_source_where_its_runs_are_not_it(
+    text: str, sent: bool
+) -> None:
+    """So that it can be corrected in the form in which it was read."""
+    page = _page(_result(_element(1, type="paragraph", text=text)), 1)
+    [block] = page.elements[0].blocks
+    assert isinstance(block, TextBlock)
+    assert (block.source is not None) == sent
+    assert block.written() == text
 
 
 def test_an_element_is_shown_as_it_is_typed() -> None:

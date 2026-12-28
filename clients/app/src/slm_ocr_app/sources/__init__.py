@@ -2,7 +2,7 @@
 interface; behind it is a source for each way a document got here: an opened
 result, a recording, and from 14.5 the library that reads here."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -32,6 +32,19 @@ class PictureError(Exception):
         self.reason: NoPicture = reason
 
 
+@dataclass(frozen=True)
+class AsRead:
+    """A document as it was read, which is what corrections are of."""
+
+    document: str
+    """``sha256:`` and the hash of the document."""
+    result: str
+    """``sha256:`` and the hash of its result: another reading has another."""
+    pages: Sequence[Page]
+    """In order, with their elements and findings. Each block holds what was read
+    at it in its source form, in which it is corrected."""
+
+
 class Source(Protocol):
     """One document. Pages are counted from 1."""
 
@@ -47,6 +60,11 @@ class Source(Protocol):
 
     async def page(self, number: int) -> Page | None:
         """What was read on a page, or ``None`` for a page it does not have."""
+        ...
+
+    async def as_read(self) -> AsRead | None:
+        """What was read, once it is, or ``None`` if the document is not
+        read."""
         ...
 
     async def picture(

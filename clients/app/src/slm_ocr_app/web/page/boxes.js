@@ -2,15 +2,20 @@
 // fractions of the result, with outlines that keep their width at every zoom. No box
 // is computed in pixels, so none can drift.
 
+import { WORDS } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
 
 /** @typedef {import("../types.js").Element} Part */
 
+/** @typedef {import("../types.js").FindingKind} FindingKind */
+
 /**
  * @typedef {object} Marking
  * @property {(at: number) => boolean} chosen
  * @property {(at: number) => boolean} hovered
+ * @property {(at: number) => FindingKind | undefined} kind The meaning a part's
+ *   box is drawn in.
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
  */
@@ -39,7 +44,7 @@ export function boxes(number, ratio, elements, marking) {
     ${elements.map((element, at) => {
       if (element.whole_page) return nothing;
       const { x, y, width, height } = rect(element.box);
-      const failed = element.status === "failed";
+      const kind = marking.kind(at);
       const state = [
         marking.chosen(at) ? "chosen" : "",
         marking.hovered(at) ? "hover" : "",
@@ -47,17 +52,15 @@ export function boxes(number, ratio, elements, marking) {
       ].join(" ");
       const outline = (/** @type {string} */ name) =>
         svg`<rect class=${name} x=${x} y=${y} width=${width} height=${height} />`;
-      return svg`<g class=${state} data-at=${at} data-kind=${failed ? "failed" : nothing}>
+      return svg`<g class=${state} data-at=${at} data-kind=${kind ?? nothing}>
         ${outline("ring-halo")}
+        ${kind ? [outline("halo"), outline("edge")] : outline("edge plain")}
+        ${kind === "does_not_add_up" ? outline("core") : nothing}
         ${
-          failed
-            ? [
-                outline("halo"),
-                outline("edge"),
-                svg`<rect class="fill" x=${x} y=${y} width=${width} height=${height}
-                  fill=${`url(#${hatch})`} />`,
-              ]
-            : outline("edge plain")
+          kind === "failed"
+            ? svg`<rect class="fill" x=${x} y=${y} width=${width} height=${height}
+                fill=${`url(#${hatch})`} />`
+            : nothing
         }
         ${outline("ring")}
         <rect class="hit" x=${x} y=${y} width=${width} height=${height}
@@ -69,31 +72,60 @@ export function boxes(number, ratio, elements, marking) {
   </svg>`;
 }
 
+/** A sign on the page, for the pointer: the text side is what a keyboard and a
+ * screen reader go through.
+ *
+ * @param {FindingKind} kind
+ * @param {number} left As a fraction of the page's width.
+ * @param {number} top
+ * @param {number} beside Which of the signs at this place, from 0.
+ * @param {() => void} choose
+ */
+const pin = (kind, left, top, beside, choose) =>
+  html`<button class="pin" type="button" tabindex="-1" aria-hidden="true"
+    title=${WORDS[kind]} data-kind=${kind} data-left=${left} data-top=${top}
+    data-beside=${beside} @click=${choose}>${sign(kind)}</button>`;
+
 /**
- * The signs at the corners of the parts that were not read: for the pointer, as the
- * text side is what a keyboard and a screen reader go through. Each is put where its
- * box starts by `placePins`, as the policy allows no style in markup.
+ * The signs at the corners of the marked parts, one for each meaning of a part, and
+ * at the page's own corner those of what stands on no box: the page as a whole, a
+ * page read whole, and what names a part that is not there. Each is put where it
+ * goes by `placePins`, as the policy allows no style in markup.
  *
  * @param {Part[]} elements
- * @param {(at: number) => void} choose
+ * @param {(at: number) => FindingKind[]} kinds Those of a part, the most pressing
+ *   first.
+ * @param {FindingKind[]} ofPage
+ * @param {(at: number | null, kind: FindingKind) => void} choose
  */
-export function pins(elements, choose) {
-  return elements.map((element, at) =>
-    element.status === "failed" && !element.whole_page
-      ? html`<button class="pin" type="button" tabindex="-1" aria-hidden="true"
-          title="Not read" data-kind="failed" data-left=${element.box[0]}
-          data-top=${element.box[1]}
-          @click=${() => choose(at)}>${sign("failed")}</button>`
-      : nothing,
+export function pins(elements, kinds, ofPage, choose) {
+  const whole = new Set(ofPage);
+  const onBoxes = elements.map((element, at) => {
+    if (element.whole_page) {
+      for (const kind of kinds(at)) whole.add(kind);
+      return nothing;
+    }
+    const [x, y] = element.box;
+    return kinds(at).map((kind, beside) =>
+      pin(kind, x, y, beside, () => choose(at, kind)),
+    );
+  });
+  const atCorner = [...whole].map((kind, beside) =>
+    pin(kind, 0.03, 0.02, beside, () => choose(null, kind)),
   );
+  return [onBoxes, atCorner];
 }
 
 /** @param {Element} paper */
 export function placePins(paper) {
-  for (const pin of /** @type {NodeListOf<HTMLElement>} */ (
+  for (const found of /** @type {NodeListOf<HTMLElement>} */ (
     paper.querySelectorAll(".pin")
   )) {
-    pin.style.setProperty("left", `${Number(pin.dataset.left) * 100}%`);
-    pin.style.setProperty("top", `${Number(pin.dataset.top) * 100}%`);
+    const { left, top, beside } = found.dataset;
+    found.style.setProperty(
+      "left",
+      `calc(${Number(left) * 100}% + ${Number(beside) * 22}px)`,
+    );
+    found.style.setProperty("top", `${Number(top) * 100}%`);
   }
 }
