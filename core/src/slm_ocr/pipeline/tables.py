@@ -111,8 +111,9 @@ def heading_rows(table: Table) -> int:
     or misnames data.
 
     The head is a row of words, years and dates in every column but the first,
-    over a column of values (``_names_values``), with the titles and joined cells
-    above it and a row of units below it. Three rows at most, never all."""
+    over a column of values (``_names_values``), in a table of three columns or
+    more, with the titles and joined cells above it and a row of units below it.
+    Three rows at most, never all."""
     if table.header_rows:
         return table.header_rows
     limit = min(_MAX_HEADING_ROWS, table.row_count - 1)
@@ -140,6 +141,9 @@ def _names_values(table: Table, row: int) -> bool:
         if cell.column_span < table.column_count and not is_blank(cell.text)
         for column in range(cell.column, cell.column + cell.column_span)
     }
+    # Two columns do not say whether they are a list with prices or a form.
+    if len(filled) < 3:
+        return False
     headed = sorted(filled - {0})
     for column in headed:
         cell = table.at(row, column)

@@ -361,7 +361,7 @@ WORDS = [f"term {number}|what it means" for number in range(11)]
         (["1|2", "3|4"], 0),
         # A row of words, years or dates over values.
         (["Date|Event|Cost", "2 Mar|Opened|", "3 Mar|Visited|", "4 Mar|Paid|12.00"], 1),
-        (["Item|Amount", "Office|", "Chairs|120.00"], 1),
+        (["Item|Room|Amount", "Office||", "Chairs|12|120.00"], 1),
         (["|2023|2022", "Rent|1,203.10|1,107.20", "Total|1,203.10|1,107.20"], 1),
         (["|31.12.2023|2 Mar 2022", "Rent|1,203|1,107"], 1),
         (["|2023*|2022", "Rent|1,203|1,107"], 1),
@@ -370,17 +370,22 @@ WORDS = [f"term {number}|what it means" for number in range(11)]
         (["|2023|2022", "Assets||", "Cash|1.00|2.00"], 1),
         # A column that is empty throughout does not stop it, a column whose
         # head is empty does.
-        (["Item||Cost", "a||1.00", "b||2.00"], 1),
+        (["Item||Cost|VAT", "a||1.00|0.20", "b||2.00|0.40"], 1),
         (["Item||Cost", "a|b|1.00"], 0),
+        # Two columns do not tell a list with prices from a form.
+        (["Item|Amount", "Office|", "Chairs|120.00"], 0),
+        (["|2023", "Rent|1,203", "Heat|1,107"], 0),
+        (["Item||Cost", "a||1.00", "b||2.00"], 0),
         # Amounts head nothing.
-        (["Capital|5,000", "Wages|3,418"], 0),
-        (["Item|1,203 1,107", "Rent|10"], 0),
+        (["Capital|5,000|1", "Wages|3,418|2"], 0),
+        (["Item|1,203 1,107|Cost", "Rent|10|5"], 0),
+        (["Item|£5 m|Cost", "Rent|10|5"], 0),
         # Units and scales right below.
         (["|2023|2022", "|£000|£000", "Rent|1,203|1,107"], 2),
-        (["Item|2023", "|EUR", "Rent|1,203"], 2),
-        (["|2023", "(in thousands)|", "Rent|1,203"], 2),
-        (["|2023", "|1,000 EUR", "Rent|1,203"], 2),
-        (["|Share", "|%", "Rent|12"], 2),
+        (["Item|2023|2022", "|EUR|EUR", "Rent|1,203|1,107"], 2),
+        (["|2023|2022", "(in thousands)||", "Rent|1,203|1,107"], 2),
+        (["|2023|2022", "|1,000 EUR|1,000 EUR", "Rent|1,203|1,107"], 2),
+        (["|Share|Part", "|%|%", "Rent|12|8"], 2),
         # Titles over all columns and joined cells above.
         (["[1x3]Costs", "Item|Net|Tax", "Rent|1.00|0.20"], 2),
         (
@@ -395,7 +400,7 @@ WORDS = [f"term {number}|what it means" for number in range(11)]
         (["[1x2]Contact details", "Name|A. Person", "Age|45", "Town|Leeds"], 0),
         (["[1x3]Costs", "Item|Cost|", "|Net|Tax", "Rent|1.00|0.20"], 0),
         # A row above without a joined cell is no part of a head.
-        (["Item|Cost", "Office|tbc", "Chairs|120.00", "Desks|80.00"], 1),
+        (["Item|Code|Cost", "Office|tbc|tbc", "Chairs|C1|120.00", "Desks|D1|80.00"], 1),
         (["Item|Amount|", "|Net|Tax", "Rent|1.00|0.20"], 0),
         # Three rows at most, and never all of them.
         (["[1x3]A", "[1x3]B", "|x|y", "|£|£", "c|1.0|2.0"], 3),
