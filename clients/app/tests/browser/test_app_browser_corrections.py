@@ -707,3 +707,18 @@ def test_after_corrections_and_undos_the_result_is_untouched_and_the_file_is_val
     validator: Any = Draft202012Validator(schema)
     assert [error.message for error in validator.iter_errors(file)] == []
     _clean(tab)
+
+
+def test_on_a_phone_the_buttons_take_two_lines_at_most(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab(width=390, height=844)
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, rest="&view=one")
+        expect(page.locator(".stage h2")).to_have_text("Does not add up")
+        footer = page.locator(".stage footer").bounding_box()
+        assert footer
+        assert footer["height"] <= 130, footer
+        # The tab "Text" leads to the other view from here.
+        expect(page.get_by_role("link", name="See it side by side")).to_be_hidden()
+    _clean(tab)

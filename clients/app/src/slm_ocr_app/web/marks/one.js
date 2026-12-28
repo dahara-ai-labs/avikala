@@ -297,7 +297,7 @@ function story(told) {
             Next mark ${hint(desk, "J")}</button>`
           : nothing
       }
-      <a class="button plain" href=${desk.href("side")}>See it side by side
+      <a class="button plain across" href=${desk.href("side")}>See it side by side
         ${hint(desk, "V")}</a>
     </footer>`;
 }

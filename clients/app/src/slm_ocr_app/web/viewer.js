@@ -2161,7 +2161,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       }
     }
     // As many whole rows as there is room for, the row in the middle of them.
-    const shown = Math.max(1, Math.floor(most / line + 0.01));
+    // An odd number of them, so that no row is cut at an edge.
+    const room = Math.max(1, Math.floor(most / line + 0.01));
+    const shown = room > 2 && room % 2 === 0 ? room - 1 : room;
     const height = Math.min(most, Math.ceil(shown * line));
     holder.style.setProperty("height", `${height}px`);
     holder.scrollTop = Math.max(0, (row - 0.5) * line - height / 2);
