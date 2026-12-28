@@ -41,6 +41,8 @@ const AROUND = 3;
  * @property {() => void} toggleWhole
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {string} problem Why they cannot, in words.
+ * @property {unknown} [reading] The panel of a document that is not read to its end.
+ * @property {unknown} [after] What can be done with a whole document.
  */
 
 /** @param {Desk} desk @param {Finding} finding @param {boolean} same Whether the
@@ -102,21 +104,31 @@ function contents(desk, list) {
 }
 
 /** Nothing to go through: what can be said, and first what was not checked.
- * @param {Desk} desk */
-function end(desk) {
+ * @param {Told} told */
+function end({ desk, reading, after }) {
+  const beside = html`<a class="button" href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>`;
+  // Of a document that is not read to its end, how its reading stands, and what
+  // can be done with it: nothing is said to have been found, or not.
+  if (reading) {
+    return html`<div class="end">
+      ${reading}
+      <div class="acts">${beside}</div>
+    </div>`;
+  }
   const { head, text } = verdict(desk.document);
   const unjudged = desk.document.findings.could_not_be_judged;
   return html`<div class="end">
     ${headline(head)}
     <p dir="auto">${marked(text)}</p>
     <div class="acts">
-      <a class="button" href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
+      ${beside}
       ${
         unjudged
           ? html`<button class="button plain" type="button"
             @click=${() => desk.setUnjudged(true)}>Go through what could not be judged</button>`
           : nothing
       }
+      ${after ?? nothing}
     </div>
   </div>`;
 }
@@ -272,7 +284,7 @@ export function oneView(told) {
           ? story({ ...told, desk: { ...desk, current } })
           : told.total
             ? html`<p class="end" role="status">Opening.</p>`
-            : end(desk)
+            : end(told)
       }
     </main>
   </div>`;

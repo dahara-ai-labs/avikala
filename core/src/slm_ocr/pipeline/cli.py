@@ -4,7 +4,8 @@
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
 the tables of a result, ``tables`` writes them as an Excel file or CSV files,
 ``models fetch`` downloads the layout model's weights alone, and ``app`` opens
-the app of ``slm-ocr-app`` where that is installed (C309).
+the app of ``slm-ocr-app`` where that is installed (C309); where it is not,
+the help does not list it.
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
 which the Markdown file then links. The result and the Markdown are written
@@ -25,6 +26,7 @@ wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 import argparse
 import asyncio
 import importlib
+import importlib.util
 import os
 import re
 import shutil
@@ -206,12 +208,14 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     export_command.add_arguments(tables)
     tables.set_defaults(run=_tables, parser=tables)
     # For the help alone: `main` hands the command's arguments to the app, which
-    # reads them itself.
-    commands.add_parser(
-        "app",
-        help="open the app in a browser, to read documents on this computer",
-        add_help=False,
-    )
+    # reads them itself. An installation without the app, which runs from a
+    # checkout, does not list it.
+    if importlib.util.find_spec("slm_ocr_app") is not None:
+        commands.add_parser(
+            "app",
+            help="open the app in a browser, to read documents on this computer",
+            add_help=False,
+        )
 
     model_commands = commands.add_parser(
         "models", help="manage model weights", allow_abbrev=False

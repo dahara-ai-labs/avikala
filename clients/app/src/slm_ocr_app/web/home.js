@@ -1,10 +1,12 @@
-// Nothing opened yet: what the app says of the engine, and the documents it holds,
-// each with its first page.
+// Nothing opened yet: where a document is dropped or chosen, what the app says of the
+// engine, and the documents it holds, each with its first page.
 
-import { ask, fetchPicture } from "./api.js";
+import { act, ask, documentPath, fetchPicture } from "./api.js";
 import { pictureStore } from "./page/pictures.js";
+import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
+import { live } from "./reading/words.js";
 import { icon } from "./signs.js";
-import { headline, listedWords } from "./state.js";
+import { BREAK, headline, listedWords, refusal } from "./state.js";
 import { marked } from "./text/marked.js";
 import { themeButton } from "./theme.js";
 import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
@@ -12,8 +14,11 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 /** @typedef {import("./types.js").Listed} Listed */
 /** @typedef {import("./state.js").Screen} Screen */
 /** @typedef {import("./state.js").Cover} Cover */
+/** @typedef {import("./reading/intake.js").Taking} Taking */
 
-const STILL_OPENING = 500;
+// How often the list is asked for while something on it may change.
+const AGAIN = 1000;
+const TAKEN = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 
 // The headline comes into focus as it is read, from left to right: its parts are
 // set in cuts of the face that break up less and less, the last one whole.
@@ -21,31 +26,41 @@ const CUTS = ["cut-70", "cut-50", "cut-35", "cut-0"];
 
 /** @param {string[][]} title */
 function heading(title) {
-  let left = title.flat().length;
+  let left = title.flat().filter((part) => part !== BREAK).length;
   const cut = () => CUTS[Math.max(0, CUTS.length - left--)];
   return html`<h1 aria-label=${headline(title)}>${title.map(
     (parts, at) =>
-      html`${at > 0 ? html`<br />` : nothing}${parts.map(
-        (part) => html`<span class=${cut()} aria-hidden="true">${part}</span>`,
+      html`${at > 0 ? html`<br />` : nothing}${parts.map((part) =>
+        part === BREAK
+          ? html`<br class="narrow" />`
+          : html`<span class=${cut()} aria-hidden="true">${part}</span>`,
       )}`,
   )}</h1>`;
 }
 
 /**
- * The home page. `show` draws it anew, `close` leaves it.
+ * The home page. `show` draws it anew, `taking` says what is being given to the
+ * app, `close` leaves it.
  *
  * @param {object} options
  * @param {HTMLElement} options.container
  * @param {string | null} options.key
  * @param {typeof fetch} options.send
+ * @param {(files: File[]) => void} options.give
+ * @param {Taking} options.given What is being given, as the page opens.
  */
-export function openHome({ container, key, send }) {
+export function openHome({ container, key, send, give, given }) {
   /** @type {Screen} */
   let screen = { status: null, remote: null, cover: null };
   /** @type {Listed[]} */
   let documents = [];
+  let intake = given;
   let copied = false;
   let closed = false;
+  // Whether the app did not answer when the documents were last asked for.
+  let silent = false;
+  /** @type {string | undefined} */
+  let notice;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   /** @type {Map<string, ReturnType<typeof pictureStore>>} */
@@ -62,11 +77,28 @@ export function openHome({ container, key, send }) {
     draw();
   }
 
+  /** @param {Event} event */
+  function chosen(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const files = [...(input.files ?? [])];
+    // The same file can be chosen again.
+    input.value = "";
+    if (files.length) give(files);
+  }
+
+  const choose = () =>
+    /** @type {HTMLInputElement} */ (container.querySelector("#file")).click();
+
+  /** @param {string} words */
+  const chooseButton = (words) =>
+    html`<button class="button main" type="button" @click=${choose}>${words}</button>`;
+
   /** @param {Cover} cover */
-  function coverPage({ title, lead, command, note }) {
-    return html`<main class="cover">
+  function coverPage({ title, lead, command, note, choose: chooses }) {
+    return html`<main class=${chooses ? "cover takes" : "cover"}>
       ${heading(title)}
-      <p class="lead">${lead}</p>
+      ${lead ? html`<p class="lead">${lead}</p>` : nothing}
+      ${chooses ? html`<div class="how">${chooseButton("Choose a file")}<p>${note}</p></div>` : nothing}
       ${
         command
           ? html`<div class="how">
@@ -81,6 +113,43 @@ export function openHome({ container, key, send }) {
           : nothing
       }
     </main>`;
+  }
+
+  /** The page while files are given, and where one was not taken. */
+  function takenPage() {
+    if (intake.name !== null) {
+      return html`<main class="cover takes">
+        <h1>Opening.</h1>
+        <p class="lead" role="status" dir="auto">Taking in <bdi>${marked(intake.name)}</bdi>.</p>
+      </main>`;
+    }
+    const [first, ...more] = intake.refused;
+    if (!first) return null;
+    const { title, lead } = refusal(first.name, first.error);
+    return html`<main class="cover refused field" data-kind="failed">
+      <div class="said" role="alert">
+        <h1 dir="auto">${marked(title)}</h1>
+        <p class="lead" dir="auto">${marked(lead)}</p>
+        ${more.map(({ name, error }) => {
+          const said = refusal(name, error);
+          return html`<p class="lead" dir="auto">${marked(said.title)}. ${marked(said.lead)}</p>`;
+        })}
+      </div>
+      <div class="how">${chooseButton("Choose another file")}</div>
+    </main>`;
+  }
+
+  /** @param {Listed} listed */
+  async function remove(listed) {
+    if (!(await confirmDelete(listed.name))) return;
+    notice = whyNot(await act(key, send, "DELETE", documentPath(listed.id)));
+    list();
+  }
+
+  async function removeAll() {
+    if (!(await confirmDeleteAll())) return;
+    notice = whyNot(await act(key, send, "DELETE", "/api/documents"));
+    list();
   }
 
   /** @param {Listed} listed */
@@ -98,10 +167,16 @@ export function openHome({ container, key, send }) {
           <span class="state">${listedWords(listed)}</span>
         </span>
       </a>
+      ${
+        listed.source === "library"
+          ? html`<button class="link bin" type="button"
+              aria-label=${`Delete ${listed.name}`} @click=${() => remove(listed)}>Delete</button>`
+          : nothing
+      }
     </li>`;
   }
 
-  /** @param {string} title @param {Listed[]} listed @param {string} [note] */
+  /** @param {string} title @param {Listed[]} listed @param {unknown} [note] */
   function shelf(title, listed, note) {
     if (listed.length === 0) return nothing;
     return html`<section class="issues" aria-label=${title}>
@@ -109,15 +184,28 @@ export function openHome({ container, key, send }) {
         <h2>${title}</h2>
         ${note ? html`<p class="quiet">${note}</p>` : nothing}
       </div>
+      ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
       <ul>${listed.map(entry)}</ul>
     </section>`;
+  }
+
+  /** What is said of how long the documents are kept. @param {Listed[]} own */
+  function keptNote(own) {
+    if (!own.some((one) => one.source === "library")) return undefined;
+    const how =
+      screen.keeps === "until_stopped"
+        ? "Kept in a temporary folder that is removed when the app stops."
+        : "Kept where only you can read them, until you delete them.";
+    return html`${how}
+      <button class="link" type="button" @click=${removeAll}>Delete all</button>`;
   }
 
   function draw() {
     if (closed) return;
     const { status, remote, cover } = screen;
-    const opened = documents.filter((one) => one.source !== "recording");
+    const own = documents.filter((one) => one.source !== "recording");
     const samples = documents.filter((one) => one.source === "recording");
+    const keyed = screen.cover !== null && key !== null;
     render(
       html`<div class="home">
         <header class="masthead">
@@ -126,9 +214,21 @@ export function openHome({ container, key, send }) {
           </p>
           <div class="rest">${themeButton(draw)}</div>
           ${remote ? html`<p class="remote">${remote}</p>` : nothing}
+          ${
+            keyed
+              ? html`<input class="away" id="file" type="file" multiple tabindex="-1"
+                  aria-label="Choose a file" accept=${TAKEN} @change=${chosen} />`
+              : nothing
+          }
         </header>
-        ${cover ? coverPage(cover) : html`<main class="cover"></main>`}
-        ${shelf("Your document", opened)}
+        ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
+        ${
+          silent
+            ? html`<p class="silent notice" role="status">The app does not answer.
+              This page asks again.</p>`
+            : nothing
+        }
+        ${shelf("Your documents", own, keptNote(own))}
         ${shelf("Samples", samples, "Our own documents, with what a reader might have read written by hand.")}
       </div>`,
       container,
@@ -143,13 +243,26 @@ export function openHome({ container, key, send }) {
     )) {
       const id = image.dataset.document ?? "";
       const listed = documents.find((one) => one.id === id);
-      if (!listed?.pages || stores.has(id)) continue;
-      const store = pictureStore({
-        load: (page, width, signal) => fetchPicture(key, send, id, page, width, signal),
-      });
-      stores.set(id, store);
+      // An entry's place may hold another document after one is deleted.
+      if (image.dataset.shows === id) continue;
+      if (image.dataset.shows) {
+        stores.get(image.dataset.shows)?.release(image);
+        delete image.dataset.shows;
+        image.removeAttribute("src");
+        image.hidden = true;
+      }
+      if (!listed?.pages) continue;
+      let store = stores.get(id);
+      if (!store) {
+        store = pictureStore({
+          load: (page, width, signal) =>
+            fetchPicture(key, send, id, page, width, signal),
+        });
+        stores.set(id, store);
+      }
+      image.dataset.shows = id;
       store.show(image, { page: 1, width: 200, thumb: true }, (url) => {
-        if (!url) return;
+        if (!url || image.dataset.shows !== id) return;
         image.src = url;
         image.hidden = false;
       });
@@ -162,18 +275,28 @@ export function openHome({ container, key, send }) {
       /** @type {Awaited<ReturnType<typeof ask<{ documents: Listed[] }>>>} */ (
         await ask(key, send, "/api/documents")
       );
-    if (closed || found.kind !== "ok") {
-      if (!closed && found.kind !== "ok") {
-        documents = [];
-        draw();
-      }
+    if (closed) return;
+    if (found.kind === "no_key") {
+      documents = [];
+      draw();
       return;
     }
-    documents = found.value.documents;
-    draw();
-    if (documents.some((one) => one.state === "opening")) {
-      again = setTimeout(list, STILL_OPENING);
+    // What was listed stays: that the app does not answer deletes nothing.
+    silent = found.kind !== "ok";
+    if (found.kind !== "ok") {
+      draw();
+      again = setTimeout(list, AGAIN);
+      return;
     }
+    clearTimeout(again);
+    documents = found.value.documents;
+    for (const [id, store] of stores) {
+      if (documents.some((one) => one.id === id)) continue;
+      store.close();
+      stores.delete(id);
+    }
+    draw();
+    if (documents.some((one) => live(one.state))) again = setTimeout(list, AGAIN);
   }
 
   list();
@@ -183,6 +306,13 @@ export function openHome({ container, key, send }) {
     show(next) {
       screen = next;
       draw();
+    },
+    /** @param {Taking} next */
+    taking(next) {
+      intake = next;
+      draw();
+      // One of several may have been taken in while another was refused.
+      if (next.name === null && next.refused.length) list();
     },
     close() {
       closed = true;

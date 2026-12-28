@@ -3,12 +3,18 @@ host the app contacts (C314)."""
 
 import json
 import platform
+from dataclasses import replace
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import SecretStr
 
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.engine import Local
+from slm_ocr.local.pins import PINS
+from slm_ocr.pipeline import models
 from slm_ocr_app import engine as engines
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import listening, nothing_listens, running
@@ -22,10 +28,22 @@ def _state(address: EngineAddress) -> dict[str, Any]:
     return json.loads(answer.body)
 
 
+def _download(profile: str) -> int:
+    """What ``slm-ocr setup`` downloads where nothing is there yet."""
+    local = Local()
+    files = [pinned for pinned, _ in local.installed(profile)]
+    return sum(one.size for one in files) + sum(
+        one.size or 0 for one in local.layout_files
+    )
+
+
 @pytest.fixture
-def mac(monkeypatch: pytest.MonkeyPatch) -> None:
+def mac(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A Mac there is a local engine for, with nothing set up on it."""
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(local_engine, "physical_memory", lambda: 64 * 2**30)
+    monkeypatch.setenv(models.MODELS_DIR_VARIABLE, str(tmp_path / "models"))
 
 
 @pytest.mark.usefixtures("mac")
@@ -40,14 +58,16 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "pages": 500,
             "result_bytes": 67_108_864,
         },
+        "keeps": "until_deleted",
         "engine": {
             "state": "ready",
             "host": f"127.0.0.1:{engine.port}",
             "on_this_computer": True,
-            "command": "just mac-engine glm-ocr",
+            "command": "uv run slm-ocr setup",
+            "command_download_bytes": _download(local_engine.DEFAULT_PROFILE),
         },
     }
-    assert [path for path, _ in engine.asked] == ["/health"]
+    assert [path for path, _ in engine.asked] == ["/health", "/v1/models"]
 
 
 @pytest.mark.usefixtures("mac")
@@ -55,7 +75,8 @@ def test_no_engine_named_and_nothing_listening_is_no_engine() -> None:
     found = _state(EngineAddress(nothing_listens()))["engine"]
 
     assert found["state"] == "none"
-    assert found["command"] == "just mac-engine glm-ocr"
+    assert found["command"] == "uv run slm-ocr setup"
+    assert "starts_itself" not in found
 
 
 @pytest.mark.usefixtures("mac")
@@ -77,7 +98,15 @@ def test_no_command_is_given_where_the_local_engine_does_not_run(
     assert "command" not in _state(EngineAddress(nothing_listens()))["engine"]
 
 
-@pytest.mark.parametrize("status", [401, 404, 500, 503])
+@pytest.mark.parametrize("named", [False, True])
+def test_an_engine_that_is_loading_is_starting(named: bool) -> None:
+    with listening(503) as engine:
+        state = _state(EngineAddress(engine.url, named=named))
+
+    assert state["engine"]["state"] == "starting"
+
+
+@pytest.mark.parametrize("status", [401, 404, 500])
 @pytest.mark.parametrize("named", [False, True])
 def test_an_engine_that_is_not_ready_does_not_answer(status: int, named: bool) -> None:
     with listening(status) as engine:
@@ -93,13 +122,88 @@ def test_an_engine_that_is_slow_to_answer_does_not_answer() -> None:
     assert state["engine"]["state"] == "not_answering"
 
 
+@pytest.mark.parametrize("models", [("another/model",), ()], ids=["another", "none"])
+def test_what_listens_unnamed_and_does_not_name_the_model_is_something_else(
+    models: tuple[str, ...],
+) -> None:
+    with listening(200, models=models) as engine:
+        unnamed = _state(EngineAddress(engine.url))["engine"]
+        named = _state(EngineAddress(engine.url, named=True))["engine"]
+
+    assert unnamed["state"] == "other"
+    # One that was named is taken at its word: a reading asks what it serves.
+    assert named["state"] == "ready"
+
+
+@pytest.mark.parametrize("status", [200, 404], ids=["another model", "no engine"])
+@pytest.mark.usefixtures("mac")
+def test_the_app_starts_its_own_where_something_else_listens(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engines.LocalEngine, "installed", True)
+
+    with listening(status, models=("another/model",)) as other:
+        found = _state(EngineAddress(other.url))["engine"]
+
+    assert found["state"] == "none"
+    assert found["starts_itself"] is True
+
+
 def test_the_engine_is_asked_with_its_headers() -> None:
     headers = {"Modal-Key": SecretStr("a-secret")}
     with listening(200) as engine:
         _state(EngineAddress(engine.url, headers=headers))
 
-    [(_, sent)] = engine.asked
-    assert sent["modal-key"] == "a-secret"
+    assert engine.asked
+    for _, sent in engine.asked:
+        assert sent["modal-key"] == "a-secret"
+
+
+@pytest.mark.parametrize("profile", [local_engine.DEFAULT_PROFILE, "qwen3.5-4b"])
+@pytest.mark.usefixtures("mac")
+def test_the_app_follows_the_default_profile(
+    profile: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Which recogniser is the default is ``slm_ocr.local``'s to say: the command,
+    what it downloads and the name the engine serves it under follow."""
+    monkeypatch.setattr(local_engine, "DEFAULT_PROFILE", profile)
+    address = EngineAddress(nothing_listens())
+
+    found = _state(address)["engine"]
+    config = engines.read_settings(address, {}, {}).config
+
+    assert found["command"] == "uv run slm-ocr setup"
+    assert found["command_download_bytes"] == _download(profile)
+    assert config.recognition.profile == profile
+    assert config.engine.model == PINS.recognisers[profile].served_as
+
+
+@pytest.mark.usefixtures("mac")
+def test_another_profile_than_the_default_is_named_in_the_command() -> None:
+    address = EngineAddress(nothing_listens())
+    settings = engines.read_settings(address, {}, {"--profile": "qwen3.5-4b"})
+
+    offer = engines.LocalEngine(address, settings)
+
+    assert offer.command() == "uv run slm-ocr setup --profile qwen3.5-4b"
+
+
+@pytest.mark.parametrize("why", ["no files", "another system", "named"])
+@pytest.mark.usefixtures("mac")
+def test_where_there_is_no_local_engine_none_is_offered(
+    why: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = EngineAddress(nothing_listens(), named=why == "named")
+    local = Local(pins=replace(PINS, recognisers={})) if why == "no files" else Local()
+    if why == "another system":
+        monkeypatch.setattr(platform, "system", lambda: "Linux")
+    settings = engines.read_settings(address, {}, {"--model": "a-model"}, local)
+
+    offer = engines.LocalEngine(address, settings, local)
+
+    assert not offer.offered
+    assert offer.command() is None
+    assert offer.download_bytes() is None
 
 
 def test_no_secret_of_the_engine_s_address_is_told() -> None:
@@ -136,7 +240,7 @@ def test_no_proxy_of_the_environment_is_asked(monkeypatch: pytest.MonkeyPatch) -
 
     assert state["engine"]["state"] == "ready"
     assert proxy.asked == []
-    assert len(engine.asked) == 1
+    assert [path for path, _ in engine.asked] == ["/health", "/v1/models"]
 
 
 @pytest.mark.parametrize(
@@ -164,3 +268,19 @@ def test_only_a_loopback_engine_is_on_this_computer(
 
     assert address.host == host
     assert address.on_this_computer is here
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"], ids=["here", "elsewhere"])  # noqa: S104
+def test_where_the_engine_is_can_be_asked_without_asking_it(host: str) -> None:
+    with listening(200) as engine:
+        address = EngineAddress(f"http://{host}:{engine.port}", named=True)
+        with running(address) as app:
+            answer = app.call("/api/engine")
+            refused = app.call("/api/engine", token=None)
+
+    assert json.loads(answer.body) == {
+        "host": f"{host}:{engine.port}",
+        "on_this_computer": host == "127.0.0.1",
+    }
+    assert refused.status == 401
+    assert engine.asked == []

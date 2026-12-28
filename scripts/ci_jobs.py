@@ -237,8 +237,9 @@ INSTALL_UNRELATED = (
 )
 
 # What the app's job reads or runs: `uv sync --locked`, `just check-app` and
-# `just test-app`, with Node and a browser, but no Docker, model or Rust. Each of
-# these runs it, though a directory of APP_UNRELATED holds it.
+# `just test-app`, with Node, a browser and the layout model's weights, but no
+# Docker or Rust. Each of these runs it, though a directory of APP_UNRELATED holds
+# it.
 APP_DEPENDENCIES = (
     # The job itself, and this decision.
     ".github/workflows/ci.yml",

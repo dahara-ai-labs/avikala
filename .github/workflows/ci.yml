@@ -466,17 +466,30 @@ jobs:
 
   # The app: the types, format, lint and Node's tests of its browser code, and
   # its tests, the browser's among them, in Chromium on a pull request and in
-  # WebKit and Firefox too on main. No Docker and no model. The screenshots of
-  # each state, in both themes and at three widths, and the browser's traces are
-  # kept with the run, for the reviewer to look at.
+  # WebKit and Firefox too on main. No Docker and no engine but the tests'
+  # stand-in; the layout model reads pages, and the whole journey is run again
+  # where only this computer can be reached. The screenshots of each state, in
+  # both themes and at three widths, and the browser's traces are kept with the
+  # run, for the reviewer to look at.
   app:
+    name: app (${{ matrix.part }})
     needs: changes
     # Skipped only when `changes` says so: after a failed decision it runs.
     if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # As one job the three browsers took over 30 minutes.
+    timeout-minutes: 25
+    strategy:
+      # One part's failure does not hide what the others find.
+      fail-fast: false
+      matrix:
+        # The tests outside a browser once, and the browser tests once for each
+        # browser: Chromium on a pull request; WebKit and Firefox on main and by
+        # hand too.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["outside","chromium"]' || '["outside","chromium","webkit","firefox"]') }}
     env:
-      SLM_OCR_APP_BROWSERS: ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium webkit firefox' }}
+      # The part outside the browser needs one too, for the loopback step.
+      SLM_OCR_APP_BROWSERS: ${{ matrix.part == 'outside' && 'chromium' || matrix.part }}
       # Fail, rather than skip, if a browser is not there.
       SLM_OCR_REQUIRE_BROWSERS: "1"
     steps:
@@ -504,42 +517,82 @@ jobs:
         run: uv sync --locked
 
       - name: just check-app
+        if: matrix.part == 'outside'
         run: just check-app
 
-      # Cached by the lock that fixes Playwright's version, and so the builds,
-      # and saved from main only.
+      - name: Name the weights cache after the revision and the checksums
+        id: weights-key
+        run: |
+          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the layout model's weights
+        id: weights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slm-ocr/models
+          key: ${{ steps.weights-key.outputs.key }}
+
+      - name: just fetch-models
+        if: steps.weights.outputs.cache-hit != 'true'
+        run: just fetch-models
+
+      # Cached by the browser and the lock that fixes Playwright's version, and so
+      # the builds, and saved from main only.
       - name: Restore the browsers
         id: browsers
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: app-browsers-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          key: app-browsers-${{ runner.os }}-${{ env.SLM_OCR_APP_BROWSERS }}-${{ hashFiles('uv.lock') }}
 
       # With the system's libraries each browser needs.
       - name: just app-browsers
+        id: installed
         run: |
           read -ra browsers <<< "$SLM_OCR_APP_BROWSERS"
           just app-browsers --with-deps "${browsers[@]}"
 
       - name: Save the browsers
-        # From main, where all three are downloaded.
-        if: github.ref == 'refs/heads/main' && steps.browsers.outputs.cache-hit != 'true'
+        # From main, and once for each: not by the part that only borrows one.
+        if: github.ref == 'refs/heads/main' && matrix.part != 'outside' && steps.browsers.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ steps.browsers.outputs.cache-primary-key }}
 
-      - name: just test-app
+      - name: just test-app-outside
+        if: matrix.part == 'outside'
         env:
           # List every test, so the log shows what ran, and why any was skipped.
           PYTEST_ADDOPTS: --verbose --durations=10
-        run: just test-app
+          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+        run: just test-app-outside
+
+      - name: just test-app-browsers
+        if: matrix.part != 'outside'
+        env:
+          PYTEST_ADDOPTS: --verbose --durations=10
+          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+        run: just test-app-browsers
+
+      # Ubuntu's AppArmor rule refuses a user a namespace of their own unless it
+      # is turned off.
+      - name: just test-app-loopback
+        # Whether or not the tests above pass: what it needs is the weights and the
+        # browsers, which are there once the browsers are installed.
+        if: ${{ !cancelled() && matrix.part == 'outside' && steps.installed.outcome == 'success' }}
+        env:
+          PYTEST_ADDOPTS: --verbose
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          just test-app-loopback
 
       - name: Keep the screenshots and traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: app-screenshots-and-traces
+          name: app-screenshots-and-traces-${{ matrix.part }}
           path: clients/app/test-results/
           retention-days: 14
 

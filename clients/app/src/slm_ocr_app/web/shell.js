@@ -1,9 +1,13 @@
 // The frame of the app: which of its views is shown. The home page says what the app
-// knows of the engine and holds the documents; `#doc=` in the address opens one. Text
-// is only ever set as text: lit-html writes every value so (C310).
+// knows of the engine and holds the documents; `#doc=` in the address opens one. A
+// file dropped anywhere is given to the app. Text is only ever set as text: lit-html
+// writes every value so (C310).
 
-import { askState, takeKey } from "./api.js";
+import { appCommand, askState, takeKey } from "./api.js";
 import { openHome } from "./home.js";
+import { intake } from "./reading/intake.js";
+import "./reading/panel.js";
+import { watchDrops } from "./reading/take.js";
 import { askAgainIn, screen } from "./state.js";
 import { applyTheme, darkSystem } from "./theme.js";
 import { openViewer } from "./viewer.js";
@@ -17,10 +21,18 @@ let key = takeKey(location, history, sessionStorage);
 let again;
 // The number of the last time it asked, so that an older answer is let go.
 let asked = 0;
+// The most bytes of one document, once the app has said.
+/** @type {number | undefined} */
+let most;
 
 const container = document.createElement("div");
 container.className = "view";
-document.body.append(container);
+// What a file dragged over the page is told, where nothing else says it.
+const drop = document.createElement("div");
+drop.className = "drop";
+drop.setAttribute("aria-hidden", "true");
+drop.textContent = "Drop it to read it.";
+document.body.append(container, drop);
 const send = fetch.bind(window);
 
 /** @type {ReturnType<typeof openHome> | undefined} */
@@ -38,13 +50,50 @@ function wanted() {
   return { id: said.get("doc"), view, at: said.get("at") };
 }
 
+const taking = intake({
+  key: () => key,
+  send,
+  limit: async () => {
+    if (most === undefined) {
+      const found = await askState(key, send);
+      if (found.kind === "state") most = found.state.limits.document_bytes;
+    }
+    return most;
+  },
+  changed: (state) => {
+    // A refusal has a place of its own in the history, so that Back leads home.
+    if (state.refused.length && !wanted().id && !history.state?.refused)
+      history.pushState({ refused: true }, "");
+    home?.taking(state);
+  },
+  open: (id) => {
+    location.hash = `doc=${encodeURIComponent(id)}`;
+  },
+  noKey: showNoKey,
+});
+
+/** @param {File[]} files */
+function give(files) {
+  // What is being taken in, and what is not, is said on the home page.
+  if (wanted().id) location.hash = "";
+  taking.give(files);
+}
+
+watchDrops(window, {
+  over: (on) => document.documentElement.toggleAttribute("data-over", on && !!key),
+  given: (files) => {
+    if (key) give(files);
+  },
+});
+
 async function refresh() {
   clearTimeout(again);
   const number = ++asked;
   const found = await askState(key, send);
   if (number !== asked) return;
   known = found;
-  home?.show(screen(known));
+  if (known.kind === "state") most = known.state.limits.document_bytes;
+  home?.show(screen(known, appCommand()));
   const wait = askAgainIn(known);
   if (wait !== null) again = setTimeout(refresh, wait);
 }
@@ -58,6 +107,10 @@ function leaveAll() {
   viewer = undefined;
 }
 
+/** @param {string | null} holds The key the page asks with. */
+const openIt = (holds) =>
+  openHome({ container, key: holds, send, give, given: taking.state });
+
 /** Show the view the address names. */
 function route() {
   const { id, view, at } = wanted();
@@ -65,25 +118,31 @@ function route() {
   if (viewer && id === open) return viewer.show({ view, at });
   leaveAll();
   if (id && key) {
+    taking.clear();
     open = id;
     const asked = { view, at };
     viewer = openViewer({ container, id, key, send, noKey: showNoKey, asked });
     return;
   }
-  home = openHome({ container, key, send });
-  home.show(screen(known));
+  home = openIt(key);
+  home.show(screen(known, appCommand()));
   refresh();
 }
 
 function showNoKey() {
   leaveAll();
   known = { kind: "no_key" };
-  home = openHome({ container, key: null, send });
-  home.show(screen(known));
+  taking.clear();
+  home = openIt(null);
+  home.show(screen(known, appCommand()));
 }
 
+// Back from a refusal: the page takes a document again.
+addEventListener("popstate", () => {
+  if (!history.state?.refused) taking.clear();
+});
 applyTheme();
-darkSystem.addEventListener("change", () => home?.show(screen(known)));
+darkSystem.addEventListener("change", () => home?.show(screen(known, appCommand())));
 // The address of another start, opened in this tab, changes only the fragment.
 addEventListener("hashchange", () => {
   const next = takeKey(location, history, sessionStorage);

@@ -4,19 +4,31 @@
 import { needing, summary } from "./marks/model.js";
 
 /**
+ * `GET /api/engine`: where the engine is, said without asking it.
+ *
+ * @typedef {object} EngineAt
+ * @property {string} host
+ * @property {boolean} on_this_computer
+ */
+
+/**
  * `GET /api/state`, as `slm_ocr_app.shapes.State` writes it. A field that does not
  * apply is absent.
  *
  * @typedef {object} Engine
- * @property {"ready" | "not_answering" | "none"} state
+ * @property {"ready" | "starting" | "not_answering" | "none" | "other"} state
  * @property {string} host
  * @property {boolean} on_this_computer
- * @property {string} [command] What starts an engine that the app would find.
+ * @property {string} [command] What sets up an engine that the app can start.
+ * @property {number} [command_download_bytes] What that downloads.
+ * @property {boolean} [starts_itself] No engine listens, and the app starts the one
+ *   set up here for the first document.
  *
  * @typedef {object} ServerState
  * @property {string} version
  * @property {{ document_bytes: number, pages: number, result_bytes: number }} limits
  * @property {Engine} engine
+ * @property {"until_deleted" | "until_stopped"} [keeps]
  *
  * @typedef {{ kind: "asking" } | { kind: "no_key" } | { kind: "gone" }
  *   | { kind: "state", state: ServerState }} Known
@@ -27,12 +39,18 @@ import { needing, summary } from "./marks/model.js";
  * @property {string} lead
  * @property {string} [command]
  * @property {string} [note]
+ * @property {boolean} [choose] A file can be chosen here.
  *
  * @typedef {object} Screen
  * @property {{ sign: "here" | "none", words: string } | null} status
  * @property {string | null} remote Said all the time where the engine is elsewhere.
  * @property {Cover | null} cover
+ * @property {"until_deleted" | "until_stopped"} [keeps] How long what is taken in
+ *   is kept.
  */
+
+// In a headline, where a phone breaks its line.
+export const BREAK = "|";
 
 /**
  * A headline as one line of words, as a screen reader is given it.
@@ -40,11 +58,24 @@ import { needing, summary } from "./marks/model.js";
  * @param {string[][]} title
  */
 export function headline(title) {
-  return title.map((parts) => parts.join("").trim()).join(" ");
+  const line = (/** @type {string[]} */ parts) =>
+    parts.filter((part) => part !== BREAK).join("");
+  return title.map((parts) => line(parts).trim()).join(" ");
 }
 
 /** How long it waits before it asks again for an engine that is not ready. */
 const AGAIN = 2000;
+
+// A limit is said as the round number it was chosen as, "100 MB", and is that many
+// MiB, a little more.
+const MIB = 1024 ** 2;
+
+/** A limit on a file's size, as it is said. @param {number} limit */
+export const limitWords = (limit) => `${Math.floor(limit / MIB)} MB`;
+
+/** A download's size, as a person reads it. @param {number} bytes */
+export const sized = (bytes) =>
+  bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 
 /** @param {Engine} engine @returns {Cover} */
 function noEngine(engine) {
@@ -53,17 +84,36 @@ function noEngine(engine) {
     ["y", "et."],
   ];
   const reading = "Reading is done by an engine, a program that runs on this computer.";
+  // Where no engine was named, and what listens there is not one to read with.
+  const other = `Something else listens at ${engine.host}, and nothing is sent to it: it does not say that it serves the model that documents are read with.`;
+  const taken = engine.state === "other";
   if (!engine.command) {
-    return {
-      title,
-      lead: `${reading} Start one at ${engine.host}, and this page will notice; or start the app again with the engine's address in --engine-url.`,
-    };
+    const lead = taken
+      ? `${other} Stop it, or start the app again with the engine's address in --engine-url.`
+      : `${reading} Start one at ${engine.host}, and this page will notice; or start the app again with the engine's address in --engine-url.`;
+    return { title, lead };
   }
   return {
     title,
-    lead: `${reading} Start one in a terminal, and this page will notice.`,
+    lead: `${taken ? other : reading} Set one up once in a terminal, and this page will notice.`,
     command: engine.command,
-    note: "The first start downloads about 2.3 GB. The samples need none.",
+    note: engine.command_download_bytes
+      ? `It downloads about ${sized(engine.command_download_bytes)}. The samples need none.`
+      : undefined,
+  };
+}
+
+/** @param {Engine} engine @returns {Cover} */
+function starting(engine) {
+  const next = engine.on_this_computer
+    ? "This page goes on by itself once it is ready."
+    : "Load this page again to ask once more.";
+  return {
+    title: [
+      ["The en", "gine ", BREAK, "is"],
+      ["start", "ing."],
+    ],
+    lead: `An engine loads its model before it can read. ${next}`,
   };
 }
 
@@ -79,16 +129,50 @@ function notAnswering(engine) {
   };
 }
 
-/** @param {Engine} engine @returns {Screen} */
-function withEngine(engine) {
+/** @param {ServerState["limits"]} limits @returns {Cover} */
+function dropHere(limits) {
+  return {
+    title: [
+      ["Dr", "op a"],
+      ["docu", "ment ", BREAK, "here."],
+    ],
+    lead: "",
+    choose: true,
+    note: `PDF, PNG or JPEG, up to ${limitWords(limits.document_bytes)} and ${limits.pages.toLocaleString("en-US")} pages.`,
+  };
+}
+
+/** @param {ServerState} state @returns {Screen} */
+function withEngine({ engine, limits, keeps }) {
   const elsewhere = engine.on_this_computer
     ? null
     : `Pictures of the regions of a document go to ${engine.host}.`;
-  if (engine.state === "none") {
+  if (engine.state === "none" && engine.starts_itself) {
+    return {
+      status: {
+        sign: "here",
+        words:
+          "Everything is read on this computer. The engine starts with your first document.",
+      },
+      remote: null,
+      cover: dropHere(limits),
+      keeps,
+    };
+  }
+  if (engine.state === "none" || engine.state === "other") {
     return {
       status: { sign: "none", words: "No engine is running." },
       remote: elsewhere,
       cover: noEngine(engine),
+      keeps,
+    };
+  }
+  if (engine.state === "starting") {
+    return {
+      status: { sign: "none", words: "The engine is starting." },
+      remote: elsewhere,
+      cover: starting(engine),
+      keeps,
     };
   }
   if (engine.state === "not_answering") {
@@ -96,6 +180,7 @@ function withEngine(engine) {
       status: { sign: "none", words: "The engine does not answer." },
       remote: elsewhere,
       cover: notAnswering(engine),
+      keeps,
     };
   }
   return {
@@ -106,22 +191,20 @@ function withEngine(engine) {
           words: "Everything is read on this computer, and nothing leaves it.",
         },
     remote: elsewhere,
-    cover: {
-      title: [
-        ["Eng", "ine "],
-        ["rea", "dy."],
-      ],
-      lead: "To see a document beside its text, open a sample below, or start the app with a document and its result.",
-      command: "slm-ocr app DOCUMENT --result RESULT.json",
-    },
+    cover: dropHere(limits),
+    keeps,
   };
 }
 
-/** @param {Known} known @returns {Screen} */
-export function screen(known) {
+/**
+ * @param {Known} known
+ * @param {string} [app] How the app is started where the page came from.
+ * @returns {Screen}
+ */
+export function screen(known, app = "slm-ocr app") {
   switch (known.kind) {
     case "state":
-      return withEngine(known.state.engine);
+      return withEngine(known.state);
     case "no_key":
       return {
         status: null,
@@ -140,7 +223,7 @@ export function screen(known) {
         remote: null,
         cover: {
           title: [["Stop", "ped."]],
-          lead: "The app does not answer. Run slm-ocr app again, and open the address it prints.",
+          lead: `The app does not answer. Run ${app} again, and open the address it prints.`,
         },
       };
     default:
@@ -158,6 +241,7 @@ export function screen(known) {
 export function askAgainIn(known) {
   if (known.kind !== "state") return null;
   const { engine } = known.state;
+  if (engine.starts_itself) return null; // A document can be given now.
   return engine.on_this_computer && engine.state !== "ready" ? AGAIN : null;
 }
 
@@ -270,37 +354,53 @@ export function verdict({ state, findings, checks }) {
  * Where a document of the list stands, in a few words.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[] }} listed
+ *   checks: Check[], pages?: number, pages_read?: number,
+ *   pages_in_part?: number }} listed Its pages where it is read here.
  */
 export function listedWords(listed) {
-  if (listed.state === "failed") return "Not opened";
-  if (listed.state === "waiting" || listed.state === "opening") return "Opening";
+  const { state, pages = 0, pages_read: read = 0, pages_in_part: part = 0 } = listed;
+  if (state === "opening") return "Opening";
+  if (state === "waiting") return "Waiting for its turn";
+  const noun = pages === 1 ? "page" : "pages";
+  let of = `${read} of ${pages} ${noun} read`;
+  if (part) {
+    of = pages === 1 ? "part of 1 page read" : `${of}, ${part} in part`;
+  }
+  // How far it came, of one that was not read to its end.
+  let came = "";
+  if (state === "failed") {
+    if (!pages) return "Not opened";
+    came = `The reading stopped, ${of}`;
+  }
+  if (state === "reading")
+    came = pages ? `Being read, ${read} of ${pages} ${noun}` : "Reading";
+  if (state === "stopped") came = pages ? `Stopped, ${of}` : UNENDED.stopped;
   const count = places(listed.findings);
   const unjudged = listed.findings.could_not_be_judged;
-  const ended = listed.state === "finished";
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
-    ended ? "" : UNENDED[/** @type {keyof typeof UNENDED} */ (listed.state)],
+    came,
     count ? needing(count, listed.findings.failed) : "",
     unchecked(listed.checks).length ? "Not everything was checked" : "",
     unjudged
       ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
       : "",
   ].filter(Boolean);
-  if (!ended) {
-    // While it is read, one word of that is enough.
-    open[0] = listed.state === "reading" ? "Reading" : open[0];
-  }
   return open.join(". ") || "No problem found";
 }
 
-/** @type {Record<import("./types.js").DocumentError["code"], (name: string) => string>} */
+/** @param {string} name */
+const notOpened = (name) => `${name} could not be opened`;
+
+// The headlines of the ways a document is not opened; one that could not be read
+// is said in the panel of its own (reading/words.js).
+/** @type {Partial<Record<import("./types.js").DocumentError["code"], (name: string) => string>>} */
 const REFUSED = {
   document_too_large: (name) => `${name} is too large`,
   unsupported_document_type: (name) => `${name} is not a PDF or a picture`,
   unreadable_document: (name) => `${name} cannot be opened`,
   too_many_pages: (name) => `${name} has too many pages`,
-  processing_failed: (name) => `${name} could not be opened`,
+  processing_failed: notOpened,
   result_too_large: (name) => `The result of ${name} is too large`,
   result_invalid: (name) => `${name} has no result`,
   result_mismatch: (name) => `The result is not of ${name}`,
@@ -312,5 +412,5 @@ const REFUSED = {
  * @returns {{ title: string, lead: string }}
  */
 export function refusal(name, { code, message }) {
-  return { title: (REFUSED[code] ?? REFUSED.processing_failed)(name), lead: message };
+  return { title: (REFUSED[code] ?? notOpened)(name), lead: message };
 }

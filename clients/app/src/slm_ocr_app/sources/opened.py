@@ -9,6 +9,7 @@ them is copied or kept.
 
 import asyncio
 import hashlib
+import math
 import os
 import re
 from collections.abc import Callable
@@ -32,7 +33,11 @@ from slm_ocr_app.shapes import (
 )
 from slm_ocr_app.sources import AsRead, Picture, PictureError, Wanted
 
+# A limit is said as the round number it was chosen as, "100 MB", and is that
+# many MiB, a little more. A size is said in millions of bytes, rounded up, so
+# that what is refused never reads as under the limit.
 _MIB = 1024**2
+_TENTH_OF_A_MB = 100_000
 
 # A string as ``repr`` writes it, its own quotes and backslashes escaped.
 _QUOTED = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""", re.DOTALL)
@@ -75,22 +80,33 @@ def _name(path: Path) -> str:
     return os.fsencode(path.name).decode("utf-8", "replace")
 
 
-def _mib(size: int) -> str:
-    return f"{size / _MIB:,.1f} MiB"
+def _mb(size: int) -> str:
+    return f"{math.ceil(size / _TENTH_OF_A_MB) / 10:,.1f} MB"
 
 
-def _too_large(size: int | None, limit: int, what: str) -> str:
-    has = "It is too large" if size is None else f"It has {_mib(size)}"
-    return f"{has}, and the app takes {what} of up to {limit // _MIB} MiB."
+def too_large(size: int | None, limit: int, what: str) -> str:
+    """Why ``what`` of ``size`` bytes, if that is known, is not taken."""
+    has = "It is too large" if size is None else f"It has {_mb(size)}"
+    return f"{has}, and the app takes {what} of up to {limit // _MIB} MB."
+
+
+def refusal_of(refused: NotOpenedError, max_bytes: int, max_pages: int) -> Error:
+    """A refusal of the document in the app's words."""
+    return _refusal(refused, max_bytes, max_pages).error
 
 
 def _refusal(refused: NotOpenedError, max_bytes: int, max_pages: int) -> _RefusedError:
-    """A refusal of the document in the app's words."""
+    if refused.password:
+        return _RefusedError(
+            "unreadable_document",
+            "It needs a password, and the app cannot open it as it is. Save a copy "
+            "without the password, and open that.",
+        )
     match refused.code:
         case "document_too_large":
             return _RefusedError(
                 "document_too_large",
-                f"{_too_large(refused.size, max_bytes, 'documents')} A copy saved "
+                f"{too_large(refused.size, max_bytes, 'documents')} A copy saved "
                 "with smaller pictures, or in parts, may fit.",
             )
         case "unsupported_document_type":
@@ -133,7 +149,7 @@ def _result(path: Path, limit: int) -> tuple[Result, str, int]:
     try:
         size = path.stat().st_size
         if size > limit:
-            raise _RefusedError("result_too_large", _too_large(size, limit, "results"))
+            raise _RefusedError("result_too_large", too_large(size, limit, "results"))
         with path.open("rb") as file:
             data = file.read(limit + 1)
     except OSError as error:
@@ -141,7 +157,7 @@ def _result(path: Path, limit: int) -> tuple[Result, str, int]:
             "result_invalid", f"{_name(path)} cannot be read: {error.strerror}."
         ) from None
     if len(data) > limit:
-        raise _RefusedError("result_too_large", _too_large(None, limit, "results"))
+        raise _RefusedError("result_too_large", too_large(None, limit, "results"))
     try:
         with uncollected():
             result = Result.model_validate_json(data)
