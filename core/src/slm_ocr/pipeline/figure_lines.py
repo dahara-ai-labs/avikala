@@ -39,8 +39,13 @@ LEFT_OUT_IN_SEVERAL = (
     "print in several places of this page is in no region that layout detection "
     "found: not read"
 )
+TOO_LITTLE_READ = (
+    "print here is in a region that scored under the threshold, and too little "
+    "was read in it to keep: not read"
+)
 _PRINT_STATES = {
     LEFT_OUT: "not read",
+    TOO_LITTLE_READ: "not read",
     LEFT_OUT_IN_SEVERAL: "not read, in several places",
 }
 _PRINT_KIND = "Print"

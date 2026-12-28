@@ -73,6 +73,8 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 | `--max-long-side` | `SLM_OCR_MAX_LONG_SIDE` | 3500 | The most pixels the longer side of a page image has, up to 100,000. |
 | `--max-pages` | `SLM_OCR_MAX_PAGES` | 500 | A document with more pages is refused. |
 | `--models-dir` | `SLM_OCR_MODELS_DIR` | `~/.cache/slm-ocr/models` | Where the layout model's weights are. |
+| `--rescue` | `SLM_OCR_RESCUE` | `on` | Reads [a region under the score threshold](#print-that-no-region-covers) that holds print no other covers. A single-stage pipeline refuses `off`. |
+| `--rescue-score` | `SLM_OCR_RESCUE_SCORE` | 0.1 | The lowest score at which such a region is read, from 0.1 to 1. A single-stage pipeline refuses any other than the default. |
 | `--read-pictures` | `SLM_OCR_READ_PICTURES` | `off` | `on` sends [the pictures a profile does not](#pictures-a-recogniser-is-not-sent). It takes `1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off`, and a single-stage pipeline refuses `on`. |
 | `--max-tokens` | `SLM_OCR_MAX_TOKENS` | the profile's | The token limit of a response. |
 | `--engine-header` | `SLM_OCR_ENGINE_HEADERS` | none | `Name: value`, sent with every request. |
@@ -246,7 +248,11 @@ The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/
 
 ### Print that no region covers
 
-Layout detection scores what it finds, and drops what scores under the threshold of 0.3. Print in no region that is kept would be lost without a word, so on a page with regions it is marked. Print counts as covered where half of it or more lies in what is sent of a region, its box with the crop margin. Of what lies outside:
+Layout detection scores what it finds, and drops what scores under the threshold of 0.3. Print in no region that is kept would be lost without a word, so on a page with regions it is read after all or marked.
+
+**A dropped region is read after all** if it scored 0.1 or more, is no picture, holds print that no kept region covers and shares little with the kept regions. What a kept region covers of one of its sides is cut off it first. Of two on the same print the better score wins. It is read as its label says and takes its place in the reading order, and the parse report counts it in `regions_rescued`. An answer of fewer than three letters or digits is not written, as a blot, a fleck or a mark of the hand is answered so: the region is then a `failed` element, with its box and its label, and its line in the Markdown says that it was not read. So is a short real label such as `OK`. What is taken back is often faint or handwritten, so its reading can be wrong in the ordinary way too: a digit of faint print, or the names in a pencil note. Where a region cuts through a line that its reading still holds, the line can come twice: with the region, and again from what is above or below the cut. `--rescue off` turns this off, and `--rescue-score` raises the lowest score.
+
+**What is still not covered is marked.** Print counts as covered where half of it or more lies in what is sent of a region, its box with the crop margin. Of what lies outside:
 
 - **a line of print** is marked: a word run into one, or three letters or more side by side;
 - **in a region of text that was dropped for its score**, of 0.1 or more, anything that could be a letter is marked, however little, as layout detection says there is text there. A lone outline, such as the square that ends a proof, is not.

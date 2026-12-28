@@ -130,6 +130,11 @@ class LayoutDetector(Protocol):
         ...
 
 
+# A region that scores this much, though under its threshold, is taken to have
+# something in it.
+_LOW_SCORE = 0.1
+
+
 class LayoutConfig(ConfigModel):
     """How layout detection runs, what is kept of what it finds, and what that
     becomes."""
@@ -143,6 +148,13 @@ class LayoutConfig(ConfigModel):
 
     score_threshold: float = Field(default=0.3, ge=0, le=1)
     """A region that scores less is dropped."""
+
+    rescue: bool = True
+    """Whether a region of text dropped for its score is read after all where it
+    holds print that no region that was kept covers (``rescued``)."""
+
+    rescue_score: float = Field(default=_LOW_SCORE, ge=_LOW_SCORE, le=1)
+    """A region that scores less than this is not read after all."""
 
     label_score_thresholds: dict[str, float] = Field(default_factory=dict[str, float])
     """Thresholds of their own for the labels named."""
@@ -231,10 +243,6 @@ def postprocess(
     return sorted(found, key=lambda region: region.order)
 
 
-# A region that scores this much, though under its threshold, is taken to have
-# something in it.
-_LOW_SCORE = 0.1
-
 # The labels of what need hold no text.
 _NOT_TEXT = _FIGURES | {"header_image", "footer_image"}
 
@@ -261,6 +269,73 @@ def low_scored(
         (c for region in low if (c := _clamped(region, *page_size)) is not None),
         key=lambda region: (-_score(region), region.order),
     )
+
+
+# A kept box covers a side of another if it spans this much of that side.
+_SPANS = 0.8
+
+# Two boxes are apart if they share no more than this of the smaller one.
+_APART = 0.2
+
+
+def rescued(
+    low: Sequence[Region],
+    kept: Sequence[Region],
+    printed: Sequence[Box],
+    least: float,
+) -> list[Region]:
+    """The regions of ``low``, as ``low_scored`` gives them, that are read after
+    all: each scored ``least`` or more, holds some of ``printed``, the boxes of
+    the print that lies clear of the ``kept`` regions, and lies apart from them
+    and from the others taken, the better score first. What a kept region covers
+    of one of its sides is cut off it first."""
+    taken: list[Region] = []
+    left = list(printed)
+    for candidate in low:
+        if _score(candidate) < least:
+            continue
+        region = _cut_to_uncovered(candidate, kept)
+        if region is None or not any(holds(region.box, mark) for mark in left):
+            continue
+        if all(_apart(region.box, other.box) for other in (*kept, *taken)):
+            taken.append(region)
+            left = [mark for mark in left if not holds(region.box, mark)]
+    return taken
+
+
+def _cut_to_uncovered(region: Region, kept: Sequence[Region]) -> Region | None:
+    """``region`` without what ``kept`` boxes cover of a whole side of it, or
+    ``None`` if nothing is left. A box that covers a corner or the middle of it
+    cuts nothing."""
+    x0, y0, x1, y1 = region.box
+    for other in kept:
+        left, top, right, bottom = other.box
+        across = min(x1, right) - max(x0, left)
+        down = min(y1, bottom) - max(y0, top)
+        if across <= 0 or down <= 0:
+            continue
+        if across >= _SPANS * (x1 - x0):
+            if top <= y0:
+                y0 = bottom
+            elif bottom >= y1:
+                y1 = top
+        elif down >= _SPANS * (y1 - y0):
+            if left <= x0:
+                x0 = right
+            elif right >= x1:
+                x1 = left
+        if not (x1 > x0 and y1 > y0):
+            return None
+    return replace(region, box=(x0, y0, x1, y1))
+
+
+def holds(box: Box, mark: Box) -> bool:
+    """Whether ``box`` holds the mark of print: most of it is inside."""
+    return inside(mark, box) >= 0.5
+
+
+def _apart(first: Box, second: Box) -> bool:
+    return _intersection(first, second) <= _APART * min(area(first), area(second))
 
 
 # Print that stands together: across a line, a gap of this many times the height

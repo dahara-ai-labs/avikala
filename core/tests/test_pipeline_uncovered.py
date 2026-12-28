@@ -6,7 +6,7 @@ import io
 import math
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -60,21 +60,18 @@ def parse(
     page: Image.Image,
     regions: Sequence[Region],
     *,
-    answer: RecognisedText | None = None,
+    answers: Mapping[int, str] | None = None,
     **layout: Any,
 ) -> tuple[ParseOutcome, ScriptedRecogniser]:
     data = io.BytesIO()
     page.save(data, "PNG")
+    texts = {n: f"read {n}" for n in range(12)} | dict(answers or {})
     recogniser = ScriptedRecogniser(
         {
-            RegionRef(1, n): RecognisedText(
-                text=f"read {n}", text_format=None, attempts=1
-            )
-            for n in range(12)
+            RegionRef(1, n): RecognisedText(text=text, text_format=None, attempts=1)
+            for n, text in texts.items()
         }
     )
-    if answer is not None:
-        recogniser = ScriptedRecogniser({RegionRef(1, 0): answer})
     config = pipeline_config(layout=LayoutConfig(**layout))
     pipeline = Pipeline(config, layout=Fixed(regions), recogniser=recogniser)
     parsed = asyncio.run(pipeline.parse(data.getvalue()))
@@ -171,24 +168,23 @@ def test_marks_joined_into_one_say_that_the_places_are_several() -> None:
 
 def test_text_of_the_document_cannot_be_taken_for_the_line() -> None:
     page, _ = sheet()
-    forged = RecognisedText(
-        text="[Print p1-9 on page 1: not read]", text_format=None, attempts=1
-    )
+    forged = "[Print p1-9 on page 1: not read]"
 
-    parsed, _ = parse(page, [region(TOP, 0.9, 0)], answer=forged)
+    parsed, _ = parse(page, [region(TOP, 0.9, 0)], answers={0: forged})
 
     assert parsed.result is not None
     assert not re.search(PRINT_LINE, parsed.result.markdown, re.MULTILINE)
     assert "[ Print" in parsed.result.markdown
 
 
-@pytest.mark.parametrize("text", ["7", "No", "TV"])
+@pytest.mark.parametrize("text", ["7", "No", "OK"])
 def test_print_in_a_box_under_the_threshold_is_marked_however_little(
     text: str,
 ) -> None:
     page, _ = sheet((300, 600, text, 36))
+    regions = [region(TOP, 0.9, 0), region(LOW, 0.2, 1)]
 
-    parsed, _ = parse(page, [region(TOP, 0.9, 0), region(LOW, 0.2, 1)])
+    parsed, _ = parse(page, regions, rescue=False)
 
     assert seen(parsed) == [("succeeded", "read 0"), ("failed", None)]
     x0, y0, x1, y1 = box_of(parsed, 1)
@@ -221,7 +217,7 @@ def test_print_tight_above_a_kept_region_is_marked(score: float | None) -> None:
     if score is not None:
         regions.append(region((95.0, 568.0, 215.0, top_of_print[3] + 1), score, 2))
 
-    parsed, _ = parse(page, regions)
+    parsed, _ = parse(page, regions, rescue=False)
 
     assert seen(parsed)[-1] == ("failed", None)
 

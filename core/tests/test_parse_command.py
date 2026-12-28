@@ -968,6 +968,23 @@ CASES = {
         "there",
         changed={"--shape": "two-stage"},
     ),
+    "SLM_OCR_RESCUE": Case(
+        # A single-stage parse detects no layout, and so refuses it.
+        "off",
+        lambda seen: seen.ran.code,
+        2,
+        "--rescue",
+        "on",
+        0,
+    ),
+    "SLM_OCR_RESCUE_SCORE": Case(
+        "0.2",
+        lambda seen: seen.ran.code,
+        2,
+        "--rescue-score",
+        "0.1",
+        0,
+    ),
     "SLM_OCR_READ_PICTURES": Case(
         # A single-stage parse sends no region, and so refuses it.
         "on",
