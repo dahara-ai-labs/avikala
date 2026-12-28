@@ -16,7 +16,9 @@ import asyncio
 import contextlib
 import hashlib
 import itertools
+import math
 import re
+import tempfile
 import time
 from collections import deque
 from collections.abc import AsyncIterable, Callable, Sequence
@@ -76,6 +78,12 @@ _MARKS = "marks.json"
 _MAX_MARKS = 64 * 1024**2
 # Why a check of a document that was not read to its end did not look at it all.
 _ONLY_WHAT_WAS_READ = "Only what was read was checked."
+# After what could not be checked or kept, so long until it is tried again.
+_TRY_AGAIN = 30.0
+# How long the list of documents waits for checks, and what it says of those that
+# are still at work; the page asks again for a list that says so.
+_LIST_WAIT = 1.0
+_NOT_YET = "Not checked yet."
 # What is read of a file of the app's own; a larger one was not written by it.
 _MAX_ABOUT = 4 * 1024**2
 _MAX_RESULT = 256 * 1024**2
@@ -151,7 +159,7 @@ class _KeptMarks(BaseModel):
     checks: list[Check]
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Marks:
     """What the checks say of a document as it was read."""
 
@@ -159,6 +167,10 @@ class _Marks:
     """``sha256:`` and the hash of what was checked: the result, or what was read
     of a document that was not read to its end."""
     said: findings.Marked
+    unkept: str | None = None
+    """What is still to be kept beside the result."""
+    again: float = 0
+    """When keeping it may be tried again, by the monotonic clock."""
 
 
 @dataclass(frozen=True)
@@ -230,6 +242,7 @@ class Kept:
         self.engine_starting = False
         """Whether its reading waits for the app's own engine to start."""
         self.marking: asyncio.Task[_Marks | None] | None = None
+        self.try_again = math.inf  # When a check that could not be made may be.
         """The checks of what is shown, once somebody has asked for them."""
         self.settled = asyncio.Event()
         """Set while no reading of it runs."""
@@ -321,7 +334,10 @@ class Kept:
         if self.state in _LIVE or self.state == "opening":
             return []
         made = [] if marks is None else list(marks.said.checks)
-        if self.state == "finished":
+        # A reading that found nothing leaves the whole result of the one before,
+        # and what was checked of that.
+        restored = self.account is None and self.about.result is not None
+        if self.state == "finished" or restored:
             # Where nothing could be checked, that is said: no list of checks
             # would read as that nothing was found.
             why = "What was read could not be checked."
@@ -362,7 +378,20 @@ class Kept:
 
     async def listed(self) -> Listed:
         self._library.refresh(self)
-        marks = await self._library.marks(self)
+        try:
+            async with asyncio.timeout(_LIST_WAIT):
+                marks = await self._library.marks(self)
+            checks = self._checks(marks)
+        except TimeoutError:
+            marks = None
+            checks = [
+                Check(
+                    id="reading",
+                    name="Every part found was read",
+                    state="could_not_run",
+                    why=_NOT_YET,
+                )
+            ]
         _, pages_read = self.counts()
         return Listed(
             id=self.id,
@@ -378,7 +407,7 @@ class Kept:
             if (ended := self._ended()) and ended.pages_in_part
             else None,
             findings=self._counts(marks),
-            checks=self._checks(marks),
+            checks=checks,
         )
 
     async def document(self, since: int) -> Document:
@@ -410,26 +439,38 @@ class Kept:
             checks=self._checks(marks),
         )
 
+    async def _page_with_marks(self, number: int) -> tuple[_Marks | None, Page | None]:
+        """A page and the marks of the very result or reading it is shown from: a
+        mark of another is worse than none."""
+        while True:
+            marks = await self._library.marks(self)
+            told = self.marking
+            shown = await self.shown_page(number)
+            if self.marking is told:
+                return marks, shown
+
     async def page(self, number: int) -> Page | None:
         self._library.refresh(self)
-        marks = await self._library.marks(self)
-        shown = await self.shown_page(number)
+        marks, shown = await self._page_with_marks(number)
         if shown is None or marks is None:
             return shown
         return shown.model_copy(update={"findings": marks.said.of_page(number)})
 
     async def as_read(self) -> AsRead | None:
         self._library.refresh(self)
-        marks = await self._library.marks(self)
-        if marks is None:
-            return None
-        pages: list[Page] = []
-        for one in self.about.pages:
-            shown = await self.shown_page(one.number)
-            assert shown is not None  # noqa: S101 - one of its pages
-            said = marks.said.of_page(one.number)
-            pages.append(shown.model_copy(update={"findings": said}))
-        return AsRead(self.key, marks.result, pages)
+        while True:
+            marks = await self._library.marks(self)
+            if marks is None:
+                return None
+            told = self.marking
+            pages: list[Page] = []
+            for one in self.about.pages:
+                shown = await self.shown_page(one.number)
+                assert shown is not None  # noqa: S101 - one of its pages
+                said = marks.said.of_page(one.number)
+                pages.append(shown.model_copy(update={"findings": said}))
+            if self.marking is told:
+                return AsRead(self.key, marks.result, pages)
 
     async def shown_page(self, number: int) -> Page | None:
         """What is shown of a page, without its findings."""
@@ -437,7 +478,7 @@ class Kept:
             return None
         account = self.account if self.before is None else self.before.account
         if account is not None:
-            elements = self._elements(account, number)
+            elements = self.elements_of(account, number)
             return Page(number=number, elements=elements, findings=[])
         if self._result_pages is None:
             try:
@@ -449,7 +490,7 @@ class Kept:
                 return Page(number=number, elements=[], findings=[])
         return await asyncio.to_thread(page_of, number, self._result_pages[number - 1])
 
-    def _elements(self, account: reading.Account, number: int) -> list[Element]:
+    def elements_of(self, account: reading.Account, number: int) -> list[Element]:
         """What is known of each element of a page that is not finished."""
         read = account.read.get(number, {})
         whole = (
@@ -614,24 +655,37 @@ class Library:
 
     async def marks(self, document: Kept) -> _Marks | None:
         """What the checks say of what is shown of a document, once its reading
-        has ended; ``None`` while it is read, and where nothing was."""
-        if document.state in _LIVE or document.state == "opening":
-            return None
-        if document.marking is None:
-            task = asyncio.create_task(self._mark(document))
-            self._marking.add(task)
-            task.add_done_callback(self._marking.discard)
-            document.marking = task
-        # One who goes does not end the checks, which others may wait for.
-        return await asyncio.shield(document.marking)
+        has ended; ``None`` while it is read, and where nothing was. What is
+        returned is of what is shown now."""
+        while document.state not in _LIVE and document.state != "opening":
+            task = document.marking
+            if task is None or (
+                task.done()
+                and not task.cancelled()
+                and task.result() is None
+                and time.monotonic() >= document.try_again
+            ):
+                task = document.marking = asyncio.create_task(self._mark(document))
+                self._marking.add(task)
+                task.add_done_callback(self._marking.discard)
+            # One who goes does not end the checks, which others may wait for.
+            found = await asyncio.shield(task)
+            if document.marking is task:
+                if found is not None and found.unkept is not None:
+                    self._keep_marks(document, found)
+                return found
+            # What is shown is another by now.
+        return None
 
     async def _mark(self, document: Kept) -> _Marks | None:
         """Check what is shown, or take what was found when it was last checked."""
         task = asyncio.current_task()
+        document.try_again = math.inf
         try:
             checked = await self._checked(document)
         except NotKeptError as error:
             self.say(f"slm-ocr app: not checked: {error}")
+            document.try_again = time.monotonic() + _TRY_AGAIN
             return None
         if checked is not None and document.marking is task:
             # So that whoever follows the document asks for these pages again.
@@ -643,6 +697,10 @@ class Library:
         key, account = document.key, document.account
         if self._documents.get(document.id) is not document:  # Deleted.
             return None
+        # The hash and the pages are of one and the same state: what is shown may
+        # be another by the time the checks run.
+        data = b""
+        shown: list[Page] | None = None
         if account is None:
             hashed = document.about.result
             if hashed is None:
@@ -654,34 +712,76 @@ class Library:
                 return None
             data = made.model_dump_json().encode()
             hashed = f"sha256:{hashlib.sha256(data).hexdigest()}"
+            shown = [
+                Page(
+                    number=one.number,
+                    elements=document.elements_of(account, one.number),
+                    findings=[],
+                )
+                for one in document.about.pages
+            ]
             if not document.elsewhere:
-                self.keep.write(key, hashed, _RESULT, data)
+                try:
+                    self.keep.write(key, hashed, _RESULT, data)
+                except NotKeptError as error:
+                    self.say(f"slm-ocr app: what was read so far is not kept: {error}")
         if (said := self._marks_kept(key, hashed)) is not None:
             return _Marks(hashed, said)
-        path = self.keep.path(key, hashed, _RESULT)
-        if not path.is_file():
-            return None
-        shown: list[Page] = []
-        for one in document.about.pages:
-            page = await document.shown_page(one.number)
-            assert page is not None  # noqa: S101 - one of its pages
-            shown.append(page)
+        if shown is None:
+            shown = await asyncio.to_thread(self._result_shown, document, hashed)
         pages: asyncio.Future[list[Page]] = asyncio.get_running_loop().create_future()
         pages.set_result(shown)
-        said = await self._checker.run(
+        path = self.keep.path(key, hashed, _RESULT)
+        if path.is_file():
+            said = await self._run_checks(path, hashed, pages)
+        elif account is None:
+            return None
+        else:
+            # What could not be kept is held for as long as it is checked.
+            with tempfile.NamedTemporaryFile(suffix=".json") as held:
+                held.write(data)
+                held.flush()
+                said = await self._run_checks(Path(held.name), hashed, pages)
+        content = _KeptMarks(
+            version=self._version,
+            findings=list(said.findings),
+            checks=list(said.checks),
+        )
+        # As the shapes are: what does not apply is absent.
+        checked = _Marks(hashed, said, content.model_dump_json(exclude_none=True))
+        self._keep_marks(document, checked)
+        return checked
+
+    def _result_shown(self, document: Kept, hashed: str) -> list[Page]:
+        read = self.result_pages(document, hashed)
+        return [page_of(number, found) for number, found in enumerate(read, 1)]
+
+    async def _run_checks(
+        self, path: Path, hashed: str, pages: "asyncio.Future[list[Page]]"
+    ) -> findings.Marked:
+        # Its size is taken before anything is waited for: it is there now.
+        return await self._checker.run(
             path, hashed.removeprefix("sha256:"), path.stat().st_size, pages
         )
-        # Of one deleted while it was checked, nothing is written again.
-        if not document.elsewhere and path.is_file():
-            content = _KeptMarks(
-                version=self._version,
-                findings=list(said.findings),
-                checks=list(said.checks),
-            )
-            # As the shapes are: what does not apply is absent.
-            data = content.model_dump_json(exclude_none=True).encode()
-            self.keep.write(key, hashed, _MARKS, data)
-        return _Marks(hashed, said)
+
+    def _keep_marks(self, document: Kept, checked: _Marks) -> None:
+        """Keep what the checks found. Where it cannot be, it is shown from
+        memory, and keeping it is tried again later."""
+        if checked.unkept is None or time.monotonic() < checked.again:
+            return
+        # Of one deleted while it was checked, or held by another, nothing is
+        # written, and nothing of a result that is not kept.
+        path = self.keep.path(document.key, checked.result, _RESULT)
+        if document.elsewhere or not path.is_file():
+            return
+        try:
+            data = checked.unkept.encode()
+            self.keep.write(document.key, checked.result, _MARKS, data)
+        except NotKeptError as error:
+            self.say(f"slm-ocr app: what the checks found is not kept: {error}")
+            checked.again = time.monotonic() + _TRY_AGAIN
+        else:
+            checked.unkept = None
 
     def _marks_kept(self, key: str, hashed: str) -> findings.Marked | None:
         data = self.keep.read(key, hashed, _MARKS, _MAX_MARKS)
@@ -871,9 +971,12 @@ class Library:
                     break  # What the app did not write, or not all of.
         document.show(account)
 
-    def result_pages(self, document: Kept) -> list[list[ReadElement]]:
-        """The elements of each page of the finished result; ``NotKeptError``."""
-        hashed = document.about.result
+    def result_pages(
+        self, document: Kept, hashed: str | None = None
+    ) -> list[list[ReadElement]]:
+        """The elements of each page of the finished result, or of the one that
+        ``hashed`` names; ``NotKeptError``."""
+        hashed = hashed or document.about.result
         assert hashed is not None  # noqa: S101 - asked of a finished one
         data = self.keep.read(document.key, hashed, _RESULT, _MAX_RESULT)
         try:

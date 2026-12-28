@@ -11,7 +11,7 @@ import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
 import { told as number } from "./text/limits.js";
 import { marked, markedUpTo } from "./text/marked.js";
-import { nameOf } from "./text/text.js";
+import { isPrint, nameOf, printNotRead } from "./text/text.js";
 import { html, nothing } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./marks/desk.js").Desk} Desk */
@@ -229,6 +229,7 @@ function saidOf({ desk, marksHere }, { element, cell }) {
     return live(desk.document.state)
       ? "Not read yet."
       : "The reading ended before this part was read.";
+  if (isPrint(element)) return printNotRead(element);
   if (element.status === "failed") return "This part could not be read.";
   if (element.whole_page)
     return "This page was read in one go, so where this stands on it is not known.";
@@ -265,7 +266,7 @@ function ofElement(told, chosen) {
       <span class="quiet where">page ${page}${named}</span>
     </div>
     ${
-      failed && element.error
+      failed && element.error && !isPrint(element)
         ? html`<p class="reason" dir="auto">This part could not be read: ${markedUpTo(element.error, 500)}</p>`
         : html`<p class="quiet">${saidOf(told, chosen)}</p>`
     }

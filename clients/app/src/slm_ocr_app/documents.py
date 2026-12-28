@@ -4,6 +4,7 @@ and those that take one in, stop its reading, read it again and delete it.
 A document is looked up by the ID in the address among those the app holds, and a
 page by its number, so that no part of a request is ever part of a path."""
 
+import asyncio
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping
 
@@ -126,9 +127,11 @@ def _elsewhere() -> Response:
 
 def routes(sources: Mapping[str, Source], library: Library) -> list[Route]:
     async def listed(request: Request) -> Response:
-        return _answer(
-            Documents(documents=[await one.listed() for one in sources.values()])
+        # Together, so that the list waits for checks no longer than for one.
+        all_listed = await asyncio.gather(
+            *(one.listed() for one in [*sources.values()])
         )
+        return _answer(Documents(documents=list(all_listed)))
 
     async def document(request: Request) -> Response:
         source = sources.get(request.path_params["document"])

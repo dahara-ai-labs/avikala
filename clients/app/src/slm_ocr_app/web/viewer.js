@@ -165,6 +165,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let side = "text";
   /** @type {View} */
   let view = asked.view;
+  // Whether "One at a time" stays where the reading of the document ended.
+  let rests = false;
   /** @type {Finding | null} The mark at hand. */
   let current = null;
   // The mark that a screen reader was told of, so that it is told once.
@@ -283,9 +285,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     draw();
     drawDock();
-    // "One at a time" showed no mark while it was read: now that there are some,
-    // it goes to the first.
-    if (view === "one" && !current && !live(next.state) && total()) step(1);
+    // "One at a time" showed no mark while it was read, and does not go to one by
+    // itself: how the reading ended stays, with the way to the marks.
+    if (view === "one" && !current && !live(next.state)) rests = true;
     readAhead();
     for (const number of changed) {
       const frame = frames[number - 1];
@@ -353,7 +355,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** How many places are stepped through. */
   function total() {
     const counts = shown?.findings;
-    if (!counts) return 0;
+    // While it is read no page has a mark yet: the parts that have failed are
+    // counted, and there is nothing to step to or to list.
+    if (!counts || (shown && live(shown.state))) return 0;
     const judged = counts.failed + counts.doubtful + counts.does_not_add_up;
     return judged + (unjudged ? counts.could_not_be_judged : 0);
   }
@@ -782,6 +786,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       problem: why,
       reading: readingNow(),
       after: actsNow(),
+      start,
+      rests: rests || shown?.state !== "finished",
     };
   }
 
@@ -1732,7 +1738,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** The list of what was found, opened or put away, with the focus. */
   function list(/** @type {boolean} */ open) {
-    listing = open;
+    listing = open && !(shown && live(shown.state));
     draw();
     const to = one(open ? ".found-panel .close" : ".masthead .status");
     to?.focus();
@@ -2047,6 +2053,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     keepAddress();
     if (next.view === view) return;
     view = next.view;
+    rests = false;
     whole = false;
     listing = false;
     turn += 1;

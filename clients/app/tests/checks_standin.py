@@ -41,6 +41,15 @@ def takes_a_while(subject: Subject) -> Answer:
     return Answer()
 
 
+def waits_to_be_let(subject: Subject) -> Answer:
+    """At work until there is a file ``check-go`` in the temporary folder."""
+    folder = Path(os.environ["TMPDIR"])
+    (folder / "check-started").touch()
+    while not (folder / "check-go").exists():
+        time.sleep(0.01)
+    return Answer()
+
+
 def hangs(subject: Subject) -> Answer:
     time.sleep(3600)
     return Answer()

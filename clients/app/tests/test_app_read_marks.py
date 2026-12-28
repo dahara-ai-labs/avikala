@@ -4,6 +4,7 @@ its end nothing says that no problem was found. The corrections of one reading s
 beside its result."""
 
 import json
+import sys
 import threading
 import time
 from pathlib import Path
@@ -14,7 +15,7 @@ import pytest
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
 import checks_standin
-from document_support import text_pages
+from document_support import STANDIN_READING, a_page, scripted, text_pages
 from engine_support import StandInEngine, standin_engine
 from library_support import (
     answered,
@@ -24,15 +25,19 @@ from library_support import (
     post,
     read,
     taken,
+    until,
 )
 from slm_ocr_app import findings
 from slm_ocr_app.engine import EngineAddress
+from slm_ocr_app.sources import library
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
 
 # One request at a time, so that regions are read in their order.
 _IN_TURN = {"--concurrency": "1"}
+# A reading process that does what a document asks, step by step.
+_COMMAND = (sys.executable, STANDIN_READING)
 
 
 def _engine(engine: StandInEngine) -> EngineAddress:
@@ -235,4 +240,220 @@ def test_nothing_of_a_document_deleted_while_it_is_checked_is_written_again(
         left = [path.name for path in folder.rglob("*") if id_ in str(path)]
 
     assert removed.status in (200, 204)
+    assert left == []
+
+
+def _appears(path: Path) -> None:
+    stops = time.monotonic() + 120
+    while not path.exists():
+        assert time.monotonic() < stops, path
+        time.sleep(0.02)
+
+
+@pytest.mark.parametrize("ended", ["finished", "stopped"])
+def test_what_the_checks_found_is_shown_where_it_cannot_be_kept(
+    ended: str, tmp_path: Path
+) -> None:
+    folder = tmp_path / "kept"
+    failed_part = [
+        {"open": True},
+        {"lay": 1, "parts": 2},
+        {"read": 1, "part": 1, "failed": True},
+        {"read": 1, "part": 2},
+        {"done": 1},
+    ]
+    # A reading that is stopped has no result of its own.
+    held = {"gate": str(tmp_path / "never")}
+    last = {"finish": True} if ended == "finished" else held
+    with (
+        standin_engine() as engine,
+        running(_engine(engine), command=_COMMAND, folder=folder) as app,
+    ):
+        id_ = taken(app, scripted([*failed_part, last]))
+        if ended == "stopped":
+            until(app, id_, lambda found: found["findings"]["failed"] == 1)
+            post(app, f"/api/documents/{id_}/stop")
+        else:
+            read(app, id_)
+    # Nothing can be written beside the document, nor beside its result.
+    sealed = [folder / id_, *(one for one in (folder / id_).iterdir() if one.is_dir())]
+    for one in folder.glob("*/*/marks.json"):
+        one.unlink()
+    if ended == "stopped":
+        # What stands for its result is to be made again, and cannot be kept.
+        for one in folder.glob("*/*/result.json"):
+            one.unlink()
+    for one in sealed:
+        one.chmod(0o500)
+    try:
+        with running(folder=folder, command=_COMMAND) as app:
+            found = document(app, id_)
+            findings_ = page(app, id_, 1)["findings"]
+    finally:
+        for one in sealed:
+            one.chmod(0o700)
+
+    assert found["findings"]["failed"] == 1
+    assert [one["kind"] for one in findings_] == ["failed"]
+
+
+def test_a_reading_begun_while_the_old_result_is_checked_lends_it_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, gate = tmp_path / "kept", tmp_path / "read-on"
+    # Page 2 is laid out, and read once there is the file: both readings of the
+    # document make the same result.
+    content = scripted(
+        [
+            {"open": True},
+            *a_page(1),
+            {"lay": 2, "parts": 1},
+            {"gate": str(gate)},
+            {"read": 2, "part": 1, "failed": True},
+            {"done": 2},
+            {"finish": True},
+        ],
+        text_pages(2),
+    )
+    with standin_engine() as engine:
+        gate.touch()
+        with running(_engine(engine), command=_COMMAND, folder=folder) as app:
+            id_ = taken(app, content)
+            read(app, id_)
+        for one in folder.glob("*/*/marks.json"):
+            one.unlink()
+        gate.unlink()
+
+        # The old result is held between its first page and its second, on the way
+        # to being checked.
+        started, let = threading.Event(), threading.Event()
+        real = library.page_of
+
+        def held(*given: Any) -> Any:
+            if not started.is_set():
+                started.set()
+                let.wait(60)
+            return real(*given)
+
+        monkeypatch.setattr(library, "page_of", held)
+        with running(_engine(engine), command=_COMMAND, folder=folder) as app:
+            asking = threading.Thread(target=app.call, args=(f"/api/documents/{id_}",))
+            asking.start()
+            assert started.wait(60)
+            # Read again, as far as its pages laid out, then the old checks go on.
+            assert post(app, f"/api/documents/{id_}/read").status == 202
+            # The old pages are shown until the new reading has its own.
+            until(
+                app,
+                id_,
+                lambda found: (
+                    [one["state"] for one in found["pages"]] != ["done", "done"]
+                    and found["state"] == "reading"
+                ),
+            )
+            time.sleep(0.5)  # Page 2 is laid out next.
+            let.set()
+            asking.join(60)
+            gate.touch()
+            ended = read(app, id_)
+            findings_ = page(app, id_, 2)["findings"]
+
+    assert ended["findings"]["failed"] == 1
+    assert [one["kind"] for one in findings_] == ["failed"]
+
+
+def test_a_stop_before_anything_is_found_leaves_the_old_result_as_checked(
+    tmp_path: Path,
+) -> None:
+    gate = tmp_path / "read-on"
+    content = scripted(
+        [
+            {"open": True},
+            {"lay": 1, "parts": 1},
+            {"read": 1, "part": 1, "failed": True},
+            {"done": 1},
+            {"finish": True},
+        ]
+    )
+    with standin_engine() as engine, running(_engine(engine), command=_COMMAND) as app:
+        id_ = taken(app, content)
+        ended = read(app, id_)
+        holds = taken(app, scripted([{"open": True}, {"gate": str(gate)}]))
+        post(app, f"/api/documents/{id_}/read")
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+        stopped = document(app, id_)
+        post(app, f"/api/documents/{holds}/stop")
+        gate.touch()
+
+    assert stopped["state"] == "stopped"
+    assert stopped["checks"] == ended["checks"]
+    assert stopped["findings"] == ended["findings"]
+
+
+def test_the_list_does_not_wait_for_checks_that_are_at_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "kept"
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+    with (
+        standin_engine() as engine,
+        running(_engine(engine), command=_COMMAND, folder=folder) as app,
+    ):
+        id_ = taken(app, content)
+        read(app, id_)
+    for one in folder.glob("*/*/marks.json"):
+        one.unlink()
+    checks = findings.checks()
+    checks.register(checks_standin.waits_to_be_let, identifier="slow", name="Slow")
+    with running(folder=folder, command=_COMMAND, checks=checks) as app:
+        [first] = listed(app)
+        (tmp_path / "check-go").touch()
+        stops = time.monotonic() + 120
+        while (later := listed(app)[0])["checks"] == first["checks"]:
+            assert time.monotonic() < stops
+            time.sleep(0.05)
+
+    assert [(one["state"], one["why"]) for one in first["checks"]] == [
+        ("could_not_run", "Not checked yet.")
+    ]
+    assert {one["state"] for one in later["checks"]} == {"done"}
+
+
+def test_a_document_deleted_on_its_way_to_be_checked_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "kept"
+    content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+    with standin_engine() as engine:
+        with running(_engine(engine), command=_COMMAND, folder=folder) as app:
+            id_ = taken(app, content)
+            read(app, id_)
+        for one in folder.glob("*/*/marks.json"):
+            one.unlink()
+        started, let = threading.Event(), threading.Event()
+        real = library.page_of
+
+        def held(*given: Any) -> Any:
+            started.set()
+            let.wait(60)
+            return real(*given)
+
+        monkeypatch.setattr(library, "page_of", held)
+        answers: list[int] = []
+        with running(_engine(engine), command=_COMMAND, folder=folder) as app:
+            asking = threading.Thread(
+                target=lambda: answers.append(app.call(f"/api/documents/{id_}").status)
+            )
+            asking.start()
+            assert started.wait(60)
+            assert app.call(f"/api/documents/{id_}", method="DELETE").status in (
+                200,
+                204,
+            )
+            let.set()
+            asking.join(60)
+            left = [path.name for path in folder.rglob("*") if id_ in str(path)]
+
+    assert answers in ([200], [404])
     assert left == []

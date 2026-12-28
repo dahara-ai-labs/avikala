@@ -39,9 +39,29 @@ export const TYPES = {
 export const kindOfType = (element) =>
   Object.hasOwn(TYPES, element.type) ? element.type : "other";
 
+/** Whether the part is print that layout detection found no part for: it was not
+ * read, it has no label, and its box is its own, not the page's.
+ * @param {Element} element */
+export const isPrint = (element) =>
+  element.status === "failed" &&
+  element.type === "other" &&
+  element.label === undefined &&
+  !element.whole_page &&
+  element.box.join() !== "0,0,1,1";
+
+/** What is said of such print. That one box stands around several places only the
+ * message tells; should its words change, what is said stays true.
+ * @param {Element} element */
+export const printNotRead = (element) =>
+  element.error?.includes("in several places")
+    ? "Print in several places here was not read."
+    : "Print here was not read.";
+
 /** What a part is called: a figure by its kind. @param {Element} element */
-export const nameOf = (element) =>
-  element.type === "figure" ? kindWord(element) : TYPES[kindOfType(element)];
+export const nameOf = (element) => {
+  if (element.type === "figure") return kindWord(element);
+  return isPrint(element) ? "Print" : TYPES[kindOfType(element)];
+};
 
 /** Whether the part holds a table drawn as a grid. @param {Element} element */
 export const hasTable = (element) =>
@@ -296,9 +316,12 @@ function held(drawing, page, pictured, only, live) {
   /** @param {unknown} said */
   const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "failed") {
+    const said = isPrint(element)
+      ? printNotRead(element)
+      : "This part could not be read.";
     return withPicture(
       html`<div class="part-failed field" data-kind="failed">${sign("failed")}
-      <span>This part could not be read. Look at it on the page.</span></div>`,
+      <span>${said} Look at it on the page.</span></div>`,
     );
   }
   // A figure's picture and what was not read of it, then its lettering.
