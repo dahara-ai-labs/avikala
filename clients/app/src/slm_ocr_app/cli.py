@@ -124,8 +124,9 @@ def _parser() -> argparse.ArgumentParser:
         ENGINE_URL.flag,
         metavar=ENGINE_URL.metavar,
         help=f"where the engine is, without /v1 (default: an engine that listens at "
-        f"{DEFAULT_URL}, or else the one `{as_run('slm-ocr setup')}` installed, "
-        "which the app starts) [{ENGINE_URL.variable}]",
+        f"{DEFAULT_URL} and serves the model, or else the one "
+        f"`{as_run('slm-ocr setup')}` installed, which the app starts) "
+        f"[{ENGINE_URL.variable}]",
     )
     parser.add_argument(
         "--remote-engine",

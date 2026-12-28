@@ -27,6 +27,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from slm_ocr.local import engine as local_engine
 from slm_ocr.local.engine import LocalEngineError
 from slm_ocr.pipeline.config import PipelineConfig
 from slm_ocr.pipeline.models import FETCH_COMMAND
@@ -945,6 +946,12 @@ class Library:
             said = f"{_sentence(error)} Read the document again to try once more."
             self._failed(document, "engine_not_started", said)
             return
+        if not started_here and address.on_this_computer and document.about.read_by:
+            # Said on the page: the app did not start what reads it.
+            read_by = document.about.read_by.model_copy(
+                update={"engine_at": address.host}
+            )
+            self._update(document, read_by=read_by)
         request = reading.asked(
             self.keep.file(document.key, DOCUMENT),
             document.id,
@@ -1127,9 +1134,15 @@ class Library:
             "engine_not_answering",
             "engine_stopped",
         ):
+            log = self._own.keep_log()
+            why = (
+                ""
+                if log is None
+                else f", for want of memory or another reason it has written to {log}"
+            )
             said = (
-                "The local engine stopped. What was read before is kept. Read the "
-                "document again to start it once more."
+                f"The local engine stopped{why}. What was read before is kept. Read "
+                "the document again to start it once more."
             )
             return "engine_stopped", said, None
         match told.why:
@@ -1151,6 +1164,24 @@ class Library:
                     "before is kept. Start it again, then read the document again."
                 )
                 return "engine_stopped", said, None
+            case "engine_wrong_model" if not self._engine.named:
+                model = self._settings.config.engine.model
+                serves = (
+                    f"it serves {told.detail}, not {model}"
+                    if told.detail
+                    else f"it does not say that it serves {model}"
+                )
+                command = self._own.command()
+                advice = (
+                    "Set up an engine with the command below"
+                    if command
+                    else f"Stop it, or start an engine with {model} there"
+                )
+                said = (
+                    f"Something else listens at {host}: {serves}, so nothing was sent "
+                    f"to it. {advice}, then read the document again."
+                )
+                return "no_engine", said, command
             case "engine_wrong_model":
                 model = self._settings.config.engine.model
                 served = told.detail or "another model"
@@ -1166,7 +1197,12 @@ class Library:
                     "The layout model's weights are not on this computer. Fetch them, "
                     "then read the document again."
                 )
-                return "layout_model_missing", said, as_run(FETCH_COMMAND)
+                command = local_engine.with_options(
+                    as_run(FETCH_COMMAND),
+                    local_engine.DEFAULT_PROFILE,  # Which it does not name.
+                    self._settings.config.models_dir,
+                )
+                return "layout_model_missing", said, command
             case "too_long":
                 said = (
                     "Reading it took longer than the app allows for one step. The "

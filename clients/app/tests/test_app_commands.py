@@ -2,10 +2,14 @@
 behind ``uv run`` in a checkout of the repository, by its name where the package
 is installed."""
 
+import shlex
 from pathlib import Path
 
 import pytest
 
+from slm_ocr.local.engine import Local
+from slm_ocr.pipeline import cli as pipeline_cli
+from slm_ocr_app import cli as app_cli
 from slm_ocr_app.commands import as_run
 from webapp_support import running
 
@@ -53,3 +57,30 @@ def test_the_page_says_how_the_app_is_started_where_it_is(tmp_path: Path) -> Non
         served = app.call("/", token=None).body
 
     assert b'<meta name="slm-ocr-app-command" content="uv run slm-ocr app">' in served
+
+
+_DOCS = Path(__file__).resolve().parents[3] / "docs/app.md"
+
+
+def _documented() -> list[str]:
+    """The ``slm-ocr`` command lines of the code blocks of docs/app.md."""
+    blocks = _DOCS.read_text(encoding="utf-8").split("```")[1::2]
+    return [
+        line.strip()
+        for block in blocks
+        for line in block.splitlines()
+        if line.strip().startswith("uv run slm-ocr ")
+    ]
+
+
+def test_docs_give_commands_to_run() -> None:
+    assert len(_documented()) > 4
+
+
+@pytest.mark.parametrize("line", _documented())
+def test_a_documented_command_line_is_one_its_command_takes(line: str) -> None:
+    words = shlex.split(line, comments=True)[3:]  # After `uv run slm-ocr`.
+    if words[0] == "app":
+        app_cli._parser().parse_args(words[1:])  # pyright: ignore[reportPrivateUsage]
+    else:
+        pipeline_cli._parser(Local()).parse_args(words)  # pyright: ignore[reportPrivateUsage]

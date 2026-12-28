@@ -153,6 +153,23 @@ def test_an_engine_that_serves_another_model_is_said(tmp_path: Path) -> None:
     assert completions == []
 
 
+@pytest.mark.parametrize("named", [False, True])
+@pytest.mark.usefixtures("layout_weights")
+def test_an_engine_that_lists_no_model_reads_only_if_it_was_named(
+    named: bool, tmp_path: Path
+) -> None:
+    with standin_engine("--lists-no-model") as engine:
+        told = _read(tmp_path, TEXT_PAGE.read_bytes(), engine.url, named=named)
+        sent = engine.completions()
+
+    if named:
+        assert isinstance(told[-1], reading.Finished)
+        assert sent
+    else:
+        assert _failed(told).why == "engine_wrong_model"
+        assert sent == []
+
+
 def test_missing_weights_of_the_layout_model_are_said(tmp_path: Path) -> None:
     with standin_engine() as engine:
         told = _read(

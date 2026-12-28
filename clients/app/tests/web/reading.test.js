@@ -7,6 +7,7 @@ import {
   announcement,
   panel,
   progressWords,
+  readAt,
   sentWords,
   tooLarge,
 } from "../../src/slm_ocr_app/web/reading/words.js";
@@ -391,4 +392,19 @@ test("an engine that does not start says why, and what to run where there is tha
   assert.equal(said.head, "The engine did not start");
   assert.equal(said.text, "The local engine stopped while it started.");
   assert.equal(said.command, "slm-ocr setup");
+});
+
+test("an engine that the app did not start is named where it read something", () => {
+  const read_by = { recogniser: "a/model", shape: "two-stage", engine_at: "here:1" };
+  const error = { code: "no_engine", message: "No engine." };
+
+  assert.equal(readAt(document("finished", ["done"], { read_by })), "here:1");
+  assert.equal(readAt(document("reading", ["reading"], { read_by })), "here:1");
+  assert.equal(
+    readAt(document("failed", ["done", "waiting"], { read_by, error })),
+    "here:1",
+  );
+  // Nothing was read, so it was read by none.
+  assert.equal(readAt(document("failed", ["waiting"], { read_by, error })), null);
+  assert.equal(readAt(document("finished", ["done"])), null);
 });

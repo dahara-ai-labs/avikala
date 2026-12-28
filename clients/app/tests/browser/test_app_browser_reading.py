@@ -8,6 +8,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import re
 import sys
 import threading
 from collections.abc import Generator
@@ -648,23 +649,27 @@ def test_a_reading_that_cannot_run_says_what_to_do(
 ) -> None:
     can_set_one_up(monkeypatch, starts_one)
     tab = open_tab()
-    with app_with() as app:
-        page = home(tab, app)
-        drop(page, ("letter.pdf", scripted([{"open": True}, {"fail": why}])))
+    with standin_engine() as engine:
+        # That it serves another model is said so of an engine that was named: at
+        # the default address it is something else that listens.
+        address = EngineAddress(engine.url, named=why == "engine_wrong_model")
+        with app_with(address=address) as app:
+            page = home(tab, app)
+            drop(page, ("letter.pdf", scripted([{"open": True}, {"fail": why}])))
 
-        expect(dock_heading(page)).to_have_text(heading)
-        # The layout model is fetched by a command on every computer; an engine
-        # that is not answering is not one to set up.
-        if (starts_one and why == "no_engine") or why == "layout_model_missing":
-            expect(page.locator(".dock code")).not_to_be_empty()
-        else:
-            expect(page.locator(".dock code")).to_have_count(0)
-        if why == "no_engine" and not starts_one:
-            expect(page.locator(".dock")).to_contain_text("No engine is running at")
-        expect(page.get_by_role("button", name="Read it again")).to_be_visible()
-        expect(page.get_by_role("button", name="Delete")).to_be_visible()
-        name = why if starts_one else f"{why}-no-command"
-        shoot(tab, screenshots(browser_name, f"{name}-1440-light"))
+            expect(dock_heading(page)).to_have_text(heading)
+            # The layout model is fetched by a command on every computer; an engine
+            # that is not answering is not one to set up.
+            if (starts_one and why == "no_engine") or why == "layout_model_missing":
+                expect(page.locator(".dock code")).not_to_be_empty()
+            else:
+                expect(page.locator(".dock code")).to_have_count(0)
+            if why == "no_engine" and not starts_one:
+                expect(page.locator(".dock")).to_contain_text("No engine is running at")
+            expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+            expect(page.get_by_role("button", name="Delete")).to_be_visible()
+            name = why if starts_one else f"{why}-no-command"
+            shoot(tab, screenshots(browser_name, f"{name}-1440-light"))
     assert tab.errors == []
 
 
@@ -691,6 +696,29 @@ def test_an_engine_elsewhere_is_named_while_a_document_is_read(
             expect(dock_heading(page)).to_have_text(READ)
             # A part was not read, so there is a button that would send it again.
             expect(sent).to_have_text(f"Pictures of its parts go to 0.0.0.0:{port}")
+
+
+def test_an_engine_the_app_did_not_start_is_named_once(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        step(gate, steps_of(1)[0])
+        said = page.get_by_text(re.compile(r"^Read by the engine at 127\.0\.0\.1:\d+$"))
+        expect(said).to_be_visible()
+        expect(said).to_have_count(1)
+        expect(page.locator(".sent")).to_have_count(0)
+        gate.touch()
+        expect(dock_heading(page)).to_have_text(READ)
+        shoot(tab, screenshots(browser_name, "read-at-1440-light"))
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(said).to_be_visible()
+        assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
+        shoot(tab, screenshots(browser_name, "read-at-390-light"))
+    assert tab.errors == []
 
 
 def test_budgets_hold_while_500_pages_arrive(open_tab: Open, tmp_path: Path) -> None:

@@ -167,8 +167,10 @@ def create_app(
             return "starting", None
         if (running := own.address()) is not None:
             return await engines.probe(running), None
-        found = await engines.probe(engine)
-        return found, True if found == "none" and own.installed else None
+        found = await engines.probe(engine, settings.config.engine.model)
+        if own.installed and found not in ("ready", "starting"):
+            return "none", True
+        return found, None
 
     async def state(request: Request) -> Response:
         engine_state, starts_itself = await answers()

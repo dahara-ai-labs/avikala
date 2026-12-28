@@ -206,13 +206,21 @@ dialog.ask {
   min-width: 0;
 }
 
+/* Quieter: nothing leaves the computer. */
+.app .read-at {
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 /* The masthead has no room for them beside the name on a narrow screen. */
 @media (max-width: 899px) {
-  .app .masthead:has(.sent) {
+  .app .masthead:has(.sent, .read-at) {
     flex-wrap: wrap;
   }
 
-  .app .sent {
+  .app .sent,
+  .app .read-at {
     order: 8;
     width: 100%;
     margin-bottom: 6px;

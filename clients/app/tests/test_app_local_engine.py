@@ -8,6 +8,7 @@ import os
 import threading
 import time
 from collections.abc import Generator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +21,15 @@ from engine_support import local_engine_set_up, standin_engine
 from library_support import answered, document, page, post, read, taken, until
 from slm_ocr.local import engine as local_engine
 from slm_ocr.local.engine import Local
+from slm_ocr.local.pins import PINS
 from slm_ocr_app.engine import EngineAddress
+from standin_engine import MODEL
 from webapp_support import Running, nothing_listens, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
+
+# No recogniser has files here: there is no local engine to set up.
+NO_PINS = replace(PINS, recognisers={})
 
 
 @pytest.fixture
@@ -81,6 +87,7 @@ def test_the_app_starts_the_engine_that_was_set_up_and_ends_it_with_itself(
     assert not_yet is None
     assert found["state"] == "finished", found
     assert "what the stand-in engine read" in json.dumps(elements)
+    assert "engine_at" not in found["read_by"]
     assert during["state"] == "ready"
     assert "starts_itself" not in during
     assert process is not None
@@ -102,6 +109,60 @@ def test_an_engine_that_is_there_is_read_with_instead(
     assert found["state"] == "finished"
     assert sent > 0
     assert _started(tmp_path) is None
+    assert found["read_by"]["engine_at"] == engine.url.removeprefix("http://")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [("--served", "another/model"), ("--lists-no-model",)],
+    ids=["another model", "no model"],
+)
+def test_what_else_listens_is_sent_nothing_and_the_app_starts_its_own(
+    other: tuple[str, ...], installed: Local, tmp_path: Path
+) -> None:
+    with (
+        standin_engine(*other) as engine,
+        running(EngineAddress(engine.url), local=installed) as app,
+    ):
+        before = _engine_state(app)
+        found = read(app, taken(app, text_pages(1)))
+        sent = engine.completions()
+
+    assert before["state"] == "none"
+    assert before["starts_itself"] is True
+    assert found["state"] == "finished", found
+    assert sent == []
+    assert _started(tmp_path) is not None
+    assert "engine_at" not in found["read_by"]
+
+
+@pytest.mark.parametrize("set_up", [True, False], ids=["to set up", "none to set up"])
+def test_with_none_installed_it_says_that_something_else_listens(
+    set_up: bool, installed: Local, tmp_path: Path
+) -> None:
+    [_, (_, weights), _] = installed.installed(local_engine.DEFAULT_PROFILE)
+    weights.unlink()
+    local = installed if set_up else replace(installed, pins=NO_PINS)
+
+    # Where there is no recogniser to set up, none names its model either.
+    flags = {"--model": MODEL}
+    with (
+        standin_engine("--served", "another/model") as engine,
+        running(EngineAddress(engine.url), local=local, flags=flags) as app,
+    ):
+        state = _engine_state(app)
+        found = read(app, taken(app, text_pages(1)))
+        sent = engine.completions()
+
+    host = engine.url.removeprefix("http://")
+    assert state["state"] == "other"
+    assert sent == []
+    assert found["error"]["code"] == "no_engine"
+    said = found["error"]["message"]
+    assert f"Something else listens at {host}" in said
+    assert "another/model" in said
+    assert "nothing was sent to it" in said
+    assert ("command" in found["error"]) is set_up
 
 
 def test_files_that_are_not_what_setup_leaves_are_said_so(
@@ -153,6 +214,9 @@ def test_an_engine_that_dies_is_started_again_for_the_next_reading(
 
     assert failed["error"]["code"] == "engine_stopped", failed
     assert "Read the document again" in failed["error"]["message"]
+    # What it wrote is kept, and the message says where, as a failed start does.
+    logs = list((tmp_path / "engine").rglob("engine-*.log"))
+    assert [log for log in logs if str(log) in failed["error"]["message"]]
     assert "command" not in failed["error"]
     assert again["state"] == "finished", again
     assert second != first
@@ -170,15 +234,17 @@ def test_a_reading_stopped_while_the_engine_starts_leaves_it_for_the_next(
         while _engine_state(app)["state"] != "starting":
             assert time.monotonic() < stops
             time.sleep(0.02)
+        while (process := _started(tmp_path)) is None:
+            assert time.monotonic() < stops
+            time.sleep(0.02)
         assert post(app, f"/api/documents/{id_}/stop").status == 200
         stopped = document(app, id_)["state"]
-        process = _started(tmp_path)
         post(app, f"/api/documents/{id_}/read")
         ended = read(app, id_)
 
     assert stopped == "stopped"
     assert ended["state"] == "finished", ended
-    assert process is None or process == _started(tmp_path)
+    assert process == _started(tmp_path)
 
 
 def test_the_document_says_that_the_engine_is_starting(

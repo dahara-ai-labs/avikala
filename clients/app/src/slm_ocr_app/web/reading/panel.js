@@ -6,7 +6,7 @@ import { provide } from "../places.js";
 import { icon } from "../signs.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { live, panel, progress, progressWords, sentWords } from "./words.js";
+import { live, panel, progress, progressWords, readAt, sentWords } from "./words.js";
 
 /** @typedef {import("../types.js").DocumentShape} DocumentShape */
 
@@ -119,7 +119,11 @@ provide("remote", (context) => {
     const before = went ? html`; before, they went to ${named(went)}` : nothing;
     return html`<p class="sent">Pictures of its parts go to ${named(goes)}${before}</p>`;
   }
-  return went
-    ? html`<p class="sent">Pictures of its parts went to ${named(went)}</p>`
+  if (went)
+    return html`<p class="sent">Pictures of its parts went to ${named(went)}</p>`;
+  // An engine that the app did not start, said once.
+  const at = readAt(document);
+  return at
+    ? html`<p class="read-at quiet">Read by the engine at ${named(at)}</p>`
     : nothing;
 });

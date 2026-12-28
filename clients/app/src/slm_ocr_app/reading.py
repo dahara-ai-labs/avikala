@@ -14,7 +14,6 @@ The server takes nothing on trust: every frame has to be one of the shapes here
 """
 
 import asyncio
-import contextlib
 import hashlib
 import os
 import sys
@@ -33,6 +32,7 @@ from slm_ocr.engine import EngineClient, EngineError, EngineRejectedError
 from slm_ocr.pipeline.config import PipelineConfig, Shape
 from slm_ocr.pipeline.report import ParseReport
 from slm_ocr.result import Element, ElementStatus, Page, Result
+from slm_ocr_app.engine import served_names
 from slm_ocr_app.processes import Say, telling
 
 if TYPE_CHECKING:
@@ -395,23 +395,12 @@ async def _served(config: PipelineConfig) -> httpx.Response:
         return await client.get("/v1/models")
 
 
-def _names(answer: httpx.Response) -> list[str]:
-    """The names an engine gives the models in its list of them, each with its
-    other names, as llama-server gives them; none where the answer is no such
-    list."""
-    with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
-        return [
-            str(name)
-            for one in answer.json()["data"]
-            for name in (one["id"], *one.get("aliases", []))
-        ]
-    return []
-
-
 async def _ready(config: PipelineConfig, request: Asked) -> None:
     """Return if the engine can be read with; ``_StopError`` where it cannot.
 
-    Where it says nothing either way, the parse finds out."""
+    One that was not named is read with only once it has named the model, so that
+    no page goes to whatever else listens there. Of one that was named and says
+    nothing either way, the parse finds out."""
     missing: Why = "engine_not_answering" if request.named else "no_engine"
     if request.wait_ready is not None:
         async with _client(config) as client:
@@ -430,10 +419,12 @@ async def _ready(config: PipelineConfig, request: Asked) -> None:
         raise _StopError(missing) from error
     except EngineError as error:
         raise _StopError("engine_not_answering") from error
-    except httpx.HTTPError:
+    except httpx.HTTPError as error:
+        if not request.named:
+            raise _StopError("engine_not_answering") from error
         return  # Slow to answer, as one that is starting a machine is.
-    names = _names(served) if served.is_success else []
-    if names and config.engine.model not in names:
+    names = served_names(served) if served.is_success else []
+    if config.engine.model not in names and (names or not request.named):
         raise _StopError("engine_wrong_model", ", ".join(names)[:_NAMES])
 
 

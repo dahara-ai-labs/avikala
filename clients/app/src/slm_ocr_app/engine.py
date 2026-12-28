@@ -2,9 +2,10 @@
 document is read with. It is the one host the app contacts (C314).
 
 The address comes from ``--engine-url``, from ``SLM_OCR_ENGINE_URL`` or is that
-of ``just mac-engine`` (``choose_address``). Where no engine was named and none
-listens there, the local engine that ``slm-ocr setup`` installed is started by
-the app itself (``LocalEngine``). What that engine is, which recogniser is the
+of ``just mac-engine`` (``choose_address``). Where no engine was named, what
+listens there is used only if it names the model that is read with; else the local
+engine that ``slm-ocr setup`` installed is started by the app itself
+(``LocalEngine``). What that engine is, which recogniser is the
 default and what a download holds are ``slm_ocr.local``'s to say, and nothing
 here names a model.
 """
@@ -209,6 +210,7 @@ class LocalEngine:
         self._models_dir = settings.config.models_dir
         self._max_tokens = settings.config.recognition.max_tokens
         self._timeout = settings.wait_ready or _START_SECONDS
+        self._model = settings.config.engine.model
         self.offered = (
             not address.named
             and self._profile in self._local.pins.recognisers
@@ -267,13 +269,16 @@ class LocalEngine:
 
     async def wanted(self, address: EngineAddress) -> bool:
         """Whether a reading is to use it: it runs or is starting, or it is set up
-        and nothing listens at ``address``, where an engine of the person's own
-        would."""
+        and what listens at ``address``, where an engine of the person's own would,
+        is not one to read with."""
         if not self.offered:
             return False
         if self.state is not None:
             return True
-        return self.installed and await probe(address) == "none"
+        if not self.installed:
+            return False
+        # One that is loading is waited for, and asked what it serves once it is.
+        return await probe(address, self._model) not in ("ready", "starting")
 
     async def started(self) -> EngineAddress:
         """Where it answers, once it does: it is started if it does not run.
@@ -286,6 +291,15 @@ class LocalEngine:
         ready.add_done_callback(lambda done: done.cancelled() or done.exception())
         # A reading that is stopped leaves it starting, for the next one.
         return _at(await asyncio.shield(ready))
+
+    def keep_log(self) -> Path | None:
+        """The log of the engine that was started, which is now kept."""
+        run = self._run
+        if run is None or not run.ready.done() or run.ready.exception() is not None:
+            return None
+        running = run.ready.result()
+        running.failed = True
+        return running.log
 
     def address(self) -> EngineAddress | None:
         """Where it answers, while it runs."""
@@ -347,34 +361,58 @@ def _there(path: Path, size: int | None) -> bool:
     return False
 
 
-type Readiness = Literal["ready", "starting", "not_answering", "none"]
+type Readiness = Literal["ready", "starting", "not_answering", "none", "other"]
 
 
-async def probe(address: EngineAddress) -> Readiness:
+def served_names(answer: httpx.Response) -> list[str]:
+    """The names an engine gives the models in its list of them, each with its
+    other names, as llama-server gives them; none where the answer is no such
+    list."""
+    with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+        return [
+            str(name)
+            for one in answer.json()["data"]
+            for name in (one["id"], *one.get("aliases", []))
+        ]
+    return []
+
+
+async def probe(address: EngineAddress, model: str | None = None) -> Readiness:
     """Ask the engine's ``/health``. ``starting`` is that it answers 503, as
     llama-server does while it loads its model; ``none``, that no engine was named
     and nothing listens where the local one would.
 
-    The request goes to the address and nowhere else: no proxy of the
-    environment, and no redirect. What is answered is not read.
+    Where no engine was named, one that is healthy is ``ready`` only if its
+    ``/v1/models`` names ``model``; else it is ``other``: something else listens
+    there, and is sent no page.
+
+    The requests go to the address and nowhere else: no proxy of the
+    environment, and no redirect. What is answered to the first is not read.
     """
     headers = {
         name: value.get_secret_value() for name, value in address.headers.items()
     }
     try:
-        async with (
-            httpx.AsyncClient(
-                base_url=address.url,
-                headers=headers,
-                timeout=_TIMEOUT,
-                trust_env=False,
-                follow_redirects=False,
-            ) as client,
-            client.stream("GET", "/health") as answer,
-        ):
-            if answer.status_code == 503:
-                return "starting"
-            return "ready" if answer.is_success else "not_answering"
+        async with httpx.AsyncClient(
+            base_url=address.url,
+            headers=headers,
+            timeout=_TIMEOUT,
+            trust_env=False,
+            follow_redirects=False,
+        ) as client:
+            async with client.stream("GET", "/health") as answer:
+                if answer.status_code == 503:
+                    return "starting"
+                if not answer.is_success:
+                    return "not_answering"
+            if address.named or model is None:
+                return "ready"
+            try:
+                listed = await client.get("/v1/models")
+            except httpx.HTTPError:
+                return "other"
+            names = served_names(listed) if listed.is_success else []
+            return "ready" if model in names else "other"
     except httpx.ConnectError:
         return "not_answering" if address.named else "none"
     except (httpx.HTTPError, httpx.InvalidURL):

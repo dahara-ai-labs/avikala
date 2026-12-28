@@ -323,6 +323,8 @@ def test_the_help_is_the_app_s(tmp_path: Path) -> None:
     assert ran.returncode == 0
     assert "--remote-engine" in ran.stdout
     assert ran.stdout.startswith("usage: slm-ocr app")
+    assert "SLM_OCR_ENGINE_URL" in ran.stdout
+    assert "{" + "ENGINE" not in ran.stdout
     for option in ("--forget", "--profile", "--model", "--concurrency"):
         assert option in ran.stdout
     # The engine's headers are no option: a command line can be read by others.
@@ -392,8 +394,9 @@ def test_the_headers_go_only_to_an_engine_that_was_named(
         assert cli.main([]) == 0
 
     assert statuses == [200]
-    [(_, headers)] = engine.asked
-    assert "modal-secret" not in headers
+    assert engine.asked
+    for _, headers in engine.asked:
+        assert "modal-secret" not in headers
     said = capsys.readouterr()
     [notice] = [
         line for line in said.err.splitlines() if "SLM_OCR_ENGINE_HEADERS" in line

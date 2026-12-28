@@ -60,6 +60,17 @@ const A_MOMENT = "The first time after a start this takes a moment.";
 /** What is told of it where it is said aloud. */
 export const startingWords = `${STARTING}. ${A_MOMENT}`;
 
+/**
+ * The engine on this computer that read it, where the app did not start it: none
+ * where nothing was read.
+ *
+ * @param {DocumentShape} document
+ */
+export function readAt(document) {
+  if (document.state === "failed" && !found(document)) return null;
+  return document.read_by?.engine_at ?? null;
+}
+
 /** The few words of the masthead; none once it is read. @param {DocumentShape} document */
 export function progressWords(document) {
   const { total, at } = progress(document);

@@ -56,8 +56,9 @@ class EngineAt(Shape):
 
 
 class Engine(Shape):
-    state: Literal["ready", "starting", "not_answering", "none"]
-    """``starting``: it answers that it cannot read yet, as while it loads."""
+    state: Literal["ready", "starting", "not_answering", "none", "other"]
+    """``starting``: it answers that it cannot read yet, as while it loads.
+    ``other``: no engine was named, and what listens does not name the model."""
     host: str
     on_this_computer: bool
     command: str | None = None
@@ -124,6 +125,9 @@ class Error(Shape):
 class ReadBy(Shape):
     recogniser: str
     shape: Literal["two-stage", "single-stage"]
+    engine_at: str | None = None
+    """The host of the engine that read it, where that is on this computer and
+    the app did not start it."""
 
 
 class DocumentPage(Shape):

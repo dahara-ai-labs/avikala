@@ -115,6 +115,20 @@ test("where no command starts one, it says how to name an engine", () => {
   assert.match(cover.lead, /--engine-url/);
 });
 
+test("what else listens there is named as that, with what to run", () => {
+  const screenShown = screen(engine("other", { command: "slm-ocr setup" }));
+  const without = screen(engine("other"));
+
+  assert.equal(screenShown.status?.words, "No engine is running.");
+  assert.match(screenShown.cover?.lead ?? "", /^Something else listens at /);
+  assert.match(screenShown.cover?.lead ?? "", /nothing is sent to it/);
+  assert.equal(screenShown.cover?.command, "slm-ocr setup");
+  assert.match(without.cover?.lead ?? "", /^Something else listens at /);
+  assert.match(without.cover?.lead ?? "", /--engine-url/);
+  assert.equal(without.cover?.command, undefined);
+  assert.equal(askAgainIn(engine("other")), 2000);
+});
+
 test("an engine that does not answer is said, with where it was looked for", () => {
   const { status, cover } = screen(engine("not_answering"));
 

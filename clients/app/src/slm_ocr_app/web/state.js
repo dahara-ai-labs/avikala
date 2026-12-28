@@ -14,7 +14,7 @@
  * apply is absent.
  *
  * @typedef {object} Engine
- * @property {"ready" | "starting" | "not_answering" | "none"} state
+ * @property {"ready" | "starting" | "not_answering" | "none" | "other"} state
  * @property {string} host
  * @property {boolean} on_this_computer
  * @property {string} [command] What sets up an engine that the app can start.
@@ -82,15 +82,18 @@ function noEngine(engine) {
     ["y", "et."],
   ];
   const reading = "Reading is done by an engine, a program that runs on this computer.";
+  // Where no engine was named, and what listens there is not one to read with.
+  const other = `Something else listens at ${engine.host}, and nothing is sent to it: it does not say that it serves the model that documents are read with.`;
+  const taken = engine.state === "other";
   if (!engine.command) {
-    return {
-      title,
-      lead: `${reading} Start one at ${engine.host}, and this page will notice; or start the app again with the engine's address in --engine-url.`,
-    };
+    const lead = taken
+      ? `${other} Stop it, or start the app again with the engine's address in --engine-url.`
+      : `${reading} Start one at ${engine.host}, and this page will notice; or start the app again with the engine's address in --engine-url.`;
+    return { title, lead };
   }
   return {
     title,
-    lead: `${reading} Set one up once in a terminal, and this page will notice.`,
+    lead: `${taken ? other : reading} Set one up once in a terminal, and this page will notice.`,
     command: engine.command,
     note: engine.command_download_bytes
       ? `It downloads about ${sized(engine.command_download_bytes)}. The samples need none.`
@@ -154,7 +157,7 @@ function withEngine({ engine, limits, keeps }) {
       keeps,
     };
   }
-  if (engine.state === "none") {
+  if (engine.state === "none" || engine.state === "other") {
     return {
       status: { sign: "none", words: "No engine is running." },
       remote: elsewhere,

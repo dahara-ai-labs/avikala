@@ -67,7 +67,7 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "command_download_bytes": _download(local_engine.DEFAULT_PROFILE),
         },
     }
-    assert [path for path, _ in engine.asked] == ["/health"]
+    assert [path for path, _ in engine.asked] == ["/health", "/v1/models"]
 
 
 @pytest.mark.usefixtures("mac")
@@ -122,13 +122,41 @@ def test_an_engine_that_is_slow_to_answer_does_not_answer() -> None:
     assert state["engine"]["state"] == "not_answering"
 
 
+@pytest.mark.parametrize("models", [("another/model",), ()], ids=["another", "none"])
+def test_what_listens_unnamed_and_does_not_name_the_model_is_something_else(
+    models: tuple[str, ...],
+) -> None:
+    with listening(200, models=models) as engine:
+        unnamed = _state(EngineAddress(engine.url))["engine"]
+        named = _state(EngineAddress(engine.url, named=True))["engine"]
+
+    assert unnamed["state"] == "other"
+    # One that was named is taken at its word: a reading asks what it serves.
+    assert named["state"] == "ready"
+
+
+@pytest.mark.parametrize("status", [200, 404], ids=["another model", "no engine"])
+@pytest.mark.usefixtures("mac")
+def test_the_app_starts_its_own_where_something_else_listens(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engines.LocalEngine, "installed", True)
+
+    with listening(status, models=("another/model",)) as other:
+        found = _state(EngineAddress(other.url))["engine"]
+
+    assert found["state"] == "none"
+    assert found["starts_itself"] is True
+
+
 def test_the_engine_is_asked_with_its_headers() -> None:
     headers = {"Modal-Key": SecretStr("a-secret")}
     with listening(200) as engine:
         _state(EngineAddress(engine.url, headers=headers))
 
-    [(_, sent)] = engine.asked
-    assert sent["modal-key"] == "a-secret"
+    assert engine.asked
+    for _, sent in engine.asked:
+        assert sent["modal-key"] == "a-secret"
 
 
 @pytest.mark.parametrize("profile", [local_engine.DEFAULT_PROFILE, "qwen3.5-4b"])
@@ -212,7 +240,7 @@ def test_no_proxy_of_the_environment_is_asked(monkeypatch: pytest.MonkeyPatch) -
 
     assert state["engine"]["state"] == "ready"
     assert proxy.asked == []
-    assert len(engine.asked) == 1
+    assert [path for path, _ in engine.asked] == ["/health", "/v1/models"]
 
 
 @pytest.mark.parametrize(

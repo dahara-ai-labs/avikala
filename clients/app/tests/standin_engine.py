@@ -143,7 +143,8 @@ def serve(options: argparse.Namespace) -> None:
             if self.path == "/health":
                 self.send(200)
             elif self.path == "/v1/models":
-                self.send(200, {"object": "list", "data": [{"id": options.served}]})
+                listed = [] if options.lists_no_model else [{"id": options.served}]
+                self.send(200, {"object": "list", "data": listed})
             elif self.path == "/test/asked":
                 with engine.changed:
                     asked = {
@@ -214,6 +215,7 @@ def parser() -> argparse.ArgumentParser:
     made = argparse.ArgumentParser()
     made.add_argument("--port", type=int, default=0)
     made.add_argument("--served", default=MODEL, help="the model it says it serves")
+    made.add_argument("--lists-no-model", action="store_true")
     made.add_argument("--gate", action="store_true", help="answer only as released")
     made.add_argument("--delay", type=float, default=0.0, help="seconds per answer")
     made.add_argument("--die-after", type=int, help="stop after this many answers")

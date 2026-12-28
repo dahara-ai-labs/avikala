@@ -15,7 +15,7 @@ uv run slm-ocr setup             # the layout model, the engine and the recognis
 uv run slm-ocr app               # then drop a document on the page
 ```
 
-The app starts that engine for the first document it reads, and says so on the document while it does, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. An engine that already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead, and any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
+The app starts that engine for the first document it reads, and says so on the document while it does, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. What already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead only if its list of models (`/v1/models`) names the one the profile reads with, and the page then says that the document was read by the engine there. Anything else there is sent no page: the app starts its own engine, or, where none is installed, says that something else listens there. It asks again as each reading begins. Any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
 
 ```sh
 uv run slm-ocr app statement.pdf                          # read this one
@@ -32,7 +32,7 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | `--forget` | | Keep what is taken in only until the app stops, in a temporary folder that it then removes. |
 | `--port N` | | Listen on this port instead of a free one. |
 | `--no-open` | | Open no browser; only say where the app is. |
-| `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default one that listens at `http://127.0.0.1:18080`, or else the one `slm-ocr setup` installed, which the app starts. |
+| `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default one that listens at `http://127.0.0.1:18080` and serves the model, or else the one `slm-ocr setup` installed, which the app starts. |
 | `--remote-engine` | | Allow an engine on another computer. |
 | | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). No flag takes them, as others on the computer can read a command line. |
 
@@ -48,18 +48,18 @@ The pages appear in the strip as soon as the document is opened, as blank sheets
 
 One document is read at a time. Another waits its turn and says which is being read. Closing the tab does not stop a reading; reloading the page shows it where it is. Stopping the app does stop it: the next start shows it as stopped, with what had been read. A reading that was stopped, or that failed, keeps every page and part already read, says that it is not finished, and can be read again from the start. What had been found and was not read stays where it stands, marked as not read because the reading ended, which is not the same as a part that failed. Reading again takes the place of what was read before once it has something to show: until the parts of a first page are found, what was read before stays on the screen.
 
-While an engine loads its model the page says that it is starting, and goes on by itself. A reading that cannot run says why and what to do: no engine is running, the local engine could not be started, the engine does not answer or stopped part-way, it serves another model than the profile names, or the layout model's weights are not there.
+While an engine loads its model the page says that it is starting, and goes on by itself. A reading that cannot run says why and what to do: no engine is running, the local engine could not be started, the engine does not answer or stopped part-way, it serves another model than the profile names, something else listens where the engine would, or the layout model's weights are not there.
 
 ## What is kept
 
-The documents you give it, and what was read on them, are kept in `SLM_OCR_APP_DIR`, or `~/.local/share/slm-ocr/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder. A document that one is reading, or has waiting, the other can only be shown: it writes nothing of it, and says that the other copy is reading it.
+The documents you give it, and what was read on them, are kept in `SLM_OCR_APP_DIR`, or `~/.local/share/slm-ocr/app` where that is not set, in folders and files that only you can read. Folders are named by the hash of the content; no file name is part of a path. They stay until you delete them: each in the list has **Delete**, and **Delete all** removes every one. Deleting removes the document, what was read on it and your corrections of it, after a question; nothing else is ever deleted. Two copies of the app can use one folder. A document that one is reading, or has waiting, the other can only be shown: it writes nothing of it, and says that the other copy is reading it. Each copy that starts an engine starts its own, so two that read at once hold the model in memory twice.
 
 With `--forget` they are kept in a temporary folder, which is removed when the app stops. A process that is killed outright cannot remove it.
 
 ## A result you already have
 
 ```sh
-uv run slm-ocr parse statement.pdf --engine-url http://127.0.0.1:18080 -o statement.json
+uv run slm-ocr parse statement.pdf --engine-url http://127.0.0.1:18080 --output statement.json
 uv run slm-ocr app statement.pdf --result statement.json
 ```
 

@@ -258,11 +258,12 @@ function part(page, at, element, choosing, spent) {
   const classes = [
     "part",
     type ?? "",
-    waiting && !choosing.live ? "not-reached" : "",
     choosing.chosen(at) ? "chosen" : "",
     choosing.hovered(at) ? "hover" : "",
-    choosing.fresh?.(at) ? "fresh" : "",
     !waiting && bulleted(element) ? "bulleted" : "",
+    // Of a reading, and so in no document that was opened with its result.
+    ...(waiting && !choosing.live ? ["not-reached"] : []),
+    ...(choosing.fresh?.(at) ? ["fresh"] : []),
   ].join(" ");
   const cell = choosing.cell(at);
   /** @type {Drawing} */

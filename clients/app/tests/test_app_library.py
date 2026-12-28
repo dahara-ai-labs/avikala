@@ -73,7 +73,12 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     assert found["state"] == "finished"
     assert found["source"] == "library"
     assert found["name"] == "statement.pdf"
-    assert found["read_by"] == {"recogniser": MODEL, "shape": "two-stage"}
+    assert found["read_by"] == {
+        "recogniser": MODEL,
+        "shape": "two-stage",
+        # The app did not start it.
+        "engine_at": engine.url.removeprefix("http://"),
+    }
     assert page_states(found) == ["done", "done"]
     assert found["findings"]["failed"] == 1  # The stand-in cuts off one answer.
     assert [check["state"] for check in found["checks"]] == ["done"]
@@ -603,7 +608,10 @@ def test_another_model_and_missing_weights_are_said(tmp_path: Path) -> None:
     assert "Qwen/Qwen3.5-4B" in wrong["error"]["message"]
     assert MODEL in wrong["error"]["message"]
     assert missing["error"]["code"] == "layout_model_missing"
-    assert missing["error"]["command"] == "uv run slm-ocr models fetch"
+    folder = local_engine.quoted(tmp_path / "none")
+    assert missing["error"]["command"] == (
+        f"uv run slm-ocr models fetch --models-dir {folder}"
+    )
 
 
 # --- Deleting, and forgetting ---

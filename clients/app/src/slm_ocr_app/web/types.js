@@ -22,6 +22,8 @@
  * @typedef {object} ReadBy
  * @property {string} recogniser
  * @property {"two-stage" | "single-stage"} shape
+ * @property {string} [engine_at] The host of the engine that read it, where that
+ *   is on this computer and the app did not start it.
  *
  * @typedef {object} DocumentPage
  * @property {number} number From 1.
