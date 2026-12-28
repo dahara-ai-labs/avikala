@@ -23,9 +23,21 @@ A self-hosted service that turns PDFs and images into Markdown and structured **
 > <!-- gen:status -->
 > **Where it stands, 2026-12-27.** Milestones 1 to 3 and 7 to 9 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`); milestone 4, Inference on Modal (track B), milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), and milestone 15, Decisions (track A), are current.
 > <!-- /gen:status -->
-> `slm-ocr parse` turns a **document** into Markdown and elements against the engine **simulator**, and the [end-to-end tests](core/tests/test_parse_simulator.py) run it so in CI. No recogniser has been measured yet, so no accuracy, speed or cost figure is published; those come from milestones 4, 5 and 10. On an Apple-silicon Mac, `parse` can also be [tried against a real recogniser](docs/pipeline.md#try-it-on-a-mac), as a smoke test and not a benchmark.
+> `slm-ocr parse` turns a **document** into Markdown and elements against the engine **simulator**, and the [end-to-end tests](core/tests/test_parse_simulator.py) run it so in CI. No recogniser has been measured yet, so no accuracy, speed or cost figure is published; those come from milestones 4, 5 and 10. On an Apple-silicon Mac, `parse` also reads with a real recogniser on the machine itself, [from one install line](#read-a-file-of-your-own).
 
 Terms in **bold** are defined in the [glossary](GLOSSARY.md).
+
+## Read a file of your own
+
+No checkout is needed. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git, on an Apple-silicon Mac (macOS 14 or later, 8 GB of memory or more):
+
+```sh
+uv tool install "git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=core"
+slm-ocr setup      # lists what it will download, about 2.4 GB, and asks
+slm-ocr parse my.pdf --markdown my.md --output my.json
+```
+
+`parse` starts a local **engine** with GLM-OCR in converted and partly quantised form, reads the document and ends it. No accuracy or speed of that has been measured and published. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
 
 ---
 
@@ -169,7 +181,7 @@ After milestone 3 the work runs as two tracks that do not depend on each other, 
   <img alt="Figure 6, run it yourself in eight steps with no GPU: 1 git clone; 2 install the tools (uv, rustup, just and Docker); 3 uv sync; 4 just fetch-models; 5 just check; 6 just sim; 7 slm-ocr parse; 8 just contract." src="docs/assets/replicate-light.svg" width="100%">
 </picture>
 
-Everything below runs on a laptop, with no GPU and no account anywhere. The recordings were made on macOS. The commands are written for a POSIX shell (bash or zsh); the `just` recipes also run from PowerShell, but for those of the kind cluster (`just kind-up` and the ones after it), which need macOS or Linux.
+This is the path for working on the project; to read a file of your own, [start above](#read-a-file-of-your-own). Everything below runs on a laptop, with no GPU and no account anywhere. The recordings were made on macOS. The commands are written for a POSIX shell (bash or zsh); the `just` recipes also run from PowerShell, but for those of the kind cluster (`just kind-up` and the ones after it), which need macOS or Linux.
 
 [The Kubernetes target](docs/kubernetes.md#running-it) can be run on a laptop too, on macOS or Linux, on a kind cluster with the simulator as its engine; it needs about 8 GiB of memory for Docker.
 

@@ -52,6 +52,7 @@ from test_pipeline_pictures import (
     IN_PICTURE,
     LOWER_IN_PICTURE,
     LOWEST_IN_PICTURE,
+    PAGE_TEXT,
     PICTURE,
     THREE_QUARTERS,
     TOP,
@@ -842,7 +843,7 @@ async def told_of_pictures(
                 ]
             }
         ),
-        transport=httpx.MockTransport(Engine()),
+        transport=httpx.MockTransport(Engine(PAGE_TEXT)),
     ) as pipeline:
         outcome = await pipeline.parse(data, observer=events.append)
     assert outcome.result is not None
@@ -868,7 +869,7 @@ async def test_a_picture_that_is_not_sent_is_told_as_the_result_has_it() -> None
     )
 
     assert done_of(events) == [
-        ("p1-1", ElementType.PARAGRAPH, "read"),
+        ("p1-1", ElementType.PARAGRAPH, PAGE_TEXT),
         ("p1-2", ElementType.FIGURE, ""),
     ]
     assert outcome.report.pictures_not_read == 1
@@ -887,7 +888,34 @@ async def test_what_gives_way_to_a_page_is_never_told() -> None:
         ("p1-2", "number", ElementType.PAGE_NUMBER),
     ]
     assert done_of(events) == [
-        ("p1-1", ElementType.OTHER, "read"),
-        ("p1-2", ElementType.PAGE_NUMBER, "read"),
+        ("p1-1", ElementType.OTHER, PAGE_TEXT),
+        ("p1-2", ElementType.PAGE_NUMBER, PAGE_TEXT),
     ]
     assert outcome.report.regions == 2
+
+
+async def test_a_picture_that_grew_is_told_with_the_box_it_is_done_with() -> None:
+    # A paragraph that sticks out of a picture below, which a recogniser that is
+    # sent every picture reads with it.
+    events: list[ParseEvent] = []
+    async with Pipeline(
+        pipeline_config(),
+        layout=StandInLayout(
+            {
+                1: [
+                    Region(label="image", box=PICTURE, score=0.9, order=0),
+                    Region(label="text", box=(40, 340, 560, 460), score=0.9, order=1),
+                ]
+            }
+        ),
+        transport=httpx.MockTransport(Engine()),
+    ) as pipeline:
+        outcome = await pipeline.parse(
+            page(IN_PICTURE, (60, 430, 540, 460)), observer=events.append
+        )
+
+    assert outcome.result is not None
+    (element,) = outcome.result.elements
+    assert element.bounding_box[3] > PICTURE[3] / 800
+    _, elements = put_together(events)
+    assert tuple(elements) == outcome.result.elements

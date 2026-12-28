@@ -1,8 +1,9 @@
 # On every pull request and every push to main, and on demand, runs the two
 # halves of `just check`, one job per language but the worker's tests in a job
 # of their own and the MCP tool's in one that runs on Linux and Windows and
-# another on macOS, the app's checks of its browser code and its tests in a
-# browser in one,
+# another on macOS, an install of `slm-ocr` from the commit on Linux and macOS
+# that reads a page (scripts/install_smoke.py), the app's checks of its browser
+# code and its tests in a browser in one,
 # `just hooks` and `just docs-build` in another, the worker's
 # worst cases (`just parse-limits`) in another, the fixtures through the
 # benchmarks' official scorers (`just test-scorers`) in another, and the
@@ -16,9 +17,9 @@
 # one measures the job store on a kind cluster of its own, when what it measures
 # changed. The Python tests are three jobs side by side, and one that reports
 # their coverage together. On a pull request into main, the jobs that run the
-# tests on kind, the MCP tool's on macOS, the app's, `contract-api` and
-# `parse-limits` run only if the change can affect them, which the job `changes`
-# decides (scripts/ci_jobs.py).
+# tests on kind, the MCP tool's and the install's on macOS, the app's,
+# `contract-api` and `parse-limits` run only if the change can affect them,
+# which the job `changes` decides (scripts/ci_jobs.py).
 # `ci-ok` stands for every job in this workflow, so it is the one check from this
 # workflow that branch protection needs.
 #
@@ -47,11 +48,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Whether a pull request can affect the jobs on kind, the MCP tool's on macOS,
-  # the app's, `contract-api` and `parse-limits`: whether it changes what they
-  # build, deploy or run (scripts/ci_jobs.py lists it). On main, by hand and on a
-  # pull request into another branch they all run. It installs nothing: the
-  # script runs on the runner's own Python, with the standard library alone.
+  # Whether a pull request can affect the jobs on kind, the MCP tool's and the
+  # install's on macOS, the app's, `contract-api` and `parse-limits`: whether it
+  # changes what they build, deploy or run (scripts/ci_jobs.py lists it). On
+  # main, by hand and on a pull request into another branch they all run. It
+  # installs nothing: the script runs on the runner's own Python, with the
+  # standard library alone.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -59,6 +61,7 @@ jobs:
       # `false` if the jobs that each stands for have nothing to test.
       kind: ${{ steps.decide.outputs.kind }}
       mcp: ${{ steps.decide.outputs.mcp }}
+      install: ${{ steps.decide.outputs.install }}
       app: ${{ steps.decide.outputs.app }}
       api: ${{ steps.decide.outputs.api }}
       limits: ${{ steps.decide.outputs.limits }}
@@ -349,6 +352,118 @@ jobs:
           PYTEST_ADDOPTS: --verbose
         run: just test-mcp
 
+  # The install line of the README, from this commit, with nothing of the
+  # checkout's environment: then the installed `slm-ocr` sets up and reads a page
+  # with a stand-in engine (scripts/install_smoke.py). No recogniser is loaded
+  # and no engine downloaded.
+  install:
+    name: install (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UV_TOOL_DIR: ${{ github.workspace }}/../tools
+      UV_TOOL_BIN_DIR: ${{ github.workspace }}/../bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The install clones the checkout, which a shallow one may not allow.
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install slm-ocr from this commit, in an empty folder
+        run: |
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          uv tool install "git+file://$GITHUB_WORKSPACE@$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)#subdirectory=core"
+
+      # The Python job's key. A cache saved on Linux cannot be restored on macOS,
+      # which saves its own.
+      - name: Name the weights cache after the revision and the checksums
+        id: weights-key
+        run: |
+          name=$("$UV_TOOL_DIR/slm-ocr/bin/python" -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the layout model's weights
+        id: weights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slm-ocr/models
+          key: ${{ steps.weights-key.outputs.key }}
+
+      - name: Read a page with the installed slm-ocr
+        env:
+          ORT_DISABLE_TELEMETRY: "1"
+        run: |
+          cd "$RUNNER_TEMP/empty"
+          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/slm-ocr/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
+
+  # The same job on macOS, apart, as `mcp-macos` is: a pull request that cannot
+  # affect the install waits for no macOS runner, and `ci-ok` sees it skipped.
+  install-macos:
+    name: install (macos-15)
+    needs: changes
+    # Skipped only when `changes` says so: after a failed decision it runs.
+    if: ${{ !cancelled() && needs.changes.outputs.install != 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      UV_TOOL_DIR: ${{ github.workspace }}/../tools
+      UV_TOOL_BIN_DIR: ${{ github.workspace }}/../bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The install clones the checkout, which a shallow one may not allow.
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install slm-ocr from this commit, in an empty folder
+        run: |
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          uv tool install "git+file://$GITHUB_WORKSPACE@$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)#subdirectory=core"
+
+      # The Python job's key. A cache saved on Linux cannot be restored on macOS,
+      # which saves its own.
+      - name: Name the weights cache after the revision and the checksums
+        id: weights-key
+        run: |
+          name=$("$UV_TOOL_DIR/slm-ocr/bin/python" -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the layout model's weights
+        id: weights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slm-ocr/models
+          key: ${{ steps.weights-key.outputs.key }}
+
+      - name: Read a page with the installed slm-ocr
+        env:
+          ORT_DISABLE_TELEMETRY: "1"
+        run: |
+          cd "$RUNNER_TEMP/empty"
+          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/slm-ocr/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
+
+      - name: Save the layout model's weights
+        if: github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slm-ocr/models
+          key: ${{ steps.weights.outputs.cache-primary-key }}
+
   # The app: the types, format, lint and Node's tests of its browser code, and
   # its tests, the browser's among them, in Chromium on a pull request and in
   # WebKit and Firefox too on main. No Docker and no model. The screenshots of
@@ -359,7 +474,7 @@ jobs:
     # Skipped only when `changes` says so: after a failed decision it runs.
     if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       SLM_OCR_APP_BROWSERS: ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium webkit firefox' }}
       # Fail, rather than skip, if a browser is not there.
@@ -1560,6 +1675,8 @@ jobs:
       - worker
       - mcp
       - mcp-macos
+      - install
+      - install-macos
       - app
       - rust
       - hooks
@@ -1604,5 +1721,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # The jobs that may be skipped, each when the output of `changes`
           # named for it says it has nothing to test.
-          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp app=app contract-api=api parse-limits=limits
+          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp install-macos=install app=app contract-api=api parse-limits=limits
         run: python3 scripts/ci_jobs.py gate

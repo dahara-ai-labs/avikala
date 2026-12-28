@@ -27,6 +27,7 @@ from pipeline_support import (
     completion,
     pipeline_config,
 )
+from slm_ocr.pipeline._table_html import MAX_REFERENCE_DIGITS, reduce_table_html
 from slm_ocr.pipeline.figure_lines import (
     END_OF_LETTERING,
     FIGURE_LINE,
@@ -54,6 +55,7 @@ from slm_ocr.pipeline.recognition import (
     RecognitionKind,
     RegionRef,
 )
+from slm_ocr.pipeline.table_grid import read_table
 from slm_ocr.result import (
     Element,
     ElementError,
@@ -699,6 +701,43 @@ def test_an_unclosed_comment_many_times_over_is_read_quickly() -> None:
     to_markdown([element(ElementType.CODE, text)])
 
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("opening", ["&#", "&#x", "&#X"])
+def test_a_reference_of_thousands_of_digits_is_left_as_text(opening: str) -> None:
+    long = f"{opening}{'1' * 5000};"
+    table = f'<table><tr><td title="{long}">{long}</td></tr></table>'
+    elements = [
+        element(ElementType.CODE, long, position=1),
+        element(ElementType.PARAGRAPH, f"[{long}", position=2),
+        element(
+            ElementType.TABLE,
+            reduce_table_html(table),
+            position=3,
+            text_format=TextFormat.HTML,
+        ),
+    ]
+
+    markdown = to_markdown(elements)
+
+    assert markdown.count("1" * 5000) == 3
+    assert (
+        reduce_table_html(table) == f"<table><tr><td>&amp;{long[1:]}</td></tr></table>"
+    )
+    read = read_table(table, TextFormat.HTML)
+    assert read is not None
+    assert [cell.text for cell in read.cells] == [long]
+
+
+def test_a_reference_is_read_up_to_the_limit() -> None:
+    bracket = "&#" + "0" * (MAX_REFERENCE_DIGITS - 2) + "91;"
+
+    found = to_markdown(
+        [element(ElementType.CODE, f"{bracket}Chart p1-9 on page 1: content not read]")]
+    )
+
+    assert f"{bracket} Chart" in found
+    assert reduce_table_html(f"<td>{bracket}</td>") == "<table><td>[</td></table>"
 
 
 def test_only_these_characters_are_a_bracket_to_a_reader() -> None:

@@ -44,13 +44,13 @@ import asyncio
 import html
 import re
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from importlib.metadata import version
 from types import TracebackType
-from typing import Self, cast
+from typing import NamedTuple, Self, cast
 
 import httpx
 
@@ -82,6 +82,7 @@ from slm_ocr.pipeline.layout import (
     Region,
     area,
     blocks,
+    grown_to_hold,
     holds,
     inside,
     low_scored,
@@ -130,6 +131,20 @@ _TABLE_TAG = re.compile(
 )
 _COMMAND = re.compile(r"\\[A-Za-z]+")
 _MATH = re.compile(r"\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]", re.DOTALL)
+
+# What came back from a picture read as the page is taken for a page's text where
+# at least half of its characters stand in lines this long, and those lines hold
+# at least this many: paragraphs, not labels or bullets.
+_LONG_LINE = 25
+_LEAST_IN_LONG_LINES = 300
+
+# A caption found inside an image that is read as the page keeps its own reading
+# besides, so that the figure can be told by it.
+_CAPTION_LABELS = frozenset({"figure_title", "vision_footnote"})
+
+# A caption beside a picture is no farther from it than this share of the page's
+# height, and lies across at least half of its own width.
+_BESIDE_CAPTION = 0.03
 
 # The labels of pictures that are not of the type `figure`. A picture need hold
 # no lettering, so an empty answer for one is what was read.
@@ -198,7 +213,7 @@ class _Cut:
         """Whether there is something in the region that an answer should have
         read."""
         if self.for_page:  # It was read as the page, so it is asked as one.
-            return self.ink.in_picture(self.region.box)
+            return self.ink.in_picture(self.region.extent)
         if self.element_type is ElementType.FIGURE:
             return False
         if self.region.label is None:  # A whole page.
@@ -206,6 +221,45 @@ class _Cut:
         if self.region.label in _PICTURE_LABELS:
             return False
         return self.ink.in_box(self.region.box)
+
+
+def _is_page_text(text: str) -> bool:
+    """Whether ``text``, read of a picture, is that of a page: paragraphs, not
+    scattered labels or a slide's bullets."""
+    lengths = [len("".join(line.split())) for line in text.splitlines()]
+    long = sum(length for length in lengths if length >= _LONG_LINE)
+    return long >= _LEAST_IN_LONG_LINES and 2 * long >= sum(lengths)
+
+
+def _captions(picture: Box, caption: Box, containment: float, height: int) -> bool:
+    """Whether ``caption`` lies in ``picture``, or right above or below it."""
+    if inside(caption, picture) >= containment:
+        return True
+    across = min(picture[2], caption[2]) - max(picture[0], caption[0])
+    between = max(caption[1] - picture[3], picture[1] - caption[3])
+    return 2 * across >= caption[2] - caption[0] and between <= _BESIDE_CAPTION * height
+
+
+class _Pictures(NamedTuple):
+    """What becomes of a page's pictures, by their places among its regions."""
+
+    left: frozenset[int] = frozenset()
+    """Those the profile does not send that are left unread."""
+
+    printed: frozenset[int] = frozenset()
+    """Those of ``left`` that hold print nothing else reads."""
+
+    pages: frozenset[int] = frozenset()
+    """The images that are read as the page."""
+
+    figures: frozenset[int] = frozenset()
+    """Those of ``pages`` that a caption names as figures."""
+
+    given_way: frozenset[int] = frozenset()
+    """The regions that give way to ``pages``."""
+
+    grown: Mapping[int, Region] = {}
+    """Those of ``pages`` that grew to hold what sticks out of them."""
 
 
 class _Backlog:
@@ -651,72 +705,90 @@ class Pipeline:
             return size, [cut], None, ([], False)
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
-            found, regions = await asyncio.to_thread(
+            found, regions, judged = await asyncio.to_thread(
                 self._detect, self._layout, page_image
             )
         with tally.timing("crop"):
             ink = await asyncio.to_thread(PageInk.of, page_image.image)
+            cuts = await asyncio.to_thread(self._cut, page_image, regions, judged, ink)
+            # Every decision about the page is made of what is kept alone.
             left, taken_back = await asyncio.to_thread(
-                self._cover, page_image, found, regions, ink
+                self._cover,
+                page_image,
+                found,
+                [cut.region.extent for cut in cuts],
+                ink,
             )
-            # Every decision about the page is made of the kept regions alone.
-            cuts = await asyncio.to_thread(self._cut, page_image, regions, ink)
             if taken_back:
-                back = await asyncio.to_thread(self._cut, page_image, taken_back, ink)
+                back = await asyncio.to_thread(
+                    self._cut, page_image, taken_back, [], ink
+                )
                 cuts += [replace(cut, taken_back=True) for cut in back]
                 cuts.sort(key=lambda cut: cut.region.order)
         tally.rescued += len(taken_back)
         unread = None
-        if not cuts:  # The page is judged as a whole, as before.
-            left = []
-            if await asyncio.to_thread(ink.on_page):
-                unread = RecognitionFailure(
-                    message=_NO_REGION, nothing_read=True, attempts=0
-                )
+        # With no region the page is judged as a whole.
+        if not cuts and await asyncio.to_thread(ink.on_page):
+            unread = RecognitionFailure(
+                message=_NO_REGION, nothing_read=True, attempts=0
+            )
         return size, cuts, unread, blocks(left)
 
     def _detect(
         self, layout: LayoutDetector, page_image: PageImage
-    ) -> tuple[Sequence[Region], list[Region]]:
-        """All that ``layout`` finds on the page, and what of it is kept."""
+    ) -> tuple[Sequence[Region], list[Region], list[Region]]:
+        """All that ``layout`` finds on the page, the regions of it to read, and
+        those there would be with no picture sent, by which it is judged what a
+        picture is."""
         found = layout.detect(page_image)
-        return found, postprocess(
-            found,
-            page_image.image.size,
-            self._config.layout,
-            unsent=self._unsent(),
-        )
 
-    def _unsent(self) -> frozenset[str]:
-        """The labels that are not sent. What is not sent takes nothing inside it
-        with it."""
-        pictures = frozenset[str]() if self._send_pictures else self._pictures
-        return pictures | {
+        def read(unsent: frozenset[str]) -> list[Region]:
+            return postprocess(
+                found,
+                page_image.image.size,
+                self._config.layout,
+                # What is not sent takes nothing inside it with it.
+                unsent=unsent | self._without_a_kind(),
+            )
+
+        judged = read(self._pictures)
+        if not self._send_pictures or not self._pictures:
+            return found, judged, judged
+        return found, read(frozenset()), judged
+
+    def _without_a_kind(self) -> frozenset[str]:
+        """The labels that nothing is read as."""
+        return frozenset(
             label
             for label, mapping in self._config.layout.label_mappings.items()
             if mapping.kind is None
-        }
+        )
 
     def _cover(
         self,
         page_image: PageImage,
         found: Sequence[Region],
-        kept: list[Region],
+        kept: Sequence[Box],
         ink: PageInk,
     ) -> tuple[list[Box], list[Region]]:
-        """The boxes of the print that none of the ``kept`` regions covers, by
-        what is sent of each, being the lines of print and any mark in a region
-        of ``found`` that was dropped for its score; and those of the dropped
-        regions that are taken back, whose print is then not among the boxes."""
+        """The boxes of the print that none of ``kept``, the boxes of the regions
+        of the page, covers by what is sent of each, being the lines of print and
+        any mark in a region of ``found`` that was dropped for its score; and
+        those of the dropped regions that are taken back, whose print is then not
+        among the boxes."""
         if not kept:  # A page with no region is judged as a whole.
             return [], []
         margin = self._config.recognition.crop_margin
         sent = [
             (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
-            for x0, y0, x1, y1 in (region.box for region in kept)
+            for x0, y0, x1, y1 in kept
         ]
+        pictures = frozenset[str]() if self._send_pictures else self._pictures
         low = low_scored(
-            found, page_image.image.size, self._config.layout, unsent=self._unsent()
+            found,
+            page_image.image.size,
+            self._config.layout,
+            unsent=pictures | self._without_a_kind(),
         )
         left = ink.print_outside(sent, claimed=[region.box for region in low])
         taken: list[Region] = []
@@ -736,25 +808,39 @@ class Pipeline:
         return left, taken
 
     def _cut(
-        self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
+        self,
+        page_image: PageImage,
+        regions: Sequence[Region],
+        judged: Sequence[Region],
+        ink: PageInk,
     ) -> list[_Cut]:
         mappings = self._config.layout.label_mappings
-        left, printed, pages, given_way = self._pictures_left(page_image, regions, ink)
-        unsent: frozenset[int] = frozenset() if self._send_pictures else left
+        pictures = self._pictures_left(page_image, judged, ink)
+        # Regions are told apart by their places in the reading order.
+        left_at = {judged[index].order for index in pictures.left}
+        printed_at = {judged[index].order for index in pictures.printed}
+        page_at = {judged[index].order for index in pictures.pages - pictures.figures}
+        sending = self._send_pictures
+        unsent = frozenset[int]() if sending else pictures.left
+        dropped = frozenset[int]() if sending else pictures.given_way
         cuts: list[_Cut] = []
         for index, region in enumerate(regions):
             if region.label is None:
                 raise ValueError("a region that was detected has a label")
-            if index in given_way:
+            if index in dropped:
                 continue
             mapping = mappings[region.label]
+            left_alone = region.order in left_at
+            order = region.order
+            if not sending:  # The regions are then those that were judged.
+                region = pictures.grown.get(index, region)
             reading = None
             if mapping.kind is not None and index not in unsent:
                 # The crop is not named, so that it is gone once it is prepared.
                 payload = self._recogniser.prepare(
                     crop_region(
                         page_image.image,
-                        region.box,
+                        region.extent,
                         margin=self._config.recognition.crop_margin,
                     )
                 )
@@ -765,27 +851,26 @@ class Pipeline:
                     mapping.element_type,
                     reading,
                     ink,
-                    for_page=region.label in self._pictures and index not in left,
-                    is_page=index in pages,
-                    printed=index in printed,
+                    for_page=region.label in self._pictures and not left_alone,
+                    is_page=order in page_at,
+                    printed=order in printed_at,
                 )
             )
         return cuts
 
     def _pictures_left(
         self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
-    ) -> tuple[frozenset[int], frozenset[int], frozenset[int], frozenset[int]]:
-        """By their places in ``regions``: the pictures the profile does not send
-        that are left unread, those of them that hold print nothing else reads,
-        the images that are read as the page, and the regions that give way to
-        those.
+    ) -> _Pictures:
+        """Which of the pictures among ``regions`` are left unread, and which are
+        read as the page.
 
         A picture the profile does not send is sent all the same where it is the
         page's content: where no region of the page's body would be read, or it
         covers ``_MOSTLY_THE_PAGE`` of it and what it holds would else be lost.
         An ``image`` that large is lost where most of the print in it lies in no
         region that is read. It is then read as the page: what was found inside
-        it gives way, so that no word comes twice. A chart or a seal that large,
+        it gives way, so that no word comes twice, but for a caption, and for what
+        it cannot grow to hold. A chart or a seal that large,
         which may hold a table worth keeping as one, is sent where nothing of the
         body is read inside it. None of this depends on the setting that sends
         every picture.
@@ -796,7 +881,7 @@ class Pipeline:
             if region.label in self._pictures
         }
         if not pictures:
-            return frozenset(), frozenset(), frozenset(), frozenset()
+            return _Pictures()
         mappings = self._config.layout.label_mappings
         containment = self._config.layout.containment
         read: dict[int, Box] = {}  # What is sent, whatever becomes of the pictures.
@@ -814,7 +899,9 @@ class Pipeline:
                 body.append(region.box)
         width, height = page_image.image.size
         pages: set[int] = set()
+        figures: set[int] = set()
         given_way: set[int] = set()
+        grown: dict[int, Region] = {}
         # The largest first, so that what it holds is gone before it is asked.
         for index, region in sorted(pictures.items(), key=lambda p: -area(p[1].box)):
             label = cast("str", region.label)
@@ -831,22 +918,59 @@ class Pipeline:
                 if ink.unread_share(region.box, read=others) <= 0.5:
                     continue
                 pages.add(index)
-                for other, found in enumerate(regions):
-                    if other != index and inside(found.box, region.box) >= containment:
+                if any(
+                    found.label in _CAPTION_LABELS
+                    and _captions(region.box, found.box, containment, height)
+                    for found in regions
+                ):
+                    figures.add(index)
+                inner = {
+                    other: found
+                    for other, found in enumerate(regions)
+                    if other != index
+                    and found.label not in _CAPTION_LABELS
+                    and inside(found.box, region.box) >= containment
+                }
+                grown[index], left_out = grown_to_hold(
+                    region,
+                    [
+                        found
+                        for found in inner.values()
+                        if mappings[cast("str", found.label)].kind is not None
+                    ],
+                    [regions[other] for other in read if other not in inner],
+                    containment,
+                )
+                for other, found in inner.items():
+                    if found not in left_out:
                         given_way.add(other)
                         read.pop(other, None)
-            elif any(inside(box, region.box) >= containment for box in body):
+                read[index] = grown[index].extent
+                continue
+            if any(inside(box, region.box) >= containment for box in body):
                 continue
             read[index] = region.box
         if not body:  # The pictures are all there is to read of the page.
-            return frozenset(), frozenset(), frozenset(pages), frozenset(given_way)
+            return _Pictures(
+                pages=frozenset(pages),
+                figures=frozenset(figures),
+                given_way=frozenset(given_way),
+                grown=grown,
+            )
         left = frozenset(pictures) - frozenset(read) - given_way
         printed = frozenset(
             index
             for index in left
             if ink.in_picture(pictures[index].box, without=list(read.values()))
         )
-        return left, printed, frozenset(pages), frozenset(given_way)
+        return _Pictures(
+            left,
+            printed,
+            frozenset(pages),
+            frozenset(figures),
+            frozenset(given_way),
+            grown,
+        )
 
     async def _read_and_tell(
         self,
@@ -914,8 +1038,9 @@ class Pipeline:
         element_type = None
         if isinstance(recognition, RecognisedText):
             if recognition.text.strip():
-                # The page's text, not a figure's lettering.
-                element_type = ElementType.OTHER if cut.is_page else None
+                if cut.is_page and _is_page_text(recognition.text):
+                    # The page's text, not a figure's lettering.
+                    element_type = ElementType.OTHER
             elif cut.for_page:
                 parse.tally.empty_pictures += 1
         return ReadRegion(
