@@ -17,6 +17,7 @@ import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from typing import Protocol, cast
 
 import anyio
@@ -27,9 +28,9 @@ Report = Callable[[float, float | None, str], Awaitable[None]]
 
 INSTALL = (
     "Reading on this computer needs the reader, which is not installed. Run:\n"
-    "  uv tool install --reinstall "
-    '"avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git'
-    '#subdirectory=clients/mcp" --with-executables-from avikala\n'
+    "  uv tool install --reinstall --python 3.12 "
+    f'"avikala-mcp[local]=={version("avikala-mcp")}" '
+    "--with-executables-from avikala\n"
     "  avikala setup\n"
     "then start this server again. If the avikala command is installed already, "
     "leave out --with-executables-from avikala. Or set AVIKALA_MCP_URL to a "

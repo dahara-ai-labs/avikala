@@ -41,10 +41,11 @@ def test_only_a_person_starts_it() -> None:
     assert list(_workflow()[True]) == ["workflow_dispatch"]
 
 
-def test_it_builds_only_from_a_release_tag_of_this_repository() -> None:
+def test_it_builds_only_from_a_release_tag() -> None:
     condition = _jobs()["build"]["if"]
 
-    assert "github.repository == 'daharalabs/avikala'" in condition
+    # A repository that does not publish fails, in a step, and is not skipped.
+    assert "github.repository" not in condition
     assert "github.ref_type == 'tag'" in condition
     assert "startsWith(github.ref_name, 'v')" in condition
     assert "||" not in condition
@@ -79,6 +80,27 @@ def _run_step(
 _BASH = pytest.mark.skipif(sys.platform == "win32", reason="the script is bash's")
 
 _BOTH = '["required_reviewers","branch_policy"]'
+
+
+@_BASH
+@pytest.mark.parametrize(
+    ("repository", "passes"),
+    [
+        ("daharalabs/avikala", True),
+        ("daharalabs/avikala-renamed", False),
+        ("someone/avikala", False),
+        ("", False),
+    ],
+)
+def test_another_repository_is_refused_with_an_error(
+    tmp_path: Path, repository: str, passes: bool
+) -> None:
+    done = _run_step("build", "publishes", tmp_path, GITHUB_REPOSITORY=repository)
+
+    assert (done.returncode == 0) == passes, done.stdout + done.stderr
+    if not passes:
+        assert "::error::" in done.stdout
+    assert _steps("build")[0]["name"] == "Require the repository that publishes"
 
 
 @_BASH

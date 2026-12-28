@@ -44,7 +44,7 @@ from library_support import read, taken
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, listening, nothing_listens, running
 
-SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+SAMPLES = Path(__file__).resolve().parents[2] / "src/avikala_app/samples"
 STATEMENT = (SAMPLES / "statement/document.pdf").read_bytes()
 
 _COMMAND = [sys.executable, STANDIN_READING]

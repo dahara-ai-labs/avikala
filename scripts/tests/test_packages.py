@@ -318,7 +318,7 @@ def test_the_pipeline_and_the_app_are_released_as_one(dist: Path) -> None:
     core = _metadata(dist, "avikala")
 
     assert _version("avikala") == _version("avikala-app")
-    assert core.get_all("Provides-Extra") == ["app"]
+    assert core.get_all("Provides-Extra") == ["app", "excel"]
     assert f"avikala-app=={_version('avikala-app')} ; extra == 'app'" in core.get_all(
         "Requires-Dist", []
     )

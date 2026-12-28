@@ -27,7 +27,8 @@ from avikala.local import engine as local_engine
 from avikala.local.pins import PINS
 from avikala.pipeline.profiles import load_profile
 
-SAMPLE = Path(__file__).resolve().parents[1] / "samples/statement/pages/1.json"
+APP = Path(__file__).resolve().parents[1]
+SAMPLE = APP / "src/avikala_app/samples/statement/pages/1.json"
 
 # It stands in for the engine of the default profile: it serves that model, is
 # asked in that profile's words and answers a table in its form.

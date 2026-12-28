@@ -1,8 +1,10 @@
-"""No file says to install this project by a bare package name.
+"""No file says to install this project by a bare package name, but the pages
+of the packages on the index.
 
-The project holds no name on a package index, so a line that installs one by
-name installs whatever somebody else has put there, or puts there later. Only
-the Git address may be shown, or a path in a checkout.
+Until a release is on the package index, a line that installs by name gets a
+pre-release, which holds the name and no more. So the repository's files show
+the Git address, or a path in a checkout. A package's readme is its page on the
+index, which is there only once that version is.
 """
 
 import re
@@ -31,6 +33,10 @@ _BY_NAME = re.compile(
     r"avikala(?:-(?:app|mcp|bench))?(?![\w/-])"
     r"(?!(?:\[[\w,.-]+\])?\s*@\s*(?:git\+|https:|file:))"
 )
+
+
+# The pages of the published packages (scripts/packages.py).
+_PAGES = ("core/README.md", "clients/app/README.md", "clients/mcp/README.md")
 
 
 def lines_installing_by_name(text: str) -> list[str]:
@@ -91,7 +97,12 @@ def test_no_tracked_file_installs_by_name() -> None:
     found: dict[str, list[str]] = {}
     for name in tracked:
         path = ROOT / name
-        if not name or path == Path(__file__).resolve() or not path.is_file():
+        if (
+            not name
+            or name in _PAGES
+            or path == Path(__file__).resolve()
+            or not path.is_file()
+        ):
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -114,6 +125,7 @@ _FROM_GIT = re.compile(r"uv tool install\b.*git\+.*")
         "README.md",
         "docs/pipeline.md",
         "docs/app.md",
+        "docs/mcp.md",
         ".github/workflows/ci.yml",
         "scripts/install_smoke.py",
     ],
@@ -123,3 +135,12 @@ def test_an_install_from_git_asks_for_the_tested_python(path: str) -> None:
 
     assert lines
     assert [line for line in lines if "--python 3.12" not in line] == []
+
+
+@pytest.mark.parametrize("page", _PAGES)
+def test_a_package_page_names_the_python(page: str) -> None:
+    text = (ROOT / page).read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if line.startswith("uv tool install")]
+
+    assert lines
+    assert all("--python 3.12" in line for line in lines)

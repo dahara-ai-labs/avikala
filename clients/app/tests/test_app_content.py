@@ -28,7 +28,7 @@ from avikala_app.shapes import MathRun, Page, TextBlock, TextRun
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
 
 GOLDEN = Path(__file__).resolve().parents[3] / "core" / "tests" / "golden"
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
 _NO_GRID = "This table cannot be read as a grid, so it is shown as it was read."
 

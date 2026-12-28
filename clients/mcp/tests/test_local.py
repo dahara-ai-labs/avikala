@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Awaitable, Callable
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -335,10 +336,11 @@ def test_without_the_reader_the_answer_is_the_install_command(
 
     assert answer.is_error
     [text] = texts(answer)
+    # From the package index, at the version that answers and no other.
     assert (
-        "uv tool install --reinstall "
-        '"avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git'
-        '#subdirectory=clients/mcp" --with-executables-from avikala'
+        "uv tool install --reinstall --python 3.12 "
+        f'"avikala-mcp[local]=={version("avikala-mcp")}" '
+        "--with-executables-from avikala"
     ) in text
     assert "avikala setup" in text
 

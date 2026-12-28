@@ -16,7 +16,7 @@ It needs a Mac with an Apple chip ([which machines](pipeline.md#where-it-runs)),
 ### Set it up
 
 ```sh
-uv tool install "avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala
+uv tool install --python 3.12 "avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala
 avikala setup
 ```
 

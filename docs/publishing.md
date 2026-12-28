@@ -4,9 +4,9 @@ Three packages are published, from one release tag and at one version:
 
 | Package | Folder | What it is |
 | --- | --- | --- |
-| `avikala` | [`core/`](https://github.com/daharalabs/avikala/tree/main/core/) | The [pipeline](pipeline.md) and its command. Its extra `app` brings the app. |
+| `avikala` | [`core/`](https://github.com/daharalabs/avikala/tree/main/core/) | The [pipeline](pipeline.md) and its command. Its extra `app` brings the app, and `excel` what writes an Excel file. |
 | `avikala-app` | [`clients/app/`](https://github.com/daharalabs/avikala/tree/main/clients/app/) | The [app](app.md), with the typefaces and the script it ships and their licences. |
-| `avikala-mcp` | [`clients/mcp/`](https://github.com/daharalabs/avikala/tree/main/clients/mcp/) | The [MCP tool](mcp.md), which does not depend on the pipeline. |
+| `avikala-mcp` | [`clients/mcp/`](https://github.com/daharalabs/avikala/tree/main/clients/mcp/) | The [MCP tool](mcp.md). Its extra `local` brings the pipeline, to read on this computer. |
 
 Every other member of the workspace keeps the classifier `Private :: Do Not Upload`, which PyPI refuses.
 
@@ -20,40 +20,55 @@ Publishing cannot be undone: PyPI never takes a file name again, even after it i
 
 The packages claim Python 3.12, the version that is tested. uv ignores the upper bound of that claim, so the install lines ask for it with `--python 3.12`.
 
-## Set up once
+## Upload by hand
 
-These are the repository owner's steps, before the first release.
+Version 0.7.0 is uploaded by hand, by the repository's owner, with an [API token](https://pypi.org/help/#apitoken). The workflow [below](#upload-with-the-workflow) is not set up yet.
 
-1. **A PyPI account.** [Register](https://pypi.org/account/register/), confirm the e-mail address, and turn on two-factor sign-in, which PyPI requires. Keep the recovery codes.
-2. **A pending publisher for each package.** On [Publishing](https://pypi.org/manage/account/publishing/) in the account's settings, under *Add a new pending publisher*, choose *GitHub*, fill in the row and press *Add*. Do this three times.
+From a clean checkout of the release's tag, with [uv](https://docs.astral.sh/uv/):
 
-    | PyPI Project Name | Owner | Repository name | Workflow name | Environment name |
+```sh
+uv run --locked python scripts/packages.py build dist
+uv run --locked python scripts/packages.py install dist
+uv run --locked python scripts/packages.py unpublished dist
+uv publish dist/*.whl dist/*.tar.gz
+```
+
+`uv publish` asks for a user name, which is `__token__`, and for the token, which it does not show. Type or paste the token there and nowhere else: not on a command line, which others on the computer can read, and not into a file. Remove the token at PyPI once the files are up.
+
+If the upload stops part way, run the last command again with the same files: PyPI accepts one that it holds already as done. Do not build again between the two, and keep `dist/` until all six files are up. A file uploaded by hand has no [attestation](https://docs.pypi.org/attestations/).
+
+## Upload with the workflow
+
+[`publish.yml`](https://github.com/daharalabs/avikala/blob/main/.github/workflows/publish.yml) uploads with [Trusted Publishing](https://docs.pypi.org/trusted-publishers/): GitHub tells PyPI which repository, workflow and environment is asking, and PyPI answers with a token that lasts minutes. No token is stored anywhere. Each file is published with an attestation of where it was built. Only a person starts it, and until what follows is set up, its `build` job stops.
+
+### Set up once
+
+These are the repository owner's steps.
+
+1. **A publisher on each of the three projects.** On PyPI, open the project, then *Manage* → *Publishing* → *Add a new publisher*, choose *GitHub* and fill in the row. Do this for all three.
+
+    | PyPI project | Owner | Repository name | Workflow name | Environment name |
     | --- | --- | --- | --- | --- |
     | `avikala` | `daharalabs` | `avikala` | `publish.yml` | `pypi-avikala` |
     | `avikala-app` | `daharalabs` | `avikala` | `publish.yml` | `pypi-avikala-app` |
     | `avikala-mcp` | `daharalabs` | `avikala` | `publish.yml` | `pypi-avikala-mcp` |
 
-    **A pending publisher does not reserve the name.** Until the first upload, anybody can register it, and the pending publisher is then void. PyPI takes one pending publisher for each repository, workflow and environment, which is why there are three environments, and at most three at a time for an account.
-
-3. **Three GitHub environments**, in the repository's *Settings* → *Environments* → *New environment*, named `pypi-avikala`, `pypi-avikala-app` and `pypi-avikala-mcp`. In each:
+2. **Three GitHub environments**, in the repository's *Settings* → *Environments* → *New environment*, named `pypi-avikala`, `pypi-avikala-app` and `pypi-avikala-mcp`. In each:
     - tick *Required reviewers* and add yourself; leave *Prevent self-review* unticked, or you cannot approve a run that you started;
     - untick *Allow administrators to bypass configured protection rules*;
     - under *Deployment branches and tags*, choose *Selected branches and tags*, then *Add deployment branch or tag rule*, with *Ref type* **Tag** and the pattern `v*`.
 
-Make them before the first run: GitHub creates an environment that a run names and that is not there, with no rules. The workflow's `build` job stops unless each of the three has a required reviewer and takes the tags `v*` and nothing else. The environments are what holds the upload back: the reviewer and the tag rule are enforced by GitHub, whatever a workflow file on some branch says.
+    Make them before the first run: GitHub creates an environment that a run names and that is not there, with no rules. The workflow's `build` job stops unless each of the three has a required reviewer and takes the tags `v*` and nothing else. The environments are what holds the upload back: the reviewer and the tag rule are enforced by GitHub, whatever a workflow file on some branch says.
 
-4. **A tag ruleset**, in *Settings* → *Rules* → *Rulesets* → *New ruleset* → *New tag ruleset*: target the tags `v*`, restrict creations, updates and deletions, and let only yourself bypass it. A tag can be put on any commit, and the run takes the workflow and its checks from that commit; the ruleset limits who can do that.
+3. **A tag ruleset**, in *Settings* → *Rules* → *Rulesets* → *New ruleset* → *New tag ruleset*: target the tags `v*`, restrict creations, updates and deletions, and let only yourself bypass it. A tag can be put on any commit, and the run takes the workflow and its checks from that commit; the ruleset limits who can do that.
 
-## Publish a release
+### Publish a release
 
-1. [Release as usual](https://github.com/daharalabs/avikala/blob/main/CONTRIBUTING.md#releases): the pull request that sets the version in every versioned file, the pins between `avikala` and `avikala-app` and both lock files; then the annotated tag, pushed.
-2. Before the first publication, see that `https://pypi.org/project/avikala/`, `.../avikala-app/` and `.../avikala-mcp/` still say *not found*.
-3. In *Actions* → *Publish to PyPI* → *Run workflow*, set *Use workflow from* to the **tag**, and run it. Or: `gh workflow run publish.yml --ref vX.Y.Z`.
-4. Wait for `build` and both `check` jobs. The three `publish` jobs then wait for approval, which cannot be taken back. Before approving, see that the run is of the tag you made and of the commit you tagged, that both `check` jobs are green and, for a first release, what the files of the run's `packages` artifact hold. Then choose *Review deployments*, tick all three environments and *Approve and deploy*. Approve all three or none.
-5. `avikala` uploads first; the other two wait until it is on PyPI. Then look at the three project pages, and in a clean place install `avikala[app]==X.Y.Z` as a uv tool with `--python 3.12`, and run `avikala --help`.
+1. [Release as usual](https://github.com/daharalabs/avikala/blob/main/CONTRIBUTING.md#releases): the pull request that sets the version in every versioned file, the pins between the three packages and both lock files; then the annotated tag, pushed.
+2. In *Actions* → *Publish to PyPI* → *Run workflow*, set *Use workflow from* to the **tag**, and run it. Or: `gh workflow run publish.yml --ref vX.Y.Z`.
+3. Wait for `build` and both `check` jobs. The three `publish` jobs then wait for approval, which cannot be taken back. Before approving, see that the run is of the tag you made and of the commit you tagged, that both `check` jobs are green and, for a first release, what the files of the run's `packages` artifact hold. Then choose *Review deployments*, tick all three environments and *Approve and deploy*. Approve all three or none.
+4. `avikala` uploads first; the other two wait until it is on PyPI. Then look at the three project pages, and in a clean place install `avikala[app]==X.Y.Z` as a uv tool with `--python 3.12`, and run `avikala --help`.
 
 The workflow runs as it is in the tagged commit, so only a tag made after the workflow was merged can be published.
 
 **If one upload fails** for a passing reason, choose *Re-run failed jobs* and approve again, at once: the packages that did upload may name one that is not there yet. That uses the files of this run, which GitHub keeps for 30 days. After that, run the workflow again from the same tag: it builds the same files, and PyPI accepts one it already holds as done. **If the failure needs a change** to the code or to the workflow, do not move the tag: yank what was uploaded and publish the next version.
-
-The upload uses [Trusted Publishing](https://docs.pypi.org/trusted-publishers/): GitHub tells PyPI which repository, workflow and environment is asking, and PyPI answers with a token that lasts minutes. No token is stored anywhere. Each file is published with an [attestation](https://docs.pypi.org/attestations/) of where it was built.

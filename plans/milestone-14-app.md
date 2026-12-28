@@ -331,7 +331,7 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 - `clients/app/src/avikala_app/`: one module for each concern, each with its own routes. `server.py`, `guards.py`, `processes.py` (14.2); `shapes.py`, `content.py`, `pictures.py`, `sources/opened.py`, `sources/recording.py` (14.3); `sources/library.py`, `keep.py` (14.5); `findings.py` (14.7); `corrections.py` (14.8); `downloads.py` (14.9); `search.py` (14.10). 14.6 extends `content.py`, which no task beside it touches.
 - `clients/app/src/avikala_app/web/`: `vendor/`, `tokens.css`, `shell.js`, `state.js`, `api.js` (14.2, 14.3), `fonts/` with their licences (14.2), and a folder for each part with its modules and its style file: `page/` and `text/` (14.3), `reading/` (14.5), `table/` and `formula/` (14.6), `marks/` (14.7), `corrections/` (14.8), `downloads/` (14.9), `search/` (14.10). The shell has a named place for each from 14.3 on.
 - `clients/app/PRODUCT.md` and `clients/app/DESIGN.md`: who the app is for, and the design as the owner answered it.
-- `clients/app/samples/` and `clients/app/scripts/make_samples.py`: our own documents and their recordings.
+- `clients/app/src/avikala_app/samples/` and `clients/app/scripts/make_samples.py`: our own documents and their recordings.
 - `core/src/avikala/pipeline/`: the observer (14.4), and the subcommand `app`. Nothing else changes there.
 - `docs/app.md`, new and in `mkdocs.yml`'s nav; `docs/adr/0012-the-app-has-a-local-server-of-its-own.md`.
 - `justfile`: `app-design` (14.1, gone in 14.3), `app`, `check-app`, `app-browsers`, `app-demo`. `.github/workflows/ci.yml`: the job `app`.

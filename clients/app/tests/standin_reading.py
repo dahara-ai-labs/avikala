@@ -36,7 +36,7 @@ from avikala_app import reading
 from avikala_app.processes import Say, telling
 
 MARK = b"\n%STANDIN:"
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
 
 def _report() -> ParseReport:

@@ -24,7 +24,7 @@ const said = (path) =>
 test("no text of the app or of a sample says that anything is correct", () => {
   const all = [
     ...files(join(APP, "src/avikala_app/web"), [".js", ".html", ".css"]),
-    ...files(join(APP, "samples"), [".json"]),
+    ...files(join(APP, "src/avikala_app/samples"), [".json"]),
     // Its strings are the reasons of the app's own checks.
     join(APP, "src/avikala_app/findings.py"),
   ];

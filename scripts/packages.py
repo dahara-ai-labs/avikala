@@ -59,7 +59,11 @@ LICENCE_FILES = ("LICENSE", "NOTICE")
 
 # What other people made and the app's wheel holds, by its folder under web/,
 # and its licence. The app's `license` expression names each.
-VENDORED = {"fonts": "OFL-1.1", "vendor/lit-html": "BSD-3-Clause"}
+VENDORED = {
+    "fonts": "OFL-1.1",
+    "vendor/lit-html": "BSD-3-Clause",
+    "vendor/temml": "MIT",
+}
 
 _FONTS = "web/fonts/"
 _SAMPLES = ROOT / "clients/app/src/avikala_app/samples"
@@ -85,22 +89,55 @@ DATA = {
     "avikala-app": frozenset(
         {
             "py.typed",
+            # The published shape of the corrections file, and an example.
+            "corrections.example.json",
+            "corrections.schema.json",
             "web/api.js",
             "web/dock.js",
             "web/favicon.svg",
+            "web/figure/figure.css",
+            "web/figure/figure.js",
+            "web/figure/words.js",
+            "web/formula/formula.css",
+            "web/formula/formula.js",
+            "web/formula/rules.js",
             "web/home.js",
             "web/index.html",
+            "web/marks/desk.js",
+            "web/marks/keys.js",
+            "web/marks/marks.css",
+            "web/marks/masthead.js",
+            "web/marks/model.js",
+            "web/marks/near.js",
+            "web/marks/one.css",
+            "web/marks/one.js",
+            "web/marks/overview.js",
+            "web/marks/where.js",
             "web/page/boxes.js",
             "web/page/page.css",
             "web/page/pictures.js",
             "web/page/ribbon.js",
             "web/places.js",
+            "web/reading/acts.js",
+            "web/reading/announce.js",
+            "web/reading/confirm.js",
+            "web/reading/follow.js",
+            "web/reading/intake.js",
+            "web/reading/panel.js",
+            "web/reading/reading.css",
+            "web/reading/take.js",
+            "web/reading/words.js",
             "web/shell.css",
             "web/shell.js",
             "web/signs.js",
             "web/state.js",
+            "web/table/grid.js",
+            "web/table/table.css",
+            "web/table/table.js",
             "web/text/controls.js",
+            "web/text/limits.js",
             "web/text/marked.js",
+            "web/text/scroll.js",
             "web/text/text.css",
             "web/text/text.js",
             "web/theme.js",
@@ -111,6 +148,9 @@ DATA = {
             "web/vendor/lit-html/LICENSE",
             "web/vendor/lit-html/lit-html.d.ts",
             "web/vendor/lit-html/lit-html.js",
+            "web/vendor/temml/LICENSE",
+            "web/vendor/temml/temml.d.mts",
+            "web/vendor/temml/temml.mjs",
             f"{_FONTS}LICENSE-Atkinson-Hyperlegible-Next.txt",
             f"{_FONTS}LICENSE-Redaction.txt",
             *(
@@ -571,6 +611,17 @@ def _check_mcp(programs: Path, env: Mapping[str, str], cwd: Path) -> None:
         server.kill()
 
 
+def _check_excel(programs: Path, env: Mapping[str, str], work: Path) -> None:
+    """A workbook written by the installed wheels, which the extra ``excel`` is
+    for, from the tables of one of the contract's example results."""
+    workbook = work / "tables.xlsx"
+    result = ROOT / "contracts/examples/valid/two-stage-pdf.json"
+    _run([programs / "avikala", "tables", result, "--tables", workbook], env, work)
+    with zipfile.ZipFile(workbook) as book:
+        sheets = [name for name in book.namelist() if name.startswith("xl/worksheets/")]
+    _require(bool(sheets), "avikala tables writes an Excel file")
+
+
 def _extras(wheel: Path) -> list[str]:
     files = _wheel(wheel)
     (path,) = [name for name in files if name.endswith(".dist-info/METADATA")]
@@ -587,12 +638,12 @@ def install(dist: Path) -> None:
         empty.mkdir()
         env = _clean_environment(work)
 
-        # The pipeline and, as its extra, the app. Each wheel of ours is named, so
-        # that none is taken from the index.
+        # The pipeline with its extras, the app being one. Each wheel of ours is
+        # named, so that none is taken from the index.
         programs = _environment(
             work,
             "pipeline",
-            [f"{wheels['avikala']}[app]", str(wheels["avikala-app"])],
+            [f"{wheels['avikala']}[app,excel]", str(wheels["avikala-app"])],
             {"avikala", "avikala-app"},
             env,
         )
@@ -604,6 +655,7 @@ def install(dist: Path) -> None:
         # A small document of the repository, read by a stand-in engine.
         print(_run([programs / "python", _READ_PAGE], with_path, empty), end="")
         _check_app(programs, with_path, empty)
+        _check_excel(programs, with_path, work)
 
         # The MCP tool alone, which brings no pipeline.
         programs = _environment(
