@@ -19,6 +19,7 @@ from playwright.sync_api import Page, expect
 
 from browser.conftest import RESULTS, Open, Tab
 from browser.viewer_support import screenshots, shoot
+from marks_support import finding, paragraph, recording, table
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, running
 
@@ -192,14 +193,16 @@ _AUDIT = """() => {
     + "path rect circle g defs pattern bdi strong code pre table caption thead tbody "
     + "tr th td math mi mo mn mtext ms mspace mrow mfrac msqrt mroot mstyle msub msup "
     + "msubsup munder mover munderover mmultiscripts mprescripts none mtable mtr mtd "
-    + "mpadded mphantom menclose semantics").split(" "));
+    + "mpadded mphantom menclose semantics dialog label kbd ol br").split(" "));
   const sheets = [...document.querySelectorAll("head link")];
   const found = [];
+  // The app's own links: back to the list, and to a view of the document.
+  const own = /^#(doc=[a-z-]+(&view=one)?(&at=\\d+\\.\\d+)?)?$/;
   for (const node of document.querySelectorAll("*")) {
     if (!tags.has(node.localName)) found.push(`element ${node.localName}`);
     if (node.localName === "script" && node.getAttribute("src") !== "shell.js")
       found.push("a script");
-    if (node.localName === "a" && !node.closest(".masthead"))
+    if (node.localName === "a" && !own.test(node.getAttribute("href")))
       found.push(`a link ${node.getAttribute("href")}`);
     for (const { name, value } of node.attributes) {
       const where = `${node.localName} ${name}=${value.slice(0, 80)}`;
@@ -207,7 +210,7 @@ _AUDIT = """() => {
       if (value.includes("zq7")) found.push(`document text in ${where}`);
       if (name === "id" && !/^hatch-\\d+$/.test(value)) found.push(where);
       if (name === "style" && value.includes("url(")) found.push(where);
-      if (name === "href" && !(value === "#" || sheets.includes(node)))
+      if (name === "href" && !(own.test(value) || sheets.includes(node)))
         found.push(where);
       if (name === "src" && !(value === "shell.js" || value.startsWith("blob:")))
         found.push(where);
@@ -504,3 +507,68 @@ def test_nesting_past_what_is_drawn_is_said(
             expect(found.locator(".why")).to_contain_text(said)
             expect(found.locator(".source, pre.formula")).to_have_text(latex)
         _assert_nothing_came_of_it(tab, app)
+
+
+def _hostile_marks(folder: Path) -> Path:
+    """A recording whose findings and checks hold every hostile text: in a
+    reason, in what was found and expected, in a check's name and why, and in the
+    words that name a row."""
+    elements = [paragraph("p1-0", 0, blocks=[])]
+    cells = [{"row": 1, "column": 1, "text": "zq7", "header": True}]
+    found = [finding("page", "doubtful", reason=_TEXTS[0])]
+    for at, text in enumerate(_TEXTS):
+        cells.append({"row": at + 2, "column": 1, "text": text})
+        found.append(
+            finding(
+                f"f{at}",
+                "does_not_add_up",
+                element="p1-1",
+                block=1,
+                rows=[at + 2],
+                columns=[1],
+                reason=text,
+                found=text,
+                expected=text,
+            )
+        )
+    hostile_table = table("p1-1")
+    hostile_table["blocks"][0]["table"] = {
+        "rows": len(_TEXTS) + 1,
+        "columns": 1,
+        "header_rows": 1,
+        "cells": cells,
+    }
+    missed = [
+        {"id": "x", "name": text, "state": "could_not_run", "why": text}
+        for text in _TEXTS
+    ]
+    return recording(folder, [([*elements, hostile_table], found)], missed)
+
+
+def test_every_hostile_string_of_a_mark_is_shown_as_text(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(samples=_hostile_marks(tmp_path)) as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=written")
+        expect(page.locator(".part").first).to_be_visible()
+        total = len(_TEXTS) + 1
+        for at in range(total):
+            page.keyboard.press("j")
+            expect(page.locator(".dock .walk .at")).to_have_text(f"{at + 1} of {total}")
+            text = _TEXTS[max(0, at - 1)]
+            expect(page.locator(".dock .reason")).to_have_text(_readable(text))
+            _assert_nothing_came_of_it(tab, app)
+        page.keyboard.press("o")
+        panel = page.get_by_role("region", name="What was found")
+        said = panel.text_content() or ""
+        for text in _TEXTS:
+            assert _readable(text) in said, text
+        _assert_nothing_came_of_it(tab, app)
+        page.keyboard.press("Escape")
+        page.keyboard.press("v")
+        for _ in range(total):
+            expect(page.locator(".stage .why")).to_be_visible()
+            _assert_nothing_came_of_it(tab, app)
+            page.keyboard.press("j")

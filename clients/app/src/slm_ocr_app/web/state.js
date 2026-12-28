@@ -1,6 +1,8 @@
 // What the page knows, and what the app says for it. Nothing here touches the page,
 // so that it can be tested by itself.
 
+import { needing, summary } from "./marks/model.js";
+
 /**
  * `GET /api/engine`: where the engine is, said without asking it.
  *
@@ -261,46 +263,90 @@ export const places = (counts) =>
 /** @param {string} name */
 const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
 
+/** The checks that could not run, or did not look at all they should have, each
+ * with why. @param {Check[]} checks */
+export const unchecked = (checks) => checks.filter((check) => check.state !== "done");
+
+/** Each of them as a sentence or two. @param {Check[]} missed */
+const notLooked = (missed) =>
+  missed.map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+
+/** What is said instead, with nothing found yet, of one not read to its end.
+ * @type {Record<Exclude<import("./types.js").DocumentState, "finished">, string>} */
+const UNENDED = {
+  waiting: "Not read yet",
+  opening: "Not read yet",
+  reading: "Still reading",
+  stopped: "Reading was stopped",
+  failed: "Not read to its end",
+};
+
 /**
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
- * Never that anything is correct.
+ * Never that anything is correct, and that no problem was found only of a document
+ * that was read to its end.
  *
- * @param {{ findings: Counts, checks: Check[] }} document
+ * @param {{ state: import("./types.js").DocumentState, findings: Counts,
+ *   checks: Check[] }} document
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
- *   part to show first.
+ *   place to show first.
  */
-export function verdict({ findings, checks }) {
-  const first = findings.failed > 0;
+export function verdict({ state, findings, checks }) {
   const count = places(findings);
-  if (count > findings.failed) {
-    const head = `${inWords(count)} ${count === 1 ? "place needs" : "places need"} a look`;
-    const text =
-      "This version of the app does not yet draw the marks on sums and doubtful places.";
-    return { head, text, first };
-  }
+  const missed = unchecked(checks);
+  const unjudged = findings.could_not_be_judged;
+  const judged = unjudged
+    ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged.`
+    : "";
+  const short =
+    state === "finished"
+      ? ""
+      : state === "waiting" || state === "opening"
+        ? "Nothing has been read to its end yet."
+        : "The document has not been read to its end.";
+  const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
   if (count > 0) {
-    const head = `${inWords(count)} ${count === 1 ? "part was" : "parts were"} not read`;
-    const text = `${count === 1 ? "Look at it" : "Look at them"} on the page.`;
-    return { head, text, first };
+    const head = needing(count, findings.failed, inWords(count));
+    // Where none of them was read, the headline has said so.
+    const told = count === findings.failed ? "" : `${summary(findings)}.`;
+    const not = missed.length
+      ? `Not everything was checked: ${notLooked(missed).join(" ")}`
+      : "";
+    return { head, text: join(short, not, told, judged), first: true };
   }
   const done = checks.filter((check) => check.state === "done");
-  const missed = checks.filter((check) => check.state !== "done");
-  const looked = `What was checked: ${done.map((check) => lower(check.name)).join("; ")}.`;
+  const looked = done.length
+    ? `What was checked: ${done.map((check) => lower(check.name)).join("; ")}.`
+    : "";
   if (missed.length) {
-    const not = missed.map(
-      (check) => `Not checked: ${lower(check.name)}. ${check.why ?? ""}`,
-    );
+    const not = notLooked(missed).map((said) => `Not checked: ${said}`);
     return {
       head: "Not everything was checked",
-      text: `${looked} ${not.join(" ")}`,
-      first,
+      text: join(short, ...not, judged, looked),
+      first: false,
+    };
+  }
+  // A place that could not be judged is as open as a check that did not run.
+  if (unjudged) {
+    const them = unjudged === 1 ? "it" : "them";
+    return {
+      head: `${inWords(unjudged)} ${unjudged === 1 ? "place" : "places"} could not be judged`,
+      text: join(short, `Nothing is claimed about ${them}.`, looked),
+      first: false,
+    };
+  }
+  if (state !== "finished") {
+    return {
+      head: UNENDED[state],
+      text: join(short, "What was not read was not checked."),
+      first: false,
     };
   }
   return {
     head: "No problem found",
-    text: `${looked} A mistake that these checks cannot see is still possible.`,
-    first,
+    text: join(looked, "A mistake that these checks cannot see is still possible."),
+    first: false,
   };
 }
 
@@ -308,33 +354,39 @@ export function verdict({ findings, checks }) {
  * Where a document of the list stands, in a few words.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[], pages: number, pages_read?: number,
- *   pages_in_part?: number }} listed
+ *   checks: Check[], pages?: number, pages_read?: number,
+ *   pages_in_part?: number }} listed Its pages where it is read here.
  */
 export function listedWords(listed) {
-  const { pages, pages_read: read = 0, pages_in_part: part = 0 } = listed;
+  const { state, pages = 0, pages_read: read = 0, pages_in_part: part = 0 } = listed;
+  if (state === "opening") return "Opening";
+  if (state === "waiting") return "Waiting for its turn";
   const noun = pages === 1 ? "page" : "pages";
   let of = `${read} of ${pages} ${noun} read`;
   if (part) {
     of = pages === 1 ? "part of 1 page read" : `${of}, ${part} in part`;
   }
-  switch (listed.state) {
-    case "failed":
-      return pages ? `The reading stopped, ${of}` : "Not opened";
-    case "opening":
-      return "Opening";
-    case "waiting":
-      return "Waiting for its turn";
-    case "reading":
-      return `Being read, ${read} of ${pages} ${noun}`;
-    case "stopped":
-      return `Stopped, ${of}`;
+  // How far it came, of one that was not read to its end.
+  let came = "";
+  if (state === "failed") {
+    if (!pages) return "Not opened";
+    came = `The reading stopped, ${of}`;
   }
+  if (state === "reading")
+    came = pages ? `Being read, ${read} of ${pages} ${noun}` : "Reading";
+  if (state === "stopped") came = pages ? `Stopped, ${of}` : UNENDED.stopped;
   const count = places(listed.findings);
-  if (count) return `${count} ${count === 1 ? "place needs" : "places need"} a look`;
-  return listed.checks.some((check) => check.state !== "done")
-    ? "Not everything was checked"
-    : "No problem found";
+  const unjudged = listed.findings.could_not_be_judged;
+  // Everything that is left open, so that "No problem found" stands only alone.
+  const open = [
+    came,
+    count ? needing(count, listed.findings.failed) : "",
+    unchecked(listed.checks).length ? "Not everything was checked" : "",
+    unjudged
+      ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
+      : "",
+  ].filter(Boolean);
+  return open.join(". ") || "No problem found";
 }
 
 /** @param {string} name */

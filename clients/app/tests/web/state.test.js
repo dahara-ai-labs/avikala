@@ -198,7 +198,7 @@ test("each headline reads as words, however it is broken into lines", () => {
 });
 
 const NONE = { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 };
-const READ = { id: "reading", name: "Every part was read", state: "done" };
+const READ = { id: "reading", name: "Every part found was read", state: "done" };
 const NOT_RUN = {
   id: "tables",
   name: "Shape and stated totals of tables",
@@ -216,7 +216,7 @@ test("with nothing found it says so, and what was checked", () => {
   assert.equal(head, "No problem found");
   assert.equal(
     text,
-    "What was checked: every part was read. A mistake that these checks cannot see is still possible.",
+    "What was checked: every part found was read. A mistake that these checks cannot see is still possible.",
   );
   assert.equal(first, false);
 });
@@ -227,26 +227,49 @@ test("where a check could not run, that is said first", () => {
   assert.equal(head, "Not everything was checked");
   assert.equal(
     text,
-    "What was checked: every part was read. Not checked: shape and stated totals of tables. The page was read whole.",
+    "Not checked: shape and stated totals of tables. The page was read whole. What was checked: every part found was read.",
   );
 });
 
-test("parts that were not read are counted in words", () => {
-  assert.equal(verdict(read({ failed: 1 })).head, "One part was not read");
-  const three = verdict(read({ failed: 3 }));
-  assert.equal(three.head, "Three parts were not read");
-  assert.equal(three.first, true);
+test("places to look at are counted in words, and told by kind", () => {
+  const one = verdict(read({ doubtful: 1 }));
+  assert.equal(one.head, "One place needs a look");
+  assert.equal(one.text, "1 doubtful.");
+  assert.equal(one.first, true);
+
+  const four = verdict(read({ failed: 1, doubtful: 1, does_not_add_up: 2 }));
+  assert.equal(four.head, "Four places need a look");
+  assert.equal(four.text, "1 not read, 2 that do not add up, 1 doubtful.");
 });
 
-test("what could not be judged is not counted as a place to look at", () => {
-  assert.equal(verdict(read({ could_not_be_judged: 2 })).head, "No problem found");
+test("where all that was found was not read, that is what is said", () => {
+  const two = verdict(read({ failed: 2, could_not_be_judged: 1 }));
+  assert.equal(two.head, "Two places were not read");
+  assert.equal(two.text, "1 place could not be judged.");
+  assert.equal(two.first, true);
 });
 
-test("marks that are not drawn yet are counted and said to be so", () => {
-  const found = verdict(read({ failed: 1, doubtful: 1, does_not_add_up: 2 }));
+test("with places to look at, a check that could not run is still said first", () => {
+  const found = verdict(read({ doubtful: 2 }, [READ, NOT_RUN]));
 
-  assert.equal(found.head, "Four places need a look");
-  assert.match(found.text, /not yet/);
+  assert.equal(found.head, "Two places need a look");
+  assert.equal(
+    found.text,
+    "Not everything was checked: shape and stated totals of tables. The page was read whole. 2 doubtful.",
+  );
+});
+
+test("what could not be judged is said, and is not counted as a place to look at", () => {
+  const found = verdict(read({ could_not_be_judged: 2 }));
+  assert.equal(found.head, "Two places could not be judged");
+  assert.equal(
+    found.text,
+    "Nothing is claimed about them. What was checked: every part found was read.",
+  );
+  assert.equal(found.first, false);
+
+  const marked = verdict(read({ doubtful: 1, could_not_be_judged: 1 }));
+  assert.equal(marked.text, "1 doubtful. 1 place could not be judged.");
 });
 
 test("a document of the list says where it stands", () => {
@@ -263,8 +286,12 @@ test("a document of the list says where it stands", () => {
     "Not everything was checked",
   );
   assert.equal(
-    listedWords(listed({ findings: { ...NONE, failed: 1 } })),
+    listedWords(listed({ findings: { ...NONE, doubtful: 1 } })),
     "1 place needs a look",
+  );
+  assert.equal(
+    listedWords(listed({ findings: { ...NONE, failed: 2 } })),
+    "2 places were not read",
   );
   assert.equal(listedWords(listed({ state: "failed" })), "Not opened");
   assert.equal(listedWords(listed({ state: "opening" })), "Opening");
@@ -306,3 +333,97 @@ test("a server that is gone is to be started as the page was told", () => {
 
   assert.match(cover.lead, /Run uv run slm-ocr app again/);
 });
+
+// What was not looked at, or could not be judged, is said wherever what was found
+// is: each case is what was found, whether a check did not run, how many places
+// could not be judged, and, where the document was not read to its end, how far it
+// came.
+const CASES = [
+  // found, missed, unjudged, the headline, the list of documents, the state
+  [{}, false, 0, "No problem found", "No problem found"],
+  [{}, true, 0, "Not everything was checked", "Not everything was checked"],
+  [{}, false, 1, "One place could not be judged", "1 place could not be judged"],
+  [{}, false, 3, "Three places could not be judged", "3 places could not be judged"],
+  [
+    {},
+    true,
+    2,
+    "Not everything was checked",
+    "Not everything was checked. 2 places could not be judged",
+  ],
+  [{ doubtful: 1 }, false, 0, "One place needs a look", "1 place needs a look"],
+  [
+    { doubtful: 1 },
+    true,
+    0,
+    "One place needs a look",
+    "1 place needs a look. Not everything was checked",
+  ],
+  [
+    { doubtful: 2 },
+    false,
+    1,
+    "Two places need a look",
+    "2 places need a look. 1 place could not be judged",
+  ],
+  [
+    { failed: 2 },
+    true,
+    1,
+    "Two places were not read",
+    "2 places were not read. Not everything was checked. 1 place could not be judged",
+  ],
+  [{}, false, 0, "Not read yet", "Waiting for its turn", "waiting"],
+  [{}, false, 0, "Not read yet", "Opening", "opening"],
+  [{}, false, 0, "Still reading", "Reading", "reading"],
+  [{}, false, 0, "Reading was stopped", "Reading was stopped", "stopped"],
+  [{}, false, 0, "Not read to its end", "Not opened", "failed"],
+  [
+    { doubtful: 1 },
+    false,
+    0,
+    "One place needs a look",
+    "Reading. 1 place needs a look",
+    "reading",
+  ],
+  [
+    {},
+    true,
+    0,
+    "Not everything was checked",
+    "Reading was stopped. Not everything was checked",
+    "stopped",
+  ],
+  [
+    {},
+    false,
+    1,
+    "One place could not be judged",
+    "Reading. 1 place could not be judged",
+    "reading",
+  ],
+];
+
+for (const [found, missed, unjudged, head, listed, state = "finished"] of CASES) {
+  const said = `${JSON.stringify(found)}, missed ${missed}, unjudged ${unjudged}, ${state}`;
+  test(`what is said of ${said}`, () => {
+    const findings = { ...NONE, ...found, could_not_be_judged: unjudged };
+    const checks = missed ? [READ, NOT_RUN] : [READ];
+    const whole = verdict({ state, findings, checks });
+    const short = listedWords({ state, findings, checks });
+
+    assert.equal(whole.head, head);
+    assert.equal(short, listed);
+    const all = `${whole.head}. ${whole.text}`;
+    assert.equal(/not everything was checked/i.test(all), missed, all);
+    if (missed) assert.match(all, /shape and stated totals of tables/);
+    assert.equal(/could not be judged/.test(all), unjudged > 0, all);
+    // A document that was not read to its end is said to be so.
+    const ended = state === "finished";
+    assert.equal(/read to its end/.test(all), !ended, all);
+    // It stands alone only where nothing is left open.
+    const clear = ended && !Object.keys(found).length && !missed && !unjudged;
+    assert.equal(all.includes("No problem found"), clear, all);
+    assert.equal(short === "No problem found", clear);
+  });
+}

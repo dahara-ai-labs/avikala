@@ -81,7 +81,7 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     }
     assert page_states(found) == ["done", "done"]
     assert found["findings"]["failed"] == 1  # The stand-in cuts off one answer.
-    assert [check["state"] for check in found["checks"]] == ["done"]
+    assert [check["state"] for check in found["checks"]] == ["done", "done"]
     assert "sent_to" not in found
     statuses = [element["status"] for part in elements for element in part]
     assert statuses.count("failed") == 1
@@ -374,7 +374,7 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
     assert stopped["stopped_by"] == "person"
     assert page_states(stopped)[0] == "done"
     assert page_states(stopped)[2] == "failed"  # Not read, and not to be.
-    assert [check["state"] for check in stopped["checks"]] == ["could_not_run"]
+    assert {check["state"] for check in stopped["checks"]} == {"could_not_run"}
     assert f"{entry['pages_read']} of 3 pages" in stopped["checks"][0]["why"]
     assert any(element["blocks"] for element in first)
     assert sent_later == sent
@@ -424,7 +424,7 @@ def test_stopping_in_the_middle_of_a_page_says_what_was_read(tmp_path: Path) -> 
         assert found["parts_not_read"] == len(waiting)
         assert found["findings"]["failed"] == 0
         assert (listing["pages_read"], listing["pages_in_part"]) == (0, 1)
-        [check] = found["checks"]
+        check = found["checks"][0]
         assert check["why"] == (
             "The reading did not finish: 0 of 1 page was read whole, and 1 in part."
         )
@@ -467,7 +467,7 @@ def test_ending_the_app_mid_way_loses_no_page_read(tmp_path: Path) -> None:
     assert found["state"] == "stopped"
     assert found["stopped_by"] == "app"
     assert page_states(found)[0] == "done"
-    assert after == before
+    assert after["elements"] == before["elements"]
     assert queued["state"] == "stopped"
     assert queued["stopped_by"] == "app"
     assert again["state"] == "finished"
@@ -584,7 +584,7 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
     assert "read the document again" in found["error"]["message"]
     assert sorted(set(page_states(found))) == ["done", "failed"]
     assert sum(bool(element["blocks"]) for part in pages for element in part) >= 29
-    assert [check["state"] for check in found["checks"]] == ["could_not_run"]
+    assert {check["state"] for check in found["checks"]} == {"could_not_run"}
     # What was on its way did not fail of its own: it was not read.
     parts = [element for part in pages for element in part]
     assert {element["status"] for element in parts} == {"succeeded", "waiting"}

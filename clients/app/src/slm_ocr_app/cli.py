@@ -98,7 +98,9 @@ def _parser() -> argparse.ArgumentParser:
         "beside that result instead. The app is served to this computer alone, and "
         "nothing of a document goes anywhere but to the engine.",
         epilog=f"The engine's headers are read from {HEADERS_VARIABLE}, as "
-        "`slm-ocr parse` reads them.",
+        "`slm-ocr parse` reads them. Documents, what was read of them and "
+        f"corrections are kept under {keep.FOLDER_VARIABLE}, or else "
+        "~/.local/share/slm-ocr/app.",
         allow_abbrev=False,
     )
     parser.add_argument(

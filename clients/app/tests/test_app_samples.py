@@ -251,6 +251,11 @@ def test_no_sample_lies_outside_the_app_s_folder() -> None:
     assert Path(__file__).resolve().parents[1] / "samples" == SAMPLES
 
 
+def test_the_statement_says_where_a_row_may_be_missing() -> None:
+    page = json.loads((SAMPLES / "statement" / "pages" / "2.json").read_text("utf-8"))
+    assert [one.get("missing_above") for one in page["findings"]] == [True, None]
+
+
 @pytest.mark.parametrize(
     "cell", [{"header": False}, {"row_span": 1}, {"column_span": 1}]
 )

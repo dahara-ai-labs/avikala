@@ -87,6 +87,9 @@ def _check_label(label: str) -> None:
         raise ValueError(f"{label!r} is not a layout label")
 
 
+Box = tuple[float, float, float, float]
+
+
 @dataclass(frozen=True, kw_only=True)
 class Region:
     """An area of a page image, or the whole of it."""
@@ -96,7 +99,7 @@ class Region:
     ``LayoutConfig.label_mappings``; ``None`` for a whole page, which no layout
     detection labelled."""
 
-    box: tuple[float, float, float, float]
+    box: Box
     """``(x0, y0, x1, y1)`` in the page image's pixels, origin top left. As a
     detector returns it, it can reach past the page or be empty."""
 
@@ -106,6 +109,21 @@ class Region:
     order: int
     """The position in the page's reading order, lower first. No two regions of
     a page share one; positions need not be consecutive."""
+
+    taken: tuple[Box, ...] = ()
+    """The boxes of the regions that gave way to this picture and stick out of
+    it, which it is cropped to hold as well."""
+
+    @property
+    def extent(self) -> Box:
+        """The box that holds this one and all it has ``taken``."""
+        boxes = (self.box, *self.taken)
+        return (
+            min(box[0] for box in boxes),
+            min(box[1] for box in boxes),
+            max(box[2] for box in boxes),
+            max(box[3] for box in boxes),
+        )
 
     def __post_init__(self) -> None:
         if self.label is not None:
@@ -185,8 +203,6 @@ class LayoutConfig(ConfigModel):
         return thresholds
 
 
-Box = tuple[float, float, float, float]
-
 # Not dropped for lying inside another box: a picture, a chart or a seal is read
 # apart from the text around it.
 _FIGURES = frozenset({"image", "chart", "seal"})
@@ -227,8 +243,9 @@ def postprocess(
     found = _without_duplicates(found, config, unsent)
     found = _without_listed_references(found, config.reference_containment, unsent)
     found = _without_page_sized_images(found, width, height, config, unsent)
-    found = _without_contained(found, config.containment, unsent)
-    return sorted(found, key=lambda region: region.order)
+    kept = _without_contained(found, config.containment, unsent)
+    kept = _with_what_pictures_took(found, kept, config.containment, unsent)
+    return sorted(kept, key=lambda region: region.order)
 
 
 def _score(region: Region) -> float:
@@ -356,6 +373,90 @@ def _without_contained(
             return kept
         # It takes nothing with it, so what was dropped for it is judged again.
         given_way += within
+
+
+def _with_what_pictures_took(
+    found: list[Region],
+    kept: list[Region],
+    containment: float,
+    unsent: frozenset[str],
+) -> list[Region]:
+    """``kept`` with each picture that is sent grown to hold what gave way to it,
+    and with what it cannot grow to hold put back."""
+    given_way = [r for r in found if r not in kept and r.label not in unsent]
+    result: list[Region] = []
+    put_back: list[Region] = []
+    for region in kept:
+        if region.label in _FIGURES and region.label not in unsent:
+            region, left_out = grown_to_hold(
+                region,
+                [r for r in given_way if inside(r.box, region.box) >= containment],
+                [
+                    other
+                    for other in (*kept, *put_back)
+                    if other is not region and other.label not in unsent
+                ],
+                containment,
+            )
+            put_back += left_out
+        result.append(region)
+    return result + put_back
+
+
+def grown_to_hold(
+    picture: Region,
+    given_way: Sequence[Region],
+    read: Sequence[Region],
+    containment: float,
+) -> tuple[Region, list[Region]]:
+    """``picture`` with what gave way to it and sticks out of it ``taken``, and
+    those it cannot take, which are to be read on their own after all.
+
+    ``read`` are the regions that are read on their own. The picture grows to the
+    smallest rectangle around it and what it takes, only where the part added to
+    it reaches into none of them, nor into one it has had to leave out.
+    """
+    sticking = _outermost(
+        [
+            region
+            for region in given_way
+            if inside(region.box, picture.box) < 1
+            # One that a text region holds is read with that.
+            and not any(
+                other.label not in _FIGURES
+                and inside(region.box, other.box) >= containment
+                for other in read
+            )
+        ],
+        containment,
+        frozenset(),
+    )
+    left_out: list[Region] = []
+    while True:
+        extent = picture.box
+        taken: list[Box] = []
+        before = len(left_out)
+        for region in sorted(sticking, key=lambda r: r.order):
+            if region in left_out:
+                continue
+            x0, y0, x1, y1 = region.box
+            grown = (
+                min(extent[0], x0),
+                min(extent[1], y0),
+                max(extent[2], x1),
+                max(extent[3], y1),
+            )
+            if any(
+                _intersection(other.box, grown) > _intersection(other.box, picture.box)
+                for other in (*read, *left_out)
+            ):
+                left_out.append(region)
+            else:
+                extent = grown
+                taken.append(region.box)
+        # One left out late may lie where an earlier one made the picture grow.
+        if len(left_out) == before:
+            return replace(picture, taken=tuple(taken)), left_out
 
 
 def _outermost(

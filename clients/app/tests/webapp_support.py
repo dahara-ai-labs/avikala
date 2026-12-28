@@ -24,10 +24,11 @@ import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
 from slm_ocr.local.engine import Local
-from slm_ocr_app import reading, server
+from slm_ocr_app import findings, reading, server
 from slm_ocr_app.engine import EngineAddress, read_settings
 from slm_ocr_app.sources.library import Limits
 from slm_ocr_app.sources.opened import Files
+from slm_ocr_app.sources.recording import SAMPLES
 from standin_engine import MODEL
 
 _LIMITS = Limits()
@@ -116,6 +117,9 @@ def running(
     limits: Limits = _LIMITS,
     say: Callable[[str], None] = lambda line: None,
     local: Local | None = None,
+    checks: findings.Checks | None = None,
+    check_time_limit: float = findings.TIME_LIMIT,
+    samples: Path | None = None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
     given. It keeps what it takes in under ``folder``, or in a folder that is
@@ -143,6 +147,9 @@ def running(
         opened=None if opened is None else Files(*opened),
         say=say,
         local=local,
+        checks=checks,
+        check_time_limit=check_time_limit,
+        samples=samples or SAMPLES,
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []

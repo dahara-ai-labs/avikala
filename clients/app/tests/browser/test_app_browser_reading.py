@@ -47,7 +47,7 @@ STATEMENT = (SAMPLES / "statement/document.pdf").read_bytes()
 
 _COMMAND = [sys.executable, STANDIN_READING]
 # The statement has one part that could not be read; the written scripts, none.
-READ = "One part was not read"
+READ = "One place was not read"
 SOUND = "No problem found"
 
 
@@ -177,7 +177,9 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         expect(dock_heading(page)).to_have_text(READ)
         expect(page.get_by_role("progressbar")).to_have_count(0)
         expect(page.locator(".progress")).to_have_count(0)
-        expect(page.locator("[aria-live]")).to_contain_text("Read to the end")
+        # The marks have a region of their own, which says nothing of the reading.
+        said = page.locator("[aria-live]").filter(has_text="Read to the end")
+        expect(said).to_have_count(1)
         assert_no_finding_of_axe(tab)
         shoot(tab, screenshots(browser_name, "read-1440-light"))
 
@@ -315,7 +317,7 @@ def test_a_page_loaded_again_in_the_middle_shows_the_same(
         other = open_tab()
         again = home(other, app)
         expect(again.get_by_role("region", name="Your documents")).to_contain_text(
-            "1 place needs a look"
+            "1 place was not read"
         )
 
 
@@ -943,7 +945,7 @@ def test_the_list_stays_while_the_app_does_not_answer(
         gate.touch()
 
         expect(page.get_by_text("The app does not answer.")).to_have_count(0)
-        expect(kept).to_contain_text("1 place needs a look")
+        expect(kept).to_contain_text("1 place was not read")
 
 
 def test_opening_a_document_or_a_sample_asks_an_engine_elsewhere_nothing(
@@ -1087,4 +1089,92 @@ def test_the_view_says_that_the_engine_is_starting(
                 expect(dock_heading(page)).to_have_text("The engine did not start")
                 expect(page.locator(".dock")).to_contain_text("Read the document again")
                 expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+    assert tab.errors == []
+
+
+def test_both_views_follow_a_reading_and_the_marks_come_at_its_end(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab(height=600)
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        step(gate, steps_of(1)[0])
+        one = page.locator(".one-view")
+        masthead = page.locator(".masthead")
+        found = page.locator(".masthead .status")
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+
+        # One at a time while it is read: how the reading stands, and no mark.
+        page.keyboard.press("v")
+        expect(one).to_be_visible()
+        expect(one.get_by_role("heading")).to_have_text("Reading page 1 of 3")
+        expect(masthead.get_by_role("button", name="Stop")).to_be_visible()
+        expect(found).to_have_count(0)
+        # The letters do nothing where there is no mark, and take nothing away.
+        for key in ("j", "k", "z"):
+            page.keyboard.press(key)
+        expect(one.get_by_role("heading")).to_have_text("Reading page 1 of 3")
+        masthead.get_by_role("button", name="Stop").click()
+
+        # Stopped with nothing read: still no mark, and nothing is said of it.
+        expect(one.get_by_role("heading")).to_have_text("You stopped the reading")
+        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+        expect(found).to_have_count(0)
+        expect(page.locator("body")).not_to_contain_text("No problem found")
+        shoot(tab, screenshots(browser_name, "one-stopped-1440-light"))
+        # A letter pressed on a button, or behind a question, does not act.
+        one.get_by_role("button", name="Delete").click()
+        asked = page.get_by_role("dialog")
+        expect(asked).to_be_visible()
+        page.keyboard.press("v")
+        expect(asked).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(asked).to_be_hidden()
+        expect(one).to_be_visible()
+
+        # Read again, to its end: the marks come, and it goes to the first.
+        one.get_by_role("button", name="Read it again").click()
+        expect(one.get_by_role("heading")).to_have_text("Reading page 1 of 3")
+        gate.touch()
+        expect(found).to_be_visible()
+        expect(one.locator(".why")).to_contain_text("could not be read")
+        expect(one).not_to_contain_text("You can look at each page")
+        shoot(tab, screenshots(browser_name, "one-read-1440-light"))
+        page.keyboard.press("v")
+        expect(page.locator(".one-view .why")).to_be_hidden()
+    assert tab.errors == []
+
+
+def test_marks_arrive_without_moving_what_is_looked_at(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab(height=500)
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        step(gate, *range(1, steps_of(2)[1] + 1))
+        expect(dock_heading(page)).to_have_text("Reading page 3 of 3")
+        page.mouse.move(1000, 200)
+        page.mouse.wheel(0, 500)
+        page.wait_for_function("() => document.querySelector('.texts').scrollTop > 300")
+        top = """() => {
+          const pane = document.querySelector('.texts').getBoundingClientRect().top;
+          const found = [...document.querySelectorAll('.texts .part, .texts .folio')]
+            .find((one) => one.getBoundingClientRect().bottom > pane + 1);
+          return [found.getAttribute('data-page'), found.getAttribute('data-at'),
+                  found.getBoundingClientRect().top];
+        }"""
+        before = page.evaluate(top)
+        expect(page.locator(".masthead .status")).to_have_count(0)
+
+        gate.touch()
+        expect(page.locator(".masthead .status")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        after = page.evaluate(top)
+
+        assert after[:2] == before[:2]
+        assert abs(after[2] - before[2]) <= 2, (before, after)
     assert tab.errors == []

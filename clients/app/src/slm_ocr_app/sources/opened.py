@@ -8,6 +8,7 @@ them is copied or kept.
 """
 
 import asyncio
+import hashlib
 import math
 import os
 import re
@@ -17,14 +18,12 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from slm_ocr.result import Element as Read
-from slm_ocr.result import ElementStatus, Result
+from slm_ocr.result import Result
+from slm_ocr_app import findings
 from slm_ocr_app.content import by_page, page_of, uncollected
 from slm_ocr_app.pictures import NotOpenedError, Pictures
 from slm_ocr_app.pictures import Opened as OpenedDocument
 from slm_ocr_app.shapes import (
-    Check,
-    Counts,
     Document,
     DocumentState,
     Error,
@@ -32,7 +31,7 @@ from slm_ocr_app.shapes import (
     Listed,
     Page,
 )
-from slm_ocr_app.sources import Picture, PictureError, Wanted
+from slm_ocr_app.sources import AsRead, Picture, PictureError, Wanted
 
 # A limit is said as the round number it was chosen as, "100 MB", and is that
 # many MiB, a little more. A size is said in millions of bytes, rounded up, so
@@ -69,9 +68,11 @@ class _RefusedError(Exception):
 @dataclass(frozen=True)
 class _Ready:
     document: OpenedDocument
-    elements: list[list[Read]]
-    """Of each page, in reading order."""
-    failed: int
+    pages: list[Page]
+    """What was read on each, without its findings."""
+    marked: findings.Marked
+    result: str
+    """``sha256:`` and the hash of the result."""
 
 
 def _name(path: Path) -> str:
@@ -142,9 +143,9 @@ def _invalid(name: str, error: ValidationError) -> str:
     return f"{name} is not a result of this project (result.v1). {said[:300]}."
 
 
-def _result(path: Path, limit: int) -> Result:
+def _result(path: Path, limit: int) -> tuple[Result, str, int]:
     """The result in the file at ``path``, whose size is judged before it is
-    read."""
+    read, with the hash and the size of the file's content."""
     try:
         size = path.stat().st_size
         if size > limit:
@@ -159,7 +160,8 @@ def _result(path: Path, limit: int) -> Result:
         raise _RefusedError("result_too_large", too_large(None, limit, "results"))
     try:
         with uncollected():
-            return Result.model_validate_json(data)
+            result = Result.model_validate_json(data)
+        return result, hashlib.sha256(data).hexdigest(), len(data)
     except ValidationError as error:
         raise _RefusedError("result_invalid", _invalid(_name(path), error)) from None
 
@@ -186,6 +188,10 @@ def _same_document(result: Result, document: OpenedDocument) -> None:
             )
 
 
+def _read_pages(result: Result) -> list[Page]:
+    return [page_of(number, one) for number, one in enumerate(by_page(result), 1)]
+
+
 def _pages(count: int) -> str:
     return f"{count} page" if count == 1 else f"{count} pages"
 
@@ -199,6 +205,7 @@ class Opened:
         self,
         files: Files,
         pictures: Pictures,
+        checker: findings.Checker,
         *,
         max_document_bytes: int,
         max_pages: int,
@@ -207,6 +214,7 @@ class Opened:
     ) -> None:
         self._files = files
         self._pictures = pictures
+        self._checker = checker
         self._max_document_bytes = max_document_bytes
         self._max_pages = max_pages
         self._max_result_bytes = max_result_bytes
@@ -227,11 +235,10 @@ class Opened:
                 raise _refusal(
                     refused, self._max_document_bytes, self._max_pages
                 ) from None
-            result = await asyncio.to_thread(
+            result, sha256, size = await asyncio.to_thread(
                 _result, self._files.result, self._max_result_bytes
             )
             _same_document(result, document)
-            elements = await asyncio.to_thread(by_page, result)
         except _RefusedError as refused:
             # To the terminal as well, without what would move its cursor.
             said = "".join(
@@ -240,8 +247,10 @@ class Opened:
             )
             self._say(f"slm-ocr app: not opened: {said}")
             return refused.error
-        failed = sum(one.status is ElementStatus.FAILED for one in result.elements)
-        return _Ready(document, elements, failed)
+        # The pages are made while the checks run.
+        pages = asyncio.ensure_future(asyncio.to_thread(_read_pages, result))
+        marked = await self._checker.run(self._files.result, sha256, size, pages)
+        return _Ready(document, await pages, marked, f"sha256:{sha256}")
 
     async def _found(self, patience: float | None = None) -> _Ready | Error | None:
         """What opening it came to, or ``None`` if it has not yet."""
@@ -268,8 +277,8 @@ class Opened:
             state=state,
             error=error,
             pages=len(ready.document.pages) if ready else 0,
-            findings=_counts(ready),
-            checks=_checks(ready),
+            findings=_marked(ready).counts(),
+            checks=list(_marked(ready).checks),
         )
 
     async def document(self, since: int) -> Document:
@@ -284,21 +293,32 @@ class Opened:
             revision=1,
             changed=[page.number for page in pages] if since < 1 else [],
             pages=pages,
-            findings=_counts(ready),
-            checks=_checks(ready),
+            findings=_marked(ready).counts(),
+            checks=list(_marked(ready).checks),
         )
 
     async def page(self, number: int) -> Page | None:
         found = await self._found()
-        if not isinstance(found, _Ready) or not 1 <= number <= len(found.elements):
+        if not isinstance(found, _Ready) or not 1 <= number <= len(found.pages):
             return None
-        return await asyncio.to_thread(page_of, number, found.elements[number - 1])
+        marked = found.marked.of_page(number)
+        return found.pages[number - 1].model_copy(update={"findings": marked})
+
+    async def as_read(self) -> AsRead | None:
+        found = await self._found()
+        if not isinstance(found, _Ready):
+            return None
+        pages = [
+            page.model_copy(update={"findings": found.marked.of_page(page.number)})
+            for page in found.pages
+        ]
+        return AsRead(f"sha256:{found.document.sha256}", found.result, pages)
 
     async def picture(
         self, number: int, width: int | None, wanted: Wanted, again: bool
     ) -> Picture | None:
         found = await self._found()
-        if not isinstance(found, _Ready) or not 1 <= number <= len(found.elements):
+        if not isinstance(found, _Ready) or not 1 <= number <= len(found.pages):
             return None
         if not self._files.document.is_file():
             raise PictureError("gone")
@@ -313,12 +333,5 @@ class Opened:
         return Picture(content, "image/jpeg")
 
 
-def _checks(ready: _Ready | None) -> list[Check]:
-    """What was checked of it: for now, only that each part was read."""
-    if ready is None:
-        return []
-    return [Check(id="reading", name="Every part was read", state="done")]
-
-
-def _counts(ready: _Ready | None) -> Counts:
-    return Counts(failed=ready.failed if ready else 0)
+def _marked(ready: _Ready | None) -> findings.Marked:
+    return ready.marked if ready else findings.Marked()

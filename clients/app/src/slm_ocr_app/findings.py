@@ -1,0 +1,859 @@
+"""Findings (C316): what a check says about one place in a document that a person
+should look at.
+
+This is the one place where checks plug in. A check is a function that is given a
+``Subject``, the document as the app shows it, and returns an ``Answer``: what it
+found, and, if it could not run or did not look at all it should, why in words.
+``Checks.register`` adds one. The app makes each finding's ID, holds each to a
+place that is there and counts them, so that a check knows nothing of the
+interface.
+
+**Where checks run.** Each in a process of its own, ended once it has answered,
+with a time limit: the same kind of process that opens a document
+(``processes``). ``python -m slm_ocr_app.findings`` reads the result, runs the
+one check it is asked for and sends back its findings. A check that raises,
+hangs, holds the interpreter's lock, crashes, is refused memory or sends too
+much loses that process and nothing else: it counts as not run, with the reason,
+and the server and the document are as they were. Only a check that reads the
+pages and nothing more, such as which parts failed, is run ``here``, in a thread
+of the server, so that what it marks cannot be lost with a process.
+"""
+
+import asyncio
+import hashlib
+import importlib
+import json
+import logging
+import re
+import sys
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
+from functools import cached_property
+from pathlib import Path
+from typing import Any, overload
+
+from pydantic import TypeAdapter
+
+from slm_ocr.pipeline.table_check import (
+    Answer as TotalAnswer,
+)
+from slm_ocr.pipeline.table_check import (
+    Reason as TableReason,
+)
+from slm_ocr.pipeline.table_check import (
+    Sums,
+    TableChecked,
+    TableTotal,
+    Why,
+    check_table,
+)
+from slm_ocr.pipeline.table_grid import Table
+from slm_ocr.result import Element as Read
+from slm_ocr.result import ElementType, Result
+from slm_ocr_app.content import (
+    Shown,
+    Unchecked,
+    by_page,
+    page_of,
+    tables_shown,
+    uncollected,
+)
+from slm_ocr_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
+from slm_ocr_app.shapes import Check as CheckShape
+from slm_ocr_app.shapes import (
+    Counts,
+    Element,
+    Finding,
+    FindingKind,
+    Page,
+    TableBlock,
+)
+
+_log = logging.getLogger(__name__)
+
+COMMAND = (sys.executable, "-m", "slm_ocr_app.findings")
+
+TIME_LIMIT = 30.0
+"""The seconds one check may take, the start of its process and the reading of
+the result included."""
+
+MAX_FINDINGS = 5_000
+"""Of one check that is run apart. More are not listed, and the check counts as
+not run. A check run ``here`` is the app's own and is not bounded: the parts that
+failed are all listed, however many, so that their count is true."""
+
+# Why a check that was run apart gave no answer, in words.
+_NOT_RUN: dict[Reason, str] = {
+    "timed_out": "It took longer than {limit:g} s, and was stopped.",
+    "crashed": "It stopped before it was done.",
+    "flooded": "It gave back more than the app takes.",
+    "no_memory": "It needed more memory than the app allows.",
+    "failed": "It failed while it ran.",
+    "not_started": "It could not be started.",
+}
+_CHANGED = "The result file changed while it was being checked."
+
+_IDENTIFIER = re.compile(r"[a-z0-9_-]{1,40}")
+
+# The most of an element's error message that a reason quotes.
+_MAX_QUOTED = 300
+
+# Why a total was not judged that says something of its whole table, not of a
+# cell, so that one finding says it for all of them.
+_OF_THE_TABLE = (Why.TOO_LARGE, Why.TOO_MANY)
+
+
+@dataclass(frozen=True)
+class Found:
+    """One finding as a check gives it. Pages, blocks, rows and columns are
+    counted from 1."""
+
+    kind: FindingKind
+    rule: str
+    """Which of the check's rules it is. Part of the finding's ID, as ``reason``
+    is not, so that rewording one leaves the ID."""
+    reason: str
+    page: int
+    element: str | None = None
+    """``None`` for a finding about the page."""
+    block: int | None = None
+    rows: tuple[int, ...] = ()
+    columns: tuple[int, ...] = ()
+    rows_added: tuple[str, ...] = ()
+    found: str | None = None
+    expected: str | None = None
+    missing_above: bool = False
+    """A row may be missing above the first of ``rows``."""
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What a check says of a document."""
+
+    findings: Sequence[Found] = ()
+    could_not_run: str | None = None
+    """Why the check did not look at all it should have, in words."""
+
+
+@dataclass(frozen=True)
+class Grid:
+    """A table the app shows, or lines that look like rows of one, and where."""
+
+    page: int
+    element: str
+    block: int | None
+    table: Table | None
+    """Its rows and cells, counted from 0; ``None`` if no check is to look at it,
+    for ``why``."""
+    why: Unchecked | None = None
+    """``marked`` is for raised, lowered or struck text, which a grid's text runs
+    into the figure beside it, so that 10 to the sixth reads 106 (issue #319).
+    Until a cell keeps such marks, no figure of such a table is judged."""
+
+
+@dataclass(frozen=True)
+class Subject:
+    """What a check looks at: a document, as read or with its corrections."""
+
+    pages: Sequence[Page]
+    """In order, as the app shows them, without findings."""
+    tables: Sequence[Grid] = ()
+    """Every table that is shown, in the order shown, but for those of pages read
+    whole."""
+    may_be_whole: Sequence[int] | None = None
+    """The numbers of the only pages that can be one element, read whole or not
+    at all, where that is known without looking at each."""
+
+
+class _Pages(Sequence[Page]):
+    """The pages of a result as the app shows them, each made when it is first
+    looked at: a check of tables looks at few of a hundred thousand elements."""
+
+    def __init__(self, elements: Sequence[Sequence[Read]]) -> None:
+        self._elements = elements
+        self._made: dict[int, Page] = {}
+
+    def __len__(self) -> int:
+        return len(self._elements)
+
+    @overload
+    def __getitem__(self, index: int) -> Page: ...
+    @overload
+    def __getitem__(self, index: slice) -> list[Page]: ...
+    def __getitem__(self, index: int | slice) -> Page | list[Page]:
+        if isinstance(index, slice):
+            return [self[at] for at in range(len(self))[index]]
+        at = range(len(self))[index]  # ``IndexError`` past the last.
+        if at not in self._made:
+            self._made[at] = page_of(at + 1, self._elements[at])
+        return self._made[at]
+
+
+def subject(result: Result) -> Subject:
+    """What the checks look at in ``result``."""
+    elements = by_page(result)
+    pages = _Pages(elements)
+    # What a page read whole is made of: ``content`` says which of these is one.
+    may_be_whole = [
+        number
+        for number, of_page in enumerate(elements, 1)
+        if any(
+            one.layout_label is None and one.type is ElementType.OTHER
+            for one in of_page
+        )
+    ]
+    tables = [
+        Grid(element.page, element.id, one.block, one.table, one.why)
+        for of_page in elements
+        for element in of_page
+        for one in _shown(element)
+    ]
+    return Subject(pages, tables, may_be_whole)
+
+
+def _shown(element: Read) -> list[Shown]:
+    try:
+        return tables_shown(element)
+    except Exception as error:
+        # The type alone: a message could quote the document.
+        _log.warning("a table could not be read: %s", type(error).__name__)
+        return [Shown(None, None, "unreadable")]
+
+
+@dataclass(frozen=True)
+class Check:
+    id: str
+    name: str
+    """In words, as the app says what was checked."""
+    run: Callable[[Subject], Answer]
+    here: bool = False
+    """Run in the server's own process: only for what cannot take long or
+    fail."""
+
+
+class Checks:
+    """The checks the app runs, in the order they were registered."""
+
+    def __init__(self) -> None:
+        self._checks: list[Check] = []
+
+    def register(
+        self,
+        run: Callable[[Subject], Answer],
+        *,
+        identifier: str,
+        name: str,
+        here: bool = False,
+    ) -> None:
+        """Add the check ``run``. Unless it is run ``here``, it must be a function
+        at the top of a module, which the process it runs in imports."""
+        if not _IDENTIFIER.fullmatch(identifier):
+            raise ValueError("a check's ID is small letters, digits, - and _")
+        if any(identifier == check.id for check in self._checks):
+            raise ValueError(f"there is a check {identifier} already")
+        top = getattr(sys.modules.get(run.__module__), run.__qualname__, None)
+        if not here and (run.__module__ == "__main__" or top is not run):
+            raise ValueError("a check is a function at the top of a module")
+        self._checks.append(Check(identifier, name, run, here))
+
+    def __iter__(self) -> Iterator[Check]:
+        return iter(self._checks)
+
+
+@dataclass(frozen=True)
+class Marked:
+    """What the checks said of one document."""
+
+    findings: Sequence[Finding] = ()
+    checks: Sequence[CheckShape] = ()
+
+    @cached_property
+    def _by_page(self) -> Mapping[int, Sequence[Finding]]:
+        pages: dict[int, list[Finding]] = {}
+        for finding in self.findings:
+            pages.setdefault(finding.page, []).append(finding)
+        return pages
+
+    def of_page(self, number: int) -> list[Finding]:
+        return list(self._by_page.get(number, ()))
+
+    def counts(self) -> Counts:
+        counts: dict[str, int] = {}
+        for finding in self.findings:
+            counts[finding.kind] = counts.get(finding.kind, 0) + 1
+        return Counts.model_validate(counts)
+
+
+# --- The checks ---
+
+
+def _said(message: str | None) -> str:
+    """An error message as the end of a sentence: one line, not too long."""
+    said = " ".join((message or "").split()).rstrip(".")
+    if len(said) > _MAX_QUOTED:
+        return f"{said[:_MAX_QUOTED]}…"
+    return f"{said}." if said else "no reason was given."
+
+
+def _page_not_read(element: Element) -> bool:
+    """Whether the element stands for a whole page of which nothing was read:
+    one that failed to be read whole, or on which no region was found."""
+    return (
+        element.status == "failed"
+        and element.type == "other"
+        and element.label is None
+        and element.box == [0, 0, 1, 1]
+    )
+
+
+def _not_read(page: int, element: Element) -> Found:
+    what = "page" if _page_not_read(element) else "part"
+    return Found(
+        kind="failed",
+        rule="not_read",
+        reason=f"This {what} could not be read: {_said(element.error)}",
+        page=page,
+        element=element.id,
+    )
+
+
+def parts_not_read(subject: Subject) -> Answer:
+    """A finding for each element that failed."""
+    return Answer(
+        [
+            _not_read(page.number, element)
+            for page in subject.pages
+            for element in page.elements
+            if element.status == "failed"
+        ]
+    )
+
+
+def _of_shape(grid: Grid, checked: TableChecked) -> Iterator[Found]:
+    """What is wrong with a table's shape: doubtful, as each may be how the
+    document itself is written."""
+    for one in checked.findings:
+        if one.reason is TableReason.TOTAL_DOES_NOT_ADD_UP:
+            continue  # Said of the total itself, by ``_of_totals``.
+        yield Found(
+            kind="doubtful",
+            rule=f"{one.reason}:{one.found}:{one.expected}",
+            reason=f"{one.message} The document may itself be wrong, or the table "
+            "may have been misread.",
+            page=grid.page,
+            element=grid.element,
+            block=grid.block,
+            rows=one.rows,
+            columns=one.columns,
+        )
+
+
+def _numbered(what: str, numbers: Sequence[int]) -> str:
+    """``rows 2 to 4`` or ``columns 2, 5 and 7``."""
+    if len(numbers) == 1:
+        return f"{what} {numbers[0]}"
+    first, last = numbers[0], numbers[-1]
+    if len(numbers) > 2 and last - first == len(numbers) - 1:
+        return f"{what}s {first} to {last}"
+    others = ", ".join(str(number) for number in numbers[:-1])
+    return f"{what}s {others} and {last}"
+
+
+def _summed(table: Table, total: TableTotal) -> str:
+    """Which figures a total is the sum of, in words: named by number unless they
+    are all there is above it, or all up to it in its row."""
+    added = total.added
+    if total.sums is Sums.COLUMNS:
+        if added == tuple(range(added[0], total.column)):
+            return "the figures beside it in its row"
+        return f"the figures in {_numbered('column', added)} of its row"
+    if added == tuple(range(table.header_rows + 1, total.row)):
+        return "the figures above it"
+    return f"the figures in {_numbered('row', added)}"
+
+
+def _wrong_total(grid: Grid, table: Table, total: TableTotal) -> Found:
+    cell = table.at(total.row - 1, total.column - 1)
+    # A number that is read as one is short.
+    read = cell.text if cell else total.stated
+    return Found(
+        kind="does_not_add_up",
+        rule=f"total:{total.sums}",
+        reason=f"The total here was read as {read}, but {_summed(table, total)} add "
+        f"up to {total.sum}. The document may itself be wrong, or a figure may have "
+        "been misread.",
+        page=grid.page,
+        element=grid.element,
+        block=grid.block,
+        rows=(total.row,),
+        columns=(total.column,),
+        found=read,
+        expected=total.sum,
+    )
+
+
+def _not_judged(grid: Grid, totals: Sequence[TableTotal]) -> Found:
+    """One finding for stated totals that were not judged for the same reason:
+    a single cell, the cells of a total column, or the whole table's."""
+    first = totals[0]
+    of_table = len(totals) > 1 and first.why in _OF_THE_TABLE
+    if len(totals) == 1:
+        said = "This total could not be judged"
+    elif of_table:
+        said = f"{len(totals)} totals of this table could not be judged"
+    else:
+        said = "The totals in this column could not be judged"
+    return Found(
+        kind="could_not_be_judged",
+        rule=f"not_judged:{first.sums}:{first.why}",
+        reason=f"{said}: {first.why_not}.",
+        page=grid.page,
+        element=grid.element,
+        block=grid.block,
+        rows=() if of_table else tuple(total.row for total in totals),
+        columns=() if of_table else (first.column,),
+    )
+
+
+def _of_totals(grid: Grid, table: Table, checked: TableChecked) -> Iterator[Found]:
+    """What a table's stated totals come to. One that holds is no finding."""
+    together: dict[tuple[object, ...], list[TableTotal]] = {}
+    for total in checked.totals:
+        if total.answer is TotalAnswer.DOES_NOT_HOLD:
+            yield _wrong_total(grid, table, total)
+        elif total.answer is TotalAnswer.NOT_JUDGED:
+            if total.why in _OF_THE_TABLE:
+                key = (total.why,)
+            elif total.sums is Sums.COLUMNS:
+                key = (total.why, total.column)
+            else:
+                key = (total.why, total.row, total.column)
+            together.setdefault(key, []).append(total)
+    for totals in together.values():
+        yield _not_judged(grid, totals)
+
+
+def _pages_that(subject: Subject, are: Callable[[Element], object]) -> list[str]:
+    """The numbers of the pages that have an element of which ``are`` holds."""
+    numbers = subject.may_be_whole
+    if numbers is None:
+        numbers = range(1, len(subject.pages) + 1)
+    return [
+        str(number)
+        for number in numbers
+        if any(are(one) for one in subject.pages[number - 1].elements)
+    ]
+
+
+def _pages_were(subject: Subject, numbers: Sequence[str]) -> str:
+    """``The page was``, ``Page 2 was`` or ``Pages 2 and 3 were``."""
+    if len(subject.pages) == 1:
+        return "The page was"
+    if len(numbers) == 1:
+        return f"Page {numbers[0]} was"
+    return f"Pages {', '.join(numbers[:-1])} and {numbers[-1]} were"
+
+
+def _pages_not_looked_at(subject: Subject) -> Iterator[str]:
+    """Which pages no table check looks at, and why, in words."""
+    if whole := _pages_that(subject, lambda one: one.whole_page):
+        which = _pages_were(subject, whole)
+        yield f"{which} read whole, and this check does not look into such text."
+    # A page of which nothing was read: whatever tables it has are not here.
+    if unread := _pages_that(subject, _page_not_read):
+        which = _pages_were(subject, unread)
+        them = "it" if len(unread) == 1 else "them"
+        yield f"{which} not read, so no table on {them} was checked."
+
+
+_NOT_CHECKED: Mapping[Unchecked, tuple[str, str]] = {
+    "unreadable": (
+        "table_not_read",
+        "This table was not checked: it could not be read as rows and columns.",
+    ),
+    "marked": (
+        "table_marked",
+        "This table was not checked: it has raised, lowered or struck text, which "
+        "would be read as part of its figures.",
+    ),
+    "rows": (
+        "table_rows",
+        "Lines here look like rows of a table but stand outside the tables that "
+        "were read, so they were not checked.",
+    ),
+}
+
+
+def _not_checked(grid: Grid, why: Unchecked) -> Found:
+    """That something a table element shows was not looked at, at its place."""
+    rule, reason = _NOT_CHECKED[why]
+    return Found(
+        kind="could_not_be_judged",
+        rule=rule,
+        reason=reason,
+        page=grid.page,
+        element=grid.element,
+        block=grid.block,
+    )
+
+
+def _tables_not_looked_at(
+    unread: int, marked: int, rows: int, checked: int
+) -> Iterator[str]:
+    """How many tables were not looked at, and why, in words."""
+    if unread:
+        those = "1 table" if unread == 1 else f"{unread} tables"
+        was = "it was" if unread == 1 else "they were"
+        yield f"{those} could not be read, so {was} not checked."
+    if marked:
+        those = "1 table has" if marked == 1 else f"{marked} tables have"
+        was = "it was" if marked == 1 else "they were"
+        yield f"{those} raised, lowered or struck text, so {was} not checked."
+    if rows:
+        parts = "1 part has" if rows == 1 else f"{rows} parts have"
+        yield (
+            f"{parts} lines like a table's rows outside its tables, and they were "
+            "not checked."
+        )
+    if (unread or marked or rows) and checked:
+        yield "The other tables were checked."
+
+
+def table_shapes_and_totals(subject: Subject) -> Answer:
+    """The pipeline's checks of tables (``docs/table-check.md``), their answers as
+    findings. A table that was not looked at is never passed over: it is named at
+    its place where it has one, and the check counts as not run."""
+    found: list[Found] = []
+    unread = marked = read = 0
+    with_rows: set[tuple[int, str]] = set()
+    for grid in subject.tables:
+        checked = None
+        if grid.table is not None:
+            try:
+                checked = check_table(grid.table)
+            except Exception as error:
+                # The type alone: a message could quote the document.
+                _log.warning("a table could not be checked: %s", type(error).__name__)
+        if checked is None or grid.table is None:
+            why = grid.why or "unreadable"
+            if why == "marked":
+                marked += 1
+            elif why == "rows":
+                with_rows.add((grid.page, grid.element))
+            else:
+                unread += 1
+            if why != "failed":  # A failed one is already a finding.
+                found.append(_not_checked(grid, why))
+            continue
+        read += 1
+        found += _of_shape(grid, checked)
+        found += _of_totals(grid, grid.table, checked)
+
+    not_looked_at = [
+        *_pages_not_looked_at(subject),
+        *_tables_not_looked_at(unread, marked, len(with_rows), read),
+    ]
+    return Answer(found, " ".join(not_looked_at) or None)
+
+
+def checks() -> Checks:
+    """The app's own checks."""
+    made = Checks()
+    made.register(
+        parts_not_read,
+        identifier="reading",
+        name="Every part found was read",
+        here=True,
+    )
+    made.register(
+        table_shapes_and_totals,
+        identifier="tables",
+        name="Shape and stated totals of tables",
+    )
+    return made
+
+
+# --- Running them ---
+
+
+def _identity(check: str, found: Found) -> str:
+    """The finding's ID: the same for as long as the check finds the same thing
+    at the same place."""
+    same = [
+        check,
+        found.kind,
+        found.rule,
+        found.page,
+        found.element,
+        found.block,
+        found.rows,
+        found.columns,
+        found.rows_added,
+        found.found,
+        found.expected,
+    ]
+    digest = hashlib.sha256(json.dumps(same).encode()).hexdigest()
+    return f"{check}-{digest[:16]}"
+
+
+def _finding(identifier: str, check: str, found: Found) -> Finding:
+    return Finding(
+        id=identifier,
+        check=check,
+        kind=found.kind,
+        page=found.page,
+        element=found.element,
+        block=found.block,
+        rows=list(found.rows) or None,
+        columns=list(found.columns) or None,
+        rows_added=list(found.rows_added) or None,
+        reason=found.reason,
+        found=found.found,
+        expected=found.expected,
+        missing_above=True if found.missing_above and found.rows else None,
+    )
+
+
+def _placed(
+    found: Found, pages: int, elements: Mapping[tuple[int, str], Element]
+) -> Found | None:
+    """``found`` at a place that is shown: a row or column, a block or an element
+    that is not is left out of it, so that what remains is true. ``None`` for a
+    page the document does not have."""
+    if not 1 <= found.page <= pages:
+        return None
+    element = elements.get((found.page, found.element or ""))
+    nowhere: dict[str, Any] = {
+        "rows": (),
+        "columns": (),
+        "rows_added": (),
+        "missing_above": False,
+    }
+    if element is None:
+        return replace(found, element=None, block=None, **nowhere)
+    block = found.block
+    if block is None or not 1 <= block <= len(element.blocks):
+        return replace(found, block=None, **nowhere)
+    shown = element.blocks[block - 1]
+    # A table that is shown as it was read has no cells to point at.
+    if (
+        not isinstance(shown, TableBlock)
+        or any(not 1 <= row <= shown.table.rows for row in found.rows)
+        or any(not 1 <= column <= shown.table.columns for column in found.columns)
+    ):
+        return replace(found, **nowhere)
+    return replace(found, rows_added=())
+
+
+def _answered_uncollected(check: Check, subject: Subject) -> Answer:
+    """``_answered``, without the collector of reference cycles, which over a
+    hundred thousand elements takes most of the time."""
+    with uncollected():
+        return _answered(check, subject)
+
+
+def _answered(check: Check, subject: Subject) -> Answer:
+    """What ``check`` says of ``subject``, each finding held to a place and to the
+    shape the browser takes; whatever it raises."""
+    answer = check.run(subject)
+    listed = len(answer.findings) if check.here else MAX_FINDINGS
+    count = len(subject.pages)
+    named = {one.page for one in answer.findings[:listed] if 1 <= one.page <= count}
+    elements = {
+        (number, element.id): element
+        for number in named
+        for element in subject.pages[number - 1].elements
+    }
+    findings: list[Found] = []
+    elsewhere = False
+    for one in answer.findings[:listed]:
+        placed = _placed(one, count, elements)
+        if placed is None:
+            elsewhere = True
+            continue
+        _finding("", check.id, placed)  # Raises for what is no finding.
+        findings.append(placed)
+    why = [answer.could_not_run]
+    if elsewhere:
+        why.append("It named a page that the document does not have.")
+    if len(answer.findings) > listed:
+        why.append(
+            f"It gave more than {MAX_FINDINGS:,} findings, and only the first "
+            f"{MAX_FINDINGS:,} are listed."
+        )
+    return Answer(findings, " ".join(one for one in why if one) or None)
+
+
+def _reference(check: Check) -> dict[str, object]:
+    """Where the process that runs ``check`` imports it from: the app's own
+    modules are there, and another's folder is named."""
+    module = check.run.__module__
+    paths: list[str] = []
+    file = sys.modules[module].__file__
+    if module.partition(".")[0] != "slm_ocr_app" and file is not None:
+        depth = module.count(".") + (Path(file).name == "__init__.py")
+        paths = [str(Path(file).resolve().parents[depth])]
+    return {"check": f"{module}:{check.run.__qualname__}", "paths": paths}
+
+
+class Checker:
+    """Runs the checks over a result (see the module's docstring). One for the
+    app; ``close`` it."""
+
+    def __init__(
+        self,
+        checks: Checks,
+        *,
+        time_limit: float = TIME_LIMIT,
+        say: Callable[[str], None] = lambda line: None,
+    ) -> None:
+        self._checks = checks
+        self._time_limit = time_limit
+        self._say = say
+        self._process = DocumentProcess(COMMAND, time_limit=time_limit)
+        self._one_at_a_time = asyncio.Lock()
+
+    async def close(self) -> None:
+        await self._process.close()
+
+    async def run(
+        self,
+        result: Path,
+        sha256: str,
+        size: int,
+        pages: Awaitable[Sequence[Page]],
+    ) -> Marked:
+        """What the checks say of the result in the file ``result``, whose
+        content has ``size`` bytes and the hash ``sha256``, and whose pages the
+        app shows as ``pages``. They are awaited while the checks that run apart
+        are at work, so that a large result is not gone through twice over, one
+        after the other."""
+        shown = asyncio.ensure_future(pages)
+        asked = {"result": str(result), "sha256": sha256, "size": size}
+        apart = {
+            check.id: await self._apart(check, asked)
+            for check in self._checks
+            if not check.here
+        }
+        here = Subject(await shown)
+        order: dict[int, dict[str, int]] = {}
+        made: list[tuple[tuple[int, ...], str, Found]] = []
+        states: list[CheckShape] = []
+        for at, check in enumerate(self._checks):
+            answer = await self._here(check, here) if check.here else apart[check.id]
+            for found in answer.findings:
+                if found.page not in order:
+                    order[found.page] = {
+                        element.id: position
+                        for position, element in enumerate(
+                            here.pages[found.page - 1].elements
+                        )
+                    }
+                place = (
+                    found.page,
+                    order[found.page].get(found.element or "", -1),
+                    found.block or 0,
+                    min(found.rows, default=0),
+                    min(found.columns, default=0),
+                    at,
+                )
+                made.append((place, check.id, found))
+            states.append(
+                CheckShape(
+                    id=check.id,
+                    name=check.name,
+                    state="could_not_run" if answer.could_not_run else "done",
+                    why=answer.could_not_run,
+                )
+            )
+        findings: list[Finding] = []
+        seen: dict[str, int] = {}
+        for _, check_id, found in sorted(made, key=lambda one: one[0]):
+            identifier = _identity(check_id, found)
+            seen[identifier] = seen.get(identifier, 0) + 1
+            if seen[identifier] > 1:  # The same thing found twice over.
+                identifier = f"{identifier}-{seen[identifier]}"
+            findings.append(_finding(identifier, check_id, found))
+        return Marked(findings, states)
+
+    async def _here(self, check: Check, subject: Subject) -> Answer:
+        try:
+            return await asyncio.to_thread(_answered_uncollected, check, subject)
+        except Exception as error:
+            return self._not_run(check, type(error).__name__, _NOT_RUN["failed"])
+
+    async def _apart(self, check: Check, result: Mapping[str, object]) -> Answer:
+        try:
+            async with self._one_at_a_time:
+                try:
+                    said = await self._process.ask(
+                        {**_reference(check), **result},
+                        document=str(result["result"]),
+                    )
+                finally:
+                    # A process for each check, and none that keeps a result.
+                    await self._process.close()
+        except DocumentProcessError as error:
+            why = _NOT_RUN[error.reason].format(limit=self._time_limit)
+            return self._not_run(check, str(error), why)
+        if said.data.get("changed"):
+            return self._not_run(check, "the result changed", _CHANGED)
+        return Answer(
+            [_FOUND.validate_python(one) for one in said.data["findings"]],
+            said.data["could_not_run"],
+        )
+
+    def _not_run(self, check: Check, happened: str, why: str) -> Answer:
+        # ``happened`` holds nothing of the document.
+        self._say(f"slm-ocr app: the check {check.id} did not run: {happened}")
+        return Answer(could_not_run=why)
+
+
+# A finding as the process that found it sends it.
+_FOUND = TypeAdapter(Found)
+
+
+# --- The process's end ---
+
+
+def _subject_of(request: dict[str, Any]) -> Subject | None:
+    """What the checks look at in the request's result; ``None`` if the file is
+    another now."""
+    sha256, size = request["sha256"], request["size"]
+    try:
+        with Path(request["result"]).open("rb") as file:
+            data = file.read(size + 1)
+    except OSError:
+        return None
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return None
+    return subject(Result.model_validate_json(data))
+
+
+def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    """One request of the server's: one check over one result."""
+    with uncollected():
+        return _handle(request)
+
+
+def _handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    looked_at = _subject_of(request)
+    if looked_at is None:
+        return {"changed": True}, b""
+    sys.path += [path for path in request["paths"] if path not in sys.path]
+    module, _, name = request["check"].partition(":")
+    run = getattr(importlib.import_module(module), name)
+    answer = _answered(Check(name, name, run), looked_at)
+    return {
+        "findings": [asdict(found) for found in answer.findings],
+        "could_not_run": answer.could_not_run,
+    }, b""
+
+
+def main() -> None:
+    serve(handle)
+
+
+if __name__ == "__main__":
+    # As the module it is imported as, so that a check's subject is of its types.
+    importlib.import_module("slm_ocr_app.findings").main()

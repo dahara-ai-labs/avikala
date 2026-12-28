@@ -17,7 +17,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 
 from slm_ocr.local.engine import Local
-from slm_ocr_app import documents, reading
+from slm_ocr_app import corrections, documents, findings, reading
 from slm_ocr_app import engine as engines
 from slm_ocr_app.commands import as_run
 from slm_ocr_app.guards import AnswerHeaders, Guard
@@ -109,6 +109,8 @@ def create_app(
     forget: bool = False,
     reading_command: Sequence[str] = reading.COMMAND,
     limits: ReadLimits = _LIMITS,
+    checks: findings.Checks | None = None,
+    check_time_limit: float = findings.TIME_LIMIT,
     web: Path = WEB,
     samples: Path = SAMPLES,
     opened: Files | None = None,
@@ -118,14 +120,15 @@ def create_app(
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``,
     holding the samples, the documents kept under ``folder``, and the document and
-    result of ``opened``, if given.
+    result of ``opened``, if given. What a person puts in is kept there too.
 
     A document that is taken in is read with ``settings``, or else with the
     defaults for ``engine``; ``given`` is one to take in as it starts. ``forget``
     says that ``folder`` is removed when the app stops. ``local`` is the local
     engine that the app may start, the one of ``slm-ocr setup`` by default.
-    ``say`` is told why a document was not opened. Once ``stopping`` answers true,
-    pictures still waiting to be drawn are not."""
+    ``say`` is told why a document was not opened, and why a check did not run.
+    Once ``stopping`` answers true, pictures still waiting to be drawn are not.
+    ``checks`` are the app's own unless given."""
     files = page_files(web)
     settings = settings or engines.read_settings(engine, {}, {})
     config = settings.config
@@ -133,6 +136,9 @@ def create_app(
     max_pages = config.documents.max_pages
     pictures = Pictures(max_bytes=max_bytes, max_pages=max_pages, stopping=stopping)
     own = engines.LocalEngine(engine, settings, local)
+    checker = findings.Checker(
+        checks or findings.checks(), time_limit=check_time_limit, say=say
+    )
     library = Library(
         Keep(folder),
         pictures,
@@ -140,6 +146,8 @@ def create_app(
         engine,
         own,
         say=say,
+        checker=checker,
+        version=version("slm-ocr-app"),
         command=reading_command,
         limits=limits,
     )
@@ -150,6 +158,7 @@ def create_app(
         result = Opened(
             opened,
             pictures,
+            checker,
             max_document_bytes=max_bytes,
             max_pages=max_pages,
             max_result_bytes=MAX_RESULT_BYTES,
@@ -207,6 +216,7 @@ def create_app(
         Route("/api/state", state),
         Route("/api/engine", where),
         *documents.routes(sources, library),
+        *corrections.routes(sources, corrections.Corrections(Keep(folder)), say=say),
         Route("/{path:path}", page),
     ]
 
@@ -225,6 +235,7 @@ def create_app(
             await library.close()
             await own.close()
             await pictures.close()
+            await checker.close()
 
     made = Starlette(routes=routes, lifespan=lifespan)
     return AnswerHeaders(Guard(made, port=port, token=token, public=files))

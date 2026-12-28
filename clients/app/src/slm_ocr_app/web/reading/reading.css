@@ -131,8 +131,9 @@ dialog.ask {
   }
 }
 
-/* How far the reading is: a part of the bar for each page. */
-.dock .bar {
+/* How far the reading is: a part of the bar for each page. The panel stands below
+ * the text, and "One at a time" where nothing is marked. */
+:is(.dock, .one-sheet) .bar {
   position: relative;
   display: flex;
   gap: 4px;
@@ -166,11 +167,11 @@ dialog.ask {
   }
 }
 
-.dock .head h2:focus:not(:focus-visible) {
+:is(.dock, .one-sheet) .head h2:focus:not(:focus-visible) {
   outline: 0;
 }
 
-.dock .command {
+:is(.dock, .one-sheet) .command {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
