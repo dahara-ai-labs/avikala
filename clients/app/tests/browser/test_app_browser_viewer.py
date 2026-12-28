@@ -2,6 +2,8 @@
 choosing on either side."""
 
 import os
+import re
+import time
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -638,6 +640,52 @@ def test_a_page_that_could_not_be_drawn_can_be_tried_again(
     # The browser's own word of the answers that failed.
     tab.errors.clear()
     assert tab.violations() == []
+
+
+def test_a_page_is_tried_again_once_with_its_small_picture_still_waiting(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(4), [element(0, status="failed")])
+    tab = open_tab()
+    failing = [True]
+    asked: list[str] = []
+    ahead: list[Route] = []
+    late: list[Route] = []
+
+    def answer(route: Route) -> None:
+        asked.append(route.request.url)
+        if failing[0]:
+            route.fulfill(status=500, json={"error": "failed"})
+        else:
+            route.continue_()
+
+    with running(opened=opened) as app:
+        tab.context.route("**/pages/1/image?*", answer)
+        # The other pages' pictures take every place there is, so that what is asked
+        # for next waits.
+        tab.context.route(re.compile(r"/pages/[2-4]/image\?"), ahead.append)
+        # What was read arrives after that, and with it the small picture is asked for
+        # once more.
+        tab.context.route("**/pages/1", late.append)
+        page = open_document(tab, app, "opened")
+        paper = page.locator('.paper[data-page="1"]')
+        expect(paper.get_by_text("This page could not be drawn.")).to_be_visible()
+        until = time.monotonic() + 10
+        while len(ahead) < 2 or not late:
+            assert time.monotonic() < until, (len(ahead), len(late))
+            page.wait_for_timeout(20)
+        late[0].continue_()
+        page.locator(part(page, 1, 0)).click()
+        failing[0] = False
+        paper.get_by_role("button", name="Try again").click()
+        page.wait_for_timeout(100)
+        tab.context.unroute(re.compile(r"/pages/[2-4]/image\?"))
+        for route in ahead:
+            route.continue_()
+
+        expect(paper.locator("img")).to_be_visible()
+        expect(page.locator('.thumb[data-page="1"] img')).to_be_visible()
+        assert [url.endswith("&again=1") for url in asked].count(True) == 1
 
 
 def test_an_app_that_stops_is_said_to_have_and_is_picked_up_again(

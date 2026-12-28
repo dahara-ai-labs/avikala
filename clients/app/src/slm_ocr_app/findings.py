@@ -560,7 +560,10 @@ def checks() -> Checks:
     """The app's own checks."""
     made = Checks()
     made.register(
-        parts_not_read, identifier="reading", name="Every part was read", here=True
+        parts_not_read,
+        identifier="reading",
+        name="Every part found was read",
+        here=True,
     )
     made.register(
         table_shapes_and_totals,

@@ -182,6 +182,18 @@ VLLM_QWEN3_5_4B = EngineSpec(
     thinking_off=True,
 )
 
+# The card's own command for vLLM passes --trust-remote-code, on vLLM 0.19.0.
+# vLLM 0.36.0 serves the architecture itself, on Transformers' own classes, so no
+# code of the repository's is run, and none is downloaded.
+VLLM_PADDLEOCR_VL_1_8 = EngineSpec(
+    name="vllm-paddleocr-vl-1.8",
+    software="vllm",
+    image=VLLM,
+    profile="paddleocr-vl-1.8",
+    weights=weights.PADDLEOCR_VL_1_8,
+    context_length=8_192,
+)
+
 SGLANG_GLM_OCR = EngineSpec(
     name="sglang-glm-ocr",
     software="sglang",
@@ -192,7 +204,15 @@ SGLANG_GLM_OCR = EngineSpec(
 )
 
 ENGINES: Mapping[str, EngineSpec] = MappingProxyType(
-    {spec.name: spec for spec in (VLLM_GLM_OCR, VLLM_QWEN3_5_4B, SGLANG_GLM_OCR)}
+    {
+        spec.name: spec
+        for spec in (
+            VLLM_GLM_OCR,
+            VLLM_QWEN3_5_4B,
+            VLLM_PADDLEOCR_VL_1_8,
+            SGLANG_GLM_OCR,
+        )
+    }
 )
 
 # One image and no video in a prompt: each request is one crop or one page.
@@ -201,9 +221,10 @@ _MEDIA_LIMIT = json.dumps({"image": 1, "video": 0}, separators=(",", ":"))
 
 # No flag says how an engine stops. vLLM's default then aborts what it has, which
 # the pipeline's client sends again (issue #212, C101, `docs/kubernetes.md`).
-# Its `--shutdown-timeout` would let that finish instead: task 4.5 observes what a
-# stopping engine answers, task 6.8 decides the flag for Modal, and a real engine
-# that first runs on the Kubernetes target is given it, with a grace period above.
+# Its `--shutdown-timeout` would let that finish instead. Task 4.5 observed what a
+# stopping engine answers on Modal (docs/modal.md), task 6.8 decides the flag for
+# Modal, and a real engine that first runs on the Kubernetes target is given it,
+# with a grace period above.
 def command_line(spec: EngineSpec) -> list[str]:
     """The command that serves ``spec``. What it does not name is the engine's
     default: batching among them (C59), and speculative decoding, which is off."""

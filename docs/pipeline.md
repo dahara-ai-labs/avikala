@@ -7,7 +7,7 @@ The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON
 1. **Check the document.** By its signature it is a PDF, PNG or JPEG. It is at most 10 MiB (a library caller may set another limit, `DocumentConfig.max_document_bytes`; the command, the worker and the API may not), it parses, it needs no user password, it has no more pages than the limit, and an image is within [the limits on its size](#the-limits-on-an-image).
 2. **Page triage**, page by page. Today every page goes on to be recognised. The signals a later version will decide on go into the parse report.
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
-4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped.
+4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it.
 5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says.
 6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
@@ -35,6 +35,54 @@ One more is met only while the pixels are decoded: libjpeg refuses a JPEG with a
 
 A real shortage of memory while the pixels are decoded is not blamed on the document: the `MemoryError` propagates as a fault. The API's [checker](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) are the exceptions: each runs under a cap on its memory, so for the checker a document that needs more is unreadable, and the worker gives up on its job as `memory_limit`.
 
+## Read a file of your own
+
+No checkout is needed: [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git install the command from the repository, and uv fetches Python 3.12 itself where there is none.
+
+```sh
+uv tool install "git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=core"
+slm-ocr setup
+slm-ocr parse my.pdf --markdown my.md --output my.json
+```
+
+If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a new one. The install line again with `--reinstall` takes a newer commit, and `uv tool uninstall slm-ocr` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
+
+The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
+
+### What setup fetches
+
+`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
+
+| What | Download | Licence | Kept in |
+|---|---|---|---|
+| The layout model, PP-DocLayoutV3 | 131 MB | Apache-2.0 | `~/.cache/slm-ocr/models` |
+| The engine, llama.cpp's `llama-server` b13681 | 18 MB | MIT | `~/.cache/slm-ocr/mac-engine` |
+| GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/slm-ocr/mac-engine` |
+| `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/slm-ocr/mac-engine` |
+
+It ends by saying where the files are and the command that removes them.
+
+### Where it runs
+
+| Machine | What works |
+|---|---|
+| Apple-silicon Mac, macOS 14 or later, 8 GB of memory or more | All of it: `setup` fetches the engine and `parse` starts it. `qwen3.5-4b` asks for 24 GB. |
+| Apple-silicon Mac with less memory | `parse` with the address of an engine elsewhere. |
+| Linux on x86_64 or arm64 (glibc), Windows on x86_64 | `parse` with the address of an engine. `setup` says that there is no local engine for the machine and fetches the layout model only. CI covers Linux on x86_64; arm64 and Windows are not tested. |
+| Intel Mac, Linux with musl such as Alpine | Not supported: ONNX Runtime has no build the install can use, and `uv tool install` fails saying so. |
+
+The memory figures are the least the command asks for before it starts an engine, not measurements. The engine of an address is any [engine](#configuration) that serves one of the recogniser profiles:
+
+```sh
+slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile glm-ocr
+```
+
+### The local engine
+
+Given no `--engine-url`, `parse` starts `llama-server` for the profile (`glm-ocr` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
+
+It reads with converted and partly quantised weights ([what differs](#what-differs-from-the-measured-engines)). No accuracy, speed or cost of it has been published.
+
 ## Running it
 
 The layout model's weights, about 130 MB, are downloaded once, by a command of their own:
@@ -43,7 +91,7 @@ The layout model's weights, about 130 MB, are downloaded once, by a command of t
 just fetch-models          # or: uv run slm-ocr models fetch
 ```
 
-They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
+They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, which must not be a folder that other users can write to, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
 
 Then, from the repository root, with the [simulator](simulator.md) running in another terminal (`just sim`):
 
@@ -64,15 +112,16 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 
 | Flag | Variable | Default | |
 |---|---|---|---|
-| `--engine-url` | `SLM_OCR_ENGINE_URL` | required | Where the engine is, `http` or `https`, without `/v1`. |
-| `--model` | `SLM_OCR_MODEL` | required | The name the engine serves the **recogniser** under. |
-| `--profile` | `SLM_OCR_PROFILE` | required | The recogniser profile: `glm-ocr` or `qwen3.5-4b`. |
+| `--engine-url` | `SLM_OCR_ENGINE_URL` | [the local engine](#the-local-engine) | Where the engine is, `http` or `https`, without `/v1`. |
+| `--model` | `SLM_OCR_MODEL` | required with `--engine-url` | The name the engine serves the **recogniser** under. Refused without an address. |
+| `--profile` | `SLM_OCR_PROFILE` | required with `--engine-url`, else `glm-ocr` | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. The local engine has none for `paddleocr-vl-1.8` yet. |
 | `--shape` | `SLM_OCR_SHAPE` | `two-stage` | `two-stage` or `single-stage`. |
 | `--concurrency` | `SLM_OCR_CONCURRENCY` | 32 | The most recognition requests in flight. |
 | `--dpi` | `SLM_OCR_DPI` | 200 | The resolution a PDF page is rendered at. |
 | `--max-long-side` | `SLM_OCR_MAX_LONG_SIDE` | 3500 | The most pixels the longer side of a page image has, up to 100,000. |
 | `--max-pages` | `SLM_OCR_MAX_PAGES` | 500 | A document with more pages is refused. |
 | `--models-dir` | `SLM_OCR_MODELS_DIR` | `~/.cache/slm-ocr/models` | Where the layout model's weights are. |
+| `--read-pictures` | `SLM_OCR_READ_PICTURES` | `off` | `on` sends [the pictures a profile does not](#pictures-a-recogniser-is-not-sent). It takes `1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off`, and a single-stage pipeline refuses `on`. |
 | `--max-tokens` | `SLM_OCR_MAX_TOKENS` | the profile's | The token limit of a response. |
 | `--engine-header` | `SLM_OCR_ENGINE_HEADERS` | none | `Name: value`, sent with every request. |
 | `--wait-ready` | `SLM_OCR_WAIT_READY` | do not wait | Seconds to wait for the engine first. |
@@ -85,7 +134,7 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 - **Headers can be secrets**, such as the credentials of an authenticating proxy, so prefer the variable, which holds one header a line and keeps them off the command line. If any `--engine-header` is given, the variable is not read. A value is never quoted in an error, and the report masks every one. A header with nothing after its colon is a usage error, and a document that cannot be read is reported without its path, because a value left out of the quotes can be read as the document. An argument the command does not recognise can be a header that was mistyped or not quoted, so it is named by its flag alone, or not at all.
 - **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `SLM_OCR_MODELS_DIR` can stay set: a single-stage parse does not read it.
 - **`--wait-ready`** is for a **cold start**. It asks the engine's `GET /health` each second, through connection errors and server errors, until it answers with success. It gives up once the next question would be later than the given time, so it can return up to a second early, and at once on a 4xx other than 408 and 429, or on any redirect it does not follow: a 3xx other than a 303 with a `Location`, a 303 to another origin, the 21st of one question, or a `Location` that is not a URL.
-- **Retries.** A request is sent again, up to four times in all, after a connection error, a 429, 502, 503 or 504, or an answer of a vLLM that is stopping: a success with `finish_reason: "abort"`, or a 500 that says it is shutting down, or, once only, a 500 that says its engine died. It goes over a new connection, and one that answered 503 is closed, so that behind one address with several engines a request can leave an engine that is being removed ([what each engine does](kubernetes.md#scaling-on-the-engines-queue), read from their sources and not run for the real ones). After a 503 or one of those answers of a vLLM, the last of the four is not sent until 30 s after the first of them, the longest the Kubernetes target's engine drains, where `--overall-timeout` leaves that time and the engine named no wait in `Retry-After`. So against an engine that keeps answering 503, a request fails after about 30 s. Retries are not configurable from the command.
+- **Retries.** A request is sent again, up to four times in all, after a connection error, a 429, 502, 503 or 504, or an answer of a vLLM that is stopping: a success with `finish_reason: "abort"`, or a 500 that says it is shutting down, or, once only, a 500 that says its engine died. It goes over a new connection, and one that answered 503 is closed, so that behind one address with several engines a request can leave an engine that is being removed ([what each engine does](kubernetes.md#scaling-on-the-engines-queue), read from their sources; [what vLLM did on Modal](modal.md#what-vllm-with-glm-ocr-did-on-modal)). After a 503 or one of those answers of a vLLM, the last of the four is not sent until 30 s after the first of them, the longest the Kubernetes target's engine drains, where `--overall-timeout` leaves that time and the engine named no wait in `Retry-After`. So against an engine that keeps answering 503, a request fails after about 30 s. Retries are not configurable from the command.
 - **Timeouts** are numbers of seconds above 0. `--overall-timeout` bounds each recognition request, not the parse, and not `--wait-ready`, which has its own time. A connection has 10 s to open. A request that stays quiet for longer than `--read-timeout` fails and is not sent again.
 
 The library's `PipelineConfig` has more than the command offers: the layout thresholds and thread count, the label table, the crop margin and the number of page images held. See [`config.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/config.py) and [`layout.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/layout.py).
@@ -115,7 +164,7 @@ Modal [ends a web request after 150 s](https://modal.com/docs/guide/webhook-time
 
 ### Not a benchmark
 
-On an Apple-silicon Mac, `parse` can run against a real recogniser on the same machine, to see the pipeline work from end to end with no GPU account and no spend. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
+The [local engine](#the-local-engine) lets the pipeline run against a real recogniser on an Apple-silicon Mac, with no GPU account and no spend. From a checkout it can also be run by itself, to see the pipeline work from end to end. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
 
 The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with the GGUF conversions of the two recognisers that `ggml-org` publishes. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
 
@@ -126,17 +175,7 @@ just fetch-models             # the layout model, once
 just mac-engine glm-ocr       # or: just mac-engine qwen3.5-4b
 ```
 
-`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only. On its first run it downloads the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one engine before starting another: both profiles use the same port and the same unpacked copy. Deleting that directory removes all of it.
-
-The downloads need this much disk, and the unpacked engine a little more:
-
-| | Download |
-|---|---|
-| The engine's archive | 18 MB |
-| `glm-ocr` weights | 2.3 GB |
-| `qwen3.5-4b` weights | 9.1 GB |
-
-The `qwen3.5-4b` run needs a larger machine than some Apple-silicon Macs are.
+`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only, with no key. On its first run it downloads, without asking, the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`, the directory `slm-ocr setup` uses. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one `just mac-engine` before starting another: both profiles use the same port and the same unpacked copy. The downloads are those of [the table above](#what-setup-fetches), and the unpacked engine takes a little more disk.
 
 Then, in another terminal, from the repository root:
 
@@ -153,7 +192,7 @@ Keep `--concurrency 2`: the engine takes two requests at once, and a third would
 
 ### What differs from the measured engines
 
-The shipped [recogniser profiles](#recogniser-profiles) run unchanged, and the engine is set to match them: served under the recogniser's repository name, with a context that holds the largest page and the longest answer (never lowered to fit the memory there is), image sizes bounded as the profile bounds them, prompt caching off, no speculative decoding and, for Qwen 3.5, thinking off. What stays different:
+The [recogniser profiles](#recogniser-profiles) of the two run unchanged (there is no Mac engine for `paddleocr-vl-1.8` yet), and the engine is set to match them: served under the recogniser's repository name, with a context that holds the largest page and the longest answer (never lowered to fit the memory there is), image sizes bounded as the profile bounds them, prompt caching off, no speculative decoding and, for Qwen 3.5, thinking off. What stays different:
 
 - **The weights.** GLM-OCR's text model is cast from bfloat16 to float16 and its vision projector is quantised to 8 bits, the only projector that repository offers. Qwen 3.5 4B is converted at bfloat16. The measured engines run the original weights.
 - **Where GLM-OCR's conversion comes from.** Its repository records no source revision. That it was converted from the weights of the pinned revision is inferred, because they have not changed since the first upload.
@@ -163,14 +202,41 @@ The shipped [recogniser profiles](#recogniser-profiles) run unchanged, and the e
 
 ## Recogniser profiles
 
-A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for and the token limit. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
+A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit and the pictures it is not sent. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
 
 | Profile | Image sides a multiple of | Pixels | Sampling | Token limit |
 |---|---|---|---|---|
 | `glm-ocr` | 28 | 12,544 to 4,816,896 | greedy | 8,192 |
+| `paddleocr-vl-1.8` | 28 | 112,896 to 1,003,520 | greedy | 4,096 |
 | `qwen3.5-4b` | 32 | 65,536 to 16,777,216 | greedy, thinking off | 8,192 |
 
-Neither is tuned: that waits for real recognisers (milestones 4 and 5).
+None is tuned: that waits for real recognisers (milestones 4 and 5).
+
+`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. The owner chose it as the default, to be confirmed on a GPU; until then nothing uses it unless it is named. It reads elements and not whole pages, so use it in the two-stage shape.
+
+### Pictures a recogniser is not sent
+
+`paddleocr-vl-1.8` does not send regions labelled `image`, `header_image`, `footer_image`, `chart` or `seal` to the engine. Nor does its makers' toolkit, PaddleX 3.8.0, by default: it keeps images as pictures, and has chart and seal recognition off. The other profiles are sent every picture.
+
+Such a picture is **not read by choice**. That is no failure, and it does not make a parse `partial`. Its element keeps its type and box and is `succeeded` with empty `text`. The [parse report](#the-parse-report) counts these pictures, and how many of them hold [print](#nothing-read-is-a-failure) that no other region reads.
+
+- **What lies inside one is read.** Text, tables and formulas that layout detection finds in an unsent picture are elements of their own, as in a photographed page or a chart with a table in it.
+- **A picture that is the page's content is sent after all:**
+  - where no region of the page's body would be read (page numbers, running headers and footers, footnotes and side text are not its body, nor is a region on bare paper), as for a photographed letter with a page number under it;
+  - an `image` of half of the page or more, where most of the print in it lies in no region that would be read, as for a photographed page on which only a line or two was found. It is read whole, and what was found inside it gives way, so that no word comes twice;
+  - a chart or a seal of half of the page or more, with print that no other region reads and no region of the body read inside it, so that a table found in a chart stays a table.
+
+  A picture sent so is read like any other region, so an empty answer for one with print is a `failed` element, and so is a request that fails. Where no print is seen on it, an empty answer is no failure, and the report counts it (`pictures_read_empty`).
+- **A picture read as the page is no figure.** An `image` of half of the page or more, most of whose print nothing else reads, is an element of the type `other` once text comes back for it, as a page read whole by one recogniser is: what was read in it is the page's text. A chart, a seal, a smaller picture, or one that came back empty or failed stays a `figure`. The rule does not look at `--read-pictures`.
+- **To send them all,** give `--read-pictures on` or set `SLM_OCR_READ_PICTURES`: it reads the lettering in charts. What layout detection found inside a picture is then read with it, as for the other profiles. In the library it is `recognition.read_pictures`, and a label mapped in `layout.label_mappings` otherwise than the shipped table has it is read as that says.
+
+So lettering in a figure that is less than half a page is not in the result, nor is that of a chart or a seal with a region read inside it; in an image of half a page or more it is in the result only where it is most of the print there. A crop more than 200 times as long as it is wide, which the recogniser's image processor refuses, is padded with white before it is sent.
+
+### Tables in OTSL
+
+PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
+
+The tokens reach the client with no request field and no engine flag, so the requests carry none. In the model's tokenizer they are not special tokens, so vLLM and SGLang, whose `skip_special_tokens` drops only those, keep them (checked by decoding them with Transformers 5.18.0 and 5.25.0 from the pinned tokenizer, not yet on a running engine). In the makers' GGUF file they are user-defined tokens, which llama.cpp writes out. The makers' toolkit sends `skip_special_tokens: false` for tables; if a real engine drops the tokens, every table fails with "it has no table token", and that field is what to send.
 
 ## Outcomes and exit codes
 
@@ -179,14 +245,15 @@ Neither is tuned: that waits for real recognisers (milestones 4 and 5).
 | 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
 | 3 | `partial`: at least one element failed and at least one that was sent was read. | The result, in which a failed element has `status` `failed`, a message and no text. |
 | 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
-| 1 | The parse could not be made: the file could not be read or written, the weights are missing, or the engine was not ready in time. | A message on standard error, and no result. |
+| 1 | The parse could not be made: the file could not be read or written, the weights are missing, the engine was not ready in time, or the local engine could not be started or stopped during the parse. | A message on standard error, and no result. |
+| 130 | Stopped with Ctrl-C. | No result. |
 | 2 | A wrong command line or variable. | The usage and what is wrong, on standard error. |
 
 The codes of a `failed` parse are the contract's: `document_too_large`, `unsupported_document_type`, `unreadable_document`, `too_many_pages` and `processing_failed`.
 
 An element fails when its request to the engine fails, its answer is cut off by the token limit, or [nothing was read of ink](#nothing-read-is-a-failure), and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
 
-A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it.
+A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it. So do [pictures a recogniser is not sent](#pictures-a-recogniser-is-not-sent), which the report counts.
 
 ## Nothing read is a failure
 
@@ -218,7 +285,45 @@ The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+
+## Watching a parse
+
+A program that uses the library can be told what is read as it is read, to show pages before the document is finished. It gives `parse` an **observer**, a function that is called with each event:
+
+```python
+from slm_ocr.pipeline.events import ElementDone, ParseEvent
+
+
+def observer(event: ParseEvent) -> None:
+    if isinstance(event, ElementDone):
+        print(event.id, event.status)
+
+
+outcome = await pipeline.parse(data, observer=observer)
+```
+
+The command, the worker and the targets give none. The events are frozen values, in [`events.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/events.py), and their fields are named as in `result.v1`:
+
+| Event | When | What it holds |
+|---|---|---|
+| `DocumentOpened` | Once, when the document has passed its checks. | `pages`: each page's number, size and unit. |
+| `PageLaidOut` | When a page's regions are found and cut out, before any of them is read. | `page`, and `elements`: every element the page will have, in reading order, each with its `id`, `page`, `type`, `layout_label` and `bounding_box`. |
+| `ElementDone` | When an element is read, has failed, or is one that is not sent. | The same fields, and `status`, `text`, `text_format` and `error`. |
+| `PageDone` | When every element of the page is done. | `page`. |
+
+**The order.** `DocumentOpened` comes first. Each page is laid out once, then each element it lists is done once, then the page is done once. Pages are read side by side, so their events come between one another, a later page can be done before an earlier one, and the elements of a page are done in any order. In a two-stage pipeline a blank page is laid out with no element, and a page on which [layout detection found no region](#nothing-read-is-a-failure), and which has ink, with the one element over the whole page, which is then done as failed. A single-stage pipeline lays out every page, a blank one too, with one element over the whole page.
+
+**What is told stays true.** An element is told once everything that can change it has happened, the look for ink among it, so it is the element of the result, field by field. So is what `PageLaidOut` said of it, but for the `type`: the type told at layout is provisional, and the one in `ElementDone` holds. So it is for a photographed page, a [picture read as the page](#pictures-a-recogniser-is-not-sent): what it is depends on what was read in it, so it is laid out as a `figure` and done as `other` where text came back. One field is left out: `reading_order` counts across pages, and is not known until every page before has been laid out. It is the element's place when the elements of all pages are put one after another, in page order, each page's as `PageLaidOut` lists them. The result's `markdown` is made at the end and is not told.
+
+**How it ends.** `parse` returning or raising is the end; no event says so, and none comes after it.
+
+- A refused document tells nothing.
+- A parse that fails part-way, as on a page that cannot be rendered, leaves pages that were never laid out or never done.
+- A parse in which nothing could be read is `failed` and has no result, although every element was told: as failed, but for one that is not sent to the recogniser, which is told as `succeeded` with empty `text`.
+- Once the parse is asked to stop, by cancelling its task or by a time limit around it, nothing more is told. What was told before stays true.
+
+**The observer's side.** It is called on the event loop, one event at a time, and never from another thread. It is an ordinary function, not an `async` one, and it has to return at once: while it runs, no request is sent or answered and no page moves on, and the time it takes counts against [the time limits of the requests](#configuration) and in the report's total. Whatever can block, such as writing to a pipe or a disk, it hands to a queue. It is given copies of what was found, and cannot change the result through them. Whatever it raises, a cancellation among it, ends the parse: no further request is sent, `parse` raises that same object, also if something else failed meanwhile, and the observer is not called again. An event's representation leaves the text of the document out, but the `text` field holds it, so what an observer logs is its own care.
 
 ## Tables as a grid, and their checks
 

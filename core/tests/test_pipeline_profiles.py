@@ -12,12 +12,15 @@ from slm_ocr.pipeline.recognition import RecognitionConfig
 SHIPPED = resources.files("slm_ocr.pipeline") / "recogniser_profiles"
 
 
+SHIPPED_NAMES = ["glm-ocr", "paddleocr-vl-1.8", "qwen3.5-4b"]
+
+
 def toml_of(name: str) -> str:
     return (SHIPPED / f"{name}.toml").read_text(encoding="utf-8")
 
 
 def test_the_shipped_profiles() -> None:
-    assert profile_names() == ["glm-ocr", "qwen3.5-4b"]
+    assert profile_names() == ["glm-ocr", "paddleocr-vl-1.8", "qwen3.5-4b"]
 
 
 def test_glm_ocr_is_written_from_its_model_card() -> None:
@@ -38,6 +41,53 @@ def test_glm_ocr_is_written_from_its_model_card() -> None:
         12_544,
         4_816_896,
     )
+
+
+def test_paddleocr_vl_is_written_from_its_model_card() -> None:
+    profile = load_profile("paddleocr-vl-1.8")
+
+    # The card's prompts.
+    assert profile.prompts.model_dump() == {
+        "text": "OCR:",
+        "table": "Table Recognition:",
+        "formula": "Formula Recognition:",
+        "page": "OCR:",
+    }
+    # Its table prompt is answered in OTSL.
+    assert profile.table_format == "otsl"
+    assert profile.sampling.model_dump(exclude_none=True) == {"temperature": 0.0}
+    # What the makers' toolkit asks for.
+    assert profile.max_tokens == 4096
+    # Its processor.
+    geometry = profile.geometry
+    assert (geometry.multiple, geometry.min_pixels, geometry.max_pixels) == (
+        28,
+        112_896,
+        1_003_520,
+    )
+    # And the side ratio it refuses past.
+    assert geometry.max_side_ratio == 200
+    # The pictures the toolkit keeps rather than reads.
+    assert profile.unread_labels == [
+        "chart",
+        "footer_image",
+        "header_image",
+        "image",
+        "seal",
+    ]
+
+
+@pytest.mark.parametrize("name", ["glm-ocr", "qwen3.5-4b"])
+def test_the_other_recognisers_are_sent_every_region(name: str) -> None:
+    assert load_profile(name).unread_labels == []
+
+
+def test_only_a_picture_can_be_left_unread() -> None:
+    profile = tomllib.loads(toml_of("paddleocr-vl-1.8"))
+    profile["unread_labels"] = ["text"]
+
+    with pytest.raises(ValueError, match=r"unread_labels\.0"):
+        parse_profile(profile, "mine")
 
 
 def test_qwen_decodes_greedily_with_thinking_off() -> None:
@@ -61,7 +111,7 @@ def test_qwen_decodes_greedily_with_thinking_off() -> None:
     )
 
 
-@pytest.mark.parametrize("name", ["glm-ocr", "qwen3.5-4b"])
+@pytest.mark.parametrize("name", SHIPPED_NAMES)
 def test_each_profile_names_the_model_card_it_was_written_from(name: str) -> None:
     first_line = toml_of(name).splitlines()[0]
 
@@ -110,18 +160,18 @@ def test_a_configuration_naming_no_profile_is_refused(name: str) -> None:
     [error] = raised.value.errors()
     assert error["loc"] == ("profile",)
     assert "no recogniser profile has that name" in error["msg"]
-    assert "glm-ocr, qwen3.5-4b" in error["msg"]
+    assert "glm-ocr, paddleocr-vl-1.8, qwen3.5-4b" in error["msg"]
     # As ``ConfigModel`` has it: an error does not quote its input.
     assert f"'{name}'" not in error["msg"]
     assert name not in str(raised.value)
 
 
-@pytest.mark.parametrize("name", ["glm-ocr", "qwen3.5-4b"])
+@pytest.mark.parametrize("name", SHIPPED_NAMES)
 def test_a_configuration_can_name_each_shipped_profile(name: str) -> None:
     assert RecognitionConfig(profile=name).profile == name
 
 
-@pytest.mark.parametrize("name", ["glm-ocr", "qwen3.5-4b"])
+@pytest.mark.parametrize("name", SHIPPED_NAMES)
 @pytest.mark.parametrize(
     "width",
     [1, 3, 27, 28, 29, 64, 100, 255, 401, 1000, 2471, 3500, 8000, 100_000],
@@ -155,6 +205,10 @@ def test_a_resized_crop_is_within_the_geometry(
         # Within the limits and on the grid already.
         ("glm-ocr", (560, 280), (560, 280)),
         ("qwen3.5-4b", (640, 320), (640, 320)),
+        # Under PaddleOCR-VL's minimum, over its maximum, and within both.
+        ("paddleocr-vl-1.8", (401, 61), (868, 140)),
+        ("paddleocr-vl-1.8", (3500, 3500), (980, 980)),
+        ("paddleocr-vl-1.8", (560, 280), (560, 280)),
     ],
 )
 def test_the_size_a_crop_is_resized_to(

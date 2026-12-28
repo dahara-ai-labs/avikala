@@ -142,7 +142,7 @@ test("each headline reads as words, however it is broken into lines", () => {
 });
 
 const NONE = { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 };
-const READ = { id: "reading", name: "Every part was read", state: "done" };
+const READ = { id: "reading", name: "Every part found was read", state: "done" };
 const NOT_RUN = {
   id: "tables",
   name: "Shape and stated totals of tables",
@@ -160,7 +160,7 @@ test("with nothing found it says so, and what was checked", () => {
   assert.equal(head, "No problem found");
   assert.equal(
     text,
-    "What was checked: every part was read. A mistake that these checks cannot see is still possible.",
+    "What was checked: every part found was read. A mistake that these checks cannot see is still possible.",
   );
   assert.equal(first, false);
 });
@@ -171,7 +171,7 @@ test("where a check could not run, that is said first", () => {
   assert.equal(head, "Not everything was checked");
   assert.equal(
     text,
-    "Not checked: shape and stated totals of tables. The page was read whole. What was checked: every part was read.",
+    "Not checked: shape and stated totals of tables. The page was read whole. What was checked: every part found was read.",
   );
 });
 
@@ -208,7 +208,7 @@ test("what could not be judged is said, and is not counted as a place to look at
   assert.equal(found.head, "Two places could not be judged");
   assert.equal(
     found.text,
-    "Nothing is claimed about them. What was checked: every part was read.",
+    "Nothing is claimed about them. What was checked: every part found was read.",
   );
   assert.equal(found.first, false);
 

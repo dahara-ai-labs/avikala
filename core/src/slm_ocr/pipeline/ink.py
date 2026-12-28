@@ -1,8 +1,9 @@
 """Whether there is **ink** to read on a page image, or in a box of it.
 
-The pipeline asks only where something came back with nothing, and there are two
-questions, with a rule each. Both are guards against a silent loss and not
-detectors of text (``docs/pipeline.md`` says what each misses).
+The pipeline asks only where something came back with nothing, or where a picture
+is not sent to the recogniser, and there are two questions, with a rule each.
+Both are guards against a silent loss and not detectors of text
+(``docs/pipeline.md`` says what each misses).
 
 A box, a region whose answer was empty (``PageInk.in_box``): layout detection has
 already found something there, so little ink is enough. Any mark as large as
@@ -16,12 +17,16 @@ whatever it is, and nor do paper, grain, a faint background or show-through,
 specks, holes, empty boxes, lines whole or broken, or what lies at the edge of
 the sheet.
 
+A picture that is not sent (``PageInk.in_picture``) is asked the second way: it
+need hold no lettering, so any mark would be too little to go by.
+
 The page image is looked at in grey at about 100 DPI. Dark marks and light ones
 are found apart, so that a bar and the white words on it do not become one solid
 mark. ``PageInk`` keeps the ink as bits, so that a box can still be asked about
 once the page image is gone.
 """
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple, Self
 
@@ -129,6 +134,10 @@ _WORD_HIGH = 60
 # sheet.
 _MARGIN = 0.03
 
+# Round a box that is read, left out of a picture with it, so that the edges of
+# its letters are not taken for letters of the picture.
+_BESIDE = 4
+
 
 @dataclass(frozen=True, eq=False)
 class PageInk:
@@ -174,16 +183,23 @@ class PageInk:
         )
         return cls(bits, np.packbits(around < _DIM, axis=1), grey.size, factor)
 
-    def in_box(self, box: tuple[float, float, float, float]) -> bool:
-        """Whether there is a mark inside ``box``, ``(x0, y0, x1, y1)``."""
+    def _within(
+        self, box: tuple[float, float, float, float], grow: int = 0
+    ) -> tuple[int, int, int, int]:
+        """``box`` in the pixels of the image that was looked at, ``grow`` of
+        them wider on every side, as far as the page goes."""
         width, height = self._size
         x0, y0, x1, y1 = (value / self._factor for value in box)
-        inside = (
-            max(int(x0), 0),
-            max(int(y0), 0),
-            min(int(np.ceil(x1)), width),
-            min(int(np.ceil(y1)), height),
+        return (
+            max(int(x0) - grow, 0),
+            max(int(y0) - grow, 0),
+            min(int(np.ceil(x1)) + grow, width),
+            min(int(np.ceil(y1)) + grow, height),
         )
+
+    def in_box(self, box: tuple[float, float, float, float]) -> bool:
+        """Whether there is a mark inside ``box``, ``(x0, y0, x1, y1)``."""
+        inside = self._within(box)
         return any(
             _is_mark(mark, *least)
             for (ink, _), least in zip(self._bits, _LEAST_IN_A_BOX, strict=True)
@@ -193,17 +209,81 @@ class PageInk:
     def on_page(self) -> bool:
         """Whether there is print on the page, its edges aside."""
         width, height = self._size
-        # The sheet's edges are left out.
+        return self._print(np.ones((height, width), dtype=np.bool_))
+
+    def in_picture(
+        self,
+        box: tuple[float, float, float, float],
+        *,
+        without: Sequence[tuple[float, float, float, float]] = (),
+    ) -> bool:
+        """Whether there is print inside ``box`` and outside each box of
+        ``without``, by the rule for a page."""
+        width, height = self._size
+        asked = np.zeros((height, width), dtype=np.bool_)
+        x0, y0, x1, y1 = self._within(box)
+        asked[y0:y1, x0:x1] = True
+        for other in without:
+            x0, y0, x1, y1 = self._within(other, _BESIDE)
+            asked[y0:y1, x0:x1] = False
+        return self._print(asked)
+
+    def unread_share(
+        self,
+        box: tuple[float, float, float, float],
+        *,
+        read: Sequence[tuple[float, float, float, float]],
+    ) -> float:
+        """How much of the print inside ``box``, by the pixels of its letters,
+        lies outside each box of ``read``; 0 where there is none."""
+        width, height = self._size
+        asked = np.zeros((height, width), dtype=np.bool_)
+        x0, y0, x1, y1 = self._within(box)
+        asked[y0:y1, x0:x1] = True
+        unread = np.ones((height, width), dtype=np.bool_)
+        for other in read:
+            x0, y0, x1, y1 = self._within(other, _BESIDE)
+            unread[y0:y1, x0:x1] = False
+        across, down, right, bottom = self._sheet()
+        printed = np.zeros((bottom - down, right - across), dtype=np.bool_)
+        for letters, labels in self._letters(asked):
+            printed |= np.isin(labels, [mark.label for mark in letters])
+        total = int(printed.sum())
+        if not total:
+            return 0.0
+        return int((printed & unread[down:bottom, across:right]).sum()) / total
+
+    def _print(self, asked: NDArray[np.bool_]) -> bool:
+        """Whether there is print on the pixels of ``asked``."""
+        return any(
+            _side_by_side(letters, labels)
+            or any(_is_word(mark, labels) for mark in letters)
+            for letters, labels in self._letters(asked)
+        )
+
+    def _sheet(self) -> tuple[int, int, int, int]:
+        """The page without the sheet's edges."""
+        width, height = self._size
         across, down = round(width * _MARGIN), round(height * _MARGIN)
-        inside = (across, down, width - across, height - down)
-        if inside[0] >= inside[2] or inside[1] >= inside[3]:
-            return False
+        return (across, down, width - across, height - down)
+
+    def _letters(
+        self, asked: NDArray[np.bool_]
+    ) -> "Iterator[tuple[list[_Mark], NDArray[np.int32]]]":
+        """The marks on the pixels of ``asked`` that could be letters, with the
+        label map they are numbered in, for each mask they are looked for in.
+        The sheet's edges are left out, and the maps are of what is left."""
+        inside = self._sheet()
+        asked = asked[inside[1] : inside[3], inside[0] : inside[2]]
+        if not asked.any():
+            return
         dim = self._unpacked(self._dim, *inside)
         for kind, (ink, strong) in enumerate(self._bits):
             masks = [self._unpacked(bits, *inside) for bits in (ink, strong)]
             if kind:  # The light ink.
                 masks = [mask & dim for mask in masks]
-            ink_here, strong_here = map(_without_rules, masks)
+            # The rules go first, while they are whole.
+            ink_here, strong_here = (_without_rules(mask) & asked for mask in masks)
             # Of the strong ink by itself too, in which letters that fainter ink
             # joins are apart.
             for mask in (ink_here, strong_here):
@@ -220,11 +300,7 @@ class PageInk:
                     )
                     and _is_letter(mark, labels)
                 ]
-                if _side_by_side(letters, labels) or any(
-                    _is_word(mark, labels) for mark in letters
-                ):
-                    return True
-        return False
+                yield letters, labels
 
     def _unpacked(
         self, bits: NDArray[np.uint8], x0: int, y0: int, x1: int, y1: int
