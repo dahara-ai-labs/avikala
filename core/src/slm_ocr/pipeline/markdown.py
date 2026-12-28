@@ -171,7 +171,7 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     return [
         element
         for element in sorted(elements, key=lambda element: element.reading_order)
-        if element.layout_label in FURNITURE_PICTURE_LABELS
+        if _is_furniture_picture(element)
         or not is_furniture(element.type, element.layout_label)
     ]
 
@@ -184,7 +184,7 @@ def write_markdown(
     lookalikes = 0
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
-        if element.layout_label in FURNITURE_PICTURE_LABELS:
+        if _is_furniture_picture(element):
             block = _furniture_picture(element, link)
         else:
             block, changed = defused(_block(element))
@@ -205,9 +205,17 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
 def has_figure_line(element: Element) -> bool:
     """Whether the Markdown has a line for ``element``: a figure of the body, or a
     picture of a header or footer."""
-    return element.layout_label in FURNITURE_PICTURE_LABELS or (
+    return _is_furniture_picture(element) or (
         element.type is ElementType.FIGURE
         and not is_furniture(element.type, element.layout_label)
+    )
+
+
+def _is_furniture_picture(element: Element) -> bool:
+    """Whether ``element`` is the picture of a header or footer. A label mapped to
+    a type of the body is not one."""
+    return element.layout_label in FURNITURE_PICTURE_LABELS and is_furniture(
+        element.type, element.layout_label
     )
 
 

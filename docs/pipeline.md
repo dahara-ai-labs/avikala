@@ -279,7 +279,7 @@ Where reading it failed, the line stands with the comment of every failed elemen
 ```
 
   The optional part in parentheses is the link to [the saved picture](#saving-the-pictures), when pictures were asked for: the words stay the same, and a reader that drops links keeps them. A result's own `markdown` has none.
-- **Recognised text is never one.** Where the page's own words would be read as a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. It is judged by what comes out: what a renderer or a conversion to plain text shows, with character references and backslash escapes decoded, marks of emphasis and code gone, and full-width forms, unusual spaces and characters of no width made plain. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`. Not covered: letters of another script that look like these, and what a math renderer draws.
+- **Recognised text is never one.** Where the page's own words would be read as a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. It is judged by what comes out: what a renderer or a conversion to plain text shows, with character references and backslash escapes decoded, marks of emphasis and code gone, and full-width forms, unusual spaces and characters of no width made plain. What looks like a tag or a comment is judged both ways: shown, as a code block shows it, and gone, as in HTML. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`. Not covered: letters of another script that look like these, and what a math renderer draws.
 - **Every figure is named, however small.** A document with many icons gets a line for each.
 
 ### Pictures of headers and footers
@@ -293,7 +293,7 @@ The words of page headers and footers are left out of the Markdown, and so is th
 [Figure p1-8 on page 1: content not read, in the header or footer, reading it failed]
 ```
 
-The first is a picture in which no lettering was read, or that was not sent to the recogniser. These are elements with the label `header_image` or `footer_image`.
+The first is a picture in which no lettering was read, or that was not sent to the recogniser. These are elements with the label `header_image` or `footer_image`. A profile that maps one of these labels to a type of the body has it read as that type, words and all.
 
 A page read as one picture is an element of type `other` once text comes back for it, and is no figure. A single-stage pipeline detects no layout, and names no figure.
 
