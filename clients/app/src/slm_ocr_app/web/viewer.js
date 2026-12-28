@@ -2082,8 +2082,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (!line || !holder.clientHeight) return;
     // A narrow table is enlarged so much that one row fills the picture: it is
     // shown less large, so that the rows beside the marked one are there.
+    // A wide table is never so: its picture may be in two halves, each wider than
+    // its place, which is as it should be.
+    const wide = holder.parentElement?.classList.contains("broad");
     const needed = line * Math.min(rows, 3);
-    if (needed > most) {
+    if (!wide && needed > most) {
       crop.style.setProperty("width", `${(most / needed) * 100}%`);
       crop.style.setProperty("margin-inline", "auto");
       line *= most / needed;

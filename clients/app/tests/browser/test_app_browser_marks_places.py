@@ -508,3 +508,36 @@ def test_the_marked_row_is_in_the_panel_s_picture_whatever_the_width(
         }""",
         )
     _clean(tab)
+
+
+def test_on_a_phone_both_halves_of_a_wide_table_show_the_marked_row(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    # Three rows are a little taller than a half: as of a real statement.
+    element = _grid("p1-0", 12, 3, {}, headers=1, box=(0.05, 0.1, 0.95, 0.38))
+    place: dict[str, Any] = {"element": "p1-0", "block": 1, "rows": [9]}
+    samples = recording(tmp_path, [([element], [finding("f0", "doubtful", **place)])])
+    tab = open_tab(width=390, height=844)
+    with running(samples=samples) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        page.keyboard.press("j")
+        expect(page.locator(".dock .peek .half.right img")).to_be_visible()
+        # Each half shows the row, and the two show the two sides of the table.
+        _until(
+            page,
+            """() => {
+          const halves = [...document.querySelectorAll(".dock .peek .half")];
+          const crops = halves.map((half) =>
+            half.querySelector(".crop").getBoundingClientRect());
+          const seen = halves.every((half, at) => {
+            const held = half.getBoundingClientRect();
+            const line = crops[at].height / 12;
+            const top = crops[at].top + 8 * line;
+            return top >= held.top - 1 && top + line <= held.bottom + 1;
+          });
+          return seen && crops[0].left - crops[1].left > 100
+            && crops[0].width > halves[0].getBoundingClientRect().width * 1.5;
+        }""",
+        )
+    _clean(tab)
