@@ -22,6 +22,7 @@ from avikala.pipeline.recognition import (
 )
 from avikala.result import (
     SCHEMA_VERSION,
+    Check,
     Element,
     ElementError,
     ElementStatus,
@@ -112,6 +113,7 @@ def assembled(
     pages: Iterable[ReadPage],
     label_mappings: Mapping[str, LabelMapping],
     findings: Sequence[Finding] = (),
+    checks: Sequence[Check] = (),
 ) -> tuple[Result, Written]:
     """The result of a document, from what was read on each of its pages, and
     what writing its Markdown did.
@@ -120,7 +122,8 @@ def assembled(
     order: the reading order is that of the regions' ``order`` within a page,
     and of page numbers between pages. ``label_mappings`` is
     ``LayoutConfig.label_mappings``, as it was when the regions were read.
-    ``findings`` are what checks found, of which the Markdown says some.
+    ``findings`` are what checks found, of which the Markdown says some, and
+    ``checks`` those that ran; the result holds both.
     """
     pages = sorted(pages, key=lambda read_page: read_page.page.number)
     elements: list[Element] = []
@@ -150,6 +153,8 @@ def assembled(
         ),
         markdown=written.markdown,
         elements=tuple(elements),
+        findings=tuple(findings),
+        checks=tuple(checks),
     )
     return result, written
 

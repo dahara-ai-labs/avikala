@@ -13,15 +13,18 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from avikala.pipeline.figure_lines import (
-    COLUMN_CHECK,
-    COLUMN_REASON,
-    tables_with_column_lines,
-)
+from avikala.pipeline.figure_lines import COLUMN_CHECK
 from avikala.pipeline.table_check import Answer, Reason, check_table
 from avikala.pipeline.table_grid import Cell, Table
 from avikala.pipeline.tables import tables_of
-from avikala.result import BoundingBox, Element, ElementStatus, ElementType, Result
+from avikala.result import (
+    BoundingBox,
+    Element,
+    ElementStatus,
+    ElementType,
+    Finding,
+    Result,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -70,7 +73,7 @@ class SheetTable:
     """Why ``table`` is ``None``."""
 
     may_have_lost_a_column: bool = False
-    """Whether the parse's check said so."""
+    """Whether a finding of the result says so."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -219,7 +222,9 @@ def _count(number: int, one: str, more: str) -> str:
 def sheet_tables(result: Result) -> list[SheetTable]:
     """The tables of ``result``, as ``tables.tables_of`` finds them."""
     found: list[SheetTable] = []
-    short = tables_with_column_lines(result.markdown)
+    short = {
+        finding.element for finding in result.findings if finding.check == COLUMN_CHECK
+    }
     for each in tables_of(result):
         element = each.element
         not_read = ""
@@ -260,7 +265,8 @@ def prepare(
     says it was read, so ``source`` holds what was read. With
     ``apply_corrections`` false none is put in, and they are listed all the same.
     With ``findings`` ``None``, the checks of ``table_check`` run on the tables
-    as they then are, and the failed elements of a result are findings too;
+    as they then are, and the failed elements and the findings of a result are
+    findings too;
     otherwise the findings are those given. ``refuse`` is called with the
     tables before any work on them, and raises for more than a file takes.
     """
@@ -447,23 +453,32 @@ def _checked(
                     f"be read: {element.error.message}",
                 )
             )
+    found += (_stored(finding) for finding in (result.findings if result else ()))
     for numbered in tables:
-        if numbered.source.may_have_lost_a_column:
-            found.append(
-                ExportFinding(
-                    kind=Kind.DOUBTFUL,
-                    page=numbered.source.page,
-                    element_id=numbered.source.element_id,
-                    check=COLUMN_CHECK,
-                    reason=COLUMN_REASON,
-                )
-            )
         if numbered.table is not None:
             found += _table_findings(numbered.source, numbered.table)
     if result:
         order = {element.id: element.reading_order for element in result.elements}
-        found.sort(key=lambda finding: order[finding.element_id])
+        # One about a page comes before those of its elements.
+        found.sort(
+            key=lambda finding: (finding.page, order.get(finding.element_id, -1))
+        )
     return found
+
+
+def _stored(finding: Finding) -> ExportFinding:
+    """``finding`` of a result, as it is listed."""
+    return ExportFinding(
+        kind=Kind(finding.kind.value),
+        page=finding.page,
+        element_id=finding.element or "",
+        rows=finding.rows or (),
+        columns=finding.columns or (),
+        check=finding.check,
+        reason=finding.reason,
+        found=finding.found or "",
+        expected=finding.expected or "",
+    )
 
 
 def _table_findings(source: SheetTable, table: Table) -> list[ExportFinding]:

@@ -59,6 +59,30 @@ A field that does not apply is absent. The schema accepts no nulls.
 
 Some rules are beyond JSON Schema. The semantic check, which the Python types run when they parse a result, requires that pages are numbered 1 to n in order, that element IDs and reading-order positions are unique, that every element is on a page of the document, and that `x0 < x1` and `y0 < y1`.
 
+### Findings and checks
+
+Since 1.1.0 a result may hold two more lists, beside the elements ([why](../docs/adr/0015-a-doubt-is-a-finding-not-a-failed-element.md)). Both are about the document as read, and both are absent where they would be empty.
+
+A **finding** in `findings` is what a check says of one place:
+
+- `check` and `rule`, required: the check, and which of its rules. Open words of `a-z`, `0-9`, `_` and `-`. **A consumer that does not know a `check` or a `rule` shows the finding's `reason`.**
+- `kind`, required: `failed`, `doubtful`, `does_not_add_up` or `could_not_be_judged`. A closed list. The last claims nothing: the check looked at the place and could not judge it.
+- `page`, required: the page's number.
+- `element`: the ID of an element on that page; absent for a finding about the page.
+- `table`: which table of an element that holds several, from 1.
+- `rows` and `columns`: of that table's grid, after its spans are laid out, from 1.
+- `missing_after`: for a lost column, the column it stood after, 0 for before the first. Absent where that is not known; `columns` never names a neighbour in its place.
+- `found` and `expected`: as they stand, or would stand, in the document.
+- `reason`, required: in words. It may be worded anew at any time, so it is no part of a finding's identity.
+
+A part that was not read is a `failed` element, and is **not** said again in a finding. A finding changes no element, no status of a job and no exit code.
+
+`checks` lists the checks that ran, each with its `id`, which is the `check` of its findings, and its `state`: `done`, or `could_not_run` with `why`. A check that stops at a bound on its findings `could_not_run`, with the reason, and lists what it had. **So no finding beside a check that is `done` means that it found nothing; a result with neither list says nothing either way.** No finding is ever proof that a part is right.
+
+The one check there is now:
+
+- `lost_column`, with the rule `one_column_more`: a table's picture shows one column more than its text has, [a table that may have lost a column](../docs/pipeline.md#a-table-that-may-have-lost-a-column). Its finding is `doubtful`, with no `columns` and no `missing_after`, as the check cannot tell which column is missing.
+
 ## Versioning
 
 `schema_version` is a semantic version, `MAJOR.MINOR.PATCH`. Each major version has its own file, `result.v<MAJOR>.schema.json`. Producers write the schema file's version as `MAJOR.MINOR.0`, and consumers accept any patch.
@@ -67,9 +91,11 @@ Some rules are beyond JSON Schema. The semantic check, which the Python types ru
 - A **new element type** or a **new optional field** is a minor version. It is made in the same file, and the new version is added to the `schema_version` list there, so earlier results stay valid.
 - **Any other change to what a result may hold** is a new major version in a new file: removing or renaming something, requiring what was optional, changing what a value means, or adding a value to another closed list (`status`, `unit`, `text_format`). Old files stay.
 
+Version 1.1.0 added `findings` and `checks`. A result of 1.0.0 is valid under this schema as it is.
+
 **Producers are strict.** The schema of a version closes the list of element types with an `enum` and sets `additionalProperties: false` on every object, so a producer cannot send what its version does not define.
 
-**Consumers are lenient.** A consumer reads an element type it does not know as `other` and ignores a field it does not know, so that a newer minor version does not break it. The Python types do both, for any version 1. The schema file is the producer's rule: validating a newer result against an older copy of it rejects the new parts.
+**Consumers are lenient.** A consumer reads an element type it does not know as `other` and ignores a field it does not know, so that a newer minor version does not break it. The Python types do both, for any version 1. The schema file is the producer's rule: validating a newer result against an older copy of it rejects the new parts. **So a reader that validates against its own copy of the 1.0.0 schema refuses every 1.1.0 result**, with or without findings, for its `schema_version`: it takes the new schema, or it reads by the consumer's rule.
 
 ### The HTTP interface
 
@@ -77,7 +103,7 @@ The `info.version` of [`openapi.yaml`](openapi.yaml) is a semantic version too, 
 
 - **Additive**, raising the minor version: a new optional response member, a new optional request field or header, a new operation, and a new error `code`. A client treats a `code` it does not know by its HTTP status, and ignores a member it does not know.
 - **Breaking**, needing a new `/vN` prefix: removing or renaming anything, a new job `status`, or a new major version of the result (`result.v2`).
-- A new minor version of `result.v1` raises the minor `info.version`.
+- A new minor version of `result.v1` raises the minor `info.version`, as 1.3.0 did with `result.v1` 1.1.0.
 - **A new limit** on documents or on the number and length of a part's headers, or **a new permission to refuse a request that is not well formed**, raises the minor `info.version`, as 1.1.0 did with its limits on pixels and pages, and 1.2.0 with part headers that HTTP does not allow or that pass the target's limits on them.
 
 ## Element types

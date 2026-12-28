@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "pages": [
     {
       "number": 1,
@@ -178,6 +178,12 @@
       "reading_order": 10,
       "status": "succeeded",
       "text": "print(\"```\")\n````\n<b>[x](y)</b>"
+    }
+  ],
+  "checks": [
+    {
+      "id": "lost_column",
+      "state": "done"
     }
   ]
 }

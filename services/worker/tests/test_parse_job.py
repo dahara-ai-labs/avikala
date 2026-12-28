@@ -21,8 +21,9 @@ import pytest
 from avikala.pipeline import layout_onnx, process_caps
 from avikala.pipeline.documents import PageImage
 from avikala.pipeline.layout import Region
-from avikala.pipeline.report import ParseReport
-from avikala.result import Result
+from avikala.pipeline.parsing import Outcome, ParseOutcome
+from avikala.pipeline.report import ParseReport, StageSeconds
+from avikala.result import Check, CheckState, Finding, FindingKind, Result
 from avikala_worker import parse_job
 from engine_server_support import (
     ENGINE_DIED,
@@ -44,6 +45,24 @@ class Kernel:
     def __init__(self) -> None:
         self.limits: dict[int, tuple[int, int]] = {}
         self.prctl: list[tuple[int, int]] = []
+
+
+EXAMPLES = Path(__file__).resolve().parents[3] / "contracts" / "examples" / "valid"
+
+# A report of a parse that did nothing.
+REPORT: dict[str, object] = {
+    "package_version": "0.0.0",
+    "profile": "glm-ocr",
+    "layout_model_revision": None,
+    "configuration": {},
+    "seconds": StageSeconds(**dict.fromkeys(StageSeconds.model_fields, 0.0)),
+    "pages": 1,
+    "regions": 0,
+    "recognition_requests": 0,
+    "retries": 0,
+    "failures": (),
+    "triage": (),
+}
 
 
 @pytest.fixture
@@ -131,6 +150,36 @@ def test_a_parsed_document_is_answered_with_its_result_and_report(
     assert [element.text for element in result.elements] == ["read", "read"]
     report = ParseReport.model_validate_json(json.dumps(answer["report"]))
     assert (report.pages, report.recognition_requests) == (2, 2)
+
+
+@pytest.mark.usefixtures("kernel")
+def test_findings_and_checks_are_passed_on_with_the_result() -> None:
+    finding = Finding(
+        check="lost_column",
+        rule="one_column_more",
+        kind=FindingKind.DOUBTFUL,
+        page=1,
+        reason="Said of the page.",
+    )
+    found = (finding,) * 1000
+    ran = (Check(id="lost_column", state=CheckState.DONE),)
+    result = Result.model_validate_json(
+        (EXAMPLES / "blank-page.json").read_bytes()
+    ).model_copy(update={"findings": found, "checks": ran})
+    report = ParseReport.model_validate(REPORT | {"findings": found, "checks": ran})
+    outcome = ParseOutcome(
+        outcome=Outcome.SUCCEEDED, result=result, error=None, report=report
+    )
+
+    answer = json.loads(
+        parse_job._answer(outcome, 10**7)  # pyright: ignore[reportPrivateUsage]
+    )
+
+    assert len(answer["result"]["findings"]) == 1000
+    assert answer["result"]["checks"] == [{"id": "lost_column", "state": "done"}]
+    # A long report does without the findings, which the result holds.
+    assert answer["report"]["findings"] == []
+    assert answer["report"]["checks"] == answer["result"]["checks"]
 
 
 @pytest.mark.usefixtures("kernel")

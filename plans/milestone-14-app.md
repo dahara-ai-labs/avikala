@@ -104,7 +104,7 @@ The contract (`openapi.yaml` 1.2.0, `result.v1` 1.0.0) changes in **nothing** fo
 | Progress by page | `queued`, `running`, finished | The library's observer (C303) | Useful once the job API is a source: optional `pages_total` and `pages_done` on a job, additive, 1.3.0 |
 | Results of a page before the end | None: the result comes whole | The same | Not needed, unless progress alone proves too little |
 | The page's picture | None | Our renderer, from the document the person has (C306) | Not needed: whoever submits a document has it |
-| Findings | Only a failed element's `error` | Made beside the result (C316) | Wanted by #251 for every client: a new optional field, `result.v1` 1.1.0. That issue settles it, and the app reads either |
+| Findings | Only a failed element's `error` | Made beside the result (C316) | Wanted by #251 for every client: a new optional field, `result.v1` 1.1.0. **Settled on 2026-12-28:** two optional lists, `findings` and `checks`, `openapi.yaml` 1.3.0 ([ADR 0015](../docs/adr/0015-a-doubt-is-a-finding-not-a-failed-element.md)); #346's check is the first to write them, and the totals' checks of #251 do not yet |
 | Corrections | None | A file of its own (C317) | Not needed: they are a person's, not a job's |
 | A list of jobs | None, on purpose: a job ID is what gives access | The app's own folder (C315) | Not needed |
 | Why a document is refused | `code` and `detail` | The same codes from the library | None |

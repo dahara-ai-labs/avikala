@@ -539,7 +539,10 @@ class Pipeline:
             return self._failed(tally, error.code, str(error))
         with tally.timing("assemble"):
             result, written = assembled(
-                pages, self._config.layout.label_mappings, tally.findings()
+                pages,
+                self._config.layout.label_mappings,
+                tally.findings(),
+                tally.checks(),
             )
         tally.figure_line_lookalikes = written.figure_line_lookalikes
         failed = [

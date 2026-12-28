@@ -7,8 +7,9 @@ minor version still parses (``contracts/README.md``).
 
 Parsing also runs the semantic check, the rules JSON Schema cannot express:
 pages are numbered 1 to n in order, element IDs and reading-order positions are
-unique, every element is on a page of the document, and ``x0 < x1`` and
-``y0 < y1``.
+unique, every element is on a page of the document, ``x0 < x1`` and
+``y0 < y1``, a finding is on a page of the document and names an element of that
+page, if it names one, and a check is listed once.
 """
 
 from collections import Counter
@@ -25,7 +26,7 @@ from pydantic import (
     model_validator,
 )
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 """The version a producer built on these types writes."""
 
 # Any version 1: a newer minor version must still parse.
@@ -79,6 +80,10 @@ _TEXT_FORMATS = {
 
 def _is_none(value: object) -> bool:
     return value is None
+
+
+def _is_empty(value: object) -> bool:
+    return value == ()
 
 
 def _whole_float_as_int(value: object) -> object:
@@ -249,6 +254,14 @@ class Result(_Model):
     pages: tuple[Page, ...] = Field(strict=False)
     markdown: str
     elements: tuple[Element, ...] = Field(strict=False)
+    # Absent where there is none, so that a result of 1.0.0 is written as it was.
+    findings: tuple[Finding, ...] = Field(
+        default=(), strict=False, exclude_if=_is_empty
+    )
+    """What checks say of places in the document as read, in reading order."""
+    checks: tuple[Check, ...] = Field(default=(), strict=False, exclude_if=_is_empty)
+    """The checks that ran, or were to; without one, nobody is known to have
+    looked."""
 
     # Not Field(min_length=1): on a tuple, pydantic also reports "not 0 items" when
     # the only page is invalid.
@@ -285,6 +298,21 @@ class Result(_Model):
                 )
             ),
         ]
+        on_page = {(element.page, element.id) for element in self.elements}
+        for finding in self.findings:
+            if finding.page not in numbers:
+                broken.append(
+                    f"a finding is on page {finding.page}, which is not in the document"
+                )
+            elif finding.element and (finding.page, finding.element) not in on_page:
+                broken.append(
+                    f"a finding names element {finding.element!r}, which is not on "
+                    f"page {finding.page}"
+                )
+        broken.extend(
+            f"a check is listed once: {name!r}"
+            for name in _repeated(check.id for check in self.checks)
+        )
         for element in self.elements:
             name = f"element {element.id!r}"
             if element.page not in numbers:

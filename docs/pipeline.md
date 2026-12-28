@@ -370,7 +370,7 @@ A recogniser can leave a whole column out of a wide table and answer with a tabl
   ```
 
 - in an export to [Excel or CSV](export.md), in the table's status and as a finding of the kind *doubtful*;
-- beside the result, for a program that uses the library: `ParseOutcome.findings` holds a finding with the check `lost_column`, the page and the table's element, and `ParseOutcome.checks` says that the check ran, so that no finding can be told from nobody having looked. [The parse report](#the-parse-report) holds both. `result.v1` holds neither.
+- in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks), with the check `lost_column`, the page and the table's element, while `checks` says that the check ran, so that no finding can be told from nobody having looked. A program that uses the library has both as `ParseOutcome.findings` and `ParseOutcome.checks`, and [the parse report](#the-parse-report) holds them too.
 
 It names the table, not the column, as it cannot tell which one is missing.
 

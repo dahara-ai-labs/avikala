@@ -4,9 +4,13 @@ export. No element, outcome or exit code changes for it."""
 
 import asyncio
 import io
+import json
 import re
+from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
+from jsonschema.protocols import Validator
 from PIL import Image, ImageDraw, ImageFont
 
 from avikala.pipeline import parsing
@@ -25,11 +29,19 @@ from avikala.pipeline.recognition import (
     RecognitionFailure,
     RegionRef,
 )
-from avikala.result import Check, CheckState, Finding, FindingKind, TextFormat
+from avikala.result import (
+    Check,
+    CheckState,
+    Finding,
+    FindingKind,
+    Result,
+    TextFormat,
+)
 from pipeline_support import ScriptedRecogniser, pipeline_config
 from table_pictures import Drawn, picture, table
 from xlsx_reader import read_xlsx
 
+SCHEMA = Path(__file__).resolve().parents[2] / "contracts" / "result.v1.schema.json"
 SIZE = (1400, 2600)
 MARKED = Finding(
     check="lost_column",
@@ -98,6 +110,10 @@ DRAWN = table()
 SHORT = DRAWN.html(without=4)
 
 
+def _validator(schema: dict[str, object]) -> Validator:
+    return Draft202012Validator(schema)
+
+
 def test_a_table_that_lost_a_column_is_said_to_beside_the_result() -> None:
     parsed = parse(DRAWN, SHORT)
 
@@ -105,6 +121,50 @@ def test_a_table_that_lost_a_column_is_said_to_beside_the_result() -> None:
     assert parsed.checks == (Check(id="lost_column", state=CheckState.DONE),)
     assert parsed.report.findings == parsed.findings
     assert parsed.report.checks == parsed.checks
+
+
+def test_the_result_holds_them_and_says_its_version() -> None:
+    parsed = parse(DRAWN, SHORT)
+
+    assert parsed.result is not None
+    assert parsed.result.schema_version == "1.1.0"
+    assert (parsed.result.findings, parsed.result.checks) == (
+        parsed.findings,
+        parsed.checks,
+    )
+    written = parsed.result.model_dump_json()
+    assert Result.model_validate_json(written) == parsed.result
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    _validator(schema).validate(json.loads(written))
+
+
+def test_a_result_with_no_finding_has_no_list_of_them() -> None:
+    parsed = parse(DRAWN, DRAWN.html())
+
+    assert parsed.result is not None
+    written = json.loads(parsed.result.model_dump_json())
+    assert "findings" not in written
+    assert written["checks"] == [{"id": "lost_column", "state": "done"}]
+
+
+def test_every_finding_of_a_result_is_listed_in_an_export() -> None:
+    parsed = parse(DRAWN, DRAWN.html())
+    assert parsed.result is not None
+    other = Finding(
+        check="another",
+        rule="about_the_page",
+        kind=FindingKind.COULD_NOT_BE_JUDGED,
+        page=1,
+        reason="Said of the page.",
+    )
+    result = parsed.result.model_copy(update={"findings": (other,)})
+
+    files = to_csv(result)
+
+    listed = files["findings.csv"].decode("utf-8-sig")
+    assert "another" in listed
+    assert "Said of the page." in listed
+    assert "lost a column" not in files["tables.csv"].decode("utf-8-sig")
 
 
 def test_the_outcome_and_the_elements_are_as_without_it() -> None:

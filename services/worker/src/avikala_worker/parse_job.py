@@ -217,7 +217,8 @@ def _report(report: "ParseReport") -> str:
         failure.model_copy(update={"message": failure.message[:_FAILURE_MESSAGE]})
         for failure in report.failures[:_FAILURES_KEPT]
     )
-    cut = report.model_copy(update={"triage": (), "failures": failures})
+    # The findings are in the result, so the report can do without them.
+    cut = report.model_copy(update={"triage": (), "failures": failures, "findings": ()})
     return cut.model_dump_json()
 
 

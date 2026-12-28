@@ -168,14 +168,6 @@ def column_line(table: Element) -> str:
     return f"[{_TABLE_KIND} {table.id} on page {table.page}: {_COLUMN_STATE}]"
 
 
-def tables_with_column_lines(markdown: str) -> frozenset[str]:
-    """The IDs of the tables that the Markdown of a result says may have lost a
-    column. Recognised text cannot write such a line (``defused``)."""
-    return frozenset(
-        found[1] for found in re.finditer(TABLE_LINE, markdown, re.MULTILINE)
-    )
-
-
 def defused(markdown: str) -> tuple[str, int]:
     """``markdown`` of recognised text with a space after the bracket of anything
     that would be read as a figure line, and how many got one.
