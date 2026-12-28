@@ -664,8 +664,13 @@ async def test_a_table_inside_an_unsent_chart_is_not_called_its_lettering() -> N
 
 
 async def test_a_page_read_as_one_picture_has_no_figure_line() -> None:
-    parsed = await parse(page(IN_PICTURE), [("image", THREE_QUARTERS)])
+    # Paragraphs come back, as from a photographed page of text.
+    text = "\n".join(["The harbour trust measures the river each spring."] * 8)
+
+    parsed = await parse(
+        page(IN_PICTURE), [("image", THREE_QUARTERS)], engine=Engine(text)
+    )
 
     assert types(parsed) == [("image", ElementType.OTHER)]
     assert parsed.result is not None
-    assert parsed.result.markdown == "read\n"
+    assert parsed.result.markdown == f"{text}\n"
