@@ -189,7 +189,7 @@ def test_a_single_stage_parse_with_no_profile_is_refused_and_says_why(
 
     assert (code, out) == (2, "")
     said = err.splitlines()[-1]
-    assert "paddleocr-vl-1.8, reads one region at a time, not a whole page" in said
+    assert "paddleocr-vl-1.8, has no prompt for a whole page" in said
     assert "--profile glm-ocr or --profile qwen3.5-4b" in said
     assert "starting the local engine" not in err
 
@@ -213,7 +213,7 @@ def test_a_profile_that_is_named_is_read_with_whatever_its_shape(
 
     # Taken as it is: what stops it here is that nothing is set up.
     assert code == 1, err
-    assert "region at a time" not in err
+    assert "no prompt for a whole page" not in err
 
 
 @pytest.mark.parametrize("engine_url", ["--engine-url", "SLM_OCR_ENGINE_URL"])
@@ -292,6 +292,32 @@ def test_with_no_engine_set_up_the_next_step_is_said(
 
     assert (code, out) == (1, "")
     assert_no_engine(err, "model.gguf is missing", "slm-ocr setup")
+    assert "what is set up here" not in err
+
+
+# As after an update from a version with another default.
+def test_a_recogniser_that_is_set_up_is_named_when_the_defaults_is_not(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    default = engine.DEFAULT_PROFILE
+    pins = local.pins
+    absent = replace(pins.recognisers[default], directory="Absent-GGUF")
+    updated = replace(
+        local,
+        pins=replace(pins, recognisers={**pins.recognisers, default: absent}),
+    )
+
+    code, out, err = run(updated, capsys, str(document))
+
+    assert (code, out) == (1, "")
+    assert_no_engine(err, "Run `slm-ocr setup`")
+    assert "To read with what is set up here, add --profile glm-ocr." in err
+
+    # A profile that was asked for is not argued with.
+    code, _, err = run(updated, capsys, "--profile", default, str(document))
+
+    assert code == 1
+    assert "what is set up here" not in err
 
 
 def test_on_a_machine_with_no_local_engine_an_address_is_asked_for(

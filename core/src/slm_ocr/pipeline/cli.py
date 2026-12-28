@@ -504,9 +504,27 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
         )
         parser.error(
             f"a single-stage parse needs {whole}: the default recogniser, {name}, "
-            "reads one region at a time, not a whole page"
+            "has no prompt for a whole page"
         )
     return name, options
+
+
+def _set_up_instead(local: Local, default: str) -> str:
+    """What to say where the files of ``default`` are not there and another
+    recogniser's are, as after an update from a version with another default."""
+    others = [
+        name
+        for name in local.pins.recognisers
+        if name != default
+        and all(
+            path.is_file() and path.stat().st_size == pinned.size
+            for pinned, path in local.installed(name)
+        )
+    ]
+    if not others:
+        return ""
+    named = " or ".join(f"--profile {name}" for name in others)
+    return f" To read with what is set up here, add {named}."
 
 
 def _parse_locally(arguments: argparse.Namespace) -> int:
@@ -522,7 +540,9 @@ def _parse_locally(arguments: argparse.Namespace) -> int:
         setup_command = engine.with_options(
             "slm-ocr setup", name, options.config.models_dir
         )
-        _say(f"slm-ocr: {error}. Run `{setup_command}`, or {_GIVE_AN_ENGINE}.")
+        named = arguments.profile or os.environ.get("SLM_OCR_PROFILE")
+        instead = "" if named else _set_up_instead(local, name)
+        _say(f"slm-ocr: {error}. Run `{setup_command}`, or {_GIVE_AN_ENGINE}.{instead}")
         return 1
     try:
         if options.config.shape == Shape.TWO_STAGE:  # Before the engine is loaded.

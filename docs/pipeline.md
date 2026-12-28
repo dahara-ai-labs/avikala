@@ -49,6 +49,10 @@ If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a
 
 The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
 
+With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it, and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that block is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)).
+
+**Updating from a version that read with GLM-OCR:** run `slm-ocr setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `SLM_OCR_PROFILE=glm-ocr`.
+
 ### What setup fetches
 
 `slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
@@ -82,7 +86,7 @@ slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile paddle
 
 Given no `--engine-url`, `parse` starts `llama-server` for the profile (`paddleocr-vl-1.8` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
 
-The default reads one region at a time, so `--shape single-stage` needs a `--profile` that reads whole pages, `glm-ocr` or `qwen3.5-4b`, and without one is refused.
+The default has no prompt for a whole page, so `--shape single-stage` with no `--profile` is refused, naming `glm-ocr` and `qwen3.5-4b`. A profile you name is used as it is: with `paddleocr-vl-1.8` a single-stage parse sends each page with its text prompt, and no table is marked.
 
 It reads with converted weights, GLM-OCR's partly quantised ([what differs](#what-differs-from-the-measured-engines)). No accuracy, speed or cost of it has been published.
 
@@ -189,7 +193,7 @@ uv run slm-ocr parse core/tests/documents/text-page.pdf \
   --output result.json --markdown result.md
 ```
 
-For another recogniser give `--model zai-org/GLM-OCR --profile glm-ocr` or `--model Qwen/Qwen3.5-4B --profile qwen3.5-4b`. Either of those two also reads whole pages: add `--shape single-stage` for a single-stage pipeline.
+For another recogniser give `--model zai-org/GLM-OCR --profile glm-ocr` or `--model Qwen/Qwen3.5-4B --profile qwen3.5-4b`. Either of those two also has a prompt for a whole page: add `--shape single-stage` for a single-stage pipeline.
 
 Keep `--concurrency 2`: the engine takes two requests at once, and a third would wait in its queue while its timeouts run. An answer is not streamed, so the client hears nothing until the whole of it is ready; the timeouts above are generous for that reason, and can be raised further.
 
@@ -216,7 +220,7 @@ A **recogniser profile** holds what depends on the recogniser: one prompt for ea
 
 None is tuned: that waits for real recognisers (milestones 4 and 5).
 
-`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. It is the default recogniser ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)). It reads elements and not whole pages, so it is for the two-stage shape.
+`paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. It is the default recogniser ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)). Its card has no prompt for a whole page, so it is for the two-stage shape: read whole, a page comes as text with no table marked.
 
 ### Pictures a recogniser is not sent
 

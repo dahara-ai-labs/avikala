@@ -134,8 +134,9 @@ class RecogniserProfile(ConfigModel):
     table has it."""
 
     reads_whole_pages: bool = True
-    """Whether the recogniser reads a whole page, as a single-stage pipeline
-    gives it one. One that reads elements only is for the two-stage shape."""
+    """Whether the recogniser has a prompt for a whole page, as a single-stage
+    pipeline sends one. One that has none reads a page with its text prompt, so
+    no table is marked, and it is for the two-stage shape."""
 
     geometry: CropGeometry
     sampling: Sampling

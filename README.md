@@ -37,7 +37,7 @@ slm-ocr setup      # lists what it will download, about 2 GB, and asks
 slm-ocr parse my.pdf --markdown my.md --output my.json
 ```
 
-`parse` starts a local **engine** with PaddleOCR-VL-1.8 in its publisher's converted form, reads the document and ends it. No accuracy or speed of that has been measured and published. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
+`parse` starts a local **engine** with PaddleOCR-VL-1.8 in its publisher's converted form, reads the document and ends it. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](docs/pipeline.md#pictures-a-recogniser-is-not-sent) to it. On a page with many identical lines a block can fail: it is marked and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)). Updating from a version that read with GLM-OCR: run `slm-ocr setup` again, or keep GLM-OCR with `--profile glm-ocr`. No accuracy or speed of that has been measured and published. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
 
 ---
 
