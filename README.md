@@ -138,7 +138,7 @@ Your browser opens. Drop a PDF, PNG or JPEG on the page, or choose one. You can 
 
 1. **The first document starts the reader**, which takes a moment. The page says so and goes on by itself.
 2. **You watch it being read**: the page on the left, with the parts found on it outlined, and the text, tables and formulas filling in on the right.
-3. **What needs a look is marked**: a part that was not read, a total that does not add up. A misread word or figure gets no mark unless it breaks a sum in a table. <kbd>J</kbd> and <kbd>K</kbd> go from one to the next, and each shows the place on the page beside what was read.
+3. **What needs a look is marked**: a part whose reading failed, a total that does not add up. A picture or chart stands in the text with a line that says what of it was not read. A misread word or figure gets no mark unless it breaks a sum in a table. <kbd>J</kbd> and <kbd>K</kbd> go from one to the next, and each shows the place on the page beside what was read.
 
 No document at hand? Five made-up samples are on the start page. They need no `avikala setup`.
 
@@ -172,7 +172,7 @@ Each option adds a file; take the ones you want.
 | `--tables my.xlsx` | A sheet for each table, merged cells kept, and a list of what does not add up. `--tables-csv FOLDER` writes CSV |
 | `--figures FOLDER` | Each picture and chart as an image file, linked from the Markdown |
 
-A script can go by the exit code: **0** all of it was read as far as Avikala can tell, **3** a part was not read or a picture could not be saved, **1** no result, **2** a mistake in the command.
+A script can go by the exit code: **0** nothing failed as far as Avikala can tell, **3** the reading of a part failed or a picture could not be saved, **1** no result, or the tables could not be written, **2** a mistake in the command. A picture or chart whose content is not read is named in the Markdown and does not change the code.
 
 From a result you have, without reading again:
 
@@ -247,7 +247,8 @@ On Linux or Windows the tool sends the file to [a server you run](docs/mcp.md#se
 ### (d) · Python
 
 ```sh
-uv add avikala        # or, in an environment with Python 3.12: pip install avikala
+uv init --python 3.12   # for a new project: uv would otherwise take a newer Python
+uv add avikala          # or, in an environment with Python 3.12: pip install avikala
 ```
 
 The shortest way is to let the command read, and take its result as typed Python objects:

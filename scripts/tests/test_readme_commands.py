@@ -99,6 +99,8 @@ def kind_of(command: str) -> str | None:
             return "install"
         case ["uv", "add", _]:
             return "install"
+        case ["uv", "init", "--python", _]:
+            return "project"
         case ["just", _, *_]:
             return "just"
         case ["git", "clone", _] | ["cd", _] | ["rustup", "install"]:
@@ -195,6 +197,13 @@ def test_an_install_names_a_package_that_is_there(command: str) -> None:
 def test_a_wrong_install_is_seen(command: str) -> None:
     with pytest.raises(AssertionError):
         check_install(command)
+
+
+@pytest.mark.parametrize("command", tried("project"))
+def test_a_new_project_is_of_a_python_that_the_package_takes(command: str) -> None:
+    requires = pyproject("core")["project"]["requires-python"]
+
+    assert shlex.split(command)[-1] in SpecifierSet(requires), command
 
 
 def recipes() -> set[str]:
