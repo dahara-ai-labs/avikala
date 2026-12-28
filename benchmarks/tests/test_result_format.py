@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from pydantic import ValidationError
 
-from slm_ocr_bench.results import ResultFile, Secrets, Writer
+from avikala_bench.results import ResultFile, Secrets, Writer
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[2] / "results" / "schema" / "result.v1.schema.json"
@@ -211,7 +211,7 @@ def _set(*path: str) -> Callable[[object], Change]:
         _set("run", "ended_at")("2027-01-05T10:00:00+0100"),
         _set("run", "ended_at")("2027-01-05 10:00:00Z"),
         _set("run", "id")("0a1b2c3d\n"),
-        _set("system", "name")("slm-ocr\n"),
+        _set("system", "name")("avikala\n"),
         _set("system", "commit")("2" * 40 + "\n"),
         _set("engine", "image_digest")("sha256:" + "1" * 64 + "\n"),
         _set("predictions_sha256")("3" * 64 + "\n"),

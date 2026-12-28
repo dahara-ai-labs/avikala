@@ -1,4 +1,4 @@
-"""``slm-ocr-mcp`` in the local mode with a stand-in engine, to start as a
+"""``avikala-mcp`` in the local mode with a stand-in engine, to start as a
 process of its own, and the layout detector that takes the model's place in
 tests."""
 
@@ -6,14 +6,14 @@ import os
 from collections.abc import Sequence
 from functools import partial
 
+from avikala.pipeline.documents import PageImage
+from avikala.pipeline.layout import LayoutDetector, Region
+from avikala_mcp.cli import main
 from local_engine_support import load
-from slm_ocr.pipeline.documents import PageImage
-from slm_ocr.pipeline.layout import LayoutDetector, Region
-from slm_ocr_mcp.cli import main
 
 # What `dumped` writes of the stand-in engine, and the kind of layout detector.
-LOCAL_VARIABLE = "SLM_TEST_LOCAL"
-LAYOUT_VARIABLE = "SLM_TEST_LAYOUT"
+LOCAL_VARIABLE = "AVIKALA_TEST_LOCAL"
+LAYOUT_VARIABLE = "AVIKALA_TEST_LAYOUT"
 
 
 class _Layout:
@@ -36,7 +36,7 @@ def stand_in_layout(kind: str) -> LayoutDetector:
 
 
 if __name__ == "__main__":
-    from slm_ocr_mcp._reader_posix import open_engine_reader
+    from avikala_mcp._reader_posix import open_engine_reader
 
     local = load(os.environ[LOCAL_VARIABLE])
     layout = stand_in_layout(os.environ.get(LAYOUT_VARIABLE, ""))

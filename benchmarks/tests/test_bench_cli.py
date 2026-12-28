@@ -1,4 +1,4 @@
-"""Tests of the ``slm-ocr-bench`` command."""
+"""Tests of the ``avikala-bench`` command."""
 
 import shlex
 from decimal import Decimal
@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from slm_ocr_bench import (
+from avikala_bench import (
     baseline_glmocr,
     cli,
     cost,
@@ -65,12 +65,12 @@ def test_the_throughput_command_hands_its_options_to_the_runner(
     (arguments,) = given
     assert (arguments.engine, arguments.run_id) == (Path("engine.json"), "one")
     assert (arguments.system, arguments.max_num_seqs, arguments.concurrency) == (
-        "slm-ocr",
+        "avikala",
         128,
         64,
     )
     assert arguments.command == (
-        "slm-ocr-bench throughput --engine engine.json --max-num-seqs 128 "
+        "avikala-bench throughput --engine engine.json --max-num-seqs 128 "
         "--concurrency 64 --run-id one"
     )
 
@@ -145,7 +145,7 @@ def test_the_baseline_command_hands_its_options_to_the_runner(
     assert (arguments.engine, arguments.run_id) == (Path("engine.json"), "one")
     assert (arguments.chunk_size, arguments.limit, arguments.cdm) == (7, 2, False)
     assert arguments.command == (
-        "slm-ocr-bench baseline-glmocr --engine engine.json --run-id one "
+        "avikala-bench baseline-glmocr --engine engine.json --run-id one "
         "--chunk-size 7 --limit 2 --no-cdm"
     )
 
@@ -224,7 +224,7 @@ def test_no_runner_records_this_machines_absolute_paths(
     assert cli.main([*argv, *more]) == 0
 
     recorded = [
-        "slm-ocr-bench",
+        "avikala-bench",
         *argv,
         "--dataset",
         "benchmarks/tests/fixtures",

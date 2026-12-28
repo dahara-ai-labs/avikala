@@ -4,13 +4,13 @@ requires-python = "==3.12.*"
 
 [manifest]
 members = [
-    "slm-ocr",
-    "slm-ocr-app",
-    "slm-ocr-bench",
-    "slm-ocr-contract",
-    "slm-ocr-mcp",
-    "slm-ocr-modal",
-    "slm-ocr-worker",
+    "avikala",
+    "avikala-app",
+    "avikala-bench",
+    "avikala-contract",
+    "avikala-mcp",
+    "avikala-modal",
+    "avikala-worker",
 ]
 
 [manifest.dependency-groups]
@@ -130,6 +130,189 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/9a/8e/82a0fe20a541c03148528be8cac2408564a6c9a0cc7e9171802bc1d26985/attrs-26.1.0.tar.gz", hash = "sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32", size = 952055, upload-time = "2026-03-19T14:22:25.026Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl", hash = "sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309", size = 67548, upload-time = "2026-03-19T14:22:23.645Z" },
+]
+
+[[package]]
+name = "avikala"
+version = "0.7.0"
+source = { editable = "core" }
+dependencies = [
+    { name = "httpx" },
+    { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "pypdfium2" },
+]
+
+[package.optional-dependencies]
+excel = [
+    { name = "xlsxwriter" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pypdfium2", specifier = ">=5.16.0" },
+    { name = "xlsxwriter", marker = "extra == 'excel'", specifier = ">=3.3.7" },
+]
+provides-extras = ["excel"]
+
+[[package]]
+name = "avikala-app"
+version = "0.7.0"
+source = { editable = "clients/app" }
+dependencies = [
+    { name = "avikala" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "starlette" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "avikala", editable = "core" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "starlette", specifier = ">=1.11.2" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
+]
+
+[[package]]
+name = "avikala-bench"
+version = "0.0.0"
+source = { editable = "benchmarks" }
+dependencies = [
+    { name = "avikala" },
+    { name = "avikala-modal" },
+    { name = "httpx" },
+    { name = "markdown-it-py" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "pypdfium2" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "avikala", editable = "core" },
+    { name = "avikala-modal", editable = "targets/modal" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "markdown-it-py", specifier = ">=4.4.0" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pypdfium2", specifier = ">=5.16.0" },
+]
+
+[[package]]
+name = "avikala-contract"
+version = "0.0.0"
+source = { editable = "contract-suite" }
+dependencies = [
+    { name = "avikala" },
+    { name = "httpx" },
+    { name = "jsonschema" },
+    { name = "pillow" },
+    { name = "pypdf", extra = ["crypto"] },
+    { name = "pytest" },
+    { name = "python-multipart" },
+    { name = "pyyaml" },
+    { name = "redis" },
+    { name = "referencing" },
+    { name = "rfc3339-validator" },
+    { name = "starlette" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "avikala", editable = "core" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pypdf", extras = ["crypto"], specifier = ">=7.4.2" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "python-multipart", specifier = ">=0.0.37" },
+    { name = "pyyaml", specifier = ">=6.0.5" },
+    { name = "redis", specifier = ">=8.2.1" },
+    { name = "referencing", specifier = ">=0.37.0" },
+    { name = "rfc3339-validator", specifier = ">=0.1.4" },
+    { name = "starlette", specifier = ">=1.11.2" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
+]
+
+[[package]]
+name = "avikala-mcp"
+version = "0.5.0"
+source = { editable = "clients/mcp" }
+dependencies = [
+    { name = "httpx" },
+    { name = "mcp" },
+]
+
+[package.optional-dependencies]
+local = [
+    { name = "avikala" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "avikala", marker = "extra == 'local'", editable = "core" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "mcp", specifier = ">=2.4.1,<2.5" },
+]
+provides-extras = ["local"]
+
+[[package]]
+name = "avikala-modal"
+version = "0.0.0"
+source = { editable = "targets/modal" }
+dependencies = [
+    { name = "avikala" },
+    { name = "avikala-worker" },
+    { name = "filelock" },
+    { name = "httpx" },
+    { name = "modal" },
+    { name = "pydantic" },
+    { name = "python-multipart" },
+    { name = "starlette" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "avikala", editable = "core" },
+    { name = "avikala-worker", editable = "services/worker" },
+    { name = "filelock", specifier = ">=4.2.0" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "modal", specifier = ">=1.7.1,<1.8" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "python-multipart", specifier = ">=0.0.37" },
+    { name = "starlette", specifier = ">=1.11.2" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
+]
+
+[[package]]
+name = "avikala-worker"
+version = "0.7.0"
+source = { editable = "services/worker" }
+dependencies = [
+    { name = "avikala" },
+    { name = "prometheus-client" },
+    { name = "redis" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "avikala", editable = "core" },
+    { name = "prometheus-client", specifier = ">=0.27.0" },
+    { name = "redis", specifier = ">=8.2.1" },
 ]
 
 [[package]]
@@ -1788,189 +1971,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
-]
-
-[[package]]
-name = "slm-ocr"
-version = "0.7.0"
-source = { editable = "core" }
-dependencies = [
-    { name = "httpx" },
-    { name = "numpy" },
-    { name = "onnxruntime" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "pypdfium2" },
-]
-
-[package.optional-dependencies]
-excel = [
-    { name = "xlsxwriter" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "onnxruntime", specifier = ">=1.32.0" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pypdfium2", specifier = ">=5.16.0" },
-    { name = "xlsxwriter", marker = "extra == 'excel'", specifier = ">=3.3.7" },
-]
-provides-extras = ["excel"]
-
-[[package]]
-name = "slm-ocr-app"
-version = "0.7.0"
-source = { editable = "clients/app" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic" },
-    { name = "slm-ocr" },
-    { name = "starlette" },
-    { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "slm-ocr", editable = "core" },
-    { name = "starlette", specifier = ">=1.11.2" },
-    { name = "uvicorn", specifier = ">=0.58.0" },
-]
-
-[[package]]
-name = "slm-ocr-bench"
-version = "0.0.0"
-source = { editable = "benchmarks" }
-dependencies = [
-    { name = "httpx" },
-    { name = "markdown-it-py" },
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "pypdfium2" },
-    { name = "slm-ocr" },
-    { name = "slm-ocr-modal" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "markdown-it-py", specifier = ">=4.4.0" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pypdfium2", specifier = ">=5.16.0" },
-    { name = "slm-ocr", editable = "core" },
-    { name = "slm-ocr-modal", editable = "targets/modal" },
-]
-
-[[package]]
-name = "slm-ocr-contract"
-version = "0.0.0"
-source = { editable = "contract-suite" }
-dependencies = [
-    { name = "httpx" },
-    { name = "jsonschema" },
-    { name = "pillow" },
-    { name = "pypdf", extra = ["crypto"] },
-    { name = "pytest" },
-    { name = "python-multipart" },
-    { name = "pyyaml" },
-    { name = "redis" },
-    { name = "referencing" },
-    { name = "rfc3339-validator" },
-    { name = "slm-ocr" },
-    { name = "starlette" },
-    { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pypdf", extras = ["crypto"], specifier = ">=7.4.2" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "python-multipart", specifier = ">=0.0.37" },
-    { name = "pyyaml", specifier = ">=6.0.5" },
-    { name = "redis", specifier = ">=8.2.1" },
-    { name = "referencing", specifier = ">=0.37.0" },
-    { name = "rfc3339-validator", specifier = ">=0.1.4" },
-    { name = "slm-ocr", editable = "core" },
-    { name = "starlette", specifier = ">=1.11.2" },
-    { name = "uvicorn", specifier = ">=0.58.0" },
-]
-
-[[package]]
-name = "slm-ocr-mcp"
-version = "0.5.0"
-source = { editable = "clients/mcp" }
-dependencies = [
-    { name = "httpx" },
-    { name = "mcp" },
-]
-
-[package.optional-dependencies]
-local = [
-    { name = "slm-ocr" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "mcp", specifier = ">=2.4.1,<2.5" },
-    { name = "slm-ocr", marker = "extra == 'local'", editable = "core" },
-]
-provides-extras = ["local"]
-
-[[package]]
-name = "slm-ocr-modal"
-version = "0.0.0"
-source = { editable = "targets/modal" }
-dependencies = [
-    { name = "filelock" },
-    { name = "httpx" },
-    { name = "modal" },
-    { name = "pydantic" },
-    { name = "python-multipart" },
-    { name = "slm-ocr" },
-    { name = "slm-ocr-worker" },
-    { name = "starlette" },
-    { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "filelock", specifier = ">=4.2.0" },
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "modal", specifier = ">=1.7.1,<1.8" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "python-multipart", specifier = ">=0.0.37" },
-    { name = "slm-ocr", editable = "core" },
-    { name = "slm-ocr-worker", editable = "services/worker" },
-    { name = "starlette", specifier = ">=1.11.2" },
-    { name = "uvicorn", specifier = ">=0.58.0" },
-]
-
-[[package]]
-name = "slm-ocr-worker"
-version = "0.7.0"
-source = { editable = "services/worker" }
-dependencies = [
-    { name = "prometheus-client" },
-    { name = "redis" },
-    { name = "slm-ocr" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "prometheus-client", specifier = ">=0.27.0" },
-    { name = "redis", specifier = ">=8.2.1" },
-    { name = "slm-ocr", editable = "core" },
 ]
 
 [[package]]

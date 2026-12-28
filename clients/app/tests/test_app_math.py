@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr.result import Element
-from slm_ocr_app.content import page_of, runs
-from slm_ocr_app.shapes import MathRun, TableBlock, TextRun
+from avikala.result import Element
+from avikala_app.content import page_of, runs
+from avikala_app.shapes import MathRun, TableBlock, TextRun
 
 _GOLDEN = Path(__file__).resolve().parents[3] / "core" / "tests" / "golden"
 

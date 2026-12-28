@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_app import server
+from avikala_app import server
 
 # The files of the page that are ours: not the vendored libraries or the fonts.
 _OURS = sorted(

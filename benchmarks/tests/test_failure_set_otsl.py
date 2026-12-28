@@ -8,16 +8,16 @@ from typing import Any
 
 import pytest
 
+from avikala.pipeline.normalisation import normalise
+from avikala.pipeline.otsl import otsl_to_html
+from avikala.pipeline.recognition import RecognitionKind
+from avikala.result import ElementType, TextFormat
+from avikala_bench.failures import drawing
+from avikala_bench.failures.answers import Header, Row
+from avikala_bench.failures.cases import CASES
+from avikala_bench.failures.reading import from_markdown
+from avikala_bench.failures.scoring import Outcome, score
 from failure_set_support import answer, blocks
-from slm_ocr.pipeline.normalisation import normalise
-from slm_ocr.pipeline.otsl import otsl_to_html
-from slm_ocr.pipeline.recognition import RecognitionKind
-from slm_ocr.result import ElementType, TextFormat
-from slm_ocr_bench.failures import drawing
-from slm_ocr_bench.failures.answers import Header, Row
-from slm_ocr_bench.failures.cases import CASES
-from slm_ocr_bench.failures.reading import from_markdown
-from slm_ocr_bench.failures.scoring import Outcome, score
 
 _DrawnRows = Sequence[Sequence[drawing.Cell | str]]
 

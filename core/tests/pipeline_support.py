@@ -13,10 +13,10 @@ from typing import Any, Self
 
 from PIL import Image, ImageDraw
 
-from slm_ocr.pipeline.config import EngineConfig, PipelineConfig, Shape
-from slm_ocr.pipeline.documents import DocumentConfig, PageImage
-from slm_ocr.pipeline.layout import LayoutConfig, Region
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.config import EngineConfig, PipelineConfig, Shape
+from avikala.pipeline.documents import DocumentConfig, PageImage
+from avikala.pipeline.layout import LayoutConfig, Region
+from avikala.pipeline.recognition import (
     RecognisedText,
     Recognition,
     RecognitionConfig,
@@ -24,7 +24,7 @@ from slm_ocr.pipeline.recognition import (
     RecognitionKind,
     RegionRef,
 )
-from slm_ocr.result import ElementType, TextFormat
+from avikala.result import ElementType, TextFormat
 
 
 def load_json(path: Path) -> Any:

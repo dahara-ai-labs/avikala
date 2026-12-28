@@ -1,10 +1,10 @@
 # The MCP tool `parse_document` (C138): a local, stdio-only server that sends a
 # document from a workspace folder to a target, or reads it on this computer. It
-# depends on `slm-ocr` only with the `local` extra, so that without it it
+# depends on `avikala` only with the `local` extra, so that without it it
 # installs without ONNX Runtime or PDFium. docs/mcp.md says what it is.
 
 [project]
-name = "slm-ocr-mcp"
+name = "avikala-mcp"
 version = "0.5.0"
 description = "An MCP tool that parses a document in a workspace with a target."
 license = "Apache-2.0"
@@ -22,14 +22,14 @@ classifiers = [
 
 [project.optional-dependencies]
 # The reader of the local mode.
-local = ["slm-ocr"]
+local = ["avikala"]
 
 [project.scripts]
-slm-ocr-mcp = "slm_ocr_mcp.cli:main"
+avikala-mcp = "avikala_mcp.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-slm-ocr = { workspace = true }
+avikala = { workspace = true }

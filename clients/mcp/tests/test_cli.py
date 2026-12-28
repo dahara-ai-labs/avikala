@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from avikala_mcp.cli import main
+from avikala_mcp.redaction import RedactingFormatter
 from mcp_targets import environment
-from slm_ocr_mcp.cli import main
-from slm_ocr_mcp.redaction import RedactingFormatter
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +25,7 @@ def logging_is_restored() -> Iterator[None]:
     finally:
         root.handlers[:] = handlers
         root.setLevel(level)
-        logging.getLogger("slm_ocr_mcp").setLevel(logging.NOTSET)
+        logging.getLogger("avikala_mcp").setLevel(logging.NOTSET)
 
 
 def set_environment(monkeypatch: pytest.MonkeyPatch, workspace: str, url: str) -> None:
@@ -48,7 +48,7 @@ def signals_are_restored() -> Iterator[None]:
 @pytest.mark.parametrize("url", ["http://127.0.0.1:9", "local"])
 @pytest.mark.parametrize(
     "start",
-    [main, lambda: runpy.run_module("slm_ocr_mcp", run_name="__main__")],
+    [main, lambda: runpy.run_module("avikala_mcp", run_name="__main__")],
     ids=["command", "module"],
 )
 def test_the_server_ends_when_its_input_does(
@@ -56,7 +56,7 @@ def test_the_server_ends_when_its_input_does(
 ) -> None:
     set_environment(monkeypatch, workspace=str(tmp_path), url=url)
     if url == "local":
-        monkeypatch.delenv("SLM_OCR_MCP_AUTH")
+        monkeypatch.delenv("AVIKALA_MCP_AUTH")
     before = signal.getsignal(signal.SIGINT)
     written = io.BytesIO()
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"")))
@@ -84,7 +84,7 @@ def test_a_wrong_setting_ends_the_command(
 
     assert ended.value.code == 2
     assert capsys.readouterr().err == (
-        "slm-ocr-mcp: SLM_OCR_MCP_WORKSPACE is not an absolute path\n"
+        "avikala-mcp: AVIKALA_MCP_WORKSPACE is not an absolute path\n"
     )
 
 

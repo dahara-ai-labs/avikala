@@ -11,7 +11,7 @@ import {
   layout,
   move,
   windowed,
-} from "../../src/slm_ocr_app/web/table/grid.js";
+} from "../../src/avikala_app/web/table/grid.js";
 
 /** @param {number} row @param {number} column @param {string} text */
 const cell = (row, column, text, more = {}) => ({ row, column, text, ...more });

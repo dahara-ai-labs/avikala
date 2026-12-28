@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # one only where it names this project too: with an address, what follows the
 # address is the name of a command.
 _FLAG = (
-    r"(?:\s+(?:(?:--python|-p|--with)[= ]\S+|--from(?=[= ]+[\"']?slm[-_])"
+    r"(?:\s+(?:(?:--python|-p|--with)[= ]\S+|--from(?=[= ]+[\"']?avikala)"
     r"|-{1,2}(?!from\b)[\w-]+(?:=\S+)?))*"
 )
 
@@ -28,7 +28,7 @@ _FLAG = (
 _BY_NAME = re.compile(
     r"\b(?:pipx?3?\s+(?:install|run)|uv\s+(?:tool\s+(?:install|run|upgrade)"
     r"|pip\s+install|add)|uvx)" + _FLAG + r"[\s=]+[\"']?"
-    r"slm[-_]ocr(?:-(?:app|mcp|bench))?(?![\w/-])"
+    r"avikala(?:-(?:app|mcp|bench))?(?![\w/-])"
     r"(?!(?:\[[\w,.-]+\])?\s*@\s*(?:git\+|https:|file:))"
 )
 
@@ -40,20 +40,20 @@ def lines_installing_by_name(text: str) -> list[str]:
 @pytest.mark.parametrize(
     "line",
     [
-        "uv tool install slm-ocr",
-        "uv tool install --python 3.12 slm-ocr",
-        "uv tool install 'slm-ocr==0.6.0'",
-        "uv tool upgrade slm-ocr",
-        "uv tool run slm_ocr setup",
-        "uvx slm-ocr parse my.pdf",
-        "uv add slm-ocr",
-        "uv pip install slm-ocr",
-        "pip install slm-ocr",
-        "pip3 install --upgrade slm-ocr",
-        "pipx install slm-ocr-mcp",
-        "uvx --from slm-ocr slm-ocr setup",
-        'uv tool install "slm-ocr-mcp[local]"',
-        'uv tool install "slm-ocr-mcp[local]==0.6.0"',
+        "uv tool install avikala",
+        "uv tool install --python 3.12 avikala",
+        "uv tool install 'avikala==0.6.0'",
+        "uv tool upgrade avikala",
+        "uv tool run avikala setup",
+        "uvx avikala parse my.pdf",
+        "uv add avikala",
+        "uv pip install avikala",
+        "pip install avikala",
+        "pip3 install --upgrade avikala",
+        "pipx install avikala-mcp",
+        "uvx --from avikala avikala setup",
+        'uv tool install "avikala-mcp[local]"',
+        'uv tool install "avikala-mcp[local]==0.6.0"',
     ],
 )
 def test_an_install_by_name_is_seen(line: str) -> None:
@@ -63,14 +63,14 @@ def test_an_install_by_name_is_seen(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        'uv tool install "git+https://github.com/o/slm-ocr-pipeline.git#subdirectory=core"',
-        "uv tool install /path/to/slm-ocr-pipeline/clients/mcp",
-        'uv tool install "slm-ocr-mcp[local] @ git+https://github.com/o/r.git"',
-        'uv tool install --reinstall "slm-ocr @ git+https://github.com/o/r.git"',
-        'uvx --from "git+https://github.com/o/slm-ocr-pipeline.git" slm-ocr setup',
-        "uv tool uninstall slm-ocr",
-        "uv run slm-ocr parse document.pdf",
-        "cd slm-ocr-pipeline",
+        'uv tool install "git+https://github.com/o/avikala.git#subdirectory=core"',
+        "uv tool install /path/to/avikala/clients/mcp",
+        'uv tool install "avikala-mcp[local] @ git+https://github.com/o/r.git"',
+        'uv tool install --reinstall "avikala @ git+https://github.com/o/r.git"',
+        'uvx --from "git+https://github.com/o/avikala.git" avikala setup',
+        "uv tool uninstall avikala",
+        "uv run avikala parse document.pdf",
+        "cd avikala",
     ],
 )
 def test_an_install_from_elsewhere_is_not(line: str) -> None:

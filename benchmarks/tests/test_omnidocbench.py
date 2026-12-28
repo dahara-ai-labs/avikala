@@ -19,6 +19,19 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from PIL import Image
 
+from avikala.pipeline import cli as avikala_cli
+from avikala.pipeline.documents import (
+    DocumentConfig,
+    DocumentTooLargeError,
+    open_document,
+)
+from avikala.pipeline.parsing import ParseOutcome, Pipeline
+from avikala_bench import cli, datasets, omnidocbench
+from avikala_bench.omnidocbench_scorer import Answer as ScorerAnswer
+from avikala_bench.omnidocbench_scorer import Scored
+from avikala_bench.pages import Page, RunDirectory
+from avikala_bench.results import FormulaRenders, RenderCounts, ResultFile
+from avikala_bench.scorer_environment import ScoringError
 from conftest import SCHEMA_PATH
 from engine_server_support import Answer, Asked, engine_server, reads
 from hub_support import REVISION, manifest_of
@@ -35,19 +48,6 @@ from runner_support import (
     head,
     variables,
 )
-from slm_ocr.pipeline import cli as slm_ocr_cli
-from slm_ocr.pipeline.documents import (
-    DocumentConfig,
-    DocumentTooLargeError,
-    open_document,
-)
-from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
-from slm_ocr_bench import cli, datasets, omnidocbench
-from slm_ocr_bench.omnidocbench_scorer import Answer as ScorerAnswer
-from slm_ocr_bench.omnidocbench_scorer import Scored
-from slm_ocr_bench.pages import Page, RunDirectory
-from slm_ocr_bench.results import FormulaRenders, RenderCounts, ResultFile
-from slm_ocr_bench.scorer_environment import ScoringError
 
 _SCHEMA: Validator = Draft202012Validator(json.loads(SCHEMA_PATH.read_text("utf-8")))
 
@@ -123,7 +123,7 @@ class Harness:
         code = omnidocbench.run(
             omnidocbench.Arguments(
                 engine=engine_file(self.tmp_path, engine),
-                command=f"slm-ocr-bench omnidocbench --run-id {arguments['run_id']}",
+                command=f"avikala-bench omnidocbench --run-id {arguments['run_id']}",
                 runs=runs,
                 **arguments,
             ),
@@ -139,7 +139,7 @@ class Harness:
         said: list[str] = []
         code = omnidocbench.score(
             omnidocbench.ScoreArguments(
-                command=f"slm-ocr-bench score --run-id {arguments['run_id']}",
+                command=f"avikala-bench score --run-id {arguments['run_id']}",
                 runs=self.tmp_path / "runs",
                 **arguments,
             ),
@@ -188,7 +188,7 @@ def test_a_run_writes_a_result_file_with_every_pages_record(
     assert result.scores.overall is None
     assert result.scores.metrics["text_edit_distance"].value == 0.25
     assert result.system.kind == "pipeline"
-    assert result.system.name == "slm-ocr"
+    assert result.system.name == "avikala"
     assert result.system.max_document_bytes == 32 * 1024 * 1024
     assert result.system.configuration["documents"]["max_document_bytes"] == (  # type: ignore[index]
         32 * 1024 * 1024
@@ -350,7 +350,7 @@ def test_predictions_are_scored_again_without_parsing(harness: Harness) -> None:
     assert result.elapsed == first.elapsed
     assert result.run.commands == (
         *first.run.commands,
-        "slm-ocr-bench score --run-id one",
+        "avikala-bench score --run-id one",
     )
 
 
@@ -531,7 +531,7 @@ def test_a_faults_printed_traceback_shows_no_secret(
 
     made = harness.make(
         environ=variables(
-            harness.url, SLM_OCR_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
+            harness.url, AVIKALA_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
         )
     )
 
@@ -546,7 +546,7 @@ def test_a_secret_in_the_engine_file_is_refused_before_anything_is_parsed(
     made = harness.make(
         engine=MODAL_ENGINE | {"app": PROXY_VALUE},
         environ=variables(
-            harness.url, SLM_OCR_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
+            harness.url, AVIKALA_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
         ),
     )
 
@@ -560,7 +560,7 @@ def test_the_run_directory_holds_neither_the_engines_url_nor_its_headers(
 ) -> None:
     made = harness.make(
         environ=variables(
-            harness.url, SLM_OCR_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
+            harness.url, AVIKALA_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
         )
     )
 
@@ -579,7 +579,7 @@ def test_a_change_of_the_engines_url_or_headers_parses_nothing_again(
     with engine_server(every_page_reads) as moved:
         made = harness.make(
             environ=variables(
-                moved.base_url, SLM_OCR_ENGINE_HEADERS=f"Authorization: {PROXY_VALUE}"
+                moved.base_url, AVIKALA_ENGINE_HEADERS=f"Authorization: {PROXY_VALUE}"
             )
         )
 
@@ -592,7 +592,7 @@ def test_the_engines_url_and_headers_are_in_no_file_of_results_or_message(
 ) -> None:
     made = harness.make(
         environ=variables(
-            harness.url, SLM_OCR_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
+            harness.url, AVIKALA_ENGINE_HEADERS=f"X-Proxy-Token: {PROXY_VALUE}"
         )
     )
 
@@ -709,7 +709,7 @@ def test_a_run_without_an_id_is_given_one(harness: Harness) -> None:
     made = harness.make(run_id=None)
 
     assert made.code == 0, made.said
-    (path,) = harness.tmp_path.glob("runs/*/results/omnidocbench/slm-ocr/*.json")
+    (path,) = harness.tmp_path.glob("runs/*/results/omnidocbench/avikala/*.json")
     assert ResultFile.model_validate_json(path.read_bytes()).run.id == (
         path.parents[3].name
     )
@@ -736,7 +736,7 @@ def test_run_directories_are_outside_the_repository(harness: Harness) -> None:
     made = omnidocbench.run(
         omnidocbench.Arguments(
             engine=engine_file(harness.tmp_path, SIMULATOR_ENGINE),
-            command="slm-ocr-bench omnidocbench",
+            command="avikala-bench omnidocbench",
             dataset=FIXTURE,
             runs=harness.repository / "runs",
         ),
@@ -754,7 +754,7 @@ def test_run_directories_are_outside_the_repository(harness: Harness) -> None:
     [
         ({"kind": "simulator"}, {}, "does not describe an engine"),
         (SIMULATOR_ENGINE | {"served_name": "other"}, {}, "serves 'other'"),
-        (SIMULATOR_ENGINE, {"SLM_OCR_PROFILE": ""}, "SLM_OCR_PROFILE"),
+        (SIMULATOR_ENGINE, {"AVIKALA_PROFILE": ""}, "AVIKALA_PROFILE"),
     ],
     ids=["an incomplete engine", "another served name", "a missing setting"],
 )
@@ -926,7 +926,7 @@ def test_a_page_over_10_mib_is_parsed_and_listed_and_otherwise_refused(
         open_document(large.read_bytes(), DocumentConfig())
     for name, value in variables(harness.url).items():
         monkeypatch.setenv(name, value)
-    assert slm_ocr_cli.main(["parse", str(large)]) == 1
+    assert avikala_cli.main(["parse", str(large)]) == 1
     assert "document_too_large" in capsys.readouterr().err
 
 
@@ -953,7 +953,7 @@ def test_without_the_tools_of_its_scorer_a_run_says_so_before_it_starts(
     code = omnidocbench.run(
         omnidocbench.Arguments(
             engine=engine_file(harness.tmp_path, SIMULATOR_ENGINE),
-            command="slm-ocr-bench omnidocbench",
+            command="avikala-bench omnidocbench",
             dataset=FIXTURE,
             runs=harness.tmp_path / "runs",
             cdm=cdm,
@@ -1002,14 +1002,14 @@ def test_the_command_passes_its_arguments_to_the_run(
     assert code == 3
     (arguments,) = given
     assert arguments.command == (
-        "slm-ocr-bench omnidocbench --engine engine.json --page 'a b.png' "
+        "avikala-bench omnidocbench --engine engine.json --page 'a b.png' "
         "--limit 2 --documents-at-once 4 --wait-ready 30 --no-cdm --reparse"
     )
     assert (arguments.page_names, arguments.limit) == (("a b.png",), 2)
     assert (arguments.documents_at_once, arguments.wait_ready) == (4, 30.0)
     assert not arguments.cdm
     assert arguments.reparse
-    assert "slm-ocr-bench omnidocbench: said" in capsys.readouterr().err
+    assert "avikala-bench omnidocbench: said" in capsys.readouterr().err
 
 
 def test_the_score_command_passes_its_arguments_on(
@@ -1032,12 +1032,12 @@ def test_the_score_command_passes_its_arguments_on(
     (arguments,) = given
     assert arguments == omnidocbench.ScoreArguments(
         run_id="one",
-        command="slm-ocr-bench score --run-id one --dataset data --no-cdm --workers 2",
+        command="avikala-bench score --run-id one --dataset data --no-cdm --workers 2",
         dataset=Path("data"),
         cdm=False,
         workers=2,
     )
-    assert "slm-ocr-bench score: said" in capsys.readouterr().err
+    assert "avikala-bench score: said" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

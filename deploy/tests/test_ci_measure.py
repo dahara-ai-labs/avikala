@@ -65,8 +65,8 @@ def test_the_watched_files_are_the_configuration_and_the_measurement() -> None:
         "deploy/kubernetes/base/valkey.yaml",
         "deploy/kubernetes/overlays/kind/size.conf",
         "deploy/kubernetes/overlays/kind/valkey-size.yaml",
-        "deploy/slm_kube/measure.py",
-        "deploy/slm_kube/scaling.py",
+        "deploy/avikala_kube/measure.py",
+        "deploy/avikala_kube/scaling.py",
     } <= set(watched)
 
 
@@ -75,7 +75,7 @@ def test_the_watched_files_are_the_configuration_and_the_measurement() -> None:
     [
         ("pull_request", "README.md", False),
         ("pull_request", CONFIGURATION, True),
-        ("push", "deploy/slm_kube/measure.py", True),
+        ("push", "deploy/avikala_kube/measure.py", True),
         ("push", "docs/kubernetes.md", False),
         ("workflow_dispatch", "README.md", True),
     ],
@@ -146,10 +146,10 @@ def test_the_python_job_cannot_skip_the_render_tests() -> None:
     [step] = [
         s for s in _jobs()["python"]["steps"] if s.get("run") == "just test-python"
     ]
-    assert step["env"]["SLM_OCR_REQUIRE_KUBECTL"] == "1"
+    assert step["env"]["AVIKALA_REQUIRE_KUBECTL"] == "1"
 
 
 def test_the_kind_job_cannot_skip_the_test_of_the_policies_age() -> None:
     # It skips on a cluster whose policies a test has made again, unless a fresh
     # one is required.
-    assert _jobs()["kubernetes"]["env"]["SLM_OCR_REQUIRE_FRESH_CLUSTER"] == "1"
+    assert _jobs()["kubernetes"]["env"]["AVIKALA_REQUIRE_FRESH_CLUSTER"] == "1"

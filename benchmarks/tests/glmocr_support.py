@@ -12,9 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from avikala_bench.glmocr_sdk import VERSION, Completed
 from olmocrbench_support import FIXTURE as OLMOCRBENCH_FIXTURE
 from omnidocbench_support import FIXTURE
-from slm_ocr_bench.glmocr_sdk import VERSION, Completed
 
 # Shaped as the SDK's configuration, with a key of each kind the harness reads.
 SHIPPED: dict[str, Any] = {

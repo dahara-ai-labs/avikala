@@ -13,12 +13,12 @@ from pydantic import SecretStr
 
 pytest.importorskip("termios", reason="processes are started and ended by POSIX means")
 
+from avikala.result import ElementStatus
+from avikala_app import reading
+from avikala_app.engine import EngineAddress, read_settings
+from avikala_app.processes import TellingProcess
 from document_support import TEXT_PAGE, text_pages
 from engine_support import standin_engine
-from slm_ocr.result import ElementStatus
-from slm_ocr_app import reading
-from slm_ocr_app.engine import EngineAddress, read_settings
-from slm_ocr_app.processes import TellingProcess
 from standin_engine import MODEL
 from webapp_support import nothing_listens
 

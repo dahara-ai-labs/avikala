@@ -3,8 +3,8 @@ samples whose answers are worked out by hand."""
 
 import pytest
 
-from slm_ocr_bench import measures
-from slm_ocr_bench.results import Window
+from avikala_bench import measures
+from avikala_bench.results import Window
 
 
 def test_the_window_opens_at_the_20th_completion_and_closes_at_300_less_c() -> None:

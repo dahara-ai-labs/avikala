@@ -61,6 +61,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "avikala-api"
+version = "0.7.0"
+dependencies = [
+ "axum",
+ "deadpool-redis",
+ "futures-util",
+ "hyper",
+ "hyper-util",
+ "jiff",
+ "jsonschema",
+ "libc",
+ "prometheus-client",
+ "redis",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "yaml_serde",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1161,32 +1187,6 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
-
-[[package]]
-name = "slm-ocr-api"
-version = "0.7.0"
-dependencies = [
- "axum",
- "deadpool-redis",
- "futures-util",
- "hyper",
- "hyper-util",
- "jiff",
- "jsonschema",
- "libc",
- "prometheus-client",
- "redis",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "yaml_serde",
-]
 
 [[package]]
 name = "smallvec"

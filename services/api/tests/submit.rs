@@ -8,15 +8,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use avikala_api::checks::Checker;
+use avikala_api::health;
+use avikala_api::metrics::Metrics;
+use avikala_api::store::JobStore;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{Request, header};
 use futures_util::stream;
 use redis::AsyncCommands;
-use slm_ocr_api::checks::Checker;
-use slm_ocr_api::health;
-use slm_ocr_api::metrics::Metrics;
-use slm_ocr_api::store::JobStore;
 use support::contract::assert_conforms;
 use support::documents::{
     BODY_ALLOWANCE, DOCUMENT_LIMIT, MULTIPART, Part, disposed, document, field, file, fixture,
@@ -38,7 +38,7 @@ fn router(url: &str, vars: &[(&str, &str)]) -> (Router, JobStore) {
     let config = config(url, vars);
     let store = JobStore::new(&config).unwrap();
     let checker = Checker::new(&config);
-    let router = slm_ocr_api::router(&config, store.clone(), checker, &Metrics::new());
+    let router = avikala_api::router(&config, store.clone(), checker, &Metrics::new());
     (router, store)
 }
 
@@ -96,7 +96,7 @@ impl Api {
             .valkey
             .connection()
             .await
-            .xrange_all("slm-ocr:jobs")
+            .xrange_all("avikala:jobs")
             .await
             .unwrap();
         reply
@@ -126,7 +126,7 @@ impl Api {
     ) -> impl Future<Output = ()> + 'a {
         assert_problem(answer, status, code);
         async {
-            assert_eq!(self.keys().await, ["slm-ocr:jobs"]);
+            assert_eq!(self.keys().await, ["avikala:jobs"]);
             assert_eq!(self.entries().await, [""; 0]);
         }
     }
@@ -146,9 +146,9 @@ impl Api {
         assert_eq!(body["status"], "queued");
         assert_eq!(answer.header("location"), Some(&*format!("jobs/{job_id}")));
 
-        let record = format!("slm-ocr:job:{job_id}");
+        let record = format!("avikala:job:{job_id}");
         let stored = format!("{record}:document");
-        assert_eq!(self.keys().await, [&record, &stored, "slm-ocr:jobs"]);
+        assert_eq!(self.keys().await, [&record, &stored, "avikala:jobs"]);
         assert_eq!(self.entries().await, std::slice::from_ref(&job_id));
         let mut server = self.valkey.connection().await;
         let length: usize = server.strlen(&stored).await.unwrap();
@@ -734,11 +734,11 @@ async fn a_submission_at_the_limit_on_unfinished_jobs_is_unavailable_and_writes_
     // once: the stream's length is read for each submission.
     let mut server = api.valkey.connection().await;
     let first: redis::streams::StreamRangeReply = server
-        .xrange_count("slm-ocr:jobs", "-", "+", 1)
+        .xrange_count("avikala:jobs", "-", "+", 1)
         .await
         .unwrap();
     let removed: usize = server
-        .xdel("slm-ocr:jobs", &[&first.ids[0].id])
+        .xdel("avikala:jobs", &[&first.ids[0].id])
         .await
         .unwrap();
     assert_eq!(removed, 1);
@@ -818,7 +818,7 @@ async fn a_transaction_the_server_refuses_leaves_only_a_document_that_expires() 
         panic!("{keys:?}");
     };
     assert!(document_key.ends_with(":document"), "{keys:?}");
-    assert_eq!(stream, "slm-ocr:jobs");
+    assert_eq!(stream, "avikala:jobs");
     assert_eq!(api.entries().await, [""; 0]);
     let ttl: i64 = api
         .valkey
@@ -872,7 +872,7 @@ async fn a_job_whose_transaction_s_reply_is_lost_is_queued_and_not_unavailable()
 
     let job_id = assert_outcome_unknown(&answer, &captured);
     assert_eq!(api.entries().await, std::slice::from_ref(&job_id));
-    let record = format!("slm-ocr:job:{job_id}");
+    let record = format!("avikala:job:{job_id}");
     let status: String = api
         .valkey
         .connection()
@@ -883,7 +883,7 @@ async fn a_job_whose_transaction_s_reply_is_lost_is_queued_and_not_unavailable()
     assert_eq!(status, "queued");
     assert_eq!(
         api.keys().await,
-        [&record, &format!("{record}:document"), "slm-ocr:jobs"]
+        [&record, &format!("{record}:document"), "avikala:jobs"]
     );
 }
 

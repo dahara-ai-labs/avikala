@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr.pipeline import models
+from avikala.pipeline import models
 
 # Set to have the warning of a socket left open say where it was made. It slows
 # everything down, so that the tests that hold a time fail with it.
-if os.environ.get("SLM_OCR_TEST_TRACEMALLOC"):
+if os.environ.get("AVIKALA_TEST_TRACEMALLOC"):
     tracemalloc.start(8)
 
 
@@ -44,7 +44,7 @@ def no_engine_of_this_computer_s(
     this computer. What a test starts in a process of its own has a ``HOME`` of
     its own."""
     nowhere = tmp_path_factory.getbasetemp() / "no-local-engine"
-    monkeypatch.setattr("slm_ocr.local.engine.cache_dir", lambda: nowhere)
+    monkeypatch.setattr("avikala.local.engine.cache_dir", lambda: nowhere)
 
 
 @pytest.fixture(scope="session")
@@ -55,6 +55,6 @@ def layout_weights() -> Path:
     try:
         return models.check_layout_model()
     except models.MissingWeightsError as error:
-        if os.environ.get("SLM_OCR_REQUIRE_LAYOUT_MODEL") == "1":
-            pytest.fail(f"{error} (SLM_OCR_REQUIRE_LAYOUT_MODEL=1)", pytrace=False)
+        if os.environ.get("AVIKALA_REQUIRE_LAYOUT_MODEL") == "1":
+            pytest.fail(f"{error} (AVIKALA_REQUIRE_LAYOUT_MODEL=1)", pytrace=False)
         pytest.skip(str(error))

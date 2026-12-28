@@ -2,10 +2,10 @@
 
 mod support;
 
+use avikala_api::problem::Problem;
+use avikala_api::store::{JobId, JobStore, RecordTime, StoreError};
 use redis::AsyncCommands;
 use serde_json::Value;
-use slm_ocr_api::problem::Problem;
-use slm_ocr_api::store::{JobId, JobStore, RecordTime, StoreError};
 use support::{Captured, Valkey, config};
 
 #[tokio::test]
@@ -18,7 +18,7 @@ async fn a_line_about_a_job_is_one_json_object_holding_its_id() {
     let _: () = valkey
         .connection()
         .await
-        .hset(format!("slm-ocr:job:{broken}"), "status", "lost")
+        .hset(format!("avikala:job:{broken}"), "status", "lost")
         .await
         .unwrap();
     let captured = Captured::default();

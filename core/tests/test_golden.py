@@ -22,6 +22,11 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala.pipeline.config import Shape
+from avikala.pipeline.documents import open_document
+from avikala.pipeline.markdown import page_markdown, to_markdown
+from avikala.pipeline.parsing import Pipeline
+from avikala.result import ElementStatus, ElementType, PageUnit, Result
 from golden_support import check_golden
 from markdown_support import PARSERS, check_safe, comments, tokens
 from pipeline_support import (
@@ -30,11 +35,6 @@ from pipeline_support import (
     load_json,
     pipeline_config,
 )
-from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr.pipeline.markdown import page_markdown, to_markdown
-from slm_ocr.pipeline.parsing import Pipeline
-from slm_ocr.result import ElementStatus, ElementType, PageUnit, Result
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parent / "golden"

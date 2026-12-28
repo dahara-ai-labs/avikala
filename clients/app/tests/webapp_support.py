@@ -23,12 +23,12 @@ import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr.local.engine import Local
-from slm_ocr_app import findings, reading, server
-from slm_ocr_app.engine import EngineAddress, read_settings
-from slm_ocr_app.sources.library import Limits
-from slm_ocr_app.sources.opened import Files
-from slm_ocr_app.sources.recording import SAMPLES
+from avikala.local.engine import Local
+from avikala_app import findings, reading, server
+from avikala_app.engine import EngineAddress, read_settings
+from avikala_app.sources.library import Limits
+from avikala_app.sources.opened import Files
+from avikala_app.sources.recording import SAMPLES
 from standin_engine import MODEL
 
 _LIMITS = Limits()
@@ -121,7 +121,7 @@ def running(
     check_time_limit: float = findings.TIME_LIMIT,
     samples: Path | None = None,
 ) -> Generator[Running]:
-    """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
+    """The app's server, as ``avikala app`` runs it, on a free port unless one is
     given. It keeps what it takes in under ``folder``, or in a folder that is
     removed afterwards, and reads with the settings of ``flags``."""
     address = engine or EngineAddress(nothing_listens())
@@ -131,7 +131,7 @@ def running(
     port: int = listening.getsockname()[1]
     removed = None
     if folder is None:
-        removed = tempfile.TemporaryDirectory(prefix="slm-ocr-app-test-")
+        removed = tempfile.TemporaryDirectory(prefix="avikala-app-test-")
         folder = Path(removed.name) / "kept"
     made = server.create_app(
         port=port,
@@ -256,7 +256,7 @@ def listening(
 # --- The command, as a person runs it ---
 
 BIN = Path(sys.executable).parent
-SLM_OCR = str(BIN / "slm-ocr")
+AVIKALA = str(BIN / "avikala")
 SERVED = re.compile(r"http://127\.0\.0\.1:(\d+)/(#token=([A-Za-z0-9_-]+))?")
 
 
@@ -333,7 +333,7 @@ def started(
     else:
         read, write = os.pipe()
     process = subprocess.Popen(  # noqa: S603 - the command under test
-        [SLM_OCR, "app", *arguments],
+        [AVIKALA, "app", *arguments],
         stdin=subprocess.DEVNULL,
         stdout=write,
         stderr=write,

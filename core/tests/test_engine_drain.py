@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from avikala.engine import Completion, EngineClient
 from engine_server_support import SHUTTING_DOWN, vllm_abort, vllm_error
-from slm_ocr.engine import Completion, EngineClient
 
 pytestmark = pytest.mark.anyio
 

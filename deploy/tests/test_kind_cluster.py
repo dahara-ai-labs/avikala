@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from avikala_kube import NAMESPACE, cluster, manifests, registries
 from kind_support import (
     apply,
     delete_pod,
@@ -17,7 +18,6 @@ from kind_support import (
     scale,
     wait_until,
 )
-from slm_kube import NAMESPACE, cluster, manifests, registries
 
 pytestmark = pytest.mark.kubernetes
 
@@ -38,7 +38,7 @@ def test_keda_the_prometheus_operator_and_envoy_gateway_are_ready() -> None:
         assert deployments
         for deployment in deployments:
             assert _conditions(deployment)["Available"] == "True", deployment
-    prometheus = get("prometheus", "slm-ocr", "--namespace", "monitoring")
+    prometheus = get("prometheus", "avikala", "--namespace", "monitoring")
     assert _conditions(prometheus)["Available"] == "True"
 
 
@@ -80,7 +80,7 @@ def test_a_pod_without_the_toleration_is_not_placed_on_the_gpu_node(
     scratch: list[str],
 ) -> None:
     scratch.append("untolerated")
-    apply(pod("untolerated", nodeSelector={"slm-ocr.dev/pool": "gpu"}))
+    apply(pod("untolerated", nodeSelector={"avikala.dev/pool": "gpu"}))
     condition = wait_until(
         "the scheduler's verdict",
         lambda: _condition("untolerated", "PodScheduled"),
@@ -93,7 +93,7 @@ def test_a_pod_that_tolerates_the_taint_is_given_a_gpu(scratch: list[str]) -> No
     scratch.append("tolerated")
     spec = pod(
         "tolerated",
-        nodeSelector={"slm-ocr.dev/pool": "gpu"},
+        nodeSelector={"avikala.dev/pool": "gpu"},
         tolerations=[{"key": "nvidia.com/gpu", "operator": "Exists"}],
     )
     spec["spec"]["containers"][0]["resources"] = {  # type: ignore[index]

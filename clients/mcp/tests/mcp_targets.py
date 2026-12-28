@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import uvicorn
 from starlette.applications import Starlette
 
-from slm_ocr_contract.memory.app import create_app
-from slm_ocr_contract.outcomes import Outcome
+from avikala_contract.memory.app import create_app
+from avikala_contract.outcomes import Outcome
 
 
 @dataclass(frozen=True)
@@ -65,4 +65,4 @@ def environment(workspace: str, url: str, **changed: str) -> Mapping[str, str]:
     """The server's environment for ``url``, in the ``none`` mode unless
     ``changed`` says otherwise; the names are without their prefix."""
     variables = {"WORKSPACE": workspace, "URL": url, "AUTH": "none", **changed}
-    return {f"SLM_OCR_MCP_{name}": value for name, value in variables.items() if value}
+    return {f"AVIKALA_MCP_{name}": value for name, value in variables.items() if value}

@@ -1,4 +1,4 @@
-"""A stand-in for ``slm-ocr-check-document`` that ends as it is told.
+"""A stand-in for ``avikala-check-document`` that ends as it is told.
 
 The command line is what to do, followed by the options the target gives the
 real checker.

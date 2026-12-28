@@ -2,12 +2,12 @@
 
 mod support;
 
+use avikala_api::checks::Checker;
+use avikala_api::metrics::Metrics;
+use avikala_api::store::JobStore;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
-use slm_ocr_api::checks::Checker;
-use slm_ocr_api::metrics::Metrics;
-use slm_ocr_api::store::JobStore;
 use tower::ServiceExt;
 
 /// The answer of an API whose job store is not there.
@@ -15,7 +15,7 @@ async fn send(request: Request<Body>) -> Response {
     let url = format!("redis://127.0.0.1:{}", support::free_port());
     let config = support::config(&url, &[]);
     let store = JobStore::new(&config).unwrap();
-    let router = slm_ocr_api::router(&config, store, Checker::new(&config), &Metrics::new());
+    let router = avikala_api::router(&config, store, Checker::new(&config), &Metrics::new());
     router.oneshot(request).await.unwrap()
 }
 

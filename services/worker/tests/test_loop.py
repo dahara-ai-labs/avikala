@@ -12,6 +12,20 @@ import pytest
 import redis
 from redis.exceptions import NoPermissionError
 
+from avikala.pipeline.report import ParseReport, StageSeconds
+from avikala_worker.loop import WorkerError
+from avikala_worker.metrics import Metrics
+from avikala_worker.parsing import (
+    Attempt,
+    DocumentFault,
+    NotStarted,
+    Parsed,
+    ParseFailed,
+    ResultTooLarge,
+    TimedOut,
+    Unanswered,
+)
+from avikala_worker.store import DeadLetterReason, Entry
 from loop_support import (
     RESULT,
     TEST_TASK,
@@ -23,20 +37,6 @@ from loop_support import (
     working,
 )
 from metrics_support import ended, read
-from slm_ocr.pipeline.report import ParseReport, StageSeconds
-from slm_ocr_worker.loop import WorkerError
-from slm_ocr_worker.metrics import Metrics
-from slm_ocr_worker.parsing import (
-    Attempt,
-    DocumentFault,
-    NotStarted,
-    Parsed,
-    ParseFailed,
-    ResultTooLarge,
-    TimedOut,
-    Unanswered,
-)
-from slm_ocr_worker.store import DeadLetterReason, Entry
 from store_support import Rigged, rigged
 from worker_support import (
     CREATED,
@@ -1262,7 +1262,7 @@ def test_the_engine_is_logged_as_unready_once_and_then_once_a_minute(
     engine: Engine,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO, "slm_ocr_worker")
+    caplog.set_level(logging.INFO, "avikala_worker")
     engine.status = 503
 
     async def scenario() -> None:
@@ -1310,7 +1310,7 @@ def test_an_engine_that_refuses_the_question_stops_the_worker(
 
     async def scenario() -> None:
         async with working(settings(valkey_url, engine), ScriptedParser()) as running:
-            assert "SLM_OCR_ENGINE_URL" in await running.fault()
+            assert "AVIKALA_ENGINE_URL" in await running.fault()
 
     play(scenario())
 
@@ -1329,7 +1329,7 @@ def test_an_engine_that_refuses_the_question_while_a_job_runs_hands_it_back(
         async with working(config, parser) as running:
             await until(lambda: parser.parsed)
             engine.status = 401
-            assert "SLM_OCR_ENGINE_URL" in await running.fault()
+            assert "AVIKALA_ENGINE_URL" in await running.fault()
         assert parser.ended == ["job-1"]
 
     play(scenario())
@@ -1381,7 +1381,7 @@ def test_a_check_that_fails_stops_the_worker_before_any_job(
     play(scenario())
 
     assert valkey.xlen(STREAM) == 1
-    assert not valkey.exists("slm-ocr:jobs:dead")
+    assert not valkey.exists("avikala:jobs:dead")
     assert valkey.xinfo_groups(STREAM) == []
 
 
@@ -1521,7 +1521,7 @@ def test_a_job_that_is_no_longer_this_workers_is_not_handed_back(
     engine: Engine,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO, "slm_ocr_worker")
+    caplog.set_level(logging.INFO, "avikala_worker")
     submit(valkey)
 
     async def scenario() -> None:
@@ -1552,7 +1552,7 @@ def test_the_parse_report_is_logged_with_the_job(
     engine: Engine,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO, "slm_ocr_worker")
+    caplog.set_level(logging.INFO, "avikala_worker")
     submit(valkey)
     report = ParseReport(
         package_version="0.4.0",

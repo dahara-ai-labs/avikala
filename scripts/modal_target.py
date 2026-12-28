@@ -25,7 +25,7 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 SOURCES = ("core/src", "services/worker/src", "targets/modal/src")
 """Where the packages a session loads and uploads are, in the repository."""
 
-_PACKAGES = ("slm_ocr", "slm_ocr_worker", "slm_ocr_modal")
+_PACKAGES = ("avikala", "avikala_worker", "avikala_modal")
 
 
 def _git(repository: Path, *arguments: str) -> bytes:
@@ -53,14 +53,14 @@ def load_export(repository: Path, destination: Path) -> Path:
     sys.dont_write_bytecode = True
     sys.path[:0] = [str(export / source) for source in SOURCES]
 
-    from slm_ocr_modal.target_session import EXPORT_MARKER
+    from avikala_modal.target_session import EXPORT_MARKER
 
     (export / EXPORT_MARKER).write_text(f"{commit}\n", "ascii")
     return export
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="slm-ocr-export-") as directory:
+    with tempfile.TemporaryDirectory(prefix="avikala-export-") as directory:
         try:
             load_export(REPOSITORY, Path(directory) / "export")
         except (OSError, subprocess.CalledProcessError) as error:
@@ -71,7 +71,7 @@ def main() -> int:
             )
             return 1
 
-        from slm_ocr_modal import target_session
+        from avikala_modal import target_session
 
         return target_session.main(
             sys.argv[1:], os.environ, sys.stdout, repository=REPOSITORY

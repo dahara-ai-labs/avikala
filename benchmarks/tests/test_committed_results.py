@@ -20,7 +20,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from pydantic import ValidationError
 
-from slm_ocr_bench.results import ResultFile
+from avikala_bench.results import ResultFile
 
 RESULTS = Path(__file__).resolve().parents[2] / "results"
 SCHEMA_PATH = RESULTS / "schema" / "result.v1.schema.json"
@@ -103,7 +103,7 @@ def put(results: Path, where: str, document: object) -> None:
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
-WHERE = "omnidocbench/slm-ocr/2027-01-05-0a1b2c3d.json"
+WHERE = "omnidocbench/avikala/2027-01-05-0a1b2c3d.json"
 
 
 def test_a_valid_file_from_modal_passes(accuracy_run: Run, tmp_path: Path) -> None:
@@ -180,7 +180,7 @@ def test_every_made_up_file_of_the_charts_tests_would_be_caught(
 @pytest.mark.parametrize(
     "where",
     [
-        "omnidocbench/slm-ocr/2027-01-05-fixture.json",
+        "omnidocbench/avikala/2027-01-05-fixture.json",
         "omnidocbench/made-up/2027-01-05-0a1b2c3d.json",
     ],
 )
@@ -200,7 +200,7 @@ def test_a_file_that_says_nothing_of_the_sort_is_not_caught(
     assert made_up(tmp_path) == []
 
 
-RETIRED = "omnidocbench/slm-ocr/superseded/2027-01-05-0a1b2c3d.json"
+RETIRED = "omnidocbench/avikala/superseded/2027-01-05-0a1b2c3d.json"
 
 
 def test_a_retired_file_is_held_to_the_same(accuracy_run: Run, tmp_path: Path) -> None:
@@ -230,10 +230,10 @@ def test_a_file_that_is_not_json_fails(tmp_path: Path) -> None:
 
 
 def test_a_file_in_another_runs_place_fails(accuracy_run: Run, tmp_path: Path) -> None:
-    put(tmp_path, "olmocr-bench/slm-ocr/2027-01-05-0a1b2c3d.json", accuracy_run)
+    put(tmp_path, "olmocr-bench/avikala/2027-01-05-0a1b2c3d.json", accuracy_run)
 
     assert problems(tmp_path) == [
-        f"olmocr-bench/slm-ocr/2027-01-05-0a1b2c3d.json: its contents say it is {WHERE}"
+        f"olmocr-bench/avikala/2027-01-05-0a1b2c3d.json: its contents say it is {WHERE}"
     ]
 
 
@@ -245,8 +245,8 @@ def test_files_outside_the_pattern_are_not_checked(tmp_path: Path) -> None:
         "smoke/vllm-glm-ocr/two-stage.json",
         "schema/drafts/result.json",
         "omnidocbench/notes.json",
-        "omnidocbench/slm-ocr/raw/page.json",
-        "omnidocbench/slm-ocr/notes.md",
+        "omnidocbench/avikala/raw/page.json",
+        "omnidocbench/avikala/notes.md",
     ):
         put(tmp_path, where, {"engine": {"kind": "simulator"}})
 

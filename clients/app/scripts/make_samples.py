@@ -29,7 +29,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from slm_ocr.pipeline.documents import open_document
+from avikala.pipeline.documents import open_document
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 

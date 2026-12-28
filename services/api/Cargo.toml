@@ -1,5 +1,5 @@
 [package]
-name = "slm-ocr-api"
+name = "avikala-api"
 version = "0.7.0"
 description = "The Kubernetes target's HTTP API."
 edition.workspace = true

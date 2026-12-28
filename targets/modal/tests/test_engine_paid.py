@@ -27,20 +27,20 @@ from typing import Any, NamedTuple, cast
 import httpx
 import pytest
 
-from rates_support import rates
-from slm_ocr_modal import (
+from avikala_modal import (
     engine_cold_start,
     engine_dry_run,
     engine_session,
     engine_steps,
 )
-from slm_ocr_modal.budget import create_ledger, read_ledger
-from slm_ocr_modal.engine_cloud import Cloud, CloudError, RunningContainer
-from slm_ocr_modal.engine_probe import Answer, Engine, ProbeError
-from slm_ocr_modal.engine_steps import Context, Report, Step
-from slm_ocr_modal.engines import ENGINES
-from slm_ocr_modal.published import Machine, Secrets
-from slm_ocr_modal.session import AppRow
+from avikala_modal.budget import create_ledger, read_ledger
+from avikala_modal.engine_cloud import Cloud, CloudError, RunningContainer
+from avikala_modal.engine_probe import Answer, Engine, ProbeError
+from avikala_modal.engine_steps import Context, Report, Step
+from avikala_modal.engines import ENGINES
+from avikala_modal.published import Machine, Secrets
+from avikala_modal.session import AppRow
+from rates_support import rates
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 GLM = "vllm-glm-ocr"
@@ -108,7 +108,7 @@ class Paid:
         } | given
         environment = keywords.pop(
             "environment",
-            {"SLM_OCR_ENGINE_HEADERS": HEADERS, "SLM_OCR_MODAL_BUDGET": "30"},
+            {"AVIKALA_ENGINE_HEADERS": HEADERS, "AVIKALA_MODAL_BUDGET": "30"},
         )
         command, *rest = arguments
         if command == "session":
@@ -157,7 +157,7 @@ def _no_marker(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def _already_running(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    row = AppRow("ap-other", f"slm-ocr-{GLM}", "ephemeral", "1")
+    row = AppRow("ap-other", f"avikala-{GLM}", "ephemeral", "1")
     monkeypatch.setattr(paid.parts.cloud, "apps", lambda: [row])
     return {}
 
@@ -168,7 +168,7 @@ def _moved(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def _no_budget(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    return {"environment": {"SLM_OCR_ENGINE_HEADERS": HEADERS}}
+    return {"environment": {"AVIKALA_ENGINE_HEADERS": HEADERS}}
 
 
 def _token_nowhere(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -177,7 +177,7 @@ def _token_nowhere(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
 
 
 def _no_headers(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    return {"environment": {"SLM_OCR_MODAL_BUDGET": "30"}}
+    return {"environment": {"AVIKALA_MODAL_BUDGET": "30"}}
 
 
 @pytest.mark.parametrize(
@@ -186,7 +186,7 @@ def _no_headers(paid: Paid, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         (_no_marker, 1, "weights"),
         (_already_running, 1, "already runs"),
         (_moved, 1, "moved"),
-        (_no_budget, 1, "SLM_OCR_MODAL_BUDGET"),
+        (_no_budget, 1, "AVIKALA_MODAL_BUDGET"),
         (_no_headers, 2, "Modal-Key"),
         (_token_nowhere, 1, "proxy-tokens allow"),
     ],
@@ -391,7 +391,7 @@ def test_a_parse_ends_with_the_session_that_started_it(tmp_path: Path) -> None:
             sys.executable,
             "-c",
             "import os, subprocess, sys, time\n"
-            "from slm_ocr_modal.engine_steps import PARSE_PROGRAM\n"
+            "from avikala_modal.engine_steps import PARSE_PROGRAM\n"
             "child = subprocess.Popen([sys.executable, '-c', PARSE_PROGRAM,\n"
             "    str(os.getpid()), 'parse', sys.argv[1], '--engine-url', sys.argv[2],\n"
             "    '--model', 'm', '--profile', 'glm-ocr', '--shape', 'single-stage',\n"
@@ -443,7 +443,7 @@ def test_an_engine_is_served_until_its_limit(paid: Paid) -> None:
     assert not file.exists()
     assert paid.parts.url not in paid.printed
     assert str(Path.home()) not in paid.printed.split("recorded in")[-1]
-    assert '"$HOME/.cache/slm-ocr/modal-engines/vllm-glm-ocr.url"' in paid.printed
+    assert '"$HOME/.cache/avikala/modal-engines/vllm-glm-ocr.url"' in paid.printed
 
 
 def test_an_engine_that_already_runs_is_not_served_again(
@@ -466,7 +466,7 @@ def test_an_engine_that_already_runs_is_not_served_again(
 def _cold_start(paid: Paid, *options: str, **environment: str) -> int:
     return engine_cold_start.main(
         [GLM, *options],
-        {"SLM_OCR_ENGINE_URL": paid.parts.url} | environment,
+        {"AVIKALA_ENGINE_URL": paid.parts.url} | environment,
         paid.out,
         repository=paid.repository,
         cloud=lambda: paid.parts.cloud,
@@ -539,7 +539,7 @@ def test_the_recipe_s_script_runs_the_session_from_an_export() -> None:
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith("SLM_OCR_")
+        if not name.startswith("AVIKALA_")
     }
 
     done = subprocess.run(  # noqa: S603 - fixed commands, no shell
@@ -571,7 +571,7 @@ def test_a_session_given_a_headers_file_records_its_cold_starts(paid: Paid) -> N
         "cold-starts",
         "--limit",
         "60",
-        environment={"SLM_OCR_MODAL_BUDGET": "30"},
+        environment={"AVIKALA_MODAL_BUDGET": "30"},
     )
 
     assert code == 0, paid.printed
@@ -586,7 +586,7 @@ def test_a_session_given_a_headers_file_records_its_cold_starts(paid: Paid) -> N
 def test_a_refused_file_names_the_field_and_the_facts_are_kept(
     paid: Paid, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    secret = "see https://someone--slm-ocr.modal.run"  # noqa: S105 - made up
+    secret = "see https://someone--avikala.modal.run"  # noqa: S105 - made up
     execute = paid.parts.cloud.execute
     monkeypatch.setattr(
         paid.parts.cloud,
@@ -659,14 +659,14 @@ def test_another_app_of_the_name_is_shown_and_left(
     paid: Paid, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     apps = paid.parts.cloud.apps
-    theirs = AppRow("ap-theirs", "slm-ocr-someone-elses", "deployed", "1")
+    theirs = AppRow("ap-theirs", "avikala-someone-elses", "deployed", "1")
     monkeypatch.setattr(paid.parts.cloud, "apps", lambda: [*apps(), theirs])
 
     assert paid.run("session", GLM, "--only", "unauthorised") == 0, paid.printed
 
-    assert f"still running: nothing of this session (slm-ocr-{GLM})" in paid.printed
+    assert f"still running: nothing of this session (avikala-{GLM})" in paid.printed
     assert "not this session's" in paid.printed
-    assert "slm-ocr-someone-elses (deployed, tasks 1)" in paid.printed
+    assert "avikala-someone-elses (deployed, tasks 1)" in paid.printed
     assert "ap-theirs" not in paid.printed
     summary = json.loads((paid.tmp / "run/summary.json").read_text("utf-8"))
     assert summary["still_running"] == []
@@ -710,7 +710,7 @@ def test_the_session_reports_its_app_s_cost(
 
     assert paid.run("session", GLM, "--only", "unauthorised") == 0, paid.printed
 
-    assert asked == [f"slm-ocr-{GLM}"]
+    assert asked == [f"avikala-{GLM}"]
     cost = json.loads((paid.tmp / "run/cost.json").read_text("utf-8"))
     assert cost["app_cost_usd"] == "0.3812"
     assert "modal billing report -r h" in cost["note"]
@@ -781,7 +781,7 @@ def test_why_a_gpu_was_not_read_is_recorded(
 
 
 def test_the_second_ask_for_the_gpu_keeps_why_the_first_failed(tmp_path: Path) -> None:
-    listed = [[RunningContainer("ta-1", "ap-1", f"slm-ocr-{GLM}")], []]
+    listed = [[RunningContainer("ta-1", "ap-1", f"avikala-{GLM}")], []]
 
     class Failing:
         def containers(self) -> list[RunningContainer]:

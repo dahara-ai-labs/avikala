@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 
 import mac_engine
-from slm_ocr.local import engine
-from slm_ocr.local.pins import PINS, PinnedFile, Pins, Recogniser
-from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile, profile_names
+from avikala.local import engine
+from avikala.local.pins import PINS, PinnedFile, Pins, Recogniser
+from avikala.pipeline.profiles import RecogniserProfile, load_profile, profile_names
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SERVER = "llama-b1/llama-server"
@@ -568,7 +568,7 @@ def test_an_archive_without_the_server_is_refused(
 
 
 def test_the_cache_is_under_the_home_directory() -> None:
-    assert engine.cache_dir() == Path.home() / ".cache/slm-ocr/mac-engine"
+    assert engine.cache_dir() == Path.home() / ".cache/avikala/mac-engine"
 
 
 def test_the_pinned_urls_name_a_release_tag_and_commits() -> None:

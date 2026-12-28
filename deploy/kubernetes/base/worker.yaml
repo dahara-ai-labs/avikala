@@ -22,13 +22,13 @@ spec:
       # programs' settings and which nothing reads: they are reached by name.
       enableServiceLinks: false
       nodeSelector:
-        slm-ocr.dev/pool: cpu
+        avikala.dev/pool: cpu
       # WORKER_SHUTDOWN_TIMEOUT and the 3 s for the hand-backs after it, with
       # room, so that no hand-back is cut short by SIGKILL.
       terminationGracePeriodSeconds: 40
       containers:
         - name: worker
-          image: slm-ocr-worker
+          image: avikala-worker
           ports:
             - name: http
               containerPort: 8081

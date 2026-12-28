@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_modal import weights
-from slm_ocr_modal.weights import Manifest, WeightFile, WeightsError, check_marker
+from avikala_modal import weights
+from avikala_modal.weights import Manifest, WeightFile, WeightsError, check_marker
 
 # SHA-256 of the canonical JSON of the manifest below with "a" for each digit of
 # its file's hash, computed outside the package.
@@ -67,7 +67,7 @@ def test_a_marker_is_the_hash_of_the_manifest() -> None:
 def test_a_manifest_holds_the_weights_at_the_profile_revision(
     found: Manifest, profile: str, size: int
 ) -> None:
-    profiles = resources.files("slm_ocr.pipeline") / "recogniser_profiles"
+    profiles = resources.files("avikala.pipeline") / "recogniser_profiles"
     text = (profiles / f"{profile}.toml").read_text(encoding="utf-8")
 
     assert f"/{found.repository}/blob/{found.revision}/" in text

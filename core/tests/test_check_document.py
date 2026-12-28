@@ -1,4 +1,4 @@
-"""The **checker**, ``slm-ocr-check-document``: one document on standard input,
+"""The **checker**, ``avikala-check-document``: one document on standard input,
 one JSON verdict on standard output (task 7.3, C36 and C37)."""
 
 import ctypes
@@ -14,15 +14,15 @@ from typing import Any
 
 import pytest
 
+from avikala.pipeline import check_document, process_caps
 from large_documents import AT_THE_PIXEL_LIMIT, OVER_THE_PIXEL_LIMIT, blank_png
-from slm_ocr.pipeline import check_document, process_caps
 
 CONTRACT_DOCUMENTS = (
     Path(__file__).resolve().parents[2] / "contracts" / "examples" / "documents"
 )
 
 # The console script, beside the interpreter that runs the tests.
-CHECKER = Path(sys.executable).with_name("slm-ocr-check-document")
+CHECKER = Path(sys.executable).with_name("avikala-check-document")
 
 
 @pytest.fixture(autouse=True)
@@ -272,7 +272,7 @@ def test_a_cap_is_never_raised_over_one_the_process_already_has(
 # SIGXCPU ignored, as a child inherits it.
 _SPIN = """
 import signal
-from slm_ocr.pipeline import check_document
+from avikala.pipeline import check_document
 
 def spin(*args):
     while True:
@@ -327,7 +327,7 @@ def test_a_process_that_cannot_be_made_undumpable_reads_no_document(
 # limit of 0 does not keep a dump from the program that core_pattern pipes it to.
 _DUMPABLE = """
 import ctypes
-from slm_ocr.pipeline import check_document
+from avikala.pipeline import check_document
 
 def dumpable():
     return ctypes.CDLL(None).prctl(3, 0, 0, 0, 0)  # PR_GET_DUMPABLE
@@ -357,7 +357,7 @@ def test_on_linux_the_checker_s_process_cannot_be_dumped() -> None:
 # root's and no longer its own to write.
 _OOM_SCORE = """
 from pathlib import Path
-from slm_ocr.pipeline import check_document
+from avikala.pipeline import check_document
 
 check_document.main([])
 print()
@@ -405,17 +405,17 @@ def test_the_checker_imports_what_documents_imports_and_no_more() -> None:
     def ours(module: str) -> set[str]:
         code = (
             f"import sys, {module}; "
-            "print(*(name for name in sys.modules if name.startswith('slm_ocr')))"
+            "print(*(name for name in sys.modules if name.startswith('avikala')))"
         )
         ran = subprocess.run(  # noqa: S603 - this interpreter, on the code above
             [sys.executable, "-c", code], capture_output=True, text=True, check=True
         )
         return set(ran.stdout.split())
 
-    checker = "slm_ocr.pipeline.check_document"
-    documents = "slm_ocr.pipeline.documents"
+    checker = "avikala.pipeline.check_document"
+    documents = "avikala.pipeline.documents"
     assert third_party(checker) == third_party(documents)
-    caps = "slm_ocr.pipeline.process_caps"
+    caps = "avikala.pipeline.process_caps"
     assert ours(checker) == ours(documents) | {checker, caps}
 
 

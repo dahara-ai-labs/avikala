@@ -5,7 +5,7 @@
 # version it declares; uv.lock pins the rest.
 
 [project]
-name = "slm-ocr-env-omnidocbench"
+name = "avikala-env-omnidocbench"
 version = "0.0.0"
 description = "OmniDocBench's official scorer, isolated."
 # From 3.11.5, the lowest soupsieve 4 takes.

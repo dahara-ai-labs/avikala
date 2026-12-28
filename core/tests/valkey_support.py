@@ -20,7 +20,7 @@ from simulator_support import why_docker_is_unavailable
 COMPOSE_FILE = Path(__file__).resolve().parents[2] / "compose.yaml"
 
 # Set to 1, as CI does, to fail rather than skip without Docker.
-REQUIRE_VARIABLE = "SLM_OCR_REQUIRE_VALKEY"
+REQUIRE_VARIABLE = "AVIKALA_REQUIRE_VALKEY"
 
 
 def client_of(url: str) -> redis.Redis:
@@ -63,9 +63,9 @@ def _valkey(port: str) -> Generator[Valkey]:
     """A Valkey on ``port``, a free one if it is empty."""
     docker = shutil.which("docker")
     assert docker is not None
-    project = f"slm-ocr-valkey-test-{uuid.uuid4().hex[:8]}"
-    environment = {**os.environ, "SLM_OCR_VALKEY_PORT": port}
-    environment.pop("SLM_OCR_VALKEY_MAXMEMORY", None)
+    project = f"avikala-valkey-test-{uuid.uuid4().hex[:8]}"
+    environment = {**os.environ, "AVIKALA_VALKEY_PORT": port}
+    environment.pop("AVIKALA_VALKEY_MAXMEMORY", None)
 
     def compose(*arguments: str) -> str:
         result = subprocess.run(  # noqa: S603 - fixed arguments, no shell

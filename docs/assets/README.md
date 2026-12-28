@@ -7,7 +7,7 @@ Every figure and recording in the [README](../../README.md) is generated from so
 | Path | What it is | Made by |
 |---|---|---|
 | `*-light.svg`, `*-dark.svg` | The README's figures, one per theme | [`readme_assets.py`](readme_assets.py) |
-| `accuracy-cost-light.svg`, `accuracy-cost-dark.svg`, and the block of [`docs/benchmarks.md`](../benchmarks.md) between its `gen:results` markers | The accuracy-versus-engine-cost chart and the benchmark page's tables, from the [result files](../../results/README.md) alone | [`slm_ocr_bench.charts`](../../benchmarks/src/slm_ocr_bench/charts.py), through `just bench-chart` or `just readme-figures` |
+| `accuracy-cost-light.svg`, `accuracy-cost-dark.svg`, and the block of [`docs/benchmarks.md`](../benchmarks.md) between its `gen:results` markers | The accuracy-versus-engine-cost chart and the benchmark page's tables, from the [result files](../../results/README.md) alone | [`avikala_bench.charts`](../../benchmarks/src/avikala_bench/charts.py), through `just bench-chart` or `just readme-figures` |
 | Parts of the [README](../../README.md) | Each figure's alt text, and the blocks between `<!-- gen:NAME -->` markers: the status line, the sources of the numbers, the summary of the defects and the comparison table | [`readme_assets.py`](readme_assets.py) |
 | [`showcase.toml`](showcase.toml) | What the figures show that the plans do not hold: each milestone's status and track, a short title for each defect, the measured figures with their sources, the comparison with the reference, the stack | edited by hand |
 | [`logos/`](logos/) | Logos from Simple Icons, byte for byte, and [`icons.toml`](logos/icons.toml), their record | copied from the Simple Icons package |
@@ -48,7 +48,7 @@ Only measured figures are published, each with what produced it (the Numbers rul
 
 | Figure | Source |
 |---|---|
-| 99% line and branch coverage of `slm_ocr` and `slm_ocr_contract` | `just check` on `main` at `cf8f0d6` (`v0.3.0`) plus the README changes of #56, Apple M6, macOS 27.2.1, Python 3.12.16, 2026-12-23 |
+| 99% line and branch coverage of `avikala` and `avikala_contract` | `just check` on `main` at `cf8f0d6` (`v0.3.0`) plus the README changes of #56, Apple M6, macOS 27.2.1, Python 3.12.16, 2026-12-23 |
 | 143 MB installed, against 902 MB | [ADR 0007](../adr/0007-layout-detection-on-onnx-runtime.md): `du -sh` of each environment in Docker, `linux/arm64` |
 | 0.57–1.16 s of layout detection per page | ADR 0007: two GitHub-hosted `ubuntu-24.04` runs, AMD EPYC 9V45 and 9V74, 4 vCPUs, `onnxruntime` 1.32.0, `test_the_time_of_one_page` |
 | The counts of deviations and defects | Counted from `docs/deviations.md`, the defect register and the milestone plan when the figures are built |

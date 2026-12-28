@@ -7,29 +7,29 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_bench.blind import convert, offline
+from avikala_bench.blind import convert, offline
 
 
 def test_a_page_is_parsed_by_the_project_s_command() -> None:
     command = convert.parse_command(
         Path("pdfs/a/b.c.pdf"),
         Path("out/a/b.c"),
-        slm_ocr="slm-ocr",
+        avikala="avikala",
         engine_url="http://127.0.0.1:1",
         model="made/up",
         profile="glm-ocr",
     )
 
-    assert command[:3] == ["slm-ocr", "parse", str(Path("pdfs/a/b.c.pdf"))]
+    assert command[:3] == ["avikala", "parse", str(Path("pdfs/a/b.c.pdf"))]
     assert command[command.index("--output") + 1] == str(Path("out/a/b.c.result.json"))
     assert command[command.index("--markdown") + 1] == str(Path("out/a/b.c.md"))
 
 
 def test_the_environment_of_a_parse_has_no_settings_and_no_telemetry() -> None:
-    kept = convert.environment({"SLM_OCR_MODEL": "x", "PATH": "/bin"})
+    kept = convert.environment({"AVIKALA_MODEL": "x", "PATH": "/bin"})
 
     assert kept["PATH"] == "/bin"
-    assert "SLM_OCR_MODEL" not in kept
+    assert "AVIKALA_MODEL" not in kept
     assert kept["ORT_DISABLE_TELEMETRY"] == "1"
 
 

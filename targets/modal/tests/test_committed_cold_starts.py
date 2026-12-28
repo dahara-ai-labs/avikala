@@ -11,14 +11,14 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from pydantic import ValidationError
 
+from avikala_modal import cold_start
 from cold_start_support import end_to_end_document, engine_document
-from slm_ocr_modal import cold_start
 
 RESULTS = Path(__file__).resolve().parents[3] / "results"
 SCHEMA_PATH = RESULTS / "schema" / "cold-start.v1.schema.json"
 COLD_STARTS = RESULTS / "cold-start"
 
-WHERE = "slm-ocr-target/2027-01-05-0a1b2c3d.json"
+WHERE = "avikala-target/2027-01-05-0a1b2c3d.json"
 
 
 def schema_validator() -> Validator:
@@ -130,11 +130,11 @@ def test_a_file_without_a_fact_fails(missing: str, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("content", ["{", "\udcff"], ids=["not-json", "not-utf-8"])
 def test_a_file_that_is_not_json_fails(content: str, tmp_path: Path) -> None:
-    path = tmp_path / "slm-ocr-target/notes.md"
+    path = tmp_path / "avikala-target/notes.md"
     path.parent.mkdir(parents=True)
     path.write_bytes(content.encode("utf-8", "surrogateescape"))
 
-    assert problems(tmp_path) == ["slm-ocr-target/notes.md: not JSON"]
+    assert problems(tmp_path) == ["avikala-target/notes.md: not JSON"]
 
 
 def test_a_file_in_another_run_s_place_fails(tmp_path: Path) -> None:

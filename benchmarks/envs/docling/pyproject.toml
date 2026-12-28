@@ -4,7 +4,7 @@
 # are those of the comparison's first run.
 
 [project]
-name = "slm-ocr-env-docling"
+name = "avikala-env-docling"
 version = "0.0.0"
 description = "Docling, isolated, for the blind page comparison."
 requires-python = "==3.12.*"

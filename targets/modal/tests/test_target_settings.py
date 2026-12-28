@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from slm_ocr_modal.target.settings import Settings, SettingsError
+from avikala_modal.target.settings import Settings, SettingsError
 
 
 def test_without_variables_the_limits_are_the_apis_and_there_is_no_deadline() -> None:
@@ -15,9 +15,9 @@ def test_without_variables_the_limits_are_the_apis_and_there_is_no_deadline() ->
 
 def test_a_variable_that_is_empty_counts_as_not_set() -> None:
     environment = {
-        "SLM_OCR_TARGET_PAGE_LIMIT": "",
-        "SLM_OCR_TARGET_MAX_UNFINISHED": "",
-        "SLM_OCR_TARGET_STOP_AT": "",
+        "AVIKALA_TARGET_PAGE_LIMIT": "",
+        "AVIKALA_TARGET_MAX_UNFINISHED": "",
+        "AVIKALA_TARGET_STOP_AT": "",
     }
 
     assert Settings.from_env(environment) == Settings.from_env({})
@@ -25,9 +25,9 @@ def test_a_variable_that_is_empty_counts_as_not_set() -> None:
 
 def test_each_variable_sets_its_limit() -> None:
     environment = {
-        "SLM_OCR_TARGET_PAGE_LIMIT": "10",
-        "SLM_OCR_TARGET_MAX_UNFINISHED": "1",
-        "SLM_OCR_TARGET_STOP_AT": "2026-12-26T14:30:00+02:00",
+        "AVIKALA_TARGET_PAGE_LIMIT": "10",
+        "AVIKALA_TARGET_MAX_UNFINISHED": "1",
+        "AVIKALA_TARGET_STOP_AT": "2026-12-26T14:30:00+02:00",
     }
 
     assert Settings.from_env(environment) == Settings(
@@ -38,7 +38,7 @@ def test_each_variable_sets_its_limit() -> None:
 
 
 @pytest.mark.parametrize(
-    "variable", ["SLM_OCR_TARGET_PAGE_LIMIT", "SLM_OCR_TARGET_MAX_UNFINISHED"]
+    "variable", ["AVIKALA_TARGET_PAGE_LIMIT", "AVIKALA_TARGET_MAX_UNFINISHED"]
 )
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", "many"])
 def test_a_limit_that_is_no_whole_number_from_1_is_refused(
@@ -58,5 +58,5 @@ def test_a_limit_that_is_no_whole_number_from_1_is_refused(
     ],
 )
 def test_a_deadline_that_names_no_moment_is_refused(value: str) -> None:
-    with pytest.raises(SettingsError, match="SLM_OCR_TARGET_STOP_AT"):
-        Settings.from_env({"SLM_OCR_TARGET_STOP_AT": value})
+    with pytest.raises(SettingsError, match="AVIKALA_TARGET_STOP_AT"):
+        Settings.from_env({"AVIKALA_TARGET_STOP_AT": value})

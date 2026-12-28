@@ -1,6 +1,6 @@
 # The route's rate limits (C134), which each proxy counts on its own, so a
 # client can get up to as many times them as there are proxies. A client is the
-# ID of its key, which the SecurityPolicy sets in x-slm-ocr-client in place of
+# ID of its key, which the SecurityPolicy sets in x-avikala-client in place of
 # any a client sent; a call without a valid key is answered 401 before this and
 # counts against no client. Each client has a bucket for all its requests and
 # one for its submissions (POST). A bucket starts full and refills
@@ -12,7 +12,7 @@
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
-  name: slm-ocr
+  name: avikala
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
@@ -23,14 +23,14 @@ spec:
       rules:
         - clientSelectors:
             - headers:
-                - name: x-slm-ocr-client
+                - name: x-avikala-client
                   type: Distinct
           limit:
             requests: 600
             unit: Minute
         - clientSelectors:
             - headers:
-                - name: x-slm-ocr-client
+                - name: x-avikala-client
                   type: Distinct
               methods:
                 - value: POST

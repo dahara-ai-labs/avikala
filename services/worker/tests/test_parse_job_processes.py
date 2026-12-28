@@ -1,4 +1,4 @@
-"""``slm-ocr-parse-job`` run by the ``Parser``, as the worker runs it, with the
+"""``avikala-parse-job`` run by the ``Parser``, as the worker runs it, with the
 real layout model, against the **simulator** (task 8.3); and, on Linux, the
 bounds that only Linux has.
 """
@@ -19,11 +19,9 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
-from engine_server_support import engine_server, reads
-from simulator_support import MODEL, Simulator
-from slm_ocr.result import Result
-from slm_ocr_worker.config import Config
-from slm_ocr_worker.parsing import (
+from avikala.result import Result
+from avikala_worker.config import Config
+from avikala_worker.parsing import (
     Attempt,
     DocumentFault,
     Parsed,
@@ -32,6 +30,8 @@ from slm_ocr_worker.parsing import (
     ProcessParser,
     Unanswered,
 )
+from engine_server_support import engine_server, reads
+from simulator_support import MODEL, Simulator
 from worker_support import children, config_for, ended
 
 pytestmark = pytest.mark.skipif(
@@ -47,7 +47,7 @@ _SCHEMA: Validator = Draft202012Validator(
 )
 
 # The console script, beside the interpreter that runs the tests.
-PARSE_JOB = str(Path(sys.executable).with_name("slm-ocr-parse-job"))
+PARSE_JOB = str(Path(sys.executable).with_name("avikala-parse-job"))
 
 # Far above the echo of the largest image a document of these tests gives.
 MAX_TOKENS = 1_000_000
@@ -55,12 +55,12 @@ MAX_TOKENS = 1_000_000
 
 def environment(engine: str, **variables: str) -> dict[str, str]:
     """The environment a worker of the engine at ``engine`` would have."""
-    others = {n: v for n, v in os.environ.items() if not n.startswith("SLM_OCR_")}
+    others = {n: v for n, v in os.environ.items() if not n.startswith("AVIKALA_")}
     return others | {
-        "SLM_OCR_ENGINE_URL": engine,
-        "SLM_OCR_MODEL": MODEL,
-        "SLM_OCR_PROFILE": "glm-ocr",
-        "SLM_OCR_MAX_TOKENS": str(MAX_TOKENS),
+        "AVIKALA_ENGINE_URL": engine,
+        "AVIKALA_MODEL": MODEL,
+        "AVIKALA_PROFILE": "glm-ocr",
+        "AVIKALA_MAX_TOKENS": str(MAX_TOKENS),
         **variables,
     }
 
@@ -102,7 +102,7 @@ def test_an_engine_that_fails_every_request_fails_the_parse(
     simulator: Simulator,
 ) -> None:
     attempt = parsed(
-        environment(simulator.url, SLM_OCR_ENGINE_HEADERS="X-Return-Error: 500"),
+        environment(simulator.url, AVIKALA_ENGINE_HEADERS="X-Return-Error: 500"),
         TWO_PAGES.read_bytes(),
     )
 
@@ -130,8 +130,8 @@ def test_the_real_parse_process_passes_the_check() -> None:
 # way there is: the descriptor itself, Python's print and C's buffered one.
 _NOISY = """#!{python}
 import ctypes, os
-from slm_ocr.pipeline import parsing
-from slm_ocr_worker import parse_job
+from avikala.pipeline import parsing
+from avikala_worker import parse_job
 
 parse = parsing.Pipeline.parse
 
@@ -156,7 +156,7 @@ def test_what_is_printed_in_the_parse_process_is_logged_and_does_not_spoil_its_a
 
     with engine_server(lambda number, asked: reads("read")) as engine:
         config = config_for("redis://127.0.0.1:16379", WORKER_PARSER=str(program))
-        environ = environment(engine.base_url, SLM_OCR_SHAPE="single-stage")
+        environ = environment(engine.base_url, AVIKALA_SHAPE="single-stage")
         parser = ProcessParser(config, environ)
         attempt = asyncio.run(parser.parse("job-1", TWO_PAGES.read_bytes()))
 
@@ -174,7 +174,7 @@ def test_an_error_inside_the_parse_process_is_logged_by_type_and_module_only(
     caplog.set_level(logging.INFO)
 
     attempt = parsed(
-        environment("http://127.0.0.1:9", SLM_OCR_MODELS_DIR=str(empty)), b"%PDF-"
+        environment("http://127.0.0.1:9", AVIKALA_MODELS_DIR=str(empty)), b"%PDF-"
     )
 
     assert attempt == Unanswered(
@@ -185,18 +185,18 @@ def test_an_error_inside_the_parse_process_is_logged_by_type_and_module_only(
         r
         for r in caplog.records
         if r.name == "parse_job.stderr"
-        and r.getMessage().startswith("slm-ocr-parse-job")
+        and r.getMessage().startswith("avikala-parse-job")
     ]
     assert line.getMessage() == (
-        "slm-ocr-parse-job: slm_ocr.pipeline.models.MissingWeightsError raised in "
-        "slm_ocr.pipeline.models"
+        "avikala-parse-job: avikala.pipeline.models.MissingWeightsError raised in "
+        "avikala.pipeline.models"
     )
     assert vars(line)["job_id"] == "job-1"
     assert str(empty) not in caplog.text
 
 
 def test_the_check_says_what_is_missing(tmp_path: Path) -> None:
-    empty = environment("http://127.0.0.1:9", SLM_OCR_MODELS_DIR=str(tmp_path))
+    empty = environment("http://127.0.0.1:9", AVIKALA_MODELS_DIR=str(tmp_path))
 
     with pytest.raises(ParserCheckError, match=r"^WORKER_PARSER: .*weights"):
         checked(empty)
@@ -208,7 +208,7 @@ def test_it_imports_the_pipeline_and_not_the_job_store_s_client() -> None:
     code = (
         "import sys\n"
         "bare = set(sys.modules)\n"
-        "from slm_ocr_worker import parse_job\n"
+        "from avikala_worker import parse_job\n"
         "def new():\n"
         "    names = {n.partition('.')[0] for n in set(sys.modules) - bare}\n"
         "    return names - sys.stdlib_module_names\n"
@@ -218,7 +218,7 @@ def test_it_imports_the_pipeline_and_not_the_job_store_s_client() -> None:
     )
     ran = subprocess.run(  # noqa: S603 - this interpreter, on the code above
         [sys.executable, "-c", code],
-        env=environment("http://127.0.0.1:9", SLM_OCR_SHAPE="single-stage"),
+        env=environment("http://127.0.0.1:9", AVIKALA_SHAPE="single-stage"),
         capture_output=True,
         text=True,
         check=True,
@@ -229,7 +229,7 @@ def test_it_imports_the_pipeline_and_not_the_job_store_s_client() -> None:
     assert ready
     # Nothing but our own, before it has asked to end with its worker.
     imported = {name for name in at_import.split() if not name.startswith("_")}
-    assert imported == {"slm_ocr", "slm_ocr_worker"}
+    assert imported == {"avikala", "avikala_worker"}
     assert not {"redis", "prometheus_client"} & set(after.split())
 
 
@@ -265,7 +265,7 @@ def test_the_check_refuses_a_cap_that_only_one_page_would_fit_under(mib: int) ->
 @pytest.mark.usefixtures("layout_weights")
 def test_a_cap_too_low_for_the_layout_model_stops_the_worker_at_startup() -> None:
     worker = subprocess.run(  # noqa: S603 - the project's own script
-        [str(Path(sys.executable).with_name("slm-ocr-worker"))],
+        [str(Path(sys.executable).with_name("avikala-worker"))],
         env=environment("http://127.0.0.1:9", WORKER_JOB_MEMORY=str(1024**3)),
         capture_output=True,
         text=True,
@@ -294,8 +294,8 @@ def silent_engine() -> Iterator[socket.socket]:
 # process, which then waits for an engine that does not answer.
 _WORKER = """
 import asyncio, sys
-from slm_ocr_worker.config import load_config
-from slm_ocr_worker.parsing import ProcessParser
+from avikala_worker.config import load_config
+from avikala_worker.parsing import ProcessParser
 import os
 
 config = load_config(dict(os.environ))
@@ -334,8 +334,8 @@ def test_a_parse_process_ends_with_a_worker_that_is_killed(
 # core file as large as it is allowed to.
 _CRASH = """
 import ctypes, os, resource
-from slm_ocr.pipeline import parsing
-from slm_ocr_worker import parse_job
+from avikala.pipeline import parsing
+from avikala_worker import parse_job
 
 _, hard = resource.getrlimit(resource.RLIMIT_CORE)
 resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
@@ -353,7 +353,7 @@ parse_job.main([])
 def test_a_crash_of_the_parse_process_leaves_no_core(tmp_path: Path) -> None:
     worker = subprocess.Popen(  # noqa: S603 - this interpreter, on the code above
         [sys.executable, "-c", _CRASH],
-        env=environment("http://127.0.0.1:9", SLM_OCR_SHAPE="single-stage"),
+        env=environment("http://127.0.0.1:9", AVIKALA_SHAPE="single-stage"),
         cwd=tmp_path,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,

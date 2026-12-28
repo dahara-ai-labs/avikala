@@ -6,14 +6,14 @@ import io
 
 import pytest
 
+from avikala.pipeline.export_csv import to_csv
+from avikala.pipeline.export_xlsx import to_xlsx
+from avikala.pipeline.normalisation import normalise
+from avikala.pipeline.otsl import otsl_to_html
+from avikala.pipeline.recognition import RecognitionKind
+from avikala.pipeline.table_grid import read_table
+from avikala.result import ElementType, TextFormat
 from export_support import of_tables
-from slm_ocr.pipeline.export_csv import to_csv
-from slm_ocr.pipeline.export_xlsx import to_xlsx
-from slm_ocr.pipeline.normalisation import normalise
-from slm_ocr.pipeline.otsl import otsl_to_html
-from slm_ocr.pipeline.recognition import RecognitionKind
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import ElementType, TextFormat
 from xlsx_reader import read_xlsx
 
 # Two heading rows, a cell joined downwards and one across, a block of four

@@ -4,7 +4,7 @@ longer than it is told to."""
 import httpx
 import pytest
 
-from slm_ocr_contract.suite.jobs import watch
+from avikala_contract.suite.jobs import watch
 
 
 def client_of(*statuses: str) -> httpx.Client:

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
 <title id="title">Run it yourself</title>
-<desc id="desc">Eight steps: clone the repository; install uv, rustup, just and Docker; uv sync; just fetch-models; just check; just sim; slm-ocr parse; just contract against any target.</desc>
+<desc id="desc">Eight steps: clone the repository; install uv, rustup, just and Docker; uv sync; just fetch-models; just check; just sim; avikala parse; just contract against any target.</desc>
 <style>.serif{font-family:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}.sans{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}.ink{fill:#ECE8E1}.muted{fill:#A0A8B3}.accent{fill:#FB8A4C}.kicker{font:700 14px -apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif;letter-spacing:2.4px;fill:#FB8A4C}@keyframes k1{0%{transform:translateX(0);opacity:0}3%{opacity:1}88%{transform:translateX(1008px);opacity:1}94%,100%{transform:translateX(1008px);opacity:0}}.travel{animation:k1 9s cubic-bezier(.5,0,.5,1) infinite}@keyframes k2{0%,3%{opacity:0}5%{opacity:1}17%,100%{opacity:0}}.stop0{opacity:0;animation:k2 9s linear infinite}@keyframes k3{0%,15.14%{opacity:0}17.14%{opacity:1}29.14%,100%{opacity:0}}.stop1{opacity:0;animation:k3 9s linear infinite}@keyframes k4{0%,27.29%{opacity:0}29.29%{opacity:1}41.29%,100%{opacity:0}}.stop2{opacity:0;animation:k4 9s linear infinite}@keyframes k5{0%,39.43%{opacity:0}41.43%{opacity:1}53.43%,100%{opacity:0}}.stop3{opacity:0;animation:k5 9s linear infinite}@keyframes k6{0%,51.57%{opacity:0}53.57%{opacity:1}65.57%,100%{opacity:0}}.stop4{opacity:0;animation:k6 9s linear infinite}@keyframes k7{0%,63.71%{opacity:0}65.71%{opacity:1}77.71%,100%{opacity:0}}.stop5{opacity:0;animation:k7 9s linear infinite}@keyframes k8{0%,75.86%{opacity:0}77.86%{opacity:1}89.86%,100%{opacity:0}}.stop6{opacity:0;animation:k8 9s linear infinite}@keyframes k9{0%,88%{opacity:0}90%{opacity:1}102%,100%{opacity:0}}.stop7{opacity:0;animation:k9 9s linear infinite}@media (prefers-reduced-motion:reduce){*{animation:none!important}.motion{display:none}}</style>
 <rect x="0.5" y="0.5" width="1199" height="299" rx="18" fill="#11161D" stroke="#2B333E"/>
 <rect x="40" y="43" width="26" height="3" fill="#FB8A4C"/>
@@ -45,7 +45,7 @@
 <circle cx="960" cy="150" r="20" fill="#18202A" stroke="#ECE8E1" stroke-width="2"/>
 <circle cx="960" cy="150" r="20" fill="#FB8A4C" class="stop6"/>
 <text x="960" y="155.5" class="mono ink" text-anchor="middle" font-size="15" font-weight="700">7</text>
-<text x="960" y="206" class="mono ink" text-anchor="middle" font-size="14" font-weight="700">slm-ocr parse</text>
+<text x="960" y="206" class="mono ink" text-anchor="middle" font-size="14" font-weight="700">avikala parse</text>
 <text x="960" y="230" class="sans muted" text-anchor="middle" font-size="13.5">a document to</text>
 <text x="960" y="249" class="sans muted" text-anchor="middle" font-size="13.5">Markdown and JSON</text>
 <circle cx="1104" cy="150" r="20" fill="#18202A" stroke="#ECE8E1" stroke-width="2"/>

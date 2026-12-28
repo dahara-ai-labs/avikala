@@ -17,7 +17,10 @@ from typing import Any
 import httpx
 import pytest
 
-import slm_ocr
+import avikala
+from avikala.pipeline.config import EngineConfig, PipelineConfig
+from avikala.pipeline.documents import DocumentConfig
+from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
 from engine_server_support import Answer, Asked, engine_server, reads
 from pipeline_support import (
     StandInLayout,
@@ -26,9 +29,6 @@ from pipeline_support import (
     pipeline_config,
     small_pdf,
 )
-from slm_ocr.pipeline.config import EngineConfig, PipelineConfig
-from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
 
 pytestmark = pytest.mark.anyio
 
@@ -232,7 +232,7 @@ async def test_no_proxy_is_taken_from_the_environment(
 
 def test_the_package_imports_no_cloud_client() -> None:
     imported: set[str] = set()
-    for path in Path(slm_ocr.__file__).parent.rglob("*.py"):
+    for path in Path(avikala.__file__).parent.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 imported |= {alias.name.split(".")[0] for alias in node.names}
@@ -240,6 +240,6 @@ def test_the_package_imports_no_cloud_client() -> None:
                 imported.add(node.module.split(".")[0])
 
     # The scan sees the imports there are.
-    assert {"httpx", "onnxruntime", "slm_ocr"} <= imported
+    assert {"httpx", "onnxruntime", "avikala"} <= imported
     assert not imported & {"openai", "glmocr", "zai", "zhipuai"}
     assert not {"openai", "glmocr"} & set(sys.modules)

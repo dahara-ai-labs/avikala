@@ -6,7 +6,7 @@ use std::env::VarError;
 use std::ffi::OsString;
 use std::time::Duration;
 
-use slm_ocr_api::config::{Config, ConfigError};
+use avikala_api::config::{Config, ConfigError};
 
 fn config(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
     let vars: HashMap<&str, &str> = vars.iter().copied().collect();
@@ -49,7 +49,7 @@ const INVALID: &[(&str, &[&str])] = &[
     ("API_BODY_TIMEOUT", &["", "0", "1m"]),
     ("API_BODY_IDLE_TIMEOUT", &["", "0", "1.5", "10s"]),
     ("API_SUBMISSION_WAIT", &["", "0", "-1", "soon"]),
-    ("API_KEY_PREFIX", &["", "slm ocr", "slm\n", "préfixe"]),
+    ("API_KEY_PREFIX", &["", "avi kala", "avikala\n", "préfixe"]),
     ("API_JOB_TTL", &["", "0", "24h", "4294967296"]),
     ("API_PAGE_LIMIT", &["", "0", "-500"]),
     ("API_CHECK_TIMEOUT", &["", "0", "ten"]),
@@ -102,13 +102,13 @@ fn unset_variables_select_the_defaults() {
     assert_eq!(config.body_timeout, Duration::from_secs(60));
     assert_eq!(config.body_idle_timeout, Duration::from_secs(10));
     assert_eq!(config.submission_wait, Duration::from_secs(10));
-    assert_eq!(config.key_prefix, "slm-ocr");
+    assert_eq!(config.key_prefix, "avikala");
     assert_eq!(config.job_ttl, Duration::from_hours(24));
     assert_eq!(config.page_limit, 500);
     assert_eq!(config.check_timeout, Duration::from_secs(10));
     let cpus = std::thread::available_parallelism().unwrap().get();
     assert_eq!(config.max_checks, cpus);
-    assert_eq!(config.checker, "slm-ocr-check-document");
+    assert_eq!(config.checker, "avikala-check-document");
 }
 
 #[test]

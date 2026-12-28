@@ -13,6 +13,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
     COUNT_PICTURES,
@@ -27,7 +28,6 @@ from browser.viewer_support import (
     shoot,
 )
 from opened_support import element, files, plain_pages, result_of
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
     listening,
@@ -704,7 +704,7 @@ def test_an_app_that_stops_is_said_to_have_and_is_picked_up_again(
     page.get_by_role("button", name="Larger").click()
     said = page.get_by_role("alert")
     expect(said).to_contain_text("The app has stopped")
-    expect(said).to_contain_text("uv run slm-ocr app DOCUMENT --result RESULT.json")
+    expect(said).to_contain_text("uv run avikala app DOCUMENT --result RESULT.json")
     # What was shown is kept, and a page not had says why.
     expect(picture).to_be_visible()
     page.locator('.thumb[data-page="30"]').click()

@@ -18,6 +18,17 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala_bench import cli, datasets, olmocrbench, omnidocbench
+from avikala_bench.olmocrbench_scorer import (
+    Answer,
+    Category,
+    Interval,
+    JudgedTest,
+    Kind,
+)
+from avikala_bench.pages import RunDirectory
+from avikala_bench.results import ResultFile
+from avikala_bench.scorer_environment import ScoringError
 from conftest import SCHEMA_PATH
 from engine_server_support import EngineServer, engine_server
 from hub_support import REPOSITORY, REVISION, manifest_of
@@ -31,17 +42,6 @@ from runner_support import (
     every_page_reads,
     variables,
 )
-from slm_ocr_bench import cli, datasets, olmocrbench, omnidocbench
-from slm_ocr_bench.olmocrbench_scorer import (
-    Answer,
-    Category,
-    Interval,
-    JudgedTest,
-    Kind,
-)
-from slm_ocr_bench.pages import RunDirectory
-from slm_ocr_bench.results import ResultFile
-from slm_ocr_bench.scorer_environment import ScoringError
 from test_omnidocbench import StandInScorer as OmniDocBenchStandIn
 
 _SCHEMA: Validator = Draft202012Validator(json.loads(SCHEMA_PATH.read_text("utf-8")))
@@ -69,7 +69,7 @@ def _folder(bench: Path) -> Scoring:
         root = bench / folder
         return sorted(p.relative_to(root).as_posix() for p in root.rglob(suffix))
 
-    return Scoring(tests, under("pdfs", "*.pdf"), under("slm-ocr", "*.md"))
+    return Scoring(tests, under("pdfs", "*.pdf"), under("avikala", "*.md"))
 
 
 @dataclass
@@ -89,7 +89,7 @@ class StandInScorer:
         self.checked.append(_folder(bench))
 
     def score(self, bench: Path, candidate: str, work: Path) -> Answer:
-        assert candidate == "slm-ocr"
+        assert candidate == "avikala"
         given = _folder(bench)
         self.scored.append(given)
         tests = [
@@ -175,7 +175,7 @@ class Harness:
         code = olmocrbench.run(
             olmocrbench.Arguments(
                 engine=engine_file(self.tmp_path, engine),
-                command=f"slm-ocr-bench olmocrbench --run-id {arguments['run_id']}",
+                command=f"avikala-bench olmocrbench --run-id {arguments['run_id']}",
                 runs=self.tmp_path / "runs",
                 **arguments,
             ),
@@ -191,7 +191,7 @@ class Harness:
         said: list[str] = []
         code = olmocrbench.score(
             olmocrbench.ScoreArguments(
-                command=f"slm-ocr-bench score --run-id {arguments['run_id']}",
+                command=f"avikala-bench score --run-id {arguments['run_id']}",
                 runs=self.tmp_path / "runs",
                 **arguments,
             ),
@@ -426,7 +426,7 @@ def test_nothing_is_parsed_if_the_scorer_cannot_score(harness: Harness) -> None:
 @pytest.mark.parametrize(
     ("variable", "value"),
     # A smaller long side renders a page below 200 DPI: A4 needs 2,339 pixels.
-    [("SLM_OCR_DPI", "300"), ("SLM_OCR_MAX_LONG_SIDE", "300")],
+    [("AVIKALA_DPI", "300"), ("AVIKALA_MAX_LONG_SIDE", "300")],
 )
 def test_pdfs_are_parsed_at_200_dpi_and_no_other(
     harness: Harness, variable: str, value: str
@@ -452,7 +452,7 @@ def _omnidocbench(harness: Harness) -> int:
     return omnidocbench.run(
         omnidocbench.Arguments(
             engine=engine_file(harness.tmp_path, SIMULATOR_ENGINE),
-            command="slm-ocr-bench omnidocbench --run-id one",
+            command="avikala-bench omnidocbench --run-id one",
             dataset=OMNIDOCBENCH_FIXTURE,
             run_id="one",
             runs=harness.tmp_path / "runs",
@@ -480,7 +480,7 @@ def test_a_run_directory_of_another_benchmark_is_refused(harness: Harness) -> No
         omnidocbench.score(
             omnidocbench.ScoreArguments(
                 run_id="one",
-                command="slm-ocr-bench score --run-id one",
+                command="avikala-bench score --run-id one",
                 dataset=OMNIDOCBENCH_FIXTURE,
                 runs=harness.tmp_path / "runs",
             ),
@@ -609,7 +609,7 @@ def test_a_modal_run_of_the_pinned_dataset_goes_under_the_repositorys_results(
     made = harness.make(engine=MODAL_ENGINE, dataset=None)
 
     assert made.code == 0, made.said
-    (path,) = (harness.repository / "results" / "olmocr-bench" / "slm-ocr").iterdir()
+    (path,) = (harness.repository / "results" / "olmocr-bench" / "avikala").iterdir()
     result = ResultFile.model_validate_json(path.read_text("utf-8"))
     assert result.benchmark.version is None
     assert result.benchmark.dataset.revision == REVISION
@@ -659,7 +659,7 @@ def test_the_scorer_is_the_official_one_in_its_environment_by_default(
     code = olmocrbench.run(
         olmocrbench.Arguments(
             engine=engine_file(harness.tmp_path, SIMULATOR_ENGINE),
-            command="slm-ocr-bench olmocrbench",
+            command="avikala-bench olmocrbench",
             dataset=FIXTURE,
             run_id="one",
             runs=harness.tmp_path / "runs",
@@ -706,7 +706,7 @@ def test_the_command_runs_the_benchmark_with_the_categories_it_is_given(
     assert arguments.categories == ("table_tests", "multi_column")
     assert arguments.page_names == (STEPS,)
     assert arguments.reparse
-    assert arguments.command.startswith("slm-ocr-bench olmocrbench --engine")
+    assert arguments.command.startswith("avikala-bench olmocrbench --engine")
 
 
 def test_score_scores_a_run_of_this_benchmark_with_its_own_scorer(

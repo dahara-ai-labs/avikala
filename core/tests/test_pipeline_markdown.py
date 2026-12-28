@@ -2,8 +2,8 @@
 
 import pytest
 
-from slm_ocr.pipeline.markdown import page_markdown, to_markdown
-from slm_ocr.result import (
+from avikala.pipeline.markdown import page_markdown, to_markdown
+from avikala.result import (
     Element,
     ElementError,
     ElementStatus,

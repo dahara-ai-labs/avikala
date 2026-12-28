@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from slm_ocr_bench.datasets import DatasetFile, Manifest
+from avikala_bench.datasets import DatasetFile, Manifest
 
 REPOSITORY = "example/dataset"
 REVISION = "0123456789abcdef0123456789abcdef01234567"

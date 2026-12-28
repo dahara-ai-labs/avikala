@@ -15,20 +15,20 @@ from typing import Any, cast
 import pytest
 import redis
 
-from slm_ocr_contract.standin import StandinWorker
-from slm_ocr_contract.standin.__main__ import main
+from avikala_contract.standin import StandinWorker
+from avikala_contract.standin.__main__ import main
 
-RECORD = "slm-ocr:job:job-1"
-DOCUMENT = "slm-ocr:job:job-1:document"
-RESULT = "slm-ocr:job:job-1:result"
-STREAM = "slm-ocr:jobs"
+RECORD = "avikala:job:job-1"
+DOCUMENT = "avikala:job:job-1:document"
+RESULT = "avikala:job:job-1:result"
+STREAM = "avikala:jobs"
 CREATED = "2026-01-01T10:00:00.000Z"
 # A time as a record holds it.
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 EXAMPLES = Path(__file__).resolve().parents[2] / "contracts" / "examples" / "valid"
 
 
-def submit(valkey: redis.Redis, job_id: str = "job-1", prefix: str = "slm-ocr") -> None:
+def submit(valkey: redis.Redis, job_id: str = "job-1", prefix: str = "avikala") -> None:
     """Write a job as the API does: its document, then its record and its stream
     entry in one transaction. It expires in 50 seconds, sooner than the worker's
     own job TTL in these tests, so that the worker's resetting it shows."""
@@ -230,7 +230,7 @@ def test_the_keys_start_with_the_given_prefix(
 def test_the_command_works_the_jobs_until_it_is_stopped(
     valkey: redis.Redis, valkey_url: str
 ) -> None:
-    command = [sys.executable, "-m", "slm_ocr_contract.standin"]
+    command = [sys.executable, "-m", "avikala_contract.standin"]
     options = ["--redis-url", valkey_url, "--outcome", "partial", "--job-ttl", "600"]
     process = subprocess.Popen(  # noqa: S603 - fixed arguments, no shell
         [*command, *options], stderr=subprocess.PIPE, text=True
@@ -239,7 +239,7 @@ def test_the_command_works_the_jobs_until_it_is_stopped(
         for job_id in ("job-1", "job-2"):
             submit(valkey, job_id)
         deadline = time.monotonic() + 30
-        while valkey.hget("slm-ocr:job:job-2", "status") != "partial":
+        while valkey.hget("avikala:job:job-2", "status") != "partial":
             assert process.poll() is None, "the stand-in worker ended"
             assert time.monotonic() < deadline, "job-2 was not finished in 30 s"
             time.sleep(0.05)

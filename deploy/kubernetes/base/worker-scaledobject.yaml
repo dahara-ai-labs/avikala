@@ -25,7 +25,7 @@ spec:
       name: jobs
       metadata:
         address: valkey.namespace.svc.cluster.local:6379
-        stream: slm-ocr:jobs
+        stream: avikala:jobs
         # The jobs one worker takes at once, WORKER_MAX_JOBS.
         streamLength: "1"
       authenticationRef:

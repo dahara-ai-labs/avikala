@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from avikala_mcp.refusal import RefusedError
+from avikala_mcp.workspace import DOCUMENT_LIMIT, Workspace
 from mcp_files import CANARY, PDF, Layout, lay_out, link
-from slm_ocr_mcp.refusal import RefusedError
-from slm_ocr_mcp.workspace import DOCUMENT_LIMIT, Workspace
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -267,7 +267,7 @@ def test_a_file_the_system_calls_a_device_is_refused(
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' opener")
 def test_a_folder_that_windows_cannot_open_is_an_error(tmp_path: Path) -> None:
     if sys.platform == "win32":
-        from slm_ocr_mcp._open_windows import Opener
+        from avikala_mcp._open_windows import Opener
 
         with pytest.raises(OSError, match="cannot find"):
             Opener(tmp_path / "none")

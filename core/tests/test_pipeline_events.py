@@ -10,6 +10,33 @@ from pathlib import Path
 import httpx
 import pytest
 
+from avikala.pipeline.config import Shape
+from avikala.pipeline.documents import (
+    Document,
+    DocumentConfig,
+    PageImage,
+    UnreadableDocumentError,
+    open_document,
+)
+from avikala.pipeline.events import (
+    DocumentOpened,
+    ElementDone,
+    Observer,
+    PageDone,
+    PageLaidOut,
+    ParseEvent,
+)
+from avikala.pipeline.layout import LabelMapping, LayoutConfig, Region
+from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
+from avikala.pipeline.recognition import (
+    RecognisedText,
+    Recognition,
+    RecognitionConfig,
+    RecognitionFailure,
+    RecognitionKind,
+    RegionRef,
+)
+from avikala.result import Element, ElementStatus, ElementType, Page
 from pipeline_support import (
     LayoutOfAllThePrint,
     ScriptedRecogniser,
@@ -20,33 +47,6 @@ from pipeline_support import (
     pipeline_config,
     small_pdf,
 )
-from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.documents import (
-    Document,
-    DocumentConfig,
-    PageImage,
-    UnreadableDocumentError,
-    open_document,
-)
-from slm_ocr.pipeline.events import (
-    DocumentOpened,
-    ElementDone,
-    Observer,
-    PageDone,
-    PageLaidOut,
-    ParseEvent,
-)
-from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
-from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
-from slm_ocr.pipeline.recognition import (
-    RecognisedText,
-    Recognition,
-    RecognitionConfig,
-    RecognitionFailure,
-    RecognitionKind,
-    RegionRef,
-)
-from slm_ocr.result import Element, ElementStatus, ElementType, Page
 from test_pipeline_pictures import (
     BOTTOM,
     IN_PICTURE,

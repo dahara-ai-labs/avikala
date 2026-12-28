@@ -2,8 +2,8 @@
 ``kubernetes``.
 
 The render tests need ``kubectl``; without it they are skipped, or fail with
-``SLM_OCR_REQUIRE_KUBECTL=1``, as in CI. The tests on kind change the cluster's
-job store, so they run only when asked for, with ``SLM_OCR_REQUIRE_KIND=1``
+``AVIKALA_REQUIRE_KUBECTL=1``, as in CI. The tests on kind change the cluster's
+job store, so they run only when asked for, with ``AVIKALA_REQUIRE_KIND=1``
 (``just kind-test``), and then fail rather than skip.
 """
 
@@ -13,16 +13,16 @@ from pathlib import Path
 
 import pytest
 
+from avikala_kube import kind_secrets, manifests, project_images, scaling
+from avikala_kube.manifests import Manifests
 from kind_support import restart_counts
 from render_support import require_kubectl
-from slm_kube import kind_secrets, manifests, project_images, scaling
-from slm_kube.manifests import Manifests
 
 OVERLAYS = Path(__file__).resolve().parents[1] / "kubernetes" / "overlays"
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    if os.environ.get("SLM_OCR_REQUIRE_KIND") == "1":
+    if os.environ.get("AVIKALA_REQUIRE_KIND") == "1":
         return
     skip = pytest.mark.skip(
         reason="changes the kind cluster's job store; run with just kind-test"

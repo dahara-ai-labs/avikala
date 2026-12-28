@@ -14,9 +14,9 @@ import httpx
 import pytest
 
 import modal_images
-from slm_ocr_modal.apps.target import SIMULATOR_COMMAND
-from slm_ocr_modal.target.checker import ADDRESS_SPACE
-from slm_ocr_modal.target.images import SIMULATOR_PROGRAM
+from avikala_modal.apps.target import SIMULATOR_COMMAND
+from avikala_modal.target.checker import ADDRESS_SPACE
+from avikala_modal.target.images import SIMULATOR_PROGRAM
 
 ROOT = Path(__file__).resolve().parents[3]
 DOCUMENT = ROOT / "contracts" / "examples" / "documents" / "one-page.pdf"
@@ -24,7 +24,7 @@ TARGET = modal_images.TAGS[modal_images.TARGET]
 SIMULATOR = modal_images.TAGS[modal_images.SIMULATOR]
 
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("SLM_OCR_TEST_MODAL_IMAGES"),
+    not os.environ.get("AVIKALA_TEST_MODAL_IMAGES"),
     reason="needs the built images: just modal-images, then just test-modal-images",
 )
 
@@ -65,7 +65,7 @@ def _run(
 def test_the_checker_runs_in_the_target_s_image() -> None:
     answer = _run(
         TARGET,
-        "slm-ocr-check-document",
+        "avikala-check-document",
         *("--page-limit", "500", "--cpu-seconds", "10"),
         *("--address-space", str(ADDRESS_SPACE)),
         stdin=DOCUMENT.read_bytes(),
@@ -77,11 +77,11 @@ def test_the_checker_runs_in_the_target_s_image() -> None:
 def test_the_parse_process_passes_its_check_in_the_target_s_image() -> None:
     answer = _run(
         TARGET,
-        "slm-ocr-parse-job",
+        "avikala-parse-job",
         "--check-config",
         environment=(
-            "SLM_OCR_ENGINE_URL=http://engine:8000 "
-            "SLM_OCR_MODEL=test/recogniser SLM_OCR_PROFILE=glm-ocr"
+            "AVIKALA_ENGINE_URL=http://engine:8000 "
+            "AVIKALA_MODEL=test/recogniser AVIKALA_PROFILE=glm-ocr"
         ),
     )
 
@@ -91,7 +91,7 @@ def test_the_parse_process_passes_its_check_in_the_target_s_image() -> None:
 @pytest.fixture
 def simulator() -> Generator[str]:
     """The simulator running in its image, as its function starts it; its URL."""
-    name = f"slm-ocr-modal-simulator-{uuid.uuid4().hex[:8]}"
+    name = f"avikala-modal-simulator-{uuid.uuid4().hex[:8]}"
     _docker(
         "run", "--detach", "--pull", "never", "--name", name,
         "--publish", "127.0.0.1::8000", SIMULATOR, *SIMULATOR_COMMAND,

@@ -6,12 +6,12 @@ mod support;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use axum::http::StatusCode;
-use redis::AsyncCommands;
-use slm_ocr_api::problem::Problem;
-use slm_ocr_api::store::{
+use avikala_api::problem::Problem;
+use avikala_api::store::{
     DocumentStore, JobId, JobRecord, JobState, JobStore, MAX_DOCUMENT_BYTES, RecordTime, StoreError,
 };
+use axum::http::StatusCode;
+use redis::AsyncCommands;
 use support::{Monitor, Valkey, config};
 use tokio::task::JoinSet;
 
@@ -47,7 +47,7 @@ async fn a_document_reads_back_byte_for_byte_and_expires() {
         .unwrap();
 
     assert_eq!(documents.get(&job_id).await.unwrap(), Some(bytes));
-    let key = format!("slm-ocr:job:{job_id}:document");
+    let key = format!("avikala:job:{job_id}:document");
     // No encoding: the value is as long as the document, 10 MiB exactly.
     let length: usize = server.strlen(&key).await.unwrap();
     assert_eq!(length, 10_485_760);
@@ -99,7 +99,7 @@ async fn an_enqueued_job_has_a_queued_record_and_a_stream_entry_that_expire_toge
         .await
         .unwrap();
 
-    let key = format!("slm-ocr:job:{job_id}");
+    let key = format!("avikala:job:{job_id}");
     // The layout of docs/job-store.md, written out.
     let fields: HashMap<String, String> = server.hgetall(&key).await.unwrap();
     assert_eq!(
@@ -115,7 +115,7 @@ async fn an_enqueued_job_has_a_queued_record_and_a_stream_entry_that_expire_toge
     let ttl: i64 = server.ttl(&key).await.unwrap();
     assert!((1..=600).contains(&ttl), "{ttl}");
     let entries: redis::streams::StreamRangeReply =
-        server.xrange_all("slm-ocr:jobs").await.unwrap();
+        server.xrange_all("avikala:jobs").await.unwrap();
     assert_eq!(entries.ids.len(), 1);
     assert_eq!(entries.ids[0].map.len(), 1);
     assert_eq!(
@@ -149,7 +149,7 @@ async fn every_queued_job_stays_in_the_stream() {
     let entries: redis::streams::StreamRangeReply = valkey
         .connection()
         .await
-        .xrange_all("slm-ocr:jobs")
+        .xrange_all("avikala:jobs")
         .await
         .unwrap();
     let queued: Vec<String> = entries
@@ -207,7 +207,7 @@ async fn a_command_that_fails_inside_the_transaction_does_not_undo_the_others() 
     };
     let store = store(&valkey, &[]);
     let mut server = valkey.connection().await;
-    let _: () = server.set("slm-ocr:jobs", "not a stream").await.unwrap();
+    let _: () = server.set("avikala:jobs", "not a stream").await.unwrap();
     let job_id = JobId::random();
 
     let error = store.enqueue(&job_id, RecordTime::now()).await.unwrap_err();
@@ -254,7 +254,7 @@ async fn a_record_in_each_state_reads_back_field_by_field() {
         let record = JobRecord { created_at, state };
         let job_id = JobId::random();
         let _: () = server
-            .hset_multiple(format!("slm-ocr:job:{job_id}"), &record.to_fields())
+            .hset_multiple(format!("avikala:job:{job_id}"), &record.to_fields())
             .await
             .unwrap();
 
@@ -272,7 +272,7 @@ async fn a_record_written_as_the_layout_says_is_read() {
     let job_id = JobId::random();
     let _: () = server
         .hset_multiple(
-            format!("slm-ocr:job:{job_id}"),
+            format!("avikala:job:{job_id}"),
             &[
                 ("status", "failed"),
                 ("created_at", "2026-12-24T10:00:00.000Z"),
@@ -348,7 +348,7 @@ async fn a_record_that_cannot_be_read_is_an_error_and_not_a_job() {
     for fields in records {
         let job_id = JobId::random();
         let _: () = server
-            .hset_multiple(format!("slm-ocr:job:{job_id}"), fields)
+            .hset_multiple(format!("avikala:job:{job_id}"), fields)
             .await
             .unwrap();
 
@@ -368,7 +368,7 @@ async fn a_record_that_cannot_be_read_is_an_error_and_not_a_job() {
     // A key of the wrong type is no job either.
     let job_id = JobId::random();
     let _: () = server
-        .set(format!("slm-ocr:job:{job_id}"), "queued")
+        .set(format!("avikala:job:{job_id}"), "queued")
         .await
         .unwrap();
     let error = store.record(&job_id).await.unwrap_err();
@@ -597,7 +597,7 @@ async fn a_full_server_refuses_the_write_and_keeps_what_it_has() {
     assert_eq!(problem.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(problem.code(), Some("service_unavailable"));
     assert_eq!(store.record(&late).await.unwrap(), None);
-    let entries: usize = server.xlen("slm-ocr:jobs").await.unwrap();
+    let entries: usize = server.xlen("avikala:jobs").await.unwrap();
     assert_eq!(entries, 1);
 
     assert_eq!(documents.get(&kept).await.unwrap(), Some(document(1024)));
@@ -614,7 +614,7 @@ async fn a_command_that_fails_as_the_transaction_runs_leaves_the_outcome_unknown
     let store = store(&valkey, &[]);
     let mut server = valkey.connection().await;
     // So `XADD` fails as it runs, after `HSET` and `EXPIRE` have run.
-    let () = server.set("slm-ocr:jobs", "no stream").await.unwrap();
+    let () = server.set("avikala:jobs", "no stream").await.unwrap();
     let job_id = JobId::random();
 
     let error = store.enqueue(&job_id, RecordTime::now()).await.unwrap_err();

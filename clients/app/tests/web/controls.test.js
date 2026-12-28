@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pieces } from "../../src/slm_ocr_app/web/text/controls.js";
+import { pieces } from "../../src/avikala_app/web/text/controls.js";
 
 test("each character that reorders text is named where it stands", () => {
   assert.deepEqual(pieces("12\u202e043\u202c €"), [

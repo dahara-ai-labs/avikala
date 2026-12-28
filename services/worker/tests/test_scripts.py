@@ -10,8 +10,8 @@ import pytest
 import redis
 from redis.exceptions import OutOfMemoryError
 
-from slm_ocr_worker.config import Config
-from slm_ocr_worker.store import DeadLetterReason, Entry, JobStore
+from avikala_worker.config import Config
+from avikala_worker.store import DeadLetterReason, Entry, JobStore
 from worker_support import (
     CREATED,
     DEAD,
@@ -343,7 +343,7 @@ def test_a_malformed_entry_is_dead_lettered_with_its_fields_as_they_were(
 ) -> None:
     fields = {b"job_id": b"\xff", b"\x80": b"\x81"}
     valkey.xadd(STREAM, fields)
-    valkey.hset("slm-ocr:job:other", "status", "queued")
+    valkey.hset("avikala:job:other", "status", "queued")
 
     async def give_up(store: JobStore) -> str:
         return await store.dead_letter(
@@ -363,7 +363,7 @@ def test_a_malformed_entry_is_dead_lettered_with_its_fields_as_they_were(
         b"message": b"no job_id",
         b"consumer": b"w1",
     }
-    assert hash_of(valkey, "slm-ocr:job:other") == {"status": "queued"}
+    assert hash_of(valkey, "avikala:job:other") == {"status": "queued"}
     assert_entry_gone(valkey)
 
 

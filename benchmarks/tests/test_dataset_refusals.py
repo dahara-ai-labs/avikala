@@ -6,9 +6,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hub_support import REPOSITORY, REVISION, manifest_of, serve
-from slm_ocr_bench import datasets
-from slm_ocr_bench.datasets import (
+from avikala_bench import datasets
+from avikala_bench.datasets import (
     DatasetFile,
     DownloadError,
     Manifest,
@@ -17,6 +16,7 @@ from slm_ocr_bench.datasets import (
     hub_client,
     load_manifest,
 )
+from hub_support import REPOSITORY, REVISION, manifest_of, serve
 
 FILES = {"README.md": b"a made-up dataset\n"}
 _FILE = DatasetFile("README.md", 1, "1" * 64)

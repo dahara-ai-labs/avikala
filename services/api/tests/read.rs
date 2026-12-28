@@ -6,13 +6,13 @@ mod support;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use avikala_api::checks::Checker;
+use avikala_api::metrics::Metrics;
+use avikala_api::store::{DocumentStore, JobId, JobStore, MAX_DOCUMENT_BYTES, RecordTime};
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use redis::AsyncCommands;
 use serde_json::{Value, json};
-use slm_ocr_api::checks::Checker;
-use slm_ocr_api::metrics::Metrics;
-use slm_ocr_api::store::{DocumentStore, JobId, JobStore, MAX_DOCUMENT_BYTES, RecordTime};
 use support::contract::{assert_conforms, violations};
 use support::{Captured, Monitor, Valkey, config};
 use tower::ServiceExt;
@@ -53,7 +53,7 @@ async fn get(store: &JobStore, path: &str) -> Answer {
     let request = Request::get(path).body(Body::empty()).unwrap();
     let config = config("redis://127.0.0.1:16379", &[]);
     let checker = Checker::new(&config);
-    let response = slm_ocr_api::router(&config, store.clone(), checker, &Metrics::new())
+    let response = avikala_api::router(&config, store.clone(), checker, &Metrics::new())
         .oneshot(request)
         .await
         .unwrap();
@@ -86,7 +86,7 @@ async fn record(valkey: &Valkey, fields: &[(&str, &str)]) -> JobId {
     let _: () = valkey
         .connection()
         .await
-        .hset_multiple(format!("slm-ocr:job:{job_id}"), fields)
+        .hset_multiple(format!("avikala:job:{job_id}"), fields)
         .await
         .unwrap();
     job_id
@@ -241,7 +241,7 @@ async fn an_unknown_or_expired_job_is_not_found() {
         return;
     };
     let expired = record(&valkey, &[("status", "queued"), ("created_at", CREATED)]).await;
-    expire(&valkey, &format!("slm-ocr:job:{expired}")).await;
+    expire(&valkey, &format!("avikala:job:{expired}")).await;
 
     for job_id in [JobId::random(), expired] {
         let answer = get(&store, &format!("/v1/jobs/{job_id}")).await;
@@ -281,7 +281,7 @@ async fn finished(valkey: &Valkey, status: &str, result: &[u8]) -> JobId {
     let _: () = valkey
         .connection()
         .await
-        .set(format!("slm-ocr:job:{job_id}:result"), result)
+        .set(format!("avikala:job:{job_id}:result"), result)
         .await
         .unwrap();
     job_id
@@ -355,10 +355,10 @@ async fn the_result_of_a_job_that_is_gone_is_not_found() {
     };
     let stored = example_result("two-stage-pdf.json");
     let expired_job = finished(&valkey, "succeeded", &stored).await;
-    expire(&valkey, &format!("slm-ocr:job:{expired_job}")).await;
+    expire(&valkey, &format!("avikala:job:{expired_job}")).await;
     // The record outlives the result.
     let expired_result = finished(&valkey, "succeeded", &stored).await;
-    expire(&valkey, &format!("slm-ocr:job:{expired_result}:result")).await;
+    expire(&valkey, &format!("avikala:job:{expired_result}:result")).await;
 
     for job_id in [JobId::random(), expired_job] {
         let answer = get(&store, &format!("/v1/jobs/{job_id}/result")).await;
@@ -433,7 +433,7 @@ async fn a_corrupt_record_is_an_internal_error_logged_with_the_job_id() {
     let _: () = valkey
         .connection()
         .await
-        .set(format!("slm-ocr:job:{not_a_hash}"), "queued")
+        .set(format!("avikala:job:{not_a_hash}"), "queued")
         .await
         .unwrap();
 
@@ -469,7 +469,7 @@ async fn a_result_that_is_not_a_string_is_an_internal_error() {
     let _: () = valkey
         .connection()
         .await
-        .lpush(format!("slm-ocr:job:{job_id}:result"), "not a result")
+        .lpush(format!("avikala:job:{job_id}:result"), "not a result")
         .await
         .unwrap();
 
@@ -512,9 +512,9 @@ async fn a_status_read_of_a_finished_job_never_reads_its_result() {
     let seen = monitor.lines_until("\"polled\"");
     for (_, job_id) in &jobs {
         // The monitor saw the poll, so it would have seen a read of the result.
-        let read = format!("\"HGETALL\" \"slm-ocr:job:{job_id}\"");
+        let read = format!("\"HGETALL\" \"avikala:job:{job_id}\"");
         assert!(seen.iter().any(|line| line.ends_with(&read)), "{seen:#?}");
-        let result = format!("slm-ocr:job:{job_id}:result");
+        let result = format!("avikala:job:{job_id}:result");
         assert!(
             !seen.iter().any(|line| line.contains(&result)),
             "{result} was named: {seen:#?}"
@@ -532,7 +532,7 @@ async fn bytes_sent(server: &mut redis::aio::MultiplexedConnection) -> u64 {
     info.get("total_net_output_bytes").unwrap()
 }
 
-/// The milestone's second exit evidence: `cargo test -p slm-ocr-api --test read
+/// The milestone's second exit evidence: `cargo test -p avikala-api --test read
 /// ten_mib -- --nocapture` prints what the server saw and sent.
 #[tokio::test]
 async fn twenty_status_reads_of_a_job_with_a_ten_mib_document_never_touch_it() {
@@ -574,11 +574,11 @@ async fn twenty_status_reads_of_a_job_with_a_ten_mib_document_never_touch_it() {
     }
     println!("total_net_output_bytes grew by {sent}");
 
-    let read = format!("\"HGETALL\" \"slm-ocr:job:{job_id}\"");
+    let read = format!("\"HGETALL\" \"avikala:job:{job_id}\"");
     let reads = seen.iter().filter(|line| line.ends_with(&read)).count();
     assert_eq!(reads, 20, "{seen:#?}");
     for key in [":document", ":result"] {
-        let key = format!("slm-ocr:job:{job_id}{key}");
+        let key = format!("avikala:job:{job_id}{key}");
         assert!(
             !seen.iter().any(|line| line.contains(&key)),
             "{key} was named: {seen:#?}"

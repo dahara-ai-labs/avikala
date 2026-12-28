@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: slm-ocr-pipeline
+  title: Avikala
   version: 1.2.0
   summary: Submit a document, read its job, read its result.
   description: |

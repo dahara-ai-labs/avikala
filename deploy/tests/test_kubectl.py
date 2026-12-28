@@ -1,4 +1,4 @@
-"""``kubectl`` as ``slm_kube`` runs it. A password among its arguments must not
+"""``kubectl`` as ``avikala_kube`` runs it. A password among its arguments must not
 reach a terminal or a CI log through an error."""
 
 import subprocess
@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from slm_kube import cluster, tools
+from avikala_kube import cluster, tools
 
 AUTH = "0123456789abcdef-password"
 # The two ways a password is among the arguments: ``valkey-cli`` reads the

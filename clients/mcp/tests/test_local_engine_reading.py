@@ -22,6 +22,11 @@ import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from avikala.local.engine import DEFAULT_PROFILE, Local
+from avikala.pipeline import models
+from avikala_mcp.local import NotReadError
+from avikala_mcp.server import build_server
+from avikala_mcp.settings import load_settings
 from local_engine_support import (
     READ,
     FileServer,
@@ -33,18 +38,13 @@ from mcp_calls import Called, call, texts
 from mcp_local_server import LAYOUT_VARIABLE, LOCAL_VARIABLE, stand_in_layout
 from mcp_readers import local_environment
 from pipeline_support import small_pdf
-from slm_ocr.local.engine import DEFAULT_PROFILE, Local
-from slm_ocr.pipeline import models
-from slm_ocr_mcp.local import NotReadError
-from slm_ocr_mcp.server import build_server
-from slm_ocr_mcp.settings import load_settings
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="there is no local engine for Windows"
 )
 
 if sys.platform != "win32":  # pragma: no branch
-    from slm_ocr_mcp._reader_posix import open_engine_reader
+    from avikala_mcp._reader_posix import open_engine_reader
 
 SERVER = Path(__file__).parent / "mcp_local_server.py"
 ARGUMENTS = {"file_path": "document.pdf"}
@@ -183,7 +183,7 @@ def test_what_is_not_set_up_is_answered_with_setup_and_nothing_is_downloaded(
     elif missing == "weights":
         next(local.directory.glob("*/*/model.gguf")).write_bytes(b"other")
     else:
-        monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "no-models"))
+        monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path / "no-models"))
         local = replace(local, layout_files=models.LAYOUT_FILES)
         opener = partial(open_engine_reader, local, None)
 
@@ -193,7 +193,7 @@ def test_what_is_not_set_up_is_answered_with_setup_and_nothing_is_downloaded(
 
     assert result.is_error
     [text] = texts(result)
-    assert "Run `slm-ocr setup` in a terminal" in text
+    assert "Run `avikala setup` in a terminal" in text
     assert served.asked == []
     assert not pid_file.exists()
 
@@ -207,7 +207,7 @@ def test_a_computer_without_a_local_engine_is_told_to_name_a_target(
 
     assert result.is_error
     assert "Plan9 on vax" in texts(result)[0]
-    assert "SLM_OCR_MCP_URL" in texts(result)[0]
+    assert "AVIKALA_MCP_URL" in texts(result)[0]
 
 
 def test_without_a_stand_in_the_installed_engine_is_looked_for(
@@ -219,12 +219,12 @@ def test_without_a_stand_in_the_installed_engine_is_looked_for(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
-    monkeypatch.setattr("slm_ocr.local.engine.physical_memory", lambda: 16 * 2**30)
+    monkeypatch.setattr("avikala.local.engine.physical_memory", lambda: 16 * 2**30)
 
     [result] = call(local_environment(str(workspace)), ARGUMENTS).results
 
     assert result.is_error
-    assert "slm-ocr setup" in texts(result)[0]
+    assert "avikala setup" in texts(result)[0]
 
 
 def test_a_start_given_up_before_the_engine_starts_none(
@@ -276,7 +276,7 @@ def test_a_pipeline_that_cannot_be_made_leaves_no_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # No weights for the layout model, which the check, told of no files, lets by.
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "no-models"))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path / "no-models"))
 
     [result] = call(
         local_environment(str(workspace)),

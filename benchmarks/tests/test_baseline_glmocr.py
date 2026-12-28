@@ -17,6 +17,10 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala_bench import baseline_glmocr, glmocr_sdk, omnidocbench
+from avikala_bench.glmocr_sdk import Completed
+from avikala_bench.pages import RunDirectory
+from avikala_bench.results import BaselineSystem, ResultFile
 from conftest import SCHEMA_PATH
 from engine_server_support import (
     Answer,
@@ -42,10 +46,6 @@ from runner_support import (
     engine_file,
     head,
 )
-from slm_ocr_bench import baseline_glmocr, glmocr_sdk, omnidocbench
-from slm_ocr_bench.glmocr_sdk import Completed
-from slm_ocr_bench.pages import RunDirectory
-from slm_ocr_bench.results import BaselineSystem, ResultFile
 from test_omnidocbench import StandInScorer
 
 _SCHEMA: Validator = Draft202012Validator(json.loads(SCHEMA_PATH.read_text("utf-8")))
@@ -87,9 +87,9 @@ class Harness:
             "PATH": os.environ["PATH"],
             "HOME": str(self.tmp_path / "home"),
             "LANG": "en_GB.UTF-8",
-            "SLM_OCR_ENGINE_URL": self.engine.base_url,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_ENGINE_HEADERS": HEADERS,
+            "AVIKALA_ENGINE_URL": self.engine.base_url,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_ENGINE_HEADERS": HEADERS,
             **more,
         }
 
@@ -113,7 +113,7 @@ class Harness:
         code = baseline_glmocr.run(
             baseline_glmocr.Arguments(
                 engine=engine_file(self.tmp_path, engine),
-                command="slm-ocr-bench baseline-glmocr",
+                command="avikala-bench baseline-glmocr",
                 **arguments,
             ),
             environ=environ or self.environ(),
@@ -130,7 +130,7 @@ class Harness:
         code = baseline_glmocr.diagnose(
             omnidocbench.ScoreArguments(
                 run_id=run_id,
-                command=f"slm-ocr-bench score --run-id {run_id} "
+                command=f"avikala-bench score --run-id {run_id} "
                 "--unmerged-formula-numbers",
                 runs=runs or self.tmp_path / "runs",
                 dataset=self.dataset,
@@ -419,7 +419,7 @@ def test_an_engine_over_tls_is_verified_as_a_transport_change(
     harness: Harness,
 ) -> None:
     made = harness.make(
-        environ=harness.environ(SLM_OCR_ENGINE_URL="https://engine.invalid/v"),
+        environ=harness.environ(AVIKALA_ENGINE_URL="https://engine.invalid/v"),
         wait_ready=0.5,
     )
 
@@ -550,7 +550,7 @@ def test_an_engine_over_tls_that_is_not_verified_is_refused(
     )
 
     made = harness.make(
-        environ=harness.environ(SLM_OCR_ENGINE_URL="https://engine.invalid/v"),
+        environ=harness.environ(AVIKALA_ENGINE_URL="https://engine.invalid/v"),
     )
 
     assert made.code == 1
@@ -591,18 +591,18 @@ def test_a_driver_that_answers_badly_is_refused_without_quoting_it(
 
 def test_settings_that_cannot_be_used_are_said(harness: Harness) -> None:
     environ = harness.environ()
-    del environ["SLM_OCR_ENGINE_URL"]
+    del environ["AVIKALA_ENGINE_URL"]
 
     made = harness.make(environ=environ)
 
     assert made.code == 1
-    assert "SLM_OCR_ENGINE_URL) is required" in made.said
+    assert "AVIKALA_ENGINE_URL) is required" in made.said
 
 
 def test_settings_of_the_pipeline_alone_do_not_apply(harness: Harness) -> None:
     made = harness.make(
         environ=harness.environ(
-            SLM_OCR_CONCURRENCY="not a number", SLM_OCR_PROFILE="no-such-profile"
+            AVIKALA_CONCURRENCY="not a number", AVIKALA_PROFILE="no-such-profile"
         )
     )
 
@@ -617,11 +617,11 @@ def test_missing_layout_weights_stop_the_run_before_the_sdk(
     code = baseline_glmocr.run(
         baseline_glmocr.Arguments(
             engine=engine_file(harness.tmp_path, SIMULATOR_ENGINE),
-            command="slm-ocr-bench baseline-glmocr",
+            command="avikala-bench baseline-glmocr",
             dataset=harness.dataset,
             runs=harness.tmp_path / "runs",
         ),
-        environ=harness.environ(SLM_OCR_MODELS_DIR=str(harness.tmp_path / "models")),
+        environ=harness.environ(AVIKALA_MODELS_DIR=str(harness.tmp_path / "models")),
         repository=harness.repository,
         say=said.append,
         execute=harness.sdk,
@@ -886,7 +886,7 @@ def test_an_engine_that_refuses_the_readiness_question_stops_the_run(
     harness: Harness,
 ) -> None:
     made = harness.make(
-        environ=harness.environ(SLM_OCR_ENGINE_URL=closed_port_url()),
+        environ=harness.environ(AVIKALA_ENGINE_URL=closed_port_url()),
         wait_ready=0.5,
     )
 
@@ -1066,7 +1066,7 @@ def test_a_run_of_the_baseline_can_be_scored_again(harness: Harness) -> None:
     code = omnidocbench.score(
         omnidocbench.ScoreArguments(
             run_id="one",
-            command="slm-ocr-bench score --run-id one",
+            command="avikala-bench score --run-id one",
             runs=harness.tmp_path / "runs",
             dataset=harness.dataset,
         ),
@@ -1118,7 +1118,7 @@ def test_the_diagnostic_formats_the_raw_json_again_with_merging_off(
     assert result.predictions_sha256 != run.predictions_sha256
     assert result.run.commands == (
         *run.run.commands,
-        "slm-ocr-bench score --run-id one --unmerged-formula-numbers",
+        "avikala-bench score --run-id one --unmerged-formula-numbers",
     )
     # The run's own predictions are as the SDK made them.
     original = harness.tmp_path / "runs" / "one" / "predictions" / "page0.md"

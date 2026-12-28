@@ -1,4 +1,4 @@
-"""Health and readiness (C84) of ``slm-ocr-worker`` as it runs, with the job
+"""Health and readiness (C84) of ``avikala-worker`` as it runs, with the job
 store and the engine stopped and started under it."""
 
 import asyncio
@@ -68,19 +68,19 @@ def stoppable_engine() -> Generator[StoppableEngine]:
 def worker_process(
     valkey_url: str, engine_url: str, port: int, **variables: str
 ) -> Generator[subprocess.Popen[bytes]]:
-    """``slm-ocr-worker``, with attempts that take ``TEST_ATTEMPT_SECONDS``, its
+    """``avikala-worker``, with attempts that take ``TEST_ATTEMPT_SECONDS``, its
     listener on ``port``."""
     others = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("WORKER_", "SLM_OCR_"))
+        if not name.startswith(("WORKER_", "AVIKALA_"))
     }
     process = subprocess.Popen(  # noqa: S603 - the project's own script
         [sys.executable, str(Path(__file__).parent / "worker_process.py")],
         env=others
         | PIPELINE
         | {
-            "SLM_OCR_ENGINE_URL": engine_url,
+            "AVIKALA_ENGINE_URL": engine_url,
             "WORKER_REDIS_URL": valkey_url,
             "WORKER_LISTEN_ADDR": f"127.0.0.1:{port}",
             "TEST_ATTEMPT_SECONDS": "300",
@@ -120,7 +120,7 @@ def becomes(port: int, wanted: int, *, within: float) -> None:
 
 def running_attempts(port: int) -> float:
     exposition = get(port, "/metrics").body
-    return samples(exposition)[("slm_ocr_worker_attempts_running", ())]
+    return samples(exposition)[("avikala_worker_attempts_running", ())]
 
 
 def test_readiness_follows_the_job_store_and_the_engine_with_every_slot_busy() -> None:
@@ -168,14 +168,14 @@ def test_health_and_metrics_are_answered_before_a_job_is_taken(
     others = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("WORKER_", "SLM_OCR_"))
+        if not name.startswith(("WORKER_", "AVIKALA_"))
     }
     process = subprocess.Popen(  # noqa: S603 - the project's own script
-        [str(Path(sys.executable).with_name("slm-ocr-worker"))],
+        [str(Path(sys.executable).with_name("avikala-worker"))],
         env=others
         | PIPELINE
         | {
-            "SLM_OCR_ENGINE_URL": engine.url,
+            "AVIKALA_ENGINE_URL": engine.url,
             "WORKER_REDIS_URL": valkey_url,
             "WORKER_LISTEN_ADDR": f"127.0.0.1:{port}",
             "WORKER_PARSER": str(parser),

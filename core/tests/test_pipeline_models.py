@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from slm_ocr.pipeline import models
+from avikala.pipeline import models
 
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
 
@@ -50,15 +50,15 @@ def _everything_under(directory: Path) -> list[Path]:
 def test_the_default_models_directory_is_in_the_home_directory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("SLM_OCR_MODELS_DIR", raising=False)
+    monkeypatch.delenv("AVIKALA_MODELS_DIR", raising=False)
 
-    assert models.models_dir() == Path.home() / ".cache" / "slm-ocr" / "models"
+    assert models.models_dir() == Path.home() / ".cache" / "avikala" / "models"
 
 
 def test_the_environment_names_the_models_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path))
 
     assert models.models_dir() == tmp_path
 
@@ -66,7 +66,7 @@ def test_the_environment_names_the_models_directory(
 def test_a_configured_models_directory_wins_over_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "environment"))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path / "environment"))
 
     assert models.models_dir(tmp_path / "configured") == tmp_path / "configured"
 
@@ -212,7 +212,7 @@ def test_a_file_already_there_but_altered_is_replaced(tmp_path: Path) -> None:
 def test_missing_weights_are_an_error_that_names_the_fetch_command(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(models.MissingWeightsError, match="slm-ocr models fetch"):
+    with pytest.raises(models.MissingWeightsError, match="avikala models fetch"):
         models.check_layout_model(tmp_path)
 
 
@@ -223,7 +223,7 @@ def test_altered_weights_are_an_error_that_names_the_fetch_command(
     directory.mkdir(parents=True)
     (directory / "weights.bin").write_bytes(b"altered")
 
-    with pytest.raises(models.MissingWeightsError, match="slm-ocr models fetch"):
+    with pytest.raises(models.MissingWeightsError, match="avikala models fetch"):
         models.check_layout_model(tmp_path, files=[_file(b"the weights")])
 
 
@@ -507,7 +507,7 @@ def test_the_default_folders_are_ours_to_close_the_top_one_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    root = tmp_path / ".cache" / "slm-ocr" / "models"
+    root = tmp_path / ".cache" / "avikala" / "models"
 
     said = _refused(root, (0, 0o775), (1, 0o775), (2, 0o775))
 
@@ -544,7 +544,7 @@ def test_a_folder_that_was_made_to_be_shared_is_left_even_where_it_is_ours(
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
 
-    said = _refused(tmp_path / ".cache" / "slm-ocr" / "models", (0, mode))
+    said = _refused(tmp_path / ".cache" / "avikala" / "models", (0, mode))
 
     assert "chmod" not in said
     assert "shared" in said

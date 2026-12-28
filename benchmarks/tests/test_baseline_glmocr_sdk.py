@@ -27,6 +27,17 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from pydantic import JsonValue
 
+from avikala_bench import (
+    baseline_glmocr,
+    glmocr_sdk,
+    measures,
+    olmocrbench_scorer,
+    omnidocbench,
+    throughput,
+)
+from avikala_bench.omnidocbench_scorer import EnvironmentScorer
+from avikala_bench.pages import RunDirectory
+from avikala_bench.results import BaselineSystem, ResultFile
 from conftest import SCHEMA_PATH
 from engine_server_support import (
     Answer,
@@ -40,17 +51,6 @@ from olmocrbench_support import CATEGORIES, PDFS
 from olmocrbench_support import FIXTURE as OLMOCRBENCH
 from omnidocbench_support import FIXTURE, ground_truth, page_names
 from simulator_support import MODEL, Simulator, send
-from slm_ocr_bench import (
-    baseline_glmocr,
-    glmocr_sdk,
-    measures,
-    olmocrbench_scorer,
-    omnidocbench,
-    throughput,
-)
-from slm_ocr_bench.omnidocbench_scorer import EnvironmentScorer
-from slm_ocr_bench.pages import RunDirectory
-from slm_ocr_bench.results import BaselineSystem, ResultFile
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SDK = REPOSITORY / "benchmarks" / "envs" / "glmocr"
@@ -148,11 +148,11 @@ class Baseline:
         # What a user's shell could hold, the vendor's key and settings that
         # would send the pages elsewhere among it.
         return {
-            **{k: v for k, v in os.environ.items() if not k.startswith("SLM_OCR_")},
-            **{k: v for k, v in os.environ.items() if k == "SLM_OCR_MODELS_DIR"},
-            "SLM_OCR_ENGINE_URL": url,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_ENGINE_HEADERS": f"Modal-Secret: {PROXY_VALUE}",
+            **{k: v for k, v in os.environ.items() if not k.startswith("AVIKALA_")},
+            **{k: v for k, v in os.environ.items() if k == "AVIKALA_MODELS_DIR"},
+            "AVIKALA_ENGINE_URL": url,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_ENGINE_HEADERS": f"Modal-Secret: {PROXY_VALUE}",
             "ZHIPU_API_KEY": VENDOR_KEY,
             "GLMOCR_API_KEY": VENDOR_KEY,
             "GLMOCR_MODE": "maas",
@@ -182,7 +182,7 @@ class Baseline:
         self.code = baseline_glmocr.run(
             baseline_glmocr.Arguments(
                 engine=engine,
-                command="slm-ocr-bench baseline-glmocr --no-cdm",
+                command="avikala-bench baseline-glmocr --no-cdm",
                 run_id="sdk",
                 dataset=self.dataset,
                 runs=self.tmp_path / "runs",
@@ -445,7 +445,7 @@ def test_the_diagnostic_scores_the_raw_json_formatted_with_merging_off(
     code = baseline_glmocr.diagnose(
         omnidocbench.ScoreArguments(
             run_id="sdk",
-            command="slm-ocr-bench score --run-id sdk --unmerged-formula-numbers",
+            command="avikala-bench score --run-id sdk --unmerged-formula-numbers",
             runs=baseline.tmp_path / "runs",
             dataset=baseline.dataset,
             cdm=False,
@@ -559,7 +559,7 @@ def test_pages_with_a_failed_request_are_parsed_again_and_given_up_after_three(
     code = baseline_glmocr.diagnose(
         omnidocbench.ScoreArguments(
             run_id="sdk",
-            command="slm-ocr-bench score --run-id sdk --unmerged-formula-numbers",
+            command="avikala-bench score --run-id sdk --unmerged-formula-numbers",
             runs=baseline.tmp_path / "runs",
             dataset=baseline.dataset,
             cdm=False,
@@ -788,7 +788,7 @@ def test_a_throughput_run_times_each_page_from_when_the_sdk_wrote_it(
         code = throughput.run(
             throughput.Arguments(
                 engine=engine,
-                command="slm-ocr-bench throughput --system glmocr",
+                command="avikala-bench throughput --system glmocr",
                 max_num_seqs=2,
                 system="glmocr",
                 dataset=baseline.dataset,

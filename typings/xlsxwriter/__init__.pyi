@@ -1,5 +1,5 @@
 # XlsxWriter ships no type information. These are the calls that
-# `slm_ocr.pipeline.export_xlsx` makes, and nothing else.
+# `avikala.pipeline.export_xlsx` makes, and nothing else.
 
 from io import BytesIO
 

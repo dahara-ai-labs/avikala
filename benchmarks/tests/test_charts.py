@@ -18,8 +18,8 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
-from slm_ocr_bench import charts, cli
-from slm_ocr_bench.results import ResultFile
+from avikala_bench import charts, cli
+from avikala_bench.results import ResultFile
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 MADE_UP = Path(__file__).resolve().parent / "fixtures" / "made-up-results"
@@ -28,15 +28,15 @@ SVG = "{http://www.w3.org/2000/svg}"
 PAGE = "docs/benchmarks.md"
 # The page is read on GitHub and on the docs site, which does not hold results/,
 # so it links a result file by its URL.
-RESULTS_ON_GITHUB = "https://github.com/daharalabs/slm-ocr-pipeline/blob/main/results"
+RESULTS_ON_GITHUB = "https://github.com/daharalabs/avikala/blob/main/results"
 CHARTS = ("docs/assets/accuracy-cost-light.svg", "docs/assets/accuracy-cost-dark.svg")
 
-OURS_ACCURACY = "omnidocbench/slm-ocr/2000-01-01-fixture-accuracy.json"
-OURS_32 = "omnidocbench/slm-ocr/2000-01-01-fixture-throughput-32.json"
-OURS_64 = "omnidocbench/slm-ocr/2000-01-01-fixture-throughput-64.json"
+OURS_ACCURACY = "omnidocbench/avikala/2000-01-01-fixture-accuracy.json"
+OURS_32 = "omnidocbench/avikala/2000-01-01-fixture-throughput-32.json"
+OURS_64 = "omnidocbench/avikala/2000-01-01-fixture-throughput-64.json"
 THEIRS_ACCURACY = "omnidocbench/glmocr/2000-01-01-fixture-accuracy.json"
 THEIRS_THROUGHPUT = "omnidocbench/glmocr/2000-01-01-fixture-throughput.json"
-OLMOCR = "olmocr-bench/slm-ocr/2000-01-01-fixture-accuracy.json"
+OLMOCR = "olmocr-bench/avikala/2000-01-01-fixture-accuracy.json"
 EVERY_FILE = (
     OURS_ACCURACY,
     OURS_32,
@@ -180,10 +180,10 @@ def test_each_system_with_both_runs_is_a_point(root: Path) -> None:
         assert "50.00 \u00b7 $2 engine cost" in drawn
         assert "$1 " not in drawn
         assert "40.00 \u00b7 $4 engine cost" in drawn
-        assert "slm-ocr 0.0.0-fixture" in drawn
+        assert "avikala 0.0.0-fixture" in drawn
         assert "glmocr 0.0.0-fixture (baseline)" in drawn
     points = section(page(root), "### The chart's points")
-    ours = row(points, "slm-ocr")
+    ours = row(points, "avikala")
     assert "| 50.00 |" in ours
     assert "| $2 |" in ours
     assert f"]({RESULTS_ON_GITHUB}/{OURS_ACCURACY})" in ours
@@ -195,9 +195,9 @@ def test_each_system_with_both_runs_is_a_point(root: Path) -> None:
     assert f"]({RESULTS_ON_GITHUB}/{THEIRS_THROUGHPUT})" in theirs
     assert OURS_64 not in points
     for command in (
-        "slm-ocr-bench omnidocbench --made-up fixture-accuracy",
-        "slm-ocr-bench throughput --made-up fixture-throughput-32",
-        "slm-ocr-bench throughput --made-up fixture-throughput",
+        "avikala-bench omnidocbench --made-up fixture-accuracy",
+        "avikala-bench throughput --made-up fixture-throughput-32",
+        "avikala-bench throughput --made-up fixture-throughput",
     ):
         assert f"\n{command}\n" in points
     assert "fixture-throughput-64" not in points
@@ -300,7 +300,7 @@ def test_the_markers_stand_at_their_figures_on_the_axes(which: str, root: Path) 
     # The legend's numbers are the plot's, and its markers are drawn alike.
     said = words(chart(root, which))
     assert "1  glmocr 0.0.0-fixture (baseline)" in said
-    assert "2  slm-ocr 0.0.0-fixture" in said
+    assert "2  avikala 0.0.0-fixture" in said
     by_height = sorted(legend, key=lambda c: float(c.attrib["cy"]))
     assert [drawing.filled(c) for c in by_height] == [True, False]
 
@@ -357,7 +357,7 @@ def test_a_point_whose_engine_was_not_saturated_says_so(root: Path) -> None:
     drawn = words(chart(root))
     assert drawn.count("engine not saturated (25% of samples)") == 1
     points = section(page(root), "### The chart's points")
-    assert "**not saturated** (25% of samples)" in row(points, "slm-ocr")
+    assert "**not saturated** (25% of samples)" in row(points, "avikala")
     assert "saturated (100% of samples)" in row(points, "glmocr")
     assert "not saturated" not in row(points, "glmocr")
 
@@ -380,7 +380,7 @@ def test_a_point_its_concurrency_kept_from_filling_the_engine_says_so(
     # The chart's description, for those who cannot see it, says it in full.
     assert "it could not be full; that many requests" in drawn
     points = section(page(root), "### The chart's points")
-    assert said in row(points, "slm-ocr")
+    assert said in row(points, "avikala")
     assert "concurrency" not in row(points, "glmocr")
     throughput = section(page(root), "### Throughput and engine cost")
     assert said in row(throughput, "concurrency 32")
@@ -407,7 +407,7 @@ def test_a_points_two_runs_may_differ_in_concurrency(root: Path) -> None:
     assert draw(root) == 0
 
     assert "50.00 \u00b7 $2 engine cost" in words(chart(root))
-    assert row(section(page(root), "### The chart's points"), "slm-ocr", "50.00")
+    assert row(section(page(root), "### The chart's points"), "avikala", "50.00")
 
 
 def test_cost_is_labelled_engine_cost(root: Path) -> None:
@@ -433,7 +433,7 @@ def test_the_price_at_the_limits_stands_beside_the_engine_cost(root: Path) -> No
         assert "$2 engine cost per 1,000 pages ($4 at limits" in chart(root, which)
     points = section(page(root), "### The chart's points")
     assert "| Upper bound, at limits |" in points
-    assert "| $2 | $4 |" in row(points, "slm-ocr")
+    assert "| $2 | $4 |" in row(points, "avikala")
     assert "| $4 | $8 |" in row(points, "glmocr")
 
 
@@ -472,7 +472,7 @@ def test_olmocr_bench_is_in_a_table_and_never_on_the_chart(root: Path) -> None:
     for which in CHARTS:
         assert "olmOCR" not in chart(root, which)
     table = section(page(root), "### olmOCR-bench")
-    ours = row(table, "slm-ocr", "30.00")
+    ours = row(table, "avikala", "30.00")
     assert f"]({RESULTS_ON_GITHUB}/{OLMOCR})" in ours
     assert "95% interval 29.00 to 31.00" in ours
     assert "25" in row(table, "overall_without_headers_footers")
@@ -535,7 +535,7 @@ def test_an_accuracy_run_with_no_throughput_run_gives_rows_and_no_point(
     assert "95.22" not in words(chart(root))
     written = page(root)
     assert "No point yet" in section(written, "### The chart's points")
-    assert row(section(written, "### OmniDocBench"), "slm-ocr", "50.00")
+    assert row(section(written, "### OmniDocBench"), "avikala", "50.00")
 
 
 @pytest.mark.parametrize(
@@ -553,7 +553,7 @@ def test_a_run_that_cannot_give_a_point_is_only_a_row(edit: Edit, root: Path) ->
     assert draw(root) == 0
 
     assert "No figures yet" in words(chart(root))
-    assert "slm-ocr" in section(page(root), "### OmniDocBench")
+    assert "avikala" in section(page(root), "### OmniDocBench")
 
 
 def test_a_diagnostic_is_labelled_in_its_row(root: Path) -> None:
@@ -564,7 +564,7 @@ def test_a_diagnostic_is_labelled_in_its_row(root: Path) -> None:
     assert draw(root) == 0
 
     assert "diagnostic: formula numbers not merged" in row(
-        section(page(root), "### OmniDocBench"), "slm-ocr", "50.00"
+        section(page(root), "### OmniDocBench"), "avikala", "50.00"
     )
 
 
@@ -626,7 +626,7 @@ def test_text_from_a_result_file_cannot_break_the_page_or_the_chart(
     assert page(root) == first
     assert first.count("<!-- /gen:results -->\n") == 1
     ET.fromstring(chart(root))  # noqa: S314 - our own output
-    assert row(section(first, "### The chart's points"), "slm-ocr").count(" | ") == 6
+    assert row(section(first, "### The chart's points"), "avikala").count(" | ") == 6
 
 
 def schema_validator() -> Validator:
@@ -644,7 +644,7 @@ def refused(root: Path, capsys: pytest.CaptureFixture[str]) -> str:
     assert not (root / CHARTS[0]).exists()
     said = capsys.readouterr()
     assert said.out == ""
-    assert said.err.startswith("slm-ocr-bench charts: error: ")
+    assert said.err.startswith("avikala-bench charts: error: ")
     return said.err
 
 
@@ -848,7 +848,7 @@ def test_the_page_says_what_each_score_was_scored_on(root: Path) -> None:
     assert draw(root) == 0
 
     table = section(page(root), "### OmniDocBench")
-    ours = row(table, "slm-ocr", "50.00")
+    ours = row(table, "avikala", "50.00")
     assert f"| v1.6, dataset 000000000000, scorer {SCORER[:12]} |" in ours
     assert f"| v1.6, scorer {SCORER[:12]} |" in row(table, "95.22")
     theirs = row(section(page(root), "### olmOCR-bench"), "75.2")
@@ -906,12 +906,12 @@ def test_a_point_is_a_system_on_one_engine_and_recogniser_revision(
     assert len(plotted) == 3
     points = section(page(root), "### The chart's points")
     for on, files in zip(named, ((OURS_ACCURACY, OURS_32), later), strict=True):
-        line = row(points, "slm-ocr", on)
+        line = row(points, "avikala", on)
         for name in files:
             assert f"]({RESULTS_ON_GITHUB}/{name})" in line
-        assert f"**slm-ocr 0.0.0-fixture on {on}**" in points
-        assert f"slm-ocr 0.0.0-fixture on {on}" in words(chart(root))
-        assert f"slm-ocr 0.0.0-fixture on {on}: overall" in chart(root)
+        assert f"**avikala 0.0.0-fixture on {on}**" in points
+        assert f"avikala 0.0.0-fixture on {on}" in words(chart(root))
+        assert f"avikala 0.0.0-fixture on {on}: overall" in chart(root)
     # The baseline has one point, and its name needs nothing added.
     assert "glmocr 0.0.0-fixture (baseline) on" not in chart(root)
 
@@ -924,7 +924,7 @@ def test_a_newer_run_without_its_partner_leaves_the_older_point(root: Path) -> N
     assert draw(root) == 0
 
     points = section(page(root), "### The chart's points")
-    assert f"]({RESULTS_ON_GITHUB}/{OURS_ACCURACY})" in row(points, "slm-ocr")
+    assert f"]({RESULTS_ON_GITHUB}/{OURS_ACCURACY})" in row(points, "avikala")
     assert later not in points
     assert later in section(page(root), "### OmniDocBench")
 
@@ -944,7 +944,7 @@ def test_a_run_moved_under_superseded_is_retired(root: Path) -> None:
     written = page(root)
     assert "superseded" not in written
     assert f"]({RESULTS_ON_GITHUB}/{later})" in row(
-        section(written, "### The chart's points"), "slm-ocr 0.0.1-fixture"
+        section(written, "### The chart's points"), "avikala 0.0.1-fixture"
     )
 
 

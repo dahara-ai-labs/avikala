@@ -1,6 +1,6 @@
 # The app has a local server of its own
 
-A person reads a **document** through the app, `slm-ocr app`: a web page served by a small local server of its own, which runs the **pipeline** as a library. The server gives the browser an interface made for the app, and the **contract** does not change. This is choice C301 of the [milestone 14 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md), agreed by the owner on 2026-12-27.
+A person reads a **document** through the app, `slm-ocr app`: a web page served by a small local server of its own, which runs the **pipeline** as a library. The server gives the browser an interface made for the app, and the **contract** does not change. This is choice C301 of the [milestone 14 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-14-app.md), agreed by the owner on 2026-12-27.
 
 ## Why not the job API
 

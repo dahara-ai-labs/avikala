@@ -8,7 +8,7 @@ layout detection, not recognition or a result's size. So does the margin that th
 check at startup keeps: what a parse of two pages takes beyond the check.
 
 They take minutes, most of them layout detection over the 500 pages, so they are
-collected only with ``SLM_OCR_MEASURE_PARSE=1`` (``conftest.py``): ``just
+collected only with ``AVIKALA_MEASURE_PARSE=1`` (``conftest.py``): ``just
 parse-limits``, which CI runs as a job of its own. The start-up of a parse
 process is timed too, as the milestone 8 breakdown did it.
 """
@@ -26,11 +26,11 @@ from pathlib import Path
 
 import pytest
 
+from avikala.pipeline import models
+from avikala_contract.suite.documents import pdf_of_pages
+from avikala_worker.config import CHECK_HEADROOM
+from avikala_worker.parsing import Attempt, Parsed, ProcessParser
 from simulator_support import MODEL, Simulator
-from slm_ocr.pipeline import models
-from slm_ocr_contract.suite.documents import pdf_of_pages
-from slm_ocr_worker.config import CHECK_HEADROOM
-from slm_ocr_worker.parsing import Attempt, Parsed, ProcessParser
 from worker_support import config_for
 
 pytestmark = [
@@ -57,7 +57,7 @@ BLANK_PAGES = "500-blank-pages.pdf"
 # resident; elsewhere only the latter is to be had.
 _MEASURED = """#!{python}
 import json, os, resource, sys
-from slm_ocr_worker import parse_job
+from avikala_worker import parse_job
 
 status = parse_job.command()
 if sys.platform == "linux":
@@ -114,11 +114,11 @@ def measured_parser(tmp_path: Path, engine: str) -> tuple[ProcessParser, Path]:
     measured.write_text(_MEASURED.format(python=sys.executable))
     measured.chmod(0o755)
     measures = tmp_path / "measures.json"
-    environment = {n: v for n, v in os.environ.items() if not n.startswith("SLM_OCR_")}
+    environment = {n: v for n, v in os.environ.items() if not n.startswith("AVIKALA_")}
     environment |= {
-        "SLM_OCR_ENGINE_URL": engine,
-        "SLM_OCR_MODEL": MODEL,
-        "SLM_OCR_PROFILE": "glm-ocr",
+        "AVIKALA_ENGINE_URL": engine,
+        "AVIKALA_MODEL": MODEL,
+        "AVIKALA_PROFILE": "glm-ocr",
         "PARSE_JOB_MEASURES": str(measures),
     }
     # The default time limit, memory cap and result cap.
@@ -180,23 +180,23 @@ def test_the_check_s_headroom_covers_what_a_parse_takes_beyond_it(
 def test_measure_the_parse_process_s_start_up(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    environment = {n: v for n, v in os.environ.items() if not n.startswith("SLM_OCR_")}
+    environment = {n: v for n, v in os.environ.items() if not n.startswith("AVIKALA_")}
     environment |= {
-        "SLM_OCR_ENGINE_URL": "http://127.0.0.1:9",
-        "SLM_OCR_MODEL": MODEL,
-        "SLM_OCR_PROFILE": "glm-ocr",
+        "AVIKALA_ENGINE_URL": "http://127.0.0.1:9",
+        "AVIKALA_MODEL": MODEL,
+        "AVIKALA_PROFILE": "glm-ocr",
         models.MODELS_DIR_VARIABLE: str(models.models_dir()),
     }
-    parse_job = str(Path(sys.executable).with_name("slm-ocr-parse-job"))
+    parse_job = str(Path(sys.executable).with_name("avikala-parse-job"))
     commands = {
         "python -c pass": [sys.executable, "-c", "pass"],
-        "import slm_ocr.pipeline.parsing": [
+        "import avikala.pipeline.parsing": [
             sys.executable,
             "-c",
-            "import slm_ocr.pipeline.parsing",
+            "import avikala.pipeline.parsing",
         ],
         # The caps, the imports, the pipeline with its model, one layout run.
-        "slm-ocr-parse-job --check-config": [parse_job, "--check-config"],
+        "avikala-parse-job --check-config": [parse_job, "--check-config"],
     }
     for label, command in commands.items():
         seconds: list[float] = []

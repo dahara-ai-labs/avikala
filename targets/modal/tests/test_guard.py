@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_modal.budget import (
+from avikala_modal.budget import (
     Budget,
     Guard,
     LedgerData,

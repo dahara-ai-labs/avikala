@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from slm_ocr_bench.omnidocbench_scorer import (
+from avikala_bench.omnidocbench_scorer import (
     COMMIT,
     IMAGE,
     IMAGE_DIGEST,
@@ -18,13 +18,13 @@ from slm_ocr_bench.omnidocbench_scorer import (
     EnvironmentScorer,
     ImageScorer,
 )
-from slm_ocr_bench.scorer_environment import ScoringError, execute
+from avikala_bench.scorer_environment import ScoringError, execute
 
 REPOSITORY = Path("/a/repository")
 ENVIRON = {
     "PATH": "/usr/bin",
     "HOME": "/home/someone",
-    "SLM_OCR_ENGINE_HEADERS": "X-Token: secret",
+    "AVIKALA_ENGINE_HEADERS": "X-Token: secret",
     "OMNIDOCBENCH_MATCH_WORKERS": "99",
     "CDM_PDFLATEX": "/elsewhere",
     "PYTHONPATH": "/elsewhere",

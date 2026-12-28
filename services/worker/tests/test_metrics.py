@@ -9,6 +9,15 @@ from typing import get_args
 import redis
 from prometheus_client.parser import text_string_to_metric_families
 
+from avikala.pipeline.report import ParseReport, StageSeconds
+from avikala_worker.metrics import Ending, Metrics
+from avikala_worker.parsing import (
+    DocumentFault,
+    Parsed,
+    ParseFailed,
+    Unanswered,
+)
+from avikala_worker.store import Entry, JobStore
 from http_support import samples
 from loop_support import (
     RESULT,
@@ -20,15 +29,6 @@ from loop_support import (
     working,
 )
 from metrics_support import ENDINGS, STAGES, ended, read
-from slm_ocr.pipeline.report import ParseReport, StageSeconds
-from slm_ocr_worker.metrics import Ending, Metrics
-from slm_ocr_worker.parsing import (
-    DocumentFault,
-    Parsed,
-    ParseFailed,
-    Unanswered,
-)
-from slm_ocr_worker.store import Entry, JobStore
 from store_support import Rigged, rigged
 from worker_support import (
     STREAM,
@@ -94,7 +94,7 @@ def test_every_series_is_there_before_anything_happened() -> None:
     assert {value for name, value in labelled if name == "stage"} == set(STAGES)
     assert {value for name, value in labelled if name == "ending"} == set(ENDINGS)
     families = list(text_string_to_metric_families(text))
-    assert all(family.name.startswith("slm_ocr_worker_") for family in families)
+    assert all(family.name.startswith("avikala_worker_") for family in families)
     assert all(family.documentation for family in families)
 
 
@@ -448,7 +448,7 @@ def test_the_worker_s_page_names_every_metric_and_every_ending() -> None:
     )
     text = Metrics().exposition().decode()
     listed = dict(
-        re.findall(r"^\| `(slm_ocr_worker_\w+)` \| (\w+) \|", page, re.MULTILINE)
+        re.findall(r"^\| `(avikala_worker_\w+)` \| (\w+) \|", page, re.MULTILINE)
     )
     exported = dict(re.findall(r"^# TYPE (\S+) (\S+)$", text, re.MULTILINE))
 

@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala_app.sources.library import Limits
 from document_support import STANDIN_READING, a_page, scripted, text_pages
 from library_support import (
     document,
@@ -20,7 +21,6 @@ from library_support import (
     taken,
     until,
 )
-from slm_ocr_app.sources.library import Limits
 from webapp_support import running
 
 _COMMAND = [sys.executable, STANDIN_READING]

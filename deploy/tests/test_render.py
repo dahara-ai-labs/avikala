@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from slm_kube import manifests
-from slm_kube.manifests import Manifests
+from avikala_kube import manifests
+from avikala_kube.manifests import Manifests
 
 OVERLAYS = ("kind", "production")
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +30,7 @@ def test_every_overlay_renders(overlay: Manifests) -> None:
 
 
 def test_the_namespace_enforces_and_warns_at_restricted(overlay: Manifests) -> None:
-    namespace = overlay.one("Namespace", "slm-ocr")
+    namespace = overlay.one("Namespace", "avikala")
     labels = namespace["metadata"]["labels"]
     assert labels["pod-security.kubernetes.io/enforce"] == "restricted"
     assert labels["pod-security.kubernetes.io/warn"] == "restricted"
@@ -38,7 +38,7 @@ def test_the_namespace_enforces_and_warns_at_restricted(overlay: Manifests) -> N
         object_["metadata"].get("namespace")
         for object_ in overlay.objects
         if object_["kind"] != "Namespace"
-    } == {"slm-ocr"}
+    } == {"avikala"}
 
 
 def test_every_image_is_pinned(overlay: Manifests) -> None:
@@ -89,7 +89,7 @@ def test_memory_holds_c99s_arithmetic(overlay: Manifests) -> None:
     max_submissions = int(api["data"]["API_MAX_SUBMISSIONS"])
     # The API's default (docs/api.md), unless the overlay sets another.
     high_water = Fraction(api["data"].get("API_REDIS_HIGH_WATER", "0.8"))
-    replicas = int(api["metadata"]["annotations"]["slm-ocr.dev/api-replicas"])
+    replicas = int(api["metadata"]["annotations"]["avikala.dev/api-replicas"])
     max_result = int(worker["data"]["WORKER_MAX_RESULT_BYTES"])
     maxmemory = manifests.valkey_bytes(overlay.valkey_settings()["maxmemory"])
 
@@ -220,7 +220,7 @@ DIGEST = "sha256:" + "a" * 64
     "container",
     [
         {"image": f"valkey/valkey:9.2.2@{DIGEST}"},
-        {"image": "slm-ocr-worker:0123abc-dirty", "imagePullPolicy": "Never"},
+        {"image": "avikala-worker:0123abc-dirty", "imagePullPolicy": "Never"},
     ],
 )
 def test_the_image_check_passes_pinned_images(container: dict[str, str]) -> None:
@@ -232,9 +232,9 @@ def test_the_image_check_passes_pinned_images(container: dict[str, str]) -> None
     [
         {"image": "valkey/valkey:9.2.2"},
         {"image": f"valkey/valkey:latest@{DIGEST}"},
-        {"image": "slm-ocr-worker:latest", "imagePullPolicy": "Never"},
-        {"image": "slm-ocr-worker", "imagePullPolicy": "Never"},
-        {"image": "slm-ocr-worker:0123abc"},
+        {"image": "avikala-worker:latest", "imagePullPolicy": "Never"},
+        {"image": "avikala-worker", "imagePullPolicy": "Never"},
+        {"image": "avikala-worker:0123abc"},
     ],
 )
 def test_the_image_check_fails_unpinned_images(container: dict[str, str]) -> None:

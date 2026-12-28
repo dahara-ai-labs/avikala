@@ -1,4 +1,4 @@
-"""``slm-ocr parse`` as a process of its own, against the **simulator** and, in
+"""``avikala parse`` as a process of its own, against the **simulator** and, in
 two stages, with the real layout model: the milestone's exit evidence.
 
 The simulator answers with what it was sent, so each element's text holds the
@@ -22,6 +22,11 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from PIL import Image
 
+from avikala.pipeline import cli, models
+from avikala.pipeline.documents import open_document
+from avikala.pipeline.profiles import load_profile
+from avikala.pipeline.recognition import crop_region
+from avikala.result import Element, ElementStatus, ElementType, Result
 from engine_server_support import (
     Answer,
     Asked,
@@ -29,11 +34,6 @@ from engine_server_support import (
     engine_server,
 )
 from simulator_support import MODEL, Simulator, send
-from slm_ocr.pipeline import cli, models
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr.pipeline.profiles import load_profile
-from slm_ocr.pipeline.recognition import crop_region
-from slm_ocr.result import Element, ElementStatus, ElementType, Result
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCUMENTS = Path(__file__).resolve().parent / "documents"
@@ -41,7 +41,7 @@ TEXT_PDF = DOCUMENTS / "text-page.pdf"
 TEXT_PNG = DOCUMENTS / "text-page.png"
 
 # The console script, beside the interpreter that runs the tests.
-SLM_OCR = Path(sys.executable).with_name("slm-ocr")
+AVIKALA = Path(sys.executable).with_name("avikala")
 
 # Far above the echo of the largest image the fixtures give, and well under the
 # simulator's context window (`max-model-len` in simulator/config.yaml).
@@ -54,10 +54,10 @@ _SCHEMA: Validator = Draft202012Validator(
 )
 
 
-def slm_ocr_parse(
+def avikala_parse(
     *arguments: str, variables: Mapping[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """``slm-ocr parse`` with ``arguments``, and with ``variables`` and no other
+    """``avikala parse`` with ``arguments``, and with ``variables`` and no other
     variable that configures it, but for where the weights are."""
     environment = {
         name: value
@@ -65,7 +65,7 @@ def slm_ocr_parse(
         if name not in cli.VARIABLES or name == models.MODELS_DIR_VARIABLE
     }
     return subprocess.run(  # noqa: S603 - the project's own script
-        [str(SLM_OCR), "parse", *arguments],
+        [str(AVIKALA), "parse", *arguments],
         env=environment | dict(variables or {}),
         capture_output=True,
         text=True,
@@ -131,7 +131,7 @@ def expected_size(
 def test_a_parse_gives_a_result_in_which_each_element_has_its_own_image(
     document: Path, shape: str, layout_weights: Path, simulator: Simulator
 ) -> None:
-    run = slm_ocr_parse(
+    run = avikala_parse(
         *engine_options(simulator.url, shape), "--report", str(document)
     )
 
@@ -174,7 +174,7 @@ def test_a_parse_with_paddleocr_vl_sends_its_prompts_and_reads_a_table_as_otsl(
 ) -> None:
     profile = "paddleocr-vl-1.8"
 
-    run = slm_ocr_parse(*engine_options(simulator.url, profile=profile), str(TEXT_PDF))
+    run = avikala_parse(*engine_options(simulator.url, profile=profile), str(TEXT_PDF))
 
     assert run.returncode == 3, run.stderr
     elements = checked(run.stdout).elements
@@ -198,7 +198,7 @@ def test_a_parse_with_paddleocr_vl_sends_its_prompts_and_reads_a_table_as_otsl(
     ("arguments", "variables"),
     [
         (["--engine-header", "X-Return-Error: 502"], {}),
-        ([], {"SLM_OCR_ENGINE_HEADERS": "X-Return-Error: 502"}),
+        ([], {"AVIKALA_ENGINE_HEADERS": "X-Return-Error: 502"}),
     ],
     ids=["header by flag", "header by variable"],
 )
@@ -213,7 +213,7 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
     # each of these waited that out. Milestone 3's acceptance lines name 503,
     # which is still tested at the client: sent by the simulator in
     # test_engine_simulator.py, and the drain's wait in test_engine_client.py.
-    run = slm_ocr_parse(
+    run = avikala_parse(
         *engine_options(simulator.url),
         *arguments,
         str(TEXT_PDF),
@@ -221,7 +221,7 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
     )
 
     assert (run.returncode, run.stdout) == (1, ""), run.stderr
-    assert run.stderr.startswith("slm-ocr: processing_failed: ")
+    assert run.stderr.startswith("avikala: processing_failed: ")
     assert "status 502" in run.stderr
 
 
@@ -235,7 +235,7 @@ def test_a_parse_with_one_region_refused_exits_3_with_that_element_failed(
         return (got.status, {"Content-Type": "application/json"}, got.body.decode())
 
     with engine_server(forwarded_but_for_the_first) as engine:
-        run = slm_ocr_parse(*engine_options(engine.base_url), str(TEXT_PDF))
+        run = avikala_parse(*engine_options(engine.base_url), str(TEXT_PDF))
 
     assert run.returncode == 3, run.stderr
     elements = checked(run.stdout).elements
@@ -251,7 +251,7 @@ def test_a_parse_with_one_region_refused_exits_3_with_that_element_failed(
 def test_waiting_for_a_ready_engine_goes_on_to_the_parse(
     layout_weights: Path, simulator: Simulator
 ) -> None:
-    run = slm_ocr_parse(
+    run = avikala_parse(
         *engine_options(simulator.url), "--wait-ready", "5", str(TEXT_PDF)
     )
 
@@ -264,11 +264,11 @@ def test_waiting_for_an_engine_that_is_not_there_exits_1_after_the_wait(
 ) -> None:
     started = time.monotonic()
 
-    run = slm_ocr_parse(
+    run = avikala_parse(
         *engine_options(closed_port_url()), "--wait-ready", "5", str(TEXT_PDF)
     )
 
     # The client asks each second, and gives up when the next would be too late.
     assert time.monotonic() - started >= 4
     assert (run.returncode, run.stdout) == (1, ""), run.stderr
-    assert run.stderr.startswith("slm-ocr: the engine was not ready within 5 s: ")
+    assert run.stderr.startswith("avikala: the engine was not ready within 5 s: ")

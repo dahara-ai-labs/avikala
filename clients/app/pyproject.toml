@@ -1,10 +1,10 @@
 # The app (C301, C309): a web app over the pipeline, served to this computer
-# alone by `slm-ocr app`. The browser's files are data of the package, and it
+# alone by `avikala app`. The browser's files are data of the package, and it
 # runs without Node; `package.json` beside this holds the tools that check them.
 # docs/app.md says what it is.
 
 [project]
-name = "slm-ocr-app"
+name = "avikala-app"
 version = "0.7.0"
 description = "A web app over the pipeline, for documents on this computer."
 license = "Apache-2.0"
@@ -14,7 +14,7 @@ dependencies = [
     "httpx>=0.29.0",
     # The shapes of the interface between the browser and the server.
     "pydantic>=2.14.4",
-    "slm-ocr",
+    "avikala",
     # The server the browser talks to (C309).
     "starlette>=1.11.2",
     "uvicorn>=0.58.0",
@@ -28,4 +28,4 @@ requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-slm-ocr = { workspace = true }
+avikala = { workspace = true }

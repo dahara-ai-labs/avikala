@@ -44,7 +44,7 @@ function check(values) {
   mkdirSync(join(APP, "test-results"), { recursive: true });
   const folder = mkdtempSync(join(APP, "test-results/types-"));
   try {
-    const types = relative(folder, join(APP, "src/slm_ocr_app/web/types.js"));
+    const types = relative(folder, join(APP, "src/avikala_app/web/types.js"));
     const source = values.map(
       ([json, type], at) =>
         `export const value${at}: import("./${types}").${type} = ${json};`,

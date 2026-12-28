@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from slm_kube import cluster
-from slm_kube.manifests import Manifests
+from avikala_kube import cluster
+from avikala_kube.manifests import Manifests
 
 OVERLAYS = ("kind", "production")
 SCALED = ("worker", "engine")
@@ -57,7 +57,7 @@ def test_each_scaler_reads_the_job_streams_length(
     metadata = trigger["metadata"]
     # With no consumer group, KEDA reads XLEN, its streamLength mode.
     assert "consumerGroup" not in metadata
-    assert metadata["stream"] == "slm-ocr:jobs"
+    assert metadata["stream"] == "avikala:jobs"
     # KEDA runs in another namespace, so the address names this one.
     namespace = scaled_object(overlay, name)["metadata"]["namespace"]
     assert metadata["address"] == f"valkey.{namespace}.svc.cluster.local:6379"

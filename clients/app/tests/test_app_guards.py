@@ -8,8 +8,8 @@ from collections.abc import Generator
 import pytest
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr_app import server
-from slm_ocr_app.guards import Guard
+from avikala_app import server
+from avikala_app.guards import Guard
 from webapp_support import TOKEN, Running, running
 
 

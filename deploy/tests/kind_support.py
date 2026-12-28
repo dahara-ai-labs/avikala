@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 import yaml
 
-from slm_kube import CONTEXT, NAMESPACE, ROOT, cluster, kind_secrets, tools
+from avikala_kube import CONTEXT, NAMESPACE, ROOT, cluster, kind_secrets, tools
 
 # The job store's image, which the test of the overlays keeps equal to compose's.
 VALKEY_IMAGE = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))[
@@ -396,8 +396,8 @@ def inspect(command: str) -> list[str]:
 
 def unfinished() -> tuple[int, int]:
     """The job stream's length and its pending entries."""
-    [length] = inspect("XLEN slm-ocr:jobs")
-    return int(length), int(inspect("XPENDING slm-ocr:jobs workers")[0])
+    [length] = inspect("XLEN avikala:jobs")
+    return int(length), int(inspect("XPENDING avikala:jobs workers")[0])
 
 
 @dataclass(frozen=True)
@@ -410,7 +410,7 @@ class Pending:
 
 
 def pending_entries() -> list[Pending]:
-    lines = inspect("XPENDING slm-ocr:jobs workers - + 100")
+    lines = inspect("XPENDING avikala:jobs workers - + 100")
     # Four lines an entry: its ID, consumer, idle time and delivery count.
     return [
         Pending(entry, consumer, int(deliveries))

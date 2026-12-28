@@ -10,8 +10,8 @@ import modal
 import pytest
 from filelock import FileLock
 
-from slm_ocr_modal import budget
-from slm_ocr_modal.budget import (
+from avikala_modal import budget
+from avikala_modal.budget import (
     BillingSpendReader,
     Budget,
     Guard,

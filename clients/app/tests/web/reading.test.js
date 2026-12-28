@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { intake } from "../../src/slm_ocr_app/web/reading/intake.js";
+import { intake } from "../../src/avikala_app/web/reading/intake.js";
 import {
   announcement,
   panel,
@@ -10,8 +10,8 @@ import {
   readAt,
   sentWords,
   tooLarge,
-} from "../../src/slm_ocr_app/web/reading/words.js";
-import { listedWords } from "../../src/slm_ocr_app/web/state.js";
+} from "../../src/avikala_app/web/reading/words.js";
+import { listedWords } from "../../src/avikala_app/web/state.js";
 
 /**
  * A document of pages in these states, as the app tells it. A page "in part" is
@@ -177,7 +177,7 @@ test("one that failed says why, and what to run", () => {
     code: "no_engine",
     message:
       "No engine is running at 127.0.0.1:18080. Start one, then read the document again.",
-    command: "uv run slm-ocr setup",
+    command: "uv run avikala setup",
   };
   const one = document("failed", ["failed"], { error });
 
@@ -185,7 +185,7 @@ test("one that failed says why, and what to run", () => {
   assert.deepEqual(panel(one), {
     head: "No engine is running",
     text: error.message,
-    command: "uv run slm-ocr setup",
+    command: "uv run avikala setup",
     action: "read",
   });
 });
@@ -383,7 +383,7 @@ test("an engine that does not start says why, and what to run where there is tha
     error: {
       code: "engine_not_started",
       message: "The local engine stopped while it started.",
-      command: "slm-ocr setup",
+      command: "avikala setup",
     },
   });
 
@@ -391,7 +391,7 @@ test("an engine that does not start says why, and what to run where there is tha
 
   assert.equal(said.head, "The engine did not start");
   assert.equal(said.text, "The local engine stopped while it started.");
-  assert.equal(said.command, "slm-ocr setup");
+  assert.equal(said.command, "avikala setup");
 });
 
 test("an engine that the app did not start is named where it read something", () => {

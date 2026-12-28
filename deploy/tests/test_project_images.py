@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 import images
-from slm_kube import project_images
+from avikala_kube import project_images
 
 
 def test_the_tags_are_written_as_a_component_that_retags_both_images(
@@ -17,8 +17,8 @@ def test_the_tags_are_written_as_a_component_that_retags_both_images(
     component = yaml.safe_load((tmp_path / "kustomization.yaml").read_text())
     assert component["kind"] == "Component"
     assert component["images"] == [
-        {"name": "slm-ocr-api", "newTag": "0123abc45678-dirty"},
-        {"name": "slm-ocr-worker", "newTag": "0123abc45678-dirty"},
+        {"name": "avikala-api", "newTag": "0123abc45678-dirty"},
+        {"name": "avikala-worker", "newTag": "0123abc45678-dirty"},
     ]
 
 

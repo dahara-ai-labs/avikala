@@ -1,17 +1,17 @@
 """Run the local **engine** for a recogniser profile on a Mac, by itself, in the
 foreground: the pinned build of llama.cpp's ``llama-server`` and pinned GGUF
-weights, on the port ``slm-ocr parse --engine-url`` is shown with.
+weights, on the port ``avikala parse --engine-url`` is shown with.
 
     just mac-engine paddleocr-vl-1.8
     just mac-engine glm-ocr
     just mac-engine qwen3.5-4b
 
 A smoke test of the pipeline, never a measurement (C63 to C66 in
-``plans/milestone-04-inference-on-modal.md``). ``slm-ocr setup`` and ``slm-ocr
-parse`` use the same files and settings (``slm_ocr.local``), and ``parse`` starts
+``plans/milestone-04-inference-on-modal.md``). ``avikala setup`` and ``avikala
+parse`` use the same files and settings (``avikala.local``), and ``parse`` starts
 and ends an engine of its own.
 
-It downloads what is missing into ``~/.cache/slm-ocr/mac-engine/`` without asking,
+It downloads what is missing into ``~/.cache/avikala/mac-engine/`` without asking,
 and uses a file only with the size and SHA-256 kept in the code. The engine's
 archive is unpacked afresh on each run.
 """
@@ -27,10 +27,10 @@ from pathlib import Path
 
 import httpx
 
-from slm_ocr.local import engine, files
-from slm_ocr.local.pins import PINS, PinnedFile, Pins
-from slm_ocr.pipeline import models
-from slm_ocr.pipeline.profiles import load_profile
+from avikala.local import engine, files
+from avikala.local.pins import PINS, PinnedFile, Pins
+from avikala.pipeline import models
+from avikala.pipeline.profiles import load_profile
 
 # A weight URL fixes the revision it is downloaded from.
 _AT_A_COMMIT = re.compile(r"/resolve/[0-9a-f]{40}/")

@@ -1,5 +1,5 @@
 [project]
-name = "slm-ocr"
+name = "avikala"
 version = "0.7.0"
 description = "The pipeline: the portable core that turns a document into elements."
 license = "Apache-2.0"
@@ -18,8 +18,8 @@ classifiers = [
 ]
 
 [project.scripts]
-slm-ocr = "slm_ocr.pipeline.cli:main"
-slm-ocr-check-document = "slm_ocr.pipeline.check_document:main"
+avikala = "avikala.pipeline.cli:main"
+avikala-check-document = "avikala.pipeline.check_document:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

@@ -21,6 +21,8 @@ from playwright.sync_api import Locator, Page, Route, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala.local import engine as local_engine
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
     COUNT_PICTURES,
@@ -40,8 +42,6 @@ from document_support import (
 from engine_support import local_engine_set_up, standin_engine
 from library_support import read, taken
 from opened_support import element, files, plain_pages
-from slm_ocr.local import engine as local_engine
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import TOKEN, Running, listening, nothing_listens, running
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
@@ -94,9 +94,9 @@ def can_set_one_up(monkeypatch: pytest.MonkeyPatch, can: bool) -> None:
     has only on some computers."""
 
     def command(offer: object) -> str | None:
-        return "uv run slm-ocr setup" if can else None
+        return "uv run avikala setup" if can else None
 
-    monkeypatch.setattr("slm_ocr_app.engine.LocalEngine.command", command)
+    monkeypatch.setattr("avikala_app.engine.LocalEngine.command", command)
 
 
 # What has moved, or is about to, is where it is going to stay.

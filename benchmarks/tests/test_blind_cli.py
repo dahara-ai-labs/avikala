@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from slm_ocr_bench.blind import METHOD, offline
-from slm_ocr_bench.blind import __main__ as cli
-from slm_ocr_bench.datasets import Manifest
+from avikala_bench.blind import METHOD, offline
+from avikala_bench.blind import __main__ as cli
+from avikala_bench.datasets import Manifest
 
 
 def _json(path: Path, value: Any) -> None:

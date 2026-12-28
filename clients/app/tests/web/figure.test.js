@@ -8,7 +8,7 @@ import {
   pictureWidth,
   sentence,
   shownWidth,
-} from "../../src/slm_ocr_app/web/figure/words.js";
+} from "../../src/avikala_app/web/figure/words.js";
 
 const figure = (label, status = "succeeded", blocks = []) => ({
   id: "p1-1",

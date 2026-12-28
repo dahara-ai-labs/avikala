@@ -19,7 +19,7 @@ import {
   summary,
   targetOf,
   worst,
-} from "../../src/slm_ocr_app/web/marks/model.js";
+} from "../../src/avikala_app/web/marks/model.js";
 
 const LIMITS = { parts: 3, blocks: 3 };
 

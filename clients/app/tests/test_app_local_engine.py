@@ -1,4 +1,4 @@
-"""The local engine that ``slm-ocr setup`` installed, which the app starts for a
+"""The local engine that ``avikala setup`` installed, which the app starts for a
 document where no engine listens (C314). The engine is core's stand-in for its
 files, and the layout model is the real one."""
 
@@ -16,13 +16,13 @@ import pytest
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala.local import engine as local_engine
+from avikala.local.engine import Local
+from avikala.local.pins import PINS
+from avikala_app.engine import EngineAddress
 from document_support import text_pages
 from engine_support import local_engine_set_up, standin_engine
 from library_support import answered, document, page, post, read, taken, until
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local.engine import Local
-from slm_ocr.local.pins import PINS
-from slm_ocr_app.engine import EngineAddress
 from standin_engine import MODEL
 from webapp_support import Running, nothing_listens, running
 
@@ -34,7 +34,7 @@ NO_PINS = replace(PINS, recognisers={})
 
 @pytest.fixture
 def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Local]:
-    """The local engine as ``slm-ocr setup`` leaves it, made of stand-in files."""
+    """The local engine as ``avikala setup`` leaves it, made of stand-in files."""
     cache = tmp_path / "engine"
     cache.mkdir()
     monkeypatch.setenv("STANDIN_PID", str(tmp_path / "engine.pid"))
@@ -176,7 +176,7 @@ def test_files_that_are_not_what_setup_leaves_are_said_so(
 
     assert found["error"]["code"] == "engine_not_started"
     assert "does not have the size and SHA-256" in found["error"]["message"]
-    assert found["error"]["command"].startswith("uv run slm-ocr setup")
+    assert found["error"]["command"].startswith("uv run avikala setup")
     assert _started(tmp_path) is None
 
 

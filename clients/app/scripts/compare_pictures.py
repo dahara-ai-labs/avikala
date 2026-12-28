@@ -19,7 +19,7 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageStat
 
-from slm_ocr.pipeline.documents import open_document
+from avikala.pipeline.documents import open_document
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
@@ -28,7 +28,7 @@ CASES = {
     "scan": ("delivery", (0.07, 0.62, 0.50, 0.76)),
     "small-print": ("report", (0.10, 0.755, 0.55, 0.84)),
 }
-# As `slm_ocr_app.pictures` writes a page, and PNG as Pillow writes it.
+# As `avikala_app.pictures` writes a page, and PNG as Pillow writes it.
 KINDS: dict[str, dict[str, Any]] = {
     "jpeg": {"format": "JPEG", "quality": 90, "subsampling": 0},
     "png": {"format": "PNG"},

@@ -3,7 +3,7 @@ This project is becoming **[Avikala](https://pypi.org/project/avikala/)** (अ�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-    <img alt="slm-ocr-pipeline. Documents in, Markdown and typed elements out, with small open-weight models; one contract, two targets, Kubernetes proven on kind and Modal planned. An animated page is scanned, its regions are outlined, and Markdown and JSON come out." src="docs/assets/hero-light.svg" width="100%">
+    <img alt="Avikala. Documents in, Markdown and typed elements out, with small open-weight models; one contract, two targets, Kubernetes proven on kind and Modal planned. An animated page is scanned, its regions are outlined, and Markdown and JSON come out." src="docs/assets/hero-light.svg" width="100%">
   </picture>
 </p>
 
@@ -25,7 +25,7 @@ A self-hosted service that turns PDFs and images into Markdown and structured **
 > <!-- gen:status -->
 > **Where it stands, 2026-12-28.** Milestones 1 to 3 and 7 to 9 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`); milestone 4, Inference on Modal (track B), milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), and milestone 15, Decisions (track A), are current. The work of milestone 4 is done; it closes with `v0.7.0`.
 > <!-- /gen:status -->
-> `slm-ocr parse` turns a **document** into Markdown and elements against the engine **simulator**, and the [end-to-end tests](core/tests/test_parse_simulator.py) run it so in CI. On Modal's GPUs, four engines have served three recognisers, and their [cold starts and what the sessions cost](docs/modal.md#cold-starts-and-spend) are measured. No recogniser's accuracy, or throughput under a stated load, has been measured yet, so no such figure, nor a cost per 1,000 pages, is published; those come from milestones 5 and 10. On an Apple-silicon Mac, `parse` also reads with a real recogniser on the machine itself, [from one install line](#read-a-file-of-your-own).
+> `avikala parse` turns a **document** into Markdown and elements against the engine **simulator**, and the [end-to-end tests](core/tests/test_parse_simulator.py) run it so in CI. On Modal's GPUs, four engines have served three recognisers, and their [cold starts and what the sessions cost](docs/modal.md#cold-starts-and-spend) are measured. No recogniser's accuracy, or throughput under a stated load, has been measured yet, so no such figure, nor a cost per 1,000 pages, is published; those come from milestones 5 and 10. On an Apple-silicon Mac, `parse` also reads with a real recogniser on the machine itself, [from one install line](#read-a-file-of-your-own).
 
 Terms in **bold** are defined in the [glossary](GLOSSARY.md).
 
@@ -34,12 +34,12 @@ Terms in **bold** are defined in the [glossary](GLOSSARY.md).
 No checkout is needed. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git, on an Apple-silicon Mac (macOS 14 or later, 8 GB of memory or more):
 
 ```sh
-uv tool install "git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=core"
-slm-ocr setup      # lists what it will download, about 2 GB, and asks
-slm-ocr parse my.pdf --markdown my.md --output my.json
+uv tool install "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+avikala setup      # lists what it will download, about 2 GB, and asks
+avikala parse my.pdf --markdown my.md --output my.json
 ```
 
-`parse` starts a local **engine** with PaddleOCR-VL-1.8 in its publisher's converted form, reads the document and ends it. No accuracy or speed of that has been measured and published. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](docs/pipeline.md#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](docs/pipeline.md#figures-in-the-markdown). Some print can still be missed with no mark, such as very pale print or a short word on its own ([which print](docs/pipeline.md#print-that-no-region-covers)). On a page with many identical lines an element can fail: it is marked and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)). It is [not usable yet for documents in Gujarati, Punjabi, Kannada, Odia, Santali or Manipuri](docs/pipeline.md#languages). Updating from a version that read with GLM-OCR: run `slm-ocr setup` again, or keep GLM-OCR with `--profile glm-ocr`. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
+`parse` starts a local **engine** with PaddleOCR-VL-1.8 in its publisher's converted form, reads the document and ends it. No accuracy or speed of that has been measured and published. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](docs/pipeline.md#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](docs/pipeline.md#figures-in-the-markdown). Some print can still be missed with no mark, such as very pale print or a short word on its own ([which print](docs/pipeline.md#print-that-no-region-covers)). On a page with many identical lines an element can fail: it is marked and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)). It is [not usable yet for documents in Gujarati, Punjabi, Kannada, Odia, Santali or Manipuri](docs/pipeline.md#languages). Updating from a version that read with GLM-OCR: run `avikala setup` again, or keep GLM-OCR with `--profile glm-ocr`. On Linux, `parse` reads given [the address of an engine](docs/pipeline.md#where-it-runs); Windows is meant to work the same way and is not tested. [What is fetched, from where and under which licence](docs/pipeline.md#what-setup-fetches).
 
 ---
 
@@ -92,12 +92,12 @@ The pipeline is a library first: a `Pipeline` is built once, loads the layout mo
 
 | Step | What happens | Where |
 |---|---|---|
-| Document | Judged by its signature, not its name; at most 10 MiB; pages rasterised one at a time at 200 DPI | [`documents.py`](core/src/slm_ocr/pipeline/documents.py) |
-| Page triage | Records per page what the later **digital-page** path needs; every page goes on for now | [`triage.py`](core/src/slm_ocr/pipeline/triage.py) |
-| Layout detection | PP-DocLayoutV3's official ONNX export on ONNX Runtime, on CPU; weights fetched once at a pinned revision and SHA-256 | [`layout_onnx.py`](core/src/slm_ocr/pipeline/layout_onnx.py), [`layout.py`](core/src/slm_ocr/pipeline/layout.py) |
-| Recognition | Each region cropped to its **recogniser profile** and sent to an OpenAI-compatible engine, under one limit on requests in flight | [`recognition.py`](core/src/slm_ocr/pipeline/recognition.py), [`engine_recogniser.py`](core/src/slm_ocr/pipeline/engine_recogniser.py) |
-| Assembly | Recognised text normalised by type into elements; Markdown rendered from them, with recognised text escaped | [`assembly.py`](core/src/slm_ocr/pipeline/assembly.py), [`markdown.py`](core/src/slm_ocr/pipeline/markdown.py) |
-| Both shapes | **Two-stage** (layout, then a request per region) and **single-stage** (a whole page per request) behind one interface | [`parsing.py`](core/src/slm_ocr/pipeline/parsing.py) |
+| Document | Judged by its signature, not its name; at most 10 MiB; pages rasterised one at a time at 200 DPI | [`documents.py`](core/src/avikala/pipeline/documents.py) |
+| Page triage | Records per page what the later **digital-page** path needs; every page goes on for now | [`triage.py`](core/src/avikala/pipeline/triage.py) |
+| Layout detection | PP-DocLayoutV3's official ONNX export on ONNX Runtime, on CPU; weights fetched once at a pinned revision and SHA-256 | [`layout_onnx.py`](core/src/avikala/pipeline/layout_onnx.py), [`layout.py`](core/src/avikala/pipeline/layout.py) |
+| Recognition | Each region cropped to its **recogniser profile** and sent to an OpenAI-compatible engine, under one limit on requests in flight | [`recognition.py`](core/src/avikala/pipeline/recognition.py), [`engine_recogniser.py`](core/src/avikala/pipeline/engine_recogniser.py) |
+| Assembly | Recognised text normalised by type into elements; Markdown rendered from them, with recognised text escaped | [`assembly.py`](core/src/avikala/pipeline/assembly.py), [`markdown.py`](core/src/avikala/pipeline/markdown.py) |
+| Both shapes | **Two-stage** (layout, then a request per region) and **single-stage** (a whole page per request) behind one interface | [`parsing.py`](core/src/avikala/pipeline/parsing.py) |
 
 > *A failed region is reported as failed, never as an empty success.* The SDK the reference uses returns empty text for a region that failed and still marks the document done (defect R8). Here a failed element carries an error and no text, and a result with one is `partial`.
 
@@ -172,7 +172,7 @@ The design choices are recorded one row each in the [deviations register](docs/d
   <img alt="Figure 5, status by milestone as of 2026-12-28: 6 of 15 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: current; 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
-After milestone 3 the work runs as two tracks that do not depend on each other, agreed on 2026-12-23: track A, now milestones 7, 8, 9, 12, 14 and 15, with no GPU, and track B, milestones 4, 5, 6, 10 and 11, on Modal. Milestone 13 comes after both. Milestones 7, 8 and 9 are complete: the [API](docs/api.md) takes documents and keeps them and their jobs as the [job store layout](docs/job-store.md) says, and the [worker](docs/worker.md) parses each job and finishes it. [Tests with real worker processes](docs/worker.md#what-the-exit-evidence-shows) show a killed worker's job finishing on another and, with a second worker, a poisoned job dead-lettered without holding up the jobs behind it, and CI runs the contract suite against the API with the worker, the simulator as its engine. On a kind cluster, CI shows the stack [going from no worker and no engine to two workers and at least one engine, and back to none](docs/kubernetes.md#from-zero-and-back), with every job finished, the engine again the simulator and the GPUs fake. On track A, milestone 12, the gateway and the MCP tool, is current: the [gateway](docs/kubernetes.md#the-gateway), with TLS, API keys and per-client rate limits, stands in front of the API on kind, and the [MCP tool](docs/mcp.md), with which an agent parses a local file, is in place: CI has it [parse one through the gateway](docs/mcp.md#how-it-is-tested), an MCP client driven by a test standing for the agent. The API's [network policy](docs/kubernetes.md#network-policies) admits the gateway's proxies alone, so another pod of the cluster reaches it only through the gateway. Also current on track A are milestone 14, [an app](docs/app.md), still being built, that shows a document beside what was read on it, and milestone 15, a study of typed decisions. On track B, milestone 4's work is done, and it closes with `v0.7.0`: vLLM and SGLang [serve the recognisers on Modal](docs/modal.md), each scaling to zero behind proxy authentication, under a budget guard. Milestone 5, the evaluation harness, and milestone 6, the Modal target, are current too; milestone 5's [result files](results/README.md) have their format, and no benchmark result is committed yet. Each milestone starts with its task breakdown and ends with a tagged release. The [milestone plan](plans/02-milestones.md) gives each one's scope and the evidence that ends it, and [GitHub's milestones](https://github.com/daharalabs/slm-ocr-pipeline/milestones) are the live record.
+After milestone 3 the work runs as two tracks that do not depend on each other, agreed on 2026-12-23: track A, now milestones 7, 8, 9, 12, 14 and 15, with no GPU, and track B, milestones 4, 5, 6, 10 and 11, on Modal. Milestone 13 comes after both. Milestones 7, 8 and 9 are complete: the [API](docs/api.md) takes documents and keeps them and their jobs as the [job store layout](docs/job-store.md) says, and the [worker](docs/worker.md) parses each job and finishes it. [Tests with real worker processes](docs/worker.md#what-the-exit-evidence-shows) show a killed worker's job finishing on another and, with a second worker, a poisoned job dead-lettered without holding up the jobs behind it, and CI runs the contract suite against the API with the worker, the simulator as its engine. On a kind cluster, CI shows the stack [going from no worker and no engine to two workers and at least one engine, and back to none](docs/kubernetes.md#from-zero-and-back), with every job finished, the engine again the simulator and the GPUs fake. On track A, milestone 12, the gateway and the MCP tool, is current: the [gateway](docs/kubernetes.md#the-gateway), with TLS, API keys and per-client rate limits, stands in front of the API on kind, and the [MCP tool](docs/mcp.md), with which an agent parses a local file, is in place: CI has it [parse one through the gateway](docs/mcp.md#how-it-is-tested), an MCP client driven by a test standing for the agent. The API's [network policy](docs/kubernetes.md#network-policies) admits the gateway's proxies alone, so another pod of the cluster reaches it only through the gateway. Also current on track A are milestone 14, [an app](docs/app.md), still being built, that shows a document beside what was read on it, and milestone 15, a study of typed decisions. On track B, milestone 4's work is done, and it closes with `v0.7.0`: vLLM and SGLang [serve the recognisers on Modal](docs/modal.md), each scaling to zero behind proxy authentication, under a budget guard. Milestone 5, the evaluation harness, and milestone 6, the Modal target, are current too; milestone 5's [result files](results/README.md) have their format, and no benchmark result is committed yet. Each milestone starts with its task breakdown and ends with a tagged release. The [milestone plan](plans/02-milestones.md) gives each one's scope and the evidence that ends it, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
 
 ---
 
@@ -180,7 +180,7 @@ After milestone 3 the work runs as two tracks that do not depend on each other, 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/replicate-dark.svg">
-  <img alt="Figure 6, run it yourself in eight steps with no GPU: 1 git clone; 2 install the tools (uv, rustup, just and Docker); 3 uv sync; 4 just fetch-models; 5 just check; 6 just sim; 7 slm-ocr parse; 8 just contract." src="docs/assets/replicate-light.svg" width="100%">
+  <img alt="Figure 6, run it yourself in eight steps with no GPU: 1 git clone; 2 install the tools (uv, rustup, just and Docker); 3 uv sync; 4 just fetch-models; 5 just check; 6 just sim; 7 avikala parse; 8 just contract." src="docs/assets/replicate-light.svg" width="100%">
 </picture>
 
 This is the path for working on the project; to read a file of your own, [start above](#read-a-file-of-your-own). Everything below runs on a laptop, with no GPU and no account anywhere. The recordings were made on macOS. The commands are written for a POSIX shell (bash or zsh); the `just` recipes also run from PowerShell, but for those of the kind cluster (`just kind-up` and the ones after it), which need macOS or Linux.
@@ -190,14 +190,14 @@ This is the path for working on the project; to read a file of your own, [start 
 The whole path in one block, with [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs/), [just](https://just.systems/) and [Docker](https://docs.docker.com/get-started/get-docker/) installed and Docker running:
 
 ```sh
-git clone https://github.com/daharalabs/slm-ocr-pipeline.git
-cd slm-ocr-pipeline
+git clone https://github.com/daharalabs/avikala.git
+cd avikala
 rustup install
 uv sync --locked
 just fetch-models
 just check
 docker compose up --detach --wait
-uv run slm-ocr parse contracts/examples/documents/two-page-text.pdf --engine-url http://127.0.0.1:18000 --model test/recogniser --profile glm-ocr --output result.json --markdown result.md
+uv run avikala parse contracts/examples/documents/two-page-text.pdf --engine-url http://127.0.0.1:18000 --model test/recogniser --profile glm-ocr --output result.json --markdown result.md
 docker compose down
 ```
 
@@ -206,8 +206,8 @@ Step by step:
 ### 1 · Clone
 
 ```sh
-git clone https://github.com/daharalabs/slm-ocr-pipeline.git
-cd slm-ocr-pipeline
+git clone https://github.com/daharalabs/avikala.git
+cd avikala
 ```
 
 ### 2 · Install the tools
@@ -225,7 +225,7 @@ cd slm-ocr-pipeline
 uv sync --locked
 ```
 
-This creates `.venv` with the pipeline (`slm_ocr`), the worker (`slm_ocr_worker`), the contract suite (`slm_ocr_contract`), the Modal target's package (`slm_ocr_modal`), the MCP tool (`slm_ocr_mcp`), the evaluation harness (`slm_ocr_bench`), the app (`slm_ocr_app`) and the development tools, at the versions in `uv.lock`.
+This creates `.venv` with the pipeline (`avikala`), the worker (`avikala_worker`), the contract suite (`avikala_contract`), the Modal target's package (`avikala_modal`), the MCP tool (`avikala_mcp`), the evaluation harness (`avikala_bench`), the app (`avikala_app`) and the development tools, at the versions in `uv.lock`.
 
 ### 4 · Fetch the layout model
 
@@ -233,7 +233,7 @@ This creates `.venv` with the pipeline (`slm_ocr`), the worker (`slm_ocr_worker`
 just fetch-models
 ```
 
-Downloads PP-DocLayoutV3's ONNX export, about 130 MB, from a URL pinned to a revision, checks each file's SHA-256 and only then puts it in place, under `~/.cache/slm-ocr/models` (or `SLM_OCR_MODELS_DIR`). Parsing never downloads anything.
+Downloads PP-DocLayoutV3's ONNX export, about 130 MB, from a URL pinned to a revision, checks each file's SHA-256 and only then puts it in place, under `~/.cache/avikala/models` (or `AVIKALA_MODELS_DIR`). Parsing never downloads anything.
 
 ### 5 · Check
 
@@ -283,12 +283,12 @@ The reply is a chat completion that echoes the message (shortened here):
 ### 7 · Parse a document
 
 ```sh
-uv run slm-ocr parse contracts/examples/documents/two-page-text.pdf --engine-url http://127.0.0.1:18000 --model test/recogniser --profile glm-ocr --output result.json --markdown result.md
+uv run avikala parse contracts/examples/documents/two-page-text.pdf --engine-url http://127.0.0.1:18000 --model test/recogniser --profile glm-ocr --output result.json --markdown result.md
 ```
 
 It writes the result as JSON and the Markdown, and exits with 0 when no element failed, 3 when some did and 1 when the parse failed, so a script cannot mistake a partial result for success. The simulator echoes what it is sent, so each element's text is the image and the prompt it was sent, not the words on the page. [The pipeline](docs/pipeline.md) describes every option.
 
-<img alt="A terminal running slm-ocr parse on a two-page PDF against the simulator, then showing exit code 0 and, from the result, two pages, the element types and no failed element." src="docs/assets/terminal/parse.gif" width="100%">
+<img alt="A terminal running avikala parse on a two-page PDF against the simulator, then showing exit code 0 and, from the result, two pages, the element types and no failed element." src="docs/assets/terminal/parse.gif" width="100%">
 
 <sub>Recorded from [`docs/assets/tapes/parse.tape`](docs/assets/tapes/parse.tape).</sub>
 
@@ -341,7 +341,7 @@ Python is for the pipeline, the Kubernetes target's worker (milestone 8) and the
 
 ## 10 · Contributing
 
-**Start here:** pick one of the [open issues](https://github.com/daharalabs/slm-ocr-pipeline/issues), or open one with the [task](https://github.com/daharalabs/slm-ocr-pipeline/issues/new?template=task.yml), [bug](https://github.com/daharalabs/slm-ocr-pipeline/issues/new?template=bug.yml) or [experiment](https://github.com/daharalabs/slm-ocr-pipeline/issues/new?template=experiment.yml) form.
+**Start here:** pick one of the [open issues](https://github.com/daharalabs/avikala/issues), or open one with the [task](https://github.com/daharalabs/avikala/issues/new?template=task.yml), [bug](https://github.com/daharalabs/avikala/issues/new?template=bug.yml) or [experiment](https://github.com/daharalabs/avikala/issues/new?template=experiment.yml) form.
 
 Every change, whoever writes it, takes the same path to `main`:
 
@@ -369,7 +369,7 @@ The plans, decisions and working rules are kept in the repository.
 | Document | What it holds |
 |---|---|
 | [Milestone plan](plans/02-milestones.md) | The fifteen milestones: their order, scope and the evidence that ends each one |
-| [Pipeline](docs/pipeline.md) | What `slm-ocr parse` does to a document, and how to run and configure it |
+| [Pipeline](docs/pipeline.md) | What `avikala parse` does to a document, and how to run and configure it |
 | [Contracts](contracts/) | The HTTP contract (OpenAPI 3.1), the versioned output schema, and examples |
 | [Contract suite](docs/contract.md) | How to check any target against the contract |
 | [Kubernetes target](docs/kubernetes.md) | The stack on kind: how to run it, the gateway, its API keys and limits, scaling, network policies, metrics, dashboards and the job store's sizing |

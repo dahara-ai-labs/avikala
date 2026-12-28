@@ -7,6 +7,23 @@ from collections.abc import Sequence
 import pytest
 from pydantic import ValidationError
 
+from avikala.result import (
+    Element,
+    ElementError,
+    ElementStatus,
+    ElementType,
+    Result,
+    TextFormat,
+)
+from avikala_bench.failures.answers import Answer, Box, Header, Row, Text
+from avikala_bench.failures.cases import CASES
+from avikala_bench.failures.reading import (
+    Reading,
+    from_markdown,
+    from_result,
+    words,
+)
+from avikala_bench.failures.scoring import Outcome, Scored, score
 from failure_set_support import (
     FAILED,
     answer,
@@ -16,23 +33,6 @@ from failure_set_support import (
     markdown,
     result,
 )
-from slm_ocr.result import (
-    Element,
-    ElementError,
-    ElementStatus,
-    ElementType,
-    Result,
-    TextFormat,
-)
-from slm_ocr_bench.failures.answers import Answer, Box, Header, Row, Text
-from slm_ocr_bench.failures.cases import CASES
-from slm_ocr_bench.failures.reading import (
-    Reading,
-    from_markdown,
-    from_result,
-    words,
-)
-from slm_ocr_bench.failures.scoring import Outcome, Scored, score
 
 
 def _wrong(scored: Scored) -> dict[str, Outcome]:

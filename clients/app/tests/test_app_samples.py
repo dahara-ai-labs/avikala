@@ -1,5 +1,5 @@
 """The app's sample documents and their recordings, held to "The shapes" as the
-app's own models set them out (`slm_ocr_app.shapes`)."""
+app's own models set them out (`avikala_app.shapes`)."""
 
 import json
 from pathlib import Path
@@ -10,8 +10,8 @@ from PIL import Image, ImageChops, ImageStat
 from pydantic import ValidationError
 
 import make_samples
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr_app.shapes import (
+from avikala.pipeline.documents import open_document
+from avikala_app.shapes import (
     Cell,
     Correction,
     CorrectionsFile,

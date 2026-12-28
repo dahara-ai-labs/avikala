@@ -2,10 +2,10 @@
 
 An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can parse a file from the developer's machine with one tool, `parse_document`. It runs as a local server over **stdio**, takes a file from a workspace folder and answers with the **document**'s Markdown. It reads the file in one of two ways:
 
-- **On this computer** (the local mode): with the local **engine** that [`slm-ocr setup`](pipeline.md#what-setup-fetches) installs. There is no server to set up, and the pages stay on your computer; the text read in them goes to the client, and so to the model it uses. For a Mac with an Apple chip.
+- **On this computer** (the local mode): with the local **engine** that [`avikala setup`](pipeline.md#what-setup-fetches) installs. There is no server to set up, and the pages stay on your computer; the text read in them goes to the client, and so to the model it uses. For a Mac with an Apple chip.
 - **With a target**: it sends the file to a **target** you run, and answers with what the target read. For Linux, Windows and macOS.
 
-It is in [`clients/mcp/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/mcp/) (`slm_ocr_mcp`) and was built in [milestone 12](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
+It is in [`clients/mcp/`](https://github.com/daharalabs/avikala/tree/main/clients/mcp/) (`avikala_mcp`) and was built in [milestone 12](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
 
 The server opens no port of its own: it has no HTTP or SSE transport. It reads nothing outside its workspace.
 
@@ -16,13 +16,13 @@ It needs a Mac with an Apple chip ([which machines](pipeline.md#where-it-runs)),
 ### Set it up
 
 ```sh
-uv tool install "slm-ocr-mcp[local] @ git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=clients/mcp" --with-executables-from slm-ocr
-slm-ocr setup
+uv tool install "avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala
+avikala setup
 ```
 
-Install it with this `uv` line, and no other way. It installs `slm-ocr-mcp` and the `slm-ocr` command of the reader it uses. `slm-ocr setup` lists what it will download, with the sizes, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
+Install it with this `uv` line, and no other way. It installs `avikala-mcp` and the `avikala` command of the reader it uses. `avikala setup` lists what it will download, with the sizes, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
 
-If `slm-ocr` is installed already (by [the README's line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands. Run that line again with `--reinstall`, then the first line above without `--with-executables-from slm-ocr`, so that both come from the same commit and `slm-ocr setup` fetches what the tool reads with. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
+If `avikala` is installed already (by [the README's line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands. Run that line again with `--reinstall`, then the first line above without `--with-executables-from avikala`, so that both come from the same commit and `avikala setup` fetches what the tool reads with. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
 
 ### Tell the client
 
@@ -31,23 +31,23 @@ For a client that reads an `mcpServers` map, such as Claude Desktop (`~/Library/
 ```json
 {
   "mcpServers": {
-    "slm-ocr": {
-      "command": "/Users/you/.local/bin/slm-ocr-mcp",
+    "avikala": {
+      "command": "/Users/you/.local/bin/avikala-mcp",
       "env": {
-        "SLM_OCR_MCP_WORKSPACE": "/Users/you/Documents/to-read"
+        "AVIKALA_MCP_WORKSPACE": "/Users/you/Documents/to-read"
       }
     }
   }
 }
 ```
 
-Give the command's full path, as `which slm-ocr-mcp` prints it: a client started from the desktop does not have your shell's `PATH`. Restart the client, put a PDF, PNG or JPEG in the workspace folder, and ask the agent to read it by its name. Without `SLM_OCR_MCP_URL`, or with it set to `local`, the tool reads here.
+Give the command's full path, as `which avikala-mcp` prints it: a client started from the desktop does not have your shell's `PATH`. Restart the client, put a PDF, PNG or JPEG in the workspace folder, and ask the agent to read it by its name. Without `AVIKALA_MCP_URL`, or with it set to `local`, the tool reads here.
 
 ### What happens
 
-- The first call starts the engine, which takes a while, and later calls use it. It is stopped, or its start given up, when the server ends and after 10 minutes without a call (`SLM_OCR_MCP_IDLE_TIMEOUT`, in seconds). Calls take their turns.
-- The recogniser is the default of `slm-ocr parse`, and the file is read as `parse` reads it. A client that asks for progress is told of each page.
-- The deadline of `SLM_OCR_MCP_TIMEOUT` (900 s from when the call arrives) covers the wait for its turn, the engine's start and the reading; a long document may need a higher one. A call that is cancelled, or reaches the deadline, gives its turn back at once: an engine that is still starting goes on starting for the next call, and a reading is stopped, though a page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
+- The first call starts the engine, which takes a while, and later calls use it. It is stopped, or its start given up, when the server ends and after 10 minutes without a call (`AVIKALA_MCP_IDLE_TIMEOUT`, in seconds). Calls take their turns.
+- The recogniser is the default of `avikala parse`, and the file is read as `parse` reads it. A client that asks for progress is told of each page.
+- The deadline of `AVIKALA_MCP_TIMEOUT` (900 s from when the call arrives) covers the wait for its turn, the engine's start and the reading; a long document may need a higher one. A call that is cancelled, or reaches the deadline, gives its turn back at once: an engine that is still starting goes on starting for the next call, and a reading is stopped, though a page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
 - A fault is answered with its kind and what to do. The details, which can name files of your computer, are in the server's log only.
 - Each server process has an engine of its own, so two clients at once load the model twice.
 
@@ -55,11 +55,11 @@ Give the command's full path, as `which slm-ocr-mcp` prints it: a client started
 
 **The pages stay here. The text that is read in them does not**: it is the answer to your client, which gives it to the model it uses, and so to that model's provider where it is a hosted one. Do not point the tool at a document whose text must not reach them.
 
-The file is read by the server and its engine, which listens on `127.0.0.1` only, on a free port, and takes requests with a key made for it. The tool downloads nothing: where `slm-ocr setup` has not run, the answer gives that command.
+The file is read by the server and its engine, which listens on `127.0.0.1` only, on a free port, and takes requests with a key made for it. The tool downloads nothing: where `avikala setup` has not run, the answer gives that command.
 
 ### No engine left behind
 
-The engine ends with the server, however the server ends: at the end of its input, on SIGINT or SIGTERM, or killed. A small process beside the engine watches for that. On macOS, if the server and that process are both killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. There is no local engine for Windows or Linux, so nothing can be left there. A server that is ended by a signal or killed, or an engine that fails, leaves what the engine wrote in `~/.cache/slm-ocr/mac-engine/engine-*.log`.
+The engine ends with the server, however the server ends: at the end of its input, on SIGINT or SIGTERM, or killed. A small process beside the engine watches for that. On macOS, if the server and that process are both killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. There is no local engine for Windows or Linux, so nothing can be left there. A server that is ended by a signal or killed, or an engine that fails, leaves what the engine wrote in `~/.cache/avikala/mac-engine/engine-*.log`.
 
 ## What the tool does
 
@@ -85,16 +85,16 @@ A refused file, a document the pipeline or the target refuses, an engine that is
 
 ## Sending to a target
 
-It needs [uv](https://docs.astral.sh/uv/) and, for the commands below, a checkout of the [repository](https://github.com/daharalabs/slm-ocr-pipeline). No package is published. Either run it from the checkout:
+It needs [uv](https://docs.astral.sh/uv/) and, for the commands below, a checkout of the [repository](https://github.com/daharalabs/avikala). No package is published. Either run it from the checkout:
 
 ```sh
-uv run --directory /path/to/slm-ocr-pipeline --package slm-ocr-mcp slm-ocr-mcp
+uv run --directory /path/to/avikala --package avikala-mcp avikala-mcp
 ```
 
-or install it on its own, without the pipeline and its models, and run `slm-ocr-mcp`:
+or install it on its own, without the pipeline and its models, and run `avikala-mcp`:
 
 ```sh
-uv tool install /path/to/slm-ocr-pipeline/clients/mcp
+uv tool install /path/to/avikala/clients/mcp
 ```
 
 ## Settings
@@ -103,16 +103,16 @@ The server reads its settings from its environment, and stops at start, with a m
 
 | Variable | What it is |
 | --- | --- |
-| `SLM_OCR_MCP_WORKSPACE` | Required. The folder documents are read from, as an absolute path. A relative one is refused: there is no default. |
-| `SLM_OCR_MCP_URL` | The target's base URL; unset, or `local`, to read on this computer. `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `[::1]`). It holds no user name, password, query or fragment. |
-| `SLM_OCR_MCP_AUTH` | Required with a target's URL: `gateway`, `modal` or `none`, which is only for a URL on this machine. Without a URL, `gateway` and `modal` are refused, as the URL was then forgotten. |
-| `SLM_OCR_MCP_API_KEY` or `SLM_OCR_MCP_API_KEY_FILE` | The key of the `gateway` mode, sent as `Authorization: Bearer`. |
-| `SLM_OCR_MCP_MODAL_KEY` or `SLM_OCR_MCP_MODAL_KEY_FILE` | The token ID of the `modal` mode, sent as `Modal-Key`. |
-| `SLM_OCR_MCP_MODAL_SECRET` or `SLM_OCR_MCP_MODAL_SECRET_FILE` | The token secret of the `modal` mode, sent as `Modal-Secret`. |
-| `SLM_OCR_MCP_CA_FILE` | The certificate of a private certificate authority, in PEM. When it is set, only that authority is trusted. |
-| `SLM_OCR_MCP_TIMEOUT` | The deadline of one call, in seconds. 900 by default. |
-| `SLM_OCR_MCP_IDLE_TIMEOUT` | Reading on this computer: how long the engine may be idle before it is stopped, in seconds. 600 by default. |
-| `SLM_OCR_MCP_MAX_CHARS` | The most characters of Markdown and elements in one answer. 100000 by default. |
+| `AVIKALA_MCP_WORKSPACE` | Required. The folder documents are read from, as an absolute path. A relative one is refused: there is no default. |
+| `AVIKALA_MCP_URL` | The target's base URL; unset, or `local`, to read on this computer. `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `[::1]`). It holds no user name, password, query or fragment. |
+| `AVIKALA_MCP_AUTH` | Required with a target's URL: `gateway`, `modal` or `none`, which is only for a URL on this machine. Without a URL, `gateway` and `modal` are refused, as the URL was then forgotten. |
+| `AVIKALA_MCP_API_KEY` or `AVIKALA_MCP_API_KEY_FILE` | The key of the `gateway` mode, sent as `Authorization: Bearer`. |
+| `AVIKALA_MCP_MODAL_KEY` or `AVIKALA_MCP_MODAL_KEY_FILE` | The token ID of the `modal` mode, sent as `Modal-Key`. |
+| `AVIKALA_MCP_MODAL_SECRET` or `AVIKALA_MCP_MODAL_SECRET_FILE` | The token secret of the `modal` mode, sent as `Modal-Secret`. |
+| `AVIKALA_MCP_CA_FILE` | The certificate of a private certificate authority, in PEM. When it is set, only that authority is trusted. |
+| `AVIKALA_MCP_TIMEOUT` | The deadline of one call, in seconds. 900 by default. |
+| `AVIKALA_MCP_IDLE_TIMEOUT` | Reading on this computer: how long the engine may be idle before it is stopped, in seconds. 600 by default. |
+| `AVIKALA_MCP_MAX_CHARS` | The most characters of Markdown and elements in one answer. 100000 by default. |
 
 Each server reads here or with one target. An agent that uses two is given two entries.
 
@@ -121,14 +121,14 @@ An entry for an agent that reads an `mcpServers` map, for the Kubernetes target:
 ```json
 {
   "mcpServers": {
-    "slm-ocr": {
+    "avikala": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/slm-ocr-pipeline", "--package", "slm-ocr-mcp", "slm-ocr-mcp"],
+      "args": ["run", "--directory", "/path/to/avikala", "--package", "avikala-mcp", "avikala-mcp"],
       "env": {
-        "SLM_OCR_MCP_WORKSPACE": "/path/to/documents",
-        "SLM_OCR_MCP_URL": "https://ocr.example.com",
-        "SLM_OCR_MCP_AUTH": "gateway",
-        "SLM_OCR_MCP_API_KEY_FILE": "/path/to/api-key"
+        "AVIKALA_MCP_WORKSPACE": "/path/to/documents",
+        "AVIKALA_MCP_URL": "https://ocr.example.com",
+        "AVIKALA_MCP_AUTH": "gateway",
+        "AVIKALA_MCP_API_KEY_FILE": "/path/to/api-key"
       }
     }
   }
@@ -141,21 +141,21 @@ For the Kubernetes target [on kind](kubernetes.md#running-it), where the gateway
 
 ```sh
 kubectl port-forward --namespace envoy-gateway-system "$(kubectl get service --namespace envoy-gateway-system \
-  --selector=gateway.envoyproxy.io/owning-gateway-name=slm-ocr --output name)" 8443:443
+  --selector=gateway.envoyproxy.io/owning-gateway-name=avikala --output name)" 8443:443
 ```
 
 ```json
 {
   "mcpServers": {
-    "slm-ocr-kind": {
+    "avikala-kind": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/slm-ocr-pipeline", "--package", "slm-ocr-mcp", "slm-ocr-mcp"],
+      "args": ["run", "--directory", "/path/to/avikala", "--package", "avikala-mcp", "avikala-mcp"],
       "env": {
-        "SLM_OCR_MCP_WORKSPACE": "/path/to/documents",
-        "SLM_OCR_MCP_URL": "https://localhost:8443",
-        "SLM_OCR_MCP_AUTH": "gateway",
-        "SLM_OCR_MCP_API_KEY_FILE": "/path/to/slm-ocr-pipeline/deploy/kubernetes/overlays/kind/secrets/mcp.api-key",
-        "SLM_OCR_MCP_CA_FILE": "/path/to/slm-ocr-pipeline/deploy/kubernetes/overlays/kind/secrets/gateway-ca.crt"
+        "AVIKALA_MCP_WORKSPACE": "/path/to/documents",
+        "AVIKALA_MCP_URL": "https://localhost:8443",
+        "AVIKALA_MCP_AUTH": "gateway",
+        "AVIKALA_MCP_API_KEY_FILE": "/path/to/avikala/deploy/kubernetes/overlays/kind/secrets/mcp.api-key",
+        "AVIKALA_MCP_CA_FILE": "/path/to/avikala/deploy/kubernetes/overlays/kind/secrets/gateway-ca.crt"
       }
     }
   }
@@ -169,14 +169,14 @@ For the Modal target, whose proxy takes a token of two parts:
 ```json
 {
   "mcpServers": {
-    "slm-ocr-modal": {
-      "command": "slm-ocr-mcp",
+    "avikala-modal": {
+      "command": "avikala-mcp",
       "env": {
-        "SLM_OCR_MCP_WORKSPACE": "/path/to/documents",
-        "SLM_OCR_MCP_URL": "https://your-workspace--your-app.modal.run",
-        "SLM_OCR_MCP_AUTH": "modal",
-        "SLM_OCR_MCP_MODAL_KEY_FILE": "/path/to/token-id",
-        "SLM_OCR_MCP_MODAL_SECRET_FILE": "/path/to/token-secret"
+        "AVIKALA_MCP_WORKSPACE": "/path/to/documents",
+        "AVIKALA_MCP_URL": "https://your-workspace--your-app.modal.run",
+        "AVIKALA_MCP_AUTH": "modal",
+        "AVIKALA_MCP_MODAL_KEY_FILE": "/path/to/token-id",
+        "AVIKALA_MCP_MODAL_SECRET_FILE": "/path/to/token-secret"
       }
     }
   }
@@ -185,7 +185,7 @@ For the Modal target, whose proxy takes a token of two parts:
 
 The Modal target itself is milestone 6, which is not built yet.
 
-To try the tool now, with no engine and no model, run the in-memory implementation of the contract with `just serve-memory`, and set `SLM_OCR_MCP_URL` to `http://127.0.0.1:18010` and `SLM_OCR_MCP_AUTH` to `none`. Its results are the contract's examples, whatever the document holds.
+To try the tool now, with no engine and no model, run the in-memory implementation of the contract with `just serve-memory`, and set `AVIKALA_MCP_URL` to `http://127.0.0.1:18010` and `AVIKALA_MCP_AUTH` to `none`. Its results are the contract's examples, whatever the document holds.
 
 Keep a key file and the configuration outside the workspace: an agent that can read the workspace can read what is in it.
 
@@ -206,7 +206,7 @@ Keep a key file and the configuration outside the workspace: an agent that can r
 | Size of a file | At most 10 MiB (10,485,760 bytes), the contract's limit, checked before anything is sent. |
 | Type | A PDF, a PNG or a JPEG, judged by the file's first bytes and never by its name. |
 | Pages and pixels | The target's to judge, or the pipeline's here; the refusal is passed on. |
-| Length of an answer | `SLM_OCR_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. |
+| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. |
 
 ## Waiting, retries and repeated calls
 
@@ -218,7 +218,7 @@ A read of a job or of its result is repeated, with back-off, when the connection
 
 A **submission is sent again** only when it certainly made no job: when no connection could be made, on a 429 from the perimeter, and on a 503 with the code `service_unavailable`, which a target answers only when it made none ([the API](api.md#submitting-a-document)). After a 429 the tool waits the time the answer asks for. If the deadline passes before the submission is taken, the error says that no job was made.
 
-**A large document refused while it is still being sent may not be seen as refused.** The gateway of the Kubernetes target answers 429 to a call over its [rate limit](kubernetes.md#rate-limits), and 401 to a key it does not take, as soon as the headers are in, and then stops reading and closes the connection. The tool reads the answer only once it has sent the document. A document that is still being sent then gets a broken connection in place of the answer: the tool says the outcome is unknown and does not send the document again, though no job was made ([#217](https://github.com/daharalabs/slm-ocr-pipeline/issues/217)). Calling it again submits it anew. In tests on kind, a client that reads only after sending saw every refusal of a document of 8 bytes and none of one of 1 MiB or 10 MiB.
+**A large document refused while it is still being sent may not be seen as refused.** The gateway of the Kubernetes target answers 429 to a call over its [rate limit](kubernetes.md#rate-limits), and 401 to a key it does not take, as soon as the headers are in, and then stops reading and closes the connection. The tool reads the answer only once it has sent the document. A document that is still being sent then gets a broken connection in place of the answer: the tool says the outcome is unknown and does not send the document again, though no job was made ([#217](https://github.com/daharalabs/avikala/issues/217)). Calling it again submits it anew. In tests on kind, a client that reads only after sending saw every refusal of a document of 8 bytes and none of one of 1 MiB or 10 MiB.
 
 Any other failure, such as a lost or late answer, an error of the connection or of TLS, no whole answer within the 180 s, a 500, or a 503 without that code, leaves the outcome unknown: a job may exist, which on Modal is paid for, so the tool does not send the document again and says so. A target answers 500 `internal_error` when it does not know whether it queued the job. Calling `parse_document` again submits the document anew.
 
@@ -226,14 +226,14 @@ When the deadline passes, the answer is an error that gives the job ID. The job 
 
 ## Credentials
 
-Reading on this computer takes no credential. With a target, a credential is sent only to the target in `SLM_OCR_MCP_URL`: over `https`, or over `http` to this machine, for which no proxy of the environment is used. Redirects are not followed. It is kept out of every answer, progress message and log line, even when a target or a document repeats it: such text is redacted before it is cut or written as JSON. The match is exact, so an echo that encodes the credential, or splits it across lines, is not caught. The server writes its logs to standard error, and nothing but the protocol to standard output.
+Reading on this computer takes no credential. With a target, a credential is sent only to the target in `AVIKALA_MCP_URL`: over `https`, or over `http` to this machine, for which no proxy of the environment is used. Redirects are not followed. It is kept out of every answer, progress message and log line, even when a target or a document repeats it: such text is redacted before it is cut or written as JSON. The match is exact, so an echo that encodes the credential, or splits it across lines, is not caught. The server writes its logs to standard error, and nothing but the protocol to standard output.
 
 ## How it is tested
 
-The tool's tests run in CI on Linux, macOS and Windows (the jobs `mcp` and `mcp (macos-15)`, or `just test-mcp`). On a pull request into `main` the macOS job runs only if the change can affect the tool, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/ci_jobs.py) lists; on every commit on `main` it runs. An MCP client from the official SDK starts `slm-ocr-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter.
+The tool's tests run in CI on Linux, macOS and Windows (the jobs `mcp` and `mcp (macos-15)`, or `just test-mcp`). On a pull request into `main` the macOS job runs only if the change can affect the tool, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/avikala/blob/main/scripts/ci_jobs.py) lists; on every commit on `main` it runs. An MCP client from the official SDK starts `avikala-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter.
 
 The local mode is tested with a stand-in engine, started and supervised as the real one is, and a stand-in for the layout model, on Linux and macOS; what needs no engine is tested on Windows too. No recogniser is loaded in CI.
 
-Against the Kubernetes target, CI's `kubernetes` job runs it [on kind](kubernetes.md#in-ci), through the gateway, over TLS and with an API key ([`test_kind_mcp.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/tests/test_kind_mcp.py)). The client starts the tool as above and parses a two-page document from an idle cluster, which starts a worker and an engine and goes back to none; a path that leads outside the workspace is refused with nothing sent; and a client over its rate limit is told so, and waits or gives up. A key that the gateway does not take is reported as the key's. The engine is the simulator, so this shows that the path works, not how well a document is recognised.
+Against the Kubernetes target, CI's `kubernetes` job runs it [on kind](kubernetes.md#in-ci), through the gateway, over TLS and with an API key ([`test_kind_mcp.py`](https://github.com/daharalabs/avikala/blob/main/deploy/tests/test_kind_mcp.py)). The client starts the tool as above and parses a two-page document from an idle cluster, which starts a worker and an engine and goes back to none; a path that leads outside the workspace is refused with nothing sent; and a client over its rate limit is told so, and waits or gives up. A key that the gateway does not take is reported as the key's. The engine is the simulator, so this shows that the path works, not how well a document is recognised.
 
 In all of these the MCP client is driven by a test, not by a model: no vendor's agent, model or key is used.

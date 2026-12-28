@@ -23,10 +23,10 @@ const said = (path) =>
 
 test("no text of the app or of a sample says that anything is correct", () => {
   const all = [
-    ...files(join(APP, "src/slm_ocr_app/web"), [".js", ".html", ".css"]),
+    ...files(join(APP, "src/avikala_app/web"), [".js", ".html", ".css"]),
     ...files(join(APP, "samples"), [".json"]),
     // Its strings are the reasons of the app's own checks.
-    join(APP, "src/slm_ocr_app/findings.py"),
+    join(APP, "src/avikala_app/findings.py"),
   ];
   assert.ok(all.length > 30, String(all.length));
 

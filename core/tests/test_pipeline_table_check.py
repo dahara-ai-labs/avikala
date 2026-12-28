@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from slm_ocr.pipeline import table_check
-from slm_ocr.pipeline.table_check import (
+from avikala.pipeline import table_check
+from avikala.pipeline.table_check import (
     Answer,
     Reason,
     Sums,
@@ -14,8 +14,8 @@ from slm_ocr.pipeline.table_check import (
     check_result,
     check_table,
 )
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import Result, TextFormat
+from avikala.pipeline.table_grid import read_table
+from avikala.result import Result, TextFormat
 
 
 def table_of(*rows: str, head: str = "") -> str:

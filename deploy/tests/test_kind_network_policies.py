@@ -29,6 +29,7 @@ from typing import cast
 import pytest
 import yaml
 
+from avikala_kube import NAMESPACE, OVERLAYS, cluster, gateway, manifests, tools
 from kind_jobs import api_client
 from kind_support import (
     IN,
@@ -41,13 +42,12 @@ from kind_support import (
     scale,
     wait_until,
 )
-from slm_kube import NAMESPACE, OVERLAYS, cluster, gateway, manifests, tools
 
 pytestmark = pytest.mark.kubernetes
 
 # A namespace of the tests', which no policy restricts.
-OUTSIDE = "slm-ocr-outside"
-PROMETHEUS = "prometheus-slm-ocr-0"
+OUTSIDE = "avikala-outside"
+PROMETHEUS = "prometheus-avikala-0"
 # A name every pod of the stack asks the cluster's DNS for.
 NAME = f"valkey.{NAMESPACE}.svc.cluster.local"
 
@@ -56,7 +56,7 @@ NAME = f"valkey.{NAMESPACE}.svc.cluster.local"
 _NEVER_READY = {"exec": {"command": ["false"]}, "periodSeconds": 60}
 # A label of the tests' own, which opens every egress of the pod that has it, so
 # that only the other end's ingress can refuse it.
-_OPEN_EGRESS = {"slm-ocr.dev/test-egress": "open"}
+_OPEN_EGRESS = {"avikala.dev/test-egress": "open"}
 _OPEN_EGRESS_POLICY = "network-open-egress"
 _STAND_INS: dict[str, tuple[str, dict[str, str]]] = {
     "unlabelled": (NAMESPACE, {}),
@@ -110,7 +110,7 @@ _EMPTIED = ("api-from-anyone", "to-the-api")
 # The policy that no earlier version had.
 _ADDED = "api-from-the-gateway"
 # On the namespace once the upgrade test has made the policies again.
-_REMADE = "slm-ocr.dev/test-remade-policies"
+_REMADE = "avikala.dev/test-remade-policies"
 _EARLIER: list[dict[str, object]] = [
     {
         "apiVersion": "networking.k8s.io/v1",
@@ -414,11 +414,11 @@ def test_no_workload_is_older_than_a_policy() -> None:
     tells apart; ``test_the_policies_come_before_every_workload`` checks the
     order they are rendered in. Once the upgrade test has made the policies
     again on a cluster, their ages show nothing: the test is then skipped, or
-    fails with ``SLM_OCR_REQUIRE_FRESH_CLUSTER=1``, as in CI, where each job
+    fails with ``AVIKALA_REQUIRE_FRESH_CLUSTER=1``, as in CI, where each job
     makes its cluster and this must have run on it."""
     if _REMADE in get("namespace", NAMESPACE)["metadata"].get("annotations", {}):
         remade = "the upgrade test has made the policies again, after the workloads"
-        assert os.environ.get("SLM_OCR_REQUIRE_FRESH_CLUSTER") != "1", remade
+        assert os.environ.get("AVIKALA_REQUIRE_FRESH_CLUSTER") != "1", remade
         pytest.skip(remade)
 
     def created(kind: str) -> list[str]:

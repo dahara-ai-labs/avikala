@@ -5,10 +5,10 @@ import re
 
 import pytest
 
-from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile
-from slm_ocr_modal import engines, weights
-from slm_ocr_modal.engines import ENGINES, EngineSpec, command_line
+from avikala.pipeline.documents import DocumentConfig
+from avikala.pipeline.profiles import RecogniserProfile, load_profile
+from avikala_modal import engines, weights
+from avikala_modal.engines import ENGINES, EngineSpec, command_line
 
 EVERY = tuple(ENGINES.values())
 GLM_PATH = "/weights/zai-org/GLM-OCR/2e85a62840ccac27daa451df36c736c4636b8628"

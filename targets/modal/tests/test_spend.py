@@ -14,8 +14,8 @@ from typing import NamedTuple
 import modal
 import pytest
 
-from slm_ocr_modal import spend
-from slm_ocr_modal.budget import (
+from avikala_modal import spend
+from avikala_modal.budget import (
     BillingSpendReader,
     Budget,
     Guard,
@@ -70,7 +70,7 @@ def modal_spend(ledger: Path) -> Callable[..., Run]:
         out = io.StringIO()
         status = spend.main(
             arguments,
-            {"SLM_OCR_MODAL_BUDGET": "50"} | (environment or {}),
+            {"AVIKALA_MODAL_BUDGET": "50"} | (environment or {}),
             out,
             ledger=ledger,
             summary=billing,
@@ -160,7 +160,7 @@ def test_with_the_ledger_reader_it_asks_modal_nothing(
     def never_summary(cycle: datetime) -> Summary:
         raise AssertionError("asked Modal")
 
-    environment = {"SLM_OCR_MODAL_SPEND_READER": "ledger"}
+    environment = {"AVIKALA_MODAL_SPEND_READER": "ledger"}
 
     def ledger_spend(*arguments: str) -> Run:
         return modal_spend(
@@ -191,7 +191,7 @@ def test_over_the_budget_it_allows_nothing(
     """Spent past, spent to the cent, and less than a cent left."""
     modal_spend("--create-ledger")
 
-    run = modal_spend(environment={"SLM_OCR_MODAL_BUDGET": budget})
+    run = modal_spend(environment={"AVIKALA_MODAL_BUDGET": budget})
 
     assert run.status == 1
     assert "a ceiling of up to $0.00" in run.output
@@ -242,10 +242,10 @@ def test_a_session_ended_within_its_limit_says_nothing_of_an_overrun(
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
-        ("SLM_OCR_MODAL_BUDGET", "0"),
-        ("SLM_OCR_MODAL_BUDGET", "thirty"),
-        ("SLM_OCR_MODAL_RESERVE", "-1"),
-        ("SLM_OCR_MODAL_SPEND_READER", "billing-or-ledger"),
+        ("AVIKALA_MODAL_BUDGET", "0"),
+        ("AVIKALA_MODAL_BUDGET", "thirty"),
+        ("AVIKALA_MODAL_RESERVE", "-1"),
+        ("AVIKALA_MODAL_SPEND_READER", "billing-or-ledger"),
     ],
 )
 def test_a_session_is_ended_by_hand_whatever_the_settings(
@@ -300,10 +300,10 @@ def test_an_outside_spend_that_is_no_amount_is_a_usage_error(
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
-        ("SLM_OCR_MODAL_SPEND_READER", "billing-or-ledger"),
-        ("SLM_OCR_MODAL_BUDGET", "fifty"),
-        ("SLM_OCR_MODAL_BUDGET", "0"),
-        ("SLM_OCR_MODAL_RESERVE", "-1"),
+        ("AVIKALA_MODAL_SPEND_READER", "billing-or-ledger"),
+        ("AVIKALA_MODAL_BUDGET", "fifty"),
+        ("AVIKALA_MODAL_BUDGET", "0"),
+        ("AVIKALA_MODAL_RESERVE", "-1"),
     ],
 )
 def test_a_wrong_setting_is_an_error(
@@ -317,7 +317,7 @@ def test_a_wrong_setting_is_an_error(
 
 
 def test_the_billing_reader_and_the_reserve_have_defaults() -> None:
-    guard = guard_from_environment({"SLM_OCR_MODAL_BUDGET": "30"})
+    guard = guard_from_environment({"AVIKALA_MODAL_BUDGET": "30"})
 
     assert isinstance(guard.reader, BillingSpendReader)
     assert guard.ledger == default_ledger_path()
@@ -327,9 +327,9 @@ def test_the_billing_reader_and_the_reserve_have_defaults() -> None:
 def test_the_settings_name_the_reader_the_budget_and_the_reserve() -> None:
     guard = guard_from_environment(
         {
-            "SLM_OCR_MODAL_SPEND_READER": "ledger",
-            "SLM_OCR_MODAL_BUDGET": "20.50",
-            "SLM_OCR_MODAL_RESERVE": "0",
+            "AVIKALA_MODAL_SPEND_READER": "ledger",
+            "AVIKALA_MODAL_BUDGET": "20.50",
+            "AVIKALA_MODAL_RESERVE": "0",
         }
     )
 
@@ -339,15 +339,15 @@ def test_the_settings_name_the_reader_the_budget_and_the_reserve() -> None:
 
 def test_a_variable_that_is_empty_counts_as_not_set() -> None:
     guard = guard_from_environment(
-        {"SLM_OCR_MODAL_SPEND_READER": "", "SLM_OCR_MODAL_RESERVE": ""}
-        | {"SLM_OCR_MODAL_BUDGET": "30"}
+        {"AVIKALA_MODAL_SPEND_READER": "", "AVIKALA_MODAL_RESERVE": ""}
+        | {"AVIKALA_MODAL_BUDGET": "30"}
     )
 
     assert isinstance(guard.reader, BillingSpendReader)
     assert guard.require_budget().reserve == Decimal(5)
 
 
-@pytest.mark.parametrize("environment", [{}, {"SLM_OCR_MODAL_BUDGET": ""}])
+@pytest.mark.parametrize("environment", [{}, {"AVIKALA_MODAL_BUDGET": ""}])
 def test_the_budget_has_no_default(environment: dict[str, str], tmp_path: Path) -> None:
     """A default is what would be used by mistake."""
     ledger = tmp_path / "ledger.json"
@@ -358,8 +358,8 @@ def test_the_budget_has_no_default(environment: dict[str, str], tmp_path: Path) 
         guard.admit("engine", Decimal("0.01"), LIMIT)
 
     message = str(refused.value)
-    assert "SLM_OCR_MODAL_BUDGET is not set" in message
-    assert "export SLM_OCR_MODAL_BUDGET=<dollars>" in message
+    assert "AVIKALA_MODAL_BUDGET is not set" in message
+    assert "export AVIKALA_MODAL_BUDGET=<dollars>" in message
     assert read_ledger(ledger).sessions == []
 
 
@@ -368,21 +368,21 @@ def test_without_a_budget_it_still_shows_what_was_spent(
 ) -> None:
     modal_spend("--create-ledger")
 
-    run = modal_spend(environment={"SLM_OCR_MODAL_BUDGET": ""})
+    run = modal_spend(environment={"AVIKALA_MODAL_BUDGET": ""})
 
     assert run.status == 0, run.output
     assert "budget not set" in run.output
     assert "metered $12.34" in run.output
     assert "the month's spend, as the guard counts it: $12.34" in run.output
     assert "would refuse every session" in run.output
-    assert "SLM_OCR_MODAL_BUDGET is not set" in run.output
+    assert "AVIKALA_MODAL_BUDGET is not set" in run.output
     assert "a ceiling of up to" not in run.output
 
 
 def test_without_a_budget_it_still_changes_the_ledger(
     modal_spend: Callable[..., Run], ledger: Path
 ) -> None:
-    run = modal_spend("--create-ledger", environment={"SLM_OCR_MODAL_BUDGET": ""})
+    run = modal_spend("--create-ledger", environment={"AVIKALA_MODAL_BUDGET": ""})
 
     assert run.status == 0, run.output
     assert ledger.is_file()
@@ -393,18 +393,18 @@ def test_without_a_budget_a_spend_that_cannot_be_counted_is_still_an_error(
 ) -> None:
     modal_spend("--create-ledger")
 
-    run = modal_spend(environment={"SLM_OCR_MODAL_BUDGET": ""}, billing=no_summary)
+    run = modal_spend(environment={"AVIKALA_MODAL_BUDGET": ""}, billing=no_summary)
 
     assert run.status == 1
 
 
 def test_a_wrong_setting_refuses_a_guard() -> None:
-    with pytest.raises(RefusedError, match="SLM_OCR_MODAL_SPEND_READER"):
-        guard_from_environment({"SLM_OCR_MODAL_SPEND_READER": "auto"})
+    with pytest.raises(RefusedError, match="AVIKALA_MODAL_SPEND_READER"):
+        guard_from_environment({"AVIKALA_MODAL_SPEND_READER": "auto"})
 
 
 def test_the_ledger_is_in_the_home_directory(home: Path) -> None:
-    assert default_ledger_path() == home / ".config" / "slm-ocr" / "modal-ledger.json"
+    assert default_ledger_path() == home / ".config" / "avikala" / "modal-ledger.json"
 
 
 @pytest.mark.parametrize("empty", [{}, {"MODAL_PROFILE": ""}])
@@ -421,7 +421,7 @@ def test_a_named_profile_has_a_ledger_of_its_own_that_does_not_name_it(
     first = default_ledger_path({"MODAL_PROFILE": "someone-s-workspace"})
     other = default_ledger_path({"MODAL_PROFILE": "another"})
 
-    assert first.parent == home / ".config" / "slm-ocr"
+    assert first.parent == home / ".config" / "avikala"
     assert len({first.name, other.name, "modal-ledger.json"}) == 3
     assert first == default_ledger_path({"MODAL_PROFILE": "someone-s-workspace"})
     assert "someone" not in str(first)
@@ -433,7 +433,7 @@ def test_a_named_profile_has_a_ledger_of_its_own_that_does_not_name_it(
 def test_the_commands_use_the_named_profile_s_ledger(home: Path) -> None:
     environment = {
         "MODAL_PROFILE": "another",
-        "SLM_OCR_MODAL_SPEND_READER": "ledger",
+        "AVIKALA_MODAL_SPEND_READER": "ledger",
     }
     ledger = default_ledger_path(environment)
     out = io.StringIO()
@@ -444,7 +444,7 @@ def test_the_commands_use_the_named_profile_s_ledger(home: Path) -> None:
     assert not default_ledger_path({}).exists()
     # Ending a session, which is done before the settings are read, too.
     session = guard_from_environment(
-        environment | {"SLM_OCR_MODAL_BUDGET": "30"}, clock=lambda: NOW
+        environment | {"AVIKALA_MODAL_BUDGET": "30"}, clock=lambda: NOW
     )
     spend.main(["--outside-spend", "0"], environment, out, clock=lambda: NOW)
     session_id = session.admit("engine", Decimal("0.01"), LIMIT)
@@ -470,7 +470,7 @@ def test_a_token_over_a_named_profile_refuses_a_session(
 ) -> None:
     """Modal's client takes a token over a profile's, so the session would run in
     the token's workspace and be recorded in the profile's ledger."""
-    environment = {"MODAL_PROFILE": "another", "SLM_OCR_MODAL_BUDGET": "30"}
+    environment = {"MODAL_PROFILE": "another", "AVIKALA_MODAL_BUDGET": "30"}
     environment |= dict.fromkeys(tokens, "s3cret")
     create_ledger(default_ledger_path(environment))
     guard = guard_from_environment(environment, clock=lambda: NOW)
@@ -498,7 +498,7 @@ def test_a_token_over_a_named_profile_refuses_a_session(
 def test_a_token_or_a_profile_alone_does_not_refuse(
     environment: dict[str, str],
 ) -> None:
-    guard = guard_from_environment(environment | {"SLM_OCR_MODAL_BUDGET": "30"})
+    guard = guard_from_environment(environment | {"AVIKALA_MODAL_BUDGET": "30"})
 
     assert guard.require_budget().budget == Decimal(30)
 
@@ -523,7 +523,7 @@ def test_a_cent_left_is_something_to_allow(
 ) -> None:
     modal_spend("--create-ledger")
 
-    run = modal_spend(environment={"SLM_OCR_MODAL_BUDGET": "17.35"})
+    run = modal_spend(environment={"AVIKALA_MODAL_BUDGET": "17.35"})
 
     assert run.status == 0
     assert "a ceiling of up to $0.01" in run.output
@@ -533,11 +533,11 @@ def test_the_command_runs(home: Path) -> None:
     """As the recipe runs it, with the ledger reader, so that nothing is asked
     of Modal."""
     result = subprocess.run(
-        [sys.executable, "-m", "slm_ocr_modal.spend", "--create-ledger"],
+        [sys.executable, "-m", "avikala_modal.spend", "--create-ledger"],
         env={
             "HOME": str(home),
             "USERPROFILE": str(home),
-            "SLM_OCR_MODAL_SPEND_READER": "ledger",
+            "AVIKALA_MODAL_SPEND_READER": "ledger",
             # The guard rails of conftest.py, which `env` would otherwise drop.
             "MODAL_SERVER_URL": os.environ["MODAL_SERVER_URL"],
             "MODAL_CONFIG_PATH": os.environ["MODAL_CONFIG_PATH"],
@@ -549,7 +549,7 @@ def test_the_command_runs(home: Path) -> None:
 
     assert result.returncode == 1, result.stderr
     assert "no outside-spend figure" in result.stdout
-    assert (home / ".config" / "slm-ocr" / "modal-ledger.json").is_file()
+    assert (home / ".config" / "avikala" / "modal-ledger.json").is_file()
 
 
 def test_modals_rates_are_shown_as_modal_lays_them_out(

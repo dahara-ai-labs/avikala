@@ -14,13 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
-from engine_server_support import (
-    ENGINE_DIED,
-    SHUTTING_DOWN,
-    vllm_abort,
-    vllm_error,
-)
-from slm_ocr.engine import (
+from avikala.engine import (
     Completion,
     EngineClient,
     EngineError,
@@ -31,6 +25,12 @@ from slm_ocr.engine import (
     MalformedResponseError,
     RetryPolicy,
     Timeouts,
+)
+from engine_server_support import (
+    ENGINE_DIED,
+    SHUTTING_DOWN,
+    vllm_abort,
+    vllm_error,
 )
 
 pytestmark = pytest.mark.anyio
@@ -1451,19 +1451,19 @@ async def test_a_dead_engine_is_logged_without_its_address(
     died = server_error(ENGINE_DIED)
     engine, time = ScriptedEngine(died, died), FakeTime()
 
-    with caplog.at_level(logging.WARNING, logger="slm_ocr.engine"):
+    with caplog.at_level(logging.WARNING, logger="avikala.engine"):
         async with client_for(engine, time) as client:
             with pytest.raises(EngineRejectedError):
                 await read_page(client)
 
     assert caplog.record_tuples == [
         (
-            "slm_ocr.engine",
+            "avikala.engine",
             logging.WARNING,
             "the engine said it had died, status 500, attempt 1",
         ),
         (
-            "slm_ocr.engine",
+            "avikala.engine",
             logging.WARNING,
             "the engine said twice that it had died, status 500; the request is "
             "not sent again",

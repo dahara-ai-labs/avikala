@@ -1,4 +1,4 @@
-# `slm-ocr parse` end to end against the engine simulator, from the repository
+# `avikala parse` end to end against the engine simulator, from the repository
 # root: vhs docs/assets/tapes/parse.tape (or `just readme-gifs`). Needs Docker
 # and the layout model (`just fetch-models`).
 # The simulator echoes what it is sent, so the text it returns is not a
@@ -29,7 +29,7 @@ Enter
 Wait+Line@120s /^\$\s*$/
 Show
 
-Type "uv run slm-ocr parse contracts/examples/documents/two-page-text.pdf \"
+Type "uv run avikala parse contracts/examples/documents/two-page-text.pdf \"
 Enter
 Type "  --engine-url http://127.0.0.1:18000 --model test/recogniser --profile glm-ocr \"
 Enter

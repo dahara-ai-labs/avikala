@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from slm_kube import cluster, scaling
+from avikala_kube import cluster, scaling
 
 
 def test_resuming_waits_for_the_autoscalers_and_not_for_the_paused_condition(

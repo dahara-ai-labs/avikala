@@ -10,15 +10,15 @@ from typing import Any
 
 import pytest
 
-from decision_support import BUILD, QUESTION, decision_server, props
-from engine_server_support import Answer, Asked, closed_port_url, engine_server
-from slm_ocr_bench.decisions.engine import EngineFacts, SystemOneDecider
-from slm_ocr_bench.decisions.interface import (
+from avikala_bench.decisions.engine import EngineFacts, SystemOneDecider
+from avikala_bench.decisions.interface import (
     DeciderError,
     Evidence,
     Option,
     Question,
 )
+from decision_support import BUILD, QUESTION, decision_server, props
+from engine_server_support import Answer, Asked, closed_port_url, engine_server
 
 ORDER = ("running header", "title")
 PNG = b"\x89PNG\r\n\x1a\n" + b"made up"

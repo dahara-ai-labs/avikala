@@ -12,18 +12,18 @@ from typing import Any
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from pipeline_support import ScriptedRecogniser, pipeline_config
-from slm_ocr.pipeline.documents import PageImage
-from slm_ocr.pipeline.figure_lines import PRINT_LINE
-from slm_ocr.pipeline.layout import LayoutConfig, Region
-from slm_ocr.pipeline.markdown import write_markdown
-from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.documents import PageImage
+from avikala.pipeline.figure_lines import PRINT_LINE
+from avikala.pipeline.layout import LayoutConfig, Region
+from avikala.pipeline.markdown import write_markdown
+from avikala.pipeline.parsing import ParseOutcome, Pipeline
+from avikala.pipeline.recognition import (
     RecognisedText,
     RecognitionConfig,
     RegionRef,
 )
-from slm_ocr.result import Element, ElementStatus, ElementType
+from avikala.result import Element, ElementStatus, ElementType
+from pipeline_support import ScriptedRecogniser, pipeline_config
 
 SIZE = (1000, 1400)
 TOP = (80.0, 180.0, 900.0, 260.0)

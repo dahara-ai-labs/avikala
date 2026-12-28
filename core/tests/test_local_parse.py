@@ -1,4 +1,4 @@
-"""``slm-ocr parse`` given no engine's address: the local engine, here a stand-in
+"""``avikala parse`` given no engine's address: the local engine, here a stand-in
 ``llama-server``, is started, asked and ended."""
 
 import json
@@ -14,6 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from avikala.local import engine
+from avikala.local.engine import Local
+from avikala.pipeline import cli
+from avikala.result import Result
 from engine_server_support import Answer, Asked, engine_server, reads
 from local_engine_support import (
     READ,
@@ -24,10 +28,6 @@ from local_engine_support import (
     stranger,
 )
 from pipeline_support import small_pdf
-from slm_ocr.local import engine
-from slm_ocr.local.engine import Local
-from slm_ocr.pipeline import cli
-from slm_ocr.result import Result
 from xlsx_reader import read_xlsx
 
 TESTS = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 def no_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in cli.VARIABLES:
-        if name != "SLM_OCR_MODELS_DIR":
+        if name != "AVIKALA_MODELS_DIR":
             monkeypatch.delenv(name, raising=False)
 
 
@@ -146,7 +146,7 @@ def test_a_header_of_the_environment_does_not_reach_the_local_engine(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Authorization: Bearer another")
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", "Authorization: Bearer another")
 
     code, _, err = run(local, capsys, *SINGLE, str(document))
 
@@ -183,7 +183,7 @@ def test_a_single_stage_parse_with_no_profile_is_refused_and_says_why(
 ) -> None:
     given = ("--shape", "single-stage")
     if by == "variable":
-        monkeypatch.setenv("SLM_OCR_SHAPE", "single-stage")
+        monkeypatch.setenv("AVIKALA_SHAPE", "single-stage")
         given = ()
 
     code, out, err = run(Local(cache=tmp_path), capsys, *given, str(document))
@@ -205,7 +205,7 @@ def test_a_profile_that_is_named_is_read_with_whatever_its_shape(
 ) -> None:
     given = ("--profile", "paddleocr-vl-1.8")
     if by == "variable":
-        monkeypatch.setenv("SLM_OCR_PROFILE", "paddleocr-vl-1.8")
+        monkeypatch.setenv("AVIKALA_PROFILE", "paddleocr-vl-1.8")
         given = ()
 
     code, _, err = run(
@@ -217,7 +217,7 @@ def test_a_profile_that_is_named_is_read_with_whatever_its_shape(
     assert "no prompt for a whole page" not in err
 
 
-@pytest.mark.parametrize("engine_url", ["--engine-url", "SLM_OCR_ENGINE_URL"])
+@pytest.mark.parametrize("engine_url", ["--engine-url", "AVIKALA_ENGINE_URL"])
 def test_an_address_that_is_given_is_read_from_and_no_engine_is_started(
     local: Local,
     document: Path,
@@ -261,7 +261,7 @@ def test_what_belongs_to_a_given_engine_needs_its_address(
     assert (code, out) == (2, "")
     assert f"starts the local engine, which takes no {given[0]}" in err
     assert err.splitlines()[-1].endswith(
-        "--engine-url (or SLM_OCR_ENGINE_URL) is required"
+        "--engine-url (or AVIKALA_ENGINE_URL) is required"
     )
 
 
@@ -292,7 +292,7 @@ def test_with_no_engine_set_up_the_next_step_is_said(
     code, out, err = run(local, capsys, str(document))
 
     assert (code, out) == (1, "")
-    assert_no_engine(err, "model.gguf is missing", "slm-ocr setup")
+    assert_no_engine(err, "model.gguf is missing", "avikala setup")
     assert "what is set up here" not in err
 
 
@@ -311,7 +311,7 @@ def test_a_recogniser_that_is_set_up_is_named_when_the_defaults_is_not(
     code, out, err = run(updated, capsys, str(document))
 
     assert (code, out) == (1, "")
-    assert_no_engine(err, "Run `slm-ocr setup`")
+    assert_no_engine(err, "Run `avikala setup`")
     assert "To read with what is set up here, add --profile glm-ocr." in err
 
     # A profile that was asked for is not argued with.
@@ -341,7 +341,7 @@ def test_a_folder_that_cannot_be_read_names_nothing_and_ends_nothing(
         closed.chmod(0o700)
 
     assert (code, out) == (1, "")
-    assert_no_engine(err, "Run `slm-ocr setup`")
+    assert_no_engine(err, "Run `avikala setup`")
     assert "what is set up here" not in err
 
 
@@ -354,7 +354,7 @@ def test_on_a_machine_with_no_local_engine_an_address_is_asked_for(
 
     assert (code, out) == (1, "")
     assert_no_engine(err, "Plan9 on vax")
-    assert "slm-ocr setup" not in err
+    assert "avikala setup" not in err
 
 
 def test_too_little_memory_is_said_with_what_to_do(
@@ -389,7 +389,7 @@ def test_a_missing_layout_model_is_said_before_the_engine_is_loaded(
     )
 
     assert code == 1
-    assert "slm-ocr models fetch" in err
+    assert "avikala models fetch" in err
     assert not pid_file.exists()
 
 
@@ -469,14 +469,14 @@ def test_a_region_that_failed_keeps_the_log_and_says_where(
 
 
 def _running_parse(local: Local, document: Path) -> "subprocess.Popen[str]":
-    """``slm-ocr parse`` in a process of its own, in a group of its own, while
+    """``avikala parse`` in a process of its own, in a group of its own, while
     the engine is answering."""
     program = textwrap.dedent(
         """
         import sys
         sys.path.insert(0, sys.argv[1])
         from local_engine_support import load
-        from slm_ocr.pipeline import cli
+        from avikala.pipeline import cli
 
         arguments = [
             "parse", "--shape", "single-stage", "--profile", "glm-ocr", sys.argv[3],
@@ -546,7 +546,7 @@ def test_ctrl_c_before_the_engine_answers_ends_it_with_130(
     code, out, err = run(local, capsys, *SINGLE, str(document))
 
     assert (code, out) == (130, "")
-    assert "slm-ocr: stopped" in err
+    assert "avikala: stopped" in err
     assert not list(local.directory.glob("run-*"))
 
 
@@ -606,7 +606,7 @@ def test_tables_that_a_local_parse_cannot_write_are_said_and_the_result_stays(
 
     assert code == 1
     assert Result.model_validate_json(out).elements
-    assert "slm-ocr: " in err
+    assert "avikala: " in err
     assert "Traceback" not in err
     assert_ended(pid_file)
 
@@ -646,7 +646,7 @@ def test_the_setup_command_named_keeps_the_folder_of_the_layout_model(
     code, _, err = run(local, capsys, "--models-dir", str(folder), str(document))
 
     assert code == 1
-    assert f"`slm-ocr setup --models-dir {folder}`" in err
+    assert f"`avikala setup --models-dir {folder}`" in err
 
 
 def test_no_page_is_sent_to_another_server_on_the_port(

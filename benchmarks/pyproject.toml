@@ -3,7 +3,7 @@
 # environments of their own under benchmarks/envs/ (C113).
 
 [project]
-name = "slm-ocr-bench"
+name = "avikala-bench"
 version = "0.0.0"
 description = "The evaluation harness: benchmark runners and their result files."
 license = "Apache-2.0"
@@ -21,22 +21,22 @@ dependencies = [
     "pydantic>=2.14.4",
     "pypdfium2>=5.16.0",
     # The pipeline, called as a library.
-    "slm-ocr",
+    "avikala",
     # The price table the budget guard reads, so that the guard and the cost of
     # a run read one table.
-    "slm-ocr-modal",
+    "avikala-modal",
 ]
 classifiers = [
   "Private :: Do Not Upload",
 ]
 
 [project.scripts]
-slm-ocr-bench = "slm_ocr_bench.cli:main"
+avikala-bench = "avikala_bench.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-slm-ocr = { workspace = true }
-slm-ocr-modal = { workspace = true }
+avikala = { workspace = true }
+avikala-modal = { workspace = true }

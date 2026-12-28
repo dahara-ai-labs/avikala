@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from slm_ocr_bench.decisions.interface import (
+from avikala_bench.decisions.interface import (
     Answer,
     DeciderError,
     Evidence,

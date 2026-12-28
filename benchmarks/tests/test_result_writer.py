@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from slm_ocr.pipeline.config import PipelineConfig
-from slm_ocr.pipeline.report import described
-from slm_ocr_bench.results import (
+from avikala.pipeline.config import PipelineConfig
+from avikala.pipeline.report import described
+from avikala_bench.results import (
     ResultFile,
     SecretFoundError,
     Secrets,
@@ -149,7 +149,7 @@ def test_a_key_that_names_a_secret_is_left_out(
 
 
 def _in_a_command(run: Run, secret: str) -> None:
-    run["run"]["commands"] = [f"slm-ocr-bench omnidocbench --header {secret}"]
+    run["run"]["commands"] = [f"avikala-bench omnidocbench --header {secret}"]
 
 
 def _in_a_configuration_value(run: Run, secret: str) -> None:
@@ -341,7 +341,7 @@ def writer_on_janes_machine() -> Writer:
 def test_the_home_directory_is_written_as_a_tilde(
     accuracy_run: Run, tmp_path: Path
 ) -> None:
-    accuracy_run["run"]["commands"] = [f"run --run-dir {HOME}/.cache/slm-ocr/runs/1"]
+    accuracy_run["run"]["commands"] = [f"run --run-dir {HOME}/.cache/avikala/runs/1"]
     accuracy_run["run"]["diagnostic"] = f"merging off, from {HOME}."
     accuracy_run["benchmark"]["scorer"]["configuration"] = {
         "ground_truth": f"{HOME}/data/truth.json",
@@ -353,7 +353,7 @@ def test_the_home_directory_is_written_as_a_tilde(
     writer.write_log(f"reading {HOME}/data/truth.json\n", tmp_path / "log")
 
     written = json.loads(path.read_text(encoding="utf-8"))
-    assert written["run"]["commands"] == ["run --run-dir ~/.cache/slm-ocr/runs/1"]
+    assert written["run"]["commands"] == ["run --run-dir ~/.cache/avikala/runs/1"]
     assert written["run"]["diagnostic"] == "merging off, from ~."
     assert written["benchmark"]["scorer"]["configuration"] == {
         "ground_truth": "~/data/truth.json",

@@ -1,4 +1,4 @@
-"""``slm-ocr-bench fetch``, against a stand-in Hub and a home directory of the
+"""``avikala-bench fetch``, against a stand-in Hub and a home directory of the
 test's own."""
 
 from collections.abc import Generator
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from avikala_bench import cli, datasets, glmocr_sdk
 from hub_support import REPOSITORY, REVISION, Hub, manifest_of, serve
-from slm_ocr_bench import cli, datasets, glmocr_sdk
 
 FILES = {"README.md": b"a made-up dataset\n", "images/one.png": b"made up"}
 SIZE = sum(len(data) for data in FILES.values())
@@ -49,7 +49,7 @@ def test_fetch_writes_the_dataset_into_the_cache_and_says_where(
     working = tmp_path / "working"
     working.mkdir()
     monkeypatch.chdir(working)
-    cache = home / ".cache" / "slm-ocr" / "benchmarks" / "example" / REVISION
+    cache = home / ".cache" / "avikala" / "benchmarks" / "example" / REVISION
 
     with pinned_example(tmp_path, monkeypatch, FILES):
         assert cli.main(["fetch", "example"]) == 0
@@ -92,7 +92,7 @@ def test_a_cache_that_cannot_be_written_is_reported(
     with pinned_example(tmp_path, monkeypatch, FILES):
         assert cli.main(["fetch", "example"]) == 1
 
-    assert "slm-ocr-bench fetch: " in capsys.readouterr().err
+    assert "avikala-bench fetch: " in capsys.readouterr().err
 
 
 def test_fetch_takes_one_of_the_two_benchmarks(
@@ -114,7 +114,7 @@ def test_a_benchmark_s_cache_is_one_directory_for_each_revision(
     revision = datasets.DATASETS[benchmark].revision
 
     assert datasets.dataset_dir(benchmark) == (
-        home / ".cache" / "slm-ocr" / "benchmarks" / benchmark / revision
+        home / ".cache" / "avikala" / "benchmarks" / benchmark / revision
     )
 
 
@@ -124,9 +124,9 @@ def test_fetch_writes_the_baselines_layout_model_where_a_run_checks_for_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.delenv("SLM_OCR_MODELS_DIR", raising=False)
+    monkeypatch.delenv("AVIKALA_MODELS_DIR", raising=False)
     monkeypatch.setattr(glmocr_sdk, "LAYOUT", manifest_of(FILES))
-    directory = home / ".cache" / "slm-ocr" / "models" / "dataset" / REVISION
+    directory = home / ".cache" / "avikala" / "models" / "dataset" / REVISION
 
     with serve(FILES) as hub:
         monkeypatch.setattr(datasets, "HUB_ENDPOINT", hub.url)

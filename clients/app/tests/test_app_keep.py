@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_app.keep import Keep, NotKeptError, folder_of
+from avikala_app.keep import Keep, NotKeptError, folder_of
 
 pytest.importorskip("fcntl", reason="what is kept is locked by POSIX means")
 
@@ -20,9 +20,9 @@ RESULT = f"sha256:{'b' * 64}"
 @pytest.mark.parametrize(
     ("environment", "folder"),
     [
-        ({}, Path.home() / ".local/share/slm-ocr/app"),
-        ({"SLM_OCR_APP_DIR": ""}, Path.home() / ".local/share/slm-ocr/app"),
-        ({"SLM_OCR_APP_DIR": "/elsewhere/kept"}, Path("/elsewhere/kept").resolve()),
+        ({}, Path.home() / ".local/share/avikala/app"),
+        ({"AVIKALA_APP_DIR": ""}, Path.home() / ".local/share/avikala/app"),
+        ({"AVIKALA_APP_DIR": "/elsewhere/kept"}, Path("/elsewhere/kept").resolve()),
     ],
     ids=["not set", "empty", "set"],
 )
@@ -90,8 +90,8 @@ def test_a_write_that_fails_is_said_and_loses_nothing(
         raise OSError(number, os.strerror(number))
 
     with monkeypatch.context() as broken:
-        broken.setattr("slm_ocr_app.keep.fcntl", None)
-        broken.setattr("slm_ocr_app.keep.os.fsync", fails)
+        broken.setattr("avikala_app.keep.fcntl", None)
+        broken.setattr("avikala_app.keep.os.fsync", fails)
         with pytest.raises(NotKeptError) as raised:
             keep.write(DOCUMENT, RESULT, "result.json", b"the second")
 
@@ -115,7 +115,7 @@ def test_a_folder_that_cannot_be_flushed_is_said_and_the_change_is_made(
         return real(path, flags, *args)
 
     with monkeypatch.context() as broken:
-        broken.setattr("slm_ocr_app.keep.os.open", fails)
+        broken.setattr("avikala_app.keep.os.open", fails)
         said = keep.write(DOCUMENT, RESULT, "result.json", b"the second")
 
     assert said is not None
@@ -298,7 +298,7 @@ def test_a_document_that_cannot_be_taken_in_is_said(
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
     with monkeypatch.context() as broken:
-        broken.setattr("slm_ocr_app.keep.os.write", full)
+        broken.setattr("avikala_app.keep.os.write", full)
         with pytest.raises(NotKeptError, match="no room left"), keep.incoming() as one:
             one.write(b"content")
 

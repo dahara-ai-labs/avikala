@@ -12,7 +12,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 
 | ID | Decision |
 |---|---|
-| D1 | A new repository, `slm-ocr-pipeline`, public from the first commit. Created under `sourav-dhar`; the owner moved it to the `daharalabs` organisation (recorded 2026-12-23), and the old address redirects. Apache-2.0. The README and `NOTICE` credit the **reference** course. The reference clone stays read-only. |
+| D1 | A new repository, `avikala`, public from the first commit. Created under `sourav-dhar`; the owner moved it to the `daharalabs` organisation (recorded 2026-12-23), and the old address redirects. Apache-2.0. The README and `NOTICE` credit the **reference** course. The reference clone stays read-only. |
 | D2 | Follow the reference's architecture and incremental path, but build each piece correctly the first time. Each deliberate deviation is recorded. A few performance settings are reproduced first only so a before/after can be shown. |
 | D3 | Headline claim and what we do not chase: see `docs/adr/0004-compete-on-accuracy-versus-cost.md`. |
 | D4 | Licences and comparison terms: see `docs/adr/0005-licence-and-terms-constraints.md`. |

@@ -1,6 +1,6 @@
-"""The browsers of the app's tests (C322). ``SLM_OCR_APP_BROWSERS`` names those
+"""The browsers of the app's tests (C322). ``AVIKALA_APP_BROWSERS`` names those
 to drive, all three if unset. A browser that is not installed skips its tests,
-unless ``SLM_OCR_REQUIRE_BROWSERS`` is set, as in CI."""
+unless ``AVIKALA_REQUIRE_BROWSERS`` is set, as in CI."""
 
 import os
 import re
@@ -20,7 +20,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
-BROWSERS = os.environ.get("SLM_OCR_APP_BROWSERS", "").split() or [
+BROWSERS = os.environ.get("AVIKALA_APP_BROWSERS", "").split() or [
     "chromium",
     "webkit",
     "firefox",
@@ -40,8 +40,8 @@ _VIOLATIONS = (
 # by chance. To find such a test, run these tests with each answer for a page
 # held back by up to so many milliseconds, drawn from a fixed seed:
 #
-#     SLM_OCR_APP_LATE_PAGES_MS=400 just test-app-browsers
-_LATE_MS = int(os.environ.get("SLM_OCR_APP_LATE_PAGES_MS", "0"))
+#     AVIKALA_APP_LATE_PAGES_MS=400 just test-app-browsers
+_LATE_MS = int(os.environ.get("AVIKALA_APP_LATE_PAGES_MS", "0"))
 # A document of many pages is then long in coming.
 if _LATE_MS:
     expect.set_options(timeout=60_000)
@@ -84,7 +84,7 @@ def browser(
             if "Executable doesn't exist" not in error.message:
                 raise
             message = f"{browser_name} is not installed: just app-browsers"
-            if os.environ.get("SLM_OCR_REQUIRE_BROWSERS"):
+            if os.environ.get("AVIKALA_REQUIRE_BROWSERS"):
                 pytest.fail(message)
             pytest.skip(message)
         yield launched

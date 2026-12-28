@@ -22,12 +22,12 @@ spec:
       # programs' settings and which nothing reads: they are reached by name.
       enableServiceLinks: false
       nodeSelector:
-        slm-ocr.dev/pool: cpu
+        avikala.dev/pool: cpu
       # The preStop sleep and the drain of API_SHUTDOWN_TIMEOUT, with room.
       terminationGracePeriodSeconds: 40
       containers:
         - name: api
-          image: slm-ocr-api
+          image: avikala-api
           ports:
             - name: http
               containerPort: 8080

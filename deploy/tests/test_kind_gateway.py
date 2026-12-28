@@ -29,6 +29,16 @@ from typing import Any, cast
 import httpx
 import pytest
 
+from avikala_kube import (
+    OVERLAYS,
+    api_keys,
+    cluster,
+    gateway,
+    kind_secrets,
+    manifests,
+    registries,
+)
+from avikala_kube import tools as kube_tools
 from gateway_support import (
     CA,
     GATEWAY_NAMESPACE,
@@ -57,16 +67,6 @@ from kind_support import (
     unfinished,
     wait_until,
 )
-from slm_kube import (
-    OVERLAYS,
-    api_keys,
-    cluster,
-    gateway,
-    kind_secrets,
-    manifests,
-    registries,
-)
-from slm_kube import tools as kube_tools
 
 pytestmark = pytest.mark.kubernetes
 
@@ -203,7 +203,7 @@ def test_a_plain_http_request_is_not_answered() -> None:
 # Rate limits (C134) and the limits on clients (C136).
 
 # The header the gateway counts a client by, which it sets itself.
-_CLIENT_HEADER = "x-slm-ocr-client"
+_CLIENT_HEADER = "x-avikala-client"
 
 
 def _nodes(found: object) -> Iterator[dict[str, Any]]:
@@ -345,7 +345,7 @@ trusted = ssl.create_default_context(cadata=given["authority"])
 
 def client(key):
     return httpx.AsyncClient(
-        base_url="https://api.slm-ocr.test",
+        base_url="https://api.avikala.test",
         verify=trusted,
         headers={"Authorization": "Bearer " + key},
         timeout=60,
@@ -394,7 +394,7 @@ _BROKEN = {"ReadError", "WriteError", "RemoteProtocolError"}
 @contextlib.contextmanager
 def _a_client_in_the_cluster() -> Generator[str]:
     """A pod of the worker's image in the ``default`` namespace, which no network
-    policy closes, that resolves ``api.slm-ocr.test``, one of the certificate's
+    policy closes, that resolves ``api.avikala.test``, one of the certificate's
     names, to the proxies' Service."""
     worker = get("deployment", "worker", IN)["spec"]["template"]["spec"]
     [container] = worker["containers"]
@@ -403,11 +403,11 @@ def _a_client_in_the_cluster() -> Generator[str]:
         name,
         container["image"],
         namespace="default",
-        nodeSelector={"slm-ocr.dev/pool": "cpu"},
+        nodeSelector={"avikala.dev/pool": "cpu"},
         hostAliases=[
             {
                 "ip": proxy_service()["spec"]["clusterIP"],
-                "hostnames": ["api.slm-ocr.test"],
+                "hostnames": ["api.avikala.test"],
             }
         ],
     )
@@ -440,7 +440,7 @@ def _submissions() -> float:
     return sum(
         float(line.rsplit(" ", 1)[1])
         for line in text.splitlines()
-        if line.startswith("slm_ocr_api_request_seconds_count{")
+        if line.startswith("avikala_api_request_seconds_count{")
         and 'operation="submitDocument"' in line
     )
 
@@ -623,7 +623,7 @@ def _named(kind: str, name: str, version: str, spec: object) -> dict[str, object
     return {
         "apiVersion": version,
         "kind": kind,
-        "metadata": {"name": name, "namespace": "slm-ocr"},
+        "metadata": {"name": name, "namespace": "avikala"},
         "spec": spec,
     }
 
@@ -634,13 +634,13 @@ def _echo_pod() -> dict[str, object]:
     return {
         "apiVersion": "v1",
         "kind": "Pod",
-        "metadata": {"name": "echo", "namespace": "slm-ocr", "labels": _ECHO_LABELS},
+        "metadata": {"name": "echo", "namespace": "avikala", "labels": _ECHO_LABELS},
         "spec": {
             "automountServiceAccountToken": False,
             "enableServiceLinks": False,
             "restartPolicy": "Never",
             "terminationGracePeriodSeconds": 1,
-            "nodeSelector": {"slm-ocr.dev/pool": "cpu"},
+            "nodeSelector": {"avikala.dev/pool": "cpu"},
             "containers": [
                 {
                     "name": "echo",
@@ -905,7 +905,7 @@ def _api_requests() -> float:
     return sum(
         float(line.rsplit(" ", 1)[1])
         for line in text.splitlines()
-        if line.startswith("slm_ocr_api_request_seconds_count{")
+        if line.startswith("avikala_api_request_seconds_count{")
         and 'operation="healthz"' not in line
         and 'operation="readyz"' not in line
     )
@@ -969,13 +969,13 @@ def test_the_api_gets_the_clients_id_and_no_authorization_header(
         answer = gate.get(
             "/echo",
             headers=[
-                ("x-slm-ocr-client", "someone-else"),
-                ("X-SLM-OCR-Client", "another"),
+                ("x-avikala-client", "someone-else"),
+                ("X-AVIKALA-Client", "another"),
             ],
         )
     assert answer.status_code == 200, answer.text
     received = [(header.lower(), value) for header, value in answer.json()["headers"]]
-    assert [value for header, value in received if header == "x-slm-ocr-client"] == [
+    assert [value for header, value in received if header == "x-avikala-client"] == [
         name
     ]
     assert "authorization" not in dict(received)
@@ -1068,7 +1068,7 @@ def test_keys_the_gateway_cannot_use_serve_no_route(added: list[str]) -> None:
 
 # What the keys' Secret may hold (C133).
 
-_KEYS_POLICY = "slm-ocr-gateway-api-keys"
+_KEYS_POLICY = "avikala-gateway-api-keys"
 
 
 def _patch_keys(
@@ -1175,7 +1175,7 @@ def test_a_bad_value_stored_before_the_policy_can_be_found_and_removed(
             "secret",
             api_keys.SECRET,
             IN,
-            "slm-ocr/check=1",
+            "avikala/check=1",
             "--overwrite",
             "--dry-run=server",
             check=False,
@@ -1189,7 +1189,7 @@ def test_a_bad_value_stored_before_the_policy_can_be_found_and_removed(
 
 # What a BackendTrafficPolicy may say of limits (C134).
 
-_LIMITS_POLICY = "slm-ocr-gateway-rate-limits"
+_LIMITS_POLICY = "avikala-gateway-rate-limits"
 
 
 def _rules_now() -> list[Any]:
@@ -1266,7 +1266,7 @@ def test_a_limit_the_proxies_cannot_take_is_refused_and_revocation_holds(
             second = {
                 "apiVersion": "gateway.envoyproxy.io/v1alpha1",
                 "kind": "BackendTrafficPolicy",
-                "metadata": {"name": "second", "namespace": "slm-ocr"},
+                "metadata": {"name": "second", "namespace": "avikala"},
                 "spec": {
                     "targetRefs": [
                         {
@@ -1363,7 +1363,7 @@ def test_a_key_is_in_no_log_and_not_in_the_proxys_configuration_dump(
 
     logs = _logs()
     # The proxy's, the controller's and the API's were read.
-    for prefix in ("envoy-slm-ocr-", "envoy-gateway-", "api-"):
+    for prefix in ("envoy-avikala-", "envoy-gateway-", "api-"):
         assert any(n.startswith(prefix) and text for n, text in logs.items()), prefix
     leaked = [
         name

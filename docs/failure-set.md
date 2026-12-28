@@ -15,7 +15,7 @@ Neither command runs a reader. Run yours over the made documents and put one fil
 
 | File | What it is |
 |---|---|
-| `<case>.json` | A [`result.v1`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/result.v1.schema.json), as `slm-ocr parse` writes. |
+| `<case>.json` | A [`result.v1`](https://github.com/daharalabs/avikala/blob/main/contracts/result.v1.schema.json), as `avikala parse` writes. |
 | `<case>.md` | Markdown, from any reader. |
 | `<case>.failed` | An empty file: the reader said that it could not read the document. |
 
@@ -25,7 +25,7 @@ Every case needs one, so that a hard case cannot be left out of a score. With th
 mkdir -p outputs
 for document in /tmp/failure-set/*.pdf /tmp/failure-set/*.png; do
   name=$(basename "${document%.*}")
-  uv run slm-ocr parse "$document" --engine-url "$ENGINE_URL" \
+  uv run avikala parse "$document" --engine-url "$ENGINE_URL" \
     --model "$MODEL" --profile glm-ocr --output "outputs/$name.json" \
     || echo "$name: exit $?"
 done
@@ -43,7 +43,7 @@ The exit code is 0 whatever the score, and 1 if the folder cannot be scored.
 
 ## The pages
 
-Every company, person, place, date and figure in them is made up, and nothing is copied from anybody's document. A script draws them from [`cases.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/benchmarks/src/slm_ocr_bench/failures/cases.py), and no made page is committed: the set is built when it is wanted, so the repository holds no binary files that can drift from their source.
+Every company, person, place, date and figure in them is made up, and nothing is copied from anybody's document. A script draws them from [`cases.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/src/avikala_bench/failures/cases.py), and no made page is committed: the set is built when it is wanted, so the repository holds no binary files that can drift from their source.
 
 - **PDFs** name three of the fourteen standard PDF fonts and embed none, so the set adds no font file ([ADR 0005](adr/0005-licence-and-terms-constraints.md)). Their bytes are the same on every run and every system.
 - **Scans** are such a page rendered by PDFium at 150 DPI, then turned, tilted or soiled, and saved as a PNG. They are the same on every run with the same `uv.lock`; a new version of PDFium or Pillow can change their pixels.
@@ -84,7 +84,7 @@ Every company, person, place, date and figure in them is made up, and nothing is
 
 ## The answers
 
-`<case>.answer.json` holds the case's **expectations**, in the reading order of the document. Each is one thing a right reading does, with the page and the box (fractions of the page, from its top left) it is about. The format is [`answers.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/benchmarks/src/slm_ocr_bench/failures/answers.py).
+`<case>.answer.json` holds the case's **expectations**, in the reading order of the document. Each is one thing a right reading does, with the page and the box (fractions of the page, from its top left) it is about. The format is [`answers.py`](https://github.com/daharalabs/avikala/blob/main/benchmarks/src/avikala_bench/failures/answers.py).
 
 | Kind | Right when |
 |---|---|
@@ -134,7 +134,7 @@ A document that was refused (`.failed`), or of which not one word was read, pass
 A **mark** is a part the reader says it did not read. It excuses only what it stands in place of. Only what is **lost**, not there at all, can be excused: a value that was read wrong, a correction, repeated text or made-up text is wrong and not marked whatever stands beside it.
 
 - **In `result.v1`** a mark is a failed element. It excuses a lost expectation of the same page if its box covers at least half of the expectation's box, covers no expectation that was rightly read (but those with `mark_ok`), and is not the size of the page (under 90 % of it). A mark over the whole page excuses only what has no smaller place: a page that cannot be read.
-- **In Markdown** a mark is the comment `<!-- element <id> failed -->`, which `slm-ocr parse` writes. Markdown has no boxes, so a mark excuses a lost passage only if it stands between the rightly read passages before and after it with no other words there, and **one mark excuses one passage or one table**. A reader with marks of its own has to write them in this form.
+- **In Markdown** a mark is the comment `<!-- element <id> failed -->`, which `avikala parse` writes. Markdown has no boxes, so a mark excuses a lost passage only if it stands between the rightly read passages before and after it with no other words there, and **one mark excuses one passage or one table**. A reader with marks of its own has to write them in this form.
 - **For `order`, `outline`, `list`, `pairs` and `rows`,** the group is marked only if one of its passages or rows is excused. A mark says that something was not read, not that levels or an order are wrong.
 
 A mark that excuses nothing is counted as such.
@@ -163,7 +163,7 @@ Words, in order. Only what is form is made alike, on both sides:
 - four to 300 dots, or middle dots, with or without spaces (a leader) become a space. A longer run is not a leader but a reader that has lost its way, and is left in;
 - Markdown is read as Markdown, so its marks of emphasis, headings, lists, tables, links and code go. The number of an ordered list item stays, as it is printed on the page.
 
-The [lines that say where a figure stands](pipeline.md#figures-in-the-markdown), which `slm-ocr parse` writes, are the reader's words about the page and not words of it, and are left out of Markdown.
+The [lines that say where a figure stands](pipeline.md#figures-in-the-markdown), which `avikala parse` writes, are the reader's words about the page and not words of it, and are left out of Markdown.
 
 Nothing else. Case, punctuation, digits and separators are compared as they are, so `1.265,30` is not `1265.30`, and `recieve` is not `receive`.
 

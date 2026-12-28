@@ -1,13 +1,13 @@
-# The pipeline and `slm-ocr parse`
+# The pipeline and `avikala parse`
 
-The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON and Markdown. It is a library, `slm_ocr.pipeline`, with a thin command on it, `slm-ocr parse`. It needs no GPU of its own: **recognition** is done by an **engine** it reaches over HTTP, and **layout detection** runs on the CPU. The terms in bold are defined in the [glossary](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md), and the choices behind the pipeline (C16 to C30) in the [milestone 3 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-03-pipeline.md).
+The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON and Markdown. It is a library, `avikala.pipeline`, with a thin command on it, `avikala parse`. It needs no GPU of its own: **recognition** is done by an **engine** it reaches over HTTP, and **layout detection** runs on the CPU. The terms in bold are defined in the [glossary](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md), and the choices behind the pipeline (C16 to C30) in the [milestone 3 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-03-pipeline.md).
 
 ## The steps
 
 1. **Check the document.** By its signature it is a PDF, PNG or JPEG. It is at most 10 MiB (a library caller may set another limit, `DocumentConfig.max_document_bytes`; the command, the worker and the API may not), it parses, it needs no user password, it has no more pages than the limit, and an image is within [the limits on its size](#the-limits-on-an-image).
 2. **Page triage**, page by page. Today every page goes on to be recognised. The signals a later version will decide on go into the parse report.
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
-4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it. Where what gave way to a picture sticks out of it, the picture's crop, and its element's box with it, is widened to the smallest rectangle that holds both, before the margin is added. The added part runs along the whole side of the picture. Whenever anything that is read on its own lies in it, even a page number or a caption at the far end, the crop is not widened and the region that sticks out is read on its own as well: its text, or its table, then comes twice, in the picture's text and in an element of its own. This is so with every recogniser, whether it is sent its pictures or reads one as the page. A box that lies 80 % inside a box that sticks out, and sticks out further still, gives way to that box, and its farthest part is in no crop ([#337](https://github.com/daharalabs/slm-ocr-pipeline/issues/337)).
+4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it. Where what gave way to a picture sticks out of it, the picture's crop, and its element's box with it, is widened to the smallest rectangle that holds both, before the margin is added. The added part runs along the whole side of the picture. Whenever anything that is read on its own lies in it, even a page number or a caption at the far end, the crop is not widened and the region that sticks out is read on its own as well: its text, or its table, then comes twice, in the picture's text and in an element of its own. This is so with every recogniser, whether it is sent its pictures or reads one as the page. A box that lies 80 % inside a box that sticks out, and sticks out further still, gives way to that box, and its farthest part is in no crop ([#337](https://github.com/daharalabs/avikala/issues/337)).
 5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says.
 6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
@@ -40,18 +40,18 @@ A real shortage of memory while the pixels are decoded is not blamed on the docu
 No checkout is needed: [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git install the command from the repository, and uv fetches Python 3.12 itself where there is none.
 
 ```sh
-uv tool install "git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=core"
-slm-ocr setup
-slm-ocr parse my.pdf --markdown my.md --output my.json
+uv tool install "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+avikala setup
+avikala parse my.pdf --markdown my.md --output my.json
 ```
 
-If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a new one. The install line again with `--reinstall` takes a newer commit, and `uv tool uninstall slm-ocr` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
+If the shell then does not find `avikala`, run `uv tool update-shell` and open a new one. The install line again with `--reinstall` takes a newer commit, and `uv tool uninstall avikala` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/avikala/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
 
 The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
 
-With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](#figures-in-the-markdown) and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)).
+With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](#figures-in-the-markdown) and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)).
 
-**Updating from a version that read with GLM-OCR:** run `slm-ocr setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `SLM_OCR_PROFILE=glm-ocr`.
+**Updating from a version that read with GLM-OCR:** run `avikala setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `AVIKALA_PROFILE=glm-ocr`.
 
 ### Languages
 
@@ -59,15 +59,15 @@ With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, K
 
 ### What setup fetches
 
-`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
+`avikala setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
 
 | What | Download | Licence | Kept in |
 |---|---|---|---|
-| The layout model, PP-DocLayoutV3 | 131 MB | Apache-2.0 | `~/.cache/slm-ocr/models` |
-| The engine, llama.cpp's `llama-server` b13681 | 18 MB | MIT | `~/.cache/slm-ocr/mac-engine` |
-| PaddleOCR-VL-1.8 in GGUF form, the default | 1.82 GB | Apache-2.0 | `~/.cache/slm-ocr/mac-engine` |
-| `--profile glm-ocr` instead: GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/slm-ocr/mac-engine` |
-| `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/slm-ocr/mac-engine` |
+| The layout model, PP-DocLayoutV3 | 131 MB | Apache-2.0 | `~/.cache/avikala/models` |
+| The engine, llama.cpp's `llama-server` b13681 | 18 MB | MIT | `~/.cache/avikala/mac-engine` |
+| PaddleOCR-VL-1.8 in GGUF form, the default | 1.82 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
+| `--profile glm-ocr` instead: GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/avikala/mac-engine` |
+| `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/avikala/mac-engine` |
 
 It ends by saying where the files are and the command that removes them.
 
@@ -83,12 +83,12 @@ It ends by saying where the files are and the command that removes them.
 The memory figures are the least the command asks for before it starts an engine, not measurements. The engine of an address is any [engine](#configuration) that serves one of the recogniser profiles:
 
 ```sh
-slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile paddleocr-vl-1.8
+avikala parse my.pdf --engine-url http://HOST:PORT --model NAME --profile paddleocr-vl-1.8
 ```
 
 ### The local engine
 
-Given no `--engine-url`, `parse` starts `llama-server` for the profile (`paddleocr-vl-1.8` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
+Given no `--engine-url`, `parse` starts `llama-server` for the profile (`paddleocr-vl-1.8` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/avikala/mac-engine/engine-*.log`, and the message names the file.
 
 The default has no prompt for a whole page, so `--shape single-stage` with no `--profile` is refused, naming `glm-ocr` and `qwen3.5-4b`. A profile you name is used as it is: with `paddleocr-vl-1.8` a single-stage parse sends each page with its text prompt, and no table is marked.
 
@@ -99,15 +99,15 @@ It reads with converted weights, GLM-OCR's partly quantised ([what differs](#wha
 The layout model's weights, about 130 MB, are downloaded once, by a command of their own:
 
 ```sh
-just fetch-models          # or: uv run slm-ocr models fetch
+just fetch-models          # or: uv run avikala models fetch
 ```
 
-They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, which must not be a folder that other users can write to, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
+They go to `~/.cache/avikala/models`, or `--models-dir` / `AVIKALA_MODELS_DIR`, which must not be a folder that other users can write to, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
 
 Then, from the repository root, with the [simulator](simulator.md) running in another terminal (`just sim`):
 
 ```sh
-uv run slm-ocr parse core/tests/documents/text-page.pdf \
+uv run avikala parse core/tests/documents/text-page.pdf \
   --engine-url http://127.0.0.1:18000 --model test/recogniser --profile glm-ocr \
   --max-tokens 1000000 \
   --output result.json --markdown result.md --report
@@ -115,52 +115,52 @@ uv run slm-ocr parse core/tests/documents/text-page.pdf \
 
 Standard error holds only what the command has to say: the parse report, why a parse failed, what is wrong with the command line, or that an engine said it had died (the engine client's warnings, which hold no address). ONNX Runtime's native logger can write a warning there as it is imported, on some virtual machines, so the command discards what is written to standard error during that one import. A program that uses the library sees it.
 
-The result goes to standard output unless `--output` names a file. It is UTF-8 JSON that validates against [`result.v1.schema.json`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/result.v1.schema.json). `--markdown` also writes the result's `markdown` to a file.
+The result goes to standard output unless `--output` names a file. It is UTF-8 JSON that validates against [`result.v1.schema.json`](https://github.com/daharalabs/avikala/blob/main/contracts/result.v1.schema.json). `--markdown` also writes the result's `markdown` to a file.
 
 ## Configuration
 
-Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable, and a variable that is empty counts as not set. A wrong value of either is a usage error that names it. The [worker](worker.md#configuration) reads the same variables, with the same messages.
+Flags and `AVIKALA_*` variables, and nothing else. A flag wins over its variable, and a variable that is empty counts as not set. A wrong value of either is a usage error that names it. The [worker](worker.md#configuration) reads the same variables, with the same messages.
 
 | Flag | Variable | Default | |
 |---|---|---|---|
-| `--engine-url` | `SLM_OCR_ENGINE_URL` | [the local engine](#the-local-engine) | Where the engine is, `http` or `https`, without `/v1`. |
-| `--model` | `SLM_OCR_MODEL` | required with `--engine-url` | The name the engine serves the **recogniser** under. Refused without an address. |
-| `--profile` | `SLM_OCR_PROFILE` | required with `--engine-url`, else `paddleocr-vl-1.8` | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. |
-| `--shape` | `SLM_OCR_SHAPE` | `two-stage` | `two-stage` or `single-stage`. |
-| `--concurrency` | `SLM_OCR_CONCURRENCY` | 32 | The most recognition requests in flight. |
-| `--dpi` | `SLM_OCR_DPI` | 200 | The resolution a PDF page is rendered at. |
-| `--max-long-side` | `SLM_OCR_MAX_LONG_SIDE` | 3500 | The most pixels the longer side of a page image has, up to 100,000. |
-| `--max-pages` | `SLM_OCR_MAX_PAGES` | 500 | A document with more pages is refused. |
-| `--models-dir` | `SLM_OCR_MODELS_DIR` | `~/.cache/slm-ocr/models` | Where the layout model's weights are. |
-| `--rescue` | `SLM_OCR_RESCUE` | `on` | Reads [a region under the score threshold](#print-that-no-region-covers) that holds print no other covers. A single-stage pipeline refuses `off`. |
-| `--rescue-score` | `SLM_OCR_RESCUE_SCORE` | 0.1 | The lowest score at which such a region is read, from 0.1 to 1. A single-stage pipeline refuses any other than the default. |
-| `--read-pictures` | `SLM_OCR_READ_PICTURES` | `off` | `on` sends [the pictures a profile does not](#pictures-a-recogniser-is-not-sent). It takes `1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off`, and a single-stage pipeline refuses `on`. |
-| `--max-tokens` | `SLM_OCR_MAX_TOKENS` | the profile's | The token limit of a response. |
-| `--engine-header` | `SLM_OCR_ENGINE_HEADERS` | none | `Name: value`, sent with every request. |
-| `--wait-ready` | `SLM_OCR_WAIT_READY` | do not wait | Seconds to wait for the engine first. |
-| `--read-timeout` | `SLM_OCR_READ_TIMEOUT` | 180 | Seconds to wait for the engine to send more. |
-| `--overall-timeout` | `SLM_OCR_OVERALL_TIMEOUT` | 300 | Seconds one recognition request may take, its retries and redirects included. |
-| `--report` | `SLM_OCR_REPORT` | off | `1`, `true`, `yes` or `on`, or `0`, `false`, `no` or `off`. |
+| `--engine-url` | `AVIKALA_ENGINE_URL` | [the local engine](#the-local-engine) | Where the engine is, `http` or `https`, without `/v1`. |
+| `--model` | `AVIKALA_MODEL` | required with `--engine-url` | The name the engine serves the **recogniser** under. Refused without an address. |
+| `--profile` | `AVIKALA_PROFILE` | required with `--engine-url`, else `paddleocr-vl-1.8` | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. |
+| `--shape` | `AVIKALA_SHAPE` | `two-stage` | `two-stage` or `single-stage`. |
+| `--concurrency` | `AVIKALA_CONCURRENCY` | 32 | The most recognition requests in flight. |
+| `--dpi` | `AVIKALA_DPI` | 200 | The resolution a PDF page is rendered at. |
+| `--max-long-side` | `AVIKALA_MAX_LONG_SIDE` | 3500 | The most pixels the longer side of a page image has, up to 100,000. |
+| `--max-pages` | `AVIKALA_MAX_PAGES` | 500 | A document with more pages is refused. |
+| `--models-dir` | `AVIKALA_MODELS_DIR` | `~/.cache/avikala/models` | Where the layout model's weights are. |
+| `--rescue` | `AVIKALA_RESCUE` | `on` | Reads [a region under the score threshold](#print-that-no-region-covers) that holds print no other covers. A single-stage pipeline refuses `off`. |
+| `--rescue-score` | `AVIKALA_RESCUE_SCORE` | 0.1 | The lowest score at which such a region is read, from 0.1 to 1. A single-stage pipeline refuses any other than the default. |
+| `--read-pictures` | `AVIKALA_READ_PICTURES` | `off` | `on` sends [the pictures a profile does not](#pictures-a-recogniser-is-not-sent). It takes `1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off`, and a single-stage pipeline refuses `on`. |
+| `--max-tokens` | `AVIKALA_MAX_TOKENS` | the profile's | The token limit of a response. |
+| `--engine-header` | `AVIKALA_ENGINE_HEADERS` | none | `Name: value`, sent with every request. |
+| `--wait-ready` | `AVIKALA_WAIT_READY` | do not wait | Seconds to wait for the engine first. |
+| `--read-timeout` | `AVIKALA_READ_TIMEOUT` | 180 | Seconds to wait for the engine to send more. |
+| `--overall-timeout` | `AVIKALA_OVERALL_TIMEOUT` | 300 | Seconds one recognition request may take, its retries and redirects included. |
+| `--report` | `AVIKALA_REPORT` | off | `1`, `true`, `yes` or `on`, or `0`, `false`, `no` or `off`. |
 
 `--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)), `--tables` and `--tables-csv` ([the tables as files](export.md)) and the document itself have no variable. Two of them that would write one thing over another, as `--output`, `--markdown` or `--tables` naming the same file, however spelled, are refused before the parse.
 
 - **Headers can be secrets**, such as the credentials of an authenticating proxy, so prefer the variable, which holds one header a line and keeps them off the command line. If any `--engine-header` is given, the variable is not read. A value is never quoted in an error, and the report masks every one. A header with nothing after its colon is a usage error, and a document that cannot be read is reported without its path, because a value left out of the quotes can be read as the document. An argument the command does not recognise can be a header that was mistyped or not quoted, so it is named by its flag alone, or not at all.
-- **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `SLM_OCR_MODELS_DIR` can stay set: a single-stage parse does not read it.
+- **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `AVIKALA_MODELS_DIR` can stay set: a single-stage parse does not read it.
 - **`--wait-ready`** is for a **cold start**. It asks the engine's `GET /health` each second, through connection errors and server errors, until it answers with success. It gives up once the next question would be later than the given time, so it can return up to a second early, and at once on a 4xx other than 408 and 429, or on any redirect it does not follow: a 3xx other than a 303 with a `Location`, a 303 to another origin, the 21st of one question, or a `Location` that is not a URL.
 - **Retries.** A request is sent again, up to four times in all, after a connection error, a 429, 502, 503 or 504, or an answer of a vLLM that is stopping: a success with `finish_reason: "abort"`, or a 500 that says it is shutting down, or, once only, a 500 that says its engine died. It goes over a new connection, and one that answered 503 is closed, so that behind one address with several engines a request can leave an engine that is being removed ([what each engine does](kubernetes.md#scaling-on-the-engines-queue), read from their sources; [what vLLM did on Modal](modal.md#what-vllm-with-glm-ocr-did-on-modal)). After a 503 or one of those answers of a vLLM, the last of the four is not sent until 30 s after the first of them, the longest the Kubernetes target's engine drains, where `--overall-timeout` leaves that time and the engine named no wait in `Retry-After`. So against an engine that keeps answering 503, a request fails after about 30 s. Retries are not configurable from the command.
 - **Timeouts** are numbers of seconds above 0. `--overall-timeout` bounds each recognition request, not the parse, and not `--wait-ready`, which has its own time. A connection has 10 s to open. A request that stays quiet for longer than `--read-timeout` fails and is not sent again.
 
-The library's `PipelineConfig` has more than the command offers: the layout thresholds and thread count, the label table, the crop margin and the number of page images held. See [`config.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/config.py) and [`layout.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/layout.py).
+The library's `PipelineConfig` has more than the command offers: the layout thresholds and thread count, the label table, the crop margin and the number of page images held. See [`config.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/config.py) and [`layout.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/layout.py).
 
 ## Against an engine on Modal
 
-An **engine** served on Modal stands behind Modal's proxy, which answers 401 to a request without the headers `Modal-Key` and `Modal-Secret` of a proxy auth token, and it may have no container running until a request arrives (a **cold start**). `parse` needs three things for that. Give the headers in `SLM_OCR_ENGINE_HEADERS`, so that they stay off the command line:
+An **engine** served on Modal stands behind Modal's proxy, which answers 401 to a request without the headers `Modal-Key` and `Modal-Secret` of a proxy auth token, and it may have no container running until a request arrives (a **cold start**). `parse` needs three things for that. Give the headers in `AVIKALA_ENGINE_HEADERS`, so that they stay off the command line:
 
 ```sh
-export SLM_OCR_ENGINE_HEADERS="Modal-Key: $MODAL_PROXY_TOKEN_ID
+export AVIKALA_ENGINE_HEADERS="Modal-Key: $MODAL_PROXY_TOKEN_ID
 Modal-Secret: $MODAL_PROXY_TOKEN_SECRET"
 
-uv run slm-ocr parse document.pdf \
+uv run avikala parse document.pdf \
   --engine-url "$ENGINE_URL" --model PaddlePaddle/PaddleOCR-VL-1.8 --profile paddleocr-vl-1.8 \
   --wait-ready 900 --overall-timeout 900
 ```
@@ -179,7 +179,7 @@ Modal [ends a web request after 150 s](https://modal.com/docs/guide/webhook-time
 
 The [local engine](#the-local-engine) lets the pipeline run against a real recogniser on an Apple-silicon Mac, with no GPU account and no spend. From a checkout it can also be run by itself, to see the pipeline work from end to end. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
 
-The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with GGUF conversions of three recognisers: PaddleOCR-VL-1.8's from its publisher, the other two from `ggml-org`. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
+The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with GGUF conversions of three recognisers: PaddleOCR-VL-1.8's from its publisher, the other two from `ggml-org`. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/avikala/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md).
 
 ### The commands
 
@@ -188,12 +188,12 @@ just fetch-models             # the layout model, once
 just mac-engine paddleocr-vl-1.8   # or glm-ocr, or qwen3.5-4b
 ```
 
-`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only, with no key. On its first run it downloads, without asking, the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`, the directory `slm-ocr setup` uses. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one `just mac-engine` before starting another: all profiles use the same port and the same unpacked copy. The downloads are those of [the table above](#what-setup-fetches), and the unpacked engine takes a little more disk.
+`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only, with no key. On its first run it downloads, without asking, the engine and the profile's weights into `~/.cache/avikala/mac-engine/`, the directory `avikala setup` uses. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one `just mac-engine` before starting another: all profiles use the same port and the same unpacked copy. The downloads are those of [the table above](#what-setup-fetches), and the unpacked engine takes a little more disk.
 
 Then, in another terminal, from the repository root:
 
 ```sh
-uv run slm-ocr parse core/tests/documents/text-page.pdf \
+uv run avikala parse core/tests/documents/text-page.pdf \
   --engine-url http://127.0.0.1:18080 --model PaddlePaddle/PaddleOCR-VL-1.8 --profile paddleocr-vl-1.8 \
   --concurrency 2 --wait-ready 900 --read-timeout 1800 --overall-timeout 1800 \
   --output result.json --markdown result.md
@@ -216,7 +216,7 @@ The [recogniser profiles](#recogniser-profiles) run unchanged, and the engine is
 
 ## Recogniser profiles
 
-A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit, the pictures it is not sent and whether it reads a whole page. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/core/src/slm_ocr/pipeline/recogniser_profiles/), each saying which model card it was written from.
+A **recogniser profile** holds what depends on the recogniser: one prompt for each **recognition kind**, the sampling fields, the sizes it takes an image at, the image encoding, the table format asked for, the token limit, the pictures it is not sent and whether it reads a whole page. Nothing tuned for one recogniser is applied to another. The profiles ship as TOML in [`recogniser_profiles/`](https://github.com/daharalabs/avikala/tree/main/core/src/avikala/pipeline/recogniser_profiles/), each saying which model card it was written from.
 
 | Profile | Image sides a multiple of | Pixels | Sampling | Token limit |
 |---|---|---|---|---|
@@ -244,13 +244,13 @@ Such a picture is **not read by choice**. That is no failure, and it does not ma
 - **A picture read as the page is no figure where paragraphs came back from it.** An `image` of half of the page or more, most of whose print nothing else reads, is an element of the type `other`, as a page read whole by one recogniser is, where at least half of the characters read in it, spaces aside, stand in lines of 25 or more and those lines hold 300 or more, and no caption (`figure_title` or `vision_footnote`) lies in it or right above or below it. Otherwise it stays a `figure`: a diagram's labels, a map's names or a slide's bullets are a figure's lettering. So a photographed page with little text, or only short lines, stays a `figure`, a very wordy slide can come out as text, and so can labels that the recogniser joins into one long line; a short letter can stay a `figure`. Either way every word read is in the result. The rule does not look at `--read-pictures`, and a chart, a seal or a smaller picture is always a `figure`.
 - **A table found in a picture that is read as the page comes as text,** in the page's element. Where it sticks out of the picture and anything read on its own lies along that side (step 4 above), it is read as a table besides, and its amounts stand twice. A table found in a picture that is not sent stays a table.
 - **A caption found in such a picture keeps its own reading** as well, so that the figure can be told by it: where the picture's text holds its words too, they come twice.
-- **To send them all,** give `--read-pictures on` or set `SLM_OCR_READ_PICTURES`: it reads the lettering in charts. What layout detection found inside a picture is then read with it, as for the other profiles. In the library it is `recognition.read_pictures`, and a label mapped in `layout.label_mappings` otherwise than the shipped table has it is read as that says.
+- **To send them all,** give `--read-pictures on` or set `AVIKALA_READ_PICTURES`: it reads the lettering in charts. What layout detection found inside a picture is then read with it, as for the other profiles. In the library it is `recognition.read_pictures`, and a label mapped in `layout.label_mappings` otherwise than the shipped table has it is read as that says.
 
 So lettering in a figure that is less than half a page is not in the result, nor is that of a chart or a seal with a region read inside it; in an image of half a page or more it is in the result only where it is most of the print there. The Markdown names every such picture where it stands. A crop more than 200 times as long as it is wide, which the recogniser's image processor refuses, is padded with white before it is sent.
 
 ### Tables in OTSL
 
-PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. A cell's text is escaped, so that it can add no markup, but for `<sup>`, `<sub>`, `<s>`, `<strike>` and `<del>` tags that open and close in order: those [raise, lower or strike out](#a-tables-marks-and-line-breaks) the text, as in an HTML table. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
+PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. A cell's text is escaped, so that it can add no markup, but for `<sup>`, `<sub>`, `<s>`, `<strike>` and `<del>` tags that open and close in order: those [raise, lower or strike out](#a-tables-marks-and-line-breaks) the text, as in an HTML table. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
 
 The tokens reach the client with no request field and no engine flag, so the requests carry none. In the model's tokenizer they are not special tokens, so vLLM and SGLang, whose `skip_special_tokens` drops only those, keep them (checked by decoding them with Transformers 5.18.0 and 5.25.0 from the pinned tokenizer, not yet on a running engine). In the makers' GGUF file they are user-defined tokens, which llama.cpp writes out. The makers' toolkit sends `skip_special_tokens: false` for tables; if a real engine drops the tokens, every table fails with "it has no table token", and that field is what to send.
 
@@ -315,7 +315,7 @@ The other way, a drawing or a stain in several different pieces can count, as ca
 
 Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground.
 
-The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
+The code is [`ink.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/ink.py).
 
 ### Print that no region covers
 
@@ -404,14 +404,14 @@ The first is a picture in which no lettering was read, or that was not sent to t
 
 A page read as one picture is an element of type `other` once text comes back for it, and is no figure. A single-stage pipeline detects no layout, and names no figure.
 
-The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `slm_ocr.pipeline.markdown.to_markdown`.
+The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `avikala.pipeline.markdown.to_markdown`.
 
 ## Saving the pictures
 
 The pictures are saved only when asked for, one PNG for each figure that has a line:
 
 ```sh
-uv run slm-ocr parse document.pdf --engine-url "$ENGINE_URL" --model "$MODEL" \
+uv run avikala parse document.pdf --engine-url "$ENGINE_URL" --model "$MODEL" \
   --profile glm-ocr --markdown result.md --figures pictures
 ```
 
@@ -430,8 +430,8 @@ A single-stage pipeline finds no figure and refuses `--figures`. From Python:
 ```python
 from pathlib import Path
 
-from slm_ocr.pipeline.figure_files import figure_links, save_figures
-from slm_ocr.pipeline.markdown import to_markdown
+from avikala.pipeline.figure_files import figure_links, save_figures
+from avikala.pipeline.markdown import to_markdown
 
 figures = save_figures(document_bytes, result, Path("pictures"))
 links = figure_links(figures, Path("pictures"), Path("result.md"))
@@ -449,7 +449,7 @@ Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-
 A program that uses the library can be told what is read as it is read, to show pages before the document is finished. It gives `parse` an **observer**, a function that is called with each event:
 
 ```python
-from slm_ocr.pipeline.events import ElementDone, ParseEvent
+from avikala.pipeline.events import ElementDone, ParseEvent
 
 
 def observer(event: ParseEvent) -> None:
@@ -460,7 +460,7 @@ def observer(event: ParseEvent) -> None:
 outcome = await pipeline.parse(data, observer=observer)
 ```
 
-The command, the worker and the targets give none. The events are frozen values, in [`events.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/events.py), and their fields are named as in `result.v1`:
+The command, the worker and the targets give none. The events are frozen values, in [`events.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/events.py), and their fields are named as in `result.v1`:
 
 | Event | When | What it holds |
 |---|---|---|
@@ -484,13 +484,13 @@ The command, the worker and the targets give none. The events are frozen values,
 
 ## Tables as a grid, and their checks
 
-Checking tables is a step of its own over a finished result, not part of a parse: [`slm-ocr check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
+Checking tables is a step of its own over a finished result, not part of a parse: [`avikala check`](table-check.md), or from Python. An export or a financial check reads a result's tables with the same functions, so that all read a cell alike.
 
 ```python
-from slm_ocr.pipeline.table_check import check_result
-from slm_ocr.pipeline.tables import column_reading, tables_of
+from avikala.pipeline.table_check import check_result
+from avikala.pipeline.tables import column_reading, tables_of
 
-report = check_result(result)  # a slm_ocr.result.Result
+report = check_result(result)  # a avikala.result.Result
 
 for found in tables_of(result):
     if found.table is not None:
@@ -551,7 +551,7 @@ It holds `tables` (how many were checked), `not_read` (the IDs of the elements t
 
 The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given, but for those not summed because of raised digits. None of this is part of `result.v1` or of a target's contract.
 
-The same tables and findings are written to a spreadsheet by [`slm-ocr tables`](export.md).
+The same tables and findings are written to a spreadsheet by [`avikala tables`](export.md).
 
 ## What the Markdown is safe against
 
@@ -563,7 +563,7 @@ It is **not** safe against:
 - a bare URL that your renderer turns into a link by itself;
 - the commands with which a math renderer makes links.
 
-A numbered character reference has a limit of 640 digits; a longer one is kept as text. The module's [docstring](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/markdown.py) lists what is shown as text rather than as recognised.
+A numbered character reference has a limit of 640 digits; a longer one is kept as text. The module's [docstring](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/markdown.py) lists what is shown as text rather than as recognised.
 
 ### Which text is math
 
@@ -585,12 +585,12 @@ The same spans are math when an element's text is normalised: no rule that remov
 
 ONNX Runtime's official builds send telemetry to Microsoft by default, and only `ORT_DISABLE_TELEMETRY=1`, set before ONNX Runtime starts, stops it. The layout adapter sets it before it imports ONNX Runtime, which covers the command. A process that imported ONNX Runtime first can only be warned. So every image of a **target** sets `ORT_DISABLE_TELEMETRY=1` in its environment, as the API's, the worker's and [the Modal target's](modal.md#the-modal-target) do. A program that uses the library beside other users of ONNX Runtime should set it too. See [ADR 0007](adr/0007-layout-detection-on-onnx-runtime.md).
 
-In the repository, the layout adapter is the only module that imports ONNX Runtime, and the test session sets the variable; [a test](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/tests/test_onnx_runtime_imports.py) fails on an import elsewhere in the project's Python files, code kept in a string included, and imports what each command that runs the pipeline imports, in a fresh process. The scan cannot see a module run with `-m`, a command in a shell string, or what the `justfile` and the workflows run, which are not Python files. No test sees a one-off command: before one such as `python -c "import onnxruntime"`, set the variable. To read the installed version, `importlib.metadata.version("onnxruntime")` imports nothing.
+In the repository, the layout adapter is the only module that imports ONNX Runtime, and the test session sets the variable; [a test](https://github.com/daharalabs/avikala/blob/main/core/tests/test_onnx_runtime_imports.py) fails on an import elsewhere in the project's Python files, code kept in a string included, and imports what each command that runs the pipeline imports, in a fresh process. The scan cannot see a module run with `-m`, a command in a shell string, or what the `justfile` and the workflows run, which are not Python files. No test sees a one-off command: before one such as `python -c "import onnxruntime"`, set the variable. To read the installed version, `importlib.metadata.version("onnxruntime")` imports nothing.
 
 ## What the simulator can and cannot show
 
 The [simulator](simulator.md) answers with what it was sent: each element's text is the data URL of its region's image and the prompt, not the words on the page.
 
-**It shows** that a document goes through every step to a schema-valid result, that each region's image reaches the engine and the answer reaches its own element, and that failures, limits and retries are handled. The end-to-end tests are [`test_parse_simulator.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/tests/test_parse_simulator.py).
+**It shows** that a document goes through every step to a schema-valid result, that each region's image reaches the engine and the answer reaches its own element, and that failures, limits and retries are handled. The end-to-end tests are [`test_parse_simulator.py`](https://github.com/daharalabs/avikala/blob/main/core/tests/test_parse_simulator.py).
 
 **It cannot show** recognition quality, speed or cost, or that an engine could read what it was sent: it does not decode images. Its echo is as long as the image sent, so at a profile's token limit the echo of a large image, such as a whole page in a single-stage pipeline, is cut off and its element fails. Pass a high `--max-tokens`, as the example above does. That says nothing about how often a real recogniser is cut off.

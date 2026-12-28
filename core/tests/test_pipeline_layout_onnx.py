@@ -15,9 +15,9 @@ import pytest
 from numpy.typing import NDArray
 from PIL import Image
 
+from avikala.pipeline import layout_onnx, models
+from avikala.pipeline.layout import LayoutConfig, Region, postprocess
 from layout_model_support import environment_of_a_user
-from slm_ocr.pipeline import layout_onnx, models
-from slm_ocr.pipeline.layout import LayoutConfig, Region, postprocess
 
 
 def test_a_page_image_goes_in_at_800_by_800_scaled_to_0_and_1() -> None:
@@ -135,7 +135,7 @@ def test_importing_the_adapter_starts_no_onnx_runtime_telemetry(
         environment["ORT_DISABLE_TELEMETRY"] = set_to
 
     run = subprocess.run(
-        [sys.executable, "-c", "import slm_ocr.pipeline.layout_onnx"],
+        [sys.executable, "-c", "import avikala.pipeline.layout_onnx"],
         env=environment,
         capture_output=True,
         text=True,
@@ -165,7 +165,7 @@ def test_a_process_that_imported_onnx_runtime_first_is_told(
         [
             sys.executable,
             "-c",
-            "import onnxruntime; import slm_ocr.pipeline.layout_onnx",
+            "import onnxruntime; import avikala.pipeline.layout_onnx",
         ],
         env=environment,
         capture_output=True,
@@ -193,5 +193,5 @@ def test_the_warning_is_the_adapters_own_and_the_variable_is_set_all_the_same(
 def test_without_the_weights_the_detector_names_the_fetch_command(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(models.MissingWeightsError, match="slm-ocr models fetch"):
+    with pytest.raises(models.MissingWeightsError, match="avikala models fetch"):
         layout_onnx.OnnxLayoutDetector(tmp_path)

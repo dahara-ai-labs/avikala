@@ -34,7 +34,7 @@ def _milliseconds(
             command, input=document, env=environment, capture_output=True, check=True
         )
         taken = (time.perf_counter() - start) * 1000
-        if command[0] == "slm-ocr-check-document":
+        if command[0] == "avikala-check-document":
             assert json.loads(ran.stdout)["verdict"] == "accepted", ran.stdout  # noqa: S101
         if run:  # The first warms the file cache.
             times.append(taken)
@@ -56,7 +56,7 @@ def main() -> None:
     options = parser.parse_args()
     document = DOCUMENT.read_bytes()
     environment = dict(os.environ)
-    check = ["slm-ocr-check-document"]
+    check = ["avikala-check-document"]
     print(
         f"Python {platform.python_version()} on {platform.machine()}, "
         f"{os.cpu_count()} CPUs, {RUNS} runs each after one to warm the cache"

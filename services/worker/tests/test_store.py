@@ -13,7 +13,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import OutOfMemoryError
 from redis.retry import Retry
 
-from slm_ocr_worker.store import Entry, JobStore, is_transient
+from avikala_worker.store import Entry, JobStore, is_transient
 from worker_support import (
     DEAD,
     STREAM,

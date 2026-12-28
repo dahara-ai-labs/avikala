@@ -10,15 +10,15 @@ from typing import Any
 
 import pytest
 
-from slm_ocr_bench.olmocrbench_scorer import COMMIT, EnvironmentScorer
-from slm_ocr_bench.scorer_environment import ScoringError
+from avikala_bench.olmocrbench_scorer import COMMIT, EnvironmentScorer
+from avikala_bench.scorer_environment import ScoringError
 
 REPOSITORY = Path("/a/repository")
 PROJECT = REPOSITORY / "benchmarks" / "envs" / "olmocrbench"
 ENVIRON = {
     "PATH": "/usr/bin",
     "HOME": "/home/someone",
-    "SLM_OCR_ENGINE_HEADERS": "X-Token: secret",
+    "AVIKALA_ENGINE_HEADERS": "X-Token: secret",
     "VIRTUAL_ENV": "/elsewhere",
     "HF_TOKEN": "secret",
     "ANTHROPIC_API_KEY": "secret",
@@ -76,7 +76,7 @@ def test_the_driver_runs_in_the_scorers_uv_project_with_a_home_of_its_own(
     commands = Commands(answer())
 
     scored = EnvironmentScorer(REPOSITORY, ENVIRON, commands).score(
-        tmp_path / "bench", "slm-ocr", tmp_path / "work"
+        tmp_path / "bench", "avikala", tmp_path / "work"
     )
 
     (command,) = commands.ran
@@ -91,7 +91,7 @@ def test_the_driver_runs_in_the_scorers_uv_project_with_a_home_of_its_own(
         "score",
     ]
     assert command[command.index("--dir") + 1] == str(tmp_path / "bench")
-    assert command[command.index("--candidate") + 1] == "slm-ocr"
+    assert command[command.index("--candidate") + 1] == "avikala"
     assert command[command.index("--seed") + 1] == "0"
     (environment,) = commands.environments
     # No variable of the harness's but these, so no credential reaches the
@@ -132,7 +132,7 @@ def test_the_browser_is_looked_for_where_it_was_installed(
     commands = Commands(answer())
 
     EnvironmentScorer(REPOSITORY, ENVIRON | more, commands).score(
-        tmp_path / "bench", "slm-ocr", tmp_path / "work"
+        tmp_path / "bench", "avikala", tmp_path / "work"
     )
 
     (environment,) = commands.environments
@@ -216,4 +216,4 @@ def test_an_answer_that_is_not_the_pinned_scorers_is_refused(
     scorer = EnvironmentScorer(REPOSITORY, ENVIRON, Commands(written))
 
     with pytest.raises(ScoringError, match=said):
-        scorer.score(tmp_path / "bench", "slm-ocr", tmp_path / "work")
+        scorer.score(tmp_path / "bench", "avikala", tmp_path / "work")

@@ -4,8 +4,8 @@ and the scorers' environments.
 
 Every figure in the result files is made up, and plainly so: they are not
 results. Without Docker, the weights or a scorer's environment, the tests that
-need one are skipped. With ``SLM_OCR_REQUIRE_SIMULATOR=1``,
-``SLM_OCR_REQUIRE_LAYOUT_MODEL=1`` and ``SLM_OCR_REQUIRE_SCORERS=1``, as in CI,
+need one are skipped. With ``AVIKALA_REQUIRE_SIMULATOR=1``,
+``AVIKALA_REQUIRE_LAYOUT_MODEL=1`` and ``AVIKALA_REQUIRE_SCORERS=1``, as in CI,
 they fail instead. The baseline's tests take the SDK's environment and layout
 model the same way.
 """
@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from avikala.pipeline import models
+from avikala_bench import glmocr_sdk
 from layout_model_support import REQUIRE_LAYOUT_MODEL_VARIABLE
 from runner_support import committed_tree
 from simulator_support import (
@@ -25,10 +27,8 @@ from simulator_support import (
     running_simulator,
     why_docker_is_unavailable,
 )
-from slm_ocr.pipeline import models
-from slm_ocr_bench import glmocr_sdk
 
-REQUIRE_SCORERS_VARIABLE = "SLM_OCR_REQUIRE_SCORERS"
+REQUIRE_SCORERS_VARIABLE = "AVIKALA_REQUIRE_SCORERS"
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -141,7 +141,7 @@ def _run(kind: str) -> dict[str, Any]:
     return {
         "id": "0a1b2c3d",
         "kind": kind,
-        "commands": ["slm-ocr-bench omnidocbench"],
+        "commands": ["avikala-bench omnidocbench"],
         "harness_commit": _COMMIT,
         "started_at": "2027-01-05T10:00:00Z",
         "ended_at": "2027-01-05T11:00:00Z",
@@ -203,7 +203,7 @@ def accuracy_run() -> dict[str, Any]:
         "benchmark": _benchmark(scorer=True),
         "system": {
             "kind": "pipeline",
-            "name": "slm-ocr",
+            "name": "avikala",
             "version": "0.5.0",
             "commit": _COMMIT,
             "shape": "two-stage",

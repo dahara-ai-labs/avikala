@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import readme_assets
 
-from slm_ocr_bench import charts
+from avikala_bench import charts
 
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -283,7 +283,7 @@ def test_check_fails_on_a_broken_link_into_the_repository(
     path: str,
     problem: str,
 ) -> None:
-    link = f"https://github.com/daharalabs/slm-ocr-pipeline/{path}"
+    link = f"https://github.com/daharalabs/avikala/{path}"
     with (repository / document).open("a", encoding="utf-8") as page:
         page.write(f"\n[a link]({link})\n")
     errors = check_errors(capsys)
@@ -643,7 +643,7 @@ def test_check_names_a_result_file_the_generator_refuses(
     repository: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     add_made_up_results(repository)
-    path = "results/olmocr-bench/slm-ocr/2000-01-01-fixture-accuracy.json"
+    path = "results/olmocr-bench/avikala/2000-01-01-fixture-accuracy.json"
     edit(repository / path, '"kind": "modal"', '"kind": "simulator"')
 
     assert f"{path}: its engine is 'simulator'" in check_errors(capsys)

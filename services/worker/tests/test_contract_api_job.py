@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from avikala.result import ElementStatus, Result
+from avikala_worker.parsing import Parsed
 from simulator_support import Simulator
-from slm_ocr.result import ElementStatus, Result
-from slm_ocr_worker.parsing import Parsed
 from test_parse_job_processes import ROOT, TWO_PAGES, environment, parsed
 
 pytestmark = pytest.mark.skipif(
@@ -37,7 +37,7 @@ def test_the_jobs_token_limit_makes_the_watched_document_partial(
     simulator: Simulator,
 ) -> None:
     attempt = parsed(
-        environment(simulator.url, SLM_OCR_MAX_TOKENS=partial_token_limit()),
+        environment(simulator.url, AVIKALA_MAX_TOKENS=partial_token_limit()),
         TWO_PAGES.read_bytes(),
     )
 

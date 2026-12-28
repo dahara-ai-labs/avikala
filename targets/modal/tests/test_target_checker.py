@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_contract.suite.documents import fixture, pdf_of_pages
-from slm_ocr_modal.target.checker import (
+from avikala_contract.suite.documents import fixture, pdf_of_pages
+from avikala_modal.target.checker import (
     Checker,
     NoVerdictError,
     Refusal,
@@ -232,7 +232,7 @@ def test_the_checker_gets_nothing_else_of_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("MODAL_TASK_ID", "ta-1")
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Key: planted")
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", "Modal-Key: planted")
     monkeypatch.setenv("LANG", "C.UTF-8")
 
     refusal = check(stand_in("environment"))
@@ -240,7 +240,7 @@ def test_the_checker_gets_nothing_else_of_the_environment(
     assert refusal is not None
     names = refusal.message.split()
     assert "LANG" in names
-    assert not [name for name in names if name.startswith(("MODAL_", "SLM_OCR_"))]
+    assert not [name for name in names if name.startswith(("MODAL_", "AVIKALA_"))]
 
 
 async def _started(directory: Path, count: int) -> None:

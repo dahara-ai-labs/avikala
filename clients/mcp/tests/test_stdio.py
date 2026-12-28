@@ -1,4 +1,4 @@
-"""``slm-ocr-mcp`` started as an agent starts it, over stdio (C145): each
+"""``avikala-mcp`` started as an agent starts it, over stdio (C145): each
 outcome of a job, the deadline, and what reaches standard output and standard
 error."""
 
@@ -18,18 +18,18 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp_types import CallToolResult
 
+from avikala_contract.outcomes import Outcome
 from mcp_calls import DOCUMENTS, texts
 from mcp_perimeter import Rule, perimeter
 from mcp_targets import environment, memory
-from slm_ocr_contract.outcomes import Outcome
 
 KEY = "canary-gateway-key"
 
 
 def command() -> str:
     """The console script of the environment the tests run in."""
-    found = shutil.which("slm-ocr-mcp", path=str(Path(sys.executable).parent))
-    assert found, "slm-ocr-mcp is not installed: run uv sync"
+    found = shutil.which("avikala-mcp", path=str(Path(sys.executable).parent))
+    assert found, "avikala-mcp is not installed: run uv sync"
     return found
 
 
@@ -213,16 +213,16 @@ def test_standard_output_carries_the_protocol_alone(workspace: Path) -> None:
 @pytest.mark.parametrize(
     ("changed", "variable"),
     [
-        ({"WORKSPACE": "."}, "SLM_OCR_MCP_WORKSPACE"),
-        ({"URL": "http://api.example.com"}, "SLM_OCR_MCP_URL"),
-        ({"URL": "https://api.example.com"}, "SLM_OCR_MCP_AUTH"),
+        ({"WORKSPACE": "."}, "AVIKALA_MCP_WORKSPACE"),
+        ({"URL": "http://api.example.com"}, "AVIKALA_MCP_URL"),
+        ({"URL": "https://api.example.com"}, "AVIKALA_MCP_AUTH"),
     ],
 )
 def test_a_wrong_setting_stops_the_server_with_a_message_naming_it(
     workspace: Path, changed: dict[str, str], variable: str
 ) -> None:
     env = {**environment(str(workspace), "http://127.0.0.1:9")}
-    env |= {f"SLM_OCR_MCP_{name}": value for name, value in changed.items()}
+    env |= {f"AVIKALA_MCP_{name}": value for name, value in changed.items()}
 
     done = subprocess.run(  # noqa: S603 - the package's own script
         [command()],
@@ -236,4 +236,4 @@ def test_a_wrong_setting_stops_the_server_with_a_message_naming_it(
 
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr.startswith(f"slm-ocr-mcp: {variable}")
+    assert done.stderr.startswith(f"avikala-mcp: {variable}")

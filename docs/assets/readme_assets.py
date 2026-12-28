@@ -14,7 +14,7 @@ relative link and image in the README and the other showcase documents
 resolves, anchors included.
 
 It writes and checks the accuracy-versus-cost chart and the benchmark page's
-generated block too, which ``slm_ocr_bench.charts`` draws from the result files
+generated block too, which ``avikala_bench.charts`` draws from the result files
 under ``results/``; that module draws figure 7 as well, once ``showcase.toml``
 switches it to the results.
 
@@ -39,9 +39,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from slm_ocr.pipeline.markdown import to_markdown
-from slm_ocr.result import Result
-from slm_ocr_bench import charts
+from avikala.pipeline.markdown import to_markdown
+from avikala.result import Result
+from avikala_bench import charts
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs" / "assets"
@@ -61,9 +61,7 @@ LINKED_DOCUMENTS = (
 # A file or folder of this repository on GitHub. A page of the docs site links
 # out of docs/ this way, because the built site does not hold the target, so
 # --check resolves such a link in the checkout, as it does a relative one.
-_ON_GITHUB = re.compile(
-    r"https://github\.com/daharalabs/slm-ocr-pipeline/(?:blob|tree)/main/"
-)
+_ON_GITHUB = re.compile(r"https://github\.com/daharalabs/avikala/(?:blob|tree)/main/")
 
 SERIF = "'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif"
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif"
@@ -785,11 +783,11 @@ def hero(sources: Sources, p: Palette) -> Figure:
         p,
         WIDTH,
         440,
-        "slm-ocr-pipeline",
+        "Avikala",
         "A document page is scanned; its regions are found and outlined, and "
         "Markdown and JSON elements come out. Documents in, Markdown and typed "
         "elements out, with small open-weight models.",
-        alt="slm-ocr-pipeline. Documents in, Markdown and typed elements out, with "
+        alt="Avikala. Documents in, Markdown and typed elements out, with "
         f"small open-weight models; one contract, {targets_alt}. An animated page "
         "is scanned, its regions are outlined, and Markdown and JSON come out.",
     )
@@ -798,7 +796,7 @@ def hero(sources: Sources, p: Palette) -> Figure:
         text(
             38,
             160,
-            "slm-ocr-pipeline",
+            "Avikala",
             "serif ink",
             extra='font-size="74" font-weight="600" letter-spacing="-1"',
         ),
@@ -1727,11 +1725,11 @@ def targets(sources: Sources, p: Palette) -> Figure:
             522,
             (
                 "Shared by both, and in place: the contract (milestone 2) and the "
-                "pipeline, slm_ocr (milestone 3). Queueing and scaling differ (ADR 0001)."
+                "pipeline, avikala (milestone 3). Queueing and scaling differ (ADR 0001)."
             )
             if shared == "done"
             else (
-                f"Shared by both: the contract ({contract_words}, M2) and slm_ocr "
+                f"Shared by both: the contract ({contract_words}, M2) and avikala "
                 f"({MILESTONE_WORDS[pipeline_status]}, M3). Queueing and scaling differ."
             ),
             "sans ink",
@@ -2166,7 +2164,7 @@ REPLICATE_STEPS = (
     ("just fetch-models", "layout weights,", "SHA-256 checked", "mono"),
     ("just check", "lint, types, tests,", "Python and Rust", "mono"),
     ("just sim", "the engine simulator,", "in Docker", "mono"),
-    ("slm-ocr parse", "a document to", "Markdown and JSON", "mono"),
+    ("avikala parse", "a document to", "Markdown and JSON", "mono"),
     ("just contract", "the suite against", "any target's URL", "mono"),
 )
 
@@ -2179,7 +2177,7 @@ def replicate(sources: Sources, p: Palette) -> Figure:
         300,
         "Run it yourself",
         "Eight steps: clone the repository; install uv, rustup, just and Docker; "
-        "uv sync; just fetch-models; just check; just sim; slm-ocr parse; just "
+        "uv sync; just fetch-models; just check; just sim; avikala parse; just "
         "contract against any target.",
         alt="Figure 6, run it yourself in eight steps with no GPU: "
         + "; ".join(

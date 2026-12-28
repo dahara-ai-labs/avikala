@@ -10,7 +10,7 @@ import {
   fetchPicture,
   takeKey,
   upload,
-} from "../../src/slm_ocr_app/web/api.js";
+} from "../../src/avikala_app/web/api.js";
 
 /** The parts of a browser tab that `takeKey` uses. */
 function tab(address) {

@@ -18,6 +18,10 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala_bench import baseline_glmocr, cli, olmocrbench, omnidocbench
+from avikala_bench.omnidocbench_scorer import Scorer as OmniDocBenchScorer
+from avikala_bench.pages import RunDirectory
+from avikala_bench.results import BaselineSystem, ResultFile
 from conftest import SCHEMA_PATH
 from engine_server_support import Answer, Asked, EngineServer, engine_server, reads
 from glmocr_support import (
@@ -30,10 +34,6 @@ from glmocr_support import (
 )
 from hub_support import REVISION
 from runner_support import MODAL_ENGINE, MODEL, SIMULATOR_ENGINE, engine_file
-from slm_ocr_bench import baseline_glmocr, cli, olmocrbench, omnidocbench
-from slm_ocr_bench.omnidocbench_scorer import Scorer as OmniDocBenchScorer
-from slm_ocr_bench.pages import RunDirectory
-from slm_ocr_bench.results import BaselineSystem, ResultFile
 from test_olmocrbench import StandInScorer, pinned
 from test_omnidocbench import StandInScorer as StandInOmniDocBench
 
@@ -71,9 +71,9 @@ class Harness:
         return {
             "PATH": os.environ["PATH"],
             "HOME": str(self.tmp_path / "home"),
-            "SLM_OCR_ENGINE_URL": self.engine.base_url,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_ENGINE_HEADERS": f"Modal-Secret: {PROXY_VALUE}",
+            "AVIKALA_ENGINE_URL": self.engine.base_url,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_ENGINE_HEADERS": f"Modal-Secret: {PROXY_VALUE}",
             **more,
         }
 
@@ -95,7 +95,7 @@ class Harness:
         code = baseline_glmocr.run(
             baseline_glmocr.Arguments(
                 engine=engine_file(self.tmp_path, engine),
-                command="slm-ocr-bench baseline-glmocr --benchmark olmocrbench",
+                command="avikala-bench baseline-glmocr --benchmark olmocrbench",
                 runs=self.tmp_path / "runs",
                 **arguments,
             ),
@@ -242,7 +242,7 @@ def test_an_option_of_the_other_benchmark_is_refused(
 @pytest.mark.parametrize(
     ("variable", "value"),
     # A smaller long side renders a page below 200 DPI: A4 needs 2,339 pixels.
-    [("SLM_OCR_DPI", "300"), ("SLM_OCR_MAX_LONG_SIDE", "300")],
+    [("AVIKALA_DPI", "300"), ("AVIKALA_MAX_LONG_SIDE", "300")],
 )
 def test_a_setting_that_asks_for_another_resolution_is_refused(
     harness: Harness, variable: str, value: str
@@ -256,7 +256,7 @@ def test_a_setting_that_asks_for_another_resolution_is_refused(
 
 
 def test_a_setting_that_asks_for_200_dpi_is_taken(harness: Harness) -> None:
-    environ = harness.environ(SLM_OCR_DPI="200", SLM_OCR_MAX_LONG_SIDE="3500")
+    environ = harness.environ(AVIKALA_DPI="200", AVIKALA_MAX_LONG_SIDE="3500")
 
     made = harness.make(environ=environ)
 
@@ -384,7 +384,7 @@ def test_a_run_of_the_baseline_is_scored_again_by_olmocrbenchs_scorer(
     code = olmocrbench.score(
         olmocrbench.ScoreArguments(
             run_id="one",
-            command="slm-ocr-bench score --run-id one",
+            command="avikala-bench score --run-id one",
             dataset=harness.dataset,
             runs=harness.tmp_path / "runs",
         ),
@@ -424,7 +424,7 @@ def test_an_unfinished_run_says_the_command_that_finishes_it(
     code = olmocrbench.score(
         olmocrbench.ScoreArguments(
             run_id="one",
-            command="slm-ocr-bench score --run-id one",
+            command="avikala-bench score --run-id one",
             dataset=harness.dataset,
             runs=harness.tmp_path / "runs",
         ),
@@ -436,7 +436,7 @@ def test_an_unfinished_run_says_the_command_that_finishes_it(
 
     assert code == 1
     assert "2 pages have no final record" in said[0]
-    assert "`slm-ocr-bench baseline-glmocr --benchmark olmocrbench`" in said[0]
+    assert "`avikala-bench baseline-glmocr --benchmark olmocrbench`" in said[0]
 
 
 def test_the_formula_number_diagnostic_is_not_made_of_an_olmocrbench_run(
@@ -449,7 +449,7 @@ def test_the_formula_number_diagnostic_is_not_made_of_an_olmocrbench_run(
     code = baseline_glmocr.diagnose(
         omnidocbench.ScoreArguments(
             run_id="one",
-            command="slm-ocr-bench score --run-id one --unmerged-formula-numbers",
+            command="avikala-bench score --run-id one --unmerged-formula-numbers",
             runs=harness.tmp_path / "runs",
         ),
         environ=harness.environ(),
@@ -501,8 +501,8 @@ def test_the_command_takes_the_benchmark_and_its_categories(
 
 
 def test_a_rendering_setting_that_cannot_be_read_is_said(harness: Harness) -> None:
-    made = harness.make(environ=harness.environ(SLM_OCR_DPI="sharp"))
+    made = harness.make(environ=harness.environ(AVIKALA_DPI="sharp"))
 
     assert made.code == 1
-    assert "SLM_OCR_DPI" in made.said
+    assert "AVIKALA_DPI" in made.said
     assert harness.sdk.runs == []

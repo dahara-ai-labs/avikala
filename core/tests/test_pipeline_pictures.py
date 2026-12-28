@@ -11,11 +11,11 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
+from avikala.pipeline.layout import LabelMapping, LayoutConfig, Region
+from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
+from avikala.pipeline.recognition import RecognitionConfig, RecognitionKind
+from avikala.result import ElementType
 from pipeline_support import StandInLayout, completion, pipeline_config
-from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
-from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
-from slm_ocr.pipeline.recognition import RecognitionConfig, RecognitionKind
-from slm_ocr.result import ElementType
 
 pytestmark = pytest.mark.anyio
 

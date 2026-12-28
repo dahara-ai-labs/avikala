@@ -144,7 +144,7 @@ def documents() -> dict[str, bytes]:
         # tools write when asked only to restrict printing or copying.
         "encrypted-owner-only.pdf": pdf(
             user_password="",
-            owner_password="slm-ocr",  # noqa: S106
+            owner_password="avikala",  # noqa: S106
             algorithm="AES-256",
         ),
         # Not of an accepted type: no accepted signature at offset 0.
@@ -154,7 +154,7 @@ def documents() -> dict[str, bytes]:
         "truncated.png": png[: len(png) // 2],
         "truncated.jpg": jpeg[: len(jpeg) // 2],
         "no-structure.pdf": b"%PDF-1.7\nThe signature of a PDF, and no more.\n%%EOF\n",
-        "encrypted.pdf": pdf(user_password="slm-ocr"),  # noqa: S106
+        "encrypted.pdf": pdf(user_password="avikala"),  # noqa: S106
     }
 
 

@@ -7,8 +7,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from simulator_support import MODEL, Simulator
-from slm_ocr.engine import (
+from avikala.engine import (
     Completion,
     EngineClient,
     EngineRejectedError,
@@ -18,6 +17,7 @@ from slm_ocr.engine import (
     RetryPolicy,
     Timeouts,
 )
+from simulator_support import MODEL, Simulator
 
 pytestmark = pytest.mark.anyio
 

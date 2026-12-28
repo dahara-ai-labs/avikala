@@ -1,7 +1,7 @@
 # On every pull request and every push to main, and on demand, runs the two
 # halves of `just check`, one job per language but the worker's tests in a job
 # of their own and the MCP tool's in one that runs on Linux and Windows and
-# another on macOS, an install of `slm-ocr` from the commit on Linux and macOS
+# another on macOS, an install of `avikala` from the commit on Linux and macOS
 # that reads a page (scripts/install_smoke.py), the app's checks of its browser
 # code and its tests in a browser in one,
 # `just hooks` and `just docs-build` in another, the worker's
@@ -139,14 +139,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -157,7 +157,7 @@ jobs:
         if: matrix.shard == 'core' && github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights.outputs.cache-primary-key }}
 
       - name: just lint-python typecheck
@@ -169,13 +169,13 @@ jobs:
       - name: just test-python
         env:
           # Fail, rather than skip, if the simulator cannot be started,
-          SLM_OCR_REQUIRE_SIMULATOR: "1"
+          AVIKALA_REQUIRE_SIMULATOR: "1"
           # or Valkey, which the stand-in worker's tests need.
-          SLM_OCR_REQUIRE_VALKEY: "1"
+          AVIKALA_REQUIRE_VALKEY: "1"
           # And if the layout model's weights are not there.
-          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+          AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
           # And if kubectl, which renders the deploy/ overlays, is not there.
-          SLM_OCR_REQUIRE_KUBECTL: "1"
+          AVIKALA_REQUIRE_KUBECTL: "1"
           # List every test, so the log shows that the simulator tests and the
           # layout model tests ran, and pick this shard's.
           PYTEST_ADDOPTS: --verbose ${{ matrix.select }}
@@ -254,14 +254,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -273,11 +273,11 @@ jobs:
       - name: just test-worker
         env:
           # Fail, rather than skip, if Valkey cannot be started,
-          SLM_OCR_REQUIRE_VALKEY: "1"
+          AVIKALA_REQUIRE_VALKEY: "1"
           # or the simulator, which the parse process's tests need.
-          SLM_OCR_REQUIRE_SIMULATOR: "1"
+          AVIKALA_REQUIRE_SIMULATOR: "1"
           # And if the layout model's weights are not there.
-          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+          AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
           # List every test, so the log shows what ran.
           PYTEST_ADDOPTS: --verbose
         run: just test-worker
@@ -353,7 +353,7 @@ jobs:
         run: just test-mcp
 
   # The install line of the README, from this commit, with nothing of the
-  # checkout's environment: then the installed `slm-ocr` sets up and reads a page
+  # checkout's environment: then the installed `avikala` sets up and reads a page
   # with a stand-in engine (scripts/install_smoke.py). No recogniser is loaded
   # and no engine downloaded.
   install:
@@ -376,7 +376,7 @@ jobs:
           enable-cache: true
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install slm-ocr from this commit, in an empty folder
+      - name: Install avikala from this commit, in an empty folder
         run: |
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
@@ -387,22 +387,22 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$("$UV_TOOL_DIR/slm-ocr/bin/python" -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$("$UV_TOOL_DIR/avikala/bin/python" -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
-      - name: Read a page with the installed slm-ocr
+      - name: Read a page with the installed avikala
         env:
           ORT_DISABLE_TELEMETRY: "1"
         run: |
           cd "$RUNNER_TEMP/empty"
-          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/slm-ocr/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
+          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/avikala/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
 
   # The same job on macOS, apart, as `mcp-macos` is: a pull request that cannot
   # affect the install waits for no macOS runner, and `ci-ok` sees it skipped.
@@ -429,7 +429,7 @@ jobs:
           enable-cache: true
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install slm-ocr from this commit, in an empty folder
+      - name: Install avikala from this commit, in an empty folder
         run: |
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
@@ -440,28 +440,28 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$("$UV_TOOL_DIR/slm-ocr/bin/python" -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$("$UV_TOOL_DIR/avikala/bin/python" -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
-      - name: Read a page with the installed slm-ocr
+      - name: Read a page with the installed avikala
         env:
           ORT_DISABLE_TELEMETRY: "1"
         run: |
           cd "$RUNNER_TEMP/empty"
-          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/slm-ocr/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
+          PATH="$UV_TOOL_BIN_DIR:$PATH" "$UV_TOOL_DIR/avikala/bin/python" "$GITHUB_WORKSPACE/scripts/install_smoke.py"
 
       - name: Save the layout model's weights
         if: github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights.outputs.cache-primary-key }}
 
   # The app: the types, format, lint and Node's tests of its browser code, and
@@ -489,9 +489,9 @@ jobs:
         part: ${{ fromJSON(github.event_name == 'pull_request' && '["outside","chromium"]' || '["outside","chromium","webkit","firefox"]') }}
     env:
       # The part outside the browser needs one too, for the loopback step.
-      SLM_OCR_APP_BROWSERS: ${{ matrix.part == 'outside' && 'chromium' || matrix.part }}
+      AVIKALA_APP_BROWSERS: ${{ matrix.part == 'outside' && 'chromium' || matrix.part }}
       # Fail, rather than skip, if a browser is not there.
-      SLM_OCR_REQUIRE_BROWSERS: "1"
+      AVIKALA_REQUIRE_BROWSERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -528,14 +528,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -549,13 +549,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: app-browsers-${{ runner.os }}-${{ env.SLM_OCR_APP_BROWSERS }}-${{ hashFiles('uv.lock') }}
+          key: app-browsers-${{ runner.os }}-${{ env.AVIKALA_APP_BROWSERS }}-${{ hashFiles('uv.lock') }}
 
       # With the system's libraries each browser needs.
       - name: just app-browsers
         id: installed
         run: |
-          read -ra browsers <<< "$SLM_OCR_APP_BROWSERS"
+          read -ra browsers <<< "$AVIKALA_APP_BROWSERS"
           just app-browsers --with-deps "${browsers[@]}"
 
       - name: Save the browsers
@@ -571,14 +571,14 @@ jobs:
         env:
           # List every test, so the log shows what ran, and why any was skipped.
           PYTEST_ADDOPTS: --verbose --durations=10
-          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+          AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
         run: just test-app-outside
 
       - name: just test-app-browsers
         if: matrix.part != 'outside'
         env:
           PYTEST_ADDOPTS: --verbose --durations=10
-          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+          AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
         run: just test-app-browsers
 
       # Ubuntu's AppArmor rule refuses a user a namespace of their own unless it
@@ -641,20 +641,20 @@ jobs:
       - name: just check-rust
         env:
           # Fail, rather than skip, if Valkey cannot be started,
-          SLM_OCR_REQUIRE_VALKEY: "1"
+          AVIKALA_REQUIRE_VALKEY: "1"
           # or if the checker is not there.
-          SLM_OCR_REQUIRE_CHECKER: "1"
+          AVIKALA_REQUIRE_CHECKER: "1"
           # Also measure as many checks at once as the runner has CPUs.
-          SLM_OCR_MEASURE_AT_ONCE: "1"
+          AVIKALA_MEASURE_AT_ONCE: "1"
         run: just check-rust
 
       # The API process parses no document: the checker does, in a process of
       # its own. So no document parser may come into its dependency tree.
       - name: Check that the API links no document parser
         run: |
-          tree=$(cargo tree --locked --package slm-ocr-api --edges normal --prefix none)
+          tree=$(cargo tree --locked --package avikala-api --edges normal --prefix none)
           if grep -E '^(pdfium-render|image|zune-jpeg|lopdf) ' <<< "$tree"; then
-            echo "::error::slm-ocr-api depends on a document parser"
+            echo "::error::avikala-api depends on a document parser"
             exit 1
           fi
 
@@ -746,14 +746,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -762,8 +762,8 @@ jobs:
 
       - name: just parse-limits
         env:
-          SLM_OCR_REQUIRE_SIMULATOR: "1"
-          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
+          AVIKALA_REQUIRE_SIMULATOR: "1"
+          AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
           PYTEST_ADDOPTS: --verbose
         run: just parse-limits
 
@@ -824,14 +824,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -843,14 +843,14 @@ jobs:
       - name: Name the SDK's weights cache after the revision and the checksums
         id: sdk-weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr_bench.glmocr_sdk import LAYOUT; print("-".join([LAYOUT.revision, *(file.sha256[:16] for file in LAYOUT.files)]))')
+          name=$(uv run --locked python -c 'from avikala_bench.glmocr_sdk import LAYOUT; print("-".join([LAYOUT.revision, *(file.sha256[:16] for file in LAYOUT.files)]))')
           echo "key=glmocr-layout-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the SDK's layout model
         id: sdk-weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models/PP-DocLayoutV3_safetensors
+          path: ~/.cache/avikala/models/PP-DocLayoutV3_safetensors
           key: ${{ steps.sdk-weights-key.outputs.key }}
 
       - name: just bench-fetch glmocr-layout
@@ -861,7 +861,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.sdk-weights.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models/PP-DocLayoutV3_safetensors
+          path: ~/.cache/avikala/models/PP-DocLayoutV3_safetensors
           key: ${{ steps.sdk-weights.outputs.cache-primary-key }}
 
       - name: just test-scorers
@@ -869,9 +869,9 @@ jobs:
           # Fail, rather than skip, if the simulator cannot be started, the
           # layout model's weights are not there or a scorer's environment is
           # not installed.
-          SLM_OCR_REQUIRE_SIMULATOR: "1"
-          SLM_OCR_REQUIRE_LAYOUT_MODEL: "1"
-          SLM_OCR_REQUIRE_SCORERS: "1"
+          AVIKALA_REQUIRE_SIMULATOR: "1"
+          AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
+          AVIKALA_REQUIRE_SCORERS: "1"
           PYTEST_ADDOPTS: --verbose
         run: just test-scorers
 
@@ -999,20 +999,20 @@ jobs:
         run: uv sync --locked
 
       - name: Build the API in release mode
-        run: cargo build --release --locked --package slm-ocr-api
+        run: cargo build --release --locked --package avikala-api
 
       # The Python job's cache of the weights, which it alone saves.
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -1027,7 +1027,7 @@ jobs:
       # 8 GiB, 1,638 MiB. It is a limit, not memory set aside.
       - name: Start Valkey and the simulator
         env:
-          SLM_OCR_VALKEY_MAXMEMORY: 8gb
+          AVIKALA_VALKEY_MAXMEMORY: 8gb
         run: |
           docker compose --profile valkey up --detach valkey simulator
           for _ in $(seq 60); do
@@ -1048,7 +1048,7 @@ jobs:
       # in place of minutes of layout detection; parsing it is parse-limits'.
       - name: Start the API and the worker, twice for each outcome
         env:
-          API_CHECKER: ${{ github.workspace }}/.venv/bin/slm-ocr-check-document
+          API_CHECKER: ${{ github.workspace }}/.venv/bin/avikala-check-document
           # Above the jobs the suite and Schemathesis leave unfinished; the
           # memory arithmetic is above.
           API_MAX_UNFINISHED: "100"
@@ -1056,7 +1056,7 @@ jobs:
           # The result size the memory arithmetic above rests on, set here so
           # that the recipe's default is not what holds this job's bound.
           WORKER_MAX_RESULT_BYTES: "2097152"
-          SLM_OCR_MAX_PAGES: "10"
+          AVIKALA_MAX_PAGES: "10"
           # Far above the longest attempt on this runner, about 8.5 s (pull
           # request #121).
           WORKER_JOB_TIMEOUT: "120"
@@ -1066,12 +1066,12 @@ jobs:
             url="redis://127.0.0.1:16379/$database"
             API_LISTEN_ADDR="127.0.0.1:1810$database" API_REDIS_URL="$url" \
               API_METRICS_ADDR="127.0.0.1:1830$database" \
-              target/release/slm-ocr-api > "$RUNNER_TEMP/api-$database-$outcome.log" 2>&1 &
+              target/release/avikala-api > "$RUNNER_TEMP/api-$database-$outcome.log" 2>&1 &
             settings=()
             case $outcome in
-              partial) settings=("SLM_OCR_MAX_TOKENS=$PARTIAL_MAX_TOKENS") ;;
+              partial) settings=("AVIKALA_MAX_TOKENS=$PARTIAL_MAX_TOKENS") ;;
               # Every recognition request answers 500, which is not retried.
-              failed) settings=("SLM_OCR_ENGINE_HEADERS=X-Return-Error: 500") ;;
+              failed) settings=("AVIKALA_ENGINE_HEADERS=X-Return-Error: 500") ;;
             esac
             env "WORKER_REDIS_URL=$url" "WORKER_LISTEN_ADDR=127.0.0.1:1820$database" \
               "${settings[@]}" just worker > "$RUNNER_TEMP/worker-$database-$outcome.log" 2>&1 &
@@ -1085,7 +1085,7 @@ jobs:
           for database in 1 2 3 4 5 6; do
             for _ in $(seq 180); do
               consumers=$(docker compose --profile valkey exec -T valkey \
-                valkey-cli -n "$database" xinfo consumers slm-ocr:jobs workers)
+                valkey-cli -n "$database" xinfo consumers avikala:jobs workers)
               if grep -q '^name$' <<< "$consumers"; then
                 continue 2
               fi
@@ -1098,7 +1098,7 @@ jobs:
           # (docs/api.md, Metrics).
           for database in 1 2 3 4 5 6; do
             curl --silent --show-error --fail "http://127.0.0.1:1830$database/metrics" |
-              grep -x 'slm_ocr_api_job_store_up 1'
+              grep -x 'avikala_api_job_store_up 1'
           done
           # And each listens on its own address and is ready (docs/worker.md).
           for database in 1 2 3 4 5 6; do
@@ -1182,9 +1182,9 @@ jobs:
               case $status in succeeded | partial | failed) break ;; esac
               sleep 2
             done
-            left=$(valkey "$database" xlen slm-ocr:jobs)
+            left=$(valkey "$database" xlen avikala:jobs)
             # sed reads the whole answer: head would close the pipe on it.
-            pending=$(valkey "$database" xpending slm-ocr:jobs workers | sed -n 1p)
+            pending=$(valkey "$database" xpending avikala:jobs workers | sed -n 1p)
             echo "the two-page job of outcome $outcome ended $status;" \
               "$left entries left, $pending pending"
             if [ "$status" != "$outcome" ] || [ "$left" != 0 ] || [ "$pending" != 0 ]; then
@@ -1214,7 +1214,7 @@ jobs:
       PYTHONUNBUFFERED: "1"
       # The most pages a PDF may have, for the application and for its parse
       # alike. The suite submits a PDF of as many blank pages, so it is low.
-      SLM_OCR_TARGET_PAGE_LIMIT: "10"
+      AVIKALA_TARGET_PAGE_LIMIT: "10"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1238,14 +1238,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -1277,9 +1277,9 @@ jobs:
               --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port/"
           }
           stop() {
-            pkill -TERM -f "slm_ocr_modal.target.local --port $port"
+            pkill -TERM -f "avikala_modal.target.local --port $port"
             for _ in $(seq 60); do
-              pgrep -f "slm_ocr_modal.target.local --port $port" > /dev/null || return 0
+              pgrep -f "avikala_modal.target.local --port $port" > /dev/null || return 0
               sleep 1
             done
             echo "::error::the application on port $port did not stop"
@@ -1289,14 +1289,14 @@ jobs:
             outcome=${instance%:*} port=${instance#*:}
             settings=()
             case $outcome in
-              partial) settings=("SLM_OCR_MAX_TOKENS=2500") ;;
+              partial) settings=("AVIKALA_MAX_TOKENS=2500") ;;
               # Every recognition request answers 500, which is not retried.
-              failed) settings=("SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS=X-Return-Error: 500") ;;
+              failed) settings=("AVIKALA_TARGET_EXTRA_ENGINE_HEADERS=X-Return-Error: 500") ;;
             esac
             echo "== just contract, expecting $outcome"
             serve contract
             just contract "http://127.0.0.1:$port" --expect-outcome "$outcome" \
-              --poll-interval 0.2 --require-unfinished --page-limit "$SLM_OCR_TARGET_PAGE_LIMIT"
+              --poll-interval 0.2 --require-unfinished --page-limit "$AVIKALA_TARGET_PAGE_LIMIT"
             stop
             echo "== just schemathesis, outcome $outcome"
             serve schemathesis
@@ -1408,14 +1408,14 @@ jobs:
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
-          name=$(uv run --locked python -c 'from slm_ocr.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
+          name=$(uv run --locked python -c 'from avikala.pipeline import models; print("-".join([models.LAYOUT_REVISION, *(file.sha256 for file in models.LAYOUT_FILES)]))')
           echo "key=layout-model-$name" >> "$GITHUB_OUTPUT"
 
       - name: Restore the layout model's weights
         id: weights
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/slm-ocr/models
+          path: ~/.cache/avikala/models
           key: ${{ steps.weights-key.outputs.key }}
 
       - name: just fetch-models
@@ -1454,7 +1454,7 @@ jobs:
             select: test_kind_exit or test_kind_scaling or test_kind_monitoring or test_kind_mcp
     env:
       # The job makes its cluster, so a test that needs a fresh one must run.
-      SLM_OCR_REQUIRE_FRESH_CLUSTER: "1"
+      AVIKALA_REQUIRE_FRESH_CLUSTER: "1"
       # List every test, show what the passing ones print, and run this shard's.
       PYTEST_ADDOPTS: >-
         --verbose -rP -k "${{ matrix.select }}"
@@ -1515,12 +1515,12 @@ jobs:
       - name: Show the cluster's pods, events and logs
         if: failure()
         run: |
-          export KUBECONFIG="$HOME/.cache/slm-ocr/kind/slm-ocr.kubeconfig"
-          kubectl="$(ls "$HOME"/.cache/slm-ocr/tools/kubectl-*)"
+          export KUBECONFIG="$HOME/.cache/avikala/kind/avikala.kubeconfig"
+          kubectl="$(ls "$HOME"/.cache/avikala/tools/kubectl-*)"
           "$kubectl" get nodes -o wide
           "$kubectl" get pods --all-namespaces -o wide
-          "$kubectl" get scaledobjects,hpa --namespace slm-ocr -o wide
-          "$kubectl" describe scaledobjects --namespace slm-ocr
+          "$kubectl" get scaledobjects,hpa --namespace avikala -o wide
+          "$kubectl" describe scaledobjects --namespace avikala
           "$kubectl" get servicemonitors,podmonitors --all-namespaces
           "$kubectl" get events --all-namespaces --sort-by=.lastTimestamp
           for pod in $("$kubectl" get pods --all-namespaces \
@@ -1560,8 +1560,8 @@ jobs:
             deploy/kubernetes/base/valkey.yaml
             deploy/kubernetes/overlays/kind/size.conf
             deploy/kubernetes/overlays/kind/valkey-size.yaml
-            deploy/slm_kube/measure.py
-            deploy/slm_kube/scaling.py
+            deploy/avikala_kube/measure.py
+            deploy/avikala_kube/scaling.py
         run: |
           read -ra watched <<< "$MEASURED"
           if [ "$EVENT" = workflow_dispatch ] ||
@@ -1631,12 +1631,12 @@ jobs:
       - name: Show the cluster's pods, events and logs
         if: failure() && steps.measure.outputs.run == 'true'
         run: |
-          export KUBECONFIG="$HOME/.cache/slm-ocr/kind/slm-ocr.kubeconfig"
-          kubectl="$(ls "$HOME"/.cache/slm-ocr/tools/kubectl-*)"
+          export KUBECONFIG="$HOME/.cache/avikala/kind/avikala.kubeconfig"
+          kubectl="$(ls "$HOME"/.cache/avikala/tools/kubectl-*)"
           "$kubectl" get nodes -o wide
           "$kubectl" get pods --all-namespaces -o wide
-          "$kubectl" get scaledobjects,hpa --namespace slm-ocr -o wide
-          "$kubectl" describe scaledobjects --namespace slm-ocr
+          "$kubectl" get scaledobjects,hpa --namespace avikala -o wide
+          "$kubectl" describe scaledobjects --namespace avikala
           "$kubectl" get servicemonitors,podmonitors --all-namespaces
           "$kubectl" get events --all-namespaces --sort-by=.lastTimestamp
           for pod in $("$kubectl" get pods --all-namespaces \
@@ -1711,8 +1711,8 @@ jobs:
       - name: Show the cluster's pods, events and logs
         if: failure()
         run: |
-          export KUBECONFIG="$HOME/.cache/slm-ocr/kind/slm-ocr.kubeconfig"
-          kubectl="$(ls "$HOME"/.cache/slm-ocr/tools/kubectl-*)"
+          export KUBECONFIG="$HOME/.cache/avikala/kind/avikala.kubeconfig"
+          kubectl="$(ls "$HOME"/.cache/avikala/tools/kubectl-*)"
           "$kubectl" get nodes -o wide
           "$kubectl" get pods --all-namespaces -o wide
           "$kubectl" get gateways,httproutes --all-namespaces -o yaml

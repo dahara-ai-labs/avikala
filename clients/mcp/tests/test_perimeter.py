@@ -22,13 +22,13 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from mcp import Client
 from mcp_types import CallToolResult
 
+from avikala_contract.memory.app import create_app
+from avikala_mcp.server import build_server
+from avikala_mcp.settings import load_settings
+from avikala_mcp.target import Limits, Pacing
 from mcp_calls import DOCUMENTS, FAST, Called, call, texts
 from mcp_perimeter import Perimeter, Rule, perimeter
 from mcp_targets import Memory, environment, memory, serving
-from slm_ocr_contract.memory.app import create_app
-from slm_ocr_mcp.server import build_server
-from slm_ocr_mcp.settings import load_settings
-from slm_ocr_mcp.target import Limits, Pacing
 
 KEY = "canary-gateway-key"
 MODAL_KEY = "canary-modal-id"
@@ -131,7 +131,7 @@ def test_a_refused_credential_is_an_error_that_names_the_perimeter(
 
     assert error(result) == (
         "The target's perimeter refused the credentials (401). Check "
-        "SLM_OCR_MCP_AUTH and the credential it sends. No job was made."
+        "AVIKALA_MCP_AUTH and the credential it sends. No job was made."
     )
     assert len(gateway.requests) == 1
     assert target.jobs == 0
@@ -247,11 +247,11 @@ def test_a_503_until_the_deadline_says_that_no_job_was_made(
         (
             Rule("POST", status=401),
             "The target's perimeter refused the credentials (401). Check "
-            "SLM_OCR_MCP_AUTH and the credential it sends. No job was made.",
+            "AVIKALA_MCP_AUTH and the credential it sends. No job was made.",
         ),
         (
             Rule("POST", status=404),
-            "The submission was answered 404: SLM_OCR_MCP_URL may not be the "
+            "The submission was answered 404: AVIKALA_MCP_URL may not be the "
             "target's base URL.",
         ),
     ],
@@ -363,7 +363,7 @@ def test_a_submission_answered_a_byte_at_a_time_is_given_up(
         (
             404,
             {},
-            "The submission was answered 404: SLM_OCR_MCP_URL may not be the "
+            "The submission was answered 404: AVIKALA_MCP_URL may not be the "
             "target's base URL.",
         ),
     ],
@@ -476,12 +476,12 @@ def test_reads_that_fail_until_the_deadline_give_the_job_id(
         (
             Rule("GET", status=401),
             "The target's perimeter refused the credentials (401). Check "
-            "SLM_OCR_MCP_AUTH and the credential it sends. Job {job} was made.",
+            "AVIKALA_MCP_AUTH and the credential it sends. Job {job} was made.",
         ),
         (
             Rule("GET", status=403),
             "The target's perimeter refused the credentials (403). Check "
-            "SLM_OCR_MCP_AUTH and the credential it sends. Job {job} was made.",
+            "AVIKALA_MCP_AUTH and the credential it sends. Job {job} was made.",
         ),
         (
             Rule("GET", status=500, body={"code": "internal_error"}),
@@ -829,7 +829,7 @@ def test_a_private_certificate_authority_is_trusted_only_when_named(
 
     assert error(refused) == (
         "The target's certificate could not be verified. For a private certificate "
-        "authority, set SLM_OCR_MCP_CA_FILE."
+        "authority, set AVIKALA_MCP_CA_FILE."
     )
     assert not result.is_error
 

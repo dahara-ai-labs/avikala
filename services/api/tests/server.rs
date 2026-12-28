@@ -29,7 +29,7 @@ fn stand_in(name: &str) -> String {
 /// that accepts anything, so that the tests of the process do not need
 /// the Python one. Elsewhere it is the one on `PATH`.
 fn command(vars: &[(&str, &str)]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_slm-ocr-api"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_avikala-api"));
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("API_") {
             command.env_remove(name);
@@ -240,7 +240,7 @@ async fn groups(valkey: &Valkey) -> Vec<String> {
     let reply: StreamInfoGroupsReply = valkey
         .connection()
         .await
-        .xinfo_groups("slm-ocr:jobs")
+        .xinfo_groups("avikala:jobs")
         .await
         .unwrap();
     reply.groups.into_iter().map(|group| group.name).collect()
@@ -252,7 +252,7 @@ async fn delivered(valkey: &Valkey) -> Vec<String> {
         .connection()
         .await
         .xread_options(
-            &["slm-ocr:jobs"],
+            &["avikala:jobs"],
             &[">"],
             &StreamReadOptions::default().group("workers", "test"),
         )
@@ -270,7 +270,7 @@ async fn add_entry(valkey: &Valkey, job_id: &str) {
     let _: String = valkey
         .connection()
         .await
-        .xadd("slm-ocr:jobs", "*", &[("job_id", job_id)])
+        .xadd("avikala:jobs", "*", &[("job_id", job_id)])
         .await
         .unwrap();
 }
@@ -610,7 +610,7 @@ fn the_api_s_port_does_not_serve_the_metrics() {
     assert_eq!(api.get("/metrics").0, 404);
     let (status, metrics) = get(api.metrics, "/metrics");
     assert_eq!(status, 200);
-    assert!(metrics.contains("slm_ocr_api_job_store_up 0"), "{metrics}");
+    assert!(metrics.contains("avikala_api_job_store_up 0"), "{metrics}");
 }
 
 /// The status and body of the answer to a submission.
@@ -640,7 +640,7 @@ fn the_metrics_are_served_until_the_api_has_drained() {
 
     assert_eq!(status, 200);
     assert!(
-        metrics.contains("slm_ocr_api_submissions_in_progress 1\n"),
+        metrics.contains("avikala_api_submissions_in_progress 1\n"),
         "{metrics}"
     );
     assert_eq!(api.exit_status(Duration::from_secs(10)).code(), Some(0));
@@ -677,7 +677,7 @@ fn the_api_starts_with_the_project_s_checker() {
     let url = format!("redis://127.0.0.1:{}", support::free_port());
 
     // The default, found on `PATH`.
-    let api = Api::start_with(&url, &[("API_CHECKER", "slm-ocr-check-document")]);
+    let api = Api::start_with(&url, &[("API_CHECKER", "avikala-check-document")]);
 
     assert_eq!(api.get("/healthz").0, 200);
 }
@@ -766,7 +766,7 @@ async fn a_client_that_disconnects_during_a_check_ends_the_checker() {
     let entries: usize = valkey
         .connection()
         .await
-        .xlen("slm-ocr:jobs")
+        .xlen("avikala:jobs")
         .await
         .unwrap();
     assert_eq!(entries, 1);

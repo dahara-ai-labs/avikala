@@ -5,7 +5,7 @@
 
 ``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
 ``false``, whether the jobs on kind (``kind``), the MCP tool's job on macOS
-(``mcp``), the job that installs ``slm-ocr`` on macOS (``install``), the app's
+(``mcp``), the job that installs ``avikala`` on macOS (``install``), the app's
 job in a browser (``app``), ``contract-api`` (``api``) and ``parse-limits``
 (``limits``) have anything to test. On ``main``, by hand, on anything but a pull
 request and on a pull request into another branch than ``main`` (``BASE``) they
@@ -166,7 +166,7 @@ MCP_DEPENDENCIES = (
     # does its own way. The rest of the pipeline is left to the tool's job on
     # Linux and Windows, which runs on every change, so that a change to it
     # waits for no macOS runner.
-    "core/src/slm_ocr/local/",
+    "core/src/avikala/local/",
     # The plugin that those settings load into every run of pytest.
     "core/tests/onnx_runtime_off.py",
     # The in-memory implementation that the tests run against, and the documents
@@ -196,7 +196,7 @@ MCP_UNRELATED = (
     "deploy/",
 )
 
-# What the job that installs `slm-ocr` on macOS reads or runs: `uv tool install`
+# What the job that installs `avikala` on macOS reads or runs: `uv tool install`
 # of core/ from the commit, then scripts/install_smoke.py.
 INSTALL_DEPENDENCIES = (
     # The job itself, and this decision.

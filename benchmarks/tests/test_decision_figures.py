@@ -3,7 +3,7 @@ figures are worked out by hand."""
 
 import pytest
 
-from slm_ocr_bench.decisions import figures
+from avikala_bench.decisions import figures
 
 # Four answers of two options, one a group: three right, one confidently wrong.
 RIGHT = [True, True, True, False]

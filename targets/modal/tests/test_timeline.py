@@ -18,8 +18,8 @@ from pathlib import Path
 import modal
 import pytest
 
-from slm_ocr_modal import engines, timeline
-from slm_ocr_modal.weights import MARKER, WeightsError
+from avikala_modal import engines, timeline
+from avikala_modal.weights import MARKER, WeightsError
 
 ENGINE = engines.VLLM_GLM_OCR
 STAND_IN = Path(__file__).with_name("stand_in_engine.py")
@@ -344,7 +344,7 @@ def test_the_points_go_to_the_dict_under_the_engines_name(
     record = timeline.dict_record(ENGINE.name)
     record({"container_started": "2026-12-26T10:00:00Z"})
 
-    assert asked == [("slm-ocr-cold-start", True)]
+    assert asked == [("avikala-cold-start", True)]
     assert stored == {
         "vllm-glm-ocr": {
             "container": "ta-1",

@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
+from avikala_kube import DASHBOARDS, dashboards, scaling
 from kind_jobs import api_client, drained, finished_job, four_pages, submit
 from kind_support import (
     IN,
@@ -28,7 +29,6 @@ from kind_support import (
     scale,
     wait_until,
 )
-from slm_kube import DASHBOARDS, dashboards, scaling
 
 pytestmark = pytest.mark.kubernetes
 
@@ -79,7 +79,7 @@ def test_prometheus_scrapes_every_pod_of_the_stack_and_kedas_operator(
         def all_up() -> bool | None:
             up = {
                 (s["metric"]["job"], s["metric"]["pod"]): s["value"][1]
-                for s in metrics.query('up{namespace="slm-ocr"}')
+                for s in metrics.query('up{namespace="avikala"}')
             }
             if set(up) != expected or set(up.values()) != {"1"}:
                 print(f"up: {up}")
@@ -95,7 +95,7 @@ def test_prometheus_scrapes_every_pod_of_the_stack_and_kedas_operator(
     # deletes them, so they come back with the next poll after it.
     wait_until(
         "KEDA's series of the stack",
-        lambda: metrics.query('keda_scaler_active{namespace="slm-ocr"}') or None,
+        lambda: metrics.query('keda_scaler_active{namespace="avikala"}') or None,
         60,
     )
 

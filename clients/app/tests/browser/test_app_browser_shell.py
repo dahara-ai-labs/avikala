@@ -8,11 +8,11 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import expect
 
+from avikala.local import engine as local_engine
+from avikala.local.engine import Local
+from avikala.pipeline import models
+from avikala_app.engine import EngineAddress
 from browser.conftest import RESULTS, Open, Tab
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local.engine import Local
-from slm_ocr.pipeline import models
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
     Running,
@@ -294,11 +294,11 @@ def test_the_command_to_set_up_an_engine_can_be_copied(
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
     with running(EngineAddress(nothing_listens())) as app:
         _open(tab, app)
-        expect(tab.page.get_by_text("uv run slm-ocr setup", exact=True)).to_be_visible()
+        expect(tab.page.get_by_text("uv run avikala setup", exact=True)).to_be_visible()
         expect(tab.page.get_by_text(f"about {size / 1e9:.1f} GB")).to_be_visible()
         tab.page.get_by_role("button", name="Copy").click()
         expect(tab.page.get_by_role("button", name="Copied")).to_be_visible()
 
         copied = tab.page.evaluate("navigator.clipboard.readText()")
 
-    assert copied == "uv run slm-ocr setup"
+    assert copied == "uv run avikala setup"

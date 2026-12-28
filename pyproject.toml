@@ -36,7 +36,7 @@ dev = [
   "schemathesis>=4.36.5",
   "shellcheck-py>=0.12.0.1",
   "types-pyyaml>=6.0.12",
-  # slm-ocr's `excel` extra, for the tests of the export.
+  # avikala's `excel` extra, for the tests of the export.
   "xlsxwriter>=3.3.7",
   # For the tests that build the docs site.
   { include-group = "docs" },
@@ -101,7 +101,7 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 # pytest asserts are how tests state their expectations.
 "**/tests/**" = ["S101"]
-"contract-suite/src/slm_ocr_contract/suite/**" = ["S101"]
+"contract-suite/src/avikala_contract/suite/**" = ["S101"]
 # The README figure generator is mostly SVG markup in f-strings, which reads
 # better whole than split to fit 88 columns.
 "docs/assets/readme_assets.py" = ["E501"]
@@ -125,7 +125,7 @@ include = [
   "docs/assets",
   "deploy",
 ]
-# Resolve slm_ocr from the project environment even when pyright is started
+# Resolve avikala from the project environment even when pyright is started
 # outside `uv run`, for example by an editor.
 venvPath = "."
 venv = ".venv"
@@ -203,20 +203,20 @@ filterwarnings = ["error"]
 [tool.coverage.run]
 branch = true
 source = [
-  "slm_ocr",
-  "slm_ocr_app",
-  "slm_ocr_bench",
-  "slm_ocr_contract",
-  "slm_ocr_mcp",
-  "slm_ocr_modal",
-  "slm_ocr_worker",
+  "avikala",
+  "avikala_app",
+  "avikala_bench",
+  "avikala_contract",
+  "avikala_mcp",
+  "avikala_modal",
+  "avikala_worker",
 ]
 # The contract suite runs only against a target, under `just contract`.
 omit = [
-  "*/slm_ocr_contract/suite/test_*.py",
-  "*/slm_ocr_contract/suite/conftest.py",
+  "*/avikala_contract/suite/test_*.py",
+  "*/avikala_contract/suite/conftest.py",
   # The MCP tool's opener for the other system (clients/mcp/coverage.toml).
-  "*/slm_ocr_mcp/_open_windows.py",
+  "*/avikala_mcp/_open_windows.py",
 ]
 
 [tool.coverage.report]

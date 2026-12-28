@@ -18,10 +18,10 @@ import pytest
 import uvicorn
 from pypdf import PdfReader
 
-from slm_ocr_contract.memory.app import create_app
+from avikala_contract.memory.app import create_app
 
 ROOT = Path(__file__).resolve().parents[2]
-SUITE = ROOT / "contract-suite" / "src" / "slm_ocr_contract" / "suite"
+SUITE = ROOT / "contract-suite" / "src" / "avikala_contract" / "suite"
 DOCUMENTS = ROOT / "contracts" / "examples" / "documents"
 WATCHED = DOCUMENTS / "two-page-text.pdf"
 
@@ -32,7 +32,7 @@ def imports(module: Path) -> Iterator[str]:
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            package = "slm_ocr_contract.suite"
+            package = "avikala_contract.suite"
             source = resolve_name("." * node.level + (node.module or ""), package)
             yield from (f"{source}.{alias.name}" for alias in node.names)
 
@@ -46,14 +46,14 @@ def test_the_suite_imports_nothing_of_its_package_but_itself() -> None:
         (module.name, name)
         for module in modules
         for name in imports(module)
-        if name.split(".")[0] == "slm_ocr_contract"
-        and not name.startswith("slm_ocr_contract.suite.")
+        if name.split(".")[0] == "avikala_contract"
+        and not name.startswith("avikala_contract.suite.")
     ]
 
     assert outside == []
 
 
-HEADERS_VARIABLE = "SLM_OCR_CONTRACT_HEADERS"
+HEADERS_VARIABLE = "AVIKALA_CONTRACT_HEADERS"
 
 
 def run_suite(
@@ -62,7 +62,7 @@ def run_suite(
     headers: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """One test of the suite, run as ``just contract`` runs the suite, with
-    ``headers`` in ``SLM_OCR_CONTRACT_HEADERS``, which is otherwise unset."""
+    ``headers`` in ``AVIKALA_CONTRACT_HEADERS``, which is otherwise unset."""
     environment = {
         name: value for name, value in os.environ.items() if name != HEADERS_VARIABLE
     }

@@ -17,10 +17,10 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from slm_ocr.pipeline.config import PipelineConfig
-from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
-from slm_ocr_bench.pages import (
+from avikala.pipeline.config import PipelineConfig
+from avikala.pipeline.documents import DocumentConfig
+from avikala.pipeline.parsing import ParseOutcome, Pipeline
+from avikala_bench.pages import (
     ConfigurationError,
     Limits,
     Page,
@@ -34,7 +34,7 @@ from slm_ocr_bench.pages import (
     runs_directory,
     sha256,
 )
-from slm_ocr_modal import published as published_module
+from avikala_modal import published as published_module
 
 HASH = "1" * 64
 
@@ -165,7 +165,7 @@ def test_each_page_leaves_its_prediction_and_a_terminal_record(
 
     assert (progress.parsed, progress.remaining, progress.stopped) == (2, 0, None)
     held = RunDirectory(tmp_path / "run")
-    # As `slm-ocr parse` writes the Markdown, escaping and all.
+    # As `avikala parse` writes the Markdown, escaping and all.
     assert (held.predictions / "red.md").read_text("utf-8") == "A *red* \\<page>.\n"
     assert (held.predictions / "lime.md").read_text("utf-8") == "The lime page.\n"
     records = {record.name: record for record in held.records()}
@@ -364,7 +364,7 @@ def test_a_partial_page_given_up_keeps_the_markdown_it_has(
     assert (record.terminal, record.kind) == (True, "retries_exhausted")
     assert (record.outcome, record.exit_code) == ("failed", 3)
     prediction = (tmp_path / "run" / "predictions" / "two.md").read_text("utf-8")
-    # What `slm-ocr parse` writes: the page it read, and a comment in place of
+    # What `avikala parse` writes: the page it read, and a comment in place of
     # the one it did not (C117).
     assert prediction.startswith("Read.\n\n<!-- ")
     assert record.prediction_sha256 == sha256(prediction.encode())
@@ -662,7 +662,7 @@ def test_a_result_file_not_yet_committed_is_no_change_to_what_runs(
     repository: Callable[[], Path],
 ) -> None:
     directory = repository()
-    result = directory / "results" / "omnidocbench" / "slm-ocr" / "a run.json"
+    result = directory / "results" / "omnidocbench" / "avikala" / "a run.json"
     result.parent.mkdir(parents=True)
     result.write_text("{}")
 
@@ -700,7 +700,7 @@ def test_run_directories_are_kept_in_the_cache_in_the_home_directory(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
-    assert runs_directory() == tmp_path / ".cache" / "slm-ocr" / "runs"
+    assert runs_directory() == tmp_path / ".cache" / "avikala" / "runs"
 
 
 def _not_found(name: str) -> None:
