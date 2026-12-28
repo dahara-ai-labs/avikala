@@ -48,7 +48,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
-/** @typedef {{ block: number, row: number, column: number }} Cell */
+/** @typedef {{ block: number, row: number, column: number, added?: string }} Cell */
 /** @typedef {import("./types.js").Finding} Finding */
 /** @typedef {import("./types.js").FindingKind} FindingKind */
 /** @typedef {import("./marks/model.js").ShownKind} ShownKind */
@@ -2108,6 +2108,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
               row,
               block.table.rows,
             );
+      // A row that was added where one is missing is the line above that row.
+      if (line && current?.missing_above && chosen.cell?.added !== undefined)
+        line.row -= 1;
       // A table's picture is cut to whole rows, by its box as it is.
       const tabled = element.blocks.some((one) => one.kind === "table");
       const box = tabled ? element.box : padded(element.box, frame);
@@ -2125,8 +2128,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       }
       fitPeek(node);
       if (block?.kind === "table" && current)
-        namedFirst(node, block.table, current.columns?.[0]);
+        namedFirst(node, block.table, changedColumn(element) ?? current.columns?.[0]);
     }
+  }
+
+  /** The column of the chosen cell, where a person changed or added it.
+   * @param {import("./types.js").Element} element */
+  function changedColumn(element) {
+    const cell = chosen?.cell;
+    if (!cell) return undefined;
+    const changed =
+      cell.added !== undefined ||
+      fixes.changes(element)?.cells.get(cell.block)?.has(`${cell.row},${cell.column}`);
+    return changed ? cell.column : undefined;
   }
 
   /**

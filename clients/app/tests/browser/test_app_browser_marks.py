@@ -614,7 +614,12 @@ _SEEN_IN_EACH = """(holders) => {
       bottom: (bottom - page.top) / page.height,
       left: (left - page.left) / page.width,
       right: (right - page.left) / page.width,
-      screen: [page.top, page.height, innerHeight],
+      screen: [
+        page.top,
+        page.height,
+        innerHeight,
+        node.closest(".dock")?.getBoundingClientRect().top ?? 0,
+      ],
       heads: heads?.height ? heads.height / page.height : 0,
     };
   });
@@ -651,9 +656,11 @@ def _wrong(row: _Row, seen: list[dict[str, Any] | None], side: bool) -> str:
             return f"no picture holds {across}"
         # Side by side, the named cell is in the window without scrolling: of two
         # halves that do not both fit, the one that holds it stands first.
-        page_top, page_height, window = holding[0]["screen"]
+        page_top, page_height, window, panel = holding[0]["screen"]
         if side and page_top + (down + 0.3 * pitch) * page_height > window + 1:
             return "the named cell is below the window"
+        if side and page_top + (down - 0.3 * pitch) * page_height < panel - 1:
+            return "the named cell is scrolled out of the panel"
     return ""
 
 
@@ -1406,4 +1413,47 @@ def test_a_document_with_only_places_not_judged_does_not_say_no_problem(
         expect(page.locator(".stage h2")).to_have_text(said)
         page.goto(f"{app.origin}/#token={TOKEN}")
         expect(page.locator(".state").first).to_have_text("1 place could not be judged")
+    _clean(tab)
+
+
+def _lost_row() -> _Row:
+    """The row that the reading of the statement lost, by the document's own text."""
+    (_, second, *_) = _marked_rows("statement")
+    down = _text_at("statement", 2, "Paper bags, Wick Packaging")
+    return _Row({**second, "down": down, "across": None})
+
+
+def _wait_for_picture(page: Page, row: _Row) -> None:
+    wrong = ""
+    for _ in range(100):
+        wrong = _wrong(row, page.evaluate(_SEEN_IN_EACH, ".dock .peek .half"), True)
+        if not wrong:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(wrong)
+
+
+@pytest.mark.parametrize("width", [390, 800, 1440])
+def test_the_cell_that_is_changed_is_in_the_panel_s_picture(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    height = {390: 844, 800: 900, 1440: 900}[width]
+    tab = open_tab(width=width, height=height)
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, "statement", "&at=1.1")
+        expect(page.locator(".dock .where")).to_contain_text("page 1")
+        page.keyboard.press("e")
+        page.get_by_role("textbox", name="What the page says").fill("118.60")
+        page.keyboard.press("Enter")
+        expect(page.locator(".dock .done")).to_be_visible()
+        (first, *_) = _marked_rows("statement")
+        _wait_for_picture(page, first)
+        # The row that was lost, once it is added, is what the picture is on.
+        page.get_by_role("button", name="Next mark").last.click()
+        expect(page.locator(".dock .where")).to_contain_text("page 2")
+        page.get_by_role("button", name="Add the missing row").click()
+        page.get_by_role("textbox", name="Missing row, Paid out").fill("96.35")
+        page.keyboard.press("Enter")
+        expect(page.locator(".dock .done")).to_be_visible()
+        _wait_for_picture(page, _lost_row())
     _clean(tab)
