@@ -419,6 +419,8 @@ class Milestone:
     fixes: tuple[str, ...]
     status: str
     release: str | None
+    closes: str | None = None
+    """For a current milestone whose work is done: the release that closes it."""
 
 
 @dataclass(frozen=True)
@@ -576,6 +578,7 @@ def load_sources() -> Sources:
                 fixes,
                 entry["status"],
                 entry.get("release"),
+                entry.get("closes"),
             )
         )
     milestone_numbers = [m.number for m in milestones]
@@ -2299,12 +2302,12 @@ def benchmarks(sources: Sources, p: Palette) -> Figure:
         "An empty accuracy-versus-cost chart: no figures yet. First scores come in "
         "milestone 5 and the full chart in milestone 10. To be measured: accuracy on "
         "OmniDocBench v1.6 and olmOCR-bench with their official scorers; throughput; "
-        "cost per 1,000 pages; cold start.",
+        "cost per 1,000 pages; cold start end to end.",
         alt="Figure 7, benchmarks: an empty accuracy-versus-cost chart marked no "
         "figures yet, with first scores in milestone 5 and the full chart in "
         "milestone 10. To be measured: accuracy on OmniDocBench v1.6 and olmOCR-bench "
         "with their official scorers (milestones 5 and 10); throughput (milestone 5); "
-        "cost per 1,000 pages (milestones 5 and 10); cold start (milestones 4 and 6). "
+        "cost per 1,000 pages (milestones 5 and 10); cold start end to end (milestone 6). "
         "The harness is trusted only after it reproduces one published score.",
     )
     kicker(f, "Fig. 7 · Benchmarks · what will be measured, and when")
@@ -2379,7 +2382,7 @@ def benchmarks(sources: Sources, p: Palette) -> Figure:
             "at a stated GPU, concurrency",
             "and warm state",
         ),
-        ("Cold start", "M4 · M6", "container start, weights load,", "first token"),
+        ("Cold start", "M6", "end to end, from a job sent", "to its result"),
     ]
     for i, (name, tag, first, second) in enumerate(items):
         x, y = 680.0, 110 + i * 72
@@ -2703,7 +2706,12 @@ def status_block(sources: Sources) -> str:
             for m in current
         ]
         now = f"; {each_listed(named)}, are current"
-    return f"> **Where it stands, {sources.as_of}.** {released}{now}."
+    done = "".join(
+        f" The work of milestone {m.number} is done; it closes with `{m.closes}`."
+        for m in current
+        if m.closes
+    )
+    return f"> **Where it stands, {sources.as_of}.** {released}{now}.{done}"
 
 
 def sources_block(sources: Sources) -> str:

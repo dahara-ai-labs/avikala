@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "id": "0c978bcb",
+  "commit": "3185b181982f32903344f85d841faf2e32434ce1",
+  "command": "just modal-session vllm-qwen3.5-4b --limit 60",
+  "app": "slm-ocr-vllm-qwen3.5-4b",
+  "engine": {
+    "name": "vllm-qwen3.5-4b",
+    "version": "0.36.0"
+  },
+  "images": {
+    "engine": "sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2"
+  },
+  "gpu": "L4 (requested; not read in the container)",
+  "client": {
+    "architecture": "arm64",
+    "processor": "Apple M6",
+    "operating_system": "macOS 27.3.1"
+  },
+  "compile_cache": "filled",
+  "kind": "engine",
+  "points": {
+    "request_sent": "2026-12-27T19:17:50.024288Z",
+    "container_started": "2026-12-27T19:17:54.993274Z",
+    "engine_process_started": "2026-12-27T19:17:55.141497Z",
+    "weights_loaded": "2026-12-27T19:18:55.865302Z",
+    "engine_ready": "2026-12-27T19:21:52.610268Z",
+    "first_token_received": "2026-12-27T19:21:53.370489Z",
+    "last_token_received": "2026-12-27T19:22:08.082178Z"
+  }
+}

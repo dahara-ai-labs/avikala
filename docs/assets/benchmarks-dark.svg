@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="440" viewBox="0 0 1200 440" role="img" aria-labelledby="title desc">
 <title id="title">Benchmarks: what will be measured</title>
-<desc id="desc">An empty accuracy-versus-cost chart: no figures yet. First scores come in milestone 5 and the full chart in milestone 10. To be measured: accuracy on OmniDocBench v1.6 and olmOCR-bench with their official scorers; throughput; cost per 1,000 pages; cold start.</desc>
+<desc id="desc">An empty accuracy-versus-cost chart: no figures yet. First scores come in milestone 5 and the full chart in milestone 10. To be measured: accuracy on OmniDocBench v1.6 and olmOCR-bench with their official scorers; throughput; cost per 1,000 pages; cold start end to end.</desc>
 <style>.serif{font-family:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}.sans{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}.ink{fill:#ECE8E1}.muted{fill:#A0A8B3}.accent{fill:#FB8A4C}.kicker{font:700 14px -apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif;letter-spacing:2.4px;fill:#FB8A4C}@keyframes k1{0%,100%{opacity:1}50%{opacity:.45}}.breathe{animation:k1 3.5s ease-in-out infinite}@media (prefers-reduced-motion:reduce){*{animation:none!important}.motion{display:none}}</style>
 <rect x="0.5" y="0.5" width="1199" height="439" rx="18" fill="#11161D" stroke="#2B333E"/>
 <rect x="40" y="43" width="26" height="3" fill="#FB8A4C"/>
@@ -24,8 +24,8 @@
 <text x="680" y="204" class="sans muted" font-size="14.5">pages per second, and latency percentiles</text>
 <text x="680" y="254" class="serif ink" font-size="22" font-weight="600">Cost per 1,000 pages<tspan dx="12" dy="-1" class="mono accent" font-size="13" font-weight="400">M5 · M10</tspan></text>
 <text x="680" y="276" class="sans muted" font-size="14.5">at a stated GPU, concurrency and warm state</text>
-<text x="680" y="326" class="serif ink" font-size="22" font-weight="600">Cold start<tspan dx="12" dy="-1" class="mono accent" font-size="13" font-weight="400">M4 · M6</tspan></text>
-<text x="680" y="348" class="sans muted" font-size="14.5">container start, weights load, first token</text>
+<text x="680" y="326" class="serif ink" font-size="22" font-weight="600">Cold start<tspan dx="12" dy="-1" class="mono accent" font-size="13" font-weight="400">M6</tspan></text>
+<text x="680" y="348" class="sans muted" font-size="14.5">end to end, from a job sent to its result</text>
 <text x="680" y="404" class="sans ink" font-size="14.5" font-weight="600">The harness is trusted only after it reproduces</text>
 <text x="680" y="424" class="sans ink" font-size="14.5" font-weight="600">one published score (D18).</text>
 </svg>

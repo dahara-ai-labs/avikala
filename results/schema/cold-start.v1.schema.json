@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Cold-start file",
-  "description": "One run from zero: what ran, on what, and when each point was reached. It holds no URL, no header and no home directory's path. A point that is not known is absent, never estimated or null. The points are in the order in which they happen, which the harness's models check and a schema cannot say. Version 1; results/README.md gives the layout.",
+  "description": "One run from zero: what ran, on what, and when each point was reached. It holds no URL, no header and no home directory's path. A point that is not known is absent, never estimated or null. The points are in the order in which they happen, which the harness's models check and a schema cannot say; only an SGLang engine's `engine_ready` may follow its first token. Version 1; results/README.md gives the layout.",
   "oneOf": [
     {
       "$ref": "#/$defs/engine_run"
@@ -173,7 +173,7 @@
           "$ref": "#/$defs/timestamp"
         },
         "engine_ready": {
-          "description": "The engine answered ready inside its container.",
+          "description": "`/health` answered 200 inside the engine's container. SGLang answers requests while its warm-up still runs, and says ready only once that has ended, so in the file of an SGLang engine this can come after the first and the last token.",
           "$ref": "#/$defs/timestamp"
         },
         "first_token_received": {

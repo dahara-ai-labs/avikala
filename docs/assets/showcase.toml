@@ -10,10 +10,12 @@
 # it, or it is not here.
 
 # The date the status below describes.
-as_of = "2026-12-27"
+as_of = "2026-12-28"
 
 # One entry per milestone in plans/02-milestones.md, which gives the names.
-# status: "done", "current" or "planned". Milestones 5, 6 and 9 became current
+# status: "done", "current" or "planned". "done" needs a tagged release
+# (D29): until then a milestone whose work is done stays "current" and names
+# the release that closes it in `closes`. Milestones 5, 6 and 9 became current
 # beside milestone 4 on the owner's decision of 2026-12-25, milestones 5 and 6 on
 # the same track as it.
 [[milestone]]
@@ -34,6 +36,7 @@ release = "v0.3.0"
 [[milestone]]
 number = 4
 status = "current"
+closes = "v0.7.0"
 
 [[milestone]]
 number = 5
@@ -396,7 +399,7 @@ group = "Serving and targets"
 name = "vLLM"
 icon = "vllm"
 role = "engine"
-status = "planned"
+status = "in use"
 milestones = [4]
 
 [[stack]]
@@ -404,15 +407,15 @@ group = "Serving and targets"
 name = "SGLang"
 monogram = "SG"
 role = "second engine"
-status = "planned"
+status = "in use"
 milestones = [4]
 
 [[stack]]
 group = "Serving and targets"
 name = "Modal"
 icon = "modal"
-role = "GPUs, a target"
-status = "planned"
+role = "GPUs"
+status = "in use"
 milestones = [4, 6]
 
 [[stack]]

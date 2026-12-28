@@ -68,7 +68,7 @@ A result file is public, so nothing in it, or in a log, says whose machine the r
 
 ## Cold-start files
 
-A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`slm_ocr_modal.cold_start`](../targets/modal/src/slm_ocr_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of `vllm-glm-ocr`, from milestone 4.
+A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`slm_ocr_modal.cold_start`](../targets/modal/src/slm_ocr_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of the four engines, from milestone 4 and [issue #244](https://github.com/daharalabs/slm-ocr-pipeline/issues/244).
 
 ```
 results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of its first point
@@ -102,7 +102,7 @@ results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of i
 | `job_started` and `job_finished`, as the job says | | required | target |
 | `result_received` | | required | client |
 
-A point is never estimated: one that is not known is absent. The models refuse a file whose points are out of order, which a schema cannot say. Points of one clock never go backwards; two clocks, each NTP-synchronised, may differ by up to one second. The 202 and the job's start are not ordered, as a job may start before the client has its answer.
+A point is never estimated: one that is not known is absent. The models refuse a file whose points are out of order, which a schema cannot say. One order is not every engine's: SGLang answers requests while its warm-up runs, and its `/health` answers 200 only after that, so in the file of an `sglang-` engine `engine_ready` may follow the client's tokens. Points of one clock never go backwards; two clocks, each NTP-synchronised, may differ by up to one second. The 202 and the job's start are not ordered, as a job may start before the client has its answer.
 
 **The engine container's points.** A wrapper in the engine's container hands them to the client through the `modal.Dict` `slm-ocr-cold-start`, one entry for each engine:
 
@@ -120,4 +120,4 @@ The point names are those of the engine container's clock in the table above, an
 
 ## Smoke output
 
-Milestone 4 records in `results/smoke/` the Markdown its engines returned for the project's own fixtures, in a format of its own, which no schema here covers ([milestone 4 breakdown](../plans/milestone-04-inference-on-modal.md)). The files come with its GPU tasks: there are those of vLLM with GLM-OCR so far.
+Milestone 4 records in `results/smoke/` the Markdown its engines returned for the project's own fixtures, in a format of its own, which no schema here covers ([milestone 4 breakdown](../plans/milestone-04-inference-on-modal.md)). The files come with its GPU tasks: there are those of the four engines.

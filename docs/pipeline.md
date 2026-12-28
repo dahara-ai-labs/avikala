@@ -49,7 +49,7 @@ If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a
 
 The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
 
-With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it, and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)).
+With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](#figures-in-the-markdown) and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)).
 
 **Updating from a version that read with GLM-OCR:** run `slm-ocr setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `SLM_OCR_PROFILE=glm-ocr`.
 
@@ -224,7 +224,7 @@ A **recogniser profile** holds what depends on the recogniser: one prompt for ea
 | `paddleocr-vl-1.8` | 28 | 112,896 to 1,003,520 | greedy | 4,096 |
 | `qwen3.5-4b` | 32 | 65,536 to 16,777,216 | greedy, thinking off | 8,192 |
 
-None is tuned: that waits for real recognisers (milestones 4 and 5).
+None is tuned: that waits for milestone 5.
 
 `paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. It is the default recogniser ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)). Its card has no prompt for a whole page, so it is for the two-stage shape: read whole, a page comes as text with no table marked.
 
