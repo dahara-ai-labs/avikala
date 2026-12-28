@@ -7,7 +7,8 @@ page made by the pipeline's own renderer, and what a reader might have read from
 it, written by hand here. Drawing and reading stand side by side, so that a box is
 where its text was drawn, and the mistakes in a reading are the ones planted here:
 search for ``PLANTED``. The files follow "The shapes" in
-``plans/milestone-14-app.md``.
+``plans/milestone-14-app.md``. Each sample also has a ``result.json``, the same
+reading as ``result.v1``, which is what is downloaded of it.
 """
 
 import argparse
@@ -30,6 +31,10 @@ import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from avikala.pipeline.documents import open_document
+from avikala.pipeline.markdown import to_markdown
+from avikala.pipeline.table_changes import to_html
+from avikala.pipeline.table_grid import Cell, Table
+from avikala.result import Result
 
 SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
@@ -1406,7 +1411,103 @@ def documents(sample: Sample) -> dict[str, Json]:
             "elements": page.elements,
             "findings": page.findings,
         }
+    files["result.json"] = result(sample)
     return files
+
+
+def _table_text(table: Json) -> str:
+    """The table of a block as the HTML a recogniser writes."""
+    cells = tuple(
+        Cell(
+            cell["row"] - 1,
+            cell["column"] - 1,
+            cell.get("row_span", 1),
+            cell.get("column_span", 1),
+            cell["text"],
+            cell.get("header", False),
+        )
+        for cell in table["cells"]
+    )
+    made = Table(
+        cells,
+        table["rows"],
+        table["columns"],
+        table["header_rows"],
+        table.get("caption", ""),
+        overhanging=(),
+        clipped=(),
+    )
+    return to_html(made)
+
+
+def _source(block: Json) -> str:
+    """A block as it stands in the text of a result."""
+    match block["kind"]:
+        case "table":
+            return _table_text(block["table"])
+        case "formula":
+            return block["latex"]
+        case _:
+            written = "".join(
+                f"${run['math']}$" if "math" in run else run["text"]
+                for run in block["runs"]
+            )
+            level = block.get("heading")
+            return f"{'#' * level} {written}" if level else written
+
+
+def _element(element: Json, page: int, order: int) -> Json:
+    """An element of a page's file as ``result.v1`` has it."""
+    made: Json = {
+        "id": element["id"],
+        "type": element["type"],
+        "page": page,
+        "bounding_box": element["box"],
+        "reading_order": order,
+        "status": element["status"],
+    }
+    if "label" in element:
+        made["layout_label"] = element["label"]
+    if element["status"] == "failed":
+        return made | {"error": {"message": element["error"]}}
+    blocks = element["blocks"]
+    if element.get("whole_page"):
+        parts = (
+            f"$${_source(block)}$$" if block["kind"] == "formula" else _source(block)
+            for block in blocks
+        )
+        return made | {"text": "\n\n".join(parts), "text_format": "markdown"}
+    formats = {"table": "html", "formula": "latex"}
+    text = "\n\n".join(map(_source, blocks))
+    if format_ := formats.get(element["type"]):
+        made["text_format"] = format_
+    return made | {"text": text}
+
+
+def result(sample: Sample) -> Json:
+    """What the sample's pages hold, as the ``result.v1`` of their reading."""
+    elements = [
+        (page.number, element) for page in sample.pages for element in page.elements
+    ]
+    made = {
+        "schema_version": "1.0.0",
+        "pages": [
+            {
+                "number": page.number,
+                "width": page.width,
+                "height": page.height,
+                "unit": "point",
+            }
+            for page in sample.pages
+        ],
+        "markdown": "",
+        "elements": [
+            _element(element, page, order)
+            for order, (page, element) in enumerate(elements)
+        ],
+    }
+    read = Result.model_validate(made)
+    return made | {"markdown": to_markdown(read.elements)}
 
 
 def corrections(document: bytes, files: dict[str, Json]) -> Json:

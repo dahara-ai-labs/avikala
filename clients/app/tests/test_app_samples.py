@@ -6,11 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 from PIL import Image, ImageChops, ImageStat
 from pydantic import ValidationError
 
 import make_samples
 from avikala.pipeline.documents import open_document
+from avikala.result import Result
+from avikala_app.content import by_page, page_of
 from avikala_app.shapes import (
     Cell,
     Correction,
@@ -27,6 +30,7 @@ from avikala_app.shapes import (
 )
 
 SAMPLES = make_samples.SAMPLES
+RESULT_SCHEMA = Path(__file__).resolve().parents[3] / "contracts/result.v1.schema.json"
 FOLDERS = sorted(folder.name for folder in SAMPLES.iterdir() if folder.is_dir())
 KINDS = ("failed", "doubtful", "does_not_add_up", "could_not_be_judged")
 
@@ -263,3 +267,30 @@ def test_a_cell_leaves_out_what_is_as_usual(cell: dict[str, Any]) -> None:
     """``header`` when it is not one, and a span of 1, are not written."""
     with pytest.raises(ValidationError):
         Cell.model_validate({"row": 1, "column": 1, "text": "a", **cell})
+
+
+def _elements(page: Page) -> list[dict[str, Any]]:
+    return [element.model_dump() for element in page.elements]
+
+
+@pytest.mark.parametrize("folder", FOLDERS)
+def test_a_sample_has_a_result_that_reads_as_its_pages(folder: str) -> None:
+    """What is downloaded of a sample is this result: valid, of the pages the
+    app shows, and nothing else."""
+    data = (SAMPLES / folder / "result.json").read_bytes()
+    Draft202012Validator(json.loads(RESULT_SCHEMA.read_bytes())).validate(
+        json.loads(data)
+    )
+    result = Result.model_validate_json(data)
+
+    made = [page_of(n, one) for n, one in enumerate(by_page(result), 1)]
+
+    assert [page.number for page in result.pages] == [
+        page.number for page in _document(folder).pages
+    ]
+    assert [(p.width, p.height) for p in result.pages] == [
+        (p.width, p.height) for p in _document(folder).pages
+    ]
+    assert [_elements(page) for page in made] == [
+        _elements(page) for page in _pages(folder)
+    ]
