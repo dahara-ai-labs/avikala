@@ -8,6 +8,7 @@ import signal
 from collections.abc import Awaitable, Callable
 
 from avikala.engine import EngineClient
+from avikala.old_settings import old_settings_line
 from avikala_worker import logs
 from avikala_worker.config import Config, ConfigError, load_config
 from avikala_worker.http import ListenError, listening, routes
@@ -79,6 +80,8 @@ def main(parser: Parser | None = None) -> int:
     """Run the worker with ``parser``, or, as the command does, with a parse
     process for each attempt."""
     logs.configure()
+    if line := old_settings_line(os.environ):
+        logger.warning("%s", line)
     try:
         config = load_config(os.environ)
     except ConfigError as error:

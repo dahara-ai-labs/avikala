@@ -157,6 +157,20 @@ def test_the_certificate_is_kept_until_30_days_before_it_expires(
     )
 
 
+def test_a_certificate_for_other_names_is_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As one kept from before the gateway was given another name."""
+    with monkeypatch.context() as before:
+        before.setattr(kind_secrets, "_NAMES", ("localhost", "api.earlier.test"))
+        kind_secrets.write(tmp_path)
+
+    assert "api.avikala.test" in (kind_secrets.problem(tmp_path) or "")
+    kind_secrets.write(tmp_path)
+
+    assert kind_secrets.problem(tmp_path) is None
+
+
 @pytest.mark.parametrize(
     "name", ["gateway-ca.crt", "gateway-tls.crt", "gateway-tls.key"]
 )

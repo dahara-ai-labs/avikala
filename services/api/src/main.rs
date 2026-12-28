@@ -8,7 +8,7 @@ use avikala_api::checks::Checker;
 use avikala_api::config::Config;
 use avikala_api::metrics::{self, Metrics};
 use avikala_api::store::JobStore;
-use avikala_api::{health, logging};
+use avikala_api::{health, logging, old_settings};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -16,6 +16,9 @@ use tokio::sync::oneshot;
 async fn main() -> ExitCode {
     // The only subscriber the process sets.
     let _ = tracing::subscriber::set_global_default(logging::subscriber(std::io::stdout));
+    if let Some(line) = old_settings::line(std::env::vars_os()) {
+        tracing::warn!("{line}");
+    }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

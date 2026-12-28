@@ -567,7 +567,12 @@ def test_an_archive_without_the_server_is_refused(
     assert started.command == []
 
 
-def test_the_cache_is_under_the_home_directory() -> None:
+def test_the_cache_is_under_the_home_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
     assert engine.cache_dir() == Path.home() / ".cache/avikala/mac-engine"
 
 

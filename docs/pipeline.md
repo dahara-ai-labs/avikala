@@ -71,6 +71,8 @@ With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, K
 
 It ends by saying where the files are and the command that removes them.
 
+A folder of `~/.cache/avikala` that is not there is taken, where it is there, from the cache that 0.7.0a1 and earlier used, `~/.cache/slm-ocr`, and used where it lies, so nothing is downloaded again.
+
 ### Where it runs
 
 | Machine | What works |

@@ -48,9 +48,11 @@ def _everything_under(directory: Path) -> list[Path]:
 
 
 def test_the_default_models_directory_is_in_the_home_directory(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("AVIKALA_MODELS_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     assert models.models_dir() == Path.home() / ".cache" / "avikala" / "models"
 

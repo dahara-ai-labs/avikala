@@ -176,6 +176,9 @@ def _certificate_problem(directory: Path, now: datetime) -> str | None:
     ):
         return f"the gateway's certificate is not in {directory}"
     found = x509.load_pem_x509_certificate((directory / _CERTIFICATE).read_bytes())
+    held = found.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+    if not set(_NAMES) <= set(held.value.get_values_for_type(x509.DNSName)):
+        return f"the gateway's certificate is not for {', '.join(_NAMES)}"
     if found.not_valid_after_utc - now < _RENEW_WITHIN:
         return (
             f"the gateway's certificate expires on {found.not_valid_after_utc:%Y-%m-%d}"
@@ -203,7 +206,8 @@ def write(directory: Path = DIRECTORY, now: datetime | None = None) -> None:
 def problem(directory: Path = DIRECTORY, now: datetime | None = None) -> str | None:
     """Why the files cannot be deployed, or ``None``: one is missing, is not
     what the passwords and the template give now, a client of the gateway has no
-    API key, or the gateway's certificate has under 30 days left."""
+    API key, or the gateway's certificate is for other names or has under 30
+    days left."""
     missing = [u for u in USERS if not _password_file(directory, u).is_file()]
     if not missing:
         passwords = {user: password(user, directory) for user in USERS}

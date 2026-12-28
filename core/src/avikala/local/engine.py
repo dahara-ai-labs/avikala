@@ -124,7 +124,7 @@ def quoted(path: Path) -> str:
 
 
 def cache_dir() -> Path:
-    return Path.home() / ".cache" / "avikala" / "mac-engine"
+    return models.cache_folder("mac-engine")
 
 
 def physical_memory() -> int:

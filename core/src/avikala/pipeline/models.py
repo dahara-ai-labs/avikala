@@ -37,6 +37,9 @@ LAYOUT_REVISION = "46bbdf188bb0a772c08aed74882ce7e51a8f1ea6"
 
 MODELS_DIR_VARIABLE = "AVIKALA_MODELS_DIR"
 
+# The folder of the cache up to 0.7.0a1, under the project's name then.
+OLD_CACHE_NAME = "slm-ocr"
+
 FETCH_COMMAND = "avikala models fetch"
 
 _TIMEOUT = httpx.Timeout(60)
@@ -101,6 +104,17 @@ class UnsafeDirectoryError(ModelError):
     """A folder that another user can write to, so nothing is written in it."""
 
 
+def cache_folder(name: str) -> Path:
+    """``~/.cache/avikala/<name>``, or the folder of that name in the cache of
+    the project's old name while only that one is there, so that nothing that was
+    downloaded is downloaded again. Nothing is moved or copied, and the choice is
+    made for each folder by itself. To be removed at 1.0."""
+    cache = Path.home() / ".cache"
+    new = cache / "avikala" / name
+    old = cache / OLD_CACHE_NAME / name
+    return old if old.is_dir() and not new.exists() else new
+
+
 def models_dir(configured: Path | None = None) -> Path:
     """``configured``, or else ``AVIKALA_MODELS_DIR``, or else the cache in the
     home directory."""
@@ -109,7 +123,7 @@ def models_dir(configured: Path | None = None) -> Path:
     named = os.environ.get(MODELS_DIR_VARIABLE)
     if named:
         return Path(named)
-    return Path.home() / ".cache" / "avikala" / "models"
+    return cache_folder("models")
 
 
 def layout_url(name: str) -> str:
@@ -215,7 +229,10 @@ def unsafe_folders(
         shared = status.st_mode & (stat.S_ISVTX | stat.S_ISGID | stat.S_IWOTH)
         # A folder below the one named is one this package made; the one named
         # may be anybody's choice, unless it is in this package's own place.
-        ours = depth > 0 or folder.is_relative_to(Path.home() / ".cache" / "avikala")
+        ours = depth > 0 or any(
+            folder.is_relative_to(Path.home() / ".cache" / name)
+            for name in ("avikala", OLD_CACHE_NAME)
+        )
         closable = ours and not shared and status.st_uid == os.geteuid()
         found.append(UnsafeFolder(folder, closable, instead))
     return [each for each in found if not each.closable] or found

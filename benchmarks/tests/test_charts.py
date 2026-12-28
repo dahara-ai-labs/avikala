@@ -294,15 +294,15 @@ def test_the_markers_stand_at_their_figures_on_the_axes(which: str, root: Path) 
         for c in plotted
     ) == [
         # Ours, not saturated: hollow. The baseline, saturated: filled.
-        (2.0, 50.0, False, "2"),
-        (4.0, 40.0, True, "1"),
+        (2.0, 50.0, False, "1"),
+        (4.0, 40.0, True, "2"),
     ]
     # The legend's numbers are the plot's, and its markers are drawn alike.
     said = words(chart(root, which))
-    assert "1  glmocr 0.0.0-fixture (baseline)" in said
-    assert "2  avikala 0.0.0-fixture" in said
+    assert "1  avikala 0.0.0-fixture" in said
+    assert "2  glmocr 0.0.0-fixture (baseline)" in said
     by_height = sorted(legend, key=lambda c: float(c.attrib["cy"]))
-    assert [drawing.filled(c) for c in by_height] == [True, False]
+    assert [drawing.filled(c) for c in by_height] == [False, True]
 
 
 @pytest.mark.parametrize("which", CHARTS)
@@ -485,11 +485,11 @@ def test_the_omnidocbench_tables_list_sub_metrics_and_attributes(root: Path) -> 
     assert draw(root) == 0
 
     table = section(page(root), "### OmniDocBench")
-    assert row(table, "table_teds", "40") == "| table_teds | 30 | 40 |"
-    assert row(table, "language", "en") == "| language | en | table_teds | 33 | 45 |"
+    assert row(table, "table_teds", "40") == "| table_teds | 40 | 30 |"
+    assert row(table, "language", "en") == "| language | en | table_teds | 45 | 33 |"
     # A figure one system does not have is left out, not made up.
     assert (
-        row(table, "language", "zh") == "| language | zh | table_teds | \u2014 | 35 |"
+        row(table, "language", "zh") == "| language | zh | table_teds | 35 | \u2014 |"
     )
 
 
@@ -788,7 +788,7 @@ def test_two_points_scored_on_different_things_are_refused(
 
     said = refused(root, capsys)
 
-    assert f"results/{THEIRS_ACCURACY} and results/{OURS_ACCURACY}: " in said
+    assert f"results/{OURS_ACCURACY} and results/{THEIRS_ACCURACY}: " in said
     assert f"differ in {differ}" in said
 
 

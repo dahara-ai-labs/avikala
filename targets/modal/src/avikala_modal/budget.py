@@ -31,6 +31,7 @@ import modal
 from filelock import FileLock, Timeout
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from avikala.old_settings import OLD_PREFIX, PREFIX, old_settings_line
 from avikala_modal import engines
 from avikala_modal.apps import target
 from avikala_modal.apps import weights as weights_app
@@ -640,7 +641,20 @@ def guard_from_environment(
     ``billing`` (the default) or ``ledger``, and ``AVIKALA_MODAL_BUDGET`` and
     ``AVIKALA_MODAL_RESERVE`` give the dollars. The budget has no default; the
     reserve is $5 unless set. With the billing reader, ``rates`` is what the price
-    table is compared with before a session."""
+    table is compared with before a session.
+
+    A setting of the guard's that is set under the project's old name alone
+    refuses, as the guard would otherwise take the default, which can allow more.
+    """
+    if line := old_settings_line(
+        {
+            name: value
+            for name, value in environment.items()
+            if name.startswith(f"{OLD_PREFIX}MODAL_")
+            and not environment.get(f"{PREFIX}{name.removeprefix(OLD_PREFIX)}")
+        }
+    ):
+        raise RefusedError(f"{line}. Set the new names, or unset the old ones.")
     name = environment.get(READER_VARIABLE) or DEFAULT_READER
     reader: SpendReader
     compared: Callable[[], Mapping[str, Decimal]] | None = None

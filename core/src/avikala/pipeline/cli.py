@@ -46,6 +46,7 @@ from pydantic import ValidationError
 from avikala.engine import EngineError, EngineTimeoutError
 from avikala.local import engine, setup
 from avikala.local.engine import Local, LocalEngineError
+from avikala.old_settings import old_settings_line
 from avikala.pipeline import export_command, models
 from avikala.pipeline.config import Shape
 from avikala.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
@@ -879,6 +880,8 @@ def main(
     local engine in tests of it.
     """
     argv = sys.argv[1:] if argv is None else argv
+    if line := old_settings_line(os.environ):
+        _say(f"avikala: {line}")
     if argv[:1] == ["app"]:
         return _app(argv[1:])
     local = local or Local()

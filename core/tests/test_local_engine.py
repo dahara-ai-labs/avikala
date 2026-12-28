@@ -455,7 +455,12 @@ def test_a_file_that_is_missing_or_wrong_names_itself(local: Local) -> None:
         engine.check_installed(local, "glm-ocr")
 
 
-def test_the_engine_is_kept_under_the_home_directory() -> None:
+def test_the_engine_is_kept_under_the_home_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
     assert Local().directory == Path.home() / ".cache/avikala/mac-engine"
 
 

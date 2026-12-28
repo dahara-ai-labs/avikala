@@ -67,6 +67,8 @@ A launcher that is killed (SIGKILL), or whose machine stops, leaves its session 
 
 ### The ledger
 
+A ledger made before the project was renamed Avikala is moved by hand, with no session running and where `~/.config/avikala` is not there: `mv ~/.config/slm-ocr ~/.config/avikala`. Do it before `--create-ledger`, as a new ledger does not know what has been spent. The Volumes of such a workspace are renamed with `modal volume rename`, and its Secret is made again, under the names on this page.
+
 The ledger is `~/.config/avikala/modal-ledger.json`, outside the repository, so every clone and worktree of one machine reads the same one. With `MODAL_PROFILE` set it is `modal-ledger-<digest>.json` beside it, the digest being of the profile's name, so that neither the file's name nor any output names the workspace; create it with `just modal-spend --create-ledger` with the variable set. Name a workspace's profile the same way every time: a session run with the variable and one run without it are in two ledgers, and neither command sees the other's, even in one workspace. A session is written to it **before** its app starts, under a lock that every launcher takes: a killed launcher still counts, and two started side by side cannot both take the last of the budget. A month is a calendar month in UTC.
 
 The guard refuses a clock more than five minutes behind the latest time in the ledger, as it could read an earlier month, whose spend says nothing of this one. A clock that was once ahead while a session was recorded is refused the same way until the real time passes that session's, unless its times in the ledger are corrected by hand.
@@ -84,7 +86,7 @@ One **reader** gives it, chosen by `AVIKALA_MODAL_SPEND_READER`. The guard never
 
 ### Settings
 
-An empty variable counts as not set.
+An empty variable counts as not set. A setting of the guard's that is set under the project's old name, and not under its new one, is named and refuses every session, as the default it would otherwise take can allow more.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

@@ -12,6 +12,7 @@ import sys
 from collections.abc import Sequence
 
 from avikala_mcp.local import OpenReader, open_reader
+from avikala_mcp.old_settings import old_settings_line
 from avikala_mcp.redaction import RedactingFormatter
 from avikala_mcp.server import build_server
 from avikala_mcp.settings import SettingsError, load_settings
@@ -34,6 +35,8 @@ def _end_at_once_on_a_signal() -> None:
 
 def main(open_reader: OpenReader = open_reader) -> None:
     """``open_reader`` is what the local mode reads with, in tests."""
+    if line := old_settings_line(os.environ):
+        print(f"avikala-mcp: {line}", file=sys.stderr)
     try:
         settings = load_settings(os.environ)
     except SettingsError as error:

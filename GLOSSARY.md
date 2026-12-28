@@ -4,6 +4,12 @@ A self-hosted service that turns documents into Markdown and structured elements
 
 ## Language
 
+### The product
+
+**Avikala**:
+The product and its repository: Sanskrit अविकल, whole, with nothing missing. Prose says Avikala; code, commands and packages say `avikala` (ADR 0014).
+_Avoid_: `slm-ocr`, the former name
+
 ### What flows through the system
 
 **Document**:

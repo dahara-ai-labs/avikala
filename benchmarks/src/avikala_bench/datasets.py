@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 
 from avikala.pipeline.documents import MAX_DOCUMENT_BYTES
+from avikala.pipeline.models import cache_folder
 
 HUB_ENDPOINT = "https://huggingface.co"
 
@@ -149,7 +150,7 @@ def dataset_dir(benchmark: str) -> Path:
     """Where ``benchmark``'s dataset is kept: in the cache in the home
     directory, one directory for each revision (C128)."""
     revision = DATASETS[benchmark].revision
-    return Path.home() / ".cache" / "avikala" / "benchmarks" / benchmark / revision
+    return cache_folder("benchmarks") / benchmark / revision
 
 
 def pages_over_document_limit(manifest: Manifest) -> tuple[DatasetFile, ...]:
