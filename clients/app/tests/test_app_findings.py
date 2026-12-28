@@ -102,7 +102,7 @@ def test_a_total_that_does_not_add_up_is_marked_at_its_cell(tmp_path: Path) -> N
     ]
     assert document.findings.does_not_add_up == 1
     assert [check.model_dump(exclude_none=True) for check in document.checks] == [
-        {"id": "reading", "name": "Every part was read", "state": "done"},
+        {"id": "reading", "name": "Every part found was read", "state": "done"},
         {"id": "tables", "name": "Shape and stated totals of tables", "state": "done"},
     ]
 

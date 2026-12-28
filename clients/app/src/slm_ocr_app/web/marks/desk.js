@@ -31,6 +31,9 @@
  * @property {{ judged: number, unjudged: number }} listed Where the part of each
  *   list that is drawn starts.
  * @property {(which: "judged" | "unjudged", from: number) => void} show
+ * @property {(key: string, at: number) => boolean} drawn Whether an entry of a list
+ *   is drawn in full, near what is in sight, or keeps its place empty.
+ * @property {() => void} look Draw the entries that are in sight now.
  * @property {() => void} showKeys
  * @property {boolean} marked Whether there are marks to step through.
  * @property {Correcting} [correcting] What can be done with what is chosen (14.8),

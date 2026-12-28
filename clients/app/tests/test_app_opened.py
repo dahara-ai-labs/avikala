@@ -63,7 +63,7 @@ def test_an_opened_result_is_a_finished_document(tmp_path: Path) -> None:
             "could_not_be_judged": 0,
         },
         "checks": [
-            {"id": "reading", "name": "Every part was read", "state": "done"},
+            {"id": "reading", "name": "Every part found was read", "state": "done"},
             {
                 "id": "tables",
                 "name": "Shape and stated totals of tables",

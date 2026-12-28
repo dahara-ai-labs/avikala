@@ -26,6 +26,7 @@ import {
 } from "./marks/model.js";
 import { arrangeOne, oneView } from "./marks/one.js";
 import "./marks/masthead.js";
+import { nearList } from "./marks/near.js";
 import "./marks/overview.js";
 import { where } from "./marks/where.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
@@ -152,6 +153,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let letters = lettersOn();
   let unjudged = false;
   let listing = false;
+  // Which entries of the long lists are drawn.
+  const lists = nearList();
   // Where the parts of the list that are drawn start.
   let listed = { judged: 0, unjudged: 0 };
   /** @type {FindingKind | null} */
@@ -187,8 +190,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {Set<number>} Pages asked to be drawn once more, until they are. */
   const retrying = new Set();
   const pictures = pictureStore({
-    load: (page, width, signal) =>
-      fetchPicture(key, send, id, page, width, signal, retrying.has(page)),
+    // The page itself is tried again, once: not its small picture, which may have
+    // been waiting since before.
+    load: (page, width, signal, small) =>
+      fetchPicture(key, send, id, page, width, signal, !small && retrying.has(page)),
     rank: (page) => Math.abs(page - front),
   });
 
@@ -466,6 +471,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         listed = { ...listed, [which]: from };
         refresh();
       },
+      drawn: lists.drawn,
+      look: () => draw(),
       showKeys: () => {
         const dialog = /** @type {HTMLDialogElement} */ (one("dialog.keys"));
         if (!dialog.open) dialog.showModal();
@@ -488,9 +495,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let addressing;
 
+  /** The mark that the address was last written for. */
+  let addressed = "";
+
   /** Write the mark at hand into the address, so that loading the page again stays
    * with it. Not at every step: a browser allows only so many writes. */
-  function noteAddress() {
+  function keepAddress() {
+    if ((current?.id ?? "") === addressed) return;
+    addressed = current?.id ?? "";
     clearTimeout(addressing);
     addressing = setTimeout(() => {
       if (!leaving.signal.aborted) history.replaceState(history.state, "", href(view));
@@ -570,6 +582,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     render(desk(shown), container);
     drawOne();
+    // The long lists draw what is near their sight: once drawn, they are looked at.
+    if (lists.look(container)) {
+      render(desk(shown), container);
+      drawOne();
+    }
+    keepAddress();
   }
 
   /** Everything that says something of the marks, drawn anew. */
@@ -750,16 +768,23 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     markScrollers(root);
   }
 
-  // The place that the list of "One at a time" was last scrolled to.
-  let listedFor = "";
+  // What the list of "One at a time" was last scrolled for: the list itself, the
+  // place, and where it stands among the entries, which pages that arrive change.
+  /** @type {{ list: Element | null, place: string }} */
+  let listedFor = { list: null, place: "" };
 
-  /** Bring the place at hand into sight in the list, once each time it changes.
-   * @param {HTMLElement} root */
+  /** Bring the place at hand into sight in the list, once each time it or the list
+   * is new. @param {HTMLElement} root */
   function showListed(root) {
     const list = root.querySelector(".contents");
     const entry = list?.querySelector('[aria-current="step"]');
-    if (!list || !entry || listedFor === current?.id) return;
-    listedFor = current?.id ?? "";
+    if (!list || !entry) return;
+    const at = [...list.querySelectorAll("li")].indexOf(
+      /** @type {HTMLLIElement} */ (entry.parentElement),
+    );
+    const place = `${current?.id} ${at}`;
+    if (listedFor.list === list && listedFor.place === place) return;
+    listedFor = { list, place };
     const [box, over] = [entry.getBoundingClientRect(), list.getBoundingClientRect()];
     if (box.top < over.top) list.scrollTop -= over.top - box.top;
     else if (box.bottom > over.bottom) list.scrollTop += box.bottom - over.bottom;
@@ -926,6 +951,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
     document.addEventListener("focusin", uncover, listen);
+    container.addEventListener("scroll", listScrolled, {
+      ...listen,
+      capture: true,
+      passive: true,
+    });
     darkSystem.addEventListener("change", draw, listen);
     drawDock();
     markShown();
@@ -1528,7 +1558,6 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const block =
       target.level === "block" && of && of.blocks.length > 1 ? target.block : undefined;
     current = held;
-    noteAddress();
     whole = false;
     listing = false;
     chosen =
@@ -1609,6 +1638,20 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return stepFrom(1, 1);
   }
 
+  let scrolled = false;
+
+  /** A long list was scrolled: what has come into sight is drawn.
+   * @param {Event} event */
+  function listScrolled(event) {
+    const pane = /** @type {Element} */ (event.target);
+    if (scrolled || !pane.matches?.(".contents, .found-panel")) return;
+    scrolled = true;
+    requestAnimationFrame(() => {
+      scrolled = false;
+      if (!leaving.signal.aborted && lists.look(container)) draw();
+    });
+  }
+
   /** The list is put away once the focus goes to something that it covers: the
    * focus is never under it. @param {FocusEvent} event */
   function uncover(event) {
@@ -1645,7 +1688,6 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const left = chosen?.page ?? current?.page;
     chosen = null;
     current = null;
-    noteAddress();
     if (left) settle(frames[left - 1]);
     redraw();
     draw();
@@ -2055,6 +2097,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       for (const image of images) {
         const holder = /** @type {HTMLElement} */ (image.parentElement?.parentElement);
         holder.style.removeProperty("height");
+        holder.style.removeProperty("max-height");
         holder.scrollTop = 0;
         const crop = /** @type {HTMLElement} */ (image.parentElement);
         crop.style.removeProperty("width");
@@ -2086,31 +2129,42 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     note.hidden = !holder.clientHeight || crop.offsetHeight <= holder.clientHeight + 1;
   }
 
-  /** Scroll an enlarged picture of a table near a row: where the row stands is not
-   * known, so its share of the table's height is taken.
-   * @param {HTMLImageElement} image @param {number} row @param {number} rows */
+  /**
+   * Scroll an enlarged picture of a table near a row. Where the row stands is not
+   * known, so its share of the table's height is taken, with room for one row more
+   * or less: a row that was lost in the reading is in the picture all the same.
+   *
+   * @param {HTMLImageElement} image @param {number} row @param {number} rows
+   */
   function nearRow(image, row, rows) {
     const crop = /** @type {HTMLElement} */ (image.parentElement);
     const holder = /** @type {HTMLElement} */ (crop.parentElement);
     let line = crop.offsetHeight / rows;
     holder.style.removeProperty("height");
-    const most = Number.parseFloat(getComputedStyle(holder).maxHeight);
+    holder.style.removeProperty("max-height");
+    let most = Number.parseFloat(getComputedStyle(holder).maxHeight);
     if (!line || !holder.clientHeight) return;
-    // A narrow table is enlarged so much that one row fills the picture: it is
-    // shown less large, so that the rows beside the marked one are there.
-    // A wide table is never so: its picture may be in two halves, each wider than
-    // its place, which is as it should be.
-    const wide = holder.parentElement?.classList.contains("broad");
+    // Three rows, or all there are.
     const needed = line * Math.min(rows, 3);
-    if (!wide && needed > most) {
-      crop.style.setProperty("width", `${(most / needed) * 100}%`);
-      crop.style.setProperty("margin-inline", "auto");
-      line *= most / needed;
+    if (needed > most) {
+      if (holder.parentElement?.classList.contains("broad")) {
+        // A wide table's picture may be in two halves, each wider than its place,
+        // which is as it should be: the halves are made taller.
+        most = Math.ceil(needed);
+        holder.style.setProperty("max-height", `${most}px`);
+      } else {
+        // A narrow table is enlarged so much that one row fills the picture: it
+        // is shown less large.
+        crop.style.setProperty("width", `${(most / needed) * 100}%`);
+        crop.style.setProperty("margin-inline", "auto");
+        line *= most / needed;
+      }
     }
     // As many whole rows as there is room for, the row in the middle of them.
     const shown = Math.max(1, Math.floor(most / line + 0.01));
-    holder.style.setProperty("height", `${Math.min(most, Math.ceil(shown * line))}px`);
-    holder.scrollTop = Math.max(0, row - 1 - Math.floor((shown - 1) / 2)) * line;
+    const height = Math.min(most, Math.ceil(shown * line));
+    holder.style.setProperty("height", `${height}px`);
+    holder.scrollTop = Math.max(0, (row - 0.5) * line - height / 2);
   }
 
   // --- Keys ---

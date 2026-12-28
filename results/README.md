@@ -68,7 +68,7 @@ A result file is public, so nothing in it, or in a log, says whose machine the r
 
 ## Cold-start files
 
-A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`slm_ocr_modal.cold_start`](../targets/modal/src/slm_ocr_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. There is none committed yet.
+A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`slm_ocr_modal.cold_start`](../targets/modal/src/slm_ocr_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of `vllm-glm-ocr`, from milestone 4.
 
 ```
 results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of its first point
@@ -120,4 +120,4 @@ The point names are those of the engine container's clock in the table above, an
 
 ## Smoke output
 
-Milestone 4 records in `results/smoke/` the Markdown its engines returned for the project's own fixtures, in a format of its own, which no schema here covers ([milestone 4 breakdown](../plans/milestone-04-inference-on-modal.md)). The files come with its GPU tasks, and there is none yet.
+Milestone 4 records in `results/smoke/` the Markdown its engines returned for the project's own fixtures, in a format of its own, which no schema here covers ([milestone 4 breakdown](../plans/milestone-04-inference-on-modal.md)). The files come with its GPU tasks: there are those of vLLM with GLM-OCR so far.

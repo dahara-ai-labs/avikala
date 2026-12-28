@@ -1326,7 +1326,7 @@ def _check(identifier: str, name: str, why: str | None = None) -> Json:
     return {"id": identifier, "name": name, **state}
 
 
-READING = _check("reading", "Every part was read")
+READING = _check("reading", "Every part found was read")
 TABLES = _check("tables", "Shape and stated totals of tables")
 BALANCES = _check("statement", "Balances of a statement")
 

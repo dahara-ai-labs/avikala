@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from rates_support import rates
 from slm_ocr_modal import weights_session
 from slm_ocr_modal.budget import (
     BUDGET_VARIABLE,
@@ -122,6 +123,7 @@ class Command:
             build=self.build,
             ledger=self.ledger,
             summary=self.summary,
+            rates=rates,
             clock=self.time.clock,
             sleep=self.time.wait,
             monotonic=self.time.monotonic,

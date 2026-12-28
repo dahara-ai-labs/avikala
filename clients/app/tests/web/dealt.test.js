@@ -63,7 +63,7 @@ test("what is answered is no longer counted as needing a look", () => {
 
 test("with every mark answered it says so, and never that nothing was found", () => {
   const none = { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 };
-  const checks = [{ id: "r", name: "Every part was read", state: "done" }];
+  const checks = [{ id: "r", name: "Every part found was read", state: "done" }];
   const said = verdict({
     state: "finished",
     findings: none,

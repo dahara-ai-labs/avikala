@@ -48,6 +48,10 @@
     padding: 0;
   }
 
+  li.undrawn {
+    height: 89px;
+  }
+
   ol button {
     display: grid;
     grid-template-columns: var(--folio) minmax(0, 1fr) auto;

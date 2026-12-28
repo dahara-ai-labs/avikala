@@ -638,3 +638,8 @@ kbd {
   width: 1%;
   white-space: nowrap;
 }
+
+/* An entry of the list that is out of sight keeps about the height it has. */
+.found-panel li.undrawn {
+  height: 92px;
+}

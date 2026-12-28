@@ -415,7 +415,15 @@ export function tableView(table, choosing, budget) {
           : rtl && event.key === "ArrowRight"
             ? "ArrowLeft"
             : event.key;
-      const next = move(rows, here, key, whole);
+      // Up and down lead out of the cell that stands after a row's last column.
+      const down = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
+      const next =
+        here.column > table.columns && down
+          ? covering(rows, here.row + down, table.columns) && {
+              row: here.row + down,
+              column: table.columns,
+            }
+          : move(rows, here, key, whole);
       if (!next) return;
       choosing.choose(next, "key");
     }
