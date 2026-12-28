@@ -135,10 +135,13 @@ def test_no_row_is_added_among_the_heading_rows(seed: int) -> None:
 @pytest.mark.parametrize("rows", [3, 4, 7])
 def test_a_sum_of_all_under_the_headings_is_of_the_figures_above(rows: int) -> None:
     """A check takes no amount from a heading, so it sums from the row below."""
+    # None of them is the sum of others, as a subtotal would be.
+    amounts = [1000 + 17 * at for at in range(1, rows + 1)]
     body = "".join(
-        _row([f"Pens {at}", f"{at}.00", f"{at * 2}.00"]) for at in range(1, rows + 1)
+        _row([f"Pens {at}", f"{amount}.00", f"{amount * 2}.00"])
+        for at, amount in enumerate(amounts, 1)
     )
-    total = sum(range(1, rows + 1))
+    total = sum(amounts)
     html = (
         f"<table>{_row(['Item', 'Budget', 'Actual'])}{body}"
         f"{_row(['Total', f'{total + 1}.00', f'{total * 2}.00'])}</table>"

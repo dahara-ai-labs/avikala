@@ -48,6 +48,7 @@ from avikala.pipeline.table_check import (
     check_table,
 )
 from avikala.pipeline.table_grid import Table
+from avikala.pipeline.tables import heading_rows
 from avikala.result import Element as Read
 from avikala.result import ElementType, Result
 from avikala_app.content import (
@@ -379,7 +380,7 @@ def _summed(table: Table, total: TableTotal) -> str:
         if added == tuple(range(added[0], total.column)):
             return "the figures beside it in its row"
         return f"the figures in {_numbered('column', added)} of its row"
-    if added == tuple(range(table.header_rows + 1, total.row)):
+    if added == tuple(range(heading_rows(table) + 1, total.row)):
         return "the figures above it"
     return f"the figures in {_numbered('row', added)}"
 
