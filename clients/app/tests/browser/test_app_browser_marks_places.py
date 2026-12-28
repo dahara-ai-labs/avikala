@@ -173,7 +173,7 @@ def test_the_marked_row_is_in_the_enlarged_picture_whatever_the_width(
 ) -> None:
     box, size = _TABLES[shape]
     element = _grid("p1-0", 6, 3, {}, headers=headers, box=box)
-    place = {"element": "p1-0", "block": 1, "rows": [4]}
+    place: dict[str, Any] = {"element": "p1-0", "block": 1, "rows": [4]}
     samples = recording(
         tmp_path,
         [([element], [finding("f0", "doubtful", **place)])],
@@ -195,7 +195,7 @@ def test_the_marked_row_is_in_the_enlarged_picture_whatever_the_width(
 
 
 def _many(tmp_path: Path, judged: int, unjudged: int) -> Path:
-    pages = []
+    pages: list[tuple[list[dict[str, Any]], list[dict[str, Any]]]] = []
     each = 20
     for number in range(1, (judged + unjudged) // each + 2):
         first = (number - 1) * each
