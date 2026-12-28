@@ -38,24 +38,13 @@ A false mark costs more than a missed fault, so the rules mark only what the tab
 
 A row of one cell is taken as a section or note row and is not judged.
 
-### Tables that mark no heading
-
-A recogniser such as PaddleOCR-VL writes tables with no `th`, so nothing says whether a first row of numbers, `2023 | 2022`, `1 | 2` or `1,000 EUR`, heads the columns or holds values. Each total is then judged twice, with that row among the values and without it:
-
-- it **holds** if it adds up either way;
-- it **does not add up** only if it does not either way. Where one way cannot judge it, it could not be judged, except that a row with nothing in its first column, or written to other places than the rows below, is taken for the heading it looks like.
-
-A named row under a heading holds values and is read one way. Rows of years alone over other values are a heading, in the check and in the export.
-
-**What this misses.** A wrong total that happens to add up with a heading number in it, as `1` under a column numbered `1`, holds.
-
 ### When a total is judged
 
 A total is checked only where the table states one: a row labelled, or a column headed, *Total*, *Subtotal*, *Grand total* or *Sum*, or the same in German, Dutch, French, Italian or Spanish. It holds if values above it, or beside it, add up to it. It *does not add up* only if it is one plain sum and everything below is ruled out; otherwise it could not be judged:
 
 - the values or the total are percentages, in several currencies, marked `CR` or `DR`, or written to different numbers of places;
 - a value cannot be read as a number;
-- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`.
+- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and a first row that is not [read as its heading](#tables-that-mark-no-heading) holds, in that column, a bare number with a raised digit, which may be a value;
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;
@@ -66,6 +55,14 @@ A total is checked only where the table states one: a row labelled, or a column 
 A total at the top holds if the rows below add up to it, and is otherwise not judged. A named total, such as *Total assets*, is found wrong only if another total of the table adds up, because in a list of figures it is a figure of its own. A column is found wrong only if it is headed *Total* and no more, and the same columns add up to it in most rows.
 
 The words are a list in a few languages and cannot be complete, which is why the last three rules look at the numbers alone.
+
+### Tables that mark no heading
+
+Some recognisers mark no header rows; PaddleOCR-VL is one. In such a table, a top row that holds numbers is read as a header row where it **looks like a heading**: every cell after the first column is words, a date, a year (with or without a note), a column number rising by one (`1`, `2`, `3`, also in brackets), or a scale such as `1,000 EUR`, with years that run one way. A row with any other amount never does. Up to three such rows are taken; below one with a number, a row of words must name a unit (`€`, `000`, `%`). The first column may hold anything.
+
+The table is then checked as if those rows were marked, with one guard: a total also **holds** if it does with those rows counted, and one that does not add up is not reported where, counted, it differs only by rounding.
+
+**What it misses.** A heading of other numbers, such as class limits (`100`, `500`, `1,000`), is read as values, and so is a single column number. A column number or a year that happens to equal the fault makes a wrong total hold. **And the other way:** a first row of values that all look like years or column numbers is read as a heading, and a wrong total below it is reported with a sum that leaves that row out.
 
 ### Numbers
 

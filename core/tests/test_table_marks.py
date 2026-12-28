@@ -912,7 +912,6 @@ def under(first: str, second: str, third: str, total: str) -> str:
         ("12.5", "200.0 300.0", "512.5", UNSUMMED),
         ("12.5", "200.0 300.0", "600.0", UNSUMMED),
         ("2024", "200 300", "500", HELD),
-        ("2024", "200 300", "600", UNSUMMED),
         ("£45", "£200 £300", "£545", UNSUMMED),
         ("USD 10", "200 300", "600", UNSUMMED),
         # With two decimals it is a figure, and the column is not summed.
@@ -928,6 +927,14 @@ def test_a_first_row_that_may_be_a_figure_makes_no_finding(
 
     assert [(answer, why) for _, answer, why in answers(html)] == [found]
     assert checked(html) == []
+
+
+def test_a_year_with_a_note_at_the_top_heads_its_column() -> None:
+    held = under("2024<sup>1</sup>", "200", "300", "500")
+    wrong = under("2024<sup>1</sup>", "200", "300", "600")
+
+    assert [answer for _, answer, _ in answers(held)] == [Answer.HOLDS]
+    assert [reason for reason, _ in checked(wrong)] == [Reason.TOTAL_DOES_NOT_ADD_UP]
 
 
 def test_a_header_that_is_marked_as_one_leaves_no_doubt() -> None:

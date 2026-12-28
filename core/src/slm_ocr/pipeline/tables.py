@@ -10,6 +10,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 
 from slm_ocr.pipeline.numbers import (
@@ -117,43 +118,102 @@ def heading_rows(table: Table) -> int:
     return next(with_values, 0)
 
 
-def _holds_number(cell: Cell) -> bool:
-    """Whether ``cell`` reads as a number of any kind, a year among them, with or
-    without its marks."""
-    if read_number(cell.figure or "") is not None:
-        return True
-    base = "".join(p.text for p in cell.parts if p.position is None and not p.struck)
-    return bool(cell.parts) and read_number(base.strip()) is not None
+# A head has no more rows than this where nothing marks it.
+_MAX_HEADING_ROWS = 3
+
+_YEARS = range(1900, 2100)
+_SCALE_NUMBERS = (1_000, 1_000_000)
 
 
-def unnamed(table: Table, row: int) -> bool:
-    """Whether ``row`` has nothing in its first column to say what it is: the
-    place is empty, or holds a number."""
-    label = table.at(row, 0)
-    return (
-        label is None
-        or is_blank(label.text)
-        or read_number(label.figure or "") is not None
-    )
-
-
-def value_starts(table: Table) -> tuple[int, ...]:
-    """The rows at which the values to add may start: the one that the header rows
-    give. A table that marks none does not say whether its first row of numbers
-    heads the columns or holds values. Then two are given, that row and the first
-    below what may be the heading, but where the row has a name and stands under
-    a heading: such a row holds values."""
+def number_heading_rows(table: Table) -> int:
+    """The rows to take for header rows in a table that marks none, because they
+    head its columns with numbers: the top rows, three at most, that look like
+    headings, up to the last of them that holds a number or names a unit. 0 if
+    the table marks its header rows or no such row holds a number. A row of
+    words below one with a number must name a unit, or it ends the head."""
     if table.header_rows:
-        return (table.header_rows,)
-    first = next((cell.row for cell in table.cells if _holds_number(cell)), None)
-    if first is None:
-        return (0,)
-    below = heading_rows(table)
-    if first and not unnamed(table, first):
-        return (first, below) if below > first else (first,)
-    # A heading can be two rows of numbers, the second with no name either.
-    two = unnamed(table, first) and unnamed(table, first + 1)
-    return (first, max(below, first + 1 + two))
+        return 0
+    rows = 0
+    for row in range(min(_MAX_HEADING_ROWS, table.row_count)):
+        cells = [c for c in table.cells if c.row == row and c.column > 0]
+        if not _looks_like_heading(cells):
+            break
+        if any(_number_in(_unmarked(cell)) is not None for cell in cells):
+            rows = row + 1
+        elif rows:
+            written = [c.text for c in cells if not is_blank(c.text)]
+            if any(_is_unit(text) for text in written):
+                rows = row + 1
+            elif written:
+                break
+    return rows
+
+
+def _is_unit(text: str) -> bool:
+    """Whether ``text`` states only a currency, a scale or ``%``."""
+    rest = _MONEY_OR_SCALE.sub("", text.lower())
+    return not rest.strip(" .,'\u2019()[]/-")
+
+
+def _unmarked(cell: Cell) -> str:
+    """The text of ``cell`` without what is raised, lowered or struck."""
+    if not cell.parts:
+        return cell.text
+    plain = (p.text for p in cell.parts if p.position is None and not p.struck)
+    return "".join(plain).strip()
+
+
+def _number_in(text: str) -> Number | None:
+    """``text`` as a number, its mark before three digits read as parting
+    thousands."""
+    read = read_number(text)
+    return read.grouped if isinstance(read, Ambiguous) else read
+
+
+def _looks_like_heading(cells: list[Cell]) -> bool:
+    """Whether ``cells``, those of a row after the first column, hold only what
+    heads a column: words, dates, years in order, column numbers rising by one,
+    or a scale such as ``1,000 EUR``. A row with an amount never does."""
+    columns: list[int] = []
+    years: list[Decimal] = []
+    scales: list[str] = []
+    for cell in cells:
+        text = _unmarked(cell)
+        number = _number_in(text)
+        if number is None:
+            if any(_states_an_amount(word) for word in text.split()):
+                return False
+            continue
+        plain = not (number.percent or number.marker or number.places)
+        bare = plain and not number.currency
+        digits = text.strip("*()[] ")
+        if bare and isinstance(read_number(text), Number) and number.value in _YEARS:
+            years.append(number.value)
+            continue
+        if plain and number.value in _SCALE_NUMBERS:
+            # Without a currency it is a scale only where it is said twice.
+            if not number.currency:
+                scales.append(text)
+        elif bare and digits.isdigit() and len(digits) < 3:
+            columns.append(int(digits))
+        else:
+            return False
+    if scales and not (len(scales) > 1 and len(set(scales)) == 1):
+        return False
+    # A head runs its years one way, and may run them again for a second group.
+    order = list(dict.fromkeys(years))
+    if order not in (sorted(order), sorted(order, reverse=True)):
+        return False
+    rising = list(range(columns[0], columns[0] + len(columns))) if columns else []
+    return not columns or (len(columns) > 1 and columns == rising)
+
+
+def _states_an_amount(word: str) -> bool:
+    return (
+        _AMOUNT.search(word) is not None
+        and read_number(word) is not None
+        and not is_year(word)
+    )
 
 
 def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
@@ -306,6 +366,9 @@ _SCALE = re.compile(
     )
 )
 _SHORT = {"k": 1_000, "t": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+
+
+_MONEY_OR_SCALE = re.compile(rf"{_SCALE.pattern}|{_MONEY}|\bin\b|000|%")
 
 
 def _scale_of(word: str) -> int:
