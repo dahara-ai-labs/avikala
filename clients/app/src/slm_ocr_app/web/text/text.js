@@ -1,14 +1,21 @@
 // What was read, as elements of our own (C310): every string is text, set apart by
-// its direction. A table and a formula are shown as their source, until task 14.6
-// draws them.
+// its direction. What is very large is cut for its size, and says so (C321).
 
+import { figureView } from "../figure/figure.js";
+import { kindWord } from "../figure/words.js";
+import { formulaView } from "../formula/formula.js";
+import { MOST_LATEX } from "../formula/rules.js";
 import { icon, sign } from "../signs.js";
+import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
+import { budget, cutText, LIMITS, told } from "./limits.js";
 import { marked } from "./marked.js";
 
 /** @typedef {import("../types.js").Element} Element */
 /** @typedef {import("../types.js").Block} Block */
 /** @typedef {import("../types.js").PageShape} PageShape */
+/** @typedef {import("./limits.js").Budget} Budget */
+/** @typedef {{ block: number, row: number, column: number }} Cell */
 
 export const TYPES = {
   title: "Title",
@@ -31,63 +38,178 @@ export const TYPES = {
 export const kindOfType = (element) =>
   Object.hasOwn(TYPES, element.type) ? element.type : "other";
 
-/** A recording's table, until 14.6 draws it: a line for each row.
- * @param {import("../types.js").Table} table */
-function tableSource(table) {
-  const rows = Array.from({ length: table.rows }, () =>
-    Array.from({ length: table.columns }, () => ""),
-  );
-  for (const cell of table.cells) {
-    const row = rows[cell.row - 1];
-    if (row && cell.column <= table.columns) row[cell.column - 1] = cell.text;
-  }
-  return rows.map((cells) => cells.join(" | ")).join("\n");
+/** What a part is called: a figure by its kind. @param {Element} element */
+export const nameOf = (element) =>
+  element.type === "figure" ? kindWord(element) : TYPES[kindOfType(element)];
+
+/** Whether the part holds a table drawn as a grid. @param {Element} element */
+export const hasTable = (element) =>
+  element.status === "succeeded" && element.blocks.some((one) => one.kind === "table");
+
+/** A note that something is cut for its size. @param {number} left
+ * @param {string} what */
+const cutNote = (left, what) =>
+  left > 0
+    ? html`<p class="cut-note">Cut for its size: ${told(left)} more ${what} in the
+        result, which holds all of it.</p>`
+    : nothing;
+
+/**
+ * The text as far as the page's budget goes, and how many characters are left out.
+ *
+ * @param {string} text
+ * @param {Budget} spent
+ */
+function taken(text, spent) {
+  const cut = cutText(text, Math.min(LIMITS.characters, spent.characters));
+  spent.characters -= cut.text.length;
+  return cut;
 }
 
-/** @param {Block} block @param {Element} element */
-function drawBlock(block, element) {
+/**
+ * A formula, drawn if it is not too long and the page has not drawn very many
+ * already; else its source.
+ *
+ * @param {string} latex
+ * @param {boolean} display
+ * @param {Budget} spent
+ */
+function formula(latex, display, spent) {
+  const { text, left } = taken(latex, spent);
+  const long = latex.length > MOST_LATEX;
+  if (!long && !left && spent.formulas > 0 && latex.length <= spent.latex) {
+    spent.formulas -= 1;
+    spent.latex -= latex.length;
+    return formulaView(latex, display);
+  }
+  // One that is too long says so here; the page counts the others, at its end.
+  if (!long) spent.undrawn += 1;
+  const why = long
+    ? html`<span class="why">This formula could not be drawn. It is too long to
+        draw.</span>`
+    : nothing;
+  const cut = cutNote(left, "characters are");
+  return display
+    ? html`<pre class="formula" dir="ltr">${marked(text)}</pre><p>${why}</p>${cut}`
+    : html`<code class="math">${marked(text)}</code> ${why}${cut}`;
+}
+
+/** @param {import("../types.js").TextBlock} block @param {Budget} spent */
+function runs(block, spent) {
+  let left = 0;
+  const drawn = block.runs.slice(0, spent.runs);
+  spent.runs -= drawn.length;
+  const made = drawn.map((run) => {
+    if ("math" in run) return formula(run.math, false, spent);
+    const cut = taken(run.text, spent);
+    left += cut.left;
+    return marked(cut.text);
+  });
+  for (const run of block.runs.slice(drawn.length))
+    left += ("math" in run ? run.math : run.text).length;
+  return { made: made.length === 1 ? made[0] : made, left };
+}
+
+/**
+ * @typedef {object} Drawing What the blocks of one element are drawn with.
+ * @property {Element} element
+ * @property {Budget} spent
+ * @property {(block: number) => import("../table/table.js").Choosing} table
+ */
+
+/** @param {Block} block @param {number} number Of the block, from 1.
+ * @param {Drawing} drawing */
+function drawBlock(block, number, { element, spent, table }) {
   switch (block.kind) {
     case "text": {
-      const runs = block.runs.map((run) =>
-        "math" in run
-          ? html`<code class="math">${marked(run.math)}</code>`
-          : marked(run.text),
-      );
-      // A heading of a page read whole says its level itself (C325).
+      // A formula set apart in brackets: one run of math, kept with its source.
+      const [run, ...others] = block.runs;
+      if (block.source?.startsWith("\\[") && others.length === 0 && "math" in run)
+        return formula(run.math, true, spent);
+      const { made, left } = runs(block, spent);
+      /** @param {unknown} drawnText */
+      const noted = (drawnText) =>
+        left ? [drawnText, cutNote(left, "characters are")] : drawnText;
+      // A heading of a page read whole says its level itself (C325). Each is
+      // under the heading of its page, which is there however little of the
+      // document is.
       if (element.type === "title" || block.heading === 1)
-        return html`<h2 class="title" dir="auto">${runs}</h2>`;
+        return noted(html`<h3 class="title" dir="auto">${made}</h3>`);
       if (element.type === "section_heading" || block.heading)
-        return html`<h3 class="heading" dir="auto">${runs}</h3>`;
-      return html`<p dir="auto">${runs}</p>`;
+        return noted(html`<h3 class="heading" dir="auto">${made}</h3>`);
+      return noted(html`<p dir="auto">${made}</p>`);
     }
-    case "code":
-      return html`<pre class="code" dir="auto">${marked(block.text)}</pre>`;
+    case "code": {
+      const { text, left } = taken(block.text, spent);
+      return html`<pre class="code" dir="auto">${marked(text)}</pre>${cutNote(left, "characters are")}`;
+    }
     case "formula":
-      return html`<pre class="formula" dir="ltr">${marked(block.latex)}</pre>`;
+      return formula(block.latex, true, spent);
     case "table":
-      return html`<pre class="code rows" dir="auto">${marked(tableSource(block.table))}</pre>`;
-    case "source":
+      return tableView(block.table, table(number), spent);
+    case "source": {
+      const { text, left } = taken(block.text, spent);
       return html`<p class="why">${block.why}</p>
-        <pre class=${element.whole_page ? "whole" : "code"} dir="auto">${marked(block.text)}</pre>`;
+        <pre class=${element.whole_page ? "whole" : "code"} dir="auto">${marked(text)}</pre>
+        ${cutNote(left, "characters are")}`;
+    }
     default:
       return nothing;
   }
 }
 
-/** What an element holds. @param {Element} element */
-function content(element) {
+/** The blocks of an element, each in its own place, numbered from 1.
+ * @param {Drawing} drawing */
+function blocks(drawing) {
+  const all = drawing.element.blocks;
+  const made = (/** @type {Block} */ block, /** @type {number} */ at) =>
+    html`<div class="block" data-block=${at + 1}>${drawBlock(block, at + 1, drawing)}</div>`;
+  if (all.length === 1) return made(all[0], 0);
+  const drawn = all.slice(0, LIMITS.blocks).map(made);
+  return all.length > LIMITS.blocks
+    ? [drawn, cutNote(all.length - LIMITS.blocks, "blocks are")]
+    : drawn;
+}
+
+/**
+ * What an element holds.
+ *
+ * @param {Drawing} drawing
+ * @param {number} page
+ * @param {boolean} pictured Whether the page's picture can be shown.
+ */
+function content(drawing, page, pictured) {
+  const { element } = drawing;
+  const figure = element.type === "figure" ? figureView(element, page, pictured) : null;
+  /** @param {unknown} said */
+  const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "waiting")
-    return html`<div class="unread" role="img" aria-label="Not read yet"></div>`;
+    return withPicture(
+      html`<div class="unread" role="img" aria-label="Not read yet"></div>`,
+    );
   if (element.status === "failed") {
-    return html`<div class="part-failed field" data-kind="failed">${sign("failed")}
-      <span>This part could not be read. Look at it on the page.</span></div>`;
+    return withPicture(
+      html`<div class="part-failed field" data-kind="failed">${sign("failed")}
+      <span>This part could not be read. Look at it on the page.</span></div>`,
+    );
   }
+  // A figure's picture and what was not read of it, then its lettering.
+  if (figure) return [figure, blocks(drawing)];
   if (element.blocks.length === 0) {
-    const figure = element.type === "figure";
-    return html`<p class="nothing">${icon(figure ? "picture" : "minus")}
-      ${figure ? "A picture" : "Nothing to read here"}</p>`;
+    return html`<p class="nothing">${icon("minus")} Nothing to read here</p>`;
   }
-  return element.blocks.map((block) => drawBlock(block, element));
+  return blocks(drawing);
+}
+
+// A list item that starts with a mark of its own needs no bullet.
+const OWN_MARK = /^\s*(?:[-*+•‣◦·–—]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)]|\[\d+\])\s/u;
+
+/** Whether a list item is given a bullet. @param {Element} element */
+function bulleted(element) {
+  const first = element.blocks[0];
+  if (element.type !== "list_item" || first?.kind !== "text") return false;
+  const run = first.runs[0];
+  return !run || !("text" in run) || !OWN_MARK.test(run.text.slice(0, 20));
 }
 
 /**
@@ -97,6 +219,11 @@ function content(element) {
  * @property {number | null} stop The part that Tab reaches, if on this page.
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
+ * @property {(at: number) => Cell | null} cell The chosen cell of a part.
+ * @property {(at: number, cell: Cell, from: "click" | "key") => void} chooseCell
+ * @property {(at: number) => void} enter Into the part's first table.
+ * @property {(at: number) => void} leave Back from a cell to its part.
+ * @property {boolean} pictured Whether the page's picture can be shown.
  * @property {boolean} away Whether the app is not answering.
  */
 
@@ -108,8 +235,9 @@ function content(element) {
  *   builds, and no string of a result names anything (C310).
  * @param {Element} element
  * @param {Choosing} choosing
+ * @param {Budget} spent
  */
-function part(page, at, element, choosing) {
+function part(page, at, element, choosing, spent) {
   const type = kindOfType(element);
   const failed = element.status === "failed";
   const classes = [
@@ -117,19 +245,42 @@ function part(page, at, element, choosing) {
     type,
     choosing.chosen(at) ? "chosen" : "",
     choosing.hovered(at) ? "hover" : "",
+    bulleted(element) ? "bulleted" : "",
   ].join(" ");
+  const cell = choosing.cell(at);
+  /** @type {Drawing} */
+  const drawing = {
+    element,
+    spent,
+    table: (block) => ({
+      cell: cell?.block === block ? { row: cell.row, column: cell.column } : null,
+      // Every table of the part that Tab reaches has a stop of its own: the
+      // arrows do not leave a table.
+      stop: choosing.stop === at,
+      choose: (place, from) => choosing.chooseCell(at, { block, ...place }, from),
+      leave: () => choosing.leave(at),
+    }),
+  };
   return html`<div class=${classes} role="group" tabindex=${choosing.stop === at ? "0" : "-1"}
-    aria-label=${`${TYPES[type]}, page ${page}${failed ? ", not read" : ""}`}
+    aria-label=${`${nameOf(element)}, page ${page}${failed ? ", not read" : ""}`}
     aria-current=${choosing.chosen(at) ? "true" : nothing}
     data-page=${page} data-at=${at} data-kind=${failed ? "failed" : nothing}
     @click=${() => choosing.choose(at)}
     @keydown=${(/** @type {KeyboardEvent} */ event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
+      // Not what a cell or a frame inside the part is pressed with, nor what the
+      // browser's own keys are.
+      if (event.target !== event.currentTarget) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const into =
+        hasTable(element) &&
+        (event.key === "ArrowRight" || (event.key === "Enter" && choosing.chosen(at)));
+      if (!into && event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      choosing.choose(at);
+      if (into) choosing.enter(at);
+      else choosing.choose(at);
     }}
     @pointerenter=${() => choosing.hover(at)}
-    @pointerleave=${() => choosing.hover(null)}>${content(element)}</div>`;
+    @pointerleave=${() => choosing.hover(null)}>${content(drawing, page, choosing.pictured)}</div>`;
 }
 
 /**
@@ -142,11 +293,11 @@ function part(page, at, element, choosing) {
  */
 export function pageText(number, total, data, choosing) {
   const unread = data?.elements.filter((element) => element.status === "failed").length;
-  const told = unread ? `${unread} not read` : "";
-  const folio = html`<p class="folio">
+  const unreadWords = unread ? `${unread} not read` : "";
+  const folio = html`<h2 class="folio">
     <strong><span class="away">Page </span>${number}</strong>
-    <span class="quiet">${total > 1 ? `of ${total}${told ? ", " : ""}` : ""}${told}</span>
-  </p>`;
+    <span class="quiet">${total > 1 ? `of ${total}${unreadWords ? ", " : ""}` : ""}${unreadWords}</span>
+  </h2>`;
   if (!data) {
     return html`${folio}
       ${
@@ -157,6 +308,7 @@ export function pageText(number, total, data, choosing) {
       }`;
   }
   const whole = data.elements.some((element) => element.whole_page);
+  const spent = budget();
   return html`${folio}
     ${
       data.elements.length === 0
@@ -171,5 +323,14 @@ export function pageText(number, total, data, choosing) {
             page.</p>`
         : nothing
     }
-    ${data.elements.map((element, at) => part(number, at, element, choosing))}`;
+    ${data.elements
+      .slice(0, LIMITS.parts)
+      .map((element, at) => part(number, at, element, choosing, spent))}
+    ${
+      spent.undrawn
+        ? html`<p class="cut-note">${told(spent.undrawn)} formulas of this page are
+            shown as their source, as it holds very many.</p>`
+        : nothing
+    }
+    ${cutNote(data.elements.length - LIMITS.parts, "parts of this page are")}`;
 }

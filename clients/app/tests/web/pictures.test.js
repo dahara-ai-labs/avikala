@@ -16,9 +16,9 @@ function store(options = {}) {
     limit: 3,
     atOnce: 2,
     ...options,
-    load: (page, width, signal) =>
+    load: (page, width, signal, small) =>
       new Promise((done, fail) => {
-        asked.push({ page, width, signal, done, fail });
+        asked.push({ page, width, signal, small, done, fail });
       }),
     make: () => {
       const url = `blob:${++count}`;
@@ -53,6 +53,24 @@ function holder() {
     on: (url, failed) => Object.assign(shown, { url, failed }),
   };
 }
+
+test("what is loaded is told whether only a thumbnail waits for it", async () => {
+  const pictures = store({ atOnce: 1 });
+  const [other, thumb, page] = [holder(), holder(), holder()];
+  pictures.show(other, { page: 2, width: 800 }, other.on);
+  pictures.show(thumb, { page: 1, width: 200, thumb: true }, thumb.on);
+  pictures.show(page, { page: 1, width: 800 }, page.on);
+  await pictures.arrive();
+
+  assert.deepEqual(
+    pictures.asked.map(({ page, width, small }) => [page, width, small]),
+    [
+      [2, 800, false],
+      [1, 800, false],
+      [1, 200, true],
+    ],
+  );
+});
 
 test("a picture is loaded once, shown, and released with its last holder", async () => {
   const pictures = store();
@@ -170,6 +188,22 @@ test("asked to show another page, it lets go of the one it showed at once", asyn
   assert.equal(pictures.made.size, 0);
   await pictures.arrive();
   assert.equal(crop.shown.url, "blob:2");
+});
+
+test("a part cut from a page takes a wider picture of it, held or coming", async () => {
+  const held = store();
+  const [paper, figure, other] = [{}, {}, {}];
+  held.show(paper, { page: 1, width: 1600 }, () => {});
+  held.show(figure, { page: 1, width: 800, atLeast: true }, () => {});
+  await held.arrive();
+  // Wider than what is held: a picture of its own.
+  held.show(other, { page: 1, width: 2000, atLeast: true }, () => {});
+  await held.arrive();
+
+  assert.deepEqual(
+    held.asked.map((request) => request.width),
+    [1600, 2000],
+  );
 });
 
 test("what is on the screen is asked for before what was scrolled past", async () => {
