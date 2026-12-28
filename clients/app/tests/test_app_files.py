@@ -24,9 +24,7 @@ from avikala.pipeline.table_grid import read_table
 from avikala.result import Element, Result, TextFormat
 from avikala_app.files import (
     Asked,
-    Gaps,
     Taken,
-    UnreadPart,
     file_of,
     offer,
     taken,
@@ -37,9 +35,11 @@ from avikala_app.shapes import (
     Correction,
     CorrectionsFile,
     Finding,
+    Gaps,
     LookedAt,
     Place,
     RowAdded,
+    UnreadPart,
 )
 from xlsx_reader import external_targets, formulas, read_xlsx
 

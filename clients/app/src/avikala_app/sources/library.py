@@ -62,12 +62,14 @@ from avikala_app.shapes import (
     Error,
     ErrorCode,
     Finding,
+    Gaps,
     Listed,
     Page,
     ReadBy,
     StoppedBy,
+    UnreadPart,
 )
-from avikala_app.sources import AsRead, Picture, PictureError, Wanted
+from avikala_app.sources import AsRead, Held, Picture, PictureError, Wanted
 from avikala_app.sources.opened import refusal_of, too_large
 
 _LIVE: tuple[DocumentState, ...] = ("waiting", "reading")
@@ -486,6 +488,52 @@ class Kept:
             if self.marking is told:
                 return AsRead(self.key, marks.result, pages)
 
+    def _gaps(self) -> Gaps:
+        """What a reading that ended early left unread."""
+        account = self._ended()
+        if account is None:
+            return Gaps()
+        parts = [
+            UnreadPart(
+                page=number,
+                id=one.id,
+                type=one.type,
+                label=one.layout_label,
+                box=one.box,
+            )
+            for number, found in sorted(account.found.items())
+            for one in found
+            if one.id not in account.read[number]
+        ]
+        pages = [
+            page.number
+            for page in self.about.pages
+            if self._page_state(page.number) == "failed"
+            and not account.found.get(page.number)
+        ]
+        return Gaps(parts=parts, pages=pages, in_part=sorted(account.pages_in_part))
+
+    async def held(self) -> Held | None:
+        self._library.refresh(self)
+        while True:
+            marks = await self._library.marks(self)
+            if marks is None:
+                return None
+            told = self.marking
+            sha256 = marks.result.removeprefix("sha256:")
+            result: Path | bytes = self._library.keep.path(
+                self.key, marks.result, _RESULT
+            )
+            if not result.is_file():
+                # One read so far that could not be kept is made again.
+                made = None if self.account is None else _read_so_far(self.account)
+                if made is None:
+                    return None
+                result = made.model_dump_json().encode()
+            gaps = self._gaps()
+            if self.marking is told:
+                return Held(result, sha256, self.about.name, gaps=gaps)
+
     async def shown_page(self, number: int) -> Page | None:
         """What is shown of a page, without its findings."""
         if not 1 <= number <= len(self.about.pages):
@@ -593,6 +641,9 @@ class _Given:
         return None
 
     async def as_read(self) -> AsRead | None:
+        return None
+
+    async def held(self) -> Held | None:
         return None
 
     async def picture(

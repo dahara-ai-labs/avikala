@@ -3,10 +3,11 @@ interface; behind it is a source for each way a document got here: an opened
 result, a recording, and from 14.5 the library that reads here."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, Protocol
 
-from avikala_app.shapes import Document, Listed, Page
+from avikala_app.shapes import Document, Gaps, Listed, Page
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,21 @@ class AsRead:
     at it in its source form, in which it is corrected."""
 
 
+@dataclass(frozen=True)
+class Held:
+    """The result of what was read, for the files a person takes away."""
+
+    result: Path | bytes
+    """``result.v1``: the file of it, or what stands for one that was not kept."""
+    sha256: str
+    """Of its content, without ``sha256:``."""
+    name: str
+    """The document's, as it is shown."""
+    made_up: bool = False
+    gaps: Gaps = field(default_factory=Gaps)
+    """What a reading that ended early left unread."""
+
+
 class Source(Protocol):
     """One document. Pages are counted from 1."""
 
@@ -65,6 +81,11 @@ class Source(Protocol):
     async def as_read(self) -> AsRead | None:
         """What was read, once it is, or ``None`` if the document is not
         read."""
+        ...
+
+    async def held(self) -> Held | None:
+        """The result of what ``as_read`` gives, or ``None`` if the document is
+        not read."""
         ...
 
     async def picture(

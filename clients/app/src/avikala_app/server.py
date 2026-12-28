@@ -18,7 +18,7 @@ from starlette.types import ASGIApp
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from avikala.local.engine import Local
-from avikala_app import corrections, documents, findings, reading
+from avikala_app import corrections, documents, downloads, files, findings, reading
 from avikala_app import engine as engines
 from avikala_app.commands import as_run
 from avikala_app.guards import AnswerHeaders, Guard
@@ -112,6 +112,8 @@ def create_app(
     limits: ReadLimits = _LIMITS,
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
+    files_command: tuple[str, ...] = files.COMMAND,
+    files_time_limit: float = downloads.TIME_LIMIT,
     web: Path = WEB,
     samples: Path = SAMPLES,
     opened: Files | None = None,
@@ -130,7 +132,7 @@ def create_app(
     ``say`` is told why a document was not opened, and why a check did not run.
     Once ``stopping`` answers true, pictures still waiting to be drawn are not.
     ``checks`` are the app's own unless given."""
-    files = page_files(web)
+    page_of_app = page_files(web)
     settings = settings or engines.read_settings(engine, {}, {})
     config = settings.config
     max_bytes = config.documents.max_document_bytes
@@ -207,13 +209,20 @@ def create_app(
 
     async def page(request: Request) -> Response:
         # The path the guard decided on, not one read out of the URL again.
-        found = files.get(request.scope["path"])
+        found = page_of_app.get(request.scope["path"])
         if found is None:
             return JSONResponse({"error": "there is no such thing here"}, 404)
         content, kind = found
         return Response(content, media_type=kind)
 
     changes = corrections.Corrections(Keep(folder))
+    taking = downloads.Downloads(
+        sources,
+        changes,
+        say=say,
+        time_limit=files_time_limit,
+        command=files_command,
+    )
     routes = [
         Route("/api/state", state),
         Route("/api/engine", where),
@@ -221,6 +230,7 @@ def create_app(
         *corrections.routes(
             sources, changes, deleted=library.deleted.__contains__, say=say
         ),
+        *downloads.routes(taking),
         Route("/{path:path}", page),
     ]
 
@@ -240,9 +250,10 @@ def create_app(
             await own.close()
             await pictures.close()
             await checker.close()
+            await taking.close()
 
     made = Starlette(routes=routes, lifespan=lifespan)
-    return AnswerHeaders(Guard(made, port=port, token=token, public=files))
+    return AnswerHeaders(Guard(made, port=port, token=token, public=page_of_app))
 
 
 def listen(port: int) -> socket.socket:

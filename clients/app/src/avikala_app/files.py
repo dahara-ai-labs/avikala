@@ -20,6 +20,7 @@ of its own (C305).
 import hashlib
 import io
 import json
+import sys
 import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -74,6 +75,7 @@ from avikala_app.shapes import (
     DownloadKind,
     Finding,
     FormulaBlock,
+    Gaps,
     Line,
     LookedAt,
     Offer,
@@ -88,32 +90,14 @@ from avikala_app.shapes import Element as Shown
 from avikala_app.sources import AsRead
 from avikala_app.split import split
 
+COMMAND = (sys.executable, "-m", "avikala_app.files")
+
 _NOT_READ_PART = "not read: the reading ended before this part was read"
 _NOT_READ_PAGE = "not read: the reading ended before this page was read"
 # So many pages are named, and the rest counted.
 _NAMED_PAGES = 12
 
 type Entry = Correction | RowAdded | LookedAt
-
-
-class UnreadPart(Shape):
-    """A part that was found, and not read because the reading ended."""
-
-    page: int
-    id: str
-    type: str
-    label: str | None = None
-    box: tuple[float, float, float, float]
-
-
-class Gaps(Shape):
-    """What a reading that ended early left unread."""
-
-    parts: list[UnreadPart] = Field(default_factory=list[UnreadPart])
-    pages: list[int] = Field(default_factory=list[int])
-    """Pages of which nothing was found, so that no part stands for them."""
-    in_part: list[int] = Field(default_factory=list[int])
-    """Pages of which only some of what was found was read."""
 
 
 class Asked(Shape):

@@ -1,0 +1,309 @@
+"""The calls by which a document is taken away (task 14.9): every file of the
+samples, of a document with a result, and of one read here, behind the server's
+guards, with safe names, and in a process that cannot stop the app."""
+
+import hashlib
+import io
+import json
+import random
+import shutil
+import sys
+import unicodedata
+import urllib.parse
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from avikala.result import Result
+from avikala_app.downloads import disposition, file_name, stem_of
+from avikala_app.sources.recording import SAMPLES
+from findings_support import answered, corrected, looked_at, put
+from opened_support import element, files, plain_pages
+from webapp_support import Answer, Running, running
+from xlsx_reader import external_targets, formulas, read_xlsx
+
+_ROOT = Path(__file__).resolve().parents[3]
+_RESULT_SCHEMA = _ROOT / "contracts/result.v1.schema.json"
+_KINDS = ("markdown", "xlsx", "csv", "json", "corrections")
+_SAMPLES = ("statement", "invoice", "delivery", "report", "report-whole")
+_AT = "2027-01-05T10:12:00Z"
+
+
+def download(app: Running, document: str, kind: str, rest: str = "") -> Answer:
+    return app.call(f"/api/documents/{document}/downloads/{kind}{rest}")
+
+
+def saved_as(answer: Answer) -> str:
+    [header] = answer.headers["content-disposition"]
+    assert header.startswith('attachment; filename="')
+    return urllib.parse.unquote(header.rsplit("filename*=UTF-8''", 1)[1])
+
+
+def offered(app: Running, document: str, rest: str = "") -> Any:
+    return answered(app, f"/api/documents/{document}/downloads{rest}")
+
+
+def valid_result(data: bytes) -> Result:
+    schema = json.loads(_RESULT_SCHEMA.read_bytes())
+    Draft202012Validator(schema).validate(json.loads(data))  # pyright: ignore[reportUnknownMemberType]
+    return Result.model_validate_json(data)
+
+
+@pytest.mark.parametrize("sample", _SAMPLES)
+def test_every_file_of_a_sample_is_downloaded(sample: str) -> None:
+    with running() as app:
+        made = {kind: download(app, sample, kind) for kind in _KINDS}
+        found = offered(app, sample)
+
+    assert {kind: one.status for kind, one in made.items()} == dict.fromkeys(
+        _KINDS, 200
+    )
+    stem = json.loads((SAMPLES / sample / "document.json").read_text("utf-8"))
+    stem = stem["name"].removesuffix(".pdf")
+    assert {kind: saved_as(one) for kind, one in made.items()} == {
+        "markdown": f"{stem}.md",
+        "xlsx": f"{stem}.xlsx",
+        "csv": f"{stem} (CSV).zip",
+        "json": f"{stem}.json",
+        "corrections": f"{stem} corrections.json",
+    }
+    assert made["json"].body == (SAMPLES / sample / "result.json").read_bytes()
+    valid_result(made["json"].body)
+    assert formulas(made["xlsx"].body) == []
+    assert external_targets(made["xlsx"].body) == []
+    with zipfile.ZipFile(io.BytesIO(made["csv"].body)) as held:
+        assert "notes.csv" in held.namelist()
+    text = made["markdown"].body.decode()
+    assert text.startswith(f"> From {stem}.pdf, read by Avikala.\n>\n")
+    assert "A sample written by hand, not read by a recogniser." in text
+    assert found["read"][0]["text"].startswith("A sample written by hand")
+    assert found["changes"] == 0
+    for one in made.values():
+        assert one.headers["content-security-policy"][0].startswith(
+            "default-src 'none'"
+        )
+        assert one.headers["cache-control"] == ["no-store"]
+        assert one.headers["x-content-type-options"] == ["nosniff"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/documents/delivery/downloads",
+        "/api/documents/delivery/downloads/xlsx",
+        "/api/documents/delivery/corrections/checked",
+    ],
+)
+def test_nothing_is_given_to_another_page_or_without_the_key(path: str) -> None:
+    with running() as app:
+        statuses = [
+            app.call(path, token=None).status,
+            app.call(path, token="wrong").status,  # noqa: S106
+            app.call(path, headers=[("Origin", "http://evil.example")]).status,
+            app.call(path, headers=[("Sec-Fetch-Site", "cross-site")]).status,
+            app.call(path, host="evil.example").status,
+            app.call(path).status,
+        ]
+
+    assert statuses == [401, 401, 403, 403, 421, 200]
+
+
+def test_what_is_not_there_is_not_given() -> None:
+    with running() as app:
+        statuses = [
+            download(app, "delivery", "exe").status,
+            download(app, "delivery", "xlsx%2F..").status,
+            download(app, "nothing", "json").status,
+            app.call("/api/documents/nothing/downloads").status,
+            app.call("/api/documents/nothing/corrections/checked").status,
+        ]
+
+    assert statuses == [404] * 5
+
+
+def _digit(app: Running) -> dict[str, Any]:
+    """The correction of the delivery note's wrong figure."""
+    return {
+        "place": {"element": "p1-4", "block": 1, "row": 4, "column": 4},
+        "read": "43",
+        "now": "48",
+        "at": _AT,
+    }
+
+
+def test_what_a_person_corrected_is_in_the_files_and_apart_from_the_json() -> None:
+    with running() as app:
+        status, _ = put(
+            app, corrected(app, _digit(app), document="delivery"), "delivery"
+        )
+        made = {kind: download(app, "delivery", kind) for kind in _KINDS}
+        as_read = download(app, "delivery", "markdown", "?as_read=1")
+        found = offered(app, "delivery")
+        checked = answered(app, "/api/documents/delivery/corrections/checked")
+
+    assert status == 200
+    assert made["json"].body == (SAMPLES / "delivery" / "result.json").read_bytes()
+    fixes = json.loads(made["corrections"].body)
+    assert fixes["corrections"] == [_digit(app)]
+    assert fixes["result"] == f"sha256:{hashlib.sha256(made['json'].body).hexdigest()}"
+    assert "<td>48</td>" in made["markdown"].body.decode()
+    assert "> With your 1 change.\n" in made["markdown"].body.decode()
+    assert "<td>43</td>" in as_read.body.decode()
+    assert saved_as(as_read) == "delivery-note-4471 (as read).md"
+    assert "> As read: your change is not in it.\n" in as_read.body.decode()
+    cells = read_xlsx(made["xlsx"].body)["Table 1"]
+    assert cells.value("D9") == 48
+    assert found["changes"] == 1
+    texts = [line["text"] for line in found["changed"]]
+    assert not any("does not add up" in text for text in texts)
+    assert "Each table you changed was checked again." in texts
+    assert any("does not add up" in line["text"] for line in found["read"])
+    assert checked["tables"] == [{"element": "p1-4", "block": 1}]
+    assert [one.get("finding") for one in checked["findings"]] == [None]
+
+
+def test_nothing_is_checked_where_no_cell_or_row_was_changed() -> None:
+    with running(files_command=(sys.executable, "-c", "raise SystemExit(1)")) as app:
+        empty = answered(app, "/api/documents/delivery/corrections/checked")
+        put(app, corrected(app, looked_at("p1-f1"), document="delivery"), "delivery")
+        looked = answered(app, "/api/documents/delivery/corrections/checked")
+
+    assert empty == {"revision": 1, "tables": [], "findings": []}
+    assert looked == {"revision": 2, "tables": [], "findings": []}
+
+
+def test_a_row_that_was_added_stands_in_its_place_in_the_download() -> None:
+    lost = {
+        "row_added": {"id": "a1", "element": "p2-2", "block": 1, "before": 7},
+        "now": ["18 Mar", "=Paper bags", "96.35", "", "5,528.88"],
+        "at": _AT,
+    }
+    with running() as app:
+        status, said = put(app, corrected(app, lost, document="statement"), "statement")
+        markdown = download(app, "statement", "markdown").body.decode()
+        xlsx = download(app, "statement", "xlsx").body
+
+    assert status == 200, said
+    assert "=Paper bags" in markdown
+    rows = [
+        row
+        for row in read_xlsx(xlsx)["Table 2"].from_row(6).rows()
+        if row and row[0] == "18 Mar"
+    ]
+    assert rows[0][1] == "=Paper bags"
+    assert formulas(xlsx) == []
+
+
+def _opened(tmp_path: Path, name: str) -> tuple[Path, Path]:
+    pages = plain_pages(1)
+    document, result = files(
+        tmp_path,
+        pages,
+        [element(1, type="paragraph", text="A line.")],
+    )
+    hostile = tmp_path / name
+    shutil.copy(document, hostile)
+    return hostile, result
+
+
+def test_a_hostile_name_makes_a_safe_file_name(tmp_path: Path) -> None:
+    name = 'a\u202etxt.\nb<c>:d"e|f?g*h বাংলা.pdf'
+    with running(opened=_opened(tmp_path, name)) as app:
+        made = download(app, "opened", "markdown")
+
+    assert made.status == 200
+    assert saved_as(made) == "atxt. b-c--d-e-f-g-h বাংলা.md"
+    [header] = made.headers["content-disposition"]
+    assert header.isascii()
+    assert "\n" not in header
+
+
+@pytest.mark.parametrize(
+    ("name", "stem"),
+    [
+        ("../../etc/passwd", "passwd"),
+        ("C:\\Users\\x\\scan.PDF", "scan"),
+        ("..", "document"),
+        (".hidden.png", "hidden"),
+        ("CON.pdf", "_CON"),
+        ("lpt9.tar.pdf", "_lpt9.tar"),
+        ("report. ", "report"),
+        ("x" * 400 + ".pdf", "x" * 150),
+        ("বাংলা " * 40, ("বাংলা " * 9).strip() + " বাং"),
+        ("", "document"),
+        ("a\x00b\ufeffc", "abc"),
+        ("क\u200dष.jpeg", "क\u200dष"),
+    ],
+)
+def test_the_start_of_a_file_name(name: str, stem: str) -> None:
+    made = stem_of(name)
+
+    assert len(made.encode()) <= 150
+    assert made == stem or (name.startswith("বাংলা") and stem.startswith(made))
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_no_name_makes_an_unsafe_file_name(seed: int) -> None:
+    chance = random.Random(seed)  # noqa: S311 - made names, not a secret
+    alphabet = 'ab .\\/:*?"<>|\x00\x07\n\r\t\u202e\u2066\ufeff\u200cবাCON1é'
+    name = "".join(chance.choice(alphabet) for _ in range(chance.randint(0, 400)))
+
+    for kind in _KINDS:
+        made = file_name(name, kind, as_read=True, partly=True, unsaved=True)  # type: ignore[arg-type]
+
+        assert 0 < len(made.encode()) <= 255
+        assert not set(made) & set('\\/:*?"<>|')
+        assert not any(unicodedata.category(one) == "Cc" for one in made)
+        assert "\u202e" not in made
+        assert "\u2066" not in made
+        assert not made.startswith((".", " "))
+        assert disposition(made).isascii()
+
+
+def test_a_process_that_hangs_is_ended_and_the_app_goes_on(tmp_path: Path) -> None:
+    hangs = (sys.executable, "-c", "import time; time.sleep(600)")
+    said: list[str] = []
+    with running(files_command=hangs, files_time_limit=1.0, say=said.append) as app:
+        made = download(app, "delivery", "xlsx")
+        plain = download(app, "delivery", "json")
+        state = app.call("/api/state")
+
+    assert made.status == 503
+    assert json.loads(made.body)["error"] == "It could not be made: it took too long."
+    assert plain.status == 200
+    assert state.status == 200
+    assert any("the files were not made" in line for line in said)
+
+
+def test_a_file_of_changes_that_cannot_be_read_is_said_and_not_downloaded(
+    tmp_path: Path,
+) -> None:
+    with running(folder=tmp_path) as app:
+        put(app, corrected(app, _digit(app), document="delivery"), "delivery")
+        [kept_file] = tmp_path.glob("*/*/corrections.json")
+        kept_file.write_bytes(b"not JSON")
+        found = offered(app, "delivery")
+        fixes = download(app, "delivery", "corrections")
+        markdown = download(app, "delivery", "markdown").body.decode()
+
+    assert fixes.status == 409
+    assert "cannot be read" in found["changed"][0]["text"] or any(
+        "cannot be read" in line["text"] for line in found["changed"]
+    )
+    assert "none of them is in it" in markdown
+    assert kept_file.read_bytes() == b"not JSON"
+
+
+def test_unsaved_changes_are_named_in_the_files() -> None:
+    with running() as app:
+        markdown = download(app, "delivery", "markdown", "?unsaved=1").body.decode()
+        fixes = download(app, "delivery", "corrections", "?unsaved=1")
+        found = offered(app, "delivery", "?unsaved=1")
+
+    said = "Changes made on the screen that are not saved are not in it."
+    assert said in markdown
+    assert said in [line["text"] for line in found["changed"]]
+    assert saved_as(fixes) == "delivery-note-4471 (saved changes only) corrections.json"

@@ -172,7 +172,7 @@ name = "avikala-app"
 version = "0.7.0"
 source = { editable = "clients/app" }
 dependencies = [
-    { name = "avikala" },
+    { name = "avikala", extra = ["excel"] },
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -182,7 +182,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "avikala", editable = "core" },
+    { name = "avikala", extras = ["excel"], editable = "core" },
     { name = "httpx", specifier = ">=0.29.0,<1" },
     { name = "pillow", specifier = ">=13.0.0,<15" },
     { name = "pydantic", specifier = ">=2.14.4,<3" },

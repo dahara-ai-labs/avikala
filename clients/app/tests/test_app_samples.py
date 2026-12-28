@@ -278,7 +278,7 @@ def test_a_sample_has_a_result_that_reads_as_its_pages(folder: str) -> None:
     """What is downloaded of a sample is this result: valid, of the pages the
     app shows, and nothing else."""
     data = (SAMPLES / folder / "result.json").read_bytes()
-    Draft202012Validator(json.loads(RESULT_SCHEMA.read_bytes())).validate(
+    Draft202012Validator(json.loads(RESULT_SCHEMA.read_bytes())).validate(  # pyright: ignore[reportUnknownMemberType]
         json.loads(data)
     )
     result = Result.model_validate_json(data)

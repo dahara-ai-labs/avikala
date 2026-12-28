@@ -541,3 +541,23 @@ class Checked(Shape):
     """Of the corrections file that was checked."""
     tables: list[CheckedTable]
     findings: list[CheckedFinding]
+
+
+class UnreadPart(Shape):
+    """A part that was found, and not read because the reading ended."""
+
+    page: int
+    id: str
+    type: str
+    label: str | None = None
+    box: tuple[float, float, float, float]
+
+
+class Gaps(Shape):
+    """What a reading that ended early left unread."""
+
+    parts: list[UnreadPart] = Field(default_factory=list[UnreadPart])
+    pages: list[int] = Field(default_factory=list[int])
+    """Pages of which nothing was found, so that no part stands for them."""
+    in_part: list[int] = Field(default_factory=list[int])
+    """Pages of which only some of what was found was read."""
