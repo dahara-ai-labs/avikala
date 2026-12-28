@@ -14,6 +14,7 @@ from browser.conftest import Open, Tab
 from browser.viewer_support import (
     COUNT_PICTURES,
     assert_no_finding_of_axe,
+    differ,
     open_document,
     part,
     screenshots,
@@ -827,7 +828,7 @@ def test_accents_are_painted_where_they_are_styled(
         )
         page.wait_for_timeout(300)
 
-        assert formula.screenshot() == before
+        assert not differ(formula.screenshot(), before)
 
 
 def test_figures_come_back_with_a_page_tried_again(

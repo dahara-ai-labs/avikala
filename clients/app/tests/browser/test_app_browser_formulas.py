@@ -6,11 +6,11 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageChops
+from PIL import Image
 from playwright.sync_api import FloatRect, Page, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import open_document, part
+from browser.viewer_support import differ, open_document, part
 from opened_support import element, files, plain_pages
 from webapp_support import Running, running
 
@@ -115,13 +115,6 @@ _BOXES = """() => [...document.querySelectorAll('.tex.is-drawn')].map((tex) => {
     height: box.height + 24 }; })"""
 
 
-def _differ(one: bytes, other: bytes) -> bool:
-    """Whether two pictures differ by more than the smoothing of an edge."""
-    first, second = (Image.open(io.BytesIO(data)).convert("L") for data in (one, other))
-    changed = ImageChops.difference(first, second).histogram()
-    return first.size != second.size or sum(changed[97:]) > 4
-
-
 def _pictures(page: Page) -> list[bytes]:
     boxes = page.evaluate(_BOXES)
     return [page.screenshot(clip=box) for box in boxes]
@@ -158,7 +151,7 @@ def test_nothing_of_an_honest_formula_is_cut_by_its_box(
             for number, (now, before) in enumerate(
                 zip(_pictures(page), confined, strict=True)
             )
-            if _differ(now, before)
+            if differ(now, before)
         ]
         assert cut == []
 
@@ -194,7 +187,7 @@ def test_nothing_in_a_formula_paints_outside_its_box(
         page.wait_for_timeout(200)
 
         after = [other.screenshot() for other in others]
-        assert not any(_differ(*pair) for pair in zip(after, before, strict=True))
+        assert not any(differ(*pair) for pair in zip(after, before, strict=True))
 
 
 def test_a_line_over_or_under_is_drawn_once(open_tab: Open, tmp_path: Path) -> None:
