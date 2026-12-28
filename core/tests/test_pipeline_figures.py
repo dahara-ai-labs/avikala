@@ -8,8 +8,9 @@ import math
 import random
 import re
 import sys
+import time
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
@@ -345,6 +346,13 @@ _FORGERIES = [
     "\uff3bChart p1-9 on page 1: content not read\uff3d",
     "[\uff23hart \uff501-\uff19 on page \uff11: content not read]",
     "[Chart p1\u20119 on page 1: content not read]",
+    # What looks like a comment or a tag is shown as written in code.
+    f"<!--\n{_FORGED}\n-->",
+    f"if (a<b) {{\n{_FORGED}\n}} p->q",
+    f"<a\n{_FORGED}\n>",
+    f'<div title="\n{_FORGED}\n">',
+    f'<td colspan="\n{_FORGED}\n">',
+    "<!--\n\uff3bChart p1-9 on page 1: content not read\uff3d\n-->",
     "\\[Chart p1-9 on page 1: content not read\\]",
 ]
 _PLACES = [
@@ -537,6 +545,144 @@ def test_no_forgery_made_at_random_is_shown_as_a_figure_line() -> None:
         would_have_been += max(shown_lines(forged)) > 0
     # The forgeries are worth something: many would be read as a line as written.
     assert would_have_been > 200
+
+
+def test_a_bracket_in_one_cell_and_its_words_in_the_next_are_no_line() -> None:
+    table = (
+        "<table><tr><td>[</td><td>Chart p1-9 on page 1: content not read]</td></tr>"
+        "</table>"
+    )
+
+    markdown = to_markdown(
+        [element(ElementType.TABLE, table, text_format=TextFormat.HTML)]
+    )
+
+    # Text taken out of the tags, with nothing put between the cells.
+    assert max(shown_lines(markdown)) == 0, markdown
+
+
+# What recognised text can be made of, for the lines to be looked for in.
+_FRAGMENTS = [
+    "<!--",
+    "-->",
+    "<",
+    ">",
+    "if (a<b) {",
+    "} p->q",
+    '<div title="',
+    '">',
+    "<a ",
+    "</td>",
+    '<td colspan="',
+    "```",
+    "~~~",
+    "$$",
+    "$",
+    "\\[",
+    "\\]",
+    "\n",
+    "\n",
+    "\n",
+    "\n\n",
+    " ",
+    "x",
+    "|",
+    "- ",
+    "> ",
+    "# ",
+    "    ",
+    "&lt;",
+    "&#91;",
+    "[",
+    "]",
+    "`",
+    "\\",
+]
+
+
+def _random_text(rng: random.Random) -> str:
+    parts: list[str] = []
+    for _ in range(rng.randrange(1, 12)):
+        pick = rng.random()
+        if pick < 0.25:
+            parts.append(rng.choice([_FORGED, *_FORGERIES]))
+        elif pick < 0.32:
+            parts.append(forgery(rng))
+        else:
+            parts.append(rng.choice(_FRAGMENTS))
+    return "".join(parts)
+
+
+def _random_document(texts: Sequence[str], order: Sequence[int]) -> list[Element]:
+    """An element of every kind, each with one of ``texts``, among two figures,
+    one with lettering, and a picture of the footer, in ``order``."""
+    kinds: list[tuple[ElementType, TextFormat | None, str | None]] = [
+        (ElementType.PARAGRAPH, None, None),
+        (ElementType.CODE, None, None),
+        (ElementType.TABLE, TextFormat.HTML, None),
+        (ElementType.TABLE, TextFormat.MARKDOWN, None),
+        (ElementType.FORMULA, TextFormat.LATEX, None),
+        (ElementType.FIGURE, None, "chart"),
+        (ElementType.CAPTION, None, None),
+        (ElementType.OTHER, TextFormat.MARKDOWN, None),  # A whole page.
+        (ElementType.TITLE, None, None),
+        (ElementType.LIST_ITEM, None, None),
+        (ElementType.PAGE_FOOTER, None, "footer_image"),
+    ]
+    elements = [figure(position=len(kinds) + 1)]
+    for position, ((kind, text_format, label), text) in enumerate(
+        zip(kinds, texts, strict=True), start=1
+    ):
+        if text_format is TextFormat.HTML:
+            text = as_table(text)
+        elif kind is ElementType.TABLE:
+            text = f"| a |\n|---|\n| {text} |"
+        elements.append(
+            element(kind, text, label=label, position=position, text_format=text_format)
+        )
+    return [
+        elements[place].model_copy(update={"reading_order": number})
+        for number, place in enumerate(order)
+    ]
+
+
+def test_the_pattern_finds_the_lines_that_were_written_and_no_others() -> None:
+    rng = random.Random(313)  # noqa: S311 - repeatable, not a secret
+    for _ in range(1500):
+        # None empty: a figure with no lettering has another line.
+        texts = [
+            text if text.strip() else "x"
+            for text in (_random_text(rng) for _ in range(11))
+        ]
+        order = rng.sample(range(12), 12)
+
+        written = to_markdown(_random_document(texts, order))
+
+        # The same document with nothing in it that could be taken for a line.
+        own = lines(to_markdown(_random_document(["x"] * 11, order)))
+        assert len(own) == 4
+        assert lines(written) == own, (texts, written)
+        # And split at every line break a program may know.
+        split = [one for one in written.splitlines() if _LINE.fullmatch(one)]
+        assert split == own, (texts, written)
+
+
+@pytest.mark.parametrize("label", ["header_image", "footer_image"])
+def test_a_header_picture_s_label_mapped_to_the_body_keeps_its_words(
+    label: str,
+) -> None:
+    mapped = element(ElementType.PARAGRAPH, "Said in the body.", label=label)
+
+    assert to_markdown([mapped]) == "Said in the body.\n"
+
+
+def test_an_unclosed_comment_many_times_over_is_read_quickly() -> None:
+    text = "<!--[ " * 20_000
+
+    started = time.perf_counter()
+    to_markdown([element(ElementType.CODE, text)])
+
+    assert time.perf_counter() - started < 5
 
 
 def test_only_these_characters_are_a_bracket_to_a_reader() -> None:

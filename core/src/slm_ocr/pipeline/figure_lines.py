@@ -63,19 +63,23 @@ _OPENING = re.compile(rf"\[(?=(?:{_EVERY_KIND}) p[0-9]+-[0-9]+ on page [0-9])")
 # for upright text. A character reference can write any of them.
 _MAY_HOLD_ONE = re.compile("[\\[&\ufe47\uff3b]")
 
-# What Markdown source is read as, piece by piece.
-_PIECE = re.compile(
-    r"""
+# What Markdown source is read as, piece by piece: what writes another character
+# than itself, and each other character.
+_DECODED = r"""
     # HTML reads a numbered or an old named reference without its semicolon.
     (?P<reference> & (?: \#[0-9]+ | \#[xX][0-9a-fA-F]+ | [A-Za-z][A-Za-z0-9]* ) ;? )
     # But not `\&`: in a table kept as HTML the backslash is shown and the
     # reference after it is still read.
     | \\ (?P<escaped> [!-%'-/:-@\[-`{-~\n] )
-    | (?P<markup> <!--.*?--> | </?[A-Za-z][^<>]*> )
-    | (?P<character> . )
-    """,
-    re.VERBOSE | re.DOTALL,
-)
+"""
+_CHARACTER = r"(?P<character> . )"
+# Comments and tags, which a renderer of HTML does not show and a code block does.
+# As in HTML, a comment that is not closed runs to the end, which also means that
+# many of them take no longer than other text.
+_MARKUP = r"(?P<markup> <!-- .*? (?: --> | \Z ) | </?[A-Za-z][^<>]*> )"
+
+_AS_WRITTEN = re.compile(f"{_DECODED} | {_CHARACTER}", re.VERBOSE | re.DOTALL)
+_AS_HTML = re.compile(f"{_DECODED} | {_MARKUP} | {_CHARACTER}", re.VERBOSE | re.DOTALL)
 
 # Marks of emphasis, code and struck text, which a reader does not see.
 _MARKS = frozenset("*_`~")
@@ -92,12 +96,18 @@ def defused(markdown: str) -> tuple[str, int]:
     that would be read as a figure line, and how many got one.
 
     It is judged by what comes out: what a renderer, or a conversion to plain
-    text, shows of it. The space goes into the source.
+    text, shows of it, with tags and comments shown, as in code, and with them
+    gone. What the pattern finds in the source is among the first. The space goes
+    into the source.
     """
     if not _MAY_HOLD_ONE.search(markdown):
         return markdown, 0
-    shown, ends = _as_read(markdown)
-    places = [ends[found.start()] for found in _OPENING.finditer(shown)]
+    readings = [_AS_WRITTEN, _AS_HTML] if "<" in markdown else [_AS_WRITTEN]
+    found_at: set[int] = set()
+    for pieces in readings:
+        shown, ends = _as_read(markdown, pieces)
+        found_at.update(ends[found.start()] for found in _OPENING.finditer(shown))
+    places = sorted(found_at)
     if not places:
         return markdown, 0
     cuts = [0, *places, len(markdown)]
@@ -105,20 +115,20 @@ def defused(markdown: str) -> tuple[str, int]:
     return " ".join(parts), len(places)
 
 
-def _as_read(markdown: str) -> tuple[str, list[int]]:
+def _as_read(markdown: str, pieces: re.Pattern[str]) -> tuple[str, list[int]]:
     """The characters that a reader of ``markdown`` sees, made plain, and for
-    each where what wrote it ends.
+    each where what wrote it ends. ``pieces`` is ``_AS_WRITTEN`` or ``_AS_HTML``.
 
     Character references and backslash escapes are decoded; marks of emphasis and
-    code, comments, tags and characters of no width are gone; a full-width or
-    other compatibility form is the plain one, a dash is a hyphen, and a run of
-    space is one space. It reads more as seen than any one renderer does, which
-    at worst puts a space where none was needed.
+    code and characters of no width are gone, and with ``_AS_HTML`` comments and
+    tags; a full-width or other compatibility form is the plain one, a dash is a
+    hyphen, and a run of space is one space. It reads more as seen than any one
+    renderer does, which at worst puts a space where none was needed.
     """
     shown: list[str] = []
     ends: list[int] = []
-    for piece in _PIECE.finditer(markdown):
-        if piece["markup"]:
+    for piece in pieces.finditer(markdown):
+        if piece.lastgroup == "markup":
             continue
         if piece["reference"]:
             written = html.unescape(piece["reference"])
