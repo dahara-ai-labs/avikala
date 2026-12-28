@@ -1859,6 +1859,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       for (const image of images) {
         const holder = /** @type {HTMLElement} */ (image.parentElement?.parentElement);
         holder.style.removeProperty("height");
+        holder.style.removeProperty("max-height");
         holder.scrollTop = 0;
         const crop = /** @type {HTMLElement} */ (image.parentElement);
         crop.style.removeProperty("width");
@@ -1890,31 +1891,42 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     note.hidden = !holder.clientHeight || crop.offsetHeight <= holder.clientHeight + 1;
   }
 
-  /** Scroll an enlarged picture of a table near a row: where the row stands is not
-   * known, so its share of the table's height is taken.
-   * @param {HTMLImageElement} image @param {number} row @param {number} rows */
+  /**
+   * Scroll an enlarged picture of a table near a row. Where the row stands is not
+   * known, so its share of the table's height is taken, with room for one row more
+   * or less: a row that was lost in the reading is in the picture all the same.
+   *
+   * @param {HTMLImageElement} image @param {number} row @param {number} rows
+   */
   function nearRow(image, row, rows) {
     const crop = /** @type {HTMLElement} */ (image.parentElement);
     const holder = /** @type {HTMLElement} */ (crop.parentElement);
     let line = crop.offsetHeight / rows;
     holder.style.removeProperty("height");
-    const most = Number.parseFloat(getComputedStyle(holder).maxHeight);
+    holder.style.removeProperty("max-height");
+    let most = Number.parseFloat(getComputedStyle(holder).maxHeight);
     if (!line || !holder.clientHeight) return;
-    // A narrow table is enlarged so much that one row fills the picture: it is
-    // shown less large, so that the rows beside the marked one are there.
-    // A wide table is never so: its picture may be in two halves, each wider than
-    // its place, which is as it should be.
-    const wide = holder.parentElement?.classList.contains("broad");
+    // Three rows, or all there are.
     const needed = line * Math.min(rows, 3);
-    if (!wide && needed > most) {
-      crop.style.setProperty("width", `${(most / needed) * 100}%`);
-      crop.style.setProperty("margin-inline", "auto");
-      line *= most / needed;
+    if (needed > most) {
+      if (holder.parentElement?.classList.contains("broad")) {
+        // A wide table's picture may be in two halves, each wider than its place,
+        // which is as it should be: the halves are made taller.
+        most = Math.ceil(needed);
+        holder.style.setProperty("max-height", `${most}px`);
+      } else {
+        // A narrow table is enlarged so much that one row fills the picture: it
+        // is shown less large.
+        crop.style.setProperty("width", `${(most / needed) * 100}%`);
+        crop.style.setProperty("margin-inline", "auto");
+        line *= most / needed;
+      }
     }
     // As many whole rows as there is room for, the row in the middle of them.
     const shown = Math.max(1, Math.floor(most / line + 0.01));
-    holder.style.setProperty("height", `${Math.min(most, Math.ceil(shown * line))}px`);
-    holder.scrollTop = Math.max(0, row - 1 - Math.floor((shown - 1) / 2)) * line;
+    const height = Math.min(most, Math.ceil(shown * line));
+    holder.style.setProperty("height", `${height}px`);
+    holder.scrollTop = Math.max(0, (row - 0.5) * line - height / 2);
   }
 
   // --- Keys ---

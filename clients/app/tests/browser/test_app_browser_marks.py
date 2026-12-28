@@ -481,6 +481,91 @@ def test_the_picture_above_a_marked_row_shows_that_row(
         page.keyboard.press("j")
 
 
+def _marked_rows(sample: str) -> list[tuple[str, int, float]]:
+    """Each mark of a sample that names a row of a table: its address, its page, and
+    how far down the page its first row stands: by the document's own text, or, on a
+    page that is a picture alone, by the table's box, of which the row is the last."""
+    found: list[tuple[str, int, float]] = []
+    for path in sorted((SAMPLES / sample / "pages").glob("*.json")):
+        read = json.loads(path.read_text("utf-8"))
+        number = int(path.stem)
+        for at, one in enumerate(read["findings"], 1):
+            if not one.get("rows"):
+                continue
+            (part,) = [e for e in read["elements"] if e["id"] == one["element"]]
+            table = part["blocks"][one["block"] - 1]["table"]
+            row = one["rows"][0]
+            texts = [c["text"] for c in table["cells"] if c["row"] == row]
+            if sample == "delivery":
+                assert row == table["rows"]
+                _, top, _, bottom = part["box"]
+                down = bottom - (bottom - top) / table["rows"] / 2
+            elif sample == "report":
+                # Its figures stand in many rows: a row's words are its first cells.
+                down = _text_at(sample, number, " ".join(texts[:4]))
+            else:
+                down = _text_at(sample, number, max(texts, key=len))
+            found.append((f"{number}.{at}", number, down))
+    return found
+
+
+# The part of the page that is in sight in each enlarged picture that is shown, from
+# top to bottom, as fractions of the page.
+_SEEN_IN_EACH = """(holders) => {
+  const shown = [...document.querySelectorAll(holders)]
+    .filter((node) => node.offsetHeight > 0);
+  return shown.map((node) => {
+    const image = node.querySelector("img");
+    if (!image?.complete || !image.naturalWidth) return null;
+    const view = node.getBoundingClientRect();
+    const page = image.getBoundingClientRect();
+    const crop = image.parentElement.getBoundingClientRect();
+    const heads = node.closest(".evidence")?.querySelector(".heads .crop")
+      ?.getBoundingClientRect();
+    const under = heads?.height ? heads.bottom : 0;
+    const top = Math.max(view.top, crop.top, under);
+    const bottom = Math.min(view.bottom, crop.bottom);
+    return [(top - page.top) / page.height, (bottom - page.top) / page.height];
+  });
+}"""
+
+
+@pytest.mark.parametrize("width", [390, 800, 1024, 1440])
+def test_every_mark_of_every_sample_has_its_row_in_each_picture(
+    open_tab: Open, width: int
+) -> None:
+    """In the panel side by side and above what was read one at a time, both halves
+    of a wide table among them."""
+    height = {390: 844, 800: 900, 1024: 768, 1440: 900}[width]
+    tab = open_tab(width=width, height=height)
+    missed: list[str] = []
+    with running() as app:
+        for sample in ("delivery", "invoice", "report", "statement"):
+            for address, number, at in _marked_rows(sample):
+                for view, holders in (
+                    ("", ".dock .peek .half"),
+                    ("&view=one", ".evidence .half"),
+                ):
+                    tab.page.goto("about:blank")
+                    page = _open(tab, app, sample, f"&at={address}{view}")
+                    where = ".stage .where" if view else ".dock .where"
+                    expect(page.locator(where)).to_contain_text(f"page {number}")
+                    seen: list[list[float] | None] = []
+                    for _ in range(60):
+                        seen = page.evaluate(_SEEN_IN_EACH, holders)
+                        if seen and all(
+                            one and one[0] < at - 0.003 and at + 0.003 < one[1]
+                            for one in seen
+                        ):
+                            break
+                        page.wait_for_timeout(50)
+                    else:
+                        named = f"{sample} {address} {view or 'side'}"
+                        missed.append(f"{named}: row at {at:.3f}, seen {seen}")
+    assert not missed, "\n".join(missed)
+    _clean(tab)
+
+
 def test_each_kind_of_place_is_shown_sensibly(open_tab: Open, tmp_path: Path) -> None:
     whole = paragraph(
         "p2-1",
