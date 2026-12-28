@@ -95,7 +95,7 @@ What a check says about one place that you should look at is a **finding**. Its 
 
 Every table that is shown is checked, in a part of any type, but for those of a page read whole. The app never says that something is correct. A check that did not look at all it should have says so: a page read whole, a page that was not read, a table that cannot be read as rows and columns, and lines that look like a table's rows but stand outside one (after a blank line, say) are named, and the check counts as not run, so that the app does not say "No problem found". No finding means only that these checks found nothing: they [find a part of the faults](table-check.md#what-it-catches).
 
-A table with raised, lowered or struck text is checked like any other: a cell says the mark in plain characters, as `10^6` or `~~12~~`, such a figure is not summed, and a total over it is said not to be judged.
+A table with raised, lowered or struck text is checked like any other: a cell says the mark in plain characters, as `10^6` or `~~12~~`, such a figure is not summed, and a total that needs it is said not to be judged.
 
 Each check but the first runs in a process of its own, like the ones that [open documents](#documents-are-opened-apart), which is ended once it has answered, with a limit of 30 seconds. One that raises, takes too long, crashes, needs too much memory or gives back too much counts as not run, with the reason, and the document and the other checks are not affected. The first check only reads which parts failed, so it runs in the server, and what it marks cannot be lost with a process. An opened document is shown once its checks have run or have run out of time.
 
