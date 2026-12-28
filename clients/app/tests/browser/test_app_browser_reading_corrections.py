@@ -215,7 +215,7 @@ def test_a_reading_that_was_stopped_is_corrected(
 
 
 def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
-    open_tab: Open, tmp_path: Path
+    open_tab: Open, tmp_path: Path, browser_name: str
 ) -> None:
     gate, folder = tmp_path / "go", tmp_path / "kept"
     tab = open_tab()
@@ -269,7 +269,7 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         listed = page.locator(".unsaved.earlier")
         expect(listed).to_contain_text("Typed and not yet entered.")
         copy = listed.get_by_role("button", name="Copy")
-        if tab.page.context.browser.browser_type.name == "chromium":
+        if browser_name == "chromium":
             page.context.grant_permissions(["clipboard-read", "clipboard-write"])
             copy.click()
             expect(listed.get_by_role("button", name="Copied")).to_be_visible()
