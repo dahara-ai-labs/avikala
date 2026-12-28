@@ -120,7 +120,7 @@ What a check says about one place that you should look at is a **finding**. Its 
 
 | Check | What it gives |
 | --- | --- |
-| Every part found was read | A finding for each element of the result that failed, with the reason the result holds. Print for which layout detection found no part is not in the result, and no check sees it. |
+| Every part found was read | A finding for each element of the result that failed, with the reason the result holds. Print for which layout detection found no part is marked as not read where the pipeline notices it, with its place; [some is not noticed](pipeline.md#print-that-no-region-covers). |
 | Shape and stated totals of tables | The [table checks](table-check.md): a row, a row of headings or an end of a table that looks wrong is doubtful; a stated total that is not the sum of its figures does not add up, at the cell where it is stated; a total that cannot be judged says why. A table that states no total is checked for its shape alone. A finding names its cell where the table is drawn as a grid, and the table as a whole where it is shown as it was read. |
 
 Every table that is shown is checked, in a part of any type, but for those of a page read whole. The app never says that something is correct. A check that did not look at all it should have says so: a page read whole, a page that was not read, a table that cannot be read as rows and columns, and lines that look like a table's rows but stand outside one (after a blank line, say) are named, and the check counts as not run, so that the app does not say "No problem found". No finding means only that these checks found nothing: they [find a part of the faults](table-check.md#what-it-catches).
@@ -192,4 +192,4 @@ The design and its words are in [`DESIGN.md`](https://github.com/daharalabs/slm-
 
 ## What it will not do
 
-Out of milestone 14: uploads by strangers, accounts, several people on one document; submitting to a target's job API; office formats; adding a region that was missed, or changing a box, a type or the reading order; a box for each cell of a table; an interface in other languages than English, though documents may be in any; an installer or a desktop application; testing on Windows.
+Out of milestone 14: uploads by strangers, accounts, several people on one document; submitting to a target's job API; office formats; adding a region that was missed, or changing a box, a type or the reading order; a box for each cell of a table; an interface in other languages than English, though documents may be in any (not all of them are read well: see [languages](pipeline.md#languages)); an installer or a desktop application; testing on Windows.
