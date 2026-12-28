@@ -362,11 +362,12 @@ def test_contrast_is_wcags_ratio() -> None:
 def with_current(
     sources: readme_assets.Sources, current: tuple[int, ...]
 ) -> readme_assets.Sources:
-    """The sources with just these milestones current, and those not done planned."""
+    """The sources with just these milestones current, and those not done planned,
+    none of them waiting for a release."""
     return dataclasses.replace(
         sources,
         milestones=tuple(
-            dataclasses.replace(m, status="current")
+            dataclasses.replace(m, status="current", closes=None)
             if m.number in current
             else dataclasses.replace(
                 m, status="done" if m.status == "done" else "planned"
