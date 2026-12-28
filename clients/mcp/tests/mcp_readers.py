@@ -1,6 +1,7 @@
 """A stand-in for a reader of the local mode, which needs no engine and
 runs on every system, and the settings that point the tool at this computer."""
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -41,10 +42,14 @@ class Readers:
     """Opens stand-in readers, and keeps what became of each."""
 
     # What a read gives, after ``delay`` seconds; an exception is raised.
-    answer: "dict[str, object] | NotReadError" = field(default_factory=result)
+    answer: "dict[str, object] | BaseException" = field(default_factory=result)
     delay: float = 0.0
     # Why no reader can be opened.
-    refused: str | None = None
+    refused: BaseException | None = None
+    # An engine that is not ready until this is set.
+    ready: threading.Event | None = None
+    # Whether the start goes on to open its reader, although it is given up.
+    deaf: bool = False
     # Whether the engine ends during the next read.
     ends_in_a_read: bool = False
 
@@ -53,10 +58,19 @@ class Readers:
     most_at_once: int = 0
     reading: int = 0
     cancelled: int = 0
+    # The starts that were asked for, and those given up before they were ready.
+    started: int = 0
+    abandoned: int = 0
 
-    def __call__(self) -> "Reader":
+    def __call__(self, cancelled: threading.Event) -> "Reader":
+        self.started += 1
+        if self.ready is not None:
+            while not self.ready.wait(0.02):
+                if cancelled.is_set() and not self.deaf:
+                    self.abandoned += 1
+                    raise NotReadError("given up")
         if self.refused is not None:
-            raise NotReadError(self.refused)
+            raise self.refused
         reader = Reader(self)
         self.opened.append(reader)
         return reader
@@ -93,7 +107,7 @@ class Reader:
             readers.ends_in_a_read = False
             self.ended = True
             raise NotReadError("the engine stopped")
-        if isinstance(readers.answer, NotReadError):
+        if isinstance(readers.answer, BaseException):
             raise readers.answer
         return readers.answer
 

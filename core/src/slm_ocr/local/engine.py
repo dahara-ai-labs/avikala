@@ -73,6 +73,10 @@ class LocalEngineError(Exception):
     asked."""
 
 
+class StartCancelledError(LocalEngineError):
+    """The engine was not waited for: whoever started it no longer wants it."""
+
+
 @dataclass(frozen=True)
 class Local:
     """What the local engine is, and where it is kept."""
@@ -296,12 +300,15 @@ def running(
     *,
     timeout: float,
     max_tokens: int | None = None,
+    cancelled: threading.Event | None = None,
 ) -> Generator[RunningEngine]:
     """The engine for profile ``name``, whose files ``check_installed`` has
     passed, started on a free port and ready within ``timeout`` seconds.
 
     Raises ``LocalEngineError``. The engine is ended when the block is left, and
-    as soon as its supervisor is gone, however that happens.
+    as soon as its supervisor is gone, however that happens. Setting
+    ``cancelled``, from another thread, ends the wait for the engine with
+    ``StartCancelledError``.
     """
     profile = load_profile(name)
     if max_tokens is not None:  # The context has to hold the longer answer.
@@ -359,9 +366,12 @@ def running(
     engine = RunningEngine(f"http://{HOST}:{port}", key, log, process)
     ended_well = False
     try:
-        _wait_until_ready(engine, own_name, timeout)
+        _wait_until_ready(engine, own_name, timeout, cancelled)
         yield engine
         ended_well = not (engine.failed or engine.stopped())
+    except StartCancelledError:
+        ended_well = True  # Nothing went wrong, so there is no log to keep.
+        raise
     finally:
         _stop(process)
         watcher.join()
@@ -377,13 +387,20 @@ def _answers(client: httpx.Client, url: str) -> bool:
     return False
 
 
-def _wait_until_ready(engine: RunningEngine, own_name: str, timeout: float) -> None:
+def _wait_until_ready(
+    engine: RunningEngine,
+    own_name: str,
+    timeout: float,
+    cancelled: threading.Event | None,
+) -> None:
     """Return once the engine that was started answers, and no other server:
     one that gives ``own_name`` back."""
     deadline = time.monotonic() + timeout
     other = False
     with httpx.Client(trust_env=False, timeout=5) as client:
         while True:
+            if cancelled is not None and cancelled.is_set():
+                raise StartCancelledError("the local engine's start was cancelled")
             stopped = engine.stopped()
             if _answers(client, engine.url):
                 with suppress(httpx.HTTPError):

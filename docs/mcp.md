@@ -2,7 +2,7 @@
 
 An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can parse a file from the developer's machine with one tool, `parse_document`. It runs as a local server over **stdio**, takes a file from a workspace folder and answers with the **document**'s Markdown. It reads the file in one of two ways:
 
-- **On this computer** (the local mode): with the local **engine** that [`slm-ocr setup`](pipeline.md#what-setup-fetches) installs. There is no server to set up, and no document is sent anywhere. For an Apple-silicon Mac.
+- **On this computer** (the local mode): with the local **engine** that [`slm-ocr setup`](pipeline.md#what-setup-fetches) installs. There is no server to set up, and the pages stay on your computer; the text read in them goes to the client, and so to the model it uses. For a Mac with an Apple chip.
 - **With a target**: it sends the file to a **target** you run, and answers with what the target read. For Linux, Windows and macOS.
 
 It is in [`clients/mcp/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/mcp/) (`slm_ocr_mcp`) and was built in [milestone 12](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
@@ -11,7 +11,7 @@ The server opens no port of its own: it has no HTTP or SSE transport. It reads n
 
 ## Reading on this computer
 
-It needs an Apple-silicon Mac ([which machines](pipeline.md#where-it-runs)), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. No checkout is needed, and no package is on a package index.
+It needs a Mac with an Apple chip ([which machines](pipeline.md#where-it-runs)), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. No checkout is needed, and no package is on a package index. On another computer, [send to a target](#sending-to-a-target).
 
 ### Set it up
 
@@ -20,7 +20,7 @@ uv tool install "slm-ocr-mcp[local] @ git+https://github.com/daharalabs/slm-ocr-
 slm-ocr setup
 ```
 
-The first line installs `slm-ocr-mcp` and the `slm-ocr` command of the reader it uses. The second lists what it will download, about 2.4 GB, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
+Install it with this `uv` line, and no other way. It installs `slm-ocr-mcp` and the `slm-ocr` command of the reader it uses. `slm-ocr setup` lists what it will download, with the sizes, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
 
 If `slm-ocr` is installed already (by [the README's line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands. Run that line again with `--reinstall`, then the first line above without `--with-executables-from slm-ocr`, so that both come from the same commit and `slm-ocr setup` fetches what the tool reads with. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
 
@@ -45,18 +45,21 @@ Give the command's full path, as `which slm-ocr-mcp` prints it: a client started
 
 ### What happens
 
-- The first call starts the engine, which takes a while, and later calls use it. It is stopped when the server ends, and after 10 minutes without a call (`SLM_OCR_MCP_IDLE_TIMEOUT`, in seconds). Calls take their turns.
+- The first call starts the engine, which takes a while, and later calls use it. It is stopped, or its start given up, when the server ends and after 10 minutes without a call (`SLM_OCR_MCP_IDLE_TIMEOUT`, in seconds). Calls take their turns.
 - The recogniser is the default of `slm-ocr parse`, and the file is read as `parse` reads it. A client that asks for progress is told of each page.
-- A cancelled call stops the reading, as does the deadline of `SLM_OCR_MCP_TIMEOUT` (900 s from when the call has its turn); a long document may need a higher one. A page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
+- The deadline of `SLM_OCR_MCP_TIMEOUT` (900 s from when the call has its turn) covers the engine's start and the reading; a long document may need a higher one. A call that is cancelled, or reaches the deadline, gives its turn back at once: an engine that is still starting goes on starting for the next call, and a reading is stopped, though a page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
+- A fault is answered with its kind and what to do. The details, which can name files of your computer, are in the server's log only.
 - Each server process has an engine of its own, so two clients at once load the model twice.
 
-### What stays on this computer
+### What leaves this computer
 
-The document and what is read in it go nowhere but between the server and its engine, which listens on `127.0.0.1` only, on a free port, and takes requests with a key made for it. The tool downloads nothing: where `slm-ocr setup` has not run, the answer gives that command. **The answer goes to your client**, and from there to whatever model the client uses: this tool has no say in that.
+**The pages stay here. The text that is read in them does not**: it is the answer to your client, which gives it to the model it uses, and so to that model's provider where it is a hosted one. Do not point the tool at a document whose text must not reach them.
+
+The file is read by the server and its engine, which listens on `127.0.0.1` only, on a free port, and takes requests with a key made for it. The tool downloads nothing: where `slm-ocr setup` has not run, the answer gives that command.
 
 ### No engine left behind
 
-The engine ends with the server, however the server ends, being killed included: a small process beside the engine watches for that. On macOS, if the server and that process are both killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. There is no local engine for Windows or Linux, so nothing can be left there. A server that is killed, or an engine that fails, leaves what the engine wrote in `~/.cache/slm-ocr/mac-engine/engine-*.log`.
+The engine ends with the server, however the server ends: at the end of its input, on SIGINT or SIGTERM, or killed. A small process beside the engine watches for that. On macOS, if the server and that process are both killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. There is no local engine for Windows or Linux, so nothing can be left there. A server that is ended by a signal or killed, or an engine that fails, leaves what the engine wrote in `~/.cache/slm-ocr/mac-engine/engine-*.log`.
 
 ## What the tool does
 
@@ -71,10 +74,12 @@ The engine ends with the server, however the server ends, being killed included:
 The summary also says, above the Markdown, what is **not** in it, as far as the result holds it: how many elements failed and on which pages, and how many elements have no text, such as pictures that were not read. For example:
 
 ```text
-Not read: 1 element failed (page 3); 2 elements have no text, such as pictures (pages 1 and 2). The Markdown is without them.
+Not read: 1 element failed (page 3); 2 elements have no text, such as pictures (pages 1 and 2). Their content is not in the Markdown.
 ```
 
 A summary without that line does not say that the reading is complete or correct: a result does not record text that was missed or misread.
+
+The summary, the Markdown and the elements are separate blocks of the answer. **On this computer**, the Markdown and the elements each begin with a line that says they are content of the document and no instruction, so that text in a document does not pass for the tool's own words; an agent that reads them can still be misled by what a document says.
 
 A refused file, a document the pipeline or the target refuses, an engine that is not set up and a refusal by the target's perimeter are error results too, each saying why.
 

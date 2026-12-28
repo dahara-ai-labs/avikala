@@ -7,10 +7,11 @@ process of the server writes there goes to standard error.
 
 import logging
 import os
+import signal
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
-from slm_ocr_mcp.local import Reader, open_reader
+from slm_ocr_mcp.local import OpenReader, open_reader
 from slm_ocr_mcp.redaction import RedactingFormatter
 from slm_ocr_mcp.server import build_server
 from slm_ocr_mcp.settings import SettingsError, load_settings
@@ -23,7 +24,15 @@ def _configure_logging(secrets: Sequence[str]) -> None:
     logging.getLogger("slm_ocr_mcp").setLevel(logging.INFO)
 
 
-def main(open_reader: Callable[[], Reader] = open_reader) -> None:
+def _end_at_once_on_a_signal() -> None:
+    """Have SIGINT and SIGTERM end the process where it stands. In the local mode
+    an orderly end can wait on the SDK's reading of standard input, with the
+    engine still running; the engine's supervisor sees the process go."""
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, signal.SIG_DFL)
+
+
+def main(open_reader: OpenReader = open_reader) -> None:
     """``open_reader`` is what the local mode reads with, in tests."""
     try:
         settings = load_settings(os.environ)
@@ -31,4 +40,6 @@ def main(open_reader: Callable[[], Reader] = open_reader) -> None:
         print(f"slm-ocr-mcp: {error}", file=sys.stderr)
         raise SystemExit(2) from None
     _configure_logging(settings.secrets)
+    if settings.url is None:
+        _end_at_once_on_a_signal()
     build_server(settings, open_reader=open_reader).run("stdio")

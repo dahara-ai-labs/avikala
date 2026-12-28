@@ -241,6 +241,31 @@ def test_an_engine_that_is_never_ready_is_ended(
     assert_ended(pid_file)
 
 
+def test_a_start_that_is_cancelled_ends_the_engine_at_once_and_keeps_no_log(
+    local: Local, pid_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "never-ready")
+    cancelled = threading.Event()
+
+    def cancel_once_started() -> None:
+        while not (pid_file.exists() and pid_file.read_text()):
+            time.sleep(0.05)
+        cancelled.set()
+
+    threading.Thread(target=cancel_once_started, daemon=True).start()
+    began = time.monotonic()
+
+    with (
+        pytest.raises(engine.StartCancelledError),
+        engine.running(local, "glm-ocr", timeout=600, cancelled=cancelled),
+    ):
+        pass  # pragma: no cover - it is never ready
+
+    assert time.monotonic() - began < 30
+    assert_ended(pid_file)
+    assert not list(local.directory.glob("engine-*.log"))
+
+
 def test_an_engine_that_ignores_the_request_to_end_is_killed(
     local: Local, pid_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

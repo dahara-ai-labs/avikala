@@ -32,10 +32,12 @@ DOCUMENT_LIMIT = 10 * 1024 * 1024
 _SIGNATURES = (b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 
 
-def _shown(file_path: str, secrets: Sequence[str]) -> str:
-    """The path as it was given, without ``secrets``, with what would not print
-    made visible."""
+def _shown(file_path: str, secrets: Sequence[str], most: int | None) -> str:
+    """The path as it was given, without ``secrets``, cut to ``most`` characters
+    if that is given, with what would not print made visible."""
     file_path = redact(file_path, secrets)
+    if most is not None and len(file_path) > most:
+        file_path = file_path[:most] + "…"
     return file_path if file_path.isprintable() else repr(file_path)
 
 
@@ -83,16 +85,22 @@ class Workspace:
         self._after_open = after_open
         self._before_read = before_read
 
-    def read(self, file_path: str, *, secrets: Sequence[str] = ()) -> bytes:
+    def read(
+        self,
+        file_path: str,
+        *,
+        secrets: Sequence[str] = (),
+        most_shown: int | None = None,
+    ) -> bytes:
         """The content of the document at ``file_path``, which is relative to the
         workspace.
 
         Raises ``RefusedError`` if the path leads outside the workspace, or does
         not name a single-linked regular file of at most ``DOCUMENT_LIMIT`` bytes
         that begins as a PDF, a PNG or a JPEG, with a message that holds none of
-        ``secrets``.
+        ``secrets``, and of the path no more than ``most_shown`` characters.
         """
-        shown = _shown(file_path, secrets)
+        shown = _shown(file_path, secrets, most_shown)
         self._check_name(file_path, shown)
         with _refusing(shown):
             resolved = Path(os.path.realpath(self.root / file_path))

@@ -8,6 +8,7 @@ there is no local engine.
 
 import json
 import logging
+import threading
 from contextlib import AbstractContextManager
 
 import anyio
@@ -94,13 +95,17 @@ class EngineReader:
 
 
 def open_engine_reader(
-    local: Local | None = None, layout: LayoutDetector | None = None
+    local: Local | None = None,
+    layout: LayoutDetector | None = None,
+    cancelled: threading.Event | None = None,
 ) -> EngineReader:
     """Start the engine for the default recogniser. ``local`` takes the place of
-    the installed engine and ``layout`` of the layout model, in tests.
+    the installed engine and ``layout`` of the layout model, in tests. Setting
+    ``cancelled``, from another thread, gives the start up.
 
     It blocks, and downloads nothing. Raises ``NotReadError``.
     """
+    cancelled = cancelled or threading.Event()
     local = local or Local()
     name = engine.DEFAULT_PROFILE
     if (reason := engine.unsupported(local, name)) is not None:
@@ -122,7 +127,11 @@ def open_engine_reader(
             "terminal, which lists what it downloads and asks first, then call "
             "again."
         ) from None
-    context = engine.running(local, name, timeout=engine.START_SECONDS)
+    if cancelled.is_set():  # The files took a while to check.
+        raise NotReadError("The start of the local engine was given up.")
+    context = engine.running(
+        local, name, timeout=engine.START_SECONDS, cancelled=cancelled
+    )
     try:
         running = context.__enter__()
         try:

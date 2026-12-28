@@ -5,8 +5,11 @@ a stand-in takes the place of the layout model."""
 
 import json
 import os
+import platform
+import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Generator, Mapping
 from dataclasses import replace
@@ -32,6 +35,7 @@ from mcp_readers import local_environment
 from pipeline_support import small_pdf
 from slm_ocr.local.engine import DEFAULT_PROFILE, Local
 from slm_ocr.pipeline import models
+from slm_ocr_mcp.local import NotReadError
 from slm_ocr_mcp.server import build_server
 from slm_ocr_mcp.settings import load_settings
 
@@ -57,8 +61,7 @@ def local(served: FileServer, tmp_path: Path) -> Local:
     """The stand-in engine, installed, serving the default recogniser."""
     cache = tmp_path / "cache"
     pins = standin_pins(served)
-    [recogniser] = pins.recognisers.values()
-    pins = replace(pins, recognisers={DEFAULT_PROFILE: recogniser})
+    recogniser = pins.recognisers[DEFAULT_PROFILE]
     weights = cache / recogniser.directory / recogniser.revision
     weights.mkdir(parents=True)
     for pinned, folder in (
@@ -118,6 +121,7 @@ def test_a_document_is_read_a_page_at_a_time_and_the_engine_is_ended(
     assert not result.is_error, texts(result)
     header, markdown = texts(result)
     assert header == "Status: succeeded\nPages: 2\nElements: 2"
+    assert markdown.startswith("What follows is content of the document")
     assert markdown.count(READ) == 2
     assert called.progress == [
         (0, "starting the local engine"),
@@ -158,7 +162,7 @@ def test_elements_are_returned_when_asked_for(workspace: Path, local: Local) -> 
         env, {**ARGUMENTS, "include_elements": True}, open_reader=opener
     ).results
 
-    elements = json.loads(texts(result)[2])
+    elements = json.loads(texts(result)[2].split("\n\n", 1)[1])
     assert [element["page"] for element in elements] == [1, 2]
     assert {element["text"] for element in elements} == {READ}
 
@@ -210,14 +214,27 @@ def test_without_a_stand_in_the_installed_engine_is_looked_for(
     workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A home folder with nothing in it, so that no engine of this computer is
-    # started: on a Mac it is not set up, elsewhere there is no local engine.
+    # started, and any computer taken for a Mac with an Apple chip.
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
 
     [result] = call(local_environment(str(workspace)), ARGUMENTS).results
 
     assert result.is_error
-    [text] = texts(result)
-    assert "slm-ocr setup" in text or "Apple-silicon Mac only" in text
+    assert "slm-ocr setup" in texts(result)[0]
+
+
+def test_a_start_given_up_before_the_engine_starts_none(
+    local: Local, pid_file: Path
+) -> None:
+    given_up = threading.Event()
+    given_up.set()
+
+    with pytest.raises(NotReadError, match="given up"):
+        open_engine_reader(local, stand_in_layout(""), given_up)
+
+    assert not pid_file.exists()
 
 
 def test_a_document_that_cannot_be_read_is_refused_with_the_reason(
@@ -342,6 +359,85 @@ def test_an_idle_engine_is_stopped(
                     await anyio.sleep(0.05)
 
     anyio.run(run)
+
+
+# --- An engine that is never ready ---
+
+
+def started_engine(pid_file: Path) -> int:
+    deadline = time.monotonic() + 30
+    while not (pid_file.exists() and pid_file.read_text()):
+        assert time.monotonic() < deadline, "no engine was started"
+        time.sleep(0.05)
+    return int(pid_file.read_text())
+
+
+def test_the_timeout_covers_the_start_of_an_engine_that_is_never_ready(
+    workspace: Path,
+    local: Local,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "never-ready")
+    began = time.monotonic()
+
+    called = parsed(workspace, local, times=2, TIMEOUT="3")
+
+    assert time.monotonic() - began < 45
+    for result in called.results:
+        assert "The local engine was not ready after 3 s" in texts(result)[0]
+    assert_ended(pid_file)
+
+
+def test_a_cancelled_call_gives_its_turn_back_while_an_engine_is_never_ready(
+    workspace: Path,
+    local: Local,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "never-ready")
+
+    async def run() -> None:
+        settings = load_settings(local_environment(str(workspace)))
+        opener = partial(open_engine_reader, local, stand_in_layout(""))
+        told: list[str] = []
+
+        async def progress(
+            progress: float, total: float | None, message: str | None
+        ) -> None:
+            told.append(message or "")
+
+        async with Client(build_server(settings, open_reader=opener)) as client:
+            for _ in range(2):
+                told.clear()
+                with anyio.move_on_after(3):
+                    await client.call_tool(
+                        "parse_document", ARGUMENTS, progress_callback=progress
+                    )
+                # Its turn had come: it was waiting for the engine.
+                assert told == ["starting the local engine"]
+
+    anyio.run(run)
+
+    assert_ended(pid_file)
+
+
+@pytest.mark.parametrize("how", ["end of input", "SIGINT", "SIGTERM"])
+def test_what_ends_the_server_stops_the_start_and_the_engine(
+    workspace: Path, local: Local, pid_file: Path, tmp_path: Path, how: str
+) -> None:
+    env = server_environment(workspace, local, STANDIN_MODE="never-ready")
+    with started(env, tmp_path / "errors") as server:
+        started_engine(pid_file)
+        time.sleep(0.5)  # It is waited for now.
+        if how == "end of input":
+            assert server.stdin
+            server.stdin.close()
+        else:
+            server.send_signal(getattr(signal, how))
+        server.wait(timeout=30)
+
+    assert_ended(pid_file)
 
 
 # --- The server as a process of its own, as a client starts it ---
