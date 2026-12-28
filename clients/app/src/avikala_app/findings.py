@@ -36,9 +36,16 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated, Any, Literal, overload
+from typing import Annotated, Any, Literal, Self, overload
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 from avikala.pipeline.table_check import (
     Answer as TotalAnswer,
@@ -328,6 +335,12 @@ class ReportedCheck(_Said):
     state: Literal["done", "could_not_run"]
     why: Annotated[str, Field(min_length=1)] | None = None
 
+    @model_validator(mode="after")
+    def says_why_only_where_it_could_not_run(self) -> Self:
+        if (self.why is None) == (self.state == "could_not_run"):
+            raise ValueError("a check says why, only where it could not run")
+        return self
+
 
 class _Lists(_Said):
     findings: list[Any] = Field(default_factory=list[Any])
@@ -478,8 +491,8 @@ def _with_result(
         )
 
     for one in said.checks:
-        if one.state == "could_not_run":
-            could_not(one.id, one.why or "The result does not say why.")
+        if one.why is not None:  # Said only where it could not run.
+            could_not(one.id, one.why)
         elif one.id not in states:
             states[one.id] = CheckShape(id=one.id, name=_named(one.id), state="done")
     for identifier in sorted(elsewhere):

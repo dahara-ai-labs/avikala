@@ -149,6 +149,24 @@ def test_what_cannot_be_read_is_counted_and_the_rest_is_read(broken: Any) -> Non
     assert read.unread == 2
 
 
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"id": "x", "state": "could_not_run"},
+        {"id": "x", "state": "done", "why": "No."},
+        {"id": "Not a word", "state": "done"},
+    ],
+)
+def test_a_check_says_why_only_and_always_where_it_could_not_run(
+    broken: dict[str, Any],
+) -> None:
+    said = {"checks": [broken, _done()]}
+
+    read = findings.reported(json.dumps(said).encode())
+
+    assert ([one.id for one in read.checks], read.unread) == (["lost_column"], 1)
+
+
 def test_a_lost_column_of_the_result_is_a_mark_on_its_table(tmp_path: Path) -> None:
     document, page = _shown(tmp_path, [_lost(missing_after=2)], [_done()])
 
@@ -319,7 +337,7 @@ def test_the_reader_is_held_to_the_contract() -> None:
         (Path(__file__).parents[3] / "contracts/result.v1.schema.json").read_bytes()
     )
     defined = schema["$defs"]
-    finding, check = defined["Finding"], defined["Check"]
+    finding, check = defined["finding"], defined["check"]
 
     assert set(findings.ReportedFinding.model_fields) == set(finding["properties"])
     assert set(findings.ReportedCheck.model_fields) == set(check["properties"])
