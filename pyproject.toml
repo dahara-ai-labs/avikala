@@ -4,6 +4,7 @@
 [tool.uv.workspace]
 members = [
   "benchmarks",
+  "clients/app",
   "clients/mcp",
   "core",
   "contract-suite",
@@ -21,6 +22,9 @@ dev = [
   "openapi-spec-validator>=0.9.0",
   # For the test of the advisory table, which compares versions with ranges.
   "packaging>=26.4",
+  # The browsers of the app's tests (C322), at the version ADR 0005 is checked
+  # for; `just app-browsers` downloads them.
+  "playwright==1.66.1",
   "pre-commit>=4.7.0",
   "pyright[nodejs]>=1.1.414",
   "pytest>=9.2.0",
@@ -48,8 +52,8 @@ src = [
   "benchmarks/scripts",
   "benchmarks/src",
   "benchmarks/tests",
-  "clients/app/design",
   "clients/app/scripts",
+  "clients/app/src",
   "clients/app/tests",
   "clients/mcp/src",
   "clients/mcp/tests",
@@ -127,8 +131,8 @@ venv = ".venv"
 extraPaths = [
   "benchmarks/scripts",
   "benchmarks/tests",
-  "clients/app/design",
   "clients/app/scripts",
+  "clients/app/tests",
   "clients/mcp/tests",
   "core/scripts",
   "core/tests",
@@ -161,8 +165,8 @@ testpaths = [
 pythonpath = [
   "benchmarks/scripts",
   "benchmarks/tests",
-  "clients/app/design",
   "clients/app/scripts",
+  "clients/app/tests",
   "clients/mcp/tests",
   "core/scripts",
   "core/tests",
@@ -198,6 +202,7 @@ filterwarnings = ["error"]
 branch = true
 source = [
   "slm_ocr",
+  "slm_ocr_app",
   "slm_ocr_bench",
   "slm_ocr_contract",
   "slm_ocr_mcp",

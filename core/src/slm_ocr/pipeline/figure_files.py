@@ -27,11 +27,7 @@ from slm_ocr.pipeline.documents import (
     open_document,
 )
 from slm_ocr.pipeline.figure_lines import figure_kind
-from slm_ocr.pipeline.markdown import (
-    FURNITURE_PICTURE_LABELS,
-    has_figure_line,
-    shown_elements,
-)
+from slm_ocr.pipeline.markdown import has_figure_line, shown_elements
 from slm_ocr.pipeline.recognition import crop_region
 from slm_ocr.result import Element, ElementType, Result
 
@@ -83,8 +79,6 @@ class Figures(_Model):
 
     figures: tuple[SavedFigure, ...]
     not_saved: tuple[UnsavedFigure, ...]
-    pictures_in_headers_and_footers: int
-    """Pictures of the page furniture that have no line, and so are not saved."""
 
 
 class FiguresError(Exception):
@@ -196,15 +190,7 @@ def save_figures(
                     scaled_down=scaled_down,
                 )
             )
-    written = Figures(
-        figures=tuple(saved),
-        not_saved=tuple(unsaved),
-        pictures_in_headers_and_footers=sum(
-            element.layout_label in FURNITURE_PICTURE_LABELS
-            and not has_figure_line(element)
-            for element in result.elements
-        ),
-    )
+    written = Figures(figures=tuple(saved), not_saved=tuple(unsaved))
     try:
         _write_manifest(directory / MANIFEST, written)
     except OSError as error:

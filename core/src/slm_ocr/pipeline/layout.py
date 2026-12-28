@@ -195,7 +195,11 @@ _INLINE_FORMULA = "inline_formula"
 
 
 def postprocess(
-    regions: Sequence[Region], page_size: tuple[int, int], config: LayoutConfig
+    regions: Sequence[Region],
+    page_size: tuple[int, int],
+    config: LayoutConfig,
+    *,
+    unsent: frozenset[str] = frozenset(),
 ) -> list[Region]:
     """What is read of the ``regions`` a detector found on a page image of
     ``page_size`` pixels, width first, in reading order.
@@ -206,6 +210,12 @@ def postprocess(
     dropped; an ``image`` as large as the page is dropped if anything else is
     there; and a box lying inside another is dropped, as is an inline formula
     lying inside any other region.
+
+    ``unsent`` holds the labels of the regions that are not sent to the
+    recogniser. A region gives way to another only if that one is sent, as what
+    lies in it is then read with it: an unsent one takes nothing with it, and it
+    is the one of two boxes that are one to be dropped. Nor is an unsent
+    ``image`` dropped for its size, since it swallows nothing.
     """
     width, height = page_size
     found = [region for region in regions if _scores_enough(region, config)]
@@ -214,10 +224,10 @@ def postprocess(
         for region in found
         if (clamped := _clamped(region, width, height)) is not None
     ]
-    found = _without_duplicates(found, config)
-    found = _without_listed_references(found, config.reference_containment)
-    found = _without_page_sized_images(found, width, height, config)
-    found = _without_contained(found, config.containment)
+    found = _without_duplicates(found, config, unsent)
+    found = _without_listed_references(found, config.reference_containment, unsent)
+    found = _without_page_sized_images(found, width, height, config, unsent)
+    found = _without_contained(found, config.containment, unsent)
     return sorted(found, key=lambda region: region.order)
 
 
@@ -243,7 +253,7 @@ def _clamped(region: Region, width: int, height: int) -> Region | None:
     return replace(region, box=box)
 
 
-def _area(box: Box) -> float:
+def area(box: Box) -> float:
     return (box[2] - box[0]) * (box[3] - box[1])
 
 
@@ -256,17 +266,21 @@ def _intersection(first: Box, second: Box) -> float:
 def _iou(first: Box, second: Box) -> float:
     """The intersection of two boxes over their union."""
     shared = _intersection(first, second)
-    return shared / (_area(first) + _area(second) - shared)
+    return shared / (area(first) + area(second) - shared)
 
 
-def _inside(inner: Box, outer: Box) -> float:
+def inside(inner: Box, outer: Box) -> float:
     """How much of ``inner`` lies inside ``outer``."""
-    return _intersection(inner, outer) / _area(inner)
+    return _intersection(inner, outer) / area(inner)
 
 
-def _without_duplicates(regions: list[Region], config: LayoutConfig) -> list[Region]:
+def _without_duplicates(
+    regions: list[Region], config: LayoutConfig, unsent: frozenset[str]
+) -> list[Region]:
     kept: list[Region] = []
-    for region in sorted(regions, key=lambda r: (-_score(r), r.order)):
+    for region in sorted(
+        regions, key=lambda r: (r.label in unsent, -_score(r), r.order)
+    ):
         if not any(
             _iou(region.box, other.box)
             >= (
@@ -281,21 +295,27 @@ def _without_duplicates(regions: list[Region], config: LayoutConfig) -> list[Reg
 
 
 def _without_listed_references(
-    regions: list[Region], containment: float
+    regions: list[Region], containment: float, unsent: frozenset[str]
 ) -> list[Region]:
     """``regions`` without the ``reference`` boxes that hold an entry found on
     its own, so that the list is not read twice."""
-    entries = [r for r in regions if r.label == "reference_content"]
+    entries = [
+        r for r in regions if r.label == "reference_content" and r.label not in unsent
+    ]
     return [
         region
         for region in regions
         if region.label != "reference"
-        or not any(_inside(entry.box, region.box) >= containment for entry in entries)
+        or not any(inside(entry.box, region.box) >= containment for entry in entries)
     ]
 
 
 def _without_page_sized_images(
-    regions: list[Region], width: int, height: int, config: LayoutConfig
+    regions: list[Region],
+    width: int,
+    height: int,
+    config: LayoutConfig,
+    unsent: frozenset[str],
 ) -> list[Region]:
     """``regions`` without an ``image`` over nearly all of the page, which would
     swallow the rest; kept if there is nothing else."""
@@ -304,40 +324,53 @@ def _without_page_sized_images(
         if width > height
         else config.max_image_area_portrait
     ) * (width * height)
-    others = [r for r in regions if r.label != "image" or _area(r.box) <= limit]
+    others = [
+        r
+        for r in regions
+        if r.label != "image" or r.label in unsent or area(r.box) <= limit
+    ]
     return others or regions
 
 
-def _without_contained(regions: list[Region], containment: float) -> list[Region]:
+def _without_contained(
+    regions: list[Region], containment: float, unsent: frozenset[str]
+) -> list[Region]:
     """``regions`` without the boxes that lie inside another, and without the
     inline formulas that are read with a region around them."""
     given_way: list[Region] = []
     while True:
-        kept = _outermost([r for r in regions if r not in given_way], containment)
+        kept = _outermost(
+            [r for r in regions if r not in given_way], containment, unsent
+        )
         # An inline formula inside another region that stays is read with it.
-        others = [r for r in kept if r.label != _INLINE_FORMULA]
-        inside = [
+        others = [
+            r for r in kept if r.label != _INLINE_FORMULA and r.label not in unsent
+        ]
+        within = [
             region
             for region in kept
             if region.label == _INLINE_FORMULA
-            and any(_inside(region.box, other.box) >= containment for other in others)
+            and any(inside(region.box, other.box) >= containment for other in others)
         ]
-        if not inside:
+        if not within:
             return kept
         # It takes nothing with it, so what was dropped for it is judged again.
-        given_way += inside
+        given_way += within
 
 
-def _outermost(regions: list[Region], containment: float) -> list[Region]:
+def _outermost(
+    regions: list[Region], containment: float, unsent: frozenset[str]
+) -> list[Region]:
     """``regions`` without those that lie inside another that is kept."""
     # Larger boxes first, so that a box is only dropped for one that is kept.
     kept: list[Region] = []
     for region in sorted(
         regions,
-        key=lambda r: (-_area(r.box), r.label == _INLINE_FORMULA, -_score(r), r.order),
+        key=lambda r: (-area(r.box), r.label == _INLINE_FORMULA, -_score(r), r.order),
     ):
         if region.label in _FIGURES or not any(
-            _covers(other, region, containment) for other in kept
+            other.label not in unsent and _covers(other, region, containment)
+            for other in kept
         ):
             kept.append(region)
     return kept
@@ -345,11 +378,11 @@ def _outermost(regions: list[Region], containment: float) -> list[Region]:
 
 def _covers(other: Region, region: Region, containment: float) -> bool:
     """Whether ``region`` is dropped for ``other``, a box at least as large."""
-    if _inside(region.box, other.box) < containment:
+    if inside(region.box, other.box) < containment:
         return False
     # Where each holds the other, it is the inline formula that gives way.
     return not (
         other.label == _INLINE_FORMULA
         and region.label != _INLINE_FORMULA
-        and _inside(other.box, region.box) >= containment
+        and inside(other.box, region.box) >= containment
     )

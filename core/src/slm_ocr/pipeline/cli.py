@@ -1,8 +1,9 @@
 """The ``slm-ocr`` command.
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
-(C16), ``check`` checks the tables of a result, and ``models fetch`` downloads
-the layout model's weights.
+(C16), ``check`` checks the tables of a result, ``models fetch`` downloads the
+layout model's weights, and ``app`` opens the app of ``slm-ocr-app`` where that
+is installed (C309).
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
 which the Markdown file then links.
@@ -19,6 +20,7 @@ it could not be made and 2 for a wrong command line. ``models fetch`` exits with
 
 import argparse
 import asyncio
+import importlib
 import os
 import re
 import stat
@@ -156,6 +158,14 @@ def _parser() -> argparse.ArgumentParser:
         help="also list the stated totals that could not be judged",
     )
     check.set_defaults(run=_check)
+
+    # For the help alone: `main` hands the command's arguments to the app, which
+    # reads them itself.
+    commands.add_parser(
+        "app",
+        help="open the app in a browser, to read documents on this computer",
+        add_help=False,
+    )
 
     model_commands = commands.add_parser(
         "models", help="manage model weights", allow_abbrev=False
@@ -451,6 +461,22 @@ def _save_figures(
     return links, complete and not figures.not_saved
 
 
+def _app(arguments: Sequence[str]) -> int:
+    """``slm-ocr app``, which is the package ``slm-ocr-app``'s: this one does not
+    depend on it, and an installation without it, such as an image, has no app."""
+    try:
+        app = importlib.import_module("slm_ocr_app.cli")
+    except ModuleNotFoundError as error:
+        if error.name != "slm_ocr_app":
+            raise
+        _say(
+            "slm-ocr: the app is not installed. It runs from a checkout of the "
+            "repository: there, run `uv run slm-ocr app`."
+        )
+        return 1
+    return app.main(arguments)
+
+
 def main(
     argv: Sequence[str] | None = None, *, transport: httpx.BaseTransport | None = None
 ) -> int:
@@ -459,6 +485,9 @@ def main(
     A wrong command line exits with status 2. ``transport`` takes the place of
     the network in tests of ``models fetch``.
     """
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["app"]:
+        return _app(argv[1:])
     parser = _parser()
     arguments, unknown = parser.parse_known_args(argv)
     if unknown:

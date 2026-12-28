@@ -153,20 +153,16 @@ def test_page_furniture_is_elements_and_not_markdown() -> None:
     result = expected("page-furniture")
     texts = {element.layout_label: element.text for element in result.elements}
 
-    furniture = [
-        "header",
-        "header_image",
-        "footer",
-        "footer_image",
-        "number",
-        "footnote",
-        "aside_text",
-    ]
-    assert set(texts) == {*furniture, "vision_footnote", "text"}
+    furniture = ["header", "footer", "number", "footnote", "aside_text"]
+    pictures = ["header_image", "footer_image"]
+    assert set(texts) == {*furniture, *pictures, "vision_footnote", "text"}
     for label in furniture:
         assert texts[label]
         assert str(texts[label]) not in result.markdown
     assert str(texts["vision_footnote"]) in result.markdown
+    # A picture of the header or footer keeps its place, its lettering marked.
+    for label in pictures:
+        assert f"its lettering]\n\n{texts[label]}\n\n[" in result.markdown
 
 
 def test_reading_order_runs_across_pages() -> None:

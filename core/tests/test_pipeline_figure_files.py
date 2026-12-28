@@ -17,7 +17,6 @@ from PIL import Image, ImageDraw, ImageFont
 from engine_server_support import Answer, Asked, engine_server, reads
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
 from slm_ocr.pipeline import cli, figure_files, layout_onnx
-from slm_ocr.pipeline import markdown as markdown_module
 from slm_ocr.pipeline.documents import Document, UnreadableDocumentError
 from slm_ocr.pipeline.figure_files import (
     MANIFEST,
@@ -152,7 +151,6 @@ def test_each_figure_has_its_file_tied_to_its_element_page_box_and_caption(
         None,
     ]
     assert manifest["not_saved"] == []
-    assert manifest["pictures_in_headers_and_footers"] == 0
 
 
 def test_of_two_captions_the_nearer_is_the_figures(tmp_path: Path) -> None:
@@ -172,10 +170,9 @@ def test_of_two_captions_the_nearer_is_the_figures(tmp_path: Path) -> None:
     assert [one.caption_element_id for one in saved.figures] == ["p1-3"]
 
 
-def test_pictures_of_headers_and_footers_are_counted_and_not_saved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_pictures_of_headers_and_footers_are_saved_with_the_others(
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(markdown_module, "NAME_PICTURES_OF_HEADERS_AND_FOOTERS", False)
     elements = [
         element(ElementType.PAGE_HEADER, label="header_image"),
         element(ElementType.PAGE_FOOTER, label="footer_image", position=2),
@@ -184,21 +181,15 @@ def test_pictures_of_headers_and_footers_are_counted_and_not_saved(
 
     saved = save_figures(picture(), result(elements), tmp_path / "f")
 
-    assert saved.figures == ()
-    assert saved.pictures_in_headers_and_footers == 2
-    assert [path.name for path in (tmp_path / "f").iterdir()] == [MANIFEST]
-
-
-def test_pictures_of_headers_and_footers_are_saved_if_they_have_lines(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(markdown_module, "NAME_PICTURES_OF_HEADERS_AND_FOOTERS", True)
-    elements = [element(ElementType.PAGE_FOOTER, label="footer_image")]
-
-    saved = save_figures(picture(), result(elements), tmp_path / "f")
-
-    assert [one.element_id for one in saved.figures] == ["p1-1"]
-    assert saved.pictures_in_headers_and_footers == 0
+    assert [(one.element_id, one.kind) for one in saved.figures] == [
+        ("p1-1", "figure"),
+        ("p1-2", "figure"),
+    ]
+    assert sorted(path.name for path in (tmp_path / "f").iterdir()) == [
+        MANIFEST,
+        "p1-1.png",
+        "p1-2.png",
+    ]
 
 
 @pytest.mark.parametrize(

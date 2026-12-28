@@ -1,15 +1,17 @@
 """Which of CI's jobs a change has to run, and whether the run passed.
 
-    python3 scripts/ci_jobs.py decide   writes `kind=...` and `mcp=...`
+    python3 scripts/ci_jobs.py decide   writes `kind`, `mcp`, `app`, `api` and `limits`
     python3 scripts/ci_jobs.py gate     fails unless every job ended as it should
 
 ``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
-``false``, whether the jobs on kind (``kind``) and the MCP tool's job on macOS
-(``mcp``) have anything to test. On ``main``, by hand, on anything but a pull
-request and on a pull request into another branch than ``main`` (``BASE``) they
-do. On a pull request into ``main`` each does unless every path it changes is
-known to be unrelated to it, so a path its lists do not name runs it, as does a
-comparison that fails.
+``false``, whether the jobs on kind (``kind``), the MCP tool's job on macOS
+(``mcp``), the app's job in a browser (``app``), ``contract-api`` (``api``) and
+``parse-limits`` (``limits``) have anything to test. On ``main``, by hand, on
+anything but a pull request and on a pull request into another branch than
+``main`` (``BASE``) they do. On a pull request into ``main`` each does unless
+every path it changes is known to be unrelated to it, so a path its lists do not
+name runs it, as does a comparison that fails. A path of ``EVERY_JOB`` runs them
+all.
 
 ``gate`` is ``ci-ok``: it reads ``NEEDS``, the workflow's ``toJSON(needs)``, and
 passes if every job succeeded. ``SKIPPABLE`` holds ``job=output`` pairs: such a
@@ -45,6 +47,7 @@ KIND_DEPENDENCIES = (
     "pyproject.toml",
     "uv.lock",
     "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
     "targets/modal/pyproject.toml",
     # The MCP tool, its manifest among it, which milestone 12's exit evidence
     # starts against the cluster: as a process, which no test need import.
@@ -102,12 +105,38 @@ _OTHER_SETTINGS = (
     ".github/workflows/release.yml",
 )
 
+# What every job takes as its own: a change of one runs them all.
+EVERY_JOB = (
+    # The workflow, and this decision.
+    ".github/workflows/ci.yml",
+    "scripts/ci_jobs.py",
+    # The locks of the Python environments and of the API's build.
+    "uv.lock",
+    "Cargo.lock",
+    # What tests of more than one package share: the servers they start, the
+    # contract's examples, the plugin that every run of pytest loads, and these
+    # modules, which a test holds this list to.
+    "compose.yaml",
+    "simulator/",
+    "contracts/examples/",
+    "core/tests/onnx_runtime_off.py",
+    "core/tests/engine_server_support.py",
+    "core/tests/large_documents.py",
+    "core/tests/layout_model_support.py",
+    "core/tests/pipeline_support.py",
+    "core/tests/simulator_support.py",
+    "core/tests/valkey_support.py",
+    "benchmarks/tests/hub_support.py",
+    "clients/mcp/tests/mcp_calls.py",
+)
+
 # What the jobs on kind cannot depend on. A path in neither list runs them.
 KIND_UNRELATED = (
     *_DOCUMENTS,
     *_OTHER_SETTINGS,
     # Packages that are in no image and that no test on kind imports.
     "benchmarks/",
+    "clients/app/",
     "targets/",
 )
 
@@ -125,6 +154,7 @@ MCP_DEPENDENCIES = (
     "pyproject.toml",
     "uv.lock",
     "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
     "contract-suite/pyproject.toml",
     "core/pyproject.toml",
     "services/worker/pyproject.toml",
@@ -146,25 +176,150 @@ MCP_UNRELATED = (
     # The pipeline, the services and the targets, which the tool does not import,
     # and the scripts, which its recipe does not run.
     "benchmarks/",
+    "clients/app/",
     "core/",
     "services/",
     "targets/",
     "scripts/",
-    # Rust, images, the cluster and the servers the other tests start.
+    # Rust, images and the cluster.
     "Cargo.toml",
-    "Cargo.lock",
     "rust-toolchain.toml",
     "docker-bake.hcl",
     ".dockerignore",
     "deploy/",
-    "compose.yaml",
-    "simulator/",
 )
 
-# The two decisions, each by the name of its output.
+# What the app's job reads or runs: `uv sync --locked`, `just check-app` and
+# `just test-app`, with Node and a browser, but no Docker, model or Rust. Each of
+# these runs it, though a directory of APP_UNRELATED holds it.
+APP_DEPENDENCIES = (
+    # The job itself, and this decision.
+    ".github/workflows/ci.yml",
+    "scripts/ci_jobs.py",
+    # The recipes, and the environment: the manifest of every workspace member,
+    # and the lock. The root manifest also holds pytest's settings.
+    "justfile",
+    ".python-version",
+    "pyproject.toml",
+    "uv.lock",
+    "benchmarks/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "contract-suite/pyproject.toml",
+    "services/worker/pyproject.toml",
+    "targets/modal/pyproject.toml",
+    # The app, the tools that check its browser code and its tests.
+    "clients/app/",
+    # A test of the app compares the versions it names with the lock.
+    "NOTICE",
+    # The pipeline, which the app runs, the plugin that pytest's settings load,
+    # and the contract, whose results the app opens.
+    "core/",
+    "contracts/",
+)
+
+# What the app's job cannot depend on. A path in neither list runs it.
+APP_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    # Packages that the app does not import, and the scripts, which its recipes
+    # do not run.
+    "benchmarks/",
+    "clients/mcp/",
+    "contract-suite/",
+    "services/",
+    "targets/",
+    "scripts/",
+    # Rust, images and the cluster.
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "deploy/",
+)
+
+# What `contract-api` reads, builds or runs: `uv sync --locked`, the API in
+# release mode, the worker, the simulator and Valkey, the contract suite and
+# Schemathesis. Each of these runs it, though a directory of API_UNRELATED holds
+# it.
+API_DEPENDENCIES = (
+    # The recipes, and the environment: the manifest of every workspace member.
+    # The root manifest also holds pytest's settings.
+    "justfile",
+    ".python-version",
+    "pyproject.toml",
+    "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "targets/modal/pyproject.toml",
+    # The API and its toolchain, the worker, its pipeline, the suite and the
+    # contract.
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "services/",
+    "core/",
+    "contract-suite/",
+    "contracts/",
+)
+
+# What `contract-api` cannot depend on. A path in neither list runs it.
+API_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    # Packages that it does not import, and the scripts, which its recipes do
+    # not run.
+    "benchmarks/",
+    "clients/",
+    "targets/",
+    "scripts/",
+    # The images and the cluster.
+    "docker-bake.hcl",
+    ".dockerignore",
+    "deploy/",
+)
+
+# What `parse-limits` reads or runs: `uv sync --locked` and `just parse-limits`,
+# the worker's parse process against the simulator. No API and no Rust. Each of
+# these runs it, though a directory of LIMITS_UNRELATED holds it.
+LIMITS_DEPENDENCIES = (
+    "justfile",
+    ".python-version",
+    "pyproject.toml",
+    "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "targets/modal/pyproject.toml",
+    # The worker and its tests, its pipeline, and the documents of the suite
+    # and the contract.
+    "services/worker/",
+    "core/",
+    "contract-suite/",
+    "contracts/",
+)
+
+# What `parse-limits` cannot depend on. A path in neither list runs it.
+LIMITS_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    "benchmarks/",
+    "clients/",
+    "targets/",
+    "scripts/",
+    # The API, which it does not start, the images and the cluster.
+    "services/api/",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "deploy/",
+)
+
+# The decisions, each by the name of its output.
 LISTS = {
     "kind": (KIND_DEPENDENCIES, KIND_UNRELATED),
     "mcp": (MCP_DEPENDENCIES, MCP_UNRELATED),
+    "app": (APP_DEPENDENCIES, APP_UNRELATED),
+    "api": (API_DEPENDENCIES, API_UNRELATED),
+    "limits": (LIMITS_DEPENDENCIES, LIMITS_UNRELATED),
 }
 
 
@@ -181,7 +336,9 @@ def affecting(paths: Iterable[str], job: str = "kind") -> list[str]:
     return [
         path
         for path in paths
-        if _listed(path, dependencies) or not _listed(path, unrelated)
+        if _listed(path, EVERY_JOB)
+        or _listed(path, dependencies)
+        or not _listed(path, unrelated)
     ]
 
 

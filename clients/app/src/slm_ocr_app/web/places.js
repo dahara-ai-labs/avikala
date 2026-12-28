@@ -1,0 +1,31 @@
+// The named places of the document view (milestone 14 breakdown, "Where each piece
+// lives"). A later part provides what stands in its place and is imported by the
+// shell; until then a place holds nothing, not even a button that does nothing.
+
+import { nothing } from "./vendor/lit-html/lit-html.js";
+
+/**
+ * @typedef {"views" | "remote" | "found" | "search" | "downloads" | "keys"
+ *   | "overview" | "progress" | "actions"} Place
+ *
+ * - `views`, the switch between the two views (14.7)
+ * - `remote`, that pictures go to an engine elsewhere (14.5)
+ * - `found`, the button that counts what was found (14.7)
+ * - `search`, finding in the document (14.10)
+ * - `downloads` (14.9)
+ * - `keys`, the list of the keys (14.7)
+ * - `overview`, everything that was found (14.7)
+ * - `progress`, how far the reading is (14.5)
+ * - `actions`, what can be done with what is chosen (14.7, 14.8)
+ */
+
+/** @type {Map<Place, (context: unknown) => unknown>} */
+const provided = new Map();
+
+/** @param {Place} name @param {(context: unknown) => unknown} draw */
+export function provide(name, draw) {
+  provided.set(name, draw);
+}
+
+/** What stands in a place. @param {Place} name @param {unknown} [context] */
+export const place = (name, context) => provided.get(name)?.(context) ?? nothing;

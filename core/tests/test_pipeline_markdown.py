@@ -134,10 +134,8 @@ def test_a_failed_element_is_a_comment() -> None:
     ("element_type", "label"),
     [
         (ElementType.PAGE_HEADER, "header"),
-        (ElementType.PAGE_HEADER, "header_image"),
         (ElementType.PAGE_HEADER, None),
         (ElementType.PAGE_FOOTER, "footer"),
-        (ElementType.PAGE_FOOTER, "footer_image"),
         (ElementType.PAGE_NUMBER, "number"),
         (ElementType.FOOTNOTE, "footnote"),
         (ElementType.FOOTNOTE, None),

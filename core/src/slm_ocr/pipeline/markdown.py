@@ -66,10 +66,8 @@ _FURNITURE_TYPES = frozenset(
     {ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER, ElementType.PAGE_NUMBER}
 )
 
-NAME_PICTURES_OF_HEADERS_AND_FOOTERS = False
-"""Whether a picture of a page's header or footer (``header_image``,
-``footer_image``: a logo, but also a seal or a signature at a page's foot) has a
-line as a figure has. The other words of headers and footers stay out."""
+# Pictures of a page's header or footer: a logo, but also a seal or a signature at
+# a page's foot. Each has a figure's line (#308).
 FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # What matters in text, in the order it has to be read in: a backslash escape
@@ -170,7 +168,7 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     return [
         element
         for element in sorted(elements, key=lambda element: element.reading_order)
-        if not _is_furniture(element)
+        if not _is_left_out(element)
     ]
 
 
@@ -197,21 +195,32 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
 
 
 def has_figure_line(element: Element) -> bool:
-    """Whether ``element`` has a figure's line."""
-    return element.type is ElementType.FIGURE or (
-        NAME_PICTURES_OF_HEADERS_AND_FOOTERS
-        and element.layout_label in FURNITURE_PICTURE_LABELS
+    """Whether ``element`` is a figure in the Markdown, a picture of a header or
+    footer among them."""
+    return (
+        element.type is ElementType.FIGURE
+        or element.layout_label in FURNITURE_PICTURE_LABELS
     )
 
 
-def _is_furniture(element: Element) -> bool:
-    if element.layout_label == "aside_text":
+def _is_left_out(element: Element) -> bool:
+    """Whether ``element`` is page furniture that has no place in the Markdown.
+    A picture of a header or footer keeps its place, as it may be a seal or a
+    signature at the foot of a page; the words of headers and footers do not."""
+    return element.layout_label not in FURNITURE_PICTURE_LABELS and is_furniture(
+        element.type, element.layout_label
+    )
+
+
+def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
+    """Whether an element of this type and label is of the page's furniture, not
+    of its body. The Markdown leaves it out, unless it is the picture of a header
+    or footer."""
+    if layout_label == "aside_text":
         return True
-    if has_figure_line(element):
-        return False
-    if element.type is ElementType.FOOTNOTE:
-        return element.layout_label != "vision_footnote"
-    return element.type in _FURNITURE_TYPES
+    if element_type is ElementType.FOOTNOTE:
+        return layout_label != "vision_footnote"
+    return element_type in _FURNITURE_TYPES
 
 
 def _figure(element: Element, block: str, link: str | None) -> str:

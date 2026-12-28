@@ -18,6 +18,7 @@ import modal
 import pytest
 
 from app_support import files
+from rates_support import rates
 from slm_ocr_modal import target_session
 from slm_ocr_modal.budget import create_ledger, read_ledger, target_resources
 from slm_ocr_modal.session import AppRow
@@ -288,6 +289,7 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
         uploads=lambda: "0" * 40,
         ledger=ledger,
         summary=lambda cycle: Summary(),
+        rates=rates,
         clock=lambda: NOW + timedelta(seconds=sum(slept)),
         sleep=sleep,
         monotonic=lambda: sum(slept),
@@ -304,8 +306,8 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
     # The ceiling is that of what was built.
     priced = sum(
         (
-            (Decimal(str(each.cpu_limit)) * Decimal("0.0000131"))
-            + Decimal(each.memory_limit_mib or 0) / 1024 * Decimal("0.00000222")
+            (Decimal(str(each.cpu_limit)) * Decimal("0.00001314"))
+            + Decimal(each.memory_limit_mib or 0) / 1024 * Decimal("0.000002223")
             + (Decimal("0.000206") if each.gpu else 0)
         )
         * (each.max_containers or 0)
