@@ -81,7 +81,7 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 | `--overall-timeout` | `SLM_OCR_OVERALL_TIMEOUT` | 300 | Seconds one recognition request may take, its retries and redirects included. |
 | `--report` | `SLM_OCR_REPORT` | off | `1`, `true`, `yes` or `on`, or `0`, `false`, `no` or `off`. |
 
-`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)) and the document itself have no variable.
+`--output`, `--markdown`, `--figures DIR` ([saving the pictures](#saving-the-pictures)) and the document itself have no variable. `--output` and `--markdown` naming the same file, however spelled, is refused before the parse.
 
 - **Headers can be secrets**, such as the credentials of an authenticating proxy, so prefer the variable, which holds one header a line and keeps them off the command line. If any `--engine-header` is given, the variable is not read. A value is never quoted in an error, and the report masks every one. A header with nothing after its colon is a usage error, and a document that cannot be read is reported without its path, because a value left out of the quotes can be read as the document. An argument the command does not recognise can be a header that was mistyped or not quoted, so it is named by its flag alone, or not at all.
 - **A single-stage pipeline** detects no layout and crops nothing, so it refuses `--models-dir`. `SLM_OCR_MODELS_DIR` can stay set: a single-stage parse does not read it.

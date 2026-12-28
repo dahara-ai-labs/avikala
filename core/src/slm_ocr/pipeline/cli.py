@@ -29,6 +29,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
@@ -383,8 +384,28 @@ async def _parsed(
         return await pipeline.parse(document)
 
 
+def _name_one_file(first: Path, second: Path) -> bool:
+    """Whether writing at ``second`` would write over what is written at
+    ``first``. A device or a pipe holds nothing to write over."""
+    if first.exists() and second.exists():
+        return first.is_file() and first.samefile(second)
+    # Neither letter case nor the form of an accented letter is relied on, as
+    # some file systems ignore them.
+    spelled = [
+        unicodedata.normalize("NFC", os.path.realpath(path)).casefold()
+        for path in (first, second)
+    ]
+    return spelled[0] == spelled[1]
+
+
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     options = _options(arguments)
+    if (
+        arguments.output is not None
+        and arguments.markdown is not None
+        and _name_one_file(arguments.output, arguments.markdown)
+    ):
+        arguments.parser.error("--output and --markdown name the same file")
     if arguments.figures is not None:
         if options.config.shape == "single-stage":
             arguments.parser.error(

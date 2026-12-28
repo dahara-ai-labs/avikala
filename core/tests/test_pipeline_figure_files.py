@@ -1274,3 +1274,86 @@ def test_parse_has_put_the_result_out_before_a_process_ended_at_a_picture(
 
     assert ended.returncode == 7, ended.stderr
     assert Result.model_validate_json(ended.stdout).elements
+
+
+@pytest.mark.parametrize("figures", [(), ("--figures", "pictures")])
+@pytest.mark.parametrize(
+    ("output", "markdown"),
+    [
+        ("x", "x"),
+        ("x", "./x"),
+        ("x", "sub/../x"),
+        ("x", "X"),
+        ("caf\u00e9", "cafe\u0301"),
+    ],
+)
+def test_parse_refuses_one_file_for_the_result_and_the_text(
+    output: str,
+    markdown: str,
+    figures: tuple[str, ...],
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    figures_found(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+
+    with engine_server(words) as engine, pytest.raises(SystemExit) as stopped:
+        parse(
+            engine.base_url,
+            *figures,
+            "--output",
+            output,
+            "--markdown",
+            markdown,
+            document,
+        )
+
+    assert stopped.value.code == 2
+    assert "name the same file" in capsys.readouterr().err
+    assert engine.completions == []
+    assert [path.name for path in tmp_path.iterdir()] == ["document.png"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX links")
+@pytest.mark.parametrize("link", ["symbolic", "hard"])
+def test_parse_refuses_a_link_to_the_result_as_the_text(
+    link: str, document: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures_found(monkeypatch)
+    (tmp_path / "r.json").write_text("old")
+    if link == "symbolic":
+        (tmp_path / "r.md").symlink_to(tmp_path / "r.json")
+    else:
+        os.link(tmp_path / "r.json", tmp_path / "r.md")
+
+    with pytest.raises(SystemExit):
+        parse(
+            "http://engine.test",
+            "--output",
+            tmp_path / "r.json",
+            "--markdown",
+            tmp_path / "r.md",
+            document,
+        )
+
+    assert (tmp_path / "r.json").read_text() == "old"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there is no /dev/null")
+def test_parse_can_put_both_the_result_and_the_text_nowhere(
+    document: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures_found(monkeypatch)
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--output",
+            "/dev/null",
+            "--markdown",
+            "/dev/null",
+            document,
+        )
+
+    assert code == 0
