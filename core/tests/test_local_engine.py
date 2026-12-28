@@ -485,7 +485,7 @@ def test_a_folder_is_quoted_as_the_systems_shell_reads_it(
 
     default = engine.DEFAULT_PROFILE
     monkeypatch.setattr("sys.platform", "linux")
-    assert engine.with_options("x", default, folder) == ("x --models-dir '/a folder'")
+    assert engine.with_options("x", default, folder) == f"x --models-dir '{folder}'"
     monkeypatch.setattr("sys.platform", "win32")
     assert engine.with_options("x", default, folder) == (f'x --models-dir "{folder}"')
 

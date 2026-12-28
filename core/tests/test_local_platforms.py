@@ -154,7 +154,10 @@ def test_the_folder_of_the_engine_is_named_for_the_system(
 def zipped(path: Path, entries: Mapping[str, bytes]) -> Path:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as packed:
         for name, content in entries.items():
-            packed.writestr(zipfile.ZipInfo(name), content)
+            entry = zipfile.ZipInfo()
+            # As given: made with a name, Windows changes its `\\` to `/`.
+            entry.filename = name
+            packed.writestr(entry, content)
     return path
 
 
