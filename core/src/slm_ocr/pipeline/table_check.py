@@ -44,8 +44,8 @@ from slm_ocr.pipeline.numbers import Ambiguous, Number, is_blank, read_number
 from slm_ocr.pipeline.table_grid import Cell, Table
 from slm_ocr.pipeline.tables import (
     decimal_marks,
-    heading_rows,
     is_year,
+    rows_above_values,
     tables_of,
     unproven,
 )
@@ -436,7 +436,7 @@ class _Reading:
 
     @cached_property
     def heading_rows(self) -> int:
-        return heading_rows(self.table)
+        return rows_above_values(self.table)
 
     @cached_property
     def rows_not_to_add(self) -> frozenset[int]:

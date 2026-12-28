@@ -19,7 +19,7 @@ from slm_ocr.pipeline.numbers import (
     is_blank,
     read_number,
 )
-from slm_ocr.pipeline.table_grid import Table, read_table
+from slm_ocr.pipeline.table_grid import Cell, Table, read_table
 from slm_ocr.result import Element, ElementStatus, ElementType, Result, TextFormat
 
 _log = logging.getLogger(__name__)
@@ -82,19 +82,62 @@ def is_year(text: str) -> bool:
     return re.fullmatch(r"(?:19|20)[0-9]{2}", text) is not None
 
 
-def heading_rows(table: Table) -> int:
-    """The rows at the top that head the columns: the header rows, or in a table
-    that marks none, the rows with no number but years. A table with no number at
-    all marks no heading."""
+def _is_value(cell: Cell) -> bool:
+    return bool(_SCALED.search(cell.text)) or (
+        read_number(cell.text) is not None and not is_year(cell.text)
+    )
+
+
+def rows_above_values(table: Table) -> int:
+    """The rows at the top whose words the checks take for headings: the header
+    rows, or in a table that marks none, all rows above the first number that is
+    no year. A table with no number at all marks no heading. It is wide on
+    purpose: a word that says a column is not for adding counts from any of
+    them."""
     if table.header_rows:
         return table.header_rows
-    with_values = (
-        cell.row
-        for cell in table.cells
-        if _SCALED.search(cell.text)
-        or (read_number(cell.text) is not None and not is_year(cell.text))
-    )
+    with_values = (cell.row for cell in table.cells if _is_value(cell))
     return next(with_values, 0)
+
+
+# A head has no more rows than this where nothing marks it.
+_MAX_HEADING_ROWS = 3
+
+
+def heading_rows(table: Table) -> int:
+    """The rows at the top that a reader sees as the head of the table: the
+    header rows, or in a table that marks none, its first row if that has a word
+    or a year in every column but the first, and no value in the first, with the
+    rows of words under it that name a column the rows above do not. At most
+    three rows, and never all of them."""
+    if table.header_rows:
+        return table.header_rows
+    rows = 0
+    while rows < min(_MAX_HEADING_ROWS, table.row_count - 1) and _heads(table, rows):
+        rows += 1
+    return rows
+
+
+def _heads(table: Table, row: int) -> bool:
+    """Whether ``row`` heads columns, the rows above it being heading rows."""
+
+    def word(cell: Cell | None) -> bool:
+        return cell is not None and not is_blank(cell.text) and not _is_value(cell)
+
+    cells = [table.at(row, column) for column in range(table.column_count)]
+    if any(cell is not None and _is_value(cell) for cell in cells):
+        return False
+    # The first column holds the rows' names, so it need not be headed.
+    headed = range(min(1, table.column_count - 1), table.column_count)
+    if not row:
+        return all(word(cells[column]) for column in headed)
+    # A further row names, on its own, a column that no cell above does.
+    named = {
+        cell.column
+        for cell in table.cells
+        if cell.row < row and cell.column_span == 1 and word(cell)
+    }
+    return any(word(cells[column]) and column not in named for column in headed)
 
 
 def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
@@ -273,7 +316,7 @@ _CURRENCY_IN_HEADING = re.compile(r"[$€£₹¥]|\b(?:USD|EUR|GBP|INR|CHF|JPY)\
 
 def column_reading(table: Table, column: int) -> Column:
     """What ``column`` of ``table`` holds, read as the checks read it."""
-    top = heading_rows(table)
+    top = rows_above_values(table)
     above = (table.at(row, column) for row in range(top))
     heading = tuple(dict.fromkeys(cell.text for cell in above if cell is not None))
     marks = decimal_marks(table, column)

@@ -1,5 +1,6 @@
 """The tables of a result, and what their columns hold."""
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -11,6 +12,7 @@ from slm_ocr.pipeline.tables import (
     Column,
     column_reading,
     heading_rows,
+    rows_above_values,
     tables_of,
 )
 from slm_ocr.result import Result, TextFormat
@@ -168,12 +170,12 @@ def test_the_unit_written_with_the_numbers() -> None:
     assert (shares.percent, plain.percent) == (True, False)
 
 
-def test_the_heading_rows_of_a_table_that_marks_none() -> None:
-    assert heading_rows(table_of("Item|2023|2024", "a|1|2")) == 1
-    assert heading_rows(table_of("Item|Revenue", "a|₹5 Cr")) == 1
+def test_the_rows_above_the_values_of_a_table_that_marks_none() -> None:
+    assert rows_above_values(table_of("Item|2023|2024", "a|1|2")) == 1
+    assert rows_above_values(table_of("Item|Revenue", "a|₹5 Cr")) == 1
     # With no number at all, nothing says which rows head the others.
-    assert heading_rows(table_of("a|b")) == 0
-    assert heading_rows(table_of("a|1", head="x|y")) == 1
+    assert rows_above_values(table_of("a|b")) == 0
+    assert rows_above_values(table_of("a|1", head="x|y")) == 1
 
 
 def element(number: int, **fields: object) -> dict[str, object]:
@@ -336,3 +338,68 @@ def test_two_printed_things_are_never_read_as_one_number(cell: str) -> None:
     first = column_reading(table, 1).cells[0]
 
     assert first.number is None, first.text
+
+
+WORDS = [f"term {number}|what it means" for number in range(11)]
+
+
+@pytest.mark.parametrize(
+    ("rows", "count"),
+    [
+        (["Term|Meaning", *WORDS, "limit|40"], 1),
+        (["Date|Event|Cost", "2 Mar|Opened|", "3 Mar|Visited|", "4 Mar|Paid|12.00"], 1),
+        (["Item|Amount", "Office|", "Chairs|120.00"], 1),
+        (["Rent, see note|", "Wages|1,436.52"], 0),
+        (["|2023|2022", "Rent|1,203.10|1,107.20", "Total|1,203.10|1,107.20"], 1),
+        (["1|2", "3|4"], 0),
+        # A list of words alone has its names in its first row.
+        (["Term|Meaning", "term|what it means"], 1),
+        # A row of numbers, of one that is a value, or with a column unnamed.
+        (["1|Apples|red", "2|Pears|green"], 0),
+        (["limit|40", "Term|Meaning"], 0),
+        (["Item||Cost", "a|b|1.00"], 0),
+        (["|£000|£000", "Rent|1,203|1,107"], 1),
+        (["Item|2023|Change", "Rent|1,203|4 %"], 1),
+        # Heads of two levels, and a title across the table.
+        (["[1x1]|[1x2]2023|[1x2]2022", "Item|Q1|Q2|Q1|Q2", "Rent|1.0|2.0|3.0|4.0"], 2),
+        (["[2x1]Item|[1x2]Amount", "Net|Tax", "Rent|1.00|0.20"], 2),
+        # A first row that leaves a column unnamed is none; joined cells say
+        # what a column left empty would.
+        (["Item|Amount|", "|Net|Tax", "Rent|1.00|0.20"], 0),
+        # Words under an empty corner are a row, not a second level.
+        (["|Before|After", "Colour|red|blue", "Size|big|small"], 1),
+        (["[1x3]Costs", "Item|Net|Tax", "Rent|1.00|0.20"], 2),
+        (["[1x2]Costs", "Rent|1.00", "Heat|2.00"], 1),
+        # A section's row under the head names no column.
+        (["|2023|2022", "Assets||", "Cash|1.00|2.00"], 1),
+        # Never more than three, and never all.
+        (["[1x3]A", "[1x3]B", "[1x3]C", "[1x3]D", "x|1.0|2.0"], 3),
+        (["[1x2]A", "[1x2]B"], 1),
+        (["Term|Meaning"], 0),
+        (["Value", "1.00"], 1),
+    ],
+)
+def test_the_heading_rows_of_a_table_that_marks_none(
+    rows: list[str], count: int
+) -> None:
+    def cell(text: str) -> str:
+        if found := re.match(r"\[([0-9])x([0-9])\]", text):
+            spans = f' rowspan="{found[1]}" colspan="{found[2]}"'
+            return f"<td{spans}>{text[found.end() :]}</td>"
+        return f"<td>{text}</td>"
+
+    html = "".join(f"<tr>{''.join(map(cell, row.split('|')))}</tr>" for row in rows)
+    table = read_table(f"<table>{html}</table>", TextFormat.HTML)
+    assert table is not None
+
+    assert heading_rows(table) == count
+
+
+def test_header_rows_that_are_marked_are_the_heading_rows() -> None:
+    table = read_table(
+        "<table><tr><th>1</th></tr><tr><th>2</th></tr><tr><td>3</td></tr></table>",
+        TextFormat.HTML,
+    )
+    assert table is not None
+
+    assert heading_rows(table) == 2
