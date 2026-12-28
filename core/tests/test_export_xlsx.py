@@ -1240,3 +1240,12 @@ def test_a_total_that_is_not_read_is_listed_with_its_text() -> None:
 
     assert "not summed because of raised digits" in str(found["Reason"])
     assert found["Found"] == "3.00^1"
+
+
+def test_an_unmarked_heading_of_years_is_bold_and_stays_in_view() -> None:
+    table = html(["", "2023", "2022"], ["Rent", "1.00", "2.00"])
+
+    sheet = book(of_tables(table))["Table 1"]
+
+    assert [sheet.cells[place].bold for place in ("B1", "B2")] == [True, False]
+    assert read_xlsx(to_xlsx(of_tables(table)))["Table 1"].frozen == "A7"

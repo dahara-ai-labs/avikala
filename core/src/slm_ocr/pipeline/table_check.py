@@ -45,11 +45,11 @@ from slm_ocr.pipeline.table_grid import Cell, Table
 from slm_ocr.pipeline.table_marks import raised_digits
 from slm_ocr.pipeline.tables import (
     decimal_marks,
-    heading_rows,
     is_year,
-    states_amount,
     tables_of,
+    unnamed,
     unproven,
+    value_starts,
 )
 from slm_ocr.result import Result
 
@@ -313,11 +313,19 @@ def check_result(result: Result) -> Report:
 
 def check_table(table: Table) -> TableChecked:
     """Check one table."""
-    reading = _Reading(table)
+    # A table that marks no heading is read with its first row of numbers among
+    # the values and without, and each total is judged both ways.
+    reading, *others = [_Reading(table, top) for top in value_starts(table)]
     if table.row_count * table.column_count > _MAX_JUDGED_PLACES:
         totals = _too_large(reading)
     else:
-        totals = [*_row_totals(reading), *_column_totals(reading)]
+        totals = _totals(reading)
+        for other in others:
+            totals = _joined(reading, totals, _totals(other))
+        # Asked of the table as a whole, once each total has its judgment.
+        rows = [total for total in totals if total.sums is Sums.ROWS]
+        across = [total for total in totals if total.sums is Sums.COLUMNS]
+        totals = [*_corroborated(rows, reading.total_rows), *across]
     findings = [*_shape(reading), *_two_numbers(reading)]
     findings += (
         _does_not_add_up(total)
@@ -393,8 +401,10 @@ class _Label:
 class _Reading:
     """A table with what the checks ask of it more than once."""
 
-    def __init__(self, table: Table) -> None:
+    def __init__(self, table: Table, heading_rows: int) -> None:
         self.table = table
+        self.heading_rows = heading_rows
+        """The rows at the top that are taken for headings; values start below."""
         self._marks: dict[int, tuple[str, ...]] = {}
         self._values: dict[tuple[int, str], list[_Value]] = {}
         self._unproven: dict[int, Callable[[str], bool]] = {}
@@ -432,50 +442,19 @@ class _Reading:
         return labels
 
     @cached_property
-    def first_row_to_add(self) -> int:
-        """The first row after the header rows, or in a table that marks none,
-        after the rows at the top with no number at all."""
-        if self.table.header_rows:
-            return self.table.header_rows
-        with_numbers = (
-            cell.row
-            for cell in self.table.cells
-            if states_amount(cell) or read_number(cell.figure or "") is not None
-        )
-        return next(with_numbers, self.table.row_count)
-
-    @cached_property
     def raised_rows(self) -> dict[int, list[int]]:
         """For each column, the rows below the headings whose value in it has
         raised or lowered digits, from the top."""
         found: dict[int, list[int]] = defaultdict(list)
         for cell in self.table.cells:
             if (
-                cell.row >= self.first_row_to_add
+                cell.row >= self.heading_rows
                 and self.covering[cell.row] > 1
                 and raised_digits(cell.parts)
             ):
                 for column in range(cell.column, cell.column + cell.column_span):
                     found[column].append(cell.row)
         return found
-
-    @cached_property
-    def doubtful_columns(self) -> frozenset[int]:
-        """In a table that marks no header, the columns in which a row taken for
-        the heading holds a number with raised digits: it may be a heading, as a
-        year with a note, or a value, as ``45`` with one."""
-        if self.table.header_rows:
-            return frozenset()
-        return frozenset(
-            column
-            for cell in self.table.cells
-            if cell.row < self.first_row_to_add and _raised_amount(cell)
-            for column in range(cell.column, cell.column + cell.column_span)
-        )
-
-    @cached_property
-    def heading_rows(self) -> int:
-        return heading_rows(self.table)
 
     @cached_property
     def rows_not_to_add(self) -> frozenset[int]:
@@ -772,7 +751,7 @@ def _counted_by_a_total(reading: _Reading, row: int, cell: Cell) -> bool:
         tokens = (cell.figure or "").split()
         both = [read_number(token, decimal_mark=mark) for token in tokens]
         running = Decimal(0)
-        for at in range(reading.first_row_to_add, reading.table.row_count):
+        for at in range(reading.heading_rows, reading.table.row_count):
             number = values[at].number
             if at == row:
                 running += _total(n for n in both if isinstance(n, Number))
@@ -976,7 +955,7 @@ class _RowTotals:
         items: list[_Item] = []
         data: list[_Item] = []
         unreadable = labelled = False
-        for above in range(reading.first_row_to_add, row):
+        for above in range(reading.heading_rows, row):
             # A row that one cell covers is a section or note row.
             if reading.covering[above] < 2:
                 continue
@@ -1087,7 +1066,7 @@ class _RowTotals:
         values = reading.values(column, mark)
         rows: list[int] = []
         numbers: list[Decimal] = []
-        for row in range(reading.first_row_to_add, reading.table.row_count):
+        for row in range(reading.heading_rows, reading.table.row_count):
             number = values[row].number
             if number and row not in self.rows and reading.covering[row] > 1:
                 rows.append(row)
@@ -1181,19 +1160,7 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
         else:
             judged = _not_judged(readings[0][1], Why.TOO_MANY)
         totals.append(judged.total(Sums.ROWS, cell.row, cell.column))
-    # Where a value may be taken for a heading, a sum without it proves nothing.
-    left_open = {
-        "answer": Answer.NOT_JUDGED,
-        "why": Why.RAISED_DIGITS,
-        "why_not": _WHY_NOT[Why.RAISED_DIGITS],
-    }
-    return [
-        total.model_copy(update=left_open)
-        if total.answer is Answer.DOES_NOT_HOLD
-        and total.column - 1 in reading.doubtful_columns
-        else total
-        for total in _corroborated(totals, reading.total_rows)
-    ]
+    return totals
 
 
 def _too_large(reading: _Reading) -> list[TableTotal]:
@@ -1439,3 +1406,61 @@ def _column_totals(reading: _Reading) -> list[TableTotal]:
             judged = [found[row] for found in under if row in found]
             totals.append(_settled(judged).total(Sums.COLUMNS, row, column))
     return totals
+
+
+def _totals(reading: _Reading) -> list[TableTotal]:
+    return [*_row_totals(reading), *_column_totals(reading)]
+
+
+# A second reading that judges nothing for one of these says nothing against the
+# first: it only has less to add.
+_NOTHING_TO_ADD = frozenset({Why.FEW_VALUES, Why.AT_THE_TOP})
+
+
+def _joined(
+    reading: _Reading, with_row: list[TableTotal], without_row: list[TableTotal]
+) -> list[TableTotal]:
+    """The totals of a table judged with its first row of numbers and without it.
+    A total holds if it does either way. Else the row decides how it is told."""
+    # A row with nothing to say what it is may rather be a heading.
+    rather_heading = unnamed(reading.table, reading.heading_rows)
+
+    def place(total: TableTotal) -> tuple[Sums, int, int]:
+        return total.sums, total.row, total.column
+
+    others = {place(total): total for total in without_row}
+    joined = [
+        _either(total, others.pop(place(total), None), rather_heading=rather_heading)
+        for total in with_row
+    ]
+    return [*joined, *others.values()]
+
+
+def _either(
+    with_row: TableTotal, without_row: TableTotal | None, *, rather_heading: bool
+) -> TableTotal:
+    """Which of the two judgments of one total stands."""
+    if without_row is None or with_row.answer is Answer.HOLDS:
+        return with_row
+    if without_row.answer is Answer.HOLDS:
+        return without_row
+    # With less to add, it may judge nothing: that says nothing either way.
+    if without_row.why in _NOTHING_TO_ADD:
+        return with_row
+    answers = {with_row.answer, without_row.answer}
+    if answers == {Answer.DOES_NOT_HOLD} and not rather_heading:
+        # A figure misread is nearer than a whole row taken or left.
+        return min(with_row, without_row, key=_distance)
+    # It does not add up only if it does not either way, but for a row that is
+    # taken for a heading: one with no name, or written unlike those below.
+    if (
+        rather_heading
+        or with_row.answer is Answer.DOES_NOT_HOLD
+        or with_row.why is Why.PLACES
+    ):
+        return without_row
+    return with_row
+
+
+def _distance(total: TableTotal) -> Decimal:
+    return abs(Decimal(str(total.sum)) - Decimal(str(total.stated)))

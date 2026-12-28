@@ -117,6 +117,45 @@ def heading_rows(table: Table) -> int:
     return next(with_values, 0)
 
 
+def _holds_number(cell: Cell) -> bool:
+    """Whether ``cell`` reads as a number of any kind, a year among them, with or
+    without its marks."""
+    if read_number(cell.figure or "") is not None:
+        return True
+    base = "".join(p.text for p in cell.parts if p.position is None and not p.struck)
+    return bool(cell.parts) and read_number(base.strip()) is not None
+
+
+def unnamed(table: Table, row: int) -> bool:
+    """Whether ``row`` has nothing in its first column to say what it is: the
+    place is empty, or holds a number."""
+    label = table.at(row, 0)
+    return (
+        label is None
+        or is_blank(label.text)
+        or read_number(label.figure or "") is not None
+    )
+
+
+def value_starts(table: Table) -> tuple[int, ...]:
+    """The rows at which the values to add may start: the one that the header rows
+    give. A table that marks none does not say whether its first row of numbers
+    heads the columns or holds values. Then two are given, that row and the first
+    below what may be the heading, but where the row has a name and stands under
+    a heading: such a row holds values."""
+    if table.header_rows:
+        return (table.header_rows,)
+    first = next((cell.row for cell in table.cells if _holds_number(cell)), None)
+    if first is None:
+        return (0,)
+    below = heading_rows(table)
+    if first and not unnamed(table, first):
+        return (first, below) if below > first else (first,)
+    # A heading can be two rows of numbers, the second with no name either.
+    two = unnamed(table, first) and unnamed(table, first + 1)
+    return (first, max(below, first + 1 + two))
+
+
 def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
     """The decimal marks to read the ambiguous numbers of ``column`` with: the
     one that its numbers prove (``numbers.decimal_mark_of``), or ``.`` if none

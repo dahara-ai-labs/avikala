@@ -38,13 +38,24 @@ A false mark costs more than a missed fault, so the rules mark only what the tab
 
 A row of one cell is taken as a section or note row and is not judged.
 
+### Tables that mark no heading
+
+A recogniser such as PaddleOCR-VL writes tables with no `th`, so nothing says whether a first row of numbers, `2023 | 2022`, `1 | 2` or `1,000 EUR`, heads the columns or holds values. Each total is then judged twice, with that row among the values and without it:
+
+- it **holds** if it adds up either way;
+- it **does not add up** only if it does not either way. Where one way cannot judge it, it could not be judged, except that a row with nothing in its first column, or written to other places than the rows below, is taken for the heading it looks like.
+
+A named row under a heading holds values and is read one way. Rows of years alone over other values are a heading, in the check and in the export.
+
+**What this misses.** A wrong total that happens to add up with a heading number in it, as `1` under a column numbered `1`, holds.
+
 ### When a total is judged
 
 A total is checked only where the table states one: a row labelled, or a column headed, *Total*, *Subtotal*, *Grand total* or *Sum*, or the same in German, Dutch, French, Italian or Spanish. It holds if values above it, or beside it, add up to it. It *does not add up* only if it is one plain sum and everything below is ruled out; otherwise it could not be judged:
 
 - the values or the total are percentages, in several currencies, marked `CR` or `DR`, or written to different numbers of places;
 - a value cannot be read as a number;
-- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and the row taken for one holds, in that column, a bare number with a raised digit, which may be a value;
+- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`.
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;
