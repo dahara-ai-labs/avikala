@@ -214,10 +214,12 @@ def test_without_a_stand_in_the_installed_engine_is_looked_for(
     workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A home folder with nothing in it, so that no engine of this computer is
-    # started, and any computer taken for a Mac with an Apple chip.
+    # started, and any computer taken for a Mac with an Apple chip and memory
+    # enough: CI's has less than the default recogniser asks for.
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.setattr("slm_ocr.local.engine.physical_memory", lambda: 16 * 2**30)
 
     [result] = call(local_environment(str(workspace)), ARGUMENTS).results
 
