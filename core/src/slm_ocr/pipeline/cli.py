@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
 
 import httpx
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.local import engine, setup
@@ -61,10 +61,6 @@ __all__ = ["VARIABLES", "main"]
 
 # By ``Outcome``.
 _EXIT_CODES = {"succeeded": 0, "partial": 3, "failed": 1}
-
-# A local engine takes its time, and reads two requests at once.
-_LOCAL_TIMEOUT = "1800"
-_LOCAL_START_SECONDS = 600.0
 
 _GIVE_AN_ENGINE = (
     "give the address of an engine with --engine-url (or SLM_OCR_ENGINE_URL), "
@@ -475,19 +471,8 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
     name = (
         arguments.profile or os.environ.get("SLM_OCR_PROFILE") or engine.DEFAULT_PROFILE
     )
-    recogniser = local.pins.recognisers.get(name)
-    options = _options(
-        arguments,
-        {
-            "--engine-url": f"http://{engine.HOST}:{engine.PORT}",
-            "--model": recogniser.served_as if recogniser else name,
-            "--profile": name,
-            "--concurrency": str(engine.SLOTS),
-            "--read-timeout": _LOCAL_TIMEOUT,
-            "--overall-timeout": _LOCAL_TIMEOUT,
-        },
-    )
-    if recogniser is None:
+    options = _options(arguments, engine.parse_flags(local, name))
+    if name not in local.pins.recognisers:
         parser.error(
             f"the local engine reads with {', '.join(local.pins.recognisers)}; "
             "for another profile, give --engine-url"
@@ -537,14 +522,10 @@ def _with_local_engine(
     with engine.running(
         arguments.local,
         name,
-        timeout=options.wait_ready or _LOCAL_START_SECONDS,
+        timeout=options.wait_ready or engine.START_SECONDS,
         max_tokens=options.config.recognition.max_tokens,
     ) as running:
-        headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
-        at = {"base_url": running.url, "headers": headers}
-        config = options.config.model_copy(
-            update={"engine": options.config.engine.model_copy(update=at)}
-        )
+        config = engine.connected(options.config, running)
         # It is ready, so there is nothing to wait for.
         options = replace(options, config=config, wait_ready=None)
         outcome = asyncio.run(_parsed(pipeline, options, document))

@@ -445,8 +445,20 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
         "contract-suite/src/slm_ocr_contract/__init__.py",
         "contract-suite/src/slm_ocr_contract/memory/__init__.py",
         "core/tests/onnx_runtime_off.py",
+        # The local mode's.
+        "core/src/slm_ocr/local/engine.py",
     } <= found
-    assert ci_jobs.affecting(sorted(found), "mcp") == sorted(found)
+    # But for the rest of the pipeline, which the local mode reads with: the job
+    # on macOS leaves that to the tool's job on Linux and Windows, which runs on
+    # every change.
+    pipeline = {
+        path
+        for path in found
+        if path.startswith("core/src/") and "/slm_ocr/local/" not in path
+    }
+    assert pipeline
+    expected = sorted(found - pipeline)
+    assert ci_jobs.affecting(sorted(found - pipeline), "mcp") == expected
 
 
 def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:

@@ -53,7 +53,8 @@ def test_the_timeout_and_the_cap_can_be_set(tmp_path: Path) -> None:
     assert settings.max_chars == 10
 
 
-@pytest.mark.parametrize("missing", ["WORKSPACE", "URL", "AUTH"])
+# Without a URL the server reads on this computer (test_local.py).
+@pytest.mark.parametrize("missing", ["WORKSPACE", "AUTH"])
 def test_a_required_variable_is_named_when_it_is_missing(
     tmp_path: Path, missing: str
 ) -> None:

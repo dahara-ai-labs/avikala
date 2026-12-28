@@ -28,10 +28,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+from pydantic import SecretStr
 
 from slm_ocr.local import files
 from slm_ocr.local.pins import PINS, PinnedFile, Pins, Recogniser
 from slm_ocr.pipeline import models
+from slm_ocr.pipeline.config import PipelineConfig
 from slm_ocr.pipeline.documents import DocumentConfig
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile
 
@@ -46,6 +48,12 @@ PORT = 18080
 SLOTS = 2
 """The requests the engine takes at once; ``parse`` sends no more, so that none
 waits in its queue past the client's read timeout."""
+
+REQUEST_SECONDS = 1800
+"""How long a recognition request may take: a local engine takes its time."""
+
+START_SECONDS = 600.0
+"""How long the engine is given to be ready."""
 
 # C59's bound: the largest image a page becomes, this much for the prompt and
 # the profile's token limit, rounded up to a multiple of this.
@@ -230,6 +238,28 @@ def engine_command(
             json.dumps(template.model_dump(), separators=(",", ":")),
         ]
     return command
+
+
+def parse_flags(local: Local, name: str) -> dict[str, str]:
+    """What a parse with the local engine for profile ``name`` is set to, by the
+    flag of ``slm-ocr parse``. The address and the key are the running engine's,
+    which ``connected`` puts in their place."""
+    recogniser = local.pins.recognisers.get(name)
+    return {
+        "--engine-url": f"http://{HOST}:{PORT}",
+        "--model": recogniser.served_as if recogniser else name,
+        "--profile": name,
+        "--concurrency": str(SLOTS),
+        "--read-timeout": str(REQUEST_SECONDS),
+        "--overall-timeout": str(REQUEST_SECONDS),
+    }
+
+
+def connected(config: PipelineConfig, running: "RunningEngine") -> PipelineConfig:
+    """``config`` with the address and the key of ``running``."""
+    headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
+    at = {"base_url": running.url, "headers": headers}
+    return config.model_copy(update={"engine": config.engine.model_copy(update=at)})
 
 
 def free_port() -> int:

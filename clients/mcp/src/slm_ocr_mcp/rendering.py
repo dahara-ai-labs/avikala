@@ -1,5 +1,6 @@
-"""What ``parse_document`` returns for a job with a result (C142): a summary,
-the Markdown and, when asked for, the elements, within a cap on their length."""
+"""What ``parse_document`` returns for a result (C142): a summary that says what
+was not read, the Markdown and, when asked for, the elements, within a cap on
+their length."""
 
 import json
 from collections.abc import Sequence
@@ -22,9 +23,45 @@ def _array(elements: list[str]) -> str:
     return f"[{','.join(elements)}]"
 
 
+def _pages(elements: list[dict[str, object]]) -> str:
+    """The pages of ``elements``, as " (pages 1, 2 and 4)"."""
+    numbers = sorted(
+        {page for element in elements if type(page := element.get("page")) is int}
+    )
+    if not numbers:
+        return ""
+    *most, last = map(str, numbers)
+    if not most:
+        return f" (page {last})"
+    return f" (pages {', '.join(most)} and {last})"
+
+
+def _not_read(elements: list[dict[str, object]]) -> str | None:
+    """In one line, what of the document is not in the Markdown, as far as the
+    result holds it: the elements that failed, and those with no text, such as
+    pictures that were not read. Nothing where there is neither."""
+    failed = [e for e in elements if e.get("status") == "failed"]
+    empty = [e for e in elements if e.get("status") != "failed" and not e.get("text")]
+    parts: list[str] = []
+    if failed:
+        what = "element" if len(failed) == 1 else "elements"
+        parts.append(f"{len(failed)} {what} failed{_pages(failed)}")
+    if empty:
+        what = (
+            "element has no text, such as a picture"
+            if len(empty) == 1
+            else "elements have no text, such as pictures"
+        )
+        parts.append(f"{len(empty)} {what}{_pages(empty)}")
+    if not parts:
+        return None
+    them = "it" if len(failed) + len(empty) == 1 else "them"
+    return f"Not read: {'; '.join(parts)}. The Markdown is without {them}."
+
+
 def render(
-    job_id: str,
-    status: str,
+    job_id: str | None,
+    status: str | None,
     result: dict[str, object],
     *,
     include_elements: bool,
@@ -32,9 +69,11 @@ def render(
     secrets: Sequence[str],
 ) -> list[str]:
     """The summary, the Markdown and, with ``include_elements``, the elements as
-    a JSON array. The Markdown, the lines of the failed elements and the array
-    together hold at most ``max_chars`` characters, and the summary says what was
-    cut; with no room for an empty array, there is none.
+    a JSON array. Without a job there is no ``job_id``, and without a ``status``
+    it is the one the pipeline gives a result with these elements. The Markdown,
+    the lines of the failed elements and the array together hold at most
+    ``max_chars`` characters, and the summary says what was cut; with no room for
+    an empty array, there is none.
     None of ``secrets`` is in any of them, whole or cut."""
     markdown = result.get("markdown")
     if not isinstance(markdown, str):
@@ -42,14 +81,18 @@ def render(
     elements = _objects(result.get("elements"))
     pages = len(_objects(result.get("pages")))
     failed = [element for element in elements if element.get("status") == "failed"]
+    if status is None:
+        status = "partial" if failed else "succeeded"
 
     summary = [
-        f"Job ID: {job_id}",
+        *([] if job_id is None else [f"Job ID: {job_id}"]),
         f"Status: {status}"
         + (" (some elements failed to be recognised)" if status == "partial" else ""),
         f"Pages: {pages}",
         f"Elements: {len(elements)}",
     ]
+    if (line := _not_read(elements)) is not None:
+        summary.append(line)
     markdown = redact(markdown, secrets)
     room = max_chars
     shown = markdown[:room]

@@ -162,6 +162,11 @@ MCP_DEPENDENCIES = (
     "targets/modal/pyproject.toml",
     # The tool, its tests and their coverage settings.
     "clients/mcp/",
+    # What its local mode starts and supervises an engine with, which each system
+    # does its own way. The rest of the pipeline is left to the tool's job on
+    # Linux and Windows, which runs on every change, so that a change to it
+    # waits for no macOS runner.
+    "core/src/slm_ocr/local/",
     # The plugin that those settings load into every run of pytest.
     "core/tests/onnx_runtime_off.py",
     # The in-memory implementation that the tests run against, and the documents
@@ -174,8 +179,9 @@ MCP_DEPENDENCIES = (
 MCP_UNRELATED = (
     *_DOCUMENTS,
     *_OTHER_SETTINGS,
-    # The pipeline, the services and the targets, which the tool does not import,
-    # and the scripts, which its recipe does not run.
+    # The services and the targets, which the tool does not import, the scripts,
+    # which its recipe does not run, and the pipeline, but for what
+    # MCP_DEPENDENCIES names of it.
     "benchmarks/",
     "clients/app/",
     "core/",
