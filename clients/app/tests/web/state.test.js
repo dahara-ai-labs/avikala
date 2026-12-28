@@ -73,13 +73,13 @@ test("an engine that is loading its model is said to be starting", () => {
 
 test("with no engine it shows the command that sets one up", () => {
   const known = engine("none", {
-    command: "slm-ocr setup",
+    command: "uv run slm-ocr setup",
     command_download_bytes: 2_288_081_786,
   });
   const { status, cover } = screen(known);
 
   assert.equal(status.words, "No engine is running.");
-  assert.equal(cover.command, "slm-ocr setup");
+  assert.equal(cover.command, "uv run slm-ocr setup");
   assert.match(cover.note, /2\.3 GB/);
   assert.match(cover.lead, /this page will notice/);
 });
@@ -98,7 +98,7 @@ test("what the command downloads is the size the app was told", () => {
   const of = (bytes) =>
     screen(
       engine("none", {
-        command: "slm-ocr setup --profile another",
+        command: "uv run slm-ocr setup --profile another",
         command_download_bytes: bytes,
       }),
     ).cover.note;
@@ -285,4 +285,10 @@ test("no verdict, list or refusal says that anything is correct", () => {
 
   for (const words of all)
     assert.doesNotMatch(Object.values(words).join(" "), /\bcorrect\b/i);
+});
+
+test("a server that is gone is to be started as the page was told", () => {
+  const { cover } = screen({ kind: "gone" }, "uv run slm-ocr app");
+
+  assert.match(cover.lead, /Run uv run slm-ocr app again/);
 });

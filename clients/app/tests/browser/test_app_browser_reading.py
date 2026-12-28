@@ -88,7 +88,7 @@ def can_set_one_up(monkeypatch: pytest.MonkeyPatch, can: bool) -> None:
     has only on some computers."""
 
     def command(offer: object) -> str | None:
-        return "slm-ocr setup" if can else None
+        return "uv run slm-ocr setup" if can else None
 
     monkeypatch.setattr("slm_ocr_app.engine.LocalEngine.command", command)
 

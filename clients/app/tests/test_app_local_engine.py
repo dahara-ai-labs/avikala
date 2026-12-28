@@ -121,7 +121,7 @@ def test_files_that_are_not_what_setup_leaves_are_said_so(
 
     assert found["error"]["code"] == "no_engine"
     assert "does not have the size and SHA-256" in found["error"]["message"]
-    assert found["error"]["command"].startswith("slm-ocr setup")
+    assert found["error"]["command"].startswith("uv run slm-ocr setup")
     assert _started(tmp_path) is None
 
 

@@ -557,7 +557,7 @@ def test_with_no_engine_it_says_what_starts_one_and_is_read_later() -> None:
     assert failed["error"]["code"] == "no_engine"
     assert f"127.0.0.1:{port}" in failed["error"]["message"]
     if sys.platform == "darwin":
-        assert failed["error"]["command"] == "slm-ocr setup"
+        assert failed["error"]["command"] == "uv run slm-ocr setup"
     assert again["state"] == "finished"
     assert "error" not in again
 

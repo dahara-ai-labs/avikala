@@ -176,7 +176,7 @@ test("one that failed says why, and what to run", () => {
     code: "no_engine",
     message:
       "No engine is running at 127.0.0.1:18080. Start one, then read the document again.",
-    command: "slm-ocr setup",
+    command: "uv run slm-ocr setup",
   };
   const one = document("failed", ["failed"], { error });
 
@@ -184,7 +184,7 @@ test("one that failed says why, and what to run", () => {
   assert.deepEqual(panel(one), {
     head: "No engine is running",
     text: error.message,
-    command: "slm-ocr setup",
+    command: "uv run slm-ocr setup",
     action: "read",
   });
 });

@@ -48,6 +48,7 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
 )
 from slm_ocr_app import keep, server
+from slm_ocr_app.commands import as_run
 from slm_ocr_app.engine import (
     DEFAULT_URL,
     ENGINE_URL,
@@ -123,8 +124,8 @@ def _parser() -> argparse.ArgumentParser:
         ENGINE_URL.flag,
         metavar=ENGINE_URL.metavar,
         help=f"where the engine is, without /v1 (default: an engine that listens at "
-        f"{DEFAULT_URL}, or else the one `slm-ocr setup` installed, which the app "
-        f"starts) [{ENGINE_URL.variable}]",
+        f"{DEFAULT_URL}, or else the one `{as_run('slm-ocr setup')}` installed, "
+        "which the app starts) [{ENGINE_URL.variable}]",
     )
     parser.add_argument(
         "--remote-engine",

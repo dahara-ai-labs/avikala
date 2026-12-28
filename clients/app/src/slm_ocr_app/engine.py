@@ -34,6 +34,7 @@ from slm_ocr.pipeline.settings import (
     read_header_variable,
     read_options,
 )
+from slm_ocr_app.commands import as_run
 
 # Where `just mac-engine` listens (docs/pipeline.md, Try it on a Mac).
 DEFAULT_URL = f"http://{local_engine.HOST}:{local_engine.PORT}"
@@ -237,7 +238,7 @@ class LocalEngine:
     @property
     def setup_command(self) -> str:
         return local_engine.with_options(
-            "slm-ocr setup", self._profile, self._models_dir
+            as_run("slm-ocr setup"), self._profile, self._models_dir
         )
 
     def command(self) -> str | None:

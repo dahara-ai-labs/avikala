@@ -191,8 +191,12 @@ function withEngine({ engine, limits, keeps }) {
   };
 }
 
-/** @param {Known} known @returns {Screen} */
-export function screen(known) {
+/**
+ * @param {Known} known
+ * @param {string} [app] How the app is started where the page came from.
+ * @returns {Screen}
+ */
+export function screen(known, app = "slm-ocr app") {
   switch (known.kind) {
     case "state":
       return withEngine(known.state);
@@ -214,7 +218,7 @@ export function screen(known) {
         remote: null,
         cover: {
           title: [["Stop", "ped."]],
-          lead: "The app does not answer. Run slm-ocr app again, and open the address it prints.",
+          lead: `The app does not answer. Run ${app} again, and open the address it prints.`,
         },
       };
     default:

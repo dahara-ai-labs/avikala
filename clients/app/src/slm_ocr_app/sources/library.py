@@ -35,6 +35,7 @@ from slm_ocr.result import Page as ResultPage
 from slm_ocr.result import Result
 from slm_ocr_app import engine as engines
 from slm_ocr_app import reading
+from slm_ocr_app.commands import as_run
 from slm_ocr_app.content import by_page, page_of
 from slm_ocr_app.engine import EngineAddress, ReadSettings
 from slm_ocr_app.keep import (
@@ -1149,7 +1150,7 @@ class Library:
                     "The layout model's weights are not on this computer. Fetch them, "
                     "then read the document again."
                 )
-                return "layout_model_missing", said, f"uv run {FETCH_COMMAND}"
+                return "layout_model_missing", said, as_run(FETCH_COMMAND)
             case "too_long":
                 said = (
                     "Reading it took longer than the app allows for one step. The "

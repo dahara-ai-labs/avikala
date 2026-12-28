@@ -12,6 +12,7 @@ from pydantic import SecretStr
 
 from slm_ocr.local import engine as local_engine
 from slm_ocr.local.engine import Local
+from slm_ocr.local.pins import PINS
 from slm_ocr.pipeline import models
 from slm_ocr_app import engine as engines
 from slm_ocr_app.engine import EngineAddress
@@ -61,7 +62,7 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "state": "ready",
             "host": f"127.0.0.1:{engine.port}",
             "on_this_computer": True,
-            "command": "slm-ocr setup",
+            "command": "uv run slm-ocr setup",
             "command_download_bytes": _download(local_engine.DEFAULT_PROFILE),
         },
     }
@@ -73,7 +74,7 @@ def test_no_engine_named_and_nothing_listening_is_no_engine() -> None:
     found = _state(EngineAddress(nothing_listens()))["engine"]
 
     assert found["state"] == "none"
-    assert found["command"] == "slm-ocr setup"
+    assert found["command"] == "uv run slm-ocr setup"
     assert "starts_itself" not in found
 
 
@@ -142,10 +143,10 @@ def test_the_app_follows_the_default_profile(
     found = _state(address)["engine"]
     config = engines.read_settings(address, {}, {}).config
 
-    assert found["command"] == "slm-ocr setup"
+    assert found["command"] == "uv run slm-ocr setup"
     assert found["command_download_bytes"] == _download(profile)
     assert config.recognition.profile == profile
-    assert config.engine.model == local_engine.PINS.recognisers[profile].served_as
+    assert config.engine.model == PINS.recognisers[profile].served_as
 
 
 @pytest.mark.usefixtures("mac")
@@ -155,7 +156,7 @@ def test_another_profile_than_the_default_is_named_in_the_command() -> None:
 
     offer = engines.LocalEngine(address, settings)
 
-    assert offer.command() == "slm-ocr setup --profile qwen3.5-4b"
+    assert offer.command() == "uv run slm-ocr setup --profile qwen3.5-4b"
 
 
 @pytest.mark.parametrize("why", ["no files", "another system", "named"])

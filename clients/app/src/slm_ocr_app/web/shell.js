@@ -3,7 +3,7 @@
 // file dropped anywhere is given to the app. Text is only ever set as text: lit-html
 // writes every value so (C310).
 
-import { askState, takeKey } from "./api.js";
+import { appCommand, askState, takeKey } from "./api.js";
 import { openHome } from "./home.js";
 import { intake } from "./reading/intake.js";
 import "./reading/panel.js";
@@ -85,7 +85,7 @@ async function refresh() {
   if (number !== asked) return;
   known = found;
   if (known.kind === "state") most = known.state.limits.document_bytes;
-  home?.show(screen(known));
+  home?.show(screen(known, appCommand()));
   const wait = askAgainIn(known);
   if (wait !== null) again = setTimeout(refresh, wait);
 }
@@ -113,7 +113,7 @@ function route() {
     return;
   }
   home = openIt(key);
-  home.show(screen(known));
+  home.show(screen(known, appCommand()));
   refresh();
 }
 
@@ -122,7 +122,7 @@ function showNoKey() {
   known = { kind: "no_key" };
   taking.clear();
   home = openIt(null);
-  home.show(screen(known));
+  home.show(screen(known, appCommand()));
 }
 
 // Back from a refusal: the page takes a document again.
@@ -130,7 +130,7 @@ addEventListener("popstate", () => {
   if (!history.state?.refused) taking.clear();
 });
 applyTheme();
-darkSystem.addEventListener("change", () => home?.show(screen(known)));
+darkSystem.addEventListener("change", () => home?.show(screen(known, appCommand())));
 // The address of another start, opened in this tab, changes only the fragment.
 addEventListener("hashchange", () => {
   key = takeKey(location, history, sessionStorage);

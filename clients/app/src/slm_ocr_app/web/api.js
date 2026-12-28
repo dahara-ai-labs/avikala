@@ -178,3 +178,10 @@ export async function act(key, send, method, path) {
     return { kind: "gone" };
   }
 }
+
+/** How the app is started where this page came from, as the server wrote it into
+ * the page: it is said also once the app no longer answers. */
+export const appCommand = () =>
+  globalThis.document
+    ?.querySelector('meta[name="slm-ocr-app-command"]')
+    ?.getAttribute("content") ?? "slm-ocr app";

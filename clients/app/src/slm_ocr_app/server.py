@@ -19,6 +19,7 @@ from starlette.types import ASGIApp
 from slm_ocr.local.engine import Local
 from slm_ocr_app import documents, reading
 from slm_ocr_app import engine as engines
+from slm_ocr_app.commands import as_run
 from slm_ocr_app.guards import AnswerHeaders, Guard
 from slm_ocr_app.keep import Keep
 from slm_ocr_app.pictures import Pictures
@@ -58,7 +59,11 @@ def page_files(web: Path) -> dict[str, tuple[bytes, str]]:
         if kind is None or not path.is_file():
             continue
         files[f"/{path.relative_to(web).as_posix()}"] = (path.read_bytes(), kind)
-    files["/"] = files["/index.html"]
+    # The page says how the app is started again, also once it no longer answers.
+    page, kind = files["/index.html"]
+    started = as_run("slm-ocr app").encode()
+    page = page.replace(b'content="slm-ocr app"', b'content="%s"' % started)
+    files["/index.html"] = files["/"] = (page, kind)
     return files
 
 

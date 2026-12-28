@@ -3,7 +3,7 @@
 // screen are filled with a picture and text (C321). Choosing on either side shows the
 // other at once, and never opens anything.
 
-import { ask, documentPath, fetchPicture } from "./api.js";
+import { appCommand, ask, documentPath, fetchPicture } from "./api.js";
 import { dockContent, placeCrop } from "./dock.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
@@ -270,7 +270,7 @@ export function openViewer({ container, id, key, send, noKey }) {
           ? html`<h1>Not here.</h1>
               <p class="lead">The app holds no such document. It may have been started again with another.</p>`
           : html`<h1>Stopped.</h1>
-              <p class="lead">The app does not answer. Run slm-ocr app again, and open the address it prints.</p>`,
+              <p class="lead">The app does not answer. Run ${appCommand()} again, and open the address it prints.</p>`,
       );
       return;
     }
@@ -414,8 +414,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     }
     const command =
       opened.source === "opened"
-        ? "slm-ocr app DOCUMENT --result RESULT.json"
-        : "slm-ocr app";
+        ? `${appCommand()} DOCUMENT --result RESULT.json`
+        : appCommand();
     return html`The app has stopped; what you see is kept. To go on, start it again in a
       terminal with <code>${command}</code> and open the address it prints. If it comes
       back with this page's key, the page carries on by itself.`;
