@@ -8,8 +8,8 @@ from pathlib import Path
 from avikala_app.shapes import Document, Listed, Page
 from avikala_app.sources import AsRead, Picture, Wanted
 
-SAMPLES = Path(__file__).resolve().parents[3] / "samples"
-"""The sample recordings of a checkout. An installed package has none."""
+SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+"""The sample recordings, which are data of the package."""
 
 # The order they are listed in: the design's.
 _ORDER = ("statement", "invoice", "delivery", "report", "report-whole")

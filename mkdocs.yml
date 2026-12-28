@@ -66,6 +66,7 @@ nav:
       - adr/0012-the-app-has-a-local-server-of-its-own.md
       - adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md
       - adr/0014-the-product-is-named-avikala.md
+  - Publishing to PyPI: publishing.md
   - About this site: site.md
 
 theme:

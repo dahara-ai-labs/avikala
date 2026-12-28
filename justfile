@@ -38,6 +38,17 @@ lint-rust:
 typecheck:
     uv run --locked pyright
 
+# Copy LICENSE and NOTICE into each published package, after a change to one
+licences:
+    uv run --locked python scripts/packages.py licences
+
+# Build the published packages into dist/, check every file in them, and install
+# and run the wheels outside the workspace (docs/publishing.md). Publishes
+# nothing
+packages:
+    uv run --locked python scripts/packages.py build dist
+    uv run --locked python scripts/packages.py install dist
+
 # Run the tests in both languages
 test: test-python test-rust
 

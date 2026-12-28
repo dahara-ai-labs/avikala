@@ -47,6 +47,7 @@ def lines_installing_by_name(text: str) -> list[str]:
         "uv tool run avikala setup",
         "uvx avikala parse my.pdf",
         "uv add avikala",
+        "uv tool install 'avikala[app]'",
         "uv pip install avikala",
         "pip install avikala",
         "pip3 install --upgrade avikala",
@@ -69,6 +70,8 @@ def test_an_install_by_name_is_seen(line: str) -> None:
         'uv tool install --reinstall "avikala @ git+https://github.com/o/r.git"',
         'uvx --from "git+https://github.com/o/avikala.git" avikala setup',
         "uv tool uninstall avikala",
+        # An extra, from an address: the name installs nothing from an index.
+        'uv tool install "avikala[app] @ git+https://github.com/o/r.git#subdirectory=core"',
         "uv run avikala parse document.pdf",
         "cd avikala",
     ],
@@ -98,3 +101,25 @@ def test_no_tracked_file_installs_by_name() -> None:
             found[name] = lines
 
     assert found == {}
+
+
+# Python 3.12 is what is tested, and uv ignores the upper bound that the
+# packages give it, so a line without the flag can install on a newer one.
+_FROM_GIT = re.compile(r"uv tool install\b.*git\+.*")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "README.md",
+        "docs/pipeline.md",
+        "docs/app.md",
+        ".github/workflows/ci.yml",
+        "scripts/install_smoke.py",
+    ],
+)
+def test_an_install_from_git_asks_for_the_tested_python(path: str) -> None:
+    lines = _FROM_GIT.findall((ROOT / path).read_text(encoding="utf-8"))
+
+    assert lines
+    assert [line for line in lines if "--python 3.12" not in line] == []

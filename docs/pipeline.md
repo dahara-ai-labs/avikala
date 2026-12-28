@@ -40,7 +40,7 @@ A real shortage of memory while the pixels are decoded is not blamed on the docu
 No checkout is needed: [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git install the command from the repository, and uv fetches Python 3.12 itself where there is none.
 
 ```sh
-uv tool install "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+uv tool install --python 3.12 "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
 avikala setup
 avikala parse my.pdf --markdown my.md --output my.json
 ```

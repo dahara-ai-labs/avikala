@@ -6,8 +6,9 @@
 ``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
 ``false``, whether the jobs on kind (``kind``), the MCP tool's job on macOS
 (``mcp``), the job that installs ``avikala`` on macOS (``install``), the app's
-job in a browser (``app``), ``contract-api`` (``api``) and ``parse-limits``
-(``limits``) have anything to test. On ``main``, by hand, on anything but a pull
+job in a browser (``app``), ``contract-api`` (``api``), ``parse-limits``
+(``limits``) and the job that builds the published packages (``packages``) have
+anything to test. On ``main``, by hand, on anything but a pull
 request and on a pull request into another branch than ``main`` (``BASE``) they
 do. On a pull request into ``main`` each does unless every path it changes is
 known to be unrelated to it, so a path its lists do not name runs it, as does a
@@ -102,6 +103,7 @@ _OTHER_SETTINGS = (
     ".github/pull_request_template.md",
     ".github/workflows/pages.yml",
     ".github/workflows/pr-title.yml",
+    ".github/workflows/publish.yml",
     ".github/workflows/release.yml",
 )
 
@@ -361,6 +363,67 @@ LIMITS_UNRELATED = (
     "deploy/",
 )
 
+# What `packages` reads or runs: `scripts/packages.py`, which builds the
+# published packages, installs their wheels and reads a page with them, and the
+# files that decide what a package holds and says. A change to a package's
+# sources alone does not run it: the check of every file in the packages runs
+# with the Python tests.
+PACKAGES_DEPENDENCIES = (
+    # The job itself, this decision, and the workflow that publishes.
+    ".github/workflows/ci.yml",
+    ".github/workflows/publish.yml",
+    "scripts/ci_jobs.py",
+    "scripts/packages.py",
+    "scripts/install_smoke.py",
+    "contracts/examples/documents/",
+    # What that script imports: the stand-in engine of the tests, and the local
+    # engine that it stands in for.
+    "core/tests/local_engine_support.py",
+    "core/src/avikala/local/",
+    # The licence files, and each package's copies of them and its readme.
+    "LICENSE",
+    "NOTICE",
+    "core/LICENSE",
+    "core/NOTICE",
+    "core/README.md",
+    "clients/app/LICENSE",
+    "clients/app/NOTICE",
+    "clients/app/README.md",
+    "clients/mcp/LICENSE",
+    "clients/mcp/NOTICE",
+    "clients/mcp/README.md",
+    # uv reads the workspace to build a package of it: each member's manifest.
+    "pyproject.toml",
+    "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "contract-suite/pyproject.toml",
+    "core/pyproject.toml",
+    "services/worker/pyproject.toml",
+    "targets/modal/pyproject.toml",
+)
+
+# What that job cannot depend on. A path in neither list runs it.
+PACKAGES_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    "benchmarks/",
+    "clients/",
+    "contract-suite/",
+    "contracts/",
+    "core/",
+    "services/",
+    "targets/",
+    "scripts/",
+    "deploy/",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "justfile",
+    ".python-version",
+)
+
 # The decisions, each by the name of its output.
 LISTS = {
     "kind": (KIND_DEPENDENCIES, KIND_UNRELATED),
@@ -369,6 +432,7 @@ LISTS = {
     "app": (APP_DEPENDENCIES, APP_UNRELATED),
     "api": (API_DEPENDENCIES, API_UNRELATED),
     "limits": (LIMITS_DEPENDENCIES, LIMITS_UNRELATED),
+    "packages": (PACKAGES_DEPENDENCIES, PACKAGES_UNRELATED),
 }
 
 

@@ -35,6 +35,9 @@ dev = [
   "ruff>=0.17.8",
   "schemathesis>=4.36.5",
   "shellcheck-py>=0.12.0.1",
+  # For the test of the published packages' classifiers, which the index
+  # refuses if it does not know one.
+  "trove-classifiers>=2026.9.21.13",
   "types-pyyaml>=6.0.12",
   # avikala's `excel` extra, for the tests of the export.
   "xlsxwriter>=3.3.7",

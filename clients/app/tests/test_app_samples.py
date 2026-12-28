@@ -248,7 +248,7 @@ def test_a_row_without_its_column_is_no_place() -> None:
 
 
 def test_no_sample_lies_outside_the_app_s_folder() -> None:
-    assert Path(__file__).resolve().parents[1] / "samples" == SAMPLES
+    assert Path(__file__).resolve().parents[1] / "src/avikala_app/samples" == SAMPLES
 
 
 def test_the_statement_says_where_a_row_may_be_missing() -> None:

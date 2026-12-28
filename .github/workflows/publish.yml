@@ -1,0 +1,248 @@
+# Publishes avikala, avikala-app and avikala-mcp to PyPI. docs/publishing.md
+# says how, and what is set up once.
+#
+# A person starts it by hand on a release tag; no push, pull request or fork
+# does. It builds once, checks every file (scripts/packages.py), installs and runs
+# the wheels on Linux and macOS, and then waits: each package is uploaded from a
+# GitHub environment of its own, which has a required reviewer and takes the tags
+# v* alone. The upload is of the files that were tested, taken by name and held
+# to their SHA-256, with PyPI's Trusted
+# Publishing, so no token is stored, and with attestations.
+#
+# Three environments, because PyPI takes one pending publisher for each
+# repository, workflow and environment. All three wait at once, so one approval
+# covers them. A package that needs another of ours, with or without an extra,
+# waits until that one of the same build is on PyPI before it uploads.
+#
+# Third-party actions are pinned to a commit SHA, with the release tag in a
+# comment. Bump the SHA and the comment together.
+
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'daharalabs/avikala' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # the environments
+      contents: read
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to see that the tag is on main
+          persist-credentials: false
+
+      # As release.yml checks it: annotated, on main, and every versioned file
+      # holds its version.
+      - name: Check the tag and the package versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$TAG does not point at a commit on main."; exit 1; }
+          python3 scripts/release_check.py "$TAG"
+
+      # GitHub makes an environment that a run names and that is not there, with
+      # no rules, and its upload would not wait.
+      - name: Require that every upload waits for a reviewer, and takes a tag alone
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for name in avikala avikala-app avikala-mcp; do
+            environment="repos/$GITHUB_REPOSITORY/environments/pypi-$name"
+            rules=$(gh api "$environment" --jq '[.protection_rules[].type]') || rules=
+            refs=$(gh api "$environment/deployment-branch-policies" --jq '[.branch_policies[] | .type + " " + .name] | join(",")') || refs=
+            case $rules in
+              *required_reviewers*) ;;
+              *)
+                echo "::error::The environment pypi-$name has no required reviewer (docs/publishing.md)."
+                exit 1
+                ;;
+            esac
+            case $rules in
+              *branch_policy*) ;;
+              *) refs= ;;
+            esac
+            if [ "$refs" != "tag v*" ]; then
+              echo "::error::The environment pypi-$name does not take the tags v* alone (docs/publishing.md)."
+              exit 1
+            fi
+          done
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Build the packages and check every file in them
+        run: python3 scripts/packages.py build dist
+
+      # A tag made anew could otherwise add files of another commit beside files
+      # of this version that are on PyPI, which nothing can undo.
+      - name: Require that PyPI holds no other build of this version
+        run: python3 scripts/packages.py unpublished dist
+
+      - name: Name each file by its SHA-256
+        id: hash
+        run: |
+          {
+            echo "sha256<<END"
+            (cd dist && shasum -a 256 -- *.whl *.tar.gz)
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  check:
+    name: check (${{ matrix.os }})
+    needs: build
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+
+      # Before anything of it is run, so that what is tested is what is uploaded.
+      - name: Require the files that were built, and no other
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          cd dist
+          echo "$SHA256" | shasum -a 256 --check --strict
+          listed=$(echo "$SHA256" | awk '{print $2}' | LC_ALL=C sort)
+          if [ "$(find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort)" != "$listed" ]; then
+            echo "::error::dist/ does not hold exactly the files that were built."
+            exit 1
+          fi
+
+      - name: Check, install and run what was built
+        env:
+          ORT_DISABLE_TELEMETRY: "1"
+        run: |
+          python3 scripts/packages.py check dist
+          python3 scripts/packages.py install dist
+
+      # What the upload would refuse: metadata or a readme that PyPI cannot show.
+      - name: Check the metadata as the index reads it
+        run: uv tool run --from twine==7.0.0 twine check --strict dist/*
+
+  publish:
+    name: publish ${{ matrix.project }}
+    needs: [build, check]
+    strategy:
+      # A failed upload does not stop one that is under way.
+      fail-fast: false
+      matrix:
+        # `needs` names the packages of ours that must be on PyPI first. The MCP
+        # tool needs the pipeline with its extra `local` alone.
+        include:
+          - project: avikala
+            needs: ""
+          - project: avikala-app
+            needs: avikala
+          - project: avikala-mcp
+            needs: avikala
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: pypi-${{ matrix.project }}
+      url: https://pypi.org/project/${{ matrix.project }}/
+    permissions:
+      id-token: write # PyPI's Trusted Publishing, and the attestations
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+
+      # By the names in the list of the build, not by a pattern: the jobs between
+      # run other people's code and share the run's files.
+      - name: Take this package's files, as they were built
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          PROJECT: ${{ matrix.project }}
+        run: |
+          cd dist
+          echo "$SHA256" | shasum -a 256 --check --strict
+          listed=$(echo "$SHA256" | awk '{print $2}' | LC_ALL=C sort)
+          if [ "$(find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort)" != "$listed" ]; then
+            echo "::error::dist/ does not hold exactly the files that were built."
+            exit 1
+          fi
+          name=${PROJECT//-/_}
+          mine=$(echo "$listed" | grep -E "^$name-[0-9][^-]*(-py3-none-any\.whl|\.tar\.gz)$")
+          if [ "$(echo "$mine" | wc -l)" -ne 2 ]; then
+            echo "::error::Not one wheel and one sdist of $PROJECT were built."
+            exit 1
+          fi
+          mkdir ../upload
+          for file in $mine; do cp "$file" ../upload/; done
+          ls -l ../upload
+
+      # By their digests, not by the version alone: a package of the same version
+      # from another commit is not the one this was built and tested with.
+      - name: Wait until the packages this one needs are on PyPI, as built here
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          NEEDS: ${{ matrix.needs }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          for need in $NEEDS; do
+            built=$(echo "$SHA256" | awk -v start="${need//-/_}-" 'index($2, start) == 1 {print $1, $2}' | LC_ALL=C sort)
+            found=
+            for _ in $(seq 60); do
+              there=$(curl --silent --fail "https://pypi.org/pypi/$need/$version/json" | jq -r '.urls[] | .digests.sha256 + " " + .filename' | LC_ALL=C sort) || there=
+              if [ "$there" = "$built" ]; then
+                found=1
+                break
+              fi
+              if [ -n "$there" ] && grep -qvxF -e "$built" <<< "$there"; then
+                echo "::error::$need $version on PyPI is another build, so this package is not uploaded."
+                exit 1
+              fi
+              sleep 15
+            done
+            [ -n "$found" ] || { echo "::error::$need $version is not on PyPI, so this package is not uploaded."; exit 1; }
+          done
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: upload
+          attestations: true

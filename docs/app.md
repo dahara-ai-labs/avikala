@@ -6,7 +6,13 @@
 
 ## Running it
 
-It needs [uv](https://docs.astral.sh/uv/) and a checkout of the [repository](https://github.com/daharalabs/avikala); no package is published. It does not need Node.
+It needs [uv](https://docs.astral.sh/uv/) and does not need Node. No package is published yet. Install it from the [repository](https://github.com/daharalabs/avikala), as the extra `app` of `avikala`, and then run `avikala app`:
+
+```sh
+uv tool install --python 3.12 "avikala[app] @ git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+```
+
+In a checkout of the repository, run it as `uv run avikala app`, as below.
 
 To read documents it needs the layout model's weights and an engine. On a Mac with Apple silicon:
 
@@ -74,7 +80,7 @@ What was read is shown as text, never as markup: [How it is shown](#how-what-was
 
 If the app is stopped, the page it opened says so, keeps what it shows and how far you had come, and says how to go on: start the app again and open the address it prints, which has a new key.
 
-Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They need no engine and no model. An installed package has none; they are in the checkout.
+Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They come with the package and need no engine and no model.
 
 ## How what was read is shown
 

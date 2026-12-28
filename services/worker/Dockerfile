@@ -43,6 +43,8 @@ RUN AVIKALA_MODELS_DIR=/opt/models /opt/venv/bin/python -c \
     'from models import fetch_layout_model; fetch_layout_model()'
 
 FROM dependencies AS python-env
+# The pipeline's build reads the files its metadata names, too.
+COPY core/README.md core/LICENSE core/NOTICE core/
 COPY core/src core/src
 COPY services/worker/src services/worker/src
 RUN uv sync --locked --no-dev --package avikala-worker --no-editable

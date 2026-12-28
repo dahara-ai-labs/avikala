@@ -1,26 +1,59 @@
 [project]
 name = "avikala"
 version = "0.7.0"
-description = "The pipeline: the portable core that turns a document into elements."
+description = "Turn PDF, PNG and JPEG documents into Markdown and structured elements with small open-weight models you run yourself."
+readme = "README.md"
 license = "Apache-2.0"
-requires-python = "==3.12.*"
-dependencies = [
-    "httpx>=0.29.0",
-    "numpy>=2.5.5",
-    "onnxruntime>=1.32.0",
-    "pillow>=13.0.0",
-    "pydantic>=2.14.4",
-    "pypdfium2>=5.16.0",
-]
-optional-dependencies.excel = ["xlsxwriter>=3.3.7"]
+# Copies of the repository's, which `just licences` renews, as a build takes
+# no file from outside this folder.
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Sourav Dhar" }]
+keywords = ["ocr", "pdf", "markdown", "document-parsing", "layout-detection", "vision-language-model", "rag"]
 classifiers = [
-  "Private :: Do Not Upload",
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Typing :: Typed",
 ]
+requires-python = "==3.12.*"
+# Each from the version the tests run with, up to the next that may break it.
+dependencies = [
+    "httpx>=0.29.0,<1",
+    "numpy>=2.5.5,<3",
+    "onnxruntime>=1.32.0,<2",
+    "pillow>=13.0.0,<15",
+    "pydantic>=2.14.4,<3",
+    "pypdfium2>=5.16.0,<6",
+]
+
+[project.optional-dependencies]
+# `avikala app`. The app needs this package, so the two are released together,
+# each pinned to the other's version.
+app = ["avikala-app==0.7.0"]
+# Tables to an Excel workbook (#301).
+excel = ["xlsxwriter>=3.3.7,<4"]
 
 [project.scripts]
 avikala = "avikala.pipeline.cli:main"
 avikala-check-document = "avikala.pipeline.check_document:main"
 
+[project.urls]
+Homepage = "https://github.com/daharalabs/avikala"
+Repository = "https://github.com/daharalabs/avikala"
+Documentation = "https://github.com/daharalabs/avikala/tree/main/docs"
+Issues = "https://github.com/daharalabs/avikala/issues"
+Changelog = "https://github.com/daharalabs/avikala/releases"
+
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+avikala-app = { workspace = true }

@@ -34,7 +34,7 @@ Terms in **bold** are defined in the [glossary](GLOSSARY.md).
 No checkout is needed. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git, on an Apple-silicon Mac (macOS 14 or later, 8 GB of memory or more):
 
 ```sh
-uv tool install "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+uv tool install --python 3.12 "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
 avikala setup      # lists what it will download, about 2 GB, and asks
 avikala parse my.pdf --markdown my.md --output my.json
 ```

@@ -1,7 +1,7 @@
 """Check an installed ``avikala``, as somebody without a checkout has it: it
 reads a page with a stand-in engine, one it starts itself and one at an address.
 
-    uv tool install "git+file://<checkout>@<commit>#subdirectory=core"
+    uv tool install --python 3.12 "git+file://<checkout>@<commit>#subdirectory=core"
     cd <an empty folder>
     <tool environment>/bin/python <checkout>/scripts/install_smoke.py
 

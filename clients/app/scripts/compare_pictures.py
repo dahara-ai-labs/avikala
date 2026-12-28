@@ -21,7 +21,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from avikala.pipeline.documents import open_document
 
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
 # Each case: a sample, and the part of its first page to look at, as fractions.
 CASES = {

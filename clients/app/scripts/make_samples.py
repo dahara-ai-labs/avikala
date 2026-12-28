@@ -31,7 +31,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from avikala.pipeline.documents import open_document
 
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
 type Json = dict[str, Any]
 type Colour = tuple[float, float, float]

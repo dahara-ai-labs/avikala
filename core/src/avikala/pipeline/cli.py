@@ -860,8 +860,8 @@ def _app(arguments: Sequence[str]) -> int:
         if error.name != "avikala_app":
             raise
         _say(
-            "avikala: the app is not installed. It runs from a checkout of the "
-            "repository: there, run `uv run avikala app`."
+            "avikala: the app is not installed. It is this package's extra `app`; "
+            "from a checkout of the repository, `uv run avikala app` runs it."
         )
         return 1
     return app.main(arguments)
