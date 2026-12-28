@@ -451,24 +451,45 @@ def _whole_page(element: Read) -> bool:
     )
 
 
-def _blocks(element: Read, whole: bool) -> list[Drawn]:
-    text = element.text
-    if not text:
-        return []
-    if whole:
-        return _parts(text)
+type Made = Literal["parts", "table", "formula", "code", "text"]
+"""How an element's text is cut into its blocks: into its parts (``split``), as
+a table with what stands after it, or as one block of that kind."""
+
+
+def made_of(element: Read) -> Made:
+    """How the blocks of an element are made of its text."""
+    text = element.text or ""
+    if _whole_page(element):
+        return "parts"
     if element.type is ElementType.TABLE or (
         element.text_format is TextFormat.HTML and text.startswith("<table")
     ):
-        return _table(text, element.text_format or TextFormat.HTML)
+        return "table"
     if element.type is ElementType.FORMULA or element.text_format is TextFormat.LATEX:
-        return [(FormulaBlock(kind="formula", latex=text), None)]
+        return "formula"
     if element.type is ElementType.CODE:
-        return [(CodeBlock(kind="code", text=text), None)]
+        return "code"
     if element.text_format is TextFormat.MARKDOWN:
         # Of no known type: its text can hold what a page's can.
-        return _parts(text)
-    return [(text_block(text), None)]
+        return "parts"
+    return "text"
+
+
+def _blocks(element: Read) -> list[Drawn]:
+    text = element.text
+    if not text:
+        return []
+    match made_of(element):
+        case "parts":
+            return _parts(text)
+        case "table":
+            return _table(text, element.text_format or TextFormat.HTML)
+        case "formula":
+            return [(FormulaBlock(kind="formula", latex=text), None)]
+        case "code":
+            return [(CodeBlock(kind="code", text=text), None)]
+        case "text":
+            return [(text_block(text), None)]
 
 
 def drawn(element: Read) -> list[Drawn]:
@@ -476,7 +497,7 @@ def drawn(element: Read) -> list[Drawn]:
     of one that is a grid."""
     if element.status is ElementStatus.FAILED:
         return []
-    return _blocks(element, _whole_page(element))
+    return _blocks(element)
 
 
 def _element(element: Read) -> Element:
@@ -563,7 +584,7 @@ def tables_shown(element: Read) -> list[Shown]:
         return [Shown(None, None, "failed")] if a_table else []
     if not (a_table or "|" in text or "<t" in text.lower()):
         return []
-    drawn = _blocks(element, False)
+    drawn = _blocks(element)
     # Or it holds a table that is shown as text, its part being no Markdown.
     tabled = (
         a_table

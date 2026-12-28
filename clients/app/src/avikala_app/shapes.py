@@ -479,3 +479,65 @@ class NotSaved(Shape):
     """Why, in words the screen can show."""
     current: CorrectionsFile | None = None
     """The file as it is kept, where what was sent is not of it."""
+
+
+# --- Downloads (C318) and the checks on corrected figures ---
+
+
+type DownloadKind = Literal["xlsx", "csv", "markdown", "json", "corrections"]
+
+
+class Line(Shape):
+    """One thing to know of a file before it is taken: what it does not hold,
+    what is still open in it, or what it has of a person's."""
+
+    kind: Literal[
+        "failed",
+        "doubtful",
+        "does_not_add_up",
+        "could_not_be_judged",
+        "corrected",
+        "none",
+    ]
+    """The meaning whose sign the screen shows with it; ``none``: of none."""
+    text: str
+
+
+class Offer(Shape):
+    """``GET /api/documents/{id}/downloads``: what there is to take away, and
+    what the files of each version say of themselves."""
+
+    changes: int
+    """Places that were changed and rows that were added; where it is 0, there is
+    only one version."""
+    left: int
+    """Findings that were answered as right as read."""
+    changed: list[Line]
+    """Of the files with the person's changes in them."""
+    read: list[Line]
+    """Of the files as the document was read."""
+    tables: int
+    """How many tables an Excel file or CSV files would hold; 0: neither is
+    offered."""
+
+
+class CheckedTable(Shape):
+    element: str
+    block: Count
+
+
+class CheckedFinding(Shape):
+    replaces: str | None = None
+    """The ID of a finding of what was read; absent for one newly found."""
+    finding: Finding | None = None
+    """Absent where it is no longer found."""
+
+
+class Checked(Shape):
+    """``GET /api/documents/{id}/corrections/checked``: the tables that were
+    checked again on the corrected figures, and what was found there."""
+
+    revision: Count
+    """Of the corrections file that was checked."""
+    tables: list[CheckedTable]
+    findings: list[CheckedFinding]
