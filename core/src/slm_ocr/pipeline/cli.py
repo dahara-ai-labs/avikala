@@ -2,9 +2,9 @@
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
-the tables of a result, ``models fetch`` downloads the layout model's weights
-alone, and ``app`` opens the app of ``slm-ocr-app`` where that is installed
-(C309).
+the tables of a result, ``tables`` writes them as an Excel file or CSV files,
+``models fetch`` downloads the layout model's weights alone, and ``app`` opens
+the app of ``slm-ocr-app`` where that is installed (C309).
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Given
@@ -14,7 +14,7 @@ one with some, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 ``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
 3 with findings, 1 if it could not be made and 2 for a wrong command line.
-``models fetch`` exits with 0, 1 or 2.
+``tables`` and ``models fetch`` exit with 0, 1 or 2.
 """
 
 import argparse
@@ -36,9 +36,10 @@ from pydantic import SecretStr, ValidationError
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.local import engine, setup
 from slm_ocr.local.engine import Local, LocalEngineError
-from slm_ocr.pipeline import models
+from slm_ocr.pipeline import export_command, models
 from slm_ocr.pipeline.config import Shape
 from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.export import ExportError
 from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
@@ -51,7 +52,7 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_options,
 )
-from slm_ocr.pipeline.table_check import Answer, Report, check_result
+from slm_ocr.pipeline.table_check import Answer, Report, Why, check_result
 from slm_ocr.result import Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
@@ -178,6 +179,18 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_check)
 
+    tables = commands.add_parser(
+        "tables",
+        help="write the tables of a result as an Excel file or CSV files",
+        description="Write the tables of a result, with what the check finds in "
+        "them, as an Excel file, CSV files or both.",
+        epilog="Exit status: 0 written, whatever the findings, 1 it could not be "
+        "written, 2 a wrong command line.",
+        allow_abbrev=False,
+    )
+    tables.add_argument("result", type=Path, help="a result, as parse writes it")
+    export_command.add_arguments(tables)
+    tables.set_defaults(run=_tables, parser=tables)
     # For the help alone: `main` hands the command's arguments to the app, which
     # reads them itself.
     commands.add_parser(
@@ -236,6 +249,7 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="also write the result's Markdown there",
     )
+    export_command.add_arguments(parse)
     for setting in SETTINGS:
         parse.add_argument(
             setting.flag,
@@ -266,21 +280,49 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return 0
 
 
-def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+def _saved_result(path: Path) -> Result | None:
+    """The result in the file at ``path``, or ``None`` with what is wrong said."""
     try:
-        result = Result.model_validate_json(arguments.result.read_bytes())
+        return Result.model_validate_json(path.read_bytes())
     except OSError as error:
         _say(f"slm-ocr: the result cannot be read: {error.strerror or 'an error'}")
-        return 1
     except ValidationError:
         # Its message would quote the file, which holds a document's text.
         _say("slm-ocr: the file is not a result of result.v1")
+    return None
+
+
+def _tables(
+    arguments: argparse.Namespace, transport: httpx.BaseTransport | None
+) -> int:
+    parser: argparse.ArgumentParser = arguments.parser
+    if arguments.tables is None and arguments.tables_csv is None:
+        parser.error("give --tables FILE.xlsx, --tables-csv FOLDER or both")
+    if why := export_command.cannot_write(arguments, parser):
+        _say(f"slm-ocr: {why}")
+        return 1
+    if (result := _saved_result(arguments.result)) is None:
+        return 1
+    try:
+        export_command.write(arguments, result, _say)
+    except (ExportError, OSError) as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+    return 0
+
+
+def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    if (result := _saved_result(arguments.result)) is None:
         return 1
     report = check_result(result)
     _say_findings(report, unjudged=arguments.unjudged)
     listed = report
     if not arguments.unjudged:
-        judged = (t for t in report.totals if t.answer is not Answer.NOT_JUDGED)
+        judged = (
+            t
+            for t in report.totals
+            if t.answer is not Answer.NOT_JUDGED or t.why is Why.RAISED_DIGITS
+        )
         listed = report.model_copy(update={"totals": tuple(judged)})
     written = listed.model_dump_json(indent=2).encode() + b"\n"
     try:
@@ -301,14 +343,15 @@ def _say_findings(report: Report, *, unjudged: bool) -> None:
     for found in report.findings:
         _say(f"{_place(found.page, found.element_id)}: {found.message}")
     answers = [total.answer for total in report.totals]
-    if unjudged:
-        for total in report.totals:
-            if total.answer is Answer.NOT_JUDGED:
-                _say(
-                    f"{_place(total.page, total.element_id)}: the total in row "
-                    f"{total.row}, column {total.column} could not be judged: "
-                    f"{total.why_not}."
-                )
+    # What is not summed for raised digits is said whether asked for or not.
+    for total in report.totals:
+        said = unjudged or total.why is Why.RAISED_DIGITS
+        if said and total.answer is Answer.NOT_JUDGED:
+            _say(
+                f"{_place(total.page, total.element_id)}: the total in row "
+                f"{total.row}, column {total.column} could not be judged: "
+                f"{total.why_not}."
+            )
     _say(
         f"slm-ocr: tables checked: {report.tables}, not checked: "
         f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "
@@ -427,6 +470,10 @@ async def _parsed(
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     # An empty variable counts as not set.
     given = arguments.engine_url is not None or os.environ.get("SLM_OCR_ENGINE_URL")
+    # Before any work: a parse whose tables cannot be written is not started.
+    if why := export_command.cannot_write(arguments, arguments.parser):
+        _say(f"slm-ocr: {why}")
+        return 1
     try:
         if given:
             return _parse_with(arguments, _options(arguments))
@@ -453,7 +500,12 @@ def _parse_with(arguments: argparse.Namespace, options: Options) -> int:
         return 1
     try:
         return _finish(arguments, options, _pipeline(), document)
-    except (_CannotParseError, models.ModelError, OSError) as error:
+    except (
+        _CannotParseError,
+        models.ModelError,
+        ExportError,
+        OSError,
+    ) as error:
         _say(f"slm-ocr: {error}")
         return 1
 
@@ -557,7 +609,13 @@ def _parse_locally(arguments: argparse.Namespace) -> int:
             return _finish(arguments, options, pipeline, document)
         _say(f"slm-ocr: starting the local engine with {name}")
         return _with_local_engine(arguments, options, pipeline, document, name)
-    except (_CannotParseError, LocalEngineError, models.ModelError, OSError) as error:
+    except (
+        _CannotParseError,
+        LocalEngineError,
+        models.ModelError,
+        ExportError,
+        OSError,
+    ) as error:
         _say(f"slm-ocr: {error}")
         return 1
 
@@ -610,8 +668,9 @@ def _finish(
 def _write(
     arguments: argparse.Namespace, options: Options, outcome: "ParseOutcome"
 ) -> None:
-    """Write what was asked for of ``outcome``: the report, and the result and
-    its Markdown, or for a failed parse, which has no result, the error."""
+    """Write what was asked for of ``outcome``: the report, and the result, its
+    Markdown and its tables, or for a failed parse, which has no result, the
+    error."""
     if options.report:
         _say(outcome.report.model_dump_json())
     if outcome.error is not None:
@@ -622,6 +681,8 @@ def _write(
         arguments.markdown.write_bytes(outcome.result.markdown.encode())
     written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
     _write_json(written, arguments.output)
+    # Last, so that tables that cannot be written leave the result.
+    export_command.write(arguments, outcome.result, _say)
 
 
 def _app(arguments: Sequence[str]) -> int:

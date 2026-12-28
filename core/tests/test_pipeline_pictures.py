@@ -636,6 +636,63 @@ async def test_a_page_read_from_a_picture_is_not_counted_as_empty() -> None:
     assert parsed.report.pictures_read_empty == 0
 
 
+# What the Markdown says of them (#308)
+
+
+@pytest.mark.parametrize(
+    ("label", "line"),
+    [
+        ("image", "Figure p1-2 on page 1: content not read"),
+        ("chart", "Chart p1-2 on page 1: content not read"),
+        ("seal", "Seal p1-2 on page 1: content not read"),
+        (
+            "header_image",
+            "Figure p1-2 on page 1: content not read, in the header or footer",
+        ),
+        (
+            "footer_image",
+            "Figure p1-2 on page 1: content not read, in the header or footer",
+        ),
+    ],
+)
+async def test_a_picture_that_is_not_sent_has_its_line_and_no_failure(
+    label: str, line: str
+) -> None:
+    parsed = await parse(page(TOP, IN_PICTURE), [("text", TOP), (label, PICTURE)])
+
+    assert parsed.result is not None
+    assert parsed.result.markdown == f"read\n\n[{line}]\n"
+    assert parsed.outcome is Outcome.SUCCEEDED
+    assert parsed.report.failures == ()
+
+
+async def test_a_table_inside_an_unsent_chart_is_not_called_its_lettering() -> None:
+    parsed = await parse(
+        page(TOP, IN_PICTURE),
+        [("text", TOP), ("chart", PICTURE), ("table", IN_PICTURE)],
+    )
+
+    assert parsed.result is not None
+    assert parsed.result.markdown.split("\n\n") == [
+        "read",
+        "[Chart p1-2 on page 1: content not read]",
+        "<table><tr><td>12</td></tr></table>\n",
+    ]
+
+
+async def test_a_page_read_as_one_picture_has_no_figure_line() -> None:
+    # Paragraphs come back, as from a photographed page of text.
+    text = "\n".join(["The harbour trust measures the river each spring."] * 8)
+
+    parsed = await parse(
+        page(IN_PICTURE), [("image", THREE_QUARTERS)], engine=Engine(text)
+    )
+
+    assert types(parsed) == [("image", ElementType.OTHER)]
+    assert parsed.result is not None
+    assert parsed.result.markdown == f"{text}\n"
+
+
 # A diagram's labels, and a slide's bullets: not the lines of a page.
 LABELS = "\n".join(["Input store", "Queue", "Worker cache", "Router"] * 8)
 BULLETS = "\n".join(["- Supply by annual are meeting north policy and trade."] * 5)

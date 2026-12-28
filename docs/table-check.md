@@ -21,7 +21,7 @@ Each finding is written to standard error as a sentence with its page and elemen
 ## Two levels
 
 - **A finding** says that something is wrong. For a sum it reads *does not add up*. **This can be the document's own mistake**, and the sentence says so.
-- **Could not be judged** says nothing either way. These are counted, and listed only with `--unjudged`.
+- **Could not be judged** says nothing either way. These are counted, and listed only with `--unjudged`, but for those not summed because of raised digits, which are always listed.
 
 A false mark costs more than a missed fault, so the rules mark only what the table makes plain, and leave a good deal unjudged.
 
@@ -44,6 +44,7 @@ A total is checked only where the table states one: a row labelled, or a column 
 
 - the values or the total are percentages, in several currencies, marked `CR` or `DR`, or written to different numbers of places;
 - a value cannot be read as a number;
+- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and the row taken for one holds, in that column, a bare figure that a mark keeps from being read, as `45` with a raised digit or `c`, which may be a value;
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;
@@ -55,11 +56,17 @@ A total at the top holds if the rows below add up to it, and is otherwise not ju
 
 The words are a list in a few languages and cannot be complete, which is why the last three rules look at the numbers alone.
 
+### A heading of years that is not marked
+
+Some recognisers mark no header rows; PaddleOCR-VL is one. In such a table the first row is read as the header row where what stands after its first column is **plain years**, and **every figure below them has two decimals**. The table is then checked as if the row were marked, but a total still holds if it does with the years counted, and is not reported if, counted, it differs only by rounding.
+
+**Nothing else of an unmarked heading is recognised**, and such a table is read with its first row of numbers among the values: column numbers, scales such as `1,000 EUR`, whole amounts under years, years with a note, and years below the first row, as under a title. A total of such a table is mostly left unjudged, and can be reported on a sound table where the printed total is rounded. **And the other way:** a first row of values that look like years, in a table whose other figures have two decimals, is read as a heading. A sound total can then be reported, where counted it could not be judged for another reason.
+
 ### Numbers
 
-`1,265.30`, `1.265,30`, `1 265,30`, `1'265.30`, `1,23,456`, `(120.00)`, `−5`, `€ 0,05`, `12 %` and `250.00 CR` are read as decimal numbers, and summed as `Decimal`. `000123` is an identifier. A number with a word after it that multiplies it, such as `12k`, `5 lakh` or `₹5 Cr`, is not read; `Cr` is a credit only after an amount with its cents, and never after a sum in rupees. A circled, superscript or subscript digit is not a digit; a raised or bracketed figure is taken as a footnote's mark only after a number written with a mark, such as `1,200.00¹`.
+`1,265.30`, `1.265,30`, `1 265,30`, `1'265.30`, `1,23,456`, `(120.00)`, `−5`, `€ 0,05`, `12 %` and `250.00 CR` are read as decimal numbers, and summed as `Decimal`, where nothing about them is a guess. `000123` is an identifier. **A number is read only as far as its column proves it**: digits grouped by a plain space with no decimals, as `12 500`, are one number only if a number of the column shows that it groups with spaces, as `1 265,30` or a space that does not break a line does; a whole number alone in brackets, as `(1)`, takes away only if the column has a bracketed amount, since it can be a note's mark or a year; and digits on two lines of a cell are never one number. A number with a word after it that multiplies it, such as `12k`, `5 lakh` or `₹5 Cr`, is not read; `Cr` is a credit only after an amount with its cents, and never after a sum in rupees. A circled, superscript or subscript digit is not a digit; a raised or bracketed figure is taken as a footnote's mark only after a number written with a mark, such as `1,200.00¹`.
 
-`1,265` alone can be either of two numbers. Only the other cells of its column decide which mark is the decimal one, so a date or a position number elsewhere says nothing. Where they do not decide, a total holds if it does under either reading and does not add up only if it does so under neither.
+`1,265` alone can be either of two numbers. Only a number of its column that leaves no doubt decides which mark is the decimal one: one with both marks, with a mark before other than three digits, or with a mark written twice. Whole numbers decide nothing, and nor does a date or a position number in another column. Where nothing decides, a total holds if it does under either reading and does not add up only if it does so under neither.
 
 ## What it catches
 
@@ -67,18 +74,18 @@ Measured on tables of our own, as HTML: **not a recogniser's output**. A faulty 
 
 | Set | Sound tables marked | Planted faults caught |
 |---|---|---|
-| A review's tables, 90 of them awkward on purpose, with one fault of each kind planted in each | 0 of 155 | 182 of 860 |
-| Tables with 120 awkward sound ones among them | 0 of 160 | 26 of 60 |
-| Earlier sets and a first review's tables | 1 of 157 | 32 of 80 |
+| A review's tables, 90 of them awkward on purpose, with one fault of each kind planted in each | 0 of 155 | 175 of 860 |
+| Tables with 120 awkward sound ones among them | 0 of 160 | 24 of 60 |
+| Earlier sets and a first review's tables | 0 of 157 | 28 of 80 |
 
 On the first set, by kind of fault:
 
 | Planted fault | Caught | How well it is found |
 |---|---|---|
 | A table cut off inside a row | 87 of 155 | Best: the short row shows. |
-| A dropped row | 34 of 155 | Only where a total shows it. |
-| A value in the wrong column | 22 of 92 | Only where a total shows it. |
-| A wrong digit | 30 of 148 | Only where a total shows it, and not if rounding could. |
+| A dropped row | 31 of 155 | Only where a total shows it. |
+| A value in the wrong column | 21 of 92 | Only where a total shows it. |
+| A wrong digit | 27 of 148 | Only where a total shows it, and not if rounding could. |
 | Two rows read as one | 9 of 155 | Hardly. |
 | A table cut off between two rows | 0 of 155 | Not at all. |
 

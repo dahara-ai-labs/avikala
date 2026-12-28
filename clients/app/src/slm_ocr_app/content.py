@@ -21,11 +21,14 @@ import threading
 from collections import Counter
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from html import unescape
 from html.parser import HTMLParser
+from typing import Literal
 
 from slm_ocr.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 from slm_ocr.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
+from slm_ocr.pipeline.table_marks import in_plain_characters, may_hold_a_mark
 from slm_ocr.result import Element as Read
 from slm_ocr.result import ElementStatus, ElementType, Result, TextFormat
 from slm_ocr_app.shapes import (
@@ -154,14 +157,6 @@ _TOO_LARGE = (
     "This table is too large to be drawn as a grid, so it is shown as it was read."
 )
 _MORE = "This table holds more than its cells, so it is shown as it was read."
-# Raised, lowered and struck text, which a grid's text runs into what stands beside
-# it: 10 to the sixth would read 106. Until a cell keeps such marks (issue #319),
-# the table is shown as it was read.
-_MARKED = re.compile(r"<\s*(?:sup|sub|s|strike|del)(?![^\s/>])", re.IGNORECASE)
-_MARKS = (
-    "This table has raised, lowered or struck text, which a grid would not show, "
-    "so it is shown as it was read."
-)
 
 
 def _money_before(text: str, at: int, math: str) -> bool:
@@ -233,6 +228,12 @@ _TABLE_MARKUP = frozenset(
         "th",
         "td",
         "br",
+        # The marks, which the grid says in a cell's text.
+        "sup",
+        "sub",
+        "s",
+        "strike",
+        "del",
         "b",
         "strong",
         "i",
@@ -269,21 +270,47 @@ _PLAIN_TAG = re.compile(
 
 
 class _Markup(HTMLParser):
-    """The text of a table's HTML, and whether it holds anything but a table."""
+    """The text of a table's HTML, and whether it holds anything but a table. The
+    text of a cell or a caption is counted with its marks said as the grid says
+    them; any other as it stands."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.letters: Counter[str] = Counter()
         self.other = False
+        self._in_cell = False
+        # The text since the last tag, which a ``<`` in it parts in several.
+        self._held: list[str] = []
+
+    def _count(self) -> None:
+        text = "".join(self._held)
+        self._held.clear()
+        if self._in_cell:
+            text = in_plain_characters(text)
+        self.letters.update("".join(text.split()))
+
+    def close(self) -> None:
+        super().close()
+        self._count()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag not in _TABLE_MARKUP or any(
             name not in _TABLE_ATTRIBUTES for name, _ in attrs
         ):
             self.other = True
+        self._count()
+        if tag in ("td", "th", "caption"):
+            self._in_cell = True
+        elif tag in ("tr", "table"):
+            self._in_cell = False
+
+    def handle_endtag(self, tag: str) -> None:
+        self._count()
+        if tag in ("td", "th", "caption", "tr", "table"):
+            self._in_cell = False
 
     def handle_data(self, data: str) -> None:
-        self.letters.update("".join(data.split()))
+        self._held.append(data)
 
     def handle_comment(self, data: str) -> None:
         self.other = True
@@ -302,7 +329,7 @@ def _holds_all(html: str, table: Table) -> bool:
     """Whether the grid shows all of the text of ``html``, which holds nothing
     but a table."""
     left = _PLAIN_TAG.sub(" ", html)
-    if "<" in left:
+    if "<" in left or may_hold_a_mark(unescape(left)):
         markup = _Markup()
         markup.feed(html)
         # A tag begun and not ended is dropped on closing, with what it holds.
@@ -347,38 +374,39 @@ def _as_read(text: str, why: str) -> SourceBlock:
     return SourceBlock(kind="source", text=text, why=why)
 
 
-def _part(part: Part) -> Block:
+type _Drawn = tuple[Block, Table | None]
+"""A block, and of one that is a table's grid, the table it was made of."""
+
+
+def _part(part: Part) -> _Drawn:
     """One part of a text that was split, as a block."""
     match part:
         case Heading(level=level, text=text):
-            return text_block(text, level)
+            return text_block(text, level), None
         case Code(text=text):
-            return CodeBlock(kind="code", text=text)
+            return CodeBlock(kind="code", text=text), None
         case Formula(source, latex):
             # A formula block holds its LaTeX alone, which stands for `$$`: one in
             # brackets is a text of one run of math, which keeps its source.
             if source.lstrip().startswith("\\["):
-                return text_block(source.strip())
-            return FormulaBlock(kind="formula", latex=latex)
+                return text_block(source.strip()), None
+            return FormulaBlock(kind="formula", latex=latex), None
         case TableText(source, text_format):
             table = read_table(source, text_format)
             if table is None:
-                return _as_read(source, _NO_GRID)
-            if text_format is TextFormat.HTML:
-                if _MARKED.search(source):
-                    return _as_read(source, _MARKS)
-                if not _holds_all(source, table):
-                    return _as_read(source, _MORE)
-            return _grid(table)
+                return _as_read(source, _NO_GRID), None
+            if text_format is TextFormat.HTML and not _holds_all(source, table):
+                return _as_read(source, _MORE), None
+            return _grid(table), table
         case Paragraph(source):
-            return text_block(source)
+            return text_block(source), None
 
 
-def _parts(text: str) -> list[Block]:
+def _parts(text: str) -> list[_Drawn]:
     return [_part(part) for part in split(text)]
 
 
-def _table(text: str, text_format: TextFormat) -> list[Block]:
+def _table(text: str, text_format: TextFormat) -> list[_Drawn]:
     """A table element's text: its grid, and what stands after the table. The grid
     is the first block, as a check and a correction take it to be, so text ahead of
     the table is put in its caption, as the pipeline does with that of an HTML
@@ -386,13 +414,10 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
     table = read_table(text, text_format)
     if table is None:
         why = _TOO_LARGE if len(text) > MAX_CHARACTERS else _NO_GRID
-        return [_as_read(text, why)]
+        return [(_as_read(text, why), None)]
     grid = _grid(table)
-    if text_format is TextFormat.HTML:
-        if _MARKED.search(text):
-            return [_as_read(text, _MARKS)]
-        if _holds_all(text, table):
-            return [grid]
+    if text_format is TextFormat.HTML and _holds_all(text, table):
+        return [(grid, table)]
     parts = split(text)
     at = next(
         (at for at, part in enumerate(parts) if isinstance(part, TableText)), None
@@ -402,17 +427,17 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
     ahead = [] if at is None else parts[:at]
     if (
         at is None
-        or _part(parts[at]) != grid
+        or _part(parts[at])[0] != grid
         or not all(isinstance(part, Paragraph) for part in ahead)
     ):
-        return [_as_read(text, _MORE)]
+        return [(_as_read(text, _MORE), None)]
     if ahead:
         said = " ".join(" ".join(part.source.split()) for part in ahead)
         caption = f"{said} {table.caption}".strip()
         grid = grid.model_copy(
             update={"table": grid.table.model_copy(update={"caption": caption})}
         )
-    return [grid, *(_part(part) for part in parts[at + 1 :])]
+    return [(grid, table), *(_part(part) for part in parts[at + 1 :])]
 
 
 def _whole_page(element: Read) -> bool:
@@ -426,7 +451,7 @@ def _whole_page(element: Read) -> bool:
     )
 
 
-def _blocks(element: Read, whole: bool) -> list[Block]:
+def _blocks(element: Read, whole: bool) -> list[_Drawn]:
     text = element.text
     if not text:
         return []
@@ -437,13 +462,13 @@ def _blocks(element: Read, whole: bool) -> list[Block]:
     ):
         return _table(text, element.text_format or TextFormat.HTML)
     if element.type is ElementType.FORMULA or element.text_format is TextFormat.LATEX:
-        return [FormulaBlock(kind="formula", latex=text)]
+        return [(FormulaBlock(kind="formula", latex=text), None)]
     if element.type is ElementType.CODE:
-        return [CodeBlock(kind="code", text=text)]
+        return [(CodeBlock(kind="code", text=text), None)]
     if element.text_format is TextFormat.MARKDOWN:
         # Of no known type: its text can hold what a page's can.
         return _parts(text)
-    return [text_block(text)]
+    return [(text_block(text), None)]
 
 
 def _element(element: Read) -> Element:
@@ -459,8 +484,104 @@ def _element(element: Read) -> Element:
         status="failed" if failed else "succeeded",
         error=element.error.message if element.error else None,
         whole_page=True if whole else None,
-        blocks=[] if failed else _blocks(element, whole),
+        blocks=[] if failed else [block for block, _ in _blocks(element, whole)],
     )
+
+
+type Unchecked = Literal["failed", "unreadable", "rows"]
+"""Why a check is not to look at something a table element shows: the element
+failed; a table is not read as rows and columns; or lines that look like a
+table's rows stand outside one."""
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A table that an element shows, or lines that look like rows of one."""
+
+    block: int | None
+    """Counted from 1; ``None`` where the element shows no block."""
+    table: Table | None
+    """As it was read; ``None`` where a check is not to look at it, for ``why``."""
+    why: Unchecked | None = None
+
+
+# Lines that look like a table's rows: cells parted by pipes, or rows' tags.
+_ROW_TAGS = re.compile(r"<\s*t[rdh](?![a-z0-9-])", re.IGNORECASE)
+_ROWS = re.compile(rf"(?<!\\)\||{_ROW_TAGS.pattern}", re.IGNORECASE)
+
+
+def _holds(parts: Sequence[TextRun | MathRun], rows: re.Pattern[str]) -> bool:
+    """Whether the text, not the math, holds what ``rows`` matches."""
+    return any(isinstance(run, TextRun) and rows.search(run.text) for run in parts)
+
+
+def _looked_at(source: str, text_format: TextFormat) -> Shown:
+    table = read_table(source, text_format)
+    return Shown(None, table, None if table else "unreadable")
+
+
+def _in_source(source: str, text_format: TextFormat) -> list[Shown]:
+    """The tables and rows of a text that is shown as it was read, with no block
+    yet."""
+    parts = split(source)
+    tables = [part for part in parts if isinstance(part, TableText)]
+    if tables:
+        found = [_looked_at(part.source, part.text_format) for part in tables]
+        rest = [p.source for p in parts if isinstance(p, Paragraph | Heading)]
+    else:
+        # No table stands on lines of its own: it is in other markup, say. Only
+        # the first can be read.
+        found = [_looked_at(source, text_format)]
+        lower = source.lower()
+        start, end = lower.find("<table"), lower.rfind("</table>")
+        rest = [] if start < 0 or end < 0 else [source[:start], source[end + 8 :]]
+        if lower.count("<table") > 1:
+            found.append(Shown(None, None, "rows"))
+    if any(_holds(runs(one), _ROWS) for one in rest):
+        found.append(Shown(None, None, "rows"))
+    return found
+
+
+def tables_shown(element: Read) -> list[Shown]:
+    """Every table the element shows, and every block with lines that look like
+    rows of one and stand outside it, so that a check can look at exactly what is
+    on the screen, or say that it did not. None for a page read whole, which no
+    check looks into (C325)."""
+    a_table = element.type is ElementType.TABLE
+    text = element.text or ""
+    if _whole_page(element):
+        return []
+    if element.status is ElementStatus.FAILED:
+        return [Shown(None, None, "failed")] if a_table else []
+    if not (a_table or "|" in text or "<t" in text.lower()):
+        return []
+    drawn = _blocks(element, False)
+    # Or it holds a table that is shown as text, its part being no Markdown.
+    tabled = (
+        a_table
+        or any(isinstance(block, TableBlock | SourceBlock) for block, _ in drawn)
+        or any(isinstance(part, TableText) for part in split(text))
+    )
+    found: list[Shown] = []
+    for number, (block, table) in enumerate(drawn, 1):
+        if isinstance(block, TableBlock) and table is not None:
+            found.append(Shown(number, table))
+            # Lines ahead of a table are drawn in its caption.
+            ahead = (block.table.caption or "").removesuffix(table.caption)
+            if _ROWS.search(ahead):
+                found.append(Shown(number, None, "rows"))
+        elif isinstance(block, SourceBlock):
+            written = element.text_format or TextFormat.HTML
+            found += [
+                replace(one, block=number) for one in _in_source(block.text, written)
+            ]
+        elif isinstance(block, TextBlock) and _holds(
+            block.runs, _ROWS if tabled else _ROW_TAGS
+        ):
+            found.append(Shown(number, None, "rows"))
+    if a_table and not found:
+        return [Shown(None, None, "unreadable")]
+    return list(dict.fromkeys(found))
 
 
 def by_page(result: Result) -> list[list[Read]]:
