@@ -2,7 +2,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askAgainIn, headline, screen } from "../../src/slm_ocr_app/web/state.js";
+import {
+  askAgainIn,
+  headline,
+  listedWords,
+  refusal,
+  screen,
+  verdict,
+} from "../../src/slm_ocr_app/web/state.js";
 
 function engine(state, more = {}) {
   return {
@@ -32,7 +39,8 @@ test("with an engine here, nothing leaves the computer", () => {
     words: "Everything is read on this computer, and nothing leaves it.",
   });
   assert.equal(remote, null);
-  assert.equal(cover.command, undefined);
+  // No engine has to be started: what is left is to open something.
+  assert.equal(cover.command, "slm-ocr app DOCUMENT --result RESULT.json");
 });
 
 for (const state of ["ready", "not_answering"]) {
@@ -131,4 +139,108 @@ test("each headline reads as words, however it is broken into lines", () => {
     "No key here.",
     "Stopped.",
   ]);
+});
+
+const NONE = { failed: 0, doubtful: 0, does_not_add_up: 0, could_not_be_judged: 0 };
+const READ = { id: "reading", name: "Every part was read", state: "done" };
+const NOT_RUN = {
+  id: "tables",
+  name: "Shape and stated totals of tables",
+  state: "could_not_run",
+  why: "The page was read whole.",
+};
+
+function read(findings = {}, checks = [READ]) {
+  return { state: "finished", findings: { ...NONE, ...findings }, checks };
+}
+
+test("with nothing found it says so, and what was checked", () => {
+  const { head, text, first } = verdict(read());
+
+  assert.equal(head, "No problem found");
+  assert.equal(
+    text,
+    "What was checked: every part was read. A mistake that these checks cannot see is still possible.",
+  );
+  assert.equal(first, false);
+});
+
+test("where a check could not run, that is said first", () => {
+  const { head, text } = verdict(read({}, [READ, NOT_RUN]));
+
+  assert.equal(head, "Not everything was checked");
+  assert.equal(
+    text,
+    "What was checked: every part was read. Not checked: shape and stated totals of tables. The page was read whole.",
+  );
+});
+
+test("parts that were not read are counted in words", () => {
+  assert.equal(verdict(read({ failed: 1 })).head, "One part was not read");
+  const three = verdict(read({ failed: 3 }));
+  assert.equal(three.head, "Three parts were not read");
+  assert.equal(three.first, true);
+});
+
+test("what could not be judged is not counted as a place to look at", () => {
+  assert.equal(verdict(read({ could_not_be_judged: 2 })).head, "No problem found");
+});
+
+test("marks that are not drawn yet are counted and said to be so", () => {
+  const found = verdict(read({ failed: 1, doubtful: 1, does_not_add_up: 2 }));
+
+  assert.equal(found.head, "Four places need a look");
+  assert.match(found.text, /not yet/);
+});
+
+test("a document of the list says where it stands", () => {
+  const listed = (more) => ({
+    state: "finished",
+    findings: NONE,
+    checks: [READ],
+    ...more,
+  });
+
+  assert.equal(listedWords(listed()), "No problem found");
+  assert.equal(
+    listedWords(listed({ checks: [READ, NOT_RUN] })),
+    "Not everything was checked",
+  );
+  assert.equal(
+    listedWords(listed({ findings: { ...NONE, failed: 1 } })),
+    "1 place needs a look",
+  );
+  assert.equal(listedWords(listed({ state: "failed" })), "Not opened");
+  assert.equal(listedWords(listed({ state: "opening" })), "Opening");
+});
+
+test("a document that is refused is named, with why", () => {
+  const codes = {
+    document_too_large: "a.pdf is too large",
+    unsupported_document_type: "a.pdf is not a PDF or a picture",
+    unreadable_document: "a.pdf cannot be opened",
+    too_many_pages: "a.pdf has too many pages",
+    processing_failed: "a.pdf could not be opened",
+    result_too_large: "The result of a.pdf is too large",
+    result_invalid: "a.pdf has no result",
+    result_mismatch: "The result is not of a.pdf",
+  };
+
+  for (const [code, title] of Object.entries(codes)) {
+    assert.deepEqual(refusal("a.pdf", { code, message: "Why." }), {
+      title,
+      lead: "Why.",
+    });
+  }
+});
+
+test("no verdict, list or refusal says that anything is correct", () => {
+  const all = [
+    verdict(read()),
+    verdict(read({}, [READ, NOT_RUN])),
+    verdict(read({ failed: 2, doubtful: 1 })),
+  ];
+
+  for (const words of all)
+    assert.doesNotMatch(Object.values(words).join(" "), /\bcorrect\b/i);
 });

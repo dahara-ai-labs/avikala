@@ -89,7 +89,8 @@ def test_the_key_reaches_the_server_in_the_one_header_alone(open_tab: Open) -> N
         assert "referer" not in headers, path
         assert TOKEN not in path + query
         with_key = {name for name, value in headers.items() if TOKEN in value}
-        assert with_key == ({"authorization"} if path == "/api/state" else set()), path
+        called = path.startswith("/api/")
+        assert with_key == ({"authorization"} if called else set()), path
     assert tab.page.url == f"{app.origin}/"
 
 
@@ -237,9 +238,10 @@ def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
     tab = open_tab()
     with running() as app:
         _open(tab, app)
-        expect(tab.page.get_by_role("heading")).to_be_visible()
+        expect(tab.page.get_by_role("heading", level=1)).to_be_visible()
         # A letter beyond the first Latin set brings in the second file.
         tab.page.evaluate("document.fonts.load('16px \"Atkinson Next\"', 'ő')")
+        _typefaces_loaded(tab)
         loaded = tab.page.evaluate(
             "[...document.fonts].filter((face) => face.status === 'loaded')"
             ".map((face) => face.family.replaceAll('\"', ''))"

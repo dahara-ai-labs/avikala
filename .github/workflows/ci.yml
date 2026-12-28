@@ -86,7 +86,7 @@ jobs:
   python:
     name: python (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # The three were one job of 20 to 25 minutes, so about 9 each at most.
+    # The three were one job of 19 to 26 minutes; each took 8 when it was split.
     timeout-minutes: 25
     strategy:
       # One shard's failure does not hide what the others find.

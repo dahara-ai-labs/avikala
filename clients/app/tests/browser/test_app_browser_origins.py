@@ -79,6 +79,6 @@ def test_the_app_s_own_page_can(open_tab: Open) -> None:
     with running() as app:
         tab = open_tab()
         tab.page.goto(f"{app.origin}/#token={TOKEN}")
-        tab.page.get_by_role("heading").wait_for()
+        tab.page.get_by_role("heading", level=1).wait_for()
 
     assert ("GET", "/api/state", 200) in app.answered

@@ -68,8 +68,11 @@ class Guard:
         self._public = frozenset(public)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan":
+            await self._app(scope, receive, send)  # The server's own start and end.
+            return
         if scope["type"] != "http":
-            return  # There is no web socket, and the server runs no lifespan.
+            return  # There is no web socket.
         refused = self._refused(scope)
         if refused is None:
             await self._app(scope, receive, send)
