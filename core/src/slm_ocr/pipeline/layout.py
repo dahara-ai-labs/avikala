@@ -114,14 +114,6 @@ class Region:
     """The boxes of the regions that gave way to this picture and stick out of
     it, which it is cropped to hold as well."""
 
-    apart: tuple[Box, ...] = ()
-    """The boxes of other regions that are read, for a picture with ``taken``
-    boxes: what lies in them is theirs, not this picture's."""
-
-    blank: tuple[Box, ...] = ()
-    """The boxes the crop leaves out. ``postprocess`` gives none: the pipeline
-    sets it, before the picture is cropped, to lines that other regions read."""
-
     @property
     def extent(self) -> Box:
         """The box that holds this one and all it has ``taken``."""
@@ -389,31 +381,82 @@ def _with_what_pictures_took(
     containment: float,
     unsent: frozenset[str],
 ) -> list[Region]:
-    """``kept`` with, on each picture that is sent, what gave way to it and
-    sticks out of it. A region that another kept one holds is read with that."""
-    sent = [region for region in kept if region.label not in unsent]
-    given_way = [region for region in found if region not in kept]
-    with_taken: list[Region] = []
+    """``kept`` with each picture that is sent grown to hold what gave way to it,
+    and with what it cannot grow to hold put back."""
+    given_way = [r for r in found if r not in kept and r.label not in unsent]
+    result: list[Region] = []
+    put_back: list[Region] = []
     for region in kept:
         if region.label in _FIGURES and region.label not in unsent:
-            others = [other for other in sent if other is not region]
-            taken = tuple(
-                lost.box
-                for lost in given_way
-                if inside(lost.box, region.box) >= containment
-                and inside(lost.box, region.box) < 1
-                and not any(
-                    other.label not in _FIGURES
-                    and inside(lost.box, other.box) >= containment
-                    for other in others
-                )
+            region, left_out = grown_to_hold(
+                region,
+                [r for r in given_way if inside(r.box, region.box) >= containment],
+                [
+                    other
+                    for other in (*kept, *put_back)
+                    if other is not region and other.label not in unsent
+                ],
+                containment,
             )
-            if taken:
-                region = replace(
-                    region, taken=taken, apart=tuple(other.box for other in others)
-                )
-        with_taken.append(region)
-    return with_taken
+            put_back += left_out
+        result.append(region)
+    return result + put_back
+
+
+def grown_to_hold(
+    picture: Region,
+    given_way: Sequence[Region],
+    read: Sequence[Region],
+    containment: float,
+) -> tuple[Region, list[Region]]:
+    """``picture`` with what gave way to it and sticks out of it ``taken``, and
+    those it cannot take, which are to be read on their own after all.
+
+    ``read`` are the regions that are read on their own. The picture grows to the
+    smallest rectangle around it and what it takes, only where the part added to
+    it reaches into none of them, nor into one it has had to leave out.
+    """
+    sticking = _outermost(
+        [
+            region
+            for region in given_way
+            if inside(region.box, picture.box) < 1
+            # One that a text region holds is read with that.
+            and not any(
+                other.label not in _FIGURES
+                and inside(region.box, other.box) >= containment
+                for other in read
+            )
+        ],
+        containment,
+        frozenset(),
+    )
+    left_out: list[Region] = []
+    while True:
+        extent = picture.box
+        taken: list[Box] = []
+        before = len(left_out)
+        for region in sorted(sticking, key=lambda r: r.order):
+            if region in left_out:
+                continue
+            x0, y0, x1, y1 = region.box
+            grown = (
+                min(extent[0], x0),
+                min(extent[1], y0),
+                max(extent[2], x1),
+                max(extent[3], y1),
+            )
+            if any(
+                _intersection(other.box, grown) > _intersection(other.box, picture.box)
+                for other in (*read, *left_out)
+            ):
+                left_out.append(region)
+            else:
+                extent = grown
+                taken.append(region.box)
+        # One left out late may lie where an earlier one made the picture grow.
+        if len(left_out) == before:
+            return replace(picture, taken=tuple(taken)), left_out
 
 
 def _outermost(

@@ -4,7 +4,7 @@ broken parse leaves behind."""
 import asyncio
 import threading
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 
@@ -290,10 +290,8 @@ def crops(monkeypatch: pytest.MonkeyPatch) -> Alive:
         box: tuple[float, float, float, float],
         *,
         margin: int = 0,
-        also: Sequence[tuple[float, float, float, float]] = (),
-        blank: Sequence[tuple[float, float, float, float]] = (),
     ) -> Image.Image:
-        crop = crop_region(image, box, margin=margin, also=also, blank=blank)
+        crop = crop_region(image, box, margin=margin)
         alive.track(crop)
         return crop
 

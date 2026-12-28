@@ -561,7 +561,7 @@ async def test_what_is_found_in_a_page_gives_way_whatever_it_is() -> None:
             ("text", BOTTOM),
             ("image", box),
             ("header", lines[0]),
-            ("text", lines[1]),
+            ("table", lines[1]),
             ("seal", lines[2]),
         ],
     )
@@ -694,29 +694,14 @@ async def test_a_captioned_figure_stays_a_figure(
 async def test_the_caption_of_a_figure_read_whole_is_read_on_its_own(
     caption: Box,
 ) -> None:
-    engine = Engine(PAGE_TEXT)
-
     parsed = await parse(
         page(IN_PICTURE, LOWER_IN_PICTURE, caption),
         [("image", LARGE), ("figure_title", caption)],
-        engine=engine,
+        engine=Engine(PAGE_TEXT),
     )
 
     assert [label for label, _ in elements(parsed)] == ["image", "figure_title"]
     assert parsed.report.recognition_requests == 2
-    picture = max(engine.images, key=lambda image: image.height)
-    # The caption's words are painted out of the picture that holds them.
-    if caption == WITHIN:
-        across, down = picture.width / 540, picture.height / 520
-        there = picture.crop(
-            (
-                round(30 * across),
-                round(460 * down),
-                round(510 * across),
-                round(500 * down),
-            )
-        )
-        assert there.getextrema() == (255, 255)
 
 
 async def test_a_caption_far_from_a_picture_is_not_its_caption() -> None:
@@ -745,7 +730,7 @@ async def test_a_figure_whose_regions_hold_its_print_stays_a_figure(
     assert types(parsed)[0] == ("image", ElementType.FIGURE)
 
 
-async def test_a_table_in_a_photographed_page_stays_a_table() -> None:
+async def test_a_table_in_a_photographed_page_is_read_once_as_the_pages_text() -> None:
     box, lines = photographed(0.75)
     engine = Engine(PAGE_TEXT)
 
@@ -753,23 +738,19 @@ async def test_a_table_in_a_photographed_page_stays_a_table() -> None:
         page(*lines), [("image", box), ("table", lines[0])], engine=engine
     )
 
-    assert types(parsed) == [
-        ("image", ElementType.OTHER),
-        ("table", ElementType.TABLE),
-    ]
-    assert parsed.result is not None
-    assert "<table><tr><td>12</td></tr></table>" in parsed.result.markdown
-    # Its words are painted out of the page's picture, so none comes twice.
-    picture = engine.images[engine.prompts.index("OCR:")]
-    x0, y0, x1, y1 = box
-    top = (lines[0][1] - y0) * picture.height / (y1 - y0)
-    bottom = (lines[0][3] - y0) * picture.height / (y1 - y0)
-    part = picture.crop(
-        (
-            round((lines[0][0] - x0) * picture.width / (x1 - x0)) + 1,
-            round(top) + 1,
-            round((lines[0][2] - x0) * picture.width / (x1 - x0)) - 1,
-            round(bottom) - 1,
-        )
+    assert types(parsed) == [("image", ElementType.OTHER)]
+    assert engine.prompts == ["OCR:"]
+
+
+async def test_a_table_in_a_picture_that_is_not_sent_stays_a_table() -> None:
+    engine = Engine()
+
+    parsed = await parse(
+        page(TOP, IN_PICTURE, BOTTOM),
+        [("text", TOP), ("image", PICTURE), ("table", IN_PICTURE)],
+        engine=engine,
     )
-    assert part.getextrema() == (255, 255)
+
+    assert types(parsed)[2] == ("table", ElementType.TABLE)
+    assert engine.prompts == ["OCR:", "Table Recognition:"]
+    assert parsed.report.pictures_not_read == 1
