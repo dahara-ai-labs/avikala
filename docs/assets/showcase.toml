@@ -13,7 +13,9 @@
 as_of = "2026-12-28"
 
 # One entry per milestone in plans/02-milestones.md, which gives the names.
-# status: "done", "current" or "planned". Milestones 5, 6 and 9 became current
+# status: "done", "current" or "planned". "done" needs a tagged release
+# (D29): until then a milestone whose work is done stays "current" and names
+# the release that closes it in `closes`. Milestones 5, 6 and 9 became current
 # beside milestone 4 on the owner's decision of 2026-12-25, milestones 5 and 6 on
 # the same track as it.
 [[milestone]]
@@ -33,7 +35,8 @@ release = "v0.3.0"
 
 [[milestone]]
 number = 4
-status = "done"
+status = "current"
+closes = "v0.7.0"
 
 [[milestone]]
 number = 5

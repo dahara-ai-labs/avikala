@@ -210,7 +210,7 @@ A **recogniser profile** holds what depends on the recogniser: one prompt for ea
 | `paddleocr-vl-1.8` | 28 | 112,896 to 1,003,520 | greedy | 4,096 |
 | `qwen3.5-4b` | 32 | 65,536 to 16,777,216 | greedy, thinking off | 8,192 |
 
-None is tuned: that waits for real recognisers (milestones 4 and 5).
+None is tuned: that waits for milestone 5.
 
 `paddleocr-vl-1.8` is written from [its model card](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md) and its makers' toolkit, PaddleX 3.8.0. The owner chose it as the default, to be confirmed on a GPU; until then nothing uses it unless it is named. It reads elements and not whole pages, so use it in the two-stage shape.
 

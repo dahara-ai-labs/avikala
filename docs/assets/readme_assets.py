@@ -419,6 +419,8 @@ class Milestone:
     fixes: tuple[str, ...]
     status: str
     release: str | None
+    closes: str | None = None
+    """For a current milestone whose work is done: the release that closes it."""
 
 
 @dataclass(frozen=True)
@@ -576,6 +578,7 @@ def load_sources() -> Sources:
                 fixes,
                 entry["status"],
                 entry.get("release"),
+                entry.get("closes"),
             )
         )
     milestone_numbers = [m.number for m in milestones]
@@ -2055,8 +2058,7 @@ def milestones(sources: Sources, p: Palette) -> Figure:
         for m in ms
     )
     real_gpu = listed([str(m.number) for m in ms if m.real_gpu])
-    released = [m for m in done if m.release]
-    shipped = f"{len(released)} of {len(ms)} milestones shipped"
+    shipped = f"{len(done)} of {len(ms)} milestones shipped"
     closing = " Each milestone ends with a tagged release."
     status_line = current_words(sources) + closing
     if 40 + width_of(status_line, 16.5) > WIDTH - 40:
@@ -2688,18 +2690,12 @@ def on_track(sources: Sources, number: int) -> str:
 
 
 def status_block(sources: Sources) -> str:
-    done = [m for m in sources.done if m.release]
+    done = sources.done
     noun, verb = ("Milestone", "is") if len(done) == 1 else ("Milestones", "are")
     released = (
         f"{noun} {numbered([m.number for m in done])} {verb} released "
         f"({', '.join(f'`{release}`' for release in sources.releases)})"
     )
-    # Closed in the pull request before the tag that releases it.
-    for m in sources.done:
-        if not m.release:
-            released += (
-                f"; milestone {m.number}, {m.name}, is complete and not yet released"
-            )
     current = sources.current
     now = ""
     if len(current) == 1:
@@ -2710,7 +2706,12 @@ def status_block(sources: Sources) -> str:
             for m in current
         ]
         now = f"; {each_listed(named)}, are current"
-    return f"> **Where it stands, {sources.as_of}.** {released}{now}."
+    done = "".join(
+        f" The work of milestone {m.number} is done; it closes with `{m.closes}`."
+        for m in current
+        if m.closes
+    )
+    return f"> **Where it stands, {sources.as_of}.** {released}{now}.{done}"
 
 
 def sources_block(sources: Sources) -> str:
