@@ -374,11 +374,11 @@ def _as_read(text: str, why: str) -> SourceBlock:
     return SourceBlock(kind="source", text=text, why=why)
 
 
-type _Drawn = tuple[Block, Table | None]
+type Drawn = tuple[Block, Table | None]
 """A block, and of one that is a table's grid, the table it was made of."""
 
 
-def _part(part: Part) -> _Drawn:
+def _part(part: Part) -> Drawn:
     """One part of a text that was split, as a block."""
     match part:
         case Heading(level=level, text=text):
@@ -402,11 +402,11 @@ def _part(part: Part) -> _Drawn:
             return text_block(source), None
 
 
-def _parts(text: str) -> list[_Drawn]:
+def _parts(text: str) -> list[Drawn]:
     return [_part(part) for part in split(text)]
 
 
-def _table(text: str, text_format: TextFormat) -> list[_Drawn]:
+def _table(text: str, text_format: TextFormat) -> list[Drawn]:
     """A table element's text: its grid, and what stands after the table. The grid
     is the first block, as a check and a correction take it to be, so text ahead of
     the table is put in its caption, as the pipeline does with that of an HTML
@@ -451,7 +451,7 @@ def _whole_page(element: Read) -> bool:
     )
 
 
-def _blocks(element: Read, whole: bool) -> list[_Drawn]:
+def _blocks(element: Read, whole: bool) -> list[Drawn]:
     text = element.text
     if not text:
         return []
@@ -471,6 +471,14 @@ def _blocks(element: Read, whole: bool) -> list[_Drawn]:
     return [(text_block(text), None)]
 
 
+def drawn(element: Read) -> list[Drawn]:
+    """The blocks the app shows of an element that was read, each with the table
+    of one that is a grid."""
+    if element.status is ElementStatus.FAILED:
+        return []
+    return _blocks(element, _whole_page(element))
+
+
 def _element(element: Read) -> Element:
     whole = _whole_page(element)
     failed = element.status is ElementStatus.FAILED
@@ -484,7 +492,7 @@ def _element(element: Read) -> Element:
         status="failed" if failed else "succeeded",
         error=element.error.message if element.error else None,
         whole_page=True if whole else None,
-        blocks=[] if failed else [block for block, _ in _blocks(element, whole)],
+        blocks=[block for block, _ in drawn(element)],
     )
 
 

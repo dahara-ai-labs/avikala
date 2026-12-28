@@ -1,0 +1,304 @@
+"""A document with a person's corrections in it: its tables checked again on the
+corrected figures, and where each finding then stands (task 14.9)."""
+
+import json
+import random
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from avikala.pipeline.table_check import Answer, check_table
+from avikala.pipeline.table_grid import read_table
+from avikala.result import Element, Result, TextFormat
+from avikala_app.content import by_page, page_of
+from avikala_app.corrected import Again, Checked, check_again, stands, table_of
+from avikala_app.findings import checks
+from avikala_app.shapes import (
+    AddedRow,
+    Correction,
+    Finding,
+    LookedAt,
+    Page,
+    Place,
+    RowAdded,
+)
+from avikala_app.sources.recording import SAMPLES
+
+_AT = "2027-01-05T10:12:00Z"
+
+
+def change(
+    element: str,
+    read: str,
+    now: str,
+    row: int | None = None,
+    column: int | None = None,
+    block: int = 1,
+) -> Correction:
+    place = Place(element=element, block=block, row=row, column=column)
+    return Correction(place=place, read=read, now=now, at=_AT)
+
+
+def added(element: str, before: int, now: list[str], id_: str = "a1") -> RowAdded:
+    row = AddedRow(id=id_, element=element, block=1, before=before)
+    return RowAdded(row_added=row, now=now, at=_AT)
+
+
+def looked(finding: str) -> LookedAt:
+    return LookedAt(finding=finding, looked_at=True, at=_AT)
+
+
+@dataclass
+class Sample:
+    elements: list[list[Element]]
+    pages: list[Page]
+    """As the sample shows them, with its findings."""
+
+    @property
+    def findings(self) -> list[Finding]:
+        return [finding for page in self.pages for finding in page.findings]
+
+    def check(self, entries: list[Any]) -> Checked:
+        return check_again(flat(self), entries, self.findings)
+
+    def stands(self, entries: list[Any]) -> list[tuple[str, str]]:
+        found = stands(
+            self.findings, entries, self.check(entries), table_of(self.pages)
+        )
+        return [(one.finding.check, one.state) for one in found]
+
+
+def sample(folder: str) -> Sample:
+    result = Result.model_validate_json((SAMPLES / folder / "result.json").read_bytes())
+    pages = [
+        Page.model_validate_json(path.read_bytes(), strict=True)
+        for path in sorted((SAMPLES / folder / "pages").glob("*.json"))
+    ]
+    return Sample(by_page(result), pages)
+
+
+def flat(held: Sample) -> list[Element]:
+    return [element for page in held.elements for element in page]
+
+
+def test_putting_right_the_wrong_figure_of_the_delivery_note_clears_its_mark() -> None:
+    note = sample("delivery")
+    fix = change("p1-4", "43", "48", row=4, column=4)
+
+    checked = note.check([fix])
+
+    assert checked.tables == [("p1-4", 1)]
+    assert checked.findings == [Again(replaces=note.findings[0].id)]
+    assert note.stands([fix]) == [("tables", "holds"), ("reading", "open")]
+
+
+def test_a_total_that_still_does_not_add_up_says_so_of_the_changed_figures() -> None:
+    note = sample("delivery")
+    fix = change("p1-4", "43", "44", row=4, column=4)
+
+    checked = note.check([fix])
+
+    [one] = checked.findings
+    wrong = one.finding
+    assert wrong is not None
+    assert (wrong.kind, wrong.rows, wrong.columns) == ("does_not_add_up", [6], [4])
+    assert (wrong.found, wrong.expected) == ("572", "568")
+    assert wrong.reason.startswith("With your changes, the total here is 572, but ")
+    [first, _] = stands(note.findings, [fix], checked, table_of(note.pages))
+    assert first.state == "open"
+    assert not first.new
+    # The finding keeps the ID it had, so that the person stays at it.
+    assert first.finding.id == note.findings[0].id
+    assert first.finding.expected == "568"
+
+
+def test_nothing_is_marked_on_the_sound_invoice_until_a_figure_is_made_wrong() -> None:
+    invoice = sample("invoice")
+    element = next(one for one in flat(invoice) if one.type == "table")
+    table = table_of(invoice.pages)(element.id, 1)
+    assert table is not None
+    assert invoice.findings == []
+    cell = next(one for one in table.cells if one.row == 2 and one.column == 4)
+
+    sound = invoice.check([change(element.id, "1", "1", 2, 2)])
+    wrong = change(element.id, cell.text, "685.00", row=2, column=4)
+    broken = invoice.check([wrong])
+
+    assert sound.findings == []
+    # A "Net total" is judged only where it holds (docs/table-check.md).
+    [one] = stands([], [wrong], broken, table_of(invoice.pages))
+    assert (one.finding.kind, one.state, one.new) == (
+        "could_not_be_judged",
+        "open",
+        True,
+    )
+
+
+def test_a_text_and_a_caption_are_not_checked_again() -> None:
+    report = sample("report")
+    title = flat(report)[0]
+    table = next(one for one in flat(report) if one.type == "table")
+    assert title.text is not None
+
+    checked = report.check(
+        [change(title.id, title.text, "Another"), change(table.id, "", "Sails")]
+    )
+
+    assert checked == Checked([], [])
+
+
+def test_the_made_up_financial_findings_stay_as_a_person_left_them() -> None:
+    statement = sample("statement")
+    [digit] = statement.pages[0].findings
+    assert digit.element is not None
+    fix = change(digit.element, "178.60", "118.60", row=10, column=3)
+    lost = statement.pages[1].findings[0]
+    assert lost.element is not None
+    row = added(
+        lost.element,
+        7,
+        ["18 Mar", "Paper bags, Wick Packaging", "96.35", "", "5,528.88"],
+    )
+    failed = statement.pages[2].findings[-1]
+    entries: list[Any] = [fix, row, looked(failed.id)]
+
+    assert statement.check(entries).tables == [(digit.element, 1), (lost.element, 1)]
+    assert statement.check(entries).findings == []
+    assert statement.stands(entries) == [
+        ("statement", "changed"),
+        ("statement", "changed"),
+        ("tables", "open"),
+        ("statement", "open"),
+        ("reading", "looked_at"),
+    ]
+
+
+def test_an_added_total_row_is_named_by_its_id() -> None:
+    source = (
+        "<table><tr><th>Item</th><th>Amount</th></tr><tr><td>a</td><td>1.00</td></tr>"
+        "<tr><td>b</td><td>2.00</td></tr></table>"
+    )
+    elements = [_element(source)]
+
+    checked = check_again(elements, [added("p1-1", 4, ["Total", "4.00"], "r7")], [])
+
+    [wrong] = [one.finding for one in checked.findings if one.finding]
+    assert (wrong.kind, wrong.rows, wrong.rows_added) == (
+        "does_not_add_up",
+        None,
+        ["r7"],
+    )
+
+
+def _element(text: str) -> Element:
+    return Element.model_validate_json(
+        json.dumps(
+            {
+                "id": "p1-1",
+                "type": "table",
+                "page": 1,
+                "bounding_box": [0.1, 0.1, 0.9, 0.9],
+                "reading_order": 0,
+                "status": "succeeded",
+                "text": text,
+                "text_format": "html",
+            }
+        )
+    )
+
+
+def _html(rows: list[list[str]]) -> str:
+    head = "".join(f"<th>{cell}</th>" for cell in rows[0])
+    body = "".join(
+        "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>"
+        for row in rows[1:]
+    )
+    return f"<table><tr>{head}</tr>{body}</table>"
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_what_is_found_again_is_what_a_table_written_so_would_be_found_to_hold(
+    seed: int,
+) -> None:
+    """Against a table made with the changes in it, which shares no code with
+    how the app puts them in."""
+    chance = random.Random(seed)  # noqa: S311 - made tables, not a secret
+    columns = chance.randint(2, 4)
+    count = chance.randint(2, 6)
+    values = [[chance.randint(1, 40) for _ in range(columns - 1)] for _ in range(count)]
+    rows = [["Item", *(f"Amount {n}" for n in range(1, columns))]]
+    rows += [[f"item {n}", *(f"{v}.00" for v in row)] for n, row in enumerate(values)]
+    totals = [
+        sum(column) + chance.choice((0, 0, 0, 1))
+        for column in zip(*values, strict=True)
+    ]
+    rows.append(["Total", *(f"{total}.00" for total in totals)])
+
+    # What a person changes, kept as the model and as entries.
+    model: list[tuple[int | str, list[str]]] = [
+        (number, list(row)) for number, row in enumerate(rows, start=1)
+    ]
+    entries: list[Any] = []
+    for _ in range(chance.randint(1, 3)):
+        row = chance.randint(2, len(rows))
+        column = chance.randint(2, columns)
+        if any(
+            isinstance(one, Correction)
+            and (one.place.row, one.place.column) == (row, column)
+            for one in entries
+        ):
+            continue
+        now = chance.choice((f"{chance.randint(1, 60)}.00", "", "n/a"))
+        entries.append(change("p1-1", rows[row - 1][column - 1], now, row, column))
+        next(cells for name, cells in model if name == row)[column - 1] = now
+    for number in range(chance.randint(0, 2)):
+        before = chance.randint(2, len(rows) + 1)
+        now_ = [f"new {number}"]
+        now_ += [f"{chance.randint(1, 9)}.00" for _ in range(columns - 1)]
+        entries.append(added("p1-1", before, now_, f"r{number}"))
+        # Before the row of that number, after those added there before.
+        at = next(
+            (at for at, (name, _) in enumerate(model) if name == before), len(model)
+        )
+        model.insert(at, (f"r{number}", now_))
+
+    checked = check_again([_element(_html(rows))], entries, [])
+
+    table = read_table(_html([cells for _, cells in model]), TextFormat.HTML)
+    assert table is not None
+    expected = check_table(table)
+    names = [name for name, _ in model]
+
+    def place(rows_: list[int], column: int) -> tuple[str, str, int]:
+        named = [names[row - 1] for row in rows_]
+        return (
+            str([one for one in named if isinstance(one, int)] or None),
+            str([one for one in named if isinstance(one, str)] or None),
+            column,
+        )
+
+    wrong = sorted(
+        place([total.row], total.column)
+        for total in expected.totals
+        if total.answer is Answer.DOES_NOT_HOLD
+    )
+    found = sorted(
+        (str(one.rows), str(one.rows_added), (one.columns or [0])[0])
+        for one in (each.finding for each in checked.findings)
+        if one is not None and one.kind == "does_not_add_up"
+    )
+    assert found == wrong
+    assert checked.tables == [("p1-1", 1)]
+
+
+def test_the_app_s_own_check_is_the_one_that_runs_again() -> None:
+    assert [check.id for check in checks()] == ["reading", "tables"]
+
+
+def test_a_page_of_the_result_is_what_the_sample_shows() -> None:
+    note = sample("delivery")
+
+    assert [element.blocks for element in page_of(1, note.elements[0]).elements] == [
+        element.blocks for element in note.pages[0].elements
+    ]

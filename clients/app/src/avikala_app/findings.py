@@ -26,7 +26,14 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -384,16 +391,22 @@ def _summed(table: Table, total: TableTotal) -> str:
     return f"the figures in {_numbered('row', added)}"
 
 
-def _wrong_total(grid: Grid, table: Table, total: TableTotal) -> Found:
+def _wrong_total(
+    grid: Grid, table: Table, total: TableTotal, *, changed: bool
+) -> Found:
     cell = table.at(total.row - 1, total.column - 1)
     # A number that is read as one is short.
     read = cell.text if cell else total.stated
+    stated = (
+        f"With your changes, the total here is {read}"
+        if changed
+        else f"The total here was read as {read}"
+    )
     return Found(
         kind="does_not_add_up",
         rule=f"total:{total.sums}",
-        reason=f"The total here was read as {read}, but {_summed(table, total)} add "
-        f"up to {total.sum}. The document may itself be wrong, or a figure may have "
-        "been misread.",
+        reason=f"{stated}, but {_summed(table, total)} add up to {total.sum}. The "
+        "document may itself be wrong, or a figure may have been misread.",
         page=grid.page,
         element=grid.element,
         block=grid.block,
@@ -427,12 +440,14 @@ def _not_judged(grid: Grid, totals: Sequence[TableTotal]) -> Found:
     )
 
 
-def _of_totals(grid: Grid, table: Table, checked: TableChecked) -> Iterator[Found]:
+def _of_totals(
+    grid: Grid, table: Table, checked: TableChecked, *, changed: bool = False
+) -> Iterator[Found]:
     """What a table's stated totals come to. One that holds is no finding."""
     together: dict[tuple[object, ...], list[TableTotal]] = {}
     for total in checked.totals:
         if total.answer is TotalAnswer.DOES_NOT_HOLD:
-            yield _wrong_total(grid, table, total)
+            yield _wrong_total(grid, table, total, changed=changed)
         elif total.answer is TotalAnswer.NOT_JUDGED:
             if total.why in _OF_THE_TABLE:
                 key = (total.why,)
@@ -518,6 +533,16 @@ def _tables_not_looked_at(unread: int, rows: int, checked: int) -> Iterator[str]
         )
     if (unread or rows) and checked:
         yield "The other tables were checked."
+
+
+def of_table(grid: Grid, table: Table, *, changed: bool = True) -> list[Found]:
+    """What the check of tables finds in ``table`` at its place, worded for one
+    with a person's changes in it unless ``changed`` is false."""
+    checked = check_table(table)
+    return [
+        *_of_shape(grid, checked),
+        *_of_totals(grid, table, checked, changed=changed),
+    ]
 
 
 def table_shapes_and_totals(subject: Subject) -> Answer:
@@ -611,6 +636,19 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
         expected=found.expected,
         missing_above=True if found.missing_above and found.rows else None,
     )
+
+
+def identified(made: Iterable[tuple[str, Found]]) -> list[Finding]:
+    """Each as the app keeps a finding, with its ID, of a check by its ID."""
+    findings: list[Finding] = []
+    seen: dict[str, int] = {}
+    for check, found in made:
+        identifier = _identity(check, found)
+        seen[identifier] = seen.get(identifier, 0) + 1
+        if seen[identifier] > 1:  # The same thing found twice over.
+            identifier = f"{identifier}-{seen[identifier]}"
+        findings.append(_finding(identifier, check, found))
+    return findings
 
 
 def _placed(
@@ -765,14 +803,10 @@ class Checker:
                     why=answer.could_not_run,
                 )
             )
-        findings: list[Finding] = []
-        seen: dict[str, int] = {}
-        for _, check_id, found in sorted(made, key=lambda one: one[0]):
-            identifier = _identity(check_id, found)
-            seen[identifier] = seen.get(identifier, 0) + 1
-            if seen[identifier] > 1:  # The same thing found twice over.
-                identifier = f"{identifier}-{seen[identifier]}"
-            findings.append(_finding(identifier, check_id, found))
+        findings = identified(
+            (check_id, found)
+            for _, check_id, found in sorted(made, key=lambda one: one[0])
+        )
         return Marked(findings, states)
 
     async def _here(self, check: Check, subject: Subject) -> Answer:
