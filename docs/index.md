@@ -2,7 +2,7 @@
 
 A self-hosted service that turns PDFs and images into Markdown and structured **elements**, using small open-weight models. It re-implements a public course repository, the **reference**, from scratch. It publishes only figures it has measured, with the hardware, versions and command that produced them.
 
-The [repository](https://github.com/daharalabs/avikala) holds the code, the [status of each milestone](https://github.com/daharalabs/avikala/blob/main/README.md#06--status), the [plans](https://github.com/daharalabs/avikala/tree/main/plans) and the [glossary](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md), which defines the terms in **bold**.
+The [repository](https://github.com/daharalabs/avikala) holds the code, the [status of each milestone](https://github.com/daharalabs/avikala/blob/main/README.md#09--status), the [plans](https://github.com/daharalabs/avikala/tree/main/plans) and the [glossary](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md), which defines the terms in **bold**.
 
 ## Where to start
 
