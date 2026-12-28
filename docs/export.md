@@ -26,7 +26,7 @@ In the order of the workbook:
 | `Left out` | The text of a table's element that is not in its table, and each text too long for a cell. Empty if nothing is left out. |
 | `As read` | For each cell made a number, and each `CR` or `DR` amount kept as text, its sheet, cell and text as read. |
 
-**Which rows are the head.** A table's own header rows are bold and stay in view. A table that marks none, as PaddleOCR-VL writes every table, has its first row taken for one if it has a word or a year in every column but the first, and no value in the first; a row under it too, up to three, where it names a column that a joined cell above did not name on its own. So `1 | 2` over `3 | 4` has no head, and neither has a table that begins in the middle of a list.
+**Which rows are the head.** A table's own header rows are bold and stay in view. A table that marks none, as PaddleOCR-VL writes every table, has a head only where its values show one: a row with a word, a year or a date in every column but the first, over a column that holds mostly numbers, with the titles and joined cells above it and a row of units such as `£000` right below. Three rows at most. A table of words alone has none, and nor has one that begins in the middle of a list: no head is shown rather than a wrong one.
 
 The cells that a finding is about are filled and bordered. The reason is a comment on one of them, the stated total for a sum, and the others have a comment that points to it, so a cell is not marked by colour alone. A comment holds three reasons at most and says how many more the `Findings` sheet has. A total that could not be judged is listed and counted, and marks nothing.
 

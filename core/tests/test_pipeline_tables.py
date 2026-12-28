@@ -346,37 +346,63 @@ WORDS = [f"term {number}|what it means" for number in range(11)]
 @pytest.mark.parametrize(
     ("rows", "count"),
     [
-        (["Term|Meaning", *WORDS, "limit|40"], 1),
+        # Words alone, forms, lists, specifications and checklists.
+        (["Term|Meaning", *WORDS, "limit|40"], 0),
+        (["Term|Meaning", "term|what it means"], 0),
+        (["Name|A. Person", "Address|1 High Street", "Age|45", "Phone|n/a"], 0),
+        (["Material|steel", "Height|2 m", "Colour|red"], 0),
+        (["Door locked|yes", "Windows shut|yes", "Alarm set|no"], 0),
+        (["A|Active", "B|Blocked", "C|Closed"], 0),
+        # A list continued from the page before, and a section at the start.
+        (["Rent, see note|", "Wages|1,436.52"], 0),
+        (["Assets||", "Cash|1.00|2.00", "Debtors|3.00|4.00"], 0),
+        (["limit|40", "Term|Meaning"], 0),
+        (["1|Apples|red", "2|Pears|green"], 0),
+        (["1|2", "3|4"], 0),
+        # A row of words, years or dates over values.
         (["Date|Event|Cost", "2 Mar|Opened|", "3 Mar|Visited|", "4 Mar|Paid|12.00"], 1),
         (["Item|Amount", "Office|", "Chairs|120.00"], 1),
-        (["Rent, see note|", "Wages|1,436.52"], 0),
         (["|2023|2022", "Rent|1,203.10|1,107.20", "Total|1,203.10|1,107.20"], 1),
-        (["1|2", "3|4"], 0),
-        # A list of words alone has its names in its first row.
-        (["Term|Meaning", "term|what it means"], 1),
-        # A row of numbers, of one that is a value, or with a column unnamed.
-        (["1|Apples|red", "2|Pears|green"], 0),
-        (["limit|40", "Term|Meaning"], 0),
-        (["Item||Cost", "a|b|1.00"], 0),
+        (["|31.12.2023|2 Mar 2022", "Rent|1,203|1,107"], 1),
+        (["|2023*|2022", "Rent|1,203|1,107"], 1),
         (["|£000|£000", "Rent|1,203|1,107"], 1),
         (["Item|2023|Change", "Rent|1,203|4 %"], 1),
-        # Heads of two levels, and a title across the table.
-        (["[1x1]|[1x2]2023|[1x2]2022", "Item|Q1|Q2|Q1|Q2", "Rent|1.0|2.0|3.0|4.0"], 2),
-        (["[2x1]Item|[1x2]Amount", "Net|Tax", "Rent|1.00|0.20"], 2),
-        # A first row that leaves a column unnamed is none; joined cells say
-        # what a column left empty would.
-        (["Item|Amount|", "|Net|Tax", "Rent|1.00|0.20"], 0),
-        # Words under an empty corner are a row, not a second level.
-        (["|Before|After", "Colour|red|blue", "Size|big|small"], 1),
-        (["[1x3]Costs", "Item|Net|Tax", "Rent|1.00|0.20"], 2),
-        (["[1x2]Costs", "Rent|1.00", "Heat|2.00"], 1),
-        # A section's row under the head names no column.
         (["|2023|2022", "Assets||", "Cash|1.00|2.00"], 1),
-        # Never more than three, and never all.
-        (["[1x3]A", "[1x3]B", "[1x3]C", "[1x3]D", "x|1.0|2.0"], 3),
-        (["[1x2]A", "[1x2]B"], 1),
+        # A column that is empty throughout does not stop it, a column whose
+        # head is empty does.
+        (["Item||Cost", "a||1.00", "b||2.00"], 1),
+        (["Item||Cost", "a|b|1.00"], 0),
+        # Amounts head nothing.
+        (["Capital|5,000", "Wages|3,418"], 0),
+        (["Item|1,203 1,107", "Rent|10"], 0),
+        # Units and scales right below.
+        (["|2023|2022", "|£000|£000", "Rent|1,203|1,107"], 2),
+        (["Item|2023", "|EUR", "Rent|1,203"], 2),
+        (["|2023", "(in thousands)|", "Rent|1,203"], 2),
+        (["|2023", "|1,000 EUR", "Rent|1,203"], 2),
+        (["|Share", "|%", "Rent|12"], 2),
+        # Titles over all columns and joined cells above.
+        (["[1x3]Costs", "Item|Net|Tax", "Rent|1.00|0.20"], 2),
+        (
+            ["[1x1]|[1x2]2023|[1x2]2022", "Item|Q1|Q2|Q1|Q2", "a|1|2|3|4", "b|5|6|7|8"],
+            2,
+        ),
+        (["[2x1]Item|[1x2]Amount", "Net|Tax", "Rent|1.00|0.20"], 2),
+        (["[1x3]Costs", "||", "Item|Net|Tax", "Rent|1.00|0.20"], 3),
+        (["[1x3]Costs", "|2023|2022", "|£|£", "Rent|1.00|0.20"], 3),
+        # A title alone, or above a row that heads nothing.
+        (["[1x3]Costs", "Rent|1.00|2.00", "Heat|2.00|3.00"], 0),
+        (["[1x2]Contact details", "Name|A. Person", "Age|45", "Town|Leeds"], 0),
+        (["[1x3]Costs", "Item|Cost|", "|Net|Tax", "Rent|1.00|0.20"], 0),
+        # A row above without a joined cell is no part of a head.
+        (["Item|Cost", "Office|tbc", "Chairs|120.00", "Desks|80.00"], 1),
+        (["Item|Amount|", "|Net|Tax", "Rent|1.00|0.20"], 0),
+        # Three rows at most, and never all of them.
+        (["[1x3]A", "[1x3]B", "|x|y", "|£|£", "c|1.0|2.0"], 3),
+        (["[1x3]A", "[1x3]B", "[1x3]C", "|x|y", "c|1.0|2.0"], 0),
+        (["|2023", "|£"], 0),
         (["Term|Meaning"], 0),
-        (["Value", "1.00"], 1),
+        (["Value", "1.00"], 0),
     ],
 )
 def test_the_heading_rows_of_a_table_that_marks_none(

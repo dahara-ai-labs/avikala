@@ -1210,16 +1210,10 @@ def test_a_raised_or_struck_out_figure_never_makes_a_number(markup: str) -> None
     assert listed(sheets["As read"]) == []
 
 
-def test_a_list_that_marks_no_heading_keeps_one_row_in_view() -> None:
+def test_a_list_that_marks_no_heading_shows_none() -> None:
     words = [["limit", "forty"]] * 11
     table = html(["Term", "Meaning"], *words, ["limit", "40"])
 
-    sheets = read_xlsx(to_xlsx(of_tables(table)))
-
-    assert sheets["Table 1"].frozen == "A7"
     sheet = book(of_tables(table))["Table 1"]
-    assert [sheet.cells[place].bold for place in ("A1", "A2", "A12")] == [
-        True,
-        False,
-        False,
-    ]
+
+    assert [sheet.cells[place].bold for place in ("A1", "A2", "A12")] == [False] * 3

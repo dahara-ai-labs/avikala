@@ -106,38 +106,103 @@ _MAX_HEADING_ROWS = 3
 
 def heading_rows(table: Table) -> int:
     """The rows at the top that a reader sees as the head of the table: the
-    header rows, or in a table that marks none, its first row if that has a word
-    or a year in every column but the first, and no value in the first, with the
-    rows of words under it that name a column the rows above do not. At most
-    three rows, and never all of them."""
+    header rows, or in a table that marks none, those that its values show to be
+    one; 0 where they show none. No head is a small fault, and a wrong one hides
+    or misnames data.
+
+    The head is a row of words, years and dates in every column but the first,
+    over a column of values (``_names_values``), with the titles and joined cells
+    above it and a row of units below it. Three rows at most, never all."""
     if table.header_rows:
         return table.header_rows
-    rows = 0
-    while rows < min(_MAX_HEADING_ROWS, table.row_count - 1) and _heads(table, rows):
-        rows += 1
-    return rows
+    limit = min(_MAX_HEADING_ROWS, table.row_count - 1)
+    for row in reversed(range(limit)):
+        if _names_values(table, row) and all(
+            _may_stand_above(table, higher) for higher in range(row)
+        ):
+            units = row + 1 < limit and _holds_only_units(table, row + 1)
+            return row + 1 + units
+    return 0
 
 
-def _heads(table: Table, row: int) -> bool:
-    """Whether ``row`` heads columns, the rows above it being heading rows."""
+def _cells_in(table: Table, row: int) -> list[Cell]:
+    """The cells that start in ``row`` and are not empty."""
+    return [c for c in table.cells if c.row == row and not is_blank(c.text)]
 
-    def word(cell: Cell | None) -> bool:
-        return cell is not None and not is_blank(cell.text) and not _is_value(cell)
 
-    cells = [table.at(row, column) for column in range(table.column_count)]
-    if any(cell is not None and _is_value(cell) for cell in cells):
-        return False
-    # The first column holds the rows' names, so it need not be headed.
-    headed = range(min(1, table.column_count - 1), table.column_count)
-    if not row:
-        return all(word(cells[column]) for column in headed)
-    # A further row names, on its own, a column that no cell above does.
-    named = {
-        cell.column
+def _names_values(table: Table, row: int) -> bool:
+    """Whether ``row`` holds a word, a year or a date in every column but the
+    first and those that are empty throughout, and in one of these columns most
+    of what stands below is values."""
+    filled = {
+        column
         for cell in table.cells
-        if cell.row < row and cell.column_span == 1 and word(cell)
+        if cell.column_span < table.column_count and not is_blank(cell.text)
+        for column in range(cell.column, cell.column + cell.column_span)
     }
-    return any(word(cells[column]) and column not in named for column in headed)
+    headed = sorted(filled - {0})
+    for column in headed:
+        cell = table.at(row, column)
+        if cell is None or is_blank(cell.text) or _holds_a_value(cell.text):
+            return False
+    # A title over the whole table names no column.
+    if any(c.column_span == table.column_count for c in _cells_in(table, row)):
+        return False
+
+    def mostly_values(column: int) -> bool:
+        below = [
+            _holds_a_value(cell.text)
+            for cell in table.cells
+            if cell.column == column
+            and cell.row > row
+            and not (is_blank(cell.text) or _is_unit(cell.text))
+        ]
+        return 2 * sum(below) > len(below)
+
+    return any(map(mostly_values, headed))
+
+
+def _may_stand_above(table: Table, row: int) -> bool:
+    """Whether ``row``, above the row that names the columns, is part of the head:
+    it is empty, or holds no value and a cell joined over several columns."""
+    cells = _cells_in(table, row)
+    return not cells or (
+        any(cell.column_span > 1 for cell in cells)
+        and not any(_holds_a_value(cell.text) for cell in cells)
+    )
+
+
+def _holds_only_units(table: Table, row: int) -> bool:
+    cells = _cells_in(table, row)
+    return bool(cells) and all(_is_unit(cell.text) for cell in cells)
+
+
+def _holds_a_value(text: str) -> bool:
+    """Whether ``text`` is a number or an amount, or holds one, and is no year."""
+    if _SCALED.search(text):
+        return True
+    number = read_number(text)
+    if number is None:
+        # Two amounts in one cell, or one beside a word.
+        return any(
+            _PARTED_DIGITS.search(word) and read_number(word) is not None
+            for word in text.split()
+        )
+    return not (
+        isinstance(number, Number)
+        and not (number.places or number.currency or number.percent)
+        and is_year(str(number.value))
+    )
+
+
+def _is_unit(text: str) -> bool:
+    """Whether ``text`` states only a currency, a scale or ``%``."""
+    number = read_number(text)
+    if number is not None:  # ``1,000 EUR``.
+        read = number.grouped if isinstance(number, Ambiguous) else number
+        return bool(read.currency) and read.value in (1_000, 1_000_000)
+    rest = _MONEY_OR_SCALE.sub("", text.lower())
+    return not rest.strip(" .,'\u2019()[]/-")
 
 
 def decimal_marks(table: Table, column: int) -> tuple[str, ...]:
@@ -289,6 +354,9 @@ _SCALE = re.compile(
     )
 )
 _SHORT = {"k": 1_000, "t": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+
+
+_MONEY_OR_SCALE = re.compile(rf"{_SCALE.pattern}|{_MONEY}|\bin\b|000|%")
 
 
 def _scale_of(word: str) -> int:
