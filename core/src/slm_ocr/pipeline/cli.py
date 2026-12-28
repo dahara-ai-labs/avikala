@@ -1,17 +1,20 @@
 """The ``slm-ocr`` command.
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
-(C16), ``check`` checks the tables of a result, ``models fetch`` downloads the
-layout model's weights, and ``app`` opens the app of ``slm-ocr-app`` where that
-is installed (C309); where it is not, the help does not list it.
+(C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
+the tables of a result, ``models fetch`` downloads the layout model's weights
+alone, and ``app`` opens the app of ``slm-ocr-app`` where that is installed
+(C309); where it is not, the help does not list it.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
-over its variable, and a variable that is empty counting as not set (C30). Its
-exit codes are 0 for a result with no failed element, 3 for one with some, 1 for
-a failed parse or a command that could not run, and 2 for a wrong command line
-or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
-it could not be made and 2 for a wrong command line. ``models fetch`` exits with
-0, 1 or 2.
+over its variable, and a variable that is empty counting as not set (C30). Given
+no engine's address, it starts the local engine (``slm_ocr.local``) and ends it
+when it is done. Its exit codes are 0 for a result with no failed element, 3 for
+one with some, 1 for a failed parse or a command that could not run, 2 for a
+wrong command line or variable, and 130 if it was stopped with Ctrl-C.
+``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
+3 with findings, 1 if it could not be made and 2 for a wrong command line.
+``models fetch`` exits with 0, 1 or 2.
 """
 
 import argparse
@@ -22,15 +25,19 @@ import os
 import re
 import stat
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
 
 import httpx
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
+from slm_ocr.local import engine, setup
+from slm_ocr.local.engine import Local, LocalEngineError
 from slm_ocr.pipeline import models
+from slm_ocr.pipeline.config import Shape
 from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
@@ -55,6 +62,15 @@ __all__ = ["VARIABLES", "main"]
 
 # By ``Outcome``.
 _EXIT_CODES = {"succeeded": 0, "partial": 3, "failed": 1}
+
+# A local engine takes its time, and reads two requests at once.
+_LOCAL_TIMEOUT = "1800"
+_LOCAL_START_SECONDS = 600.0
+
+_GIVE_AN_ENGINE = (
+    "give the address of an engine with --engine-url (or SLM_OCR_ENGINE_URL), "
+    "with --model and --profile"
+)
 
 # As much of an argument as names a flag.
 _FLAG_NAME = re.compile(r"--[A-Za-z][A-Za-z-]*")
@@ -100,7 +116,7 @@ class _ArgumentParser(argparse.ArgumentParser):
         super().error(_without_typed_text(message))
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser(local: Local) -> argparse.ArgumentParser:
     parser = _ArgumentParser(
         prog="slm-ocr",
         description="Turn documents into Markdown and elements.",
@@ -111,15 +127,29 @@ def _parser() -> argparse.ArgumentParser:
     parse = commands.add_parser(
         "parse",
         help="turn a document into its result",
-        description="Parse a PDF, PNG or JPEG and write its result as JSON.",
+        description="Parse a PDF, PNG or JPEG and write its result as JSON. "
+        "Without --engine-url it starts the local engine that `slm-ocr setup` "
+        "fetched, and ends it when it is done; then --model, --profile, "
+        "--concurrency and the two timeouts need not be given.",
         epilog="Each option but those naming the input and output files can be "
         "set by the variable in brackets; a flag wins over its variable. Exit "
         "status: 0 succeeded, 3 partial (at least one element failed), 1 failed, "
-        "2 a wrong command line or variable.",
+        "2 a wrong command line or variable, 130 stopped.",
         allow_abbrev=False,
     )
     _add_parse_arguments(parse)
     parse.set_defaults(run=_parse, parser=parse)
+
+    command = commands.add_parser(
+        "setup",
+        help="fetch what parse needs on this computer",
+        description="List the layout model, the engine and the recogniser's "
+        "weights, with the source, size and licence of each, ask once, download "
+        "what is missing and check it.",
+        allow_abbrev=False,
+    )
+    _add_setup_arguments(command, local)
+    command.set_defaults(run=_setup)
 
     check = commands.add_parser(
         "check",
@@ -173,6 +203,24 @@ def _parser() -> argparse.ArgumentParser:
     )
     fetch.set_defaults(run=_fetch)
     return parser
+
+
+def _add_setup_arguments(command: argparse.ArgumentParser, local: Local) -> None:
+    command.add_argument(
+        "--profile",
+        choices=sorted(local.pins.recognisers),
+        default=engine.DEFAULT_PROFILE,
+        help=f"the recogniser to fetch (default: {engine.DEFAULT_PROFILE})",
+    )
+    command.add_argument(
+        "-y", "--yes", action="store_true", help="download without asking"
+    )
+    command.add_argument(
+        "--models-dir",
+        type=Path,
+        help=f"where to keep the layout model (default: ${models.MODELS_DIR_VARIABLE}, "
+        "or ~/.cache/slm-ocr/models)",
+    )
 
 
 def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
@@ -281,14 +329,33 @@ def _write_json(written: bytes, output: Path | None) -> None:
         sys.stdout.buffer.write(written)
 
 
-def _options(arguments: argparse.Namespace) -> Options:
-    """The flags and variables, checked. A wrong one exits with status 2."""
+def _setup(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    return setup.run(
+        arguments.local,
+        arguments.profile,
+        models_dir=arguments.models_dir,
+        yes=arguments.yes,
+    )
+
+
+def _options(
+    arguments: argparse.Namespace, defaults: Mapping[str, str] | None = None
+) -> Options:
+    """The flags and variables, checked. A wrong one exits with status 2.
+
+    ``defaults`` holds, by flag, what stands for a setting that neither its flag
+    nor its variable gives.
+    """
     parser: argparse.ArgumentParser = arguments.parser
     flags = {
         setting.flag: value
         for setting in SETTINGS
         if (value := getattr(arguments, setting.name)) is not None
     }
+    for setting in SETTINGS:
+        default = (defaults or {}).get(setting.flag)
+        if default is not None and not os.environ.get(setting.variable):
+            flags.setdefault(setting.flag, default)
     try:
         return read_options(
             os.environ,
@@ -359,20 +426,152 @@ async def _parsed(
 
 
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
-    options = _options(arguments)
+    # An empty variable counts as not set.
+    given = arguments.engine_url is not None or os.environ.get("SLM_OCR_ENGINE_URL")
     try:
-        document = _document(arguments.file)
+        if given:
+            return _parse_with(arguments, _options(arguments))
+        return _parse_locally(arguments)
+    except KeyboardInterrupt:
+        _say("slm-ocr: stopped")
+        return 130
+
+
+def _read(path: Path) -> bytes | int | None:
+    """``_document``, or ``None`` with what is wrong said."""
+    try:
+        return _document(path)
     except OSError as error:
         # The path is not quoted: with a header's quotes forgotten, what was
         # taken for the document can be the header's secret.
         _say(f"slm-ocr: the document cannot be read: {error.strerror or 'an error'}")
+        return None
+
+
+def _parse_with(arguments: argparse.Namespace, options: Options) -> int:
+    """A parse against the engine at the address that was given."""
+    if (document := _read(arguments.file)) is None:
         return 1
     try:
-        outcome = asyncio.run(_parsed(_pipeline(), options, document))
-        _write(arguments, options, outcome)
+        return _finish(arguments, options, _pipeline(), document)
     except (_CannotParseError, models.ModelError, OSError) as error:
         _say(f"slm-ocr: {error}")
         return 1
+
+
+def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
+    """The recogniser profile and the settings of a parse with the local engine,
+    but for its address and key, which it has once it runs."""
+    parser: argparse.ArgumentParser = arguments.parser
+    local: Local = arguments.local
+    for flag, given in (
+        ("--model", arguments.model or os.environ.get("SLM_OCR_MODEL")),
+        ("--engine-header", arguments.engine_header),
+    ):
+        if given:
+            _say(
+                "slm-ocr: without an engine's address parse starts the local engine, "
+                f"which takes no {flag}"
+            )
+            # As the worker says it, which reads the same settings (C83).
+            parser.error("--engine-url (or SLM_OCR_ENGINE_URL) is required")
+    name = (
+        arguments.profile or os.environ.get("SLM_OCR_PROFILE") or engine.DEFAULT_PROFILE
+    )
+    recogniser = local.pins.recognisers.get(name)
+    options = _options(
+        arguments,
+        {
+            "--engine-url": f"http://{engine.HOST}:{engine.PORT}",
+            "--model": recogniser.served_as if recogniser else name,
+            "--profile": name,
+            "--concurrency": str(engine.SLOTS),
+            "--read-timeout": _LOCAL_TIMEOUT,
+            "--overall-timeout": _LOCAL_TIMEOUT,
+        },
+    )
+    if recogniser is None:
+        parser.error(
+            f"the local engine reads with {', '.join(local.pins.recognisers)}; "
+            "for another profile, give --engine-url"
+        )
+    return name, options
+
+
+def _parse_locally(arguments: argparse.Namespace) -> int:
+    """A parse with the local engine, started for it and ended after it."""
+    local: Local = arguments.local
+    name, options = _local_options(arguments)
+    if (reason := engine.unsupported(local, name)) is not None:
+        _say(f"slm-ocr: no engine was given, and {reason}: {_GIVE_AN_ENGINE}")
+        return 1
+    try:
+        engine.check_installed(local, name)
+    except (LocalEngineError, OSError) as error:
+        setup_command = engine.with_options(
+            "slm-ocr setup", name, options.config.models_dir
+        )
+        _say(f"slm-ocr: {error}. Run `{setup_command}`, or {_GIVE_AN_ENGINE}.")
+        return 1
+    try:
+        if options.config.shape == Shape.TWO_STAGE:  # Before the engine is loaded.
+            models.check_layout_model(
+                options.config.models_dir, files=local.layout_files
+            )
+        if (document := _read(arguments.file)) is None:
+            return 1
+        pipeline = _pipeline()
+        if isinstance(document, int):  # Refused without an engine.
+            return _finish(arguments, options, pipeline, document)
+        _say(f"slm-ocr: starting the local engine with {name}")
+        return _with_local_engine(arguments, options, pipeline, document, name)
+    except (_CannotParseError, LocalEngineError, models.ModelError, OSError) as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+
+
+def _with_local_engine(
+    arguments: argparse.Namespace,
+    options: Options,
+    pipeline: "type[Pipeline]",
+    document: bytes,
+    name: str,
+) -> int:
+    with engine.running(
+        arguments.local,
+        name,
+        timeout=options.wait_ready or _LOCAL_START_SECONDS,
+        max_tokens=options.config.recognition.max_tokens,
+    ) as running:
+        headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
+        at = {"base_url": running.url, "headers": headers}
+        config = options.config.model_copy(
+            update={"engine": options.config.engine.model_copy(update=at)}
+        )
+        # It is ready, so there is nothing to wait for.
+        options = replace(options, config=config, wait_ready=None)
+        outcome = asyncio.run(_parsed(pipeline, options, document))
+        if running.stopped():
+            raise LocalEngineError(
+                "the local engine stopped during the parse, for want of memory or "
+                f"another reason it has written to {running.log}"
+            )
+        running.failed = bool(outcome.report.failures)
+    # The engine has ended, so a result that cannot be written leaves no log.
+    _write(arguments, options, outcome)
+    if running.failed:
+        _say(f"slm-ocr: what the local engine wrote is in {running.log}")
+    return _EXIT_CODES[outcome.outcome]
+
+
+def _finish(
+    arguments: argparse.Namespace,
+    options: Options,
+    pipeline: "type[Pipeline]",
+    document: bytes | int,
+) -> int:
+    outcome = asyncio.run(_parsed(pipeline, options, document))
+    _write(arguments, options, outcome)
     return _EXIT_CODES[outcome.outcome]
 
 
@@ -410,21 +609,27 @@ def _app(arguments: Sequence[str]) -> int:
 
 
 def main(
-    argv: Sequence[str] | None = None, *, transport: httpx.BaseTransport | None = None
+    argv: Sequence[str] | None = None,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    local: Local | None = None,
 ) -> int:
     """Run the command in ``argv``, and return its exit code.
 
     A wrong command line exits with status 2. ``transport`` takes the place of
-    the network in tests of ``models fetch``.
+    the network in tests of ``models fetch``, and ``local`` the place of the
+    local engine in tests of it.
     """
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["app"]:
         return _app(argv[1:])
-    parser = _parser()
+    local = local or Local()
+    parser = _parser(local)
     arguments, unknown = parser.parse_known_args(argv)
     if unknown:
         names = [
             flag.group() for argument in unknown if (flag := _FLAG_NAME.match(argument))
         ]
         parser.error(f"unrecognized arguments: {' '.join(names) or '(not shown)'}")
+    arguments.local = local
     return arguments.run(arguments, transport)

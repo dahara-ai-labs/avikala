@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 import mac_engine
+from slm_ocr.local import engine
 from slm_ocr.local.pins import PINS, PinnedFile, Pins, Recogniser
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile, profile_names
 
@@ -435,8 +436,8 @@ EXPECTED_SETTINGS = {
 
 
 def command_for(name: str, profile: RecogniserProfile) -> list[str]:
-    return mac_engine.engine_command(
-        name, profile, server=Path("/engine/llama-server"), files=Path("/files")
+    return engine.engine_command(
+        name, profile, server=Path("/engine/llama-server"), directory=Path("/files")
     )
 
 
@@ -557,7 +558,7 @@ def test_an_archive_without_the_server_is_refused(
 
 
 def test_the_cache_is_under_the_home_directory() -> None:
-    assert mac_engine.cache_dir() == Path.home() / ".cache/slm-ocr/mac-engine"
+    assert engine.cache_dir() == Path.home() / ".cache/slm-ocr/mac-engine"
 
 
 def test_the_pinned_urls_name_a_release_tag_and_commits() -> None:

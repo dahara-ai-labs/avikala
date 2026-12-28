@@ -1,11 +1,7 @@
 """The files of the local engine, each with the address it is downloaded from and
 the size and SHA-256 it must have (C63 and C64 in
-``plans/milestone-04-inference-on-modal.md``). Their licences are recorded in
-``NOTICE``.
-
-It is the one table of them: ``just mac-engine`` (``scripts/mac_engine.py``)
-downloads and checks what is here, and the app says from it which command starts
-an engine and how much that downloads.
+``plans/milestone-04-inference-on-modal.md``). Their licences and what they
+contain are recorded in ``NOTICE``.
 """
 
 from collections.abc import Mapping
@@ -35,10 +31,15 @@ class Recogniser:
     weights: PinnedFile
     projector: PinnedFile
 
+    licence: str = ""
+
+    memory_gib: int = 0
+    """The least memory a computer must have for the engine to be started."""
+
 
 @dataclass(frozen=True)
 class Pins:
-    """What a run downloads."""
+    """What the local engine is made of."""
 
     engine: PinnedFile
     server: str
@@ -46,6 +47,12 @@ class Pins:
 
     recognisers: Mapping[str, Recogniser]
     """By the recogniser profile's name."""
+
+    platform: tuple[str, str] = ("Darwin", "arm64")
+    """What ``platform.system()`` and ``platform.machine()`` must say for the
+    engine to run."""
+
+    engine_licence: str = "MIT"
 
 
 ENGINE_BUILD = "b13681"
@@ -89,6 +96,8 @@ PINS = Pins(
                 484_403_648,
                 "9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f",
             ),
+            licence="MIT",
+            memory_gib=8,
         ),
         "qwen3.5-4b": Recogniser(
             served_as="Qwen/Qwen3.5-4B",
@@ -108,15 +117,8 @@ PINS = Pins(
                 675_569_120,
                 "aebc8a348f0be53d0eb7efc28fd2a42aa224c800a6c83fc9d42d5b96c7fa47c0",
             ),
+            licence="Apache-2.0",
+            memory_gib=24,
         ),
     },
 )
-
-DEFAULT_PROFILE = "glm-ocr"
-"""The recogniser profile that is read with where none is named."""
-
-
-def download_size(profile: str) -> int:
-    """The bytes a first start of the engine for ``profile`` downloads."""
-    recogniser = PINS.recognisers[profile]
-    return PINS.engine.size + recogniser.weights.size + recogniser.projector.size
