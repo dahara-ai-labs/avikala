@@ -339,7 +339,7 @@ export function arrangeOne(stage, told, page, want) {
   // shown less large, so that the row is there with one above and one below.
   const most = Number.parseFloat(getComputedStyle(holder).maxHeight) || Infinity;
   const needed = line * Math.min(table.rows, heads + 3);
-  if (needed > most) {
+  if (!holder.classList.contains("broad") && needed > most) {
     const share = most / needed;
     for (const crop of crops) {
       crop.style.setProperty("width", `${share * 100}%`);
