@@ -285,6 +285,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     draw();
     drawDock();
+    // What was at hand is of the reading before, which this one replaces.
+    if (live(next.state) && !live(before.state)) letGo();
     // "One at a time" showed no mark while it was read, and does not go to one by
     // itself: how the reading ended stays, with the way to the marks.
     if (view === "one" && !current && !live(next.state)) rests = true;
@@ -1202,6 +1204,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @param {number} number */
   function arrived(number) {
     const frame = frames[number - 1];
+    // A reading that ended before the page asked about it left no live state to
+    // tell of it: a mark that its page no longer has is let go.
+    const gone =
+      current?.page === number &&
+      !data.get(number)?.findings.some((one) => one.id === current?.id);
+    if (gone) letGo();
     if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
     label(frame);
@@ -1750,6 +1758,15 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (!element) return;
     const block = element.blocks.findIndex((one) => one.kind === "table") + 1;
     if (block) choose(number, at, "key", { block, row: 1, column: 1 });
+  }
+
+  /** Let go of the mark, the part and the list of the marks. What is looked at
+   * is not moved. */
+  function letGo() {
+    listing = false;
+    rests = false;
+    if (chosen || current) unchoose();
+    else draw();
   }
 
   function unchoose() {

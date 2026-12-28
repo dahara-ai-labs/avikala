@@ -1358,3 +1358,34 @@ def test_print_that_no_part_was_found_for_is_named_as_print(
         expect(why).to_have_text(several)
         expect(page.locator("body")).not_to_contain_text("layout detection")
     assert tab.errors == []
+
+
+@pytest.mark.usefixtures("layout_weights")
+def test_a_mark_of_the_old_reading_is_let_go_when_it_is_read_again(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with (
+        standin_engine() as engine,
+        running(EngineAddress(engine.url), flags={"--concurrency": "1"}) as app,
+    ):
+        page = home(tab, app)
+        # The stand-in cuts off the first text it is ever asked for, so that the
+        # second reading reads every part.
+        drop(page, ("statement.pdf", text_pages(2)))
+        status = page.locator(".masthead .status")
+        expect(status).to_contain_text("not read", timeout=60_000)
+        page.keyboard.press("v")
+        one = page.locator(".one-view")
+        expect(one.locator(".why")).to_contain_text("could not be read")
+
+        one.get_by_role("button", name="Read it again").click()
+
+        sound = one.get_by_role("heading", name="No problem found")
+        expect(sound).to_be_visible(timeout=60_000)
+        expect(one.locator(".why")).to_have_count(0)
+        expect(page.locator("body")).not_to_contain_text("could not be read")
+        page.keyboard.press("v")
+        expect(dock_heading(page)).to_have_text("No problem found")
+        expect(page.locator(".dock .reason")).to_have_count(0)
+    assert tab.errors == []
