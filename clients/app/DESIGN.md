@@ -24,6 +24,7 @@ The greys have no tint and the paper is white, so that a page keeps its own colo
 | Chosen, with no mark | – | none | none | thick line |
 
 - Green is not used, as nothing is ever said to be right.
+- What was found and not read because the reading ended is not a part that failed: it is grey and dashed, on both sides, with a minus and the words why.
 - A mark that was looked at and left is neutral, with a tick. While something is being corrected, the mark keeps its colour until it is saved.
 - A document with marks of several kinds has a neutral sign for their count.
 - On the page's picture the colours are those of the light theme in both themes, as a page is never dark.
@@ -63,7 +64,7 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.
 9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
 10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
-11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere. While it is typed, no key answers, undoes or starts it over. What could not be saved is kept when the document is left, and the list of documents says so. Nothing is called kept that was not: after another window saved first, the app says what became of each change until the person closes the note.
+11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere. While it is typed, no key answers, undoes or starts it over. What could not be saved is kept when the document is left, and the list of documents says so. Nothing is called kept that was not: after another window saved first, or had the document read again, the app says what became of each change until the person closes the note. Before a document is read again, what cannot be saved is asked about.
 12. **A figure shows its picture** (asked for by the owner on 2026-12-28). A chart, a photograph, a drawing or a seal stands in the text where it is read, cut from the page's picture by its box, at about its size on the page, so that a logo stays small. Under it the app says what was not read: what it shows, or all but its lettering, which follows as text; and its caption follows as the reading order has it. It keeps its room before the picture is there, and is never inverted.
 13. **A changed place says so for as long as it is true:** "Changed by you", and "Not checked since you changed it.", in both views, in the list and to a screen reader. A mark left open on a table where something else was changed says "Worked out before your change, and not again since." A mark is answered only by an answer to it: a change of all that it names, a row added where one is missing, or "Right as read".
 

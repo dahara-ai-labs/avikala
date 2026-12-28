@@ -4,9 +4,10 @@
 import asyncio
 import contextlib
 import socket
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from starlette.applications import Starlette
@@ -14,15 +15,19 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import ASGIApp
+from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr_app import corrections, documents, findings
+from slm_ocr.local.engine import Local
+from slm_ocr_app import corrections, documents, findings, reading
 from slm_ocr_app import engine as engines
+from slm_ocr_app.commands import as_run
 from slm_ocr_app.guards import AnswerHeaders, Guard
 from slm_ocr_app.keep import Keep
 from slm_ocr_app.pictures import Pictures
-from slm_ocr_app.shapes import Engine, Limits, State
+from slm_ocr_app.shapes import Engine, EngineAt, Limits, State
 from slm_ocr_app.sources import Source
+from slm_ocr_app.sources.library import Library
+from slm_ocr_app.sources.library import Limits as ReadLimits
 from slm_ocr_app.sources.opened import Files, Opened
 from slm_ocr_app.sources.recording import SAMPLES, recordings
 
@@ -31,9 +36,6 @@ HOST = "127.0.0.1"
 
 WEB = Path(__file__).resolve().parent / "web"
 
-# Of a document that is read here: the contract's 10 MiB is the job store's, and
-# a scanned report is often larger (question 4 of the milestone 14 breakdown).
-MAX_DOCUMENT_BYTES = 100 * 1024**2
 # Of a result that is opened from a file.
 MAX_RESULT_BYTES = 64 * 1024**2
 
@@ -59,8 +61,42 @@ def page_files(web: Path) -> dict[str, tuple[bytes, str]]:
         if kind is None or not path.is_file():
             continue
         files[f"/{path.relative_to(web).as_posix()}"] = (path.read_bytes(), kind)
-    files["/"] = files["/index.html"]
+    # The page says how the app is started again, also once it no longer answers.
+    page, kind = files["/index.html"]
+    started = as_run("slm-ocr app").encode()
+    page = page.replace(b'content="slm-ocr app"', b'content="%s"' % started)
+    files["/index.html"] = files["/"] = (page, kind)
     return files
+
+
+_LIMITS = ReadLimits()
+
+
+class _Sources(Mapping[str, Source]):
+    """Every document the app holds, in the order they are listed: the one opened
+    with its result, those it took in, and the samples."""
+
+    def __init__(
+        self, opened: Source | None, library: Library, samples: Sequence[Source]
+    ) -> None:
+        self._opened = {opened.id: opened} if opened is not None else {}
+        self._library = library
+        self._samples = {one.id: one for one in samples}
+
+    def __getitem__(self, id_: str) -> Source:
+        found = self._opened.get(id_) or self._samples.get(id_)
+        found = found or self._library.get(id_)
+        if found is None:
+            raise KeyError(id_)
+        return found
+
+    def __iter__(self) -> Iterator[str]:
+        yield from self._opened
+        yield from self._library.ids()
+        yield from self._samples
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
 
 def create_app(
@@ -69,62 +105,105 @@ def create_app(
     token: str,
     engine: engines.EngineAddress,
     folder: Path,
+    settings: engines.ReadSettings | None = None,
+    given: Path | None = None,
+    forget: bool = False,
+    reading_command: Sequence[str] = reading.COMMAND,
+    limits: ReadLimits = _LIMITS,
+    checks: findings.Checks | None = None,
+    check_time_limit: float = findings.TIME_LIMIT,
     web: Path = WEB,
     samples: Path = SAMPLES,
     opened: Files | None = None,
     say: Callable[[str], None] = lambda line: None,
     stopping: Callable[[], bool] = lambda: False,
-    checks: findings.Checks | None = None,
-    check_time_limit: float = findings.TIME_LIMIT,
+    local: Local | None = None,
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``,
-    holding the samples and the document and result of ``opened``, if given,
-    and keeping what a person puts in under ``folder``.
+    holding the samples, the documents kept under ``folder``, and the document and
+    result of ``opened``, if given. What a person puts in is kept there too.
+
+    A document that is taken in is read with ``settings``, or else with the
+    defaults for ``engine``; ``given`` is one to take in as it starts. ``forget``
+    says that ``folder`` is removed when the app stops. ``local`` is the local
+    engine that the app may start, the one of ``slm-ocr setup`` by default.
     ``say`` is told why a document was not opened, and why a check did not run.
     Once ``stopping`` answers true, pictures still waiting to be drawn are not.
     ``checks`` are the app's own unless given."""
     files = page_files(web)
-    pictures = Pictures(
-        max_bytes=MAX_DOCUMENT_BYTES,
-        max_pages=DocumentConfig().max_pages,
-        stopping=stopping,
-    )
+    settings = settings or engines.read_settings(engine, {}, {})
+    config = settings.config
+    max_bytes = config.documents.max_document_bytes
+    max_pages = config.documents.max_pages
+    pictures = Pictures(max_bytes=max_bytes, max_pages=max_pages, stopping=stopping)
+    own = engines.LocalEngine(engine, settings, local)
     checker = findings.Checker(
         checks or findings.checks(), time_limit=check_time_limit, say=say
     )
-    sources: dict[str, Source] = {}
-    given: Opened | None = None
+    library = Library(
+        Keep(folder),
+        pictures,
+        settings,
+        engine,
+        own,
+        say=say,
+        checker=checker,
+        version=version("slm-ocr-app"),
+        command=reading_command,
+        limits=limits,
+    )
+    if given is not None:
+        library.expect(given)
+    result: Opened | None = None
     if opened is not None:
-        given = Opened(
+        result = Opened(
             opened,
             pictures,
             checker,
-            max_document_bytes=MAX_DOCUMENT_BYTES,
-            max_pages=DocumentConfig().max_pages,
+            max_document_bytes=max_bytes,
+            max_pages=max_pages,
             max_result_bytes=MAX_RESULT_BYTES,
             say=say,
         )
-        sources[given.id] = given
-    sources.update((one.id, one) for one in recordings(samples))
-    limits = Limits(
-        document_bytes=MAX_DOCUMENT_BYTES,
-        pages=DocumentConfig().max_pages,
-        result_bytes=MAX_RESULT_BYTES,
+    sources = _Sources(result, library, recordings(samples))
+    page_limits = Limits(
+        document_bytes=max_bytes, pages=max_pages, result_bytes=MAX_RESULT_BYTES
     )
     app_version = version("slm-ocr-app")
 
+    async def answers() -> tuple[engines.Readiness, Literal[True] | None]:
+        """Whether an engine is there, and whether the app is to start one."""
+        if own.state == "starting":
+            return "starting", None
+        if (running := own.address()) is not None:
+            return await engines.probe(running), None
+        found = await engines.probe(engine, settings.config.engine.model)
+        if own.installed and found not in ("ready", "starting"):
+            return "none", True
+        return found, None
+
     async def state(request: Request) -> Response:
+        engine_state, starts_itself = await answers()
         found = State(
             version=app_version,
-            limits=limits,
+            limits=page_limits,
+            keeps="until_stopped" if forget else "until_deleted",
             engine=Engine(
-                state=await engines.probe(engine),
+                state=engine_state,
+                starts_itself=starts_itself,
                 host=engine.host,
                 on_this_computer=engine.on_this_computer,
-                command=engines.command(engine),
+                command=own.command(),
+                command_download_bytes=own.download_bytes(),
             ),
         )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
+
+    async def where(request: Request) -> Response:
+        # Said from what the app was started with: nothing is asked of an engine
+        # as a document is looked at.
+        found = EngineAt(host=engine.host, on_this_computer=engine.on_this_computer)
+        return JSONResponse(found.model_dump(mode="json"))
 
     async def page(request: Request) -> Response:
         # The path the guard decided on, not one read out of the URL again.
@@ -137,7 +216,8 @@ def create_app(
     changes = corrections.Corrections(Keep(folder))
     routes = [
         Route("/api/state", state),
-        *documents.routes(sources, changes),
+        Route("/api/engine", where),
+        *documents.routes(sources, library, changes),
         *corrections.routes(sources, changes, say=say),
         Route("/{path:path}", page),
     ]
@@ -145,7 +225,8 @@ def create_app(
     @contextlib.asynccontextmanager
     async def lifespan(started: Starlette) -> AsyncGenerator[None]:
         # Opened as the server starts, so that it is ready when the page asks.
-        opening = None if given is None else given.start()
+        opening = None if result is None else result.start()
+        await library.start()
         try:
             yield
         finally:
@@ -153,6 +234,8 @@ def create_app(
                 opening.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await opening
+            await library.close()
+            await own.close()
             await pictures.close()
             await checker.close()
 
@@ -166,6 +249,29 @@ def listen(port: int) -> socket.socket:
     return socket.create_server((HOST, port))
 
 
+class _Protocol(H11Protocol):
+    """Keeps the idle time running for what arrives after an answer.
+
+    A request that is refused is answered before its body is read. uvicorn stops
+    the idle time of a connection when bytes arrive and starts it again only when
+    an answer ends, so more of that body left the connection open for as long as
+    the client said nothing, and for good where its going did not arrive.
+    """
+
+    def data_received(self, data: bytes) -> None:
+        super().data_received(data)
+        # There is no cycle before the first request.
+        answered = bool(self.cycle) and self.cycle.response_complete
+        if (
+            answered
+            and self.timeout_keep_alive_task is None
+            and not self.transport.is_closing()
+        ):
+            self.timeout_keep_alive_task = self.loop.call_later(
+                self.timeout_keep_alive, self.timeout_keep_alive_handler
+            )
+
+
 def config(app: ASGIApp) -> uvicorn.Config:
     return uvicorn.Config(
         app,
@@ -173,6 +279,7 @@ def config(app: ASGIApp) -> uvicorn.Config:
         access_log=False,
         log_level="warning",
         server_header=False,
+        http=_Protocol,
         # Nothing stands between the browser and the server whose word to take.
         proxy_headers=False,
         ws="none",

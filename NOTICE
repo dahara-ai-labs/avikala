@@ -50,6 +50,16 @@ Version 2.0; the code is our own:
 
 ---
 
+XlsxWriter, copyright John McNamara, BSD 2-Clause License:
+
+    https://github.com/jmcnamara/XlsxWriter
+
+The package slm-ocr's `excel` extra installs it from PyPI (3.3.7 in uv.lock), to
+write the Excel files of `--tables`; it is not included here, and the project's
+images do not carry it. It only writes, and needs no other package.
+
+---
+
 PaddleOCR-VL-1.8, a recogniser, published by PaddlePaddle, not included here:
 
     https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8
@@ -596,6 +606,21 @@ mmproj-Qwen3.5-4B-BF16.gguf:
 Licence statement: the conversion's repository declares Apache License,
 Version 2.0, as the original does.
 
+PaddleOCR-VL-1.8 in GGUF form: the model is PaddleOCR-VL-1.8, and the
+conversion is by its publisher, PaddlePaddle. PaddleOCR-VL-1.8-GGUF.gguf and
+PaddleOCR-VL-1.8-GGUF-mmproj.gguf:
+
+    https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF
+    at revision 160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2
+
+    original: https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8
+    at revision a8037ff7afecd809e9e9fc171494e3a5e2cb80cf, as the conversion
+    records
+
+Licence statement: the conversion's card declares "apache-2.0"; its licence
+badge links to a LICENSE file that the repository does not contain. It is
+treated as Apache-2.0, as the original is (above).
+
 ---
 
 The recognisers' weights that `just modal-weights` (targets/modal, docs/modal.md)
@@ -617,6 +642,12 @@ size and SHA-256 are in targets/modal/src/slm_ocr_modal/weights.py.
 
     Licence statement: the model card's metadata declares "apache-2.0", and the
     repository has a LICENSE file, the Apache License, Version 2.0.
+
+  - PaddleOCR-VL-1.8, by PaddlePaddle:
+    https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8 at revision
+    7ce6ff8e4aac449e61f6086641912161b09216ae
+
+    Licence statement: as given for this recogniser above.
 
 ---
 

@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "id": "43db41df",
+  "commit": "577970f618cc57d9d8a2d18b009dc6aa28748e84",
+  "command": "just modal-session sglang-glm-ocr --limit 60",
+  "app": "slm-ocr-sglang-glm-ocr",
+  "engine": {
+    "name": "sglang-glm-ocr",
+    "version": "1.0.1"
+  },
+  "images": {
+    "engine": "sha256:a5e89fd879e37fe08dedf8f764c3a9af54a018350b5e316b73f4dea3942f1850"
+  },
+  "gpu": "NVIDIA L4",
+  "client": {
+    "architecture": "arm64",
+    "processor": "Apple M6",
+    "operating_system": "macOS 27.3.1"
+  },
+  "compile_cache": "filled",
+  "kind": "engine",
+  "points": {
+    "request_sent": "2026-12-27T20:16:00.061545Z",
+    "container_started": "2026-12-27T20:16:13.920443Z",
+    "engine_process_started": "2026-12-27T20:16:14.875461Z",
+    "weights_loaded": "2026-12-27T20:18:03.573571Z",
+    "engine_ready": "2026-12-27T20:20:10.820354Z",
+    "first_token_received": "2026-12-27T20:20:08.934575Z",
+    "last_token_received": "2026-12-27T20:20:11.460299Z"
+  }
+}

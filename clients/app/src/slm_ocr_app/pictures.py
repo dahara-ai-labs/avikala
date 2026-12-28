@@ -52,6 +52,9 @@ COMMAND = (sys.executable, "-m", "slm_ocr_app.pictures")
 # largest document is opened in a few.
 _TIME_LIMIT = 30.0
 
+# FPDF_ERR_PASSWORD of PDFium's fpdfview.h.
+_PDFIUM_WANTS_PASSWORD = 4
+
 # Why a page's drawing failed that would likely fail so again, at the cost of the
 # process and of the time of whatever waits.
 _COSTLY = frozenset({"timed_out", "crashed", "flooded", "no_memory"})
@@ -72,11 +75,20 @@ class Opened:
 class NotOpenedError(Exception):
     """A document that is not opened: ``code`` is the contract's."""
 
-    def __init__(self, code: str, message: str, size: int | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        size: int | None = None,
+        *,
+        password: bool = False,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.size = size
         """Of a document that is too large, in bytes."""
+        self.password = password
+        """Whether a PDF cannot be opened for want of its password."""
 
 
 class Pictures:
@@ -121,7 +133,12 @@ class Pictures:
             ) from None
         found = answer.data
         if "refused" in found:
-            raise NotOpenedError(found["refused"], found["message"], found.get("size"))
+            raise NotOpenedError(
+                found["refused"],
+                found["message"],
+                found.get("size"),
+                password=found.get("password", False),
+            )
         return Opened(
             [DocumentPage.model_validate(page) for page in found["pages"]],
             found["sha256"],
@@ -163,6 +180,8 @@ class Pictures:
         return answer.body
 
     async def close(self) -> None:
+        """End the process, and with it whatever of a document it holds. A new one
+        is started if it is asked again."""
         await self._process.close()
 
 
@@ -239,6 +258,11 @@ def _jpeg(document: Document, number: int, width: int | None) -> bytes:
     return written.getvalue()
 
 
+def _wants_password(error: DocumentError) -> bool:
+    """Whether PDFium, under the pipeline's error, wanted a password."""
+    return getattr(error.__cause__, "err_code", None) == _PDFIUM_WANTS_PASSWORD
+
+
 def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     """One request of the server's: to open a document, or to draw a page."""
     try:
@@ -260,7 +284,8 @@ def handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     # document.
     except DocumentError as error:
         code = error.code.value if request["do"] == "open" else "failed"
-        return {"refused": code, "message": str(error)}, b""
+        refused = {"refused": code, "message": str(error)}
+        return refused | {"password": _wants_password(error)}, b""
     except _ChangedError:
         if request["do"] == "open":
             message = "The file changed while it was being opened. Start the app again."

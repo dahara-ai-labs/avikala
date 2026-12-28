@@ -35,6 +35,7 @@ dev = [
     { name = "schemathesis", specifier = ">=4.36.5" },
     { name = "shellcheck-py", specifier = ">=0.12.0.1" },
     { name = "types-pyyaml", specifier = ">=6.0.12" },
+    { name = "xlsxwriter", specifier = ">=3.3.7" },
 ]
 docs = [
     { name = "mkdocs", specifier = "==1.6.1" },
@@ -1791,7 +1792,7 @@ wheels = [
 
 [[package]]
 name = "slm-ocr"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "core" }
 dependencies = [
     { name = "httpx" },
@@ -1802,6 +1803,11 @@ dependencies = [
     { name = "pypdfium2" },
 ]
 
+[package.optional-dependencies]
+excel = [
+    { name = "xlsxwriter" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
@@ -1810,11 +1816,13 @@ requires-dist = [
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pypdfium2", specifier = ">=5.16.0" },
+    { name = "xlsxwriter", marker = "extra == 'excel'", specifier = ">=3.3.7" },
 ]
+provides-extras = ["excel"]
 
 [[package]]
 name = "slm-ocr-app"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "clients/app" }
 dependencies = [
     { name = "httpx" },
@@ -1906,11 +1914,18 @@ dependencies = [
     { name = "mcp" },
 ]
 
+[package.optional-dependencies]
+local = [
+    { name = "slm-ocr" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "mcp", specifier = ">=2.4.1,<2.5" },
+    { name = "slm-ocr", marker = "extra == 'local'", editable = "core" },
 ]
+provides-extras = ["local"]
 
 [[package]]
 name = "slm-ocr-modal"
@@ -1943,7 +1958,7 @@ requires-dist = [
 
 [[package]]
 name = "slm-ocr-worker"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "prometheus-client" },
@@ -2184,6 +2199,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a4/34/4dd12fc8bb7d61c91467ec3efe415ffa7d5456f799954b40c5bbaeae470e/werkzeug-3.1.9.tar.gz", hash = "sha256:55ca7c70a75689be937aa27f8ff4b018f06ff4838fc73045560bf0f5a1291060", size = 940188, upload-time = "2026-09-27T18:33:41.637Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a1/38/df03f564f43cec2684823f3cccae1a652ee7face1cbaa76fb223096e64d7/werkzeug-3.1.9-py3-none-any.whl", hash = "sha256:6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab", size = 228700, upload-time = "2026-09-27T18:33:39.685Z" },
+]
+
+[[package]]
+name = "xlsxwriter"
+version = "3.3.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/46/2ab9447c2a7487fff33d8cf004108b64e65dc6c450317f565df672c3eb6a/xlsxwriter-3.3.7.tar.gz", hash = "sha256:2ccfa028fba09a864806f78894f3b225fe8691cf7cdad01c377fbefffafab97e", size = 242339, upload-time = "2026-12-19T00:03:03.309Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/ae/fff452ce6310e87e8b94ea9b941123320b0b1567367466afab7c9ef8d60c/xlsxwriter-3.3.7-py3-none-any.whl", hash = "sha256:84de3a3305e003b4d5a8dfaa48af9b62dc0f3c8a216bda967d032e9e6ec738ae", size = 194569, upload-time = "2026-12-19T00:03:02.077Z" },
 ]
 
 [[package]]

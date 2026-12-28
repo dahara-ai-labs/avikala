@@ -9,11 +9,13 @@ the GLM-OCR SDK (Apache-2.0); see ``NOTICE``.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol, Self
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field, field_validator
 
 from slm_ocr.pipeline._model import ConfigModel
@@ -96,8 +98,8 @@ class Region:
 
     label: str | None
     """The layout model's label, a key of ``LABEL_TABLE`` and so of
-    ``LayoutConfig.label_mappings``; ``None`` for a whole page, which no layout
-    detection labelled."""
+    ``LayoutConfig.label_mappings``; ``None`` for what no layout detection
+    labelled: a whole page, or the print that no region covers."""
 
     box: Box
     """``(x0, y0, x1, y1)`` in the page image's pixels, origin top left. As a
@@ -148,6 +150,11 @@ class LayoutDetector(Protocol):
         ...
 
 
+# A region that scores this much, though under its threshold, is taken to have
+# something in it.
+_LOW_SCORE = 0.1
+
+
 class LayoutConfig(ConfigModel):
     """How layout detection runs, what is kept of what it finds, and what that
     becomes."""
@@ -161,6 +168,13 @@ class LayoutConfig(ConfigModel):
 
     score_threshold: float = Field(default=0.3, ge=0, le=1)
     """A region that scores less is dropped."""
+
+    rescue: bool = True
+    """Whether a region of text dropped for its score is read after all where it
+    holds print that no region that was kept covers (``rescued``)."""
+
+    rescue_score: float = Field(default=_LOW_SCORE, ge=_LOW_SCORE, le=1)
+    """A region that scores less than this is not read after all."""
 
     label_score_thresholds: dict[str, float] = Field(default_factory=dict[str, float])
     """Thresholds of their own for the labels named."""
@@ -246,6 +260,196 @@ def postprocess(
     kept = _without_contained(found, config.containment, unsent)
     kept = _with_what_pictures_took(found, kept, config.containment, unsent)
     return sorted(kept, key=lambda region: region.order)
+
+
+# The labels of what need hold no text.
+_NOT_TEXT = _FIGURES | {"header_image", "footer_image"}
+
+# The labels of what is short by nature: an answer of one or two characters is
+# the whole of it, so none can be told from a blot's.
+_SHORT_BY_NATURE = frozenset({"number", "formula_number"})
+
+
+def low_scored(
+    found: Sequence[Region],
+    page_size: tuple[int, int],
+    config: LayoutConfig,
+    *,
+    unsent: frozenset[str] = frozenset(),
+) -> list[Region]:
+    """The regions of text among ``found``, all a detector returned, that are
+    dropped for their score and scored ``_LOW_SCORE`` or more, their boxes on
+    the page, the better score first."""
+    low = (
+        region
+        for region in found
+        if region.label not in _NOT_TEXT | _SHORT_BY_NATURE
+        and region.label not in unsent
+        and _score(region) >= _LOW_SCORE
+        and not _scores_enough(region, config)
+    )
+    return sorted(
+        (c for region in low if (c := _clamped(region, *page_size)) is not None),
+        key=lambda region: (-_score(region), region.order),
+    )
+
+
+# A kept box covers a side of another if it spans this much of that side.
+_SPANS = 0.8
+
+# The page pixels left round the print of a box that is taken back.
+_AROUND_PRINT = 8
+
+# Two boxes are apart if they share no more than this of the smaller one.
+_APART = 0.2
+
+# The ink is looked at again for dropped boxes that come to this many times the
+# page: each look takes as long as its box is large, and they can lie over one
+# another.
+_MOST_LOOKED_AT = 5.0
+
+
+def rescued(
+    low: Sequence[Region],
+    kept: Sequence[Box],
+    printed: Sequence[Box],
+    least: float,
+    extent: Callable[[Box], Box | None],
+    page_size: tuple[int, int],
+) -> tuple[list[Region], list[Box]]:
+    """The regions of ``low``, as ``low_scored`` gives them, that are read after
+    all: each scored ``least`` or more, holds some of ``printed``, the boxes of
+    the print that lies clear of the ``kept`` regions, and lies apart from them
+    and from the others taken, the better score first. What a kept region covers
+    of one of its sides is cut off it first, and what is left is drawn in to the
+    ink that ``extent`` finds in it, outside the kept regions. A rest of a cut
+    box that is lower than its print is not taken: a part of a line cannot be
+    read. Boxes are looked at until they come to ``_MOST_LOOKED_AT`` times the
+    page. With the regions taken come the boxes of ``printed`` they do not
+    hold."""
+    taken: list[Region] = []
+    # As arrays, a dense page having thousands, asked for each of the boxes.
+    marks = np.asarray(printed, dtype=float).reshape(-1, 4)
+    free = np.ones(len(marks), dtype=bool)
+    to_look_at = _MOST_LOOKED_AT * page_size[0] * page_size[1]
+    for candidate in low:
+        if _score(candidate) < least:
+            continue
+        rest = _cut_to_uncovered(candidate, kept)
+        if rest is None or area(rest.box) > to_look_at:
+            continue
+        held = marks[free & _held(rest.box, marks)]
+        if not len(held):
+            continue
+        to_look_at -= area(rest.box)
+        ink = extent(rest.box)
+        if ink is None:
+            continue
+        line = float((held[:, 3] - held[:, 1]).max())
+        region = _drawn_in(rest, ink, line if rest.box != candidate.box else 0)
+        if region is None:
+            continue
+        if all(_apart(region.box, box) for box in (*kept, *(t.box for t in taken))):
+            taken.append(region)
+            free &= ~_held(region.box, marks)
+    return taken, [
+        mark for mark, kept_free in zip(printed, free, strict=True) if kept_free
+    ]
+
+
+def _cut_to_uncovered(region: Region, kept: Sequence[Box]) -> Region | None:
+    """``region`` without what ``kept`` boxes cover of a whole side of it, or
+    ``None`` if nothing is left. A box that covers a corner or the middle of it
+    cuts nothing."""
+    x0, y0, x1, y1 = region.box
+    for left, top, right, bottom in kept:
+        across = min(x1, right) - max(x0, left)
+        down = min(y1, bottom) - max(y0, top)
+        if across <= 0 or down <= 0:
+            continue
+        if across >= _SPANS * (x1 - x0):
+            if top <= y0:
+                y0 = bottom
+            elif bottom >= y1:
+                y1 = top
+        elif down >= _SPANS * (y1 - y0):
+            if left <= x0:
+                x0 = right
+            elif right >= x1:
+                x1 = left
+        if not (x1 > x0 and y1 > y0):
+            return None
+    return replace(region, box=(x0, y0, x1, y1))
+
+
+def _drawn_in(region: Region, ink: Box, least: float) -> Region | None:
+    """``region`` drawn in to ``ink``, with a little round it; ``None`` if it is
+    then lower than ``least``."""
+    x0, y0, x1, y1 = ink
+    left, top, right, bottom = region.box
+    box = (
+        max(left, x0 - _AROUND_PRINT),
+        max(top, y0 - _AROUND_PRINT),
+        min(right, x1 + _AROUND_PRINT),
+        min(bottom, y1 + _AROUND_PRINT),
+    )
+    if not (box[2] > box[0] and box[3] - box[1] >= max(least, 1)):
+        return None
+    return replace(region, box=box)
+
+
+def _held(box: Box, marks: NDArray[np.float64]) -> NDArray[np.bool_]:
+    """Which of ``marks``, boxes of print, one to a row, ``box`` holds: most of
+    each is inside."""
+    x0, y0, x1, y1 = marks.T
+    across = np.minimum(x1, box[2]) - np.maximum(x0, box[0])
+    down = np.minimum(y1, box[3]) - np.maximum(y0, box[1])
+    return across.clip(0) * down.clip(0) >= 0.5 * (x1 - x0) * (y1 - y0)
+
+
+def _apart(first: Box, second: Box) -> bool:
+    return _intersection(first, second) <= _APART * min(area(first), area(second))
+
+
+# Print that stands together: across a line, a gap of this many times the height
+# of its letters, and from line to line this many.
+_GAP_ACROSS, _GAP_DOWN = 3.0, 1.5
+
+# The most groups of print a page is told apart into.
+_MOST_BLOCKS = 8
+
+
+def blocks(marks: Sequence[Box]) -> tuple[list[Box], bool]:
+    """The box around each group of ``marks``, boxes of print, that stand
+    together, from the top of the page down. Where there are more than
+    ``_MOST_BLOCKS`` groups it is one box around them all, and ``True``."""
+    groups: list[tuple[Box, float]] = []  # Its box and the height of its print.
+    for mark in sorted(marks, key=lambda box: (box[1], box[0])):
+        box, high = mark, mark[3] - mark[1]
+        # What it joins can bring it near to another.
+        while near := [g for g in groups if _together(g, (box, high))]:
+            for group in near:
+                groups.remove(group)
+                box, high = _around((box, group[0])), max(high, group[1])
+        groups.append((box, high))
+    found = [box for box, _ in groups]
+    if len(found) > _MOST_BLOCKS:
+        return [_around(found)], True
+    return sorted(found, key=lambda box: (box[1], box[0])), False
+
+
+def _together(one: tuple[Box, float], other: tuple[Box, float]) -> bool:
+    (a, a_high), (b, b_high) = one, other
+    high = max(a_high, b_high)
+    return (
+        max(a[0], b[0]) - min(a[2], b[2]) <= _GAP_ACROSS * high
+        and max(a[1], b[1]) - min(a[3], b[3]) <= _GAP_DOWN * high
+    )
+
+
+def _around(boxes: Sequence[Box]) -> Box:
+    x0, y0, x1, y1 = zip(*boxes, strict=True)
+    return (min(x0), min(y0), max(x1), max(y1))
 
 
 def _score(region: Region) -> float:

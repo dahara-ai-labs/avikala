@@ -4,7 +4,7 @@
 // (C321). Choosing on either side shows the other at once, and never opens anything.
 // The view keeps what is chosen and which mark is at hand, for both views.
 
-import { ask, documentPath, fetchPicture } from "./api.js";
+import { appCommand, ask, documentPath, fetchPicture } from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
 import { addedRows } from "./corrections/model.js";
@@ -35,6 +35,15 @@ import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
+import { documentActs } from "./reading/acts.js";
+import { announce as say } from "./reading/announce.js";
+import { follow as followReading } from "./reading/follow.js";
+import { finishedActs, readingPanel } from "./reading/panel.js";
+import {
+  live,
+  announcement as readingAnnouncement,
+  startingWords,
+} from "./reading/words.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
 import { cellAt, entered, figureColumns, placeIn } from "./table/grid.js";
@@ -49,6 +58,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
+/** @typedef {import("./state.js").EngineAt} EngineAt */
 /** @typedef {import("./table/grid.js").Chosen} Cell A cell by its one name. */
 /** @typedef {import("./types.js").Finding} Finding */
 /** @typedef {import("./types.js").FindingKind} FindingKind */
@@ -87,6 +97,14 @@ const WIDEST = 3500;
 const STILL_OPENING = 500;
 // How often an app that has stopped is looked for.
 const LOOK_AGAIN = 2000;
+// How long a part that was just read is said to be new, so that it appears.
+const NEW_FOR = 600;
+const PAGE_WORDS = {
+  waiting: ", waiting",
+  reading: ", being read",
+  done: "",
+  failed: ", not read",
+};
 
 const PROBLEMS = {
   gone: "The file is no longer where it was, so its pages cannot be shown. What was read is kept, on the right.",
@@ -144,10 +162,16 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {Set<number>} Pages whose text could not be had. */
   const unread = new Set();
   let reading = false;
+  /** @type {Set<number>} Pages that have changed since what is held of them. */
+  const stale = new Set();
+  /** @type {Set<string>} Parts that were read just now, as `page:at`. */
+  const fresh = new Set();
   /** @type {"text" | "page"} */
   let side = "text";
   /** @type {View} */
   let view = asked.view;
+  // Whether "One at a time" stays where the reading of the document ended.
+  let rests = false;
   /** @type {Finding | null} The mark at hand. */
   let current = null;
   // The mark that a screen reader was told of, so that it is told once.
@@ -182,6 +206,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let jumped;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
+  /** @type {EngineAt | undefined} The engine of this start of the app. */
+  let engine;
   let ribbonAsked = false;
   /** @type {IntersectionObserver[]} */
   let watches = [];
@@ -289,7 +315,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       current = findingsOf(held.page)?.find((found) => found.id === held.id) ?? current;
     refresh();
     for (const frame of frames) {
-      if (data.has(frame.number)) labelThumb(frame);
+      if (data.has(frame.number)) label(frame);
       if (frame.thumbFilled) drawThumb(frame);
     }
   }
@@ -350,6 +376,126 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (from === "key") focusAt("place");
   }
 
+  // --- A reading, as it goes ---
+
+  const follower = followReading({
+    key,
+    send,
+    id,
+    shown: () => shown,
+    changed: followed,
+    failed: (kind) => {
+      if (kind === "no_key") sayLost("no_key");
+      else if (kind === "gone") trouble();
+      else location.hash = ""; // Deleted from elsewhere.
+    },
+  });
+
+  const own = documentActs({
+    key,
+    send,
+    id,
+    name: () => shown?.name ?? "",
+    changed: () => follower.now(),
+    removed: () => {
+      location.hash = "";
+    },
+    draw: () => drawDock(),
+    settled: () => fixes.settled(),
+    // What was typed since, while the app was asked, is said.
+    anew: (saved) => fixes.reset(saved),
+    forget: () => fixes.forget(),
+  });
+
+  /** Whether no reading of the document is under way. */
+  const ended = () => Boolean(shown && !live(shown.state));
+
+  /** A page whose picture is not asked for: nothing of it has been looked at,
+   * in this reading or the one before. @param {number} number */
+  const waits = (number) =>
+    Boolean(shown && live(shown.state)) &&
+    shown?.pages[number - 1]?.state === "waiting" &&
+    !data.get(number)?.elements.length;
+
+  /** The document as the app has it now. @param {DocumentShape} next */
+  function followed(next) {
+    const before = shown;
+    if (!before) return;
+    // What was changed is of the reading that this one replaces. Before anything
+    // is let go: nothing more of it is saved.
+    if (live(next.state) && !live(before.state)) fixes.reset(true);
+    shown = next;
+    const said = readingAnnouncement(before, next);
+    if (said) say(said);
+    if (next.state === "waiting") own.whoIsRead();
+    const changed = new Set(next.changed);
+    for (const number of changed) {
+      if (data.has(number) || loading.has(number)) stale.add(number);
+      unread.delete(number);
+    }
+    for (const frame of frames) {
+      const state = next.pages[frame.number - 1].state;
+      const was = before.pages[frame.number - 1].state;
+      if (state === was && live(next.state) === live(before.state)) continue;
+      label(frame);
+      if (frame.paperFilled) drawPaper(frame);
+      if (frame.textFilled) drawText(frame);
+      if (frame.thumbFilled) drawThumb(frame);
+    }
+    draw();
+    drawDock();
+    // What was at hand is of the reading before, which this one replaces.
+    if (live(next.state) && !live(before.state)) letGo();
+    // "One at a time" showed no mark while it was read, and does not go to one by
+    // itself: how the reading ended stays, with the way to the marks.
+    if (view === "one" && !current && !live(next.state)) rests = true;
+    readAhead();
+    for (const number of changed) {
+      const frame = frames[number - 1];
+      if (frame.paperFilled || frame.textFilled) ensure(number);
+    }
+    // Nothing is corrected while it is read: what is kept is fetched at its end.
+    if (live(next.state)) return;
+    if (!fixes.loaded()) fixes.load();
+    else if (changed.size) fixes.check();
+  }
+
+  /** Whether a part was not read, with nothing that a person typed standing in
+   * its place. @param {import("./types.js").Element} element */
+  const isUnreadPart = (element) =>
+    element.status === "failed" && !fixes.changes(element)?.blocks.has(1);
+
+  /** What a small page is called. @param {Frame} frame */
+  function label(frame) {
+    const state = shown?.pages[frame.number - 1]?.state ?? "done";
+    // What was answered needs no look.
+    const found = places(findingsOf(frame.number) ?? []).filter(
+      (one) => !("state" in one),
+    );
+    const failed = data.get(frame.number)?.elements.some(isUnreadPart);
+    let words = state === "done" && failed ? ", not all read" : PAGE_WORDS[state];
+    if (shown?.pages[frame.number - 1]?.in_part) words = ", partly read";
+    // Of a page that was read to its end, what was marked says all of it.
+    else if (state === "done" && found.length) {
+      const unread = found.filter((one) => kindOf(one) === "failed").length;
+      words = `, ${needing(found.length, unread)}`;
+    }
+    frame.thumb.setAttribute("aria-label", `Page ${frame.number}${words}`);
+  }
+
+  /** Note the parts that have been read since what was held of their page.
+   * @param {PageShape | undefined} before @param {PageShape} after */
+  function noteFresh(before, after) {
+    if (!before || !shown || !live(shown.state)) return;
+    after.elements.forEach((element, at) => {
+      if (element.status === "waiting") return;
+      if ((before.elements[at]?.status ?? "waiting") !== "waiting") return;
+      const part = `${after.number}:${at}`;
+      fresh.add(part);
+      setTimeout(() => fresh.delete(part), NEW_FOR);
+    });
+  }
+
   // --- The marks ---
 
   /** @param {number} number */
@@ -380,7 +526,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** How many places are stepped through. */
   function total() {
     const counts = shown?.findings;
-    if (!counts) return 0;
+    // While it is read no page has a mark yet: the parts that have failed are
+    // counted, and there is nothing to step to or to list.
+    if (!counts || (shown && live(shown.state))) return 0;
     const judged = counts.failed + counts.doubtful + counts.does_not_add_up;
     return judged + (unjudged ? counts.could_not_be_judged : 0);
   }
@@ -396,9 +544,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       kindOf(mark.finding),
     );
     const element = elementAt({ page: number, at });
-    // What was typed for a part that was not read stands in its place.
-    if (element?.status === "failed" && !fixes.changes(element)?.blocks.has(1))
-      found.push("failed");
+    if (element && isUnreadPart(element)) found.push("failed");
     const judged = found.filter((kind) => kind !== "could_not_be_judged");
     const kinds = judged.length ? judged : found;
     return KINDS.filter((kind) => kinds.includes(kind));
@@ -608,16 +754,39 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           ? html`<h1>Not here.</h1>
               <p class="lead">The app holds no such document. It may have been started again with another.</p>`
           : html`<h1>Stopped.</h1>
-              <p class="lead">The app does not answer. Run slm-ocr app again, and open the address it prints.</p>`,
+              <p class="lead">The app does not answer. Run ${appCommand()} again, and open the address it prints.</p>`,
       );
       return;
+    }
+    // Where pictures go is said before anything can be pressed that sends one.
+    // The engine itself is not asked: looking at a document starts no machine.
+    if (!engine) {
+      const where = await ask(key, send, "/api/engine");
+      if (leaving.signal.aborted) return;
+      if (where.kind !== "ok") {
+        again = setTimeout(load, LOOK_AGAIN);
+        return;
+      }
+      engine = /** @type {EngineAt} */ (where.value);
     }
     shown = found.value;
     titled();
     draw();
     if (shown.state === "opening") again = setTimeout(load, STILL_OPENING);
-    else if (shown.state !== "failed") begin();
+    else if (!refused(shown)) {
+      begin();
+      // Said here too, as nothing has changed that would say it.
+      if (shown.engine_starting) say(startingWords);
+      if (shown.state === "waiting") own.whoIsRead();
+      follower.later();
+    }
   }
+
+  /** A document there is nothing of to look at: it was not opened.
+   * @param {DocumentShape} opened */
+  const refused = (opened) =>
+    opened.state === "failed" &&
+    (opened.source !== "library" || opened.pages.length === 0);
 
   function titled() {
     if (!shown) return;
@@ -627,6 +796,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   // --- The frame of the desk ---
 
+  /** Put the keyboard on the panel's headline. @param {Element} [dock] */
+  function toHeadline(dock) {
+    const head = dock?.querySelector("h2");
+    head?.setAttribute("tabindex", "-1");
+    head?.focus({ preventScroll: true });
+  }
+
   function draw() {
     if (!shown) return;
     if (shown.state === "opening") {
@@ -634,7 +810,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         <p class="lead" role="status">Opening <bdi>${marked(shown.name)}</bdi>. Its pages appear here as soon as they are counted.</p>`);
       return;
     }
-    if (shown.state === "failed" && shown.error) {
+    if (refused(shown) && shown.error) {
       const { title, lead } = refusal(shown.name, shown.error);
       cover(
         html`<div class="said" role="alert">
@@ -646,12 +822,22 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       );
       return;
     }
+    // Asked before it is drawn: a button that is gone is in no masthead.
+    const held = document.activeElement?.closest(".masthead")
+      ? document.activeElement
+      : null;
     render(desk(shown), container);
     drawOne();
     // The long lists draw what is near their sight: once drawn, they are looked at.
     if (lists.look(container)) {
       render(desk(shown), container);
       drawOne();
+    }
+    // A button of the masthead that was pressed may be gone, as Stop is once the
+    // reading has stopped.
+    if (held && !held.isConnected) {
+      const panel = container.querySelector(view === "one" ? ".one-view" : ".dock");
+      toHeadline(panel ?? undefined);
     }
     keepAddress();
   }
@@ -690,13 +876,23 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           <h1 dir="auto">${marked(opened.name)}</h1>
           <span class="quiet">${about.filter(Boolean).join(", ")}</span>
         </div>
-        <div class="place" data-place="remote">${place("remote", opened, given)}</div>
+        <div class="place" data-place="remote">${place("remote", { document: opened, engine }, given)}</div>
         <div class="place" data-place="views">${place("views", opened, given)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
         ${fixes.trouble()}
         <div class="rest">
           ${fixes.saving()}
-          <div class="place" data-place="progress">${place("progress", opened, given)}</div>
+          <div class="place" data-place="progress">${place(
+            "progress",
+            // Side by side the panel has its own button to stop, but beside a
+            // chosen part; "One at a time" has none.
+            {
+              document: opened,
+              chosen: chosen !== null || view === "one",
+              stop: own.acts.stop,
+            },
+            given,
+          )}</div>
           <div class="place" data-place="found">${place("found", opened, given)}</div>
           <div class="place" data-place="search">${place("search", opened, given)}</div>
           <div class="place" data-place="downloads">${place("downloads", opened, given)}</div>
@@ -800,8 +996,22 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       },
       pictured: !why,
       problem: why,
+      reading: readingNow(),
+      after: actsNow(),
+      start,
+      rests: rests || shown?.state !== "finished",
     };
   }
+
+  /** The panel of the reading, where the document is not read to its end. */
+  const readingNow = () =>
+    shown ? readingPanel({ document: shown, ...own.said, acts: own.acts }) : undefined;
+
+  /** What can be done with a whole document of the library. */
+  const actsNow = () =>
+    shown?.source === "library" && shown.state === "finished"
+      ? finishedActs(shown, own.acts, own.said.notice)
+      : undefined;
 
   function drawOne() {
     const root = /** @type {HTMLElement | null} */ (
@@ -812,6 +1022,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const open = view === "one" && frames.length > 0;
     const given = open ? oneTold() : undefined;
     render(given ? oneView(given) : nothing, root);
+    // As below the text: the page's policy refuses a style in the markup.
+    const done = /** @type {HTMLElement | null} */ (root.querySelector(".bar .done"));
+    done?.style.setProperty("width", `${Number(done.dataset.share) * 100}%`);
     shownOne = new Set(root.querySelectorAll("img"));
     const same =
       shownOne.size === before.size && [...shownOne].every((one) => before.has(one));
@@ -865,8 +1078,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     const command =
       opened.source === "opened"
-        ? "slm-ocr app DOCUMENT --result RESULT.json"
-        : "slm-ocr app";
+        ? `${appCommand()} DOCUMENT --result RESULT.json`
+        : appCommand();
     return html`The app has stopped; what you see is kept. To go on, start it again in a
       terminal with <code>${command}</code> and open the address it prints. If it comes
       back with this page's key, the page carries on by itself.`;
@@ -881,7 +1094,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   }
 
   async function look() {
-    const found = await ask(key, send, "/api/state");
+    const found = await ask(key, send, "/api/engine");
     looking = undefined;
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return sayLost("no_key");
@@ -912,6 +1125,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** Ask again for what the screen lacks. */
   function recover() {
+    follower.now();
     for (const frame of frames) {
       if (frame.unfetched) {
         frame.unfetched = false;
@@ -955,8 +1169,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       text.setAttribute("aria-label", `Page ${number}`);
       const thumb = made("button", "thumb", number, strip);
       thumb.setAttribute("type", "button");
-      thumb.setAttribute("aria-label", `Page ${number}`);
       thumb.addEventListener("click", () => goToPage(number), listen);
+      thumb.setAttribute(
+        "aria-label",
+        `Page ${number}${PAGE_WORDS[shown?.pages[number - 1]?.state ?? "done"]}`,
+      );
       paper.style.setProperty("aspect-ratio", `${width} / ${height}`);
       // The small page is 50 px wide, over its number.
       thumb.style.setProperty(
@@ -1029,7 +1246,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     drawDock();
     markShown();
     readAhead();
-    fixes.load();
+    // Nothing is corrected while it is read.
+    if (!live(shown.state)) fixes.load();
     // The browser asks before what is not saved is lost.
     window.addEventListener(
       "beforeunload",
@@ -1113,19 +1331,27 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** A small page of the strip: its picture, its number and whether all was read.
    * @param {Frame} frame */
   function drawThumb(frame) {
+    const read = data.get(frame.number);
     const found = places(findingsOf(frame.number) ?? []).map(kindOf);
+    // Of one that is being read, the parts that failed are not yet marked.
+    if (read?.elements.some(isUnreadPart)) found.push("failed");
     const kinds = KINDS.filter((kind) => found.includes(kind)).slice(0, 3);
+    // A page the reading did not get to the end of.
+    const page = shown?.pages[frame.number - 1];
+    const unread = page?.state === "failed" || Boolean(page?.in_part);
     render(
       html`<span class="sheet"><img alt="" hidden /></span><span class="signs"
-        aria-hidden="true">${kinds.map(sign)}</span><span
-        class="number">${frame.number}</span>`,
+        aria-hidden="true">${kinds.map(sign)}${
+          unread ? html`<span class="ended">${icon("minus")}</span>` : nothing
+        }</span><span class="number">${frame.number}</span>`,
       frame.thumb,
     );
+    frame.thumb.toggleAttribute("data-unread", unread);
     frame.thumbFilled = true;
     const sheet = /** @type {HTMLElement} */ (frame.thumb.querySelector(".sheet"));
     sheet.style.setProperty("aspect-ratio", `${frame.width} / ${frame.height}`);
     const image = /** @type {HTMLImageElement} */ (sheet.firstElementChild);
-    if (problem) {
+    if (problem || waits(frame.number)) {
       pictures.release(image);
       image.removeAttribute("src");
       image.hidden = true;
@@ -1145,21 +1371,29 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @param {number} number @returns {Promise<PageShape | undefined>} */
   function ensure(number) {
     const found = data.get(number);
-    if (found || number < 1 || number > frames.length) return Promise.resolve(found);
+    if (number < 1 || number > frames.length) return Promise.resolve(found);
     let coming = loading.get(number);
+    // One that is on its way is waited for: what is held of it is old.
+    if (found && !coming && !stale.has(number)) return Promise.resolve(found);
     if (!coming) {
+      stale.delete(number);
       coming = ask(key, send, `${documentPath(id)}/pages/${number}`).then((answer) => {
         loading.delete(number);
         if (leaving.signal.aborted) return undefined;
         if (answer.kind !== "ok") {
           unread.add(number);
+          // What is held is still shown, and is asked for again.
+          if (found) stale.add(number);
           trouble();
-          return undefined;
+          return found;
         }
         unread.delete(number);
-        data.set(number, /** @type {PageShape} */ (answer.value));
+        const read = /** @type {PageShape} */ (answer.value);
+        noteFresh(found, read);
+        data.set(number, read);
         arrived(number);
-        return data.get(number);
+        // It may have changed again while it was on its way.
+        return stale.has(number) ? ensure(number) : read;
       });
       loading.set(number, coming);
     }
@@ -1170,34 +1404,39 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   async function readAhead() {
     if (reading) return;
     reading = true;
-    let next = 1;
+    const wanting = () =>
+      frames.find(
+        ({ number }) =>
+          !unread.has(number) &&
+          !loading.has(number) &&
+          (!data.has(number) || stale.has(number)),
+      );
     const take = async () => {
-      while (next <= frames.length && !lost && !leaving.signal.aborted) {
-        const number = next++;
-        if (!unread.has(number)) await ensure(number);
+      for (let frame = wanting(); frame; frame = wanting()) {
+        if (lost || leaving.signal.aborted) return;
+        await ensure(frame.number);
       }
     };
     await Promise.all([take(), take()]);
     reading = false;
   }
 
-  /** The name of a small page, with what on it needs a look. @param {Frame} frame */
-  function labelThumb(frame) {
-    const { number } = frame;
-    const found = places(findingsOf(number) ?? []).filter((one) => !("state" in one));
-    const unread = found.filter((one) => kindOf(one) === "failed").length;
-    const words = found.length ? `, ${needing(found.length, unread)}` : "";
-    frame.thumb.setAttribute("aria-label", `Page ${number}${words}`);
-  }
-
   /** @param {number} number */
   function arrived(number) {
     const frame = frames[number - 1];
+    // A reading that ended before the page asked about it left no live state to
+    // tell of it: a mark that its page no longer has is let go.
+    const gone =
+      current?.page === number &&
+      !data.get(number)?.findings.some((one) => one.id === current?.id);
+    if (gone) letGo();
     if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
-    labelThumb(frame);
+    label(frame);
     if (frame.thumbFilled) drawThumb(frame);
+    // The part that is chosen may have been read.
     if (listing || current || view === "one") refreshSoon();
+    else if (chosen?.page === number) drawDock();
     ribbon();
   }
 
@@ -1316,14 +1555,18 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @param {Frame} frame */
   function drawPaper(frame) {
     const number = frame.number;
-    const read = unpictured(frame) ? undefined : data.get(number);
+    // A blank sheet until the page has been looked at.
+    const bare = !unpictured(frame) && waits(number);
+    const read = unpictured(frame) || bare ? undefined : data.get(number);
     const before = frame.paper.querySelector("img");
-    if (before && unpictured(frame)) pictures.release(before);
+    if (before && (unpictured(frame) || bare)) pictures.release(before);
     render(
       html`${
         unpictured(frame)
           ? blank(frame)
-          : html`<img alt=${`Page ${number} of the document`} draggable="false" hidden />`
+          : bare
+            ? nothing
+            : html`<img alt=${`Page ${number} of the document`} draggable="false" hidden />`
       }
       ${
         read
@@ -1333,6 +1576,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
               kind: (at) => kindAt(number, at),
               choose: (at) => choose(number, at, "page"),
               hover: (at) => hover(at === null ? null : { page: number, at }),
+              ended: ended(),
             })
           : nothing
       }
@@ -1343,6 +1587,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
               (at) => kindsAt(number, at),
               pageKinds(number),
               (at, kind) => choosePin(number, at, kind),
+              ended(),
             )
           : nothing
       }`,
@@ -1381,33 +1626,49 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   // --- The text ---
 
+  // A write to where a pane is scrolled, even one that moves nothing, ends a
+  // scroll that the person's hand began and that is still gliding. So a pane is
+  // written to, as things are drawn, only where something is to move.
+
   /** Put the text of a page at the top of its pane. @param {Frame} frame */
   function toTop(frame) {
-    one(".texts").scrollTop = frame.text.offsetTop - 8;
+    const pane = one(".texts");
+    // As far as it goes: near the end of the document it cannot be at the top.
+    const most = pane.scrollHeight - pane.clientHeight;
+    const top = Math.max(0, Math.min(most, frame.text.offsetTop - 8));
+    if (Math.abs(pane.scrollTop - top) >= 1) pane.scrollTop = top;
   }
 
   /**
-   * Change what a section of the text holds without moving what is on the screen,
-   * when the section lies above it, or what was jumped to.
+   * Change what a section of the text holds without moving what is on the screen:
+   * what is first in sight stays where it is, as does what was jumped to.
    *
-   * @param {HTMLElement} section
    * @param {() => void} change
    */
-  function steady(section, change) {
+  function steady(change) {
     const pane = one(".texts");
-    const before = section.offsetHeight;
-    const above = section.offsetTop + before <= pane.scrollTop;
+    const top = pane.getBoundingClientRect().top;
+    // At the very top nothing is above what is seen.
+    const anchor = pane.scrollTop
+      ? [...pane.querySelectorAll(".folio, .part")].find(
+          (node) => node.getBoundingClientRect().bottom > top + 1,
+        )
+      : undefined;
+    const was = anchor?.getBoundingClientRect().top ?? 0;
     change();
     // Near the end of the document it could not be at the top until it, or what
     // is after it, had filled.
     if (jumped) toTop(jumped);
-    else if (above) pane.scrollTop += section.offsetHeight - before;
+    else if (anchor?.isConnected) {
+      const moved = anchor.getBoundingClientRect().top - was;
+      if (Math.abs(moved) >= 0.5) pane.scrollTop += moved;
+    }
   }
 
   /** @param {Frame} frame */
   function drawText(frame) {
     const number = frame.number;
-    steady(frame.text, () => {
+    steady(() => {
       render(
         pageText(number, frames.length, data.get(number), {
           chosen: (at) => same(chosen, { page: number, at }),
@@ -1434,6 +1695,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
             }),
           hover: (at) => hover(at === null ? null : { page: number, at }),
           away: lost !== null,
+          state: shown?.pages[number - 1]?.state,
+          live: Boolean(shown && live(shown.state)),
+          inPart: shown?.pages[number - 1]?.in_part,
+          fresh: (at) => fresh.has(`${number}:${at}`),
+          stale: stale.has(number) || loading.has(number),
           cell: (at) => (same(chosen, { page: number, at }) && chosen?.cell) || null,
           chooseCell: (at, cell, from) =>
             choose(number, at, from === "key" ? "key" : "text", cell),
@@ -1460,7 +1726,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const waiting = drawFormulas(frame.text);
     waiting?.then(() => {
       if (leaving.signal.aborted || !frame.textFilled) return;
-      steady(frame.text, () => {
+      steady(() => {
         drawFormulas(frame.text);
         markScrollers(frame.text);
       });
@@ -1618,7 +1884,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (number < 1 || number > frames.length) return;
     fixes.settle();
     const mine = ++turn;
-    const read = data.get(number) ?? (await ensure(number));
+    // As it is now: a page that has changed since it was held is asked for.
+    const read = await ensure(number);
     if (mine !== turn || leaving.signal.aborted || !read) return;
     const before = chosen?.page ?? current?.page;
     // As it stands now, with what a person has answered.
@@ -1687,8 +1954,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const mine = turn;
     let number = start;
     for (let gone = 0; gone <= frames.length; gone += 1) {
-      const arrivedNow = data.get(number) ?? (await ensure(number));
-      const read = fixes.page(arrivedNow);
+      // As it is now: a page that has changed since it was held is asked for.
+      const read = fixes.page(await ensure(number));
       if (mine !== turn || leaving.signal.aborted || !read) return;
       let found;
       if (gone === 0 && current?.page === number) {
@@ -1741,7 +2008,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** The list of what was found, opened or put away, with the focus. */
   function list(/** @type {boolean} */ open) {
     fixes.settle();
-    listing = open;
+    listing = open && !(shown && live(shown.state));
     draw();
     const to = one(open ? ".found-panel .close" : ".masthead .status");
     to?.focus();
@@ -1753,6 +2020,15 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (!element) return;
     const block = element.blocks.findIndex((one) => one.kind === "table") + 1;
     if (block) choose(number, at, "key", { block, row: 1, column: 1 });
+  }
+
+  /** Let go of the mark, the part and the list of the marks. What is looked at
+   * is not moved. */
+  function letGo() {
+    listing = false;
+    rests = false;
+    if (chosen || current) unchoose();
+    else draw();
   }
 
   function unchoose() {
@@ -1899,7 +2175,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     let number = chosen?.page ?? pageShown();
     let at = chosen ? chosen.at + by : by > 0 ? 0 : Number.POSITIVE_INFINITY;
     while (number >= 1 && number <= frames.length) {
-      const read = data.get(number) ?? (await ensure(number));
+      // As it is now: a page that has changed since it was held is asked for.
+      const read = await ensure(number);
       if (mine !== turn || !read) return;
       const count = drawnOf(read).length;
       at = Math.min(at, by < 0 ? count - 1 : at);
@@ -1924,7 +2201,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** Mark, among the small pages, the one that is on the screen. */
   function markShown() {
     const number = pageShown();
-    if (number !== front) {
+    const turned = number !== front;
+    if (turned) {
       front = number;
       pictures.reorder();
     }
@@ -1937,7 +2215,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const out =
       offsetTop < strip.scrollTop ||
       offsetTop + offsetHeight > strip.scrollTop + strip.clientHeight;
-    if (out) strip.scrollTop = offsetTop - strip.clientHeight / 2;
+    // Brought into sight as the page on the screen changes, and not otherwise:
+    // the person may be looking further along the strip.
+    if (turned && out) strip.scrollTop = offsetTop - strip.clientHeight / 2;
   }
 
   /** @param {number} number */
@@ -2064,6 +2344,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (next.view === view) return;
     fixes.settle();
     view = next.view;
+    rests = false;
     whole = false;
     listing = false;
     turn += 1;
@@ -2126,6 +2407,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (!node || !shown) return;
     const element = chosen ? elementAt(chosen) : undefined;
     const before = [...node.querySelectorAll("img")];
+    const held = node.contains(document.activeElement);
     const target = currentTarget();
     render(
       view === "one"
@@ -2150,17 +2432,28 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
             pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
             showLarger: larger,
             start,
+            reading: readingNow(),
+            after: actsNow(),
           }),
       node,
     );
     const kind = current
       ? kindOf(current)
-      : element?.status === "failed"
+      : element && isUnreadPart(element)
         ? "failed"
         : undefined;
     node.classList.toggle("field", Boolean(kind) && view === "side");
     if (kind) node.dataset.kind = kind;
     else delete node.dataset.kind;
+    // The bar of a long document is filled as far as it has been read: the page's
+    // policy refuses a style in the markup, and lets one be set from here.
+    const done = /** @type {HTMLElement | null} */ (node.querySelector(".bar .done"));
+    done?.style.setProperty("width", `${Number(done.dataset.share) * 100}%`);
+    // A button that was pressed may be gone: the keyboard stays in the panel, on
+    // the headline, which says what is so now.
+    if (held && !node.contains(document.activeElement)) {
+      toHeadline(node);
+    }
     const images = [...node.querySelectorAll("img")];
     for (const old of before) if (!images.includes(old)) pictures.release(old);
     if (chosen && element && !unpictured(frames[chosen.page - 1])) {
@@ -2393,6 +2686,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     leave: () => {
       fixes.close();
       leaving.abort();
+      follower.stop();
       clearTimeout(again);
       clearTimeout(looking);
       for (const observer of watches) observer.disconnect();

@@ -3,7 +3,7 @@
 // is computed in pixels, so none can drift.
 
 import { WORDS } from "../marks/model.js";
-import { sign } from "../signs.js";
+import { icon, sign } from "../signs.js";
 import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
 
 /** @typedef {import("../types.js").Element} Part */
@@ -18,6 +18,7 @@ import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
  *   box is drawn in.
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
+ * @property {boolean} [ended] Whether the reading of the document has ended.
  */
 
 /** @param {[number, number, number, number]} box */
@@ -44,11 +45,13 @@ export function boxes(number, ratio, elements, marking) {
     ${elements.map((element, at) => {
       if (element.whole_page) return nothing;
       const { x, y, width, height } = rect(element.box);
-      const kind = marking.kind(at);
+      // Found, and never read: marked apart from what was read and marked.
+      const unread = element.status === "waiting" && marking.ended;
+      const kind = marking.kind(at) ?? (unread ? "unread" : undefined);
       const state = [
         marking.chosen(at) ? "chosen" : "",
         marking.hovered(at) ? "hover" : "",
-        element.status === "waiting" ? "waiting" : "",
+        element.status === "waiting" && !unread ? "waiting" : "",
       ].join(" ");
       const outline = (/** @type {string} */ name) =>
         svg`<rect class=${name} x=${x} y=${y} width=${width} height=${height} />`;
@@ -87,18 +90,21 @@ const pin = (kind, left, top, beside, choose) =>
     data-beside=${beside} @click=${choose}>${sign(kind)}</button>`;
 
 /**
+/**
  * The signs at the corners of the marked parts, one for each meaning of a part, and
  * at the page's own corner those of what stands on no box: the page as a whole, a
- * page read whole, and what names a part that is not there. Each is put where it
- * goes by `placePins`, as the policy allows no style in markup.
+ * page read whole, and what names a part that is not there. A part that the
+ * reading ended before has a sign of its own. Each is put where it goes by
+ * `placePins`, as the policy allows no style in markup.
  *
  * @param {Part[]} elements
  * @param {(at: number) => ShownKind[]} kinds Those of a part, the most pressing
  *   first.
  * @param {ShownKind[]} ofPage
  * @param {(at: number | null, kind: ShownKind) => void} choose
+ * @param {boolean} [ended] Whether the reading of the document has ended.
  */
-export function pins(elements, kinds, ofPage, choose) {
+export function pins(elements, kinds, ofPage, choose, ended = false) {
   const whole = new Set(ofPage);
   const onBoxes = elements.map((element, at) => {
     if (element.whole_page) {
@@ -106,9 +112,13 @@ export function pins(elements, kinds, ofPage, choose) {
       return nothing;
     }
     const [x, y] = element.box;
-    return kinds(at).map((kind, beside) =>
-      pin(kind, x, y, beside, () => choose(at, kind)),
-    );
+    const found = kinds(at);
+    if (!found.length && ended && element.status === "waiting")
+      return html`<button class="pin" type="button" tabindex="-1" aria-hidden="true"
+        title="Not read: the reading ended" data-kind="unread" data-left=${x}
+        data-top=${y} data-beside="0"
+        @click=${() => choose(at, "failed")}>${icon("minus")}</button>`;
+    return found.map((kind, beside) => pin(kind, x, y, beside, () => choose(at, kind)));
   });
   const atCorner = [...whole].map((kind, beside) =>
     pin(kind, 0.03, 0.02, beside, () => choose(null, kind)),

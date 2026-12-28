@@ -303,6 +303,36 @@ def test_a_point_out_of_order_is_refused(kind: str, earlier: str, later: str) ->
         cold_start.parse(json.dumps(document))
 
 
+@pytest.mark.parametrize(
+    "first_token", ["2027-01-05T10:01:45Z", "2027-01-05T10:01:31Z"]
+)
+def test_sglang_may_answer_before_it_says_it_is_ready(first_token: str) -> None:
+    """It answers requests while its warm-up runs, and ``/health`` waits for it."""
+    document = engine_document()
+    document["engine"]["name"] = "sglang-glm-ocr"
+    document["points"]["first_token_received"] = first_token
+    document["points"]["last_token_received"] = first_token
+
+    assert by_schema(document)
+    assert by_models(document)
+
+    document["engine"]["name"] = "vllm-glm-ocr"
+    with pytest.raises(ValidationError, match="first_token_received is before"):
+        cold_start.parse(json.dumps(document))
+
+
+@pytest.mark.parametrize("point", ["first_token_received", "engine_ready"])
+def test_sglang_is_not_ready_nor_answers_before_its_weights_are_loaded(
+    point: str,
+) -> None:
+    document = engine_document()
+    document["engine"]["name"] = "sglang-glm-ocr"
+    document["points"][point] = "2027-01-05T10:01:00Z"
+
+    with pytest.raises(ValidationError, match=f"{point} is before weights_loaded"):
+        cold_start.parse(json.dumps(document))
+
+
 def test_the_client_s_points_of_an_engine_file_are_ordered_among_themselves() -> None:
     # Each neighbour is within the second two clocks may differ by, and the
     # client's own points still go backwards.

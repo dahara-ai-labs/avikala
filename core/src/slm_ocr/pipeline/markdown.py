@@ -15,10 +15,11 @@ be taken for one. Recognised text cannot add raw HTML or a link to it:
   ``$ … $`` with a space just inside each, on one line;
 - a code block's fence is longer than any run of backticks in the code, and no
   other text can open a code block that runs on past it;
-- the only raw HTML is a table of nothing but table tags, every one of them
-  closed, and the comment that stands for a failed element. Its brackets are
-  written as character references, so that it holds no link where a renderer has
-  raw HTML turned off and reads it as Markdown.
+- the only raw HTML is a table of nothing but table tags and ``sup``, ``sub``,
+  ``s`` and ``del`` (C28), every one of them closed, and the comment that stands
+  for a failed element. Its brackets are written as character references, so
+  that it holds no link where a renderer has raw HTML turned off and reads it
+  as Markdown.
 
 The Markdown of a whole page, from a single-stage recogniser, keeps its headings,
 lists and closed code blocks. A table of it that starts a line and is closed is
@@ -31,7 +32,7 @@ opens no HTML and no link either way.
 Not covered: an element's own ``text``, which is what was recognised; a bare URL
 that a renderer turns into a link by itself; and the commands with which a math
 renderer makes links. Shown as text rather than as recognised: an element's table
-with any other tag or attribute than a table's, ``colspan`` and ``rowspan``, with
+with any other tag or attribute than those, ``colspan`` and ``rowspan``, with
 a ``<`` in a cell or with tags that do not balance; a page's table that is never
 closed or does not start a line; a table with a line that could open a code
 block; and the backslashes in a page's code spans, indented code and code blocks
@@ -40,7 +41,7 @@ in a quote.
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import accumulate
 
@@ -55,6 +56,7 @@ from slm_ocr.pipeline.figure_lines import (
     READING_FAILED,
     defused,
     figure_line,
+    print_line,
 )
 from slm_ocr.pipeline.normalisation import (
     SPACED_SPAN,
@@ -71,7 +73,7 @@ _FURNITURE_TYPES = frozenset(
 
 # Pictures of a page's header or footer: a logo, but also a seal or a signature at
 # a page's foot. Each has a line, and its lettering stays in the result (#308).
-_FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
+FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # What matters in text, in the order it has to be read in: a backslash escape
 # hides what follows it, so `\\[` is an escaped backslash and then a bracket.
@@ -121,7 +123,8 @@ _BLANK_LINES = re.compile(r"(\n(?:[ \t]*\n)+)")
 _TABLE_TAG = re.compile(
     r"""
     <(?P<closing>/?)
-    (?P<name> table | caption | colgroup | col | thead | tbody | tfoot | tr | th | td )
+    (?P<name> table | caption | colgroup | col | thead | tbody | tfoot | tr | th | td
+        | sup | sub | s | del )
     (?: [ \t\n]+ (?: colspan | rowspan ) [ \t\n]* = [ \t\n]*
         (?: "[^"<>]*" | '[^'<>]*' | [0-9]+ )
     )*
@@ -154,27 +157,47 @@ class Written:
     taken for a figure's line."""
 
 
-def to_markdown(elements: Iterable[Element]) -> str:
-    """The Markdown of ``elements``, in reading order."""
-    return write_markdown(elements).markdown
+def to_markdown(
+    elements: Iterable[Element], links: Mapping[str, str] | None = None
+) -> str:
+    """The Markdown of ``elements``, in reading order.
+
+    ``links``, by element ID and percent-encoded, makes a figure's line a link,
+    as to its saved picture (``figure_files``). A result's Markdown has none.
+    """
+    return write_markdown(elements, links).markdown
 
 
-def write_markdown(elements: Iterable[Element]) -> Written:
+def shown_elements(elements: Iterable[Element]) -> list[Element]:
+    """``elements`` in reading order, without the page furniture: those that the
+    Markdown can show."""
+    return [
+        element
+        for element in sorted(elements, key=lambda element: element.reading_order)
+        if _is_furniture_picture(element)
+        or not is_furniture(element.type, element.layout_label)
+    ]
+
+
+def write_markdown(
+    elements: Iterable[Element], links: Mapping[str, str] | None = None
+) -> Written:
     """``to_markdown`` of ``elements``, with what it did."""
     blocks: list[str] = []
     lookalikes = 0
-    for element in sorted(elements, key=lambda element: element.reading_order):
-        if element.layout_label in _FURNITURE_PICTURE_LABELS and is_furniture(
-            element.type, element.layout_label
-        ):
-            block = _furniture_picture(element)
-        elif is_furniture(element.type, element.layout_label):
-            continue
+    for element in shown_elements(elements):
+        link = (links or {}).get(element.id)
+        if _is_furniture_picture(element):
+            block = _furniture_picture(element, link)
         else:
             block, changed = defused(_block(element))
             lookalikes += changed
             if element.type is ElementType.FIGURE:
-                block = _figure(element, block)
+                block = _figure(element, block, link)
+            # A comment is not seen where the Markdown is rendered, and where no
+            # region was found nothing else shows that something is missing.
+            if line := print_line(element):
+                block = f"{block}\n\n{line}"
         if block:
             blocks.append(block)
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
@@ -184,6 +207,23 @@ def write_markdown(elements: Iterable[Element]) -> Written:
 def page_markdown(elements: Iterable[Element], page: int) -> str:
     """The Markdown of the elements on page number ``page``."""
     return to_markdown(element for element in elements if element.page == page)
+
+
+def has_figure_line(element: Element) -> bool:
+    """Whether the Markdown has a line for ``element``: a figure of the body, or a
+    picture of a header or footer."""
+    return _is_furniture_picture(element) or (
+        element.type is ElementType.FIGURE
+        and not is_furniture(element.type, element.layout_label)
+    )
+
+
+def _is_furniture_picture(element: Element) -> bool:
+    """Whether ``element`` is the picture of a header or footer. A label mapped to
+    a type of the body is not one."""
+    return element.layout_label in FURNITURE_PICTURE_LABELS and is_furniture(
+        element.type, element.layout_label
+    )
 
 
 def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
@@ -197,33 +237,34 @@ def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     return element_type in _FURNITURE_TYPES
 
 
-def _figure(element: Element, block: str) -> str:
+def _figure(element: Element, block: str, link: str | None) -> str:
     """What the figure ``element`` is in Markdown, ``block`` being what was read
-    of it as ``_block`` writes it."""
+    of it as ``_block`` writes it, and ``link`` what its line links to."""
     if element.status is ElementStatus.FAILED:
         # One mark: the comment of every failed element, and the line that says
         # the same to a reader who sees no comment.
-        return f"{block}\n{figure_line(element, READING_FAILED)}"
+        return f"{block}\n{figure_line(element, READING_FAILED, link)}"
     if block:
         return "\n\n".join(
             (
-                figure_line(element, LETTERING_FOLLOWS),
+                figure_line(element, LETTERING_FOLLOWS, link),
                 block,
                 figure_line(element, END_OF_LETTERING),
             )
         )
-    return figure_line(element, NOT_READ)
+    return figure_line(element, NOT_READ, link)
 
 
-def _furniture_picture(element: Element) -> str:
+def _furniture_picture(element: Element, link: str | None) -> str:
     """What the picture of a header or footer ``element`` is in Markdown: a line,
-    as it may be a seal or a signature, and none of its words."""
+    as it may be a seal or a signature, and none of its words. ``link`` is what
+    the line links to."""
     if element.status is ElementStatus.FAILED:
-        line = figure_line(element, FURNITURE_READING_FAILED)
+        line = figure_line(element, FURNITURE_READING_FAILED, link)
         return f"{_block(element)}\n{line}"
     lettered = (element.text or "").strip()
     state = FURNITURE_LETTERING_ELSEWHERE if lettered else FURNITURE_NOT_READ
-    return figure_line(element, state)
+    return figure_line(element, state, link)
 
 
 def _block(element: Element) -> str:

@@ -2,6 +2,7 @@
 with any headers, a browser's or not."""
 
 import http.client
+import json
 import os
 import re
 import select
@@ -22,10 +23,15 @@ import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr_app import findings, server
-from slm_ocr_app.engine import EngineAddress
+from slm_ocr.local.engine import Local
+from slm_ocr_app import findings, reading, server
+from slm_ocr_app.engine import EngineAddress, read_settings
+from slm_ocr_app.sources.library import Limits
 from slm_ocr_app.sources.opened import Files
 from slm_ocr_app.sources.recording import SAMPLES
+from standin_engine import MODEL
+
+_LIMITS = Limits()
 
 # Stands for the key of one start of the app.
 TOKEN = "test-token-that-is-in-no-real-run-0123456789"  # noqa: S105
@@ -46,6 +52,8 @@ class Running:
     answered: list[tuple[str, str, int]]
     # Each request's path, query and headers, as the server received them.
     received: list[tuple[str, str, dict[str, str]]]
+    # How many connections the server holds open.
+    connections: Callable[[], int] = lambda: 0
 
     @property
     def origin(self) -> str:
@@ -62,7 +70,8 @@ class Running:
         body: bytes | None = None,
     ) -> Answer:
         """One request with exactly these headers: ``Host`` as a browser sends it
-        unless ``host`` says otherwise, and the token unless it is ``None``."""
+        unless ``host`` says otherwise, and the token unless it is ``None``. A
+        ``body`` is sent with its length."""
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             connection.putrequest(
@@ -100,28 +109,46 @@ def running(
     opened: tuple[Path, Path] | None = None,
     at_port: int = 0,
     token: str = TOKEN,
+    folder: Path | None = None,
+    flags: Mapping[str, str] = {},
+    given: Path | None = None,
+    forget: bool = False,
+    command: Sequence[str] = reading.COMMAND,
+    limits: Limits = _LIMITS,
+    say: Callable[[str], None] = lambda line: None,
+    local: Local | None = None,
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
-    folder: Path | None = None,
     samples: Path | None = None,
-    say: Callable[[str], None] = lambda line: None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
-    given. It keeps in ``folder``, or in a folder of its own that is removed
-    afterwards."""
+    given. It keeps what it takes in under ``folder``, or in a folder that is
+    removed afterwards, and reads with the settings of ``flags``."""
+    address = engine or EngineAddress(nothing_listens())
+    # Before the socket, which a wrong setting would leave open.
+    settings = read_settings(address, {}, flags, local)
     listening = server.listen(at_port)
     port: int = listening.getsockname()[1]
-    own = None if folder else tempfile.TemporaryDirectory()
+    removed = None
+    if folder is None:
+        removed = tempfile.TemporaryDirectory(prefix="slm-ocr-app-test-")
+        folder = Path(removed.name) / "kept"
     made = server.create_app(
         port=port,
         token=token,
-        engine=engine or EngineAddress(nothing_listens()),
+        engine=address,
+        folder=folder,
+        settings=settings,
+        given=given,
+        forget=forget,
+        reading_command=command,
+        limits=limits,
         web=web,
         opened=None if opened is None else Files(*opened),
+        say=say,
+        local=local,
         checks=checks,
         check_time_limit=check_time_limit,
-        say=say,
-        folder=folder or Path(own.name),  # pyright: ignore[reportOptionalMemberAccess]
         samples=samples or SAMPLES,
     )
     answered: list[tuple[str, str, int]] = []
@@ -150,13 +177,16 @@ def running(
             assert thread.is_alive(), "the server ended as it started"
             assert time.monotonic() < until, "the server did not start"
             time.sleep(0.005)
-        yield Running(port, answered, received)
+        connections = serving.server_state.connections
+        yield Running(port, answered, received, lambda: len(connections))
     finally:
         serving.should_exit = True
-        thread.join(10)
+        thread.join(30)
         listening.close()
-        if own:
-            own.cleanup()
+        if removed is not None:
+            removed.cleanup()
+    # Not in ``finally``: a test that failed says why it did.
+    assert not serving.server_state.connections, "the server left connections open"
 
 
 @dataclass(frozen=True)
@@ -178,9 +208,14 @@ def listening(
     delay: float = 0.0,
     pages: dict[str, tuple[str, str]] | None = None,
     port: int = 0,
+    models: Sequence[str] = (MODEL,),
 ) -> Generator[Listener]:
     """A server on this computer. Each path of ``pages`` answers with its type and
-    content; every other with ``status``, ``headers`` and no body."""
+    content; every other with ``status``, ``headers`` and no body. One that
+    answers 200 lists ``models``, as an engine does."""
+    listed = json.dumps({"data": [{"id": name} for name in models]})
+    if status == 200:
+        pages = {"/v1/models": ("application/json", listed), **(pages or {})}
     asked: list[tuple[str, dict[str, str]]] = []
     stopped = threading.Event()
 

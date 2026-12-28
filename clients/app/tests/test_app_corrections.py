@@ -6,7 +6,6 @@ import hashlib
 import json
 import logging
 import os
-import shutil
 import socket
 import stat
 import threading
@@ -1101,12 +1100,8 @@ def test_the_list_of_documents_says_what_a_person_changed_and_answered(
 
 
 def _delete(folder: Path, document: str) -> None:
-    """Remove what is kept of a document as a deletion does: under the lock that a
-    save holds too, renamed first and then removed."""
-    with Keep(folder).changing():
-        removed = folder / ".deleted-test"
-        (folder / document.removeprefix("sha256:")).rename(removed)
-        shutil.rmtree(removed)
+    """Remove what is kept of a document, as a deletion does."""
+    Keep(folder).remove(document)
 
 
 def test_a_save_under_way_while_its_document_is_deleted_makes_nothing_anew(
@@ -1138,18 +1133,20 @@ def test_a_save_under_way_while_its_document_is_deleted_makes_nothing_anew(
 
 def test_a_deletion_waits_for_the_save_that_is_writing(tmp_path: Path) -> None:
     keep = Keep(tmp_path / "app")
-    deleted = threading.Event()
-
-    def delete() -> None:
-        with Keep(keep.folder).changing():
-            deleted.set()
+    document = f"sha256:{'1' * 64}"
+    folder = keep.folder / ("1" * 64)
+    folder.mkdir(parents=True)
 
     with keep.changing():
-        other = threading.Thread(target=delete)
+        # Another writer's hold, as another app's process has its own.
+        other = threading.Thread(target=Keep(keep.folder).remove, args=[document])
         other.start()
-        assert not deleted.wait(0.2)
+        other.join(0.2)
+        assert other.is_alive(), "it did not wait"
+        assert folder.is_dir()
     other.join(5)
-    assert deleted.is_set()
+    assert not other.is_alive()
+    assert not folder.exists()
 
 
 def test_a_mark_answered_after_part_of_it_was_changed_is_not_counted_as_left(

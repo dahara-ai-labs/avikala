@@ -32,11 +32,16 @@ DOCUMENT_LIMIT = 10 * 1024 * 1024
 _SIGNATURES = (b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 
 
-def _shown(file_path: str, secrets: Sequence[str]) -> str:
+def _shown(file_path: str, secrets: Sequence[str], quoted_to: int | None) -> str:
     """The path as it was given, without ``secrets``, with what would not print
-    made visible."""
+    made visible. With ``quoted_to`` it is cut to that many characters and always
+    quoted, so that it reads as a name whatever it says."""
     file_path = redact(file_path, secrets)
-    return file_path if file_path.isprintable() else repr(file_path)
+    if quoted_to is None:
+        return file_path if file_path.isprintable() else repr(file_path)
+    if len(file_path) > quoted_to:
+        file_path = file_path[:quoted_to] + "…"
+    return repr(file_path)
 
 
 @contextmanager
@@ -83,16 +88,23 @@ class Workspace:
         self._after_open = after_open
         self._before_read = before_read
 
-    def read(self, file_path: str, *, secrets: Sequence[str] = ()) -> bytes:
+    def read(
+        self,
+        file_path: str,
+        *,
+        secrets: Sequence[str] = (),
+        quoted_to: int | None = None,
+    ) -> bytes:
         """The content of the document at ``file_path``, which is relative to the
         workspace.
 
         Raises ``RefusedError`` if the path leads outside the workspace, or does
         not name a single-linked regular file of at most ``DOCUMENT_LIMIT`` bytes
         that begins as a PDF, a PNG or a JPEG, with a message that holds none of
-        ``secrets``.
+        ``secrets``. With ``quoted_to`` the message quotes the path, and holds no
+        more than that many characters of it.
         """
-        shown = _shown(file_path, secrets)
+        shown = _shown(file_path, secrets, quoted_to)
         self._check_name(file_path, shown)
         with _refusing(shown):
             resolved = Path(os.path.realpath(self.root / file_path))

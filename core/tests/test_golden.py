@@ -25,8 +25,8 @@ from jsonschema.protocols import Validator
 from golden_support import check_golden
 from markdown_support import PARSERS, check_safe, comments, tokens
 from pipeline_support import (
+    LayoutOfAllThePrint,
     ScriptedRecogniser,
-    StandInLayout,
     load_json,
     pipeline_config,
 )
@@ -56,7 +56,8 @@ def run_case(name: str) -> Result:
     shape = Shape(spec["shape"])
     layout = None
     if shape is Shape.TWO_STAGE:
-        layout = StandInLayout.from_file(case / "layout.json")
+        # A case's regions are what it is about, and not all that is on its page.
+        layout = LayoutOfAllThePrint.from_file(case / "layout.json")
         numbers = {str(page.number) for page in open_document(data).pages}
         assert set(load_json(case / "layout.json")) <= numbers
     config = pipeline_config(shape=shape)

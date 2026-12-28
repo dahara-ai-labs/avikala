@@ -14,11 +14,12 @@ import {
   wordOf,
 } from "./marks/model.js";
 import { place } from "./places.js";
+import { live } from "./reading/words.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
 import { told as number } from "./text/limits.js";
 import { marked, markedUpTo } from "./text/marked.js";
-import { nameOf } from "./text/text.js";
+import { isPrint, nameOf, printNotRead } from "./text/text.js";
 import { html, nothing } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./marks/desk.js").Desk} Desk */
@@ -41,6 +42,8 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
  * @property {() => void} start To the first place of all.
+ * @property {unknown} [reading] The panel of a document that is not read to its end.
+ * @property {unknown} [after] What can be done with a whole document.
  */
 
 /** A headline. One that holds a figure is not set in the display face, whose 1 looks
@@ -78,12 +81,24 @@ export function walk(desk, at, total) {
 }
 
 /** @param {Told} told */
-function ofNothing({ desk, total, start }) {
-  const { head, text, first } = verdict(desk.document);
-  const unjudged = desk.document.findings.could_not_be_judged;
+function ofNothing({ desk, total, start, reading, after }) {
   const seeAll = (/** @type {string} */ words) =>
     html`<button class="button plain" type="button" @click=${() => desk.list(true)}>
       ${words}</button>`;
+  const toFirst = html`<button class="button main" type="button" @click=${start}>
+    Start with the first ${hint(desk, "J")}</button>`;
+  // Nothing is said to have been found, or not, of a reading that has not ended:
+  // its panel says how it stands, and what was marked of it is under that.
+  if (reading) {
+    return html`${reading}${
+      total
+        ? html`<div class="head">${walk(desk, undefined, total)}</div>
+          <div class="acts">${toFirst}${seeAll("See them all")}</div>`
+        : nothing
+    }`;
+  }
+  const { head, text, first } = verdict(desk.document);
+  const unjudged = desk.document.findings.could_not_be_judged;
   return html`<div class="head">${headline(head)}${walk(desk, undefined, total)}</div>
     <p dir="auto">${marked(text)}${
       first && desk.letters
@@ -91,15 +106,12 @@ function ofNothing({ desk, total, start }) {
         : nothing
     }</p>
     ${
-      first
+      first || after || unjudged
         ? html`<div class="acts">
-          <button class="button main" type="button" @click=${start}>
-            Start with the first ${hint(desk, "J")}</button>
-          ${seeAll("See them all")}
+          ${first ? [toFirst, seeAll("See them all")] : unjudged ? seeAll("See what could not be judged") : nothing}
+          ${after ?? nothing}
         </div>`
-        : unjudged
-          ? html`<div class="acts">${seeAll("See what could not be judged")}</div>`
-          : nothing
+        : nothing
     }`;
 }
 
@@ -228,7 +240,11 @@ function ofMark(told, finding) {
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
 function saidOf({ desk, marksHere, touched }, { element, cell }) {
   if (touched) return `Changed by you. ${NOT_CHECKED}`;
-  if (element.status === "waiting") return "Not read yet.";
+  if (element.status === "waiting")
+    return live(desk.document.state)
+      ? "Not read yet."
+      : "The reading ended before this part was read.";
+  if (isPrint(element)) return printNotRead(element);
   if (element.status === "failed") return "This part could not be read.";
   if (element.whole_page)
     return "This page was read in one go, so where this stands on it is not known.";
@@ -248,15 +264,29 @@ function saidOf({ desk, marksHere, touched }, { element, cell }) {
 
 /** @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
 function ofElement(told, chosen) {
-  const { desk, total } = told;
+  const { desk, total, pictured } = told;
   const { element, page, cell } = chosen;
   const named = cell ? `, row ${cell.row}, column ${cell.column}` : "";
+  // What a part is, is known once it is read.
+  const waiting = element.status === "waiting";
+  const kind = waiting ? "Part" : nameOf(element);
+  // Of one that failed and has no mark, as while its document is read, the reason
+  // is said here; of one the reading ended before, where it stands is shown. What
+  // a person typed stands in the place of what was not read.
+  const failed = element.status === "failed" && !told.touched;
+  const unread = waiting && !live(desk.document.state);
   return html`<div class="head">
-      <h2>${fillsPage(element) ? "Page" : nameOf(element)}</h2>
+      ${failed ? sign("failed") : nothing}
+      <h2>${fillsPage(element) ? "Page" : kind}</h2>
       ${walk(desk, undefined, total)}
       <span class="quiet where">page ${page}${named}</span>
     </div>
-    <p class="quiet">${saidOf(told, chosen)}</p>
+    ${
+      failed && element.error && !isPrint(element)
+        ? html`<p class="reason" dir="auto">This part could not be read: ${markedUpTo(element.error, 500)}</p>`
+        : html`<p class="quiet">${saidOf(told, chosen)}</p>`
+    }
+    ${(failed || unread) && pictured && !element.whole_page ? peek(element.box, failed) : nothing}
     ${acts(told)}`;
 }
 

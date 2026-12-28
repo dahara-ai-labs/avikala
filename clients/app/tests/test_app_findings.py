@@ -868,38 +868,36 @@ def test_a_row_that_may_be_missing_is_said_only_above_a_row_that_is_there(
 
 
 @pytest.mark.parametrize(
-    "mark",
-    ["<sup>6</sup>", "<SUB>6</SUB>", "<s>6</s>", "<del >6</del>", "<strike>6</strike>"],
+    ("mark", "shown", "why"),
+    [
+        ("<sup>6</sup>", "10^6", "it is not summed because of raised digits"),
+        ("<SUB>6</SUB>", "10_6", "it is not summed because of raised digits"),
+        ("<s>6</s>", "10~~6~~", "a value could not be read as a number"),
+        ("<del >6</del>", "10~~6~~", "a value could not be read as a number"),
+        ("<strike>6</strike>", "10~~6~~", "a value could not be read as a number"),
+    ],
 )
-def test_a_table_with_raised_or_struck_text_is_not_judged(
-    tmp_path: Path, mark: str
+def test_a_total_over_raised_or_struck_text_is_said_not_to_be_judged(
+    tmp_path: Path, mark: str, shown: str, why: str
 ) -> None:
-    """A grid runs such text into the figure beside it, so that 10 to the sixth
-    reads 106 (issue #319): no figure of the table may be judged."""
+    """The grid says such text apart from the figure beside it, so that 10 to the
+    sixth does not read 106, and the total over it is not judged."""
     marked = _table(*_GOODS, ("Ink", f"10{mark}"), ("Total", "46.50"))
     sound = {**_table(*_GOODS, ("Total", "46.50")), "id": "p1-2", "reading_order": 2000}
 
     document, page = _findings(tmp_path, marked, sound)
 
-    # The result still says what was raised or struck.
-    assert mark in marked["text"]
     (block,) = page.elements[0].blocks
-    assert isinstance(block, SourceBlock)
+    assert isinstance(block, TableBlock)
+    assert shown in [cell.text for cell in block.table.cells]
     assert [(one.kind, one.element) for one in page.findings] == [
         ("could_not_be_judged", "p1-1"),
         ("does_not_add_up", "p1-2"),
     ]
-    assert page.findings[0].reason == (
-        "This table was not checked: it has raised, lowered or struck text, which "
-        "would be read as part of its figures."
-    )
+    assert page.findings[0].reason == f"This total could not be judged: {why}."
     assert page.findings[0].found is None
     (tables,) = [one for one in document.checks if one.id == "tables"]
-    assert (tables.state, tables.why) == (
-        "could_not_run",
-        "1 table has raised, lowered or struck text, so it was not checked. The "
-        "other tables were checked.",
-    )
+    assert (tables.state, tables.why) == ("done", None)
 
 
 def _amounts(total: int, pens: str = "1.00") -> list[tuple[str, str]]:
@@ -1016,8 +1014,8 @@ _WAYS: dict[str, tuple[dict[str, Any], set[int], set[int]]] = {
     ),
     "a table with raised text": (
         _of("table", "html", _html(907, "10<sup>6</sup>")),
-        set(),
         {907},
+        set(),
     ),
     "a page read whole": (
         _of("other", "markdown", f"# March\n\n{_md(901)}\n\n{_html(902)}")

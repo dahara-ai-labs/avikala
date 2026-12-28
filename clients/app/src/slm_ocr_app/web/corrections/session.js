@@ -20,10 +20,21 @@ export function session({ send, key, id, changed }) {
   const kept = saver({ send, key, id, changed: () => tell() });
   let made = history([]);
 
-  async function load() {
-    await kept.load();
-    made = history(kept.state.entries);
-    tell();
+  /** @type {Promise<void> | undefined} */
+  let loading;
+
+  // One at a time: a second would put aside what was done since the first.
+  function load() {
+    loading ??= kept
+      .load()
+      .then(() => {
+        made = history(kept.state.entries);
+        tell();
+      })
+      .finally(() => {
+        loading = undefined;
+      });
+    return loading;
   }
 
   return {
@@ -46,8 +57,16 @@ export function session({ send, key, id, changed }) {
       tell = changed;
       kept.use(key);
     },
-    /** See that what is kept is still of the reading these are of. */
-    check: () => kept.check(),
+    /** See that what is kept is still of the reading these are of; whether it was
+     * of another, and was loaded anew. */
+    async check() {
+      if (!(await kept.check())) return false;
+      made = history([]);
+      tell();
+      await load();
+      return true;
+    },
+    settled: () => kept.settled(),
     /** @param {Entry[]} next */
     change(next) {
       made.change(next);

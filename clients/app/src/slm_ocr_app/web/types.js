@@ -13,12 +13,17 @@
  * @typedef {object} DocumentError Why a document is failed.
  * @property {"document_too_large" | "unsupported_document_type"
  *   | "unreadable_document" | "too_many_pages" | "processing_failed"
- *   | "result_too_large" | "result_invalid" | "result_mismatch"} code
+ *   | "result_too_large" | "result_invalid" | "result_mismatch"
+ *   | "no_engine" | "engine_not_answering" | "engine_stopped"
+ *   | "engine_wrong_model" | "engine_not_started" | "layout_model_missing"} code
  * @property {string} message
+ * @property {string} [command] What to run in a terminal to put it right.
  *
  * @typedef {object} ReadBy
  * @property {string} recogniser
  * @property {"two-stage" | "single-stage"} shape
+ * @property {string} [engine_at] The host of the engine that read it, where that
+ *   is on this computer and the app did not start it.
  *
  * @typedef {object} DocumentPage
  * @property {number} number From 1.
@@ -26,6 +31,7 @@
  * @property {number} height
  * @property {"point" | "pixel"} unit
  * @property {"waiting" | "reading" | "done" | "failed"} state
+ * @property {true} [in_part] Of a `failed` page: some of it was read.
  *
  * @typedef {Record<FindingKind, number>} Counts
  *
@@ -42,9 +48,15 @@
  * @property {true} [made_up]
  * @property {DocumentState} state
  * @property {DocumentError} [error]
+ * @property {"person" | "app"} [stopped_by]
+ * @property {string} [sent_to] The host that pictures of its regions go to.
  * @property {number} revision
  * @property {number[]} changed
  * @property {ReadBy} [read_by]
+ * @property {boolean} [engine_starting] Being read, and the app's own engine is
+ *   not yet there.
+ * @property {number} [parts_not_read] Parts found and not read, as the reading
+ *   ended.
  * @property {DocumentPage[]} pages
  * @property {Counts} findings
  * @property {Check[]} checks
@@ -56,8 +68,11 @@
  * @property {true} [made_up]
  * @property {DocumentState} state
  * @property {DocumentError} [error]
+ * @property {"person" | "app"} [stopped_by]
  * @property {ReadBy} [read_by]
  * @property {number} pages
+ * @property {number} [pages_read] For a document read here.
+ * @property {number} [pages_in_part] Of those not read, the ones read in part.
  * @property {Counts} findings
  * @property {Check[]} checks
  * @property {{ changed: number, left: number }} [corrected] What a person has

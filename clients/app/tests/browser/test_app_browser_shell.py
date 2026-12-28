@@ -9,6 +9,9 @@ import pytest
 from playwright.sync_api import expect
 
 from browser.conftest import RESULTS, Open, Tab
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.engine import Local
+from slm_ocr.pipeline import models
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
@@ -96,10 +99,11 @@ def test_the_key_reaches_the_server_in_the_one_header_alone(open_tab: Open) -> N
 
 # Each thing the shell can say, with its headline.
 _STATES = {
-    "ready": "Engine ready.",
+    "ready": "Drop a document here.",
     "no-engine": "No engine yet.",
+    "starting": "The engine is starting.",
     "not-answering": "No answer.",
-    "remote": "Engine ready.",
+    "remote": "Drop a document here.",
     "no-key": "No key here.",
     "stopped": "Stopped.",
 }
@@ -113,7 +117,8 @@ _PANEL = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 27, 27)"}
 def test_a_state_shows_as_designed_in_both_themes(
     open_tab: Open, browser_name: str, state: str
 ) -> None:
-    with listening(503 if state == "not-answering" else 200) as engine:
+    status = {"starting": 503, "not-answering": 500}.get(state, 200)
+    with listening(status) as engine:
         address = EngineAddress(engine.url)
         if state == "no-engine":
             address = EngineAddress(nothing_listens())
@@ -208,6 +213,20 @@ def test_the_page_notices_an_engine_that_starts(open_tab: Open) -> None:
             expect(status).to_have_text(HERE)
 
 
+def test_the_page_goes_on_when_an_engine_has_loaded(open_tab: Open) -> None:
+    url = nothing_listens()
+    port = urlsplit(url).port
+    assert port
+    tab = open_tab()
+    heading = tab.page.get_by_role("heading", level=1)
+    with running(EngineAddress(url)) as app:
+        with listening(503, port=port):
+            _open(tab, app)
+            expect(heading).to_have_accessible_name("The engine is starting.")
+        with listening(200, port=port):
+            expect(heading).to_have_accessible_name("Drop a document here.")
+
+
 def test_the_theme_follows_the_system_until_it_is_switched(
     open_tab: Open, browser_name: str
 ) -> None:
@@ -252,21 +271,34 @@ def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
     assert "/fonts/atkinson-hyperlegible-next-latin-ext-400-normal.woff2" in files
 
 
-def test_the_command_to_start_an_engine_can_be_copied(
-    open_tab: Open, browser_name: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("profile", [local_engine.DEFAULT_PROFILE, "qwen3.5-4b"])
+def test_the_command_to_set_up_an_engine_can_be_copied(
+    profile: str,
+    open_tab: Open,
+    browser_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    """With what it downloads for whichever profile is the default."""
     if browser_name != "chromium":
         pytest.skip("only Chromium lets a test grant the clipboard")
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(local_engine, "physical_memory", lambda: 64 * 2**30)
+    monkeypatch.setattr(local_engine, "DEFAULT_PROFILE", profile)
+    monkeypatch.setenv(models.MODELS_DIR_VARIABLE, str(tmp_path / "models"))
+    local = Local()
+    size = sum(one.size for one, _ in local.installed(profile))
+    size += sum(one.size or 0 for one in local.layout_files)
     tab = open_tab()
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
     with running(EngineAddress(nothing_listens())) as app:
         _open(tab, app)
-        expect(tab.page.get_by_text("just mac-engine glm-ocr")).to_be_visible()
+        expect(tab.page.get_by_text("uv run slm-ocr setup", exact=True)).to_be_visible()
+        expect(tab.page.get_by_text(f"about {size / 1e9:.1f} GB")).to_be_visible()
         tab.page.get_by_role("button", name="Copy").click()
         expect(tab.page.get_by_role("button", name="Copied")).to_be_visible()
 
         copied = tab.page.evaluate("navigator.clipboard.readText()")
 
-    assert copied == "just mac-engine glm-ocr"
+    assert copied == "uv run slm-ocr setup"

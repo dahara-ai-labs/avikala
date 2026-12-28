@@ -22,11 +22,14 @@ _FLAG = (
 )
 
 # The command that installs from a package index, its flags, and then a name of
-# this project's: not an address or a path, which begin otherwise.
+# this project's: not an address or a path, which begin otherwise, and not a
+# name that says its address (`name[extra] @ git+…`), which is installed from
+# there.
 _BY_NAME = re.compile(
     r"\b(?:pipx?3?\s+(?:install|run)|uv\s+(?:tool\s+(?:install|run|upgrade)"
     r"|pip\s+install|add)|uvx)" + _FLAG + r"[\s=]+[\"']?"
     r"slm[-_]ocr(?:-(?:app|mcp|bench))?(?![\w/-])"
+    r"(?!(?:\[[\w,.-]+\])?\s*@\s*(?:git\+|https:|file:))"
 )
 
 
@@ -49,6 +52,8 @@ def lines_installing_by_name(text: str) -> list[str]:
         "pip3 install --upgrade slm-ocr",
         "pipx install slm-ocr-mcp",
         "uvx --from slm-ocr slm-ocr setup",
+        'uv tool install "slm-ocr-mcp[local]"',
+        'uv tool install "slm-ocr-mcp[local]==0.6.0"',
     ],
 )
 def test_an_install_by_name_is_seen(line: str) -> None:
@@ -60,6 +65,8 @@ def test_an_install_by_name_is_seen(line: str) -> None:
     [
         'uv tool install "git+https://github.com/o/slm-ocr-pipeline.git#subdirectory=core"',
         "uv tool install /path/to/slm-ocr-pipeline/clients/mcp",
+        'uv tool install "slm-ocr-mcp[local] @ git+https://github.com/o/r.git"',
+        'uv tool install --reinstall "slm-ocr @ git+https://github.com/o/r.git"',
         'uvx --from "git+https://github.com/o/slm-ocr-pipeline.git" slm-ocr setup',
         "uv tool uninstall slm-ocr",
         "uv run slm-ocr parse document.pdf",

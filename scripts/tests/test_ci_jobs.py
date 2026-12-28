@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -445,8 +446,20 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
         "contract-suite/src/slm_ocr_contract/__init__.py",
         "contract-suite/src/slm_ocr_contract/memory/__init__.py",
         "core/tests/onnx_runtime_off.py",
+        # The local mode's.
+        "core/src/slm_ocr/local/engine.py",
     } <= found
-    assert ci_jobs.affecting(sorted(found), "mcp") == sorted(found)
+    # But for the rest of the pipeline, which the local mode reads with: the job
+    # on macOS leaves that to the tool's job on Linux and Windows, which runs on
+    # every change.
+    pipeline = {
+        path
+        for path in found
+        if path.startswith("core/src/") and "/slm_ocr/local/" not in path
+    }
+    assert pipeline
+    expected = sorted(found - pipeline)
+    assert ci_jobs.affecting(sorted(found - pipeline), "mcp") == expected
 
 
 def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
@@ -1123,26 +1136,70 @@ def test_every_test_on_kind_runs_in_exactly_one_job() -> None:
     assert {test: runs[test] for test in every if runs[test] != 1} == {}
 
 
+# The app's job in parts that run side by side: the tests outside a browser once,
+# and the browser tests once for each browser. On a pull request the one browser
+# is Chromium; on main and by hand all three.
+_APP_PARTS = (
+    "${{ fromJSON(github.event_name == 'pull_request'"
+    ' && \'["outside","chromium"]\''
+    ' || \'["outside","chromium","webkit","firefox"]\') }}'
+)
+
+
 def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
     jobs = _jobs()
     app = jobs["app"]
     assert app["needs"] == "changes"
     assert app["if"] == _skip_condition("app")
     assert _skippable()["app"] == "app"
-    runs = [step.get("run", "") for step in app["steps"]]
-    assert "just check-app" in runs
-    assert "just test-app" in runs
-    # Chromium on a pull request; WebKit and Firefox on main and by hand too.
+    assert app["name"] == "app (${{ matrix.part }})"
+    assert app["strategy"]["fail-fast"] is False
+    assert app["strategy"]["matrix"] == {"part": _APP_PARTS}
+    # The part outside the browser still needs one, for the loopback step.
     assert app["env"]["SLM_OCR_APP_BROWSERS"] == (
-        "${{ github.event_name == 'pull_request' && 'chromium'"
-        " || 'chromium webkit firefox' }}"
+        "${{ matrix.part == 'outside' && 'chromium' || matrix.part }}"
     )
     # A browser that is not there fails the tests rather than skipping them.
     assert app["env"]["SLM_OCR_REQUIRE_BROWSERS"] == "1"
-    # The screenshots and traces are kept, also when a test fails.
+    when = {step["run"]: step.get("if") for step in app["steps"] if "run" in step}
+    assert when["just check-app"] == "matrix.part == 'outside'"
+    # The tests in a browser put axe-core into the page.
+    npm = "npm --prefix clients/app ci --ignore-scripts --no-audit --no-fund"
+    assert when[npm] == "matrix.part != 'outside'"
+    assert when["just test-app-outside"] == "matrix.part == 'outside'"
+    assert when["just test-app-browsers"] == "matrix.part != 'outside'"
+    # Whatever the tests before it did, once what it needs is there.
+    [loopback] = [condition for run, condition in when.items() if "loopback" in run]
+    assert loopback == (
+        "${{ !cancelled() && matrix.part == 'outside'"
+        " && steps.installed.outcome == 'success' }}"
+    )
+    # Each part's screenshots and traces are kept, also when a test fails.
     [kept] = [s for s in app["steps"] if "upload-artifact" in s.get("uses", "")]
     assert kept["if"] == "${{ !cancelled() }}"
     assert kept["with"]["path"] == "clients/app/test-results/"
+    assert kept["with"]["name"] == "app-screenshots-and-traces-${{ matrix.part }}"
+
+
+def test_the_parts_of_the_app_s_job_run_what_test_app_runs() -> None:
+    """A folder of tests that neither part names would run locally and never in
+    CI."""
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+
+    def body(recipe: str) -> str:
+        found = re.search(rf"^{recipe}\b.*:\n {{4}}(.*)$", justfile, re.MULTILINE)
+        assert found, recipe
+        return found[1]
+
+    whole = body("test-app")
+    assert whole == "uv run --locked pytest clients/app/tests --no-cov"
+    tests = "clients/app/tests"
+    assert body("test-app-outside") == (
+        f"uv run --locked pytest {tests} --ignore={tests}/browser --no-cov"
+    )
+    assert body("test-app-browsers") == (
+        f"uv run --locked pytest {tests}/browser --no-cov"
+    )
 
 
 @pytest.mark.parametrize(

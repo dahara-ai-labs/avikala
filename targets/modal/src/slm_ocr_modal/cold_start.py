@@ -177,10 +177,13 @@ class EnginePoints(Part):
             self,
             (
                 "request_sent",
-                *CONTAINER_POINTS,
+                # Without ``engine_ready``, which not every engine says before
+                # it answers: the file's own check orders that one.
+                *CONTAINER_POINTS[:-1],
                 "first_token_received",
                 "last_token_received",
             ),
+            ("request_sent", *CONTAINER_POINTS),
             # The client's own, which the container's between them would let
             # differ by the tolerance twice.
             ("request_sent", "first_token_received", "last_token_received"),
@@ -288,6 +291,15 @@ class EndToEndFacts(Facts):
 class EngineColdStart(Facts):
     kind: Literal["engine"]
     points: EnginePoints
+
+    @model_validator(mode="after")
+    def _answers_once_it_has_said_it_is_ready(self) -> Self:
+        # SGLang listens, and answers requests, while its warm-up runs, and its
+        # ``/health`` answers 503 until that has ended (v1.0.1,
+        # ``_wait_and_warmup`` in its HTTP server).
+        if not self.engine.name.startswith("sglang-"):
+            _in_order(self.points, ("engine_ready", "first_token_received"))
+        return self
 
 
 class EndToEndColdStart(EndToEndFacts):

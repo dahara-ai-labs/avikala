@@ -5,7 +5,7 @@
 
 [project]
 name = "slm-ocr-app"
-version = "0.6.0"
+version = "0.7.0"
 description = "A web app over the pipeline, for documents on this computer."
 license = "Apache-2.0"
 requires-python = "==3.12.*"

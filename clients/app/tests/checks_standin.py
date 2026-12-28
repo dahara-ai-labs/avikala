@@ -5,6 +5,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from slm_ocr_app.findings import Answer, Found, Subject
 
@@ -30,6 +31,23 @@ def long_names(subject: Subject) -> Answer:
 
 def raises(subject: Subject) -> Answer:
     raise ValueError("canary: a line of the document")
+
+
+def takes_a_while(subject: Subject) -> Answer:
+    """Says that it is at work by making a file in the temporary folder, of which
+    a check's process is told."""
+    (Path(os.environ["TMPDIR"]) / "check-started").touch()
+    time.sleep(3)
+    return Answer()
+
+
+def waits_to_be_let(subject: Subject) -> Answer:
+    """At work until there is a file ``check-go`` in the temporary folder."""
+    folder = Path(os.environ["TMPDIR"])
+    (folder / "check-started").touch()
+    while not (folder / "check-go").exists():
+        time.sleep(0.01)
+    return Answer()
 
 
 def hangs(subject: Subject) -> Answer:

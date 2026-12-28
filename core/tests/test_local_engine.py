@@ -241,6 +241,31 @@ def test_an_engine_that_is_never_ready_is_ended(
     assert_ended(pid_file)
 
 
+def test_a_start_that_is_cancelled_ends_the_engine_at_once_and_keeps_no_log(
+    local: Local, pid_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "never-ready")
+    cancelled = threading.Event()
+
+    def cancel_once_started() -> None:
+        while not (pid_file.exists() and pid_file.read_text()):
+            time.sleep(0.05)
+        cancelled.set()
+
+    threading.Thread(target=cancel_once_started, daemon=True).start()
+    began = time.monotonic()
+
+    with (
+        pytest.raises(engine.StartCancelledError),
+        engine.running(local, "glm-ocr", timeout=600, cancelled=cancelled),
+    ):
+        pass  # pragma: no cover - it is never ready
+
+    assert time.monotonic() - began < 30
+    assert_ended(pid_file)
+    assert not list(local.directory.glob("engine-*.log"))
+
+
 def test_an_engine_that_ignores_the_request_to_end_is_killed(
     local: Local, pid_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -435,9 +460,10 @@ def test_the_engine_is_kept_under_the_home_directory() -> None:
 
 
 def test_a_command_names_the_profile_only_where_it_is_not_the_default() -> None:
-    assert engine.with_options("slm-ocr setup", "glm-ocr") == "slm-ocr setup"
-    assert engine.with_options("slm-ocr setup", "qwen3.5-4b") == (
-        "slm-ocr setup --profile qwen3.5-4b"
+    default = engine.with_options("slm-ocr setup", "paddleocr-vl-1.8")
+    assert default == "slm-ocr setup"
+    assert engine.with_options("slm-ocr setup", "glm-ocr") == (
+        "slm-ocr setup --profile glm-ocr"
     )
 
 
@@ -446,9 +472,10 @@ def test_a_folder_is_quoted_as_the_systems_shell_reads_it(
 ) -> None:
     folder = Path("/a folder")
 
-    assert engine.with_options("x", "glm-ocr", folder) == ("x --models-dir '/a folder'")
+    default = engine.DEFAULT_PROFILE
+    assert engine.with_options("x", default, folder) == ("x --models-dir '/a folder'")
     monkeypatch.setattr("sys.platform", "win32")
-    assert engine.with_options("x", "glm-ocr", folder) == (f'x --models-dir "{folder}"')
+    assert engine.with_options("x", default, folder) == (f'x --models-dir "{folder}"')
 
 
 def test_a_supervisor_that_does_not_end_is_killed_with_the_engine(

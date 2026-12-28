@@ -40,9 +40,29 @@ export const TYPES = {
 export const kindOfType = (element) =>
   Object.hasOwn(TYPES, element.type) ? element.type : "other";
 
+/** Whether the part is print that layout detection found no part for: it was not
+ * read, it has no label, and its box is its own, not the page's.
+ * @param {Element} element */
+export const isPrint = (element) =>
+  element.status === "failed" &&
+  element.type === "other" &&
+  element.label === undefined &&
+  !element.whole_page &&
+  element.box.join() !== "0,0,1,1";
+
+/** What is said of such print. That one box stands around several places only the
+ * message tells; should its words change, what is said stays true.
+ * @param {Element} element */
+export const printNotRead = (element) =>
+  element.error?.includes("in several places")
+    ? "Print in several places here was not read."
+    : "Print here was not read.";
+
 /** What a part is called: a figure by its kind. @param {Element} element */
-export const nameOf = (element) =>
-  element.type === "figure" ? kindWord(element) : TYPES[kindOfType(element)];
+export const nameOf = (element) => {
+  if (element.type === "figure") return kindWord(element);
+  return isPrint(element) ? "Print" : TYPES[kindOfType(element)];
+};
 
 /** Whether the part holds a table drawn as a grid. @param {Element} element */
 export const hasTable = (element) =>
@@ -307,15 +327,16 @@ function blocks(drawing, only) {
  * @param {number} page
  * @param {boolean} pictured Whether the page's picture can be shown.
  * @param {number} [only] One of its blocks alone.
+ * @param {boolean} [live] Whether the document is still being read.
  */
-export function content(drawing, page, pictured, only) {
+export function content(drawing, page, pictured, only, live = false) {
   // A part that was not read says so itself, in its own words.
   const whole = drawing.marks.filter(
     (mark) =>
       mark.target.level === "part" &&
       !(drawing.element.status === "failed" && kindOf(mark.finding) === "failed"),
   );
-  const said = held(drawing, page, pictured, only);
+  const said = held(drawing, page, pictured, only, live);
   return whole.length ? [markNames(whole, drawing), said] : said;
 }
 
@@ -323,17 +344,22 @@ export function content(drawing, page, pictured, only) {
  * @param {Drawing} drawing
  * @param {number} page
  * @param {boolean} pictured
- * @param {number} [only]
+ * @param {number | undefined} only
+ * @param {boolean} live
  */
-function held(drawing, page, pictured, only) {
+function held(drawing, page, pictured, only, live) {
   const { element } = drawing;
+  // What a part is, is known once it is read: a waiting one shows no picture of
+  // its own, as it may turn out to be no figure.
+  if (element.status === "waiting") {
+    return live
+      ? html`<div class="unread" role="img" aria-label="Not read yet"></div>`
+      : html`<p class="ended">${icon("minus")} Not read: the reading ended before
+          this part.</p>`;
+  }
   const figure = element.type === "figure" ? figureView(element, page, pictured) : null;
   /** @param {unknown} said */
   const withPicture = (said) => (figure ? [said, figure] : said);
-  if (element.status === "waiting")
-    return withPicture(
-      html`<div class="unread" role="img" aria-label="Not read yet"></div>`,
-    );
   if (element.status === "failed") {
     const { editing, changes } = drawing;
     if (editing?.block === 1) return withPicture(area(editing));
@@ -343,9 +369,12 @@ function held(drawing, page, pictured, only) {
         html`<p class="why">This part was not read. What a person typed:</p>
         <div class="corrected" data-kind="corrected">${changed("", typed.now)}</div>`,
       );
+    const said = isPrint(element)
+      ? printNotRead(element)
+      : "This part could not be read.";
     return withPicture(
       html`<div class="part-failed field" data-kind="failed">${sign("failed")}
-      <span>This part could not be read. Look at it on the page.</span></div>`,
+      <span>${said} Look at it on the page.</span></div>`,
     );
   }
   // A figure's picture and what was not read of it, then its lettering.
@@ -391,6 +420,12 @@ function bulleted(element) {
  * @property {(at: number) => number | undefined} captioned The block whose caption
  *   is chosen.
  * @property {(at: number, block: number, from: "click" | "key") => void} chooseCaption
+ * @property {"waiting" | "reading" | "done" | "failed"} [state] The page's.
+ * @property {boolean} [live] Whether the document is still being read.
+ * @property {boolean} [inPart] Whether some of a page not read to its end was.
+ * @property {(at: number) => boolean} [fresh] Whether a part was read just now.
+ * @property {boolean} [stale] Whether what is held of the page is of before it
+ *   changed, and the newer is on its way.
  */
 
 /**
@@ -404,11 +439,16 @@ function bulleted(element) {
  * @param {Budget} spent
  */
 function part(page, at, element, choosing, spent) {
-  const type = kindOfType(element);
+  // What a part is, is known once it is read: until then only its place is.
+  const waiting = element.status === "waiting";
+  const type = waiting ? undefined : kindOfType(element);
   const changes = choosing.changes(element);
   const editing = choosing.editing(element);
   // What a person typed for a part that was not read stands in its place.
   const failed = element.status === "failed" && !changes?.blocks.has(1);
+  let name = `${waiting ? "Part" : nameOf(element)}, page ${page}`;
+  if (waiting)
+    name += choosing.live ? ", not read yet" : ", not read: the reading ended";
   const marks = choosing.marks(at);
   const found = marks.map((mark) => mark.finding);
   const kind = failed ? "failed" : worst(found);
@@ -422,10 +462,13 @@ function part(page, at, element, choosing, spent) {
   const several = element.blocks.length > 1;
   const classes = [
     "part",
-    type,
+    type ?? "",
     choosing.chosen(at) ? "chosen" : "",
     choosing.hovered(at) ? "hover" : "",
-    bulleted(element) ? "bulleted" : "",
+    !waiting && bulleted(element) ? "bulleted" : "",
+    // Of a reading, and so in no document that was opened with its result.
+    ...(waiting && !choosing.live ? ["not-reached"] : []),
+    ...(choosing.fresh?.(at) ? ["fresh"] : []),
   ].join(" ");
   const cell = choosing.cell(at);
   /** @type {Drawing} */
@@ -472,7 +515,7 @@ function part(page, at, element, choosing, spent) {
     }),
   };
   return html`<div class=${classes} role="group" tabindex=${choosing.stop === at ? "0" : "-1"}
-    aria-label=${[`${nameOf(element)}, page ${page}`, ...words].join(", ")}
+    aria-label=${[name, ...words].join(", ")}
     aria-current=${choosing.chosen(at) ? "true" : nothing}
     data-page=${page} data-at=${at} data-kind=${kind ?? nothing}
     @click=${(/** @type {Event} */ event) => {
@@ -495,7 +538,31 @@ function part(page, at, element, choosing, spent) {
       else choosing.choose(at, "key");
     }}
     @pointerenter=${() => choosing.hover(at)}
-    @pointerleave=${() => choosing.hover(null)}>${content(drawing, page, choosing.pictured)}</div>`;
+    @pointerleave=${() => choosing.hover(null)}>${content(drawing, page, choosing.pictured, undefined, choosing.live ?? false)}</div>`;
+}
+
+/**
+ * What is said of a page beside its number: what of it is not read, and why.
+ *
+ * @param {NonNullable<Choosing["state"]>} state The page's.
+ * @param {PageShape | undefined} data
+ * @param {boolean} inPart
+ */
+function readOf(state, data, inPart) {
+  const count = (/** @type {Element["status"]} */ status) =>
+    data?.elements.filter((element) => element.status === status).length ?? 0;
+  const failed = count("failed");
+  if (state === "waiting") return "waiting";
+  if (state === "reading") return "being read";
+  if (state === "done") return failed ? `${failed} not read` : "";
+  // The reading ended before the page was read to its end.
+  const found = count("waiting");
+  let told = inPart ? "partly read" : "not read";
+  if (found) {
+    const parts = found === 1 ? "part" : "parts";
+    told += `, ${found} ${parts} ${inPart ? "not read" : "found"}`;
+  }
+  return failed ? `${told}, ${failed} could not be read` : told;
 }
 
 /** The marks on no part of the page, each as a button: the page as a whole, and
@@ -532,13 +599,28 @@ function pageNames({ pageMarks, current, open }) {
  * @param {Choosing} choosing
  */
 export function pageText(number, total, data, choosing) {
+  const state = choosing.state ?? "done";
+  const notRead = readOf(state, data, choosing.inPart ?? false);
   const count = places(data?.findings ?? []).length;
   const look = count ? `${told(count)} to look at` : "";
+  // Of a page that was read to its end, what was marked says all of it.
+  const said =
+    state === "done" && look ? look : [notRead, look].filter(Boolean).join(", ");
   const folio = html`<h2 class="folio">
     <strong><span class="away">Page </span>${number}</strong>
-    <span class="quiet">${total > 1 ? `of ${total}${look ? ", " : ""}` : ""}${look}</span>
+    <span class="quiet">${total > 1 ? `of ${total}${said ? ", " : ""}` : ""}${said}</span>
   </h2>`;
-  if (!data) {
+  // A page that has not been looked at yet has nothing to show but its number.
+  // What was read of it before is shown until it is read again.
+  if (state === "waiting" && data && data.elements.length === 0) return folio;
+  if (state === "failed" && data && data.elements.length === 0) {
+    return html`${folio}
+      <p class="nothing">${icon("minus")} This page was not read.</p>`;
+  }
+  // Nothing is said to be missing from a page that is being read, or of which what
+  // is held is of before it changed.
+  const early = data?.elements.length === 0 && (state !== "done" || choosing.stale);
+  if (!data || early) {
     return html`${folio}
       ${
         choosing.away

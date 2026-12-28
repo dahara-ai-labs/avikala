@@ -14,13 +14,14 @@ import { alike } from "./model.js";
 
 /**
  * `unread` where the file kept cannot be had, so that nothing is saved over it;
+ * `none` where nothing is read of the document that could be corrected;
  * `conflict` where another window saved, until the person has said what to keep;
  * `stale` where the document was read again, so that these are of a reading that
  * is no longer shown.
  *
  * @typedef {object} State
  * @property {"loading" | "idle" | "saving" | "saved" | "failed" | "conflict" | "unread"
- *   | "stale"} status
+ *   | "none" | "stale"} status
  * @property {Entry[]} entries As they stand here, saved or not.
  * @property {Entry[]} base As they are kept, as far as is known.
  * @property {Entry[]} [theirs] What another window saved.
@@ -93,6 +94,12 @@ export function saver({ send, key, id, changed }) {
     return { status: answer.status, body };
   }
 
+  /** Whether the answer says that there is nothing to correct: the document is
+   * being read, or nothing of it was. @param {number} status
+   * @param {{ current?: unknown }} body */
+  const nothingThere = (status, body) =>
+    status === 204 || status === 404 || (status === 409 && !body.current);
+
   /** @param {CorrectionsFile} other */
   const sameReading = (other) =>
     other.document === file?.document && other.result === file?.result;
@@ -101,6 +108,8 @@ export function saver({ send, key, id, changed }) {
     now({ status: "loading", message: undefined });
     try {
       const { status, body } = await call();
+      if (nothingThere(status, body))
+        return now({ status: "none", message: undefined });
       if (status !== 200 || !Array.isArray(body.corrections))
         return now({
           status: "unread",
@@ -186,6 +195,8 @@ export function saver({ send, key, id, changed }) {
         return now({ status: "failed", message: SILENT, silent: true });
       }
       const { status, body } = answer;
+      if (nothingThere(status, body))
+        return now({ status: "stale", message: body.error ?? AGAIN });
       if (status === 409 && body.current) {
         if (!adopt(body.current, body.error)) return;
         continue;
@@ -223,17 +234,36 @@ export function saver({ send, key, id, changed }) {
     use(key) {
       token = key;
     },
-    /** Whether what is kept is still of the reading that was loaded. */
+    /** See that what is kept is still of the reading that was loaded. Where it
+     * is of another and nothing is unsaved here, the answer is true: it is to be
+     * loaded anew. */
     async check() {
-      if (!file) return;
+      const looked = file;
+      if (!looked) return false;
       try {
         const { status, body } = await call();
-        if (status === 200 && body.document && !sameReading(body))
-          now({ status: "stale", message: AGAIN });
+        // Another look has dealt with it meanwhile.
+        if (file !== looked) return false;
+        const another =
+          nothingThere(status, body) ||
+          (status === 200 && body.document && !sameReading(body));
+        if (!another) return false;
+        if (!state.unsaved) {
+          // Nothing of the reading that was is shown over this one, however the
+          // loading goes.
+          file = undefined;
+          doubtful = [];
+          now({ status: "loading", entries: [], base: [], message: undefined });
+          return true;
+        }
+        now({ status: "stale", message: AGAIN });
       } catch {
         // Said when something is next saved.
       }
+      return false;
     },
+    /** Once nothing is on its way: saved, or said why not. */
+    settled: () => going ?? Promise.resolve(),
     /** Keep these in place of what is kept. @param {Entry[]} entries */
     keep(entries) {
       now({

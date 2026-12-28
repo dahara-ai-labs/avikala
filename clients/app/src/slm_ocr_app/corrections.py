@@ -378,6 +378,10 @@ class Corrections:
             ) from None
         return found
 
+    def any_of(self, document: str) -> bool:
+        """Whether anything was changed in any reading of the document."""
+        return self._keep.holds(document, NAME)
+
     def stands(self, read: AsRead) -> int | None:
         """Which folder of the document's there is as a save is asked for."""
         return self._keep.stands(read.document)
@@ -718,14 +722,32 @@ def routes(
 ) -> list[Route]:
     one_at_a_time = asyncio.Lock()
 
-    async def as_read(request: Request) -> AsRead | None:
+    async def as_read(request: Request, asking: bool = False) -> AsRead | Response:
+        """What corrections of the document are of now, or why there is none."""
         source = sources.get(request.path_params["document"])
-        return None if source is None else await source.as_read()
+        if source is None:
+            return JSONResponse({"error": "there is no such thing here"}, 404)
+        read = await source.as_read()
+        if read is not None:
+            return read
+        listed = await source.listed()
+        if not asking and listed.state in ("opening", "waiting", "reading"):
+            # One who asks for what is kept is told that there is none yet, below.
+            said = "This document is being read, so nothing was saved."
+            return JSONResponse({"error": said}, 409)
+        if listed.state == "finished":
+            # What was read cannot be had just now: not that there is nothing.
+            said = "What was read cannot be had just now, so nothing was saved."
+            return JSONResponse({"error": said}, 503)
+        if asking and listed.pages and listed.state in ("stopped", "failed"):
+            # One that ended with nothing read.
+            return Response(status_code=204)
+        return JSONResponse({"error": "there is no such thing here"}, 404)
 
     async def found(request: Request) -> Response:
-        read = await as_read(request)
-        if read is None:
-            return JSONResponse({"error": "there is no such thing here"}, 404)
+        read = await as_read(request, asking=True)
+        if isinstance(read, Response):
+            return read
         try:
             return _answer(await asyncio.to_thread(corrections.kept, read))
         except RefusedError as refused:
@@ -733,8 +755,8 @@ def routes(
 
     async def save(request: Request) -> Response:
         read = await as_read(request)
-        if read is None:
-            return JSONResponse({"error": "there is no such thing here"}, 404)
+        if isinstance(read, Response):
+            return read
         # Before anything is waited for: the document may be deleted meanwhile.
         stood = corrections.stands(read)
         try:

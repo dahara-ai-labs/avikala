@@ -117,3 +117,48 @@ test("after both were kept, undo takes back only what was done here", async () =
   );
   assert.equal(kept.canUndo, false);
 });
+
+test("a second look while the first is loading wipes nothing done since", async () => {
+  const another = { ...FILE, result: `sha256:${"3".repeat(64)}` };
+  /** The requests that wait, each answered when the test says. */
+  const waiting = [];
+  const send = (_, init) =>
+    new Promise((done) => {
+      waiting.push({ init, done: (body) => done(answer(200, body)) });
+    });
+  const settle = () => new Promise((done) => setImmediate(done));
+  /** Answer every request there is that `which` picks. */
+  const answered = async (body, which = () => true) => {
+    for (const one of waiting.filter(which)) {
+      waiting.splice(waiting.indexOf(one), 1);
+      one.done(body);
+    }
+    await settle();
+  };
+  const kept = session({ send, key: "k", id: "d", changed: () => {} });
+  kept.load();
+  await answered(FILE);
+
+  // The pages of another reading arrive one by one, and each has a look.
+  kept.check();
+  kept.check();
+  const [first, second] = waiting.splice(0, 2);
+  first.done(another);
+  await settle();
+  // The first look found it and loads it, and the second is answered before
+  // that is done.
+  second.done(another);
+  await settle();
+  const [load, ...more] = waiting.splice(0);
+  load.done(another);
+  await settle();
+  kept.change(typed(kept.entries, 1, "a"));
+  for (const late of more) late.done(another);
+  await settle();
+  await answered({ revision: 2 });
+
+  assert.deepEqual(
+    kept.entries.map((entry) => entry.now),
+    ["a"],
+  );
+});

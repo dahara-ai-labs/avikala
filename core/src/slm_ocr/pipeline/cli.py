@@ -2,42 +2,64 @@
 
 ``parse`` turns a document into its result, a thin wrapper on ``Pipeline``
 (C16), ``setup`` fetches what ``parse`` needs on this computer, ``check`` checks
-the tables of a result, ``models fetch`` downloads the layout model's weights
-alone, and ``app`` opens the app of ``slm-ocr-app`` where that is installed
-(C309).
+the tables of a result, ``tables`` writes them as an Excel file or CSV files,
+``models fetch`` downloads the layout model's weights alone, and ``app`` opens
+the app of ``slm-ocr-app`` where that is installed (C309); where it is not,
+the help does not list it.
+
+With ``--figures`` it also saves each figure as a picture (``figure_files``),
+which the Markdown file then links. The result and the Markdown are written
+before the pictures, so that nothing that goes wrong with one costs the parse.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Given
 no engine's address, it starts the local engine (``slm_ocr.local``) and ends it
 when it is done. Its exit codes are 0 for a result with no failed element, 3 for
-one with some, 1 for a failed parse or a command that could not run, 2 for a
+one with some, or one of which a picture, their list or the links to them could
+not be saved, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 ``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
 3 with findings, 1 if it could not be made and 2 for a wrong command line.
-``models fetch`` exits with 0, 1 or 2.
+``tables`` and ``models fetch`` exit with 0, 1 or 2.
 """
 
 import argparse
 import asyncio
 import importlib
+import importlib.util
 import os
 import re
+import shutil
 import stat
 import sys
+import tempfile
+import unicodedata
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
 
 import httpx
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.local import engine, setup
 from slm_ocr.local.engine import Local, LocalEngineError
-from slm_ocr.pipeline import models
+from slm_ocr.pipeline import export_command, models
 from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
+from slm_ocr.pipeline.export import ExportError
+from slm_ocr.pipeline.figure_files import (
+    FiguresError,
+    FiguresListError,
+    check_figures_directory,
+    figure_links,
+    is_in_the_way,
+    save_figures,
+)
+from slm_ocr.pipeline.markdown import to_markdown
+from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
     HEADERS_VARIABLE,
@@ -49,7 +71,7 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_options,
 )
-from slm_ocr.pipeline.table_check import Answer, Report, check_result
+from slm_ocr.pipeline.table_check import Answer, Report, Why, check_result
 from slm_ocr.result import Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
@@ -61,10 +83,6 @@ __all__ = ["VARIABLES", "main"]
 
 # By ``Outcome``.
 _EXIT_CODES = {"succeeded": 0, "partial": 3, "failed": 1}
-
-# A local engine takes its time, and reads two requests at once.
-_LOCAL_TIMEOUT = "1800"
-_LOCAL_START_SECONDS = 600.0
 
 _GIVE_AN_ENGINE = (
     "give the address of an engine with --engine-url (or SLM_OCR_ENGINE_URL), "
@@ -132,8 +150,9 @@ def _parser(local: Local) -> argparse.ArgumentParser:
         "--concurrency and the two timeouts need not be given.",
         epilog="Each option but those naming the input and output files can be "
         "set by the variable in brackets; a flag wins over its variable. Exit "
-        "status: 0 succeeded, 3 partial (at least one element failed), 1 failed, "
-        "2 a wrong command line or variable, 130 stopped.",
+        "status: 0 succeeded, 3 partial (at least one element failed, or a "
+        "picture asked for was not saved), 1 failed, 2 a wrong command line or "
+        "variable, 130 stopped.",
         allow_abbrev=False,
     )
     _add_parse_arguments(parse)
@@ -176,13 +195,27 @@ def _parser(local: Local) -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_check)
 
-    # For the help alone: `main` hands the command's arguments to the app, which
-    # reads them itself.
-    commands.add_parser(
-        "app",
-        help="open the app in a browser, to read documents on this computer",
-        add_help=False,
+    tables = commands.add_parser(
+        "tables",
+        help="write the tables of a result as an Excel file or CSV files",
+        description="Write the tables of a result, with what the check finds in "
+        "them, as an Excel file, CSV files or both.",
+        epilog="Exit status: 0 written, whatever the findings, 1 it could not be "
+        "written, 2 a wrong command line.",
+        allow_abbrev=False,
     )
+    tables.add_argument("result", type=Path, help="a result, as parse writes it")
+    export_command.add_arguments(tables)
+    tables.set_defaults(run=_tables, parser=tables)
+    # For the help alone: `main` hands the command's arguments to the app, which
+    # reads them itself. An installation without the app, which runs from a
+    # checkout, does not list it.
+    if importlib.util.find_spec("slm_ocr_app") is not None:
+        commands.add_parser(
+            "app",
+            help="open the app in a browser, to read documents on this computer",
+            add_help=False,
+        )
 
     model_commands = commands.add_parser(
         "models", help="manage model weights", allow_abbrev=False
@@ -234,6 +267,15 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="also write the result's Markdown there",
     )
+    parse.add_argument(
+        "--figures",
+        type=Path,
+        metavar="DIR",
+        help="also save each figure as a picture there, which the Markdown file "
+        "then links; a new folder, or one that holds no figures. The exit status "
+        "is 3 if a picture or their list cannot be saved",
+    )
+    export_command.add_arguments(parse)
     for setting in SETTINGS:
         parse.add_argument(
             setting.flag,
@@ -264,21 +306,49 @@ def _fetch(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     return 0
 
 
-def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+def _saved_result(path: Path) -> Result | None:
+    """The result in the file at ``path``, or ``None`` with what is wrong said."""
     try:
-        result = Result.model_validate_json(arguments.result.read_bytes())
+        return Result.model_validate_json(path.read_bytes())
     except OSError as error:
         _say(f"slm-ocr: the result cannot be read: {error.strerror or 'an error'}")
-        return 1
     except ValidationError:
         # Its message would quote the file, which holds a document's text.
         _say("slm-ocr: the file is not a result of result.v1")
+    return None
+
+
+def _tables(
+    arguments: argparse.Namespace, transport: httpx.BaseTransport | None
+) -> int:
+    parser: argparse.ArgumentParser = arguments.parser
+    if arguments.tables is None and arguments.tables_csv is None:
+        parser.error("give --tables FILE.xlsx, --tables-csv FOLDER or both")
+    if why := export_command.cannot_write(arguments, parser):
+        _say(f"slm-ocr: {why}")
+        return 1
+    if (result := _saved_result(arguments.result)) is None:
+        return 1
+    try:
+        export_command.write(arguments, result, _say)
+    except (ExportError, OSError) as error:
+        _say(f"slm-ocr: {error}")
+        return 1
+    return 0
+
+
+def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
+    if (result := _saved_result(arguments.result)) is None:
         return 1
     report = check_result(result)
     _say_findings(report, unjudged=arguments.unjudged)
     listed = report
     if not arguments.unjudged:
-        judged = (t for t in report.totals if t.answer is not Answer.NOT_JUDGED)
+        judged = (
+            t
+            for t in report.totals
+            if t.answer is not Answer.NOT_JUDGED or t.why is Why.RAISED_DIGITS
+        )
         listed = report.model_copy(update={"totals": tuple(judged)})
     written = listed.model_dump_json(indent=2).encode() + b"\n"
     try:
@@ -299,14 +369,15 @@ def _say_findings(report: Report, *, unjudged: bool) -> None:
     for found in report.findings:
         _say(f"{_place(found.page, found.element_id)}: {found.message}")
     answers = [total.answer for total in report.totals]
-    if unjudged:
-        for total in report.totals:
-            if total.answer is Answer.NOT_JUDGED:
-                _say(
-                    f"{_place(total.page, total.element_id)}: the total in row "
-                    f"{total.row}, column {total.column} could not be judged: "
-                    f"{total.why_not}."
-                )
+    # What is not summed for raised digits is said whether asked for or not.
+    for total in report.totals:
+        said = unjudged or total.why is Why.RAISED_DIGITS
+        if said and total.answer is Answer.NOT_JUDGED:
+            _say(
+                f"{_place(total.page, total.element_id)}: the total in row "
+                f"{total.row}, column {total.column} could not be judged: "
+                f"{total.why_not}."
+            )
     _say(
         f"slm-ocr: tables checked: {report.tables}, not checked: "
         f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "
@@ -324,6 +395,8 @@ def _write_json(written: bytes, output: Path | None) -> None:
         # As bytes, so that it is UTF-8 whatever the locale says.
         sys.stdout.flush()
         sys.stdout.buffer.write(written)
+        # Out of the process now: what follows can take long, or end it.
+        sys.stdout.buffer.flush()
 
 
 def _setup(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
@@ -422,9 +495,27 @@ async def _parsed(
         return await pipeline.parse(document)
 
 
+def _name_one_file(first: Path, second: Path) -> bool:
+    """Whether writing at ``second`` would write over what is written at
+    ``first``. A device or a pipe holds nothing to write over."""
+    if first.exists() and second.exists():
+        return first.is_file() and first.samefile(second)
+    # Neither letter case nor the form of an accented letter is relied on, as
+    # some file systems ignore them.
+    spelled = [
+        unicodedata.normalize("NFC", os.path.realpath(path)).casefold()
+        for path in (first, second)
+    ]
+    return spelled[0] == spelled[1]
+
+
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     # An empty variable counts as not set.
     given = arguments.engine_url is not None or os.environ.get("SLM_OCR_ENGINE_URL")
+    # Before any work: a parse whose tables cannot be written is not started.
+    if why := export_command.cannot_write(arguments, arguments.parser):
+        _say(f"slm-ocr: {why}")
+        return 1
     try:
         if given:
             return _parse_with(arguments, _options(arguments))
@@ -432,6 +523,56 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     except KeyboardInterrupt:
         _say("slm-ocr: stopped")
         return 130
+
+
+def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
+    """Check the places to write to before the parse, which can take minutes. A
+    command line that would write one thing over another exits with status 2.
+    ``False``, with why said, for a folder that cannot take the pictures."""
+    error = arguments.parser.error
+    if (
+        arguments.output is not None
+        and arguments.markdown is not None
+        and _name_one_file(arguments.output, arguments.markdown)
+    ):
+        error("--output and --markdown name the same file")
+    written = (("--output", arguments.output), ("--markdown", arguments.markdown))
+    tables, folder = arguments.tables, arguments.tables_csv
+    # The tables are written last, over whatever stands where they go.
+    for flag, path in written:
+        if path is None:
+            continue
+        if tables is not None and _name_one_file(path, tables):
+            error(f"{flag} and --tables name the same file")
+        if folder is not None and export_command.is_in_the_way(path, folder):
+            error(
+                f"{flag}: it is the folder of --tables-csv, or a file that "
+                "--tables-csv writes"
+            )
+    if (
+        tables is not None
+        and folder is not None
+        and export_command.is_in_the_way(tables, folder)
+    ):
+        error("--tables: it is the folder of --tables-csv")
+    if arguments.figures is None:
+        return True
+    if options.config.shape == Shape.SINGLE_STAGE:
+        arguments.parser.error(
+            "--figures: a single-stage pipeline detects no layout, and so no figure"
+        )
+    for flag, path in (*written, ("--tables", tables)):
+        if path is not None and is_in_the_way(path, arguments.figures):
+            arguments.parser.error(
+                f"{flag}: it is the folder of --figures, or a file that "
+                "--figures writes"
+            )
+    try:
+        check_figures_directory(arguments.figures)
+    except (FiguresError, OSError) as error:
+        _say(f"slm-ocr: {error}")
+        return False
+    return True
 
 
 def _read(path: Path) -> bytes | int | None:
@@ -447,11 +588,18 @@ def _read(path: Path) -> bytes | int | None:
 
 def _parse_with(arguments: argparse.Namespace, options: Options) -> int:
     """A parse against the engine at the address that was given."""
+    if not _check_outputs(arguments, options):
+        return 1
     if (document := _read(arguments.file)) is None:
         return 1
     try:
         return _finish(arguments, options, _pipeline(), document)
-    except (_CannotParseError, models.ModelError, OSError) as error:
+    except (
+        _CannotParseError,
+        models.ModelError,
+        ExportError,
+        OSError,
+    ) as error:
         _say(f"slm-ocr: {error}")
         return 1
 
@@ -472,33 +620,55 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
             )
             # As the worker says it, which reads the same settings (C83).
             parser.error("--engine-url (or SLM_OCR_ENGINE_URL) is required")
-    name = (
-        arguments.profile or os.environ.get("SLM_OCR_PROFILE") or engine.DEFAULT_PROFILE
-    )
-    recogniser = local.pins.recognisers.get(name)
-    options = _options(
-        arguments,
-        {
-            "--engine-url": f"http://{engine.HOST}:{engine.PORT}",
-            "--model": recogniser.served_as if recogniser else name,
-            "--profile": name,
-            "--concurrency": str(engine.SLOTS),
-            "--read-timeout": _LOCAL_TIMEOUT,
-            "--overall-timeout": _LOCAL_TIMEOUT,
-        },
-    )
-    if recogniser is None:
+    named = arguments.profile or os.environ.get("SLM_OCR_PROFILE")
+    name = named or engine.DEFAULT_PROFILE
+    options = _options(arguments, engine.parse_flags(local, name))
+    if name not in local.pins.recognisers:
         parser.error(
             f"the local engine reads with {', '.join(local.pins.recognisers)}; "
             "for another profile, give --engine-url"
         )
+    if (
+        not named
+        and options.config.shape == Shape.SINGLE_STAGE
+        and not load_profile(name).reads_whole_pages
+    ):
+        whole = " or ".join(
+            f"--profile {each}"
+            for each in local.pins.recognisers
+            if load_profile(each).reads_whole_pages
+        )
+        parser.error(
+            f"a single-stage parse needs {whole}: the default recogniser, {name}, "
+            "has no prompt for a whole page"
+        )
     return name, options
+
+
+def _set_up_instead(local: Local, default: str) -> str:
+    """What to say where the files of ``default`` are not there and another
+    recogniser's are, as after an update from a version with another default."""
+    others: list[str] = []
+    for name in local.pins.recognisers:
+        # A folder that cannot be read says nothing of what is in it.
+        with suppress(OSError):
+            if name != default and all(
+                path.is_file() and path.stat().st_size == pinned.size
+                for pinned, path in local.installed(name)
+            ):
+                others.append(name)
+    if not others:
+        return ""
+    named = " or ".join(f"--profile {name}" for name in others)
+    return f" To read with what is set up here, add {named}."
 
 
 def _parse_locally(arguments: argparse.Namespace) -> int:
     """A parse with the local engine, started for it and ended after it."""
     local: Local = arguments.local
     name, options = _local_options(arguments)
+    if not _check_outputs(arguments, options):
+        return 1
     if (reason := engine.unsupported(local, name)) is not None:
         _say(f"slm-ocr: no engine was given, and {reason}: {_GIVE_AN_ENGINE}")
         return 1
@@ -508,7 +678,9 @@ def _parse_locally(arguments: argparse.Namespace) -> int:
         setup_command = engine.with_options(
             "slm-ocr setup", name, options.config.models_dir
         )
-        _say(f"slm-ocr: {error}. Run `{setup_command}`, or {_GIVE_AN_ENGINE}.")
+        named = arguments.profile or os.environ.get("SLM_OCR_PROFILE")
+        instead = "" if named else _set_up_instead(local, name)
+        _say(f"slm-ocr: {error}. Run `{setup_command}`, or {_GIVE_AN_ENGINE}.{instead}")
         return 1
     try:
         if options.config.shape == Shape.TWO_STAGE:  # Before the engine is loaded.
@@ -522,7 +694,13 @@ def _parse_locally(arguments: argparse.Namespace) -> int:
             return _finish(arguments, options, pipeline, document)
         _say(f"slm-ocr: starting the local engine with {name}")
         return _with_local_engine(arguments, options, pipeline, document, name)
-    except (_CannotParseError, LocalEngineError, models.ModelError, OSError) as error:
+    except (
+        _CannotParseError,
+        LocalEngineError,
+        models.ModelError,
+        ExportError,
+        OSError,
+    ) as error:
         _say(f"slm-ocr: {error}")
         return 1
 
@@ -537,14 +715,10 @@ def _with_local_engine(
     with engine.running(
         arguments.local,
         name,
-        timeout=options.wait_ready or _LOCAL_START_SECONDS,
+        timeout=options.wait_ready or engine.START_SECONDS,
         max_tokens=options.config.recognition.max_tokens,
     ) as running:
-        headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
-        at = {"base_url": running.url, "headers": headers}
-        config = options.config.model_copy(
-            update={"engine": options.config.engine.model_copy(update=at)}
-        )
+        config = engine.connected(options.config, running)
         # It is ready, so there is nothing to wait for.
         options = replace(options, config=config, wait_ready=None)
         outcome = asyncio.run(_parsed(pipeline, options, document))
@@ -555,10 +729,10 @@ def _with_local_engine(
             )
         running.failed = bool(outcome.report.failures)
     # The engine has ended, so a result that cannot be written leaves no log.
-    _write(arguments, options, outcome)
+    complete = _write(arguments, options, document, outcome)
     if running.failed:
         _say(f"slm-ocr: what the local engine wrote is in {running.log}")
-    return _EXIT_CODES[outcome.outcome]
+    return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
 
 def _finish(
@@ -568,25 +742,112 @@ def _finish(
     document: bytes | int,
 ) -> int:
     outcome = asyncio.run(_parsed(pipeline, options, document))
-    _write(arguments, options, outcome)
-    return _EXIT_CODES[outcome.outcome]
+    complete = _write(arguments, options, document, outcome)
+    return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
 
 def _write(
-    arguments: argparse.Namespace, options: Options, outcome: "ParseOutcome"
-) -> None:
-    """Write what was asked for of ``outcome``: the report, and the result and
-    its Markdown, or for a failed parse, which has no result, the error."""
+    arguments: argparse.Namespace,
+    options: Options,
+    document: bytes | int,
+    outcome: "ParseOutcome",
+) -> bool:
+    """Write what was asked for of ``outcome``: the report, and the result, its
+    Markdown, its pictures and its tables, or for a failed parse, which has no
+    result, the error. Whether every picture asked for was saved."""
     if options.report:
         _say(outcome.report.model_dump_json())
     if outcome.error is not None:
         _say(f"slm-ocr: {outcome.error.code}: {outcome.error.message}")
     if outcome.result is None:
-        return
-    if arguments.markdown is not None:
-        arguments.markdown.write_bytes(outcome.result.markdown.encode())
-    written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
-    _write_json(written, arguments.output)
+        return True
+    result = outcome.result
+    written = result.model_dump_json(indent=2).encode() + b"\n"
+    complete = True
+    if arguments.figures is None or not isinstance(document, bytes):
+        if arguments.markdown is not None:
+            arguments.markdown.write_bytes(result.markdown.encode())
+        _write_json(written, arguments.output)
+    else:
+        # The result and the text first, so that no picture can cost them. The
+        # folder before both, which may be in it; if it cannot be made, saving
+        # says why.
+        with suppress(OSError):
+            arguments.figures.mkdir(parents=True, exist_ok=True)
+        _write_json(written, arguments.output)
+        if arguments.markdown is not None:
+            arguments.markdown.write_bytes(result.markdown.encode())
+        complete = _save_figures(arguments, options, document, result)
+    # Last, so that tables that cannot be written leave the result.
+    export_command.write(arguments, result, _say)
+    return complete
+
+
+def _save_figures(
+    arguments: argparse.Namespace, options: Options, document: bytes, result: Result
+) -> bool:
+    """Save the pictures, and put the links to them into the Markdown file.
+    Whether all of that was done; what was not is said."""
+    complete = True
+    try:
+        figures = save_figures(
+            document, result, arguments.figures, options.config.documents
+        )
+    except FiguresListError as error:
+        _say(f"slm-ocr: {error}")
+        figures, complete = error.figures, False
+    except (FiguresError, DocumentError, OSError) as error:
+        _say(f"slm-ocr: the pictures were not saved: {error}")
+        return False
+    except (MemoryError, ValueError) as error:
+        # Its message could quote the document.
+        _say(f"slm-ocr: the pictures were not saved: {type(error).__name__}")
+        return False
+    for one in figures.not_saved:
+        _say(
+            f"slm-ocr: the picture of element {one.element_id} was not saved: "
+            f"{one.reason}"
+        )
+    complete = complete and not figures.not_saved
+    markdown = arguments.markdown
+    if markdown is None or not figures.figures:
+        return complete
+    no_links = "slm-ocr: the Markdown file has no links to the pictures"
+    if not _is_a_file(markdown):
+        _say(f"{no_links}: it is not a file")
+        return complete
+    try:
+        links = figure_links(figures, arguments.figures, markdown)
+        _replace(markdown, to_markdown(result.elements, links).encode())
+    except OSError as error:
+        _say(f"{no_links}: {error.strerror or 'an error'}")
+        return False
+    return complete
+
+
+def _is_a_file(path: Path) -> bool:
+    """Whether ``path`` is a file that can be written again: not a pipe or a
+    device, nor standard output by its name under ``/dev``."""
+    real = os.path.realpath(path)
+    named = (os.path.abspath(path), real)  # noqa: PTH100 - the name itself
+    return os.path.isfile(real) and not any(  # noqa: PTH113 - of the real path
+        name.startswith(("/dev/", "/proc/")) for name in named
+    )
+
+
+def _replace(path: Path, data: bytes) -> None:
+    """``data`` in the file at ``path``, which keeps what it held if ``data``
+    cannot be written whole."""
+    real = Path(os.path.realpath(path))
+    handle, name = tempfile.mkstemp(dir=real.parent, prefix=".slm-ocr-")
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        shutil.copymode(real, temporary)
+        temporary.replace(real)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _app(arguments: Sequence[str]) -> int:

@@ -2,6 +2,7 @@
 key of a start is in no log, address bar or process list (C313)."""
 
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -301,7 +302,9 @@ def test_a_flag_wins_over_the_variable(tmp_path: Path) -> None:
         ([], {"SLM_OCR_ENGINE_HEADERS": "canary-without-a-colon"}),
         (["--engine-header", "Authorization: canary"], {}),
         (["--no-open=canary"], {}),
-        (["canary"], {}),
+        ([], {"SLM_OCR_CONCURRENCY": "canary"}),
+        (["--concurrency", "canary"], {}),
+        (["--profile", "canary"], {}),
     ],
 )
 def test_a_wrong_setting_is_said_and_nothing_typed_is_repeated(
@@ -320,6 +323,12 @@ def test_the_help_is_the_app_s(tmp_path: Path) -> None:
     assert ran.returncode == 0
     assert "--remote-engine" in ran.stdout
     assert ran.stdout.startswith("usage: slm-ocr app")
+    assert "SLM_OCR_ENGINE_URL" in ran.stdout
+    assert "{" + "ENGINE" not in ran.stdout
+    for option in ("--forget", "--profile", "--model", "--concurrency"):
+        assert option in ran.stdout
+    # The engine's headers are no option: a command line can be read by others.
+    assert "--engine-header" not in ran.stdout
 
 
 def test_it_runs_with_onnx_runtime_s_telemetry_off(
@@ -381,12 +390,13 @@ def test_the_headers_go_only_to_an_engine_that_was_named(
     monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Secret: canary-header")
 
     with listening(200) as engine:
-        monkeypatch.setattr(cli, "DEFAULT_URL", engine.url)
+        monkeypatch.setattr("slm_ocr_app.engine.DEFAULT_URL", engine.url)
         assert cli.main([]) == 0
 
     assert statuses == [200]
-    [(_, headers)] = engine.asked
-    assert "modal-secret" not in headers
+    assert engine.asked
+    for _, headers in engine.asked:
+        assert "modal-secret" not in headers
     said = capsys.readouterr()
     [notice] = [
         line for line in said.err.splitlines() if "SLM_OCR_ENGINE_HEADERS" in line
@@ -560,20 +570,44 @@ def test_why_a_document_is_not_opened_is_said_in_the_terminal(tmp_path: Path) ->
     assert "slm-ocr app: not opened: The result describes 2 pages" in written
 
 
-@pytest.mark.parametrize(
-    ("arguments", "said"),
-    [
-        (["document.pdf"], "--result"),
-        (["--result", "result.json"], "DOCUMENT"),
-    ],
-)
-def test_a_document_and_a_result_go_together(
-    tmp_path: Path, arguments: list[str], said: str
-) -> None:
-    ran = _run(tmp_path, *arguments)
+def test_a_result_needs_the_document_it_was_read_from(tmp_path: Path) -> None:
+    ran = _run(tmp_path, "--result", "result.json")
 
     assert ran.returncode == 2
-    assert said in ran.stderr
+    assert "DOCUMENT" in ran.stderr
+
+
+def test_a_document_to_read_that_is_not_there_stops_it(tmp_path: Path) -> None:
+    ran = _run(tmp_path, str(tmp_path / "canary.pdf"))
+
+    assert ran.returncode == 1
+    assert ran.stderr.startswith("slm-ocr app: the document cannot be opened: ")
+    assert "canary" not in ran.stdout + ran.stderr
+
+
+def test_a_document_given_is_opened_at_once_in_the_browser(tmp_path: Path) -> None:
+    document = tmp_path / "given.pdf"
+    document.write_bytes(plain_pages(1))
+    hashed = hashlib.sha256(document.read_bytes()).hexdigest()
+    kept = tmp_path / "kept"
+
+    environment = {"SLM_OCR_APP_DIR": str(kept)}
+    with started(tmp_path, str(document), environment=environment) as app:
+        [address] = opened_with(tmp_path)
+        text = Path(url2pathname(urlsplit(address).path)).read_text(encoding="utf-8")
+        token = token_in(Path(url2pathname(urlsplit(address).path)))
+        until = time.monotonic() + 30
+        found = get(app.port, f"/api/documents/{hashed}", token)
+        while found.json()["state"] == "opening":
+            assert time.monotonic() < until, found.json()
+            time.sleep(0.05)
+            found = get(app.port, f"/api/documents/{hashed}", token)
+        app.end()
+
+    assert f"&amp;doc={hashed}" in text
+    assert found.status_code == 200
+    assert found.json()["name"] == "given.pdf"
+    assert (kept / hashed / "document").read_bytes() == document.read_bytes()
 
 
 @pytest.mark.parametrize("missing", ["document", "result"])

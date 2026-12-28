@@ -284,7 +284,8 @@ def test_a_date_of_a_first_column_stays_on_one_line_on_a_phone(
     with running() as app:
         page = open_document(tab, app, "statement")
         page.set_viewport_size({"width": 390, "height": 844})
-        expect(page.locator("table.grid").first).to_be_visible()
+        # Page 1's, which is measured: a later page may be drawn before it.
+        expect(page.locator('.page[data-page="1"] table.grid').first).to_be_visible()
         page.evaluate("document.fonts.ready")
         page.wait_for_timeout(300)
 

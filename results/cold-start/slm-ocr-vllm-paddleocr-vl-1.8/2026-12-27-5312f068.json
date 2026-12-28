@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "id": "5312f068",
+  "commit": "febcb41bde2da204439b5e6456f8cea17ef1bc7f",
+  "command": "just modal-session vllm-paddleocr-vl-1.8 --limit 60",
+  "app": "slm-ocr-vllm-paddleocr-vl-1.8",
+  "engine": {
+    "name": "vllm-paddleocr-vl-1.8",
+    "version": "0.36.0"
+  },
+  "images": {
+    "engine": "sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2"
+  },
+  "gpu": "L4 (requested; not read in the container)",
+  "client": {
+    "architecture": "arm64",
+    "processor": "Apple M6",
+    "operating_system": "macOS 27.3.1"
+  },
+  "compile_cache": "filled",
+  "kind": "engine",
+  "points": {
+    "request_sent": "2026-12-27T20:44:58.205624Z",
+    "container_started": "2026-12-27T20:45:04.048549Z",
+    "engine_process_started": "2026-12-27T20:45:04.140761Z",
+    "weights_loaded": "2026-12-27T20:45:50.375324Z",
+    "engine_ready": "2026-12-27T20:46:30.326984Z",
+    "first_token_received": "2026-12-27T20:46:30.605729Z",
+    "last_token_received": "2026-12-27T20:46:32.112367Z"
+  }
+}

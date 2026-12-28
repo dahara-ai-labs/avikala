@@ -263,3 +263,86 @@ test("what could not be loaded is loaded again, and then with the new key", asyn
   assert.equal(kept.state.status, "saved");
   assert.equal(server.sent.at(-1).init.headers.Authorization, "Bearer another");
 });
+
+test("a document of which nothing is read has nothing to correct, and no alarm", async () => {
+  for (const status of [404, 409]) {
+    const server = served(answer(status, { error: "Nothing to correct." }));
+    const kept = made(server);
+    await kept.load();
+
+    assert.equal(kept.state.status, "none");
+    await kept.keep([entry("a")]);
+    assert.equal(server.sent.length, 1, "nothing is sent over what is not known");
+  }
+});
+
+test("a save refused because the document is being read anew is not tried again", async () => {
+  for (const status of [404, 409]) {
+    const server = served(
+      answer(200, FILE),
+      answer(status, { error: "This document is being read, so nothing was saved." }),
+    );
+    const kept = made(server);
+    await kept.load();
+    await kept.keep([entry("a")]);
+
+    assert.equal(kept.state.status, "stale");
+    assert.match(kept.state.message, /is being read/);
+    assert.equal(kept.state.unsaved, true);
+    await kept.retry();
+    assert.equal(server.sent.length, 2);
+  }
+});
+
+test("a reading that is another is said where something is unsaved, else taken up", async () => {
+  const other = { ...FILE, result: `sha256:${"3".repeat(64)}` };
+  const clean = served(answer(200, FILE), answer(200, other));
+  const first = made(clean);
+  await first.load();
+  assert.equal(await first.check(), true, "to be loaded anew");
+  assert.equal(first.state.status, "loading");
+  assert.deepEqual(first.state.entries, []);
+
+  const dirty = served(
+    answer(200, FILE),
+    answer(507, { error: "Full." }),
+    answer(200, other),
+  );
+  const second = made(dirty);
+  await second.load();
+  await second.keep([entry("a")]);
+  assert.equal(await second.check(), false);
+  assert.equal(second.state.status, "stale");
+  assert.match(second.state.message, /read again/);
+});
+
+test("what is on its way can be waited for", async () => {
+  let release;
+  const held = new Promise((done) => {
+    release = done;
+  });
+  const server = served(answer(200, FILE), () =>
+    held.then(() => answer(200, { revision: 2 })),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.settled();
+  kept.keep([entry("a")]);
+  let settled = false;
+  const waited = kept.settled().then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  release();
+  await waited;
+  assert.equal(kept.state.unsaved, false);
+});
+
+test("an answer with nothing in it says that there is nothing to correct", async () => {
+  const server = served(new Response(null, { status: 204 }));
+  const kept = made(server);
+  await kept.load();
+
+  assert.equal(kept.state.status, "none");
+});

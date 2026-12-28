@@ -119,12 +119,17 @@ def ready(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs POSIX")
 @pytest.mark.parametrize(
-    ("engine", "model"),
-    [("vllm-glm-ocr", "zai-org/GLM-OCR"), ("simulator", "test/recogniser")],
+    ("engine", "model", "profile"),
+    [
+        ("vllm-paddleocr-vl-1.8", "PaddlePaddle/PaddleOCR-VL-1.8", "paddleocr-vl-1.8"),
+        ("vllm-glm-ocr", "zai-org/GLM-OCR", "glm-ocr"),
+        ("simulator", "test/recogniser", "glm-ocr"),
+    ],
 )
 def test_the_parse_is_pointed_at_the_engine_s_url_and_recogniser(
     engine: str,
     model: str,
+    profile: str,
     dictionary: FakeDict,
     parse_program: Path,
     logs: StringIO,
@@ -144,7 +149,7 @@ def test_the_parse_is_pointed_at_the_engine_s_url_and_recogniser(
     given = json.loads(parse_program.read_text())
     assert given["SLM_OCR_ENGINE_URL"] == ENGINE_URL
     assert given["SLM_OCR_MODEL"] == model
-    assert given["SLM_OCR_PROFILE"] == "glm-ocr"
+    assert given["SLM_OCR_PROFILE"] == profile
     assert given["SLM_OCR_ENGINE_HEADERS"] == SECRET
     assert asked == [ENGINE_URL]
     assert logs.getvalue()

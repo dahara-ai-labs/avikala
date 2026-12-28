@@ -73,11 +73,15 @@ async def parse_job(
     try:
         options = Options.from_env(environ)
         simulator = options.engine == SIMULATOR
-        spec = engines.VLLM_GLM_OCR
+        if simulator:
+            model, profile = SIMULATOR_MODEL, SIMULATOR_PROFILE
+        else:
+            spec = engines.ENGINES[options.engine]
+            model, profile = spec.weights.repository, spec.profile
         environment = dict(environ) | {
             "SLM_OCR_ENGINE_URL": await engine_url() or "",
-            "SLM_OCR_MODEL": SIMULATOR_MODEL if simulator else spec.weights.repository,
-            "SLM_OCR_PROFILE": SIMULATOR_PROFILE if simulator else spec.profile,
+            "SLM_OCR_MODEL": model,
+            "SLM_OCR_PROFILE": profile,
         }
         store = Store(jobs_dictionary(options.jobs_dict))
         async with parse_body(

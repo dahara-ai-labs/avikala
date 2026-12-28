@@ -338,12 +338,14 @@ def keys_of(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
             yield prefix + name
 
 
-# The pipeline acts on this one, not the recogniser: ``test_pipeline_pictures``.
-READ_BY_THE_PIPELINE = "unread_labels"
+# What acts on these is not the recogniser: the pipeline, on the first
+# (``test_pipeline_pictures``), and the command, on the second
+# (``test_local_parse``).
+READ_ELSEWHERE = ["unread_labels", "reads_whole_pages"]
 
 
 def test_every_key_of_a_profile_has_a_case() -> None:
-    assert sorted(keys_of(RecogniserProfile)) == sorted([*CASES, READ_BY_THE_PIPELINE])
+    assert sorted(keys_of(RecogniserProfile)) == sorted([*CASES, *READ_ELSEWHERE])
 
 
 @pytest.mark.parametrize("key", list(CASES))

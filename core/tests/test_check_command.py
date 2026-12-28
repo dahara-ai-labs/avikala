@@ -141,3 +141,23 @@ def test_an_output_that_cannot_be_written_exits_1(
 
     assert code == 1
     assert capsys.readouterr().err.startswith("slm-ocr: ")
+
+
+def test_a_column_not_summed_for_raised_digits_is_said_without_being_asked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    table = (
+        "<table><tr><td>a</td><td>80.00<sup>1</sup></td></tr>"
+        "<tr><td>b</td><td>10.00</td></tr>"
+        "<tr><td>Total</td><td>90.00</td></tr></table>"
+    )
+
+    assert cli.main(["check", str(result_file(tmp_path, table))]) == 0
+    said = capsys.readouterr()
+
+    [total] = json.loads(said.out)["totals"]
+    assert total["why"] == "raised_digits"
+    assert said.err.splitlines()[0] == (
+        "page 1, element p1-1: the total in row 3, column 2 could not be judged: "
+        "it is not summed because of raised digits."
+    )

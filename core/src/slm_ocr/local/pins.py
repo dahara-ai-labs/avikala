@@ -58,6 +58,7 @@ class Pins:
 ENGINE_BUILD = "b13681"
 
 _GLM_REVISION = "65a42de1148dbed2297e922b5dbc7d9b70c36578"
+_PADDLEOCR_VL_REVISION = "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2"
 _QWEN_REVISION = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
 
 
@@ -97,6 +98,28 @@ PINS = Pins(
                 "9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f",
             ),
             licence="MIT",
+            memory_gib=8,
+        ),
+        # The publisher's own conversion, at BF16.
+        "paddleocr-vl-1.8": Recogniser(
+            served_as="PaddlePaddle/PaddleOCR-VL-1.8",
+            directory="PaddleOCR-VL-1.8-GGUF",
+            revision=_PADDLEOCR_VL_REVISION,
+            weights=_weight(
+                "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+                _PADDLEOCR_VL_REVISION,
+                "PaddleOCR-VL-1.8-GGUF.gguf",
+                935_768_736,
+                "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+            ),
+            projector=_weight(
+                "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+                _PADDLEOCR_VL_REVISION,
+                "PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
+                881_770_560,
+                "7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567",
+            ),
+            licence="Apache-2.0",
             memory_gib=8,
         ),
         "qwen3.5-4b": Recogniser(

@@ -1,8 +1,9 @@
 // Rules B and C of correcting (14.8), held against a record of their own. Two
 // windows drive the real controller in random order: they change cells and a
 // text, add, change and take out rows, answer marks, undo and redo, keep both or
-// take the other's, try again, and leave the document and come back. The server
-// refuses, fails, loses its answers and answers late and out of order.
+// take the other's, try again, leave the document and come back, have it read
+// again and delete it. The server refuses, fails, loses its answers and answers
+// late and out of order; a reading gives another result, or the same one.
 //
 // The record is kept apart from the app: what each window should hold follows
 // from what its person did, worked out here and nowhere else. It is compared with
@@ -22,6 +23,9 @@ globalThis.document = /** @type {Document} */ (
 );
 const { correcting } = await import(
   "../../src/slm_ocr_app/web/corrections/controller.js"
+);
+const { forget, forgetAllBut, noteOf, notSaved } = await import(
+  "../../src/slm_ocr_app/web/corrections/held.js"
 );
 const { placeIn } = await import("../../src/slm_ocr_app/web/table/grid.js");
 const { listedWords, verdict } = await import("../../src/slm_ocr_app/web/state.js");
@@ -177,10 +181,16 @@ const changes = (view) => [...view.keys()].some((key) => !key.startsWith("look")
 
 // --- The server, which holds what is sent to the document as the app's does ---
 
-const HASHES = {
-  document: `sha256:${"1".repeat(64)}`,
-  result: `sha256:${"2".repeat(64)}`,
-};
+const DOCUMENT_HASH = `sha256:${"1".repeat(64)}`;
+/** The hash of the result of a reading. */
+const resultOf = (reading) => `sha256:${String(reading).padStart(64, "0")}`;
+const kept = (result) => ({
+  schema_version: "1.0.0",
+  document: DOCUMENT_HASH,
+  result,
+  revision: 1,
+  corrections: [],
+});
 
 function fits(entry) {
   if ("finding" in entry) return true;
@@ -193,27 +203,42 @@ function fits(entry) {
 }
 
 function server(next) {
-  let file = { schema_version: "1.0.0", ...HASHES, revision: 1, corrections: [] };
+  // A file for each result, as the app keeps them.
+  const files = new Map([[resultOf(1), kept(resultOf(1))]]);
+  const document = { result: resultOf(1), live: false, deleted: false, read: 1 };
   const waiting = [];
   const faults = { on: false };
-  const answer = (status, body) => new Response(JSON.stringify(body), { status });
+  // Not a Response: reading one takes a number of turns that is not the same from
+  // run to run, and the runs are to be.
+  const answer = (status, body) => {
+    const text = JSON.stringify(body);
+    return { status, json: async () => JSON.parse(text) };
+  };
   const hooks = { wrote: () => {}, told: () => {} };
 
   function handle(who, init) {
+    if (document.deleted) return answer(404, { error: "There is no such document." });
+    if (document.live) return answer(409, { error: "This document is being read." });
+    const file = files.get(document.result);
     if (!init.body) {
       hooks.told(who, file);
       return answer(200, file);
     }
     const sent = JSON.parse(init.body);
+    if (sent.result !== file.result) {
+      hooks.told(who, file);
+      return answer(409, { error: "Of another reading.", current: file });
+    }
     if (sent.revision !== file.revision) {
       hooks.told(who, file);
       return answer(409, { error: "Saved from another window.", current: file });
     }
     if (!sent.corrections.every(fits))
       return answer(422, { error: "That is not of this document." });
-    file = { ...sent, revision: file.revision + 1 };
-    hooks.wrote(who, file);
-    return answer(200, { revision: file.revision });
+    const stored = { ...sent, revision: file.revision + 1 };
+    files.set(document.result, stored);
+    hooks.wrote(who, stored);
+    return answer(200, { revision: stored.revision });
   }
 
   const send = (_, init) =>
@@ -235,8 +260,18 @@ function server(next) {
     send,
     faults,
     hooks,
+    document,
+    files,
     get file() {
-      return file;
+      return files.get(document.result);
+    },
+    /** A reading that has ended: of another result, or of the same one. */
+    readEnds(another) {
+      document.live = false;
+      if (!another) return;
+      document.read += 1;
+      document.result = resultOf(document.read);
+      files.set(document.result, kept(document.result));
     },
     get waiting() {
       return waiting.length;
@@ -291,6 +326,17 @@ function opened(app, key) {
     view: new Map(),
     base: new Map(),
     theirs: new Map(),
+    /** Of which result the record is. */
+    hash: resultOf(1),
+    /** Whether the window has seen the reading that is under way. */
+    sawLive: false,
+    /** Opened while the document is read, with changes that are held meanwhile. */
+    parked: false,
+    /** The document was deleted, and the window is left. */
+    closed: false,
+    /** Counts the records that were thrown away: what was asked under one is
+     * told apart from what is asked under the next. */
+    epoch: 0,
     undo: [],
     redo: [],
     inConflict: false,
@@ -330,11 +376,22 @@ function opened(app, key) {
     lost() {},
     stay() {},
   };
-  // A tab of its own: what one holds of the document, the other does not.
-  const make = () => correcting({ send: app.send, key, id: `d${key}`, host });
+  // A tab of its own: what one holds of the document, the other does not. Each
+  // request says under which record it was sent.
+  window.id = `d${key}`;
+  const send = (path, init) =>
+    app.send(path, {
+      ...init,
+      headers: {
+        ...init.headers,
+        Authorization: `Bearer ${key}#${window.epoch}`,
+      },
+    });
+  const make = () => correcting({ send, key, id: window.id, host });
   window.fixes = make();
-  window.again = () => {
-    window.fixes.close();
+  /** A new view of the document: after leaving it, or after loading anew. */
+  window.again = (leave = true) => {
+    if (leave) window.fixes.close();
     window.fixes = make();
     window.chosen = null;
     window.current = null;
@@ -365,30 +422,79 @@ function apart(steps, from) {
     .toReversed();
 }
 
+// A clock and a source of chance of the test's own, so that a run is the same
+// each time: every stamp is later than the one before, but in every fourth run,
+// where all are of one moment, as two changes can be.
+const stamp = Date.prototype.toISOString;
+let ticks = 0;
+let tick = 1;
+Date.prototype.toISOString = () => {
+  ticks += tick;
+  return stamp.call(new Date(1_800_000_000_000 + ticks));
+};
+let drawn = chance(1);
+crypto.getRandomValues = (bytes) => {
+  const into = /** @type {Uint8Array} */ (bytes);
+  for (let at = 0; at < into.length; at += 1) into[at] = Math.floor(drawn() * 256);
+  return bytes;
+};
+
 async function run(seed) {
+  ticks = 0;
+  tick = seed % 4 === 0 ? 0 : 1;
+  drawn = chance(-seed);
+  forgetAllBut([]);
   const next = chance(seed);
   const app = server(next);
   const windows = [opened(app, "w0"), opened(app, "w1")];
-  const byKey = (key) => windows[Number(key.slice(1))];
+  /** The window that a request is of, unless its record is thrown away. */
+  const byKey = (who) => {
+    const [key, epoch] = who.split("#");
+    const window = windows[Number(key.slice(1))];
+    return window.epoch === Number(epoch) ? window : null;
+  };
   const typed = new Set();
   const gone = new Set();
+  /** What a window has named as not kept. */
+  const named = new Set();
   const trail = [];
   const told = (what) =>
     `seed ${seed}, step ${trail.length}: ${what}\n${trail.slice(-12).join("\n")}`;
   app.hooks.wrote = (who, file) => {
-    byKey(who).base = written(file.corrections);
-  };
-  const lastTold = new Map();
-  app.hooks.told = (who, file) => {
-    lastTold.set(who, written(file.corrections));
     const window = byKey(who);
-    if (!window.loading) return;
-    // What the view starts from.
-    window.loading = false;
-    window.view = written(file.corrections);
-    window.base = window.view;
+    if (window && file.result === window.hash) window.base = written(file.corrections);
+  };
+  /** Nothing is held of the reading that was. */
+  const empty = (window) => {
+    window.epoch += 1;
+    window.loading = true;
+    window.view = new Map();
+    window.base = new Map();
     window.undo = [];
     window.redo = [];
+    window.inConflict = false;
+    window.answered = false;
+  };
+  app.hooks.told = (who, file) => {
+    const window = byKey(who);
+    if (!window) return;
+    window.lastTold = written(file.corrections);
+    // The file holds what the window shows: that is saved, whoever wrote it.
+    if (!window.loading && file.result === window.hash) {
+      if (equal(window.lastTold, window.view)) window.base = window.view;
+    }
+    if (window.loading) {
+      // What the view starts from.
+      window.loading = false;
+      window.hash = file.result;
+      window.view = written(file.corrections);
+      window.base = window.view;
+      window.undo = [];
+      window.redo = [];
+    } else if (file.result !== window.hash && equal(window.view, window.base)) {
+      // Another reading, and nothing unsaved of this one: it is taken up.
+      empty(window);
+    }
   };
   let number = 0;
   const value = () => {
@@ -438,7 +544,120 @@ async function run(seed) {
     return true;
   }
 
+  /** What was typed or answered in a window and was never saved: it must be
+   * named there. A mark that was answered is named as that. What the window has
+   * seen kept, and another has since replaced, is not its own to name. */
+  const unkept = (window) => {
+    const somewhere = new Set(
+      [...app.files.values()].flatMap((file) => typedOf(written(file.corrections))),
+    );
+    const seen = new Set(typedOf(window.base));
+    return typedOf(window.view).filter((one) => !somewhere.has(one) && !seen.has(one));
+  };
+  const saidBy = (window) => said(window.fixes.trouble());
+  const names = (window, one) =>
+    saidBy(window).includes(one.startsWith("look") ? "you left as read" : one);
+
+  /** The reading under way, as a window that follows it comes to see it. */
+  async function follow(window) {
+    const { document } = app;
+    if (window.closed) return;
+    if (document.deleted) {
+      // Deleted elsewhere: the view is left, and the list lets go of it.
+      const unsaved = window.fixes.unsaved();
+      window.fixes.close();
+      const others = windows.filter((one) => one !== window).map((one) => one.id);
+      const lost = forgetAllBut(others);
+      if (unsaved) assert.deepEqual(lost, ["d.pdf"], told("deleted and not said"));
+      assert.ok(!notSaved().some((one) => one.id === window.id), told("still held"));
+      for (const one of typedOf(window.view)) gone.add(one);
+      window.closed = true;
+    } else if (document.live && !window.sawLive) {
+      window.sawLive = true;
+      const lost = unkept(window);
+      window.fixes.reset(true);
+      for (const one of lost) {
+        assert.ok(names(window, one), told(`${one} went unsaid`));
+        named.add(one);
+      }
+      empty(window);
+    } else if (!document.live) {
+      window.sawLive = false;
+      window.parked = false;
+      if (!window.fixes.loaded()) window.fixes.load();
+      else window.fixes.check();
+    }
+  }
+
+  /** Let the server answer until what was asked is answered. */
+  async function until(promise) {
+    let done = false;
+    const value = promise.finally(() => {
+      done = true;
+    });
+    for (let turn = 0; turn < 200 && !done; turn += 1) {
+      app.step();
+      await settle();
+    }
+    assert.ok(done, told("it never came to rest"));
+    return value;
+  }
+
+  /** What was asked before this is answered before it, as on one connection. */
+  async function drain() {
+    while (app.step()) await settle();
+  }
+
   const acts = {
+    async readAgain(window) {
+      if (app.document.live || window.sawLive || window.parked || next() < 0.5) return;
+      // As the page does: keep what is typed, wait, and ask about the rest.
+      const all = await until(window.fixes.settled());
+      if (!all && next() < 0.5) return;
+      await drain();
+      if (app.document.live || app.document.deleted) return;
+      // Said yes to, so it is thrown away.
+      if (!all) for (const one of unkept(window)) gone.add(one);
+      app.document.live = true;
+      window.fixes.reset(false);
+      window.sawLive = true;
+      empty(window);
+    },
+    async remove(window) {
+      if (next() < 0.75) return;
+      await drain();
+      if (app.document.deleted) return;
+      app.document.deleted = true;
+      for (const one of typedOf(window.view)) gone.add(one);
+      // From the document's own view, or from the list, the view left.
+      if (next() < 0.5) {
+        window.fixes.forget();
+        assert.equal(window.fixes.unsaved(), false, told("unsaved after deleting"));
+      } else {
+        window.fixes.close();
+        forget(window.id);
+      }
+      window.closed = true;
+      assert.equal(noteOf(window.id), undefined, told("a note outlives it"));
+      assert.ok(!notSaved().some((one) => one.id === window.id), told("still held"));
+    },
+    loadAgain(window) {
+      const { buttons } = read(window.fixes.trouble());
+      if (!buttons.has("Load again")) return;
+      // What is not saved was listed, and the browser asked: it goes.
+      for (const one of unkept(window)) {
+        assert.ok(names(window, one), told(`${one} is not listed`));
+        gone.add(one);
+      }
+      forget(window.id);
+      window.again(false);
+      empty(window);
+      window.how = "";
+      window.threw = false;
+      window.clashed = [];
+      if (app.document.live) window.sawLive = true;
+      else window.fixes.load();
+    },
     cell(window) {
       window.current = null;
       const { own } = chooseCell(window);
@@ -578,8 +797,15 @@ async function run(seed) {
       // Held where not all is saved, and taken up again; else loaded anew.
       const held = window.fixes.unsaved();
       window.again();
-      window.loading = !held;
-      window.fixes.load();
+      if (!held) empty(window);
+      // Nothing is loaded while it is read.
+      if (app.document.live) {
+        window.sawLive = true;
+        window.parked = held;
+      } else {
+        window.parked = false;
+        window.fixes.load();
+      }
     },
     resolve(window) {
       const { buttons } = read(window.fixes.trouble());
@@ -625,16 +851,32 @@ async function run(seed) {
     ["redo", 0.8],
     ["again", 0.84],
     ["close", 0.86],
-    ["leave", 0.91],
+    ["leave", 0.9],
+    ["readAgain", 0.93],
+    ["loadAgain", 0.95],
+    ["remove", 0.96],
     ["resolve", 1],
   ];
 
   /** Compare one window with the record, and with the file. */
   function check(window) {
+    if (window.closed) return;
+    for (const one of saidBy(window).match(/v\d+-\d+/g) ?? []) named.add(one);
+    if (window.parked) {
+      assert.match(saidBy(window), /not saved yet/, told("held and not said"));
+      return;
+    }
+    // What is shown as not saved of a reading that is gone is listed.
+    if (read(window.fixes.trouble()).buttons.has("Load again")) {
+      for (const one of unkept(window))
+        assert.ok(names(window, one), told(`${one} is not listed`));
+      assert.equal(window.fixes.forDesk(), undefined, told("offered over it"));
+      return;
+    }
     if (window.loading) return;
     const trouble = said(window.fixes.trouble());
     const conflict = read(window.fixes.trouble()).buttons.has("Keep both");
-    if (conflict && !window.inConflict) window.theirs = lastTold.get(window.key);
+    if (conflict && !window.inConflict) window.theirs = window.lastTold;
     window.inConflict = conflict;
     const held = written(window.fixes.entries());
     assert.ok(
@@ -694,6 +936,7 @@ async function run(seed) {
       assert.match(words, /what you changed/i, told(words));
     }
     // The list of documents, from what is kept and what is not saved here.
+    if (app.document.live || window.hash !== app.document.result) return;
     const file = [...written(app.file.corrections).keys()];
     const left = file.filter((key) => key.startsWith("look")).length;
     const listed = listedWords({
@@ -709,12 +952,19 @@ async function run(seed) {
   for (let step = 0; step < 90; step += 1) {
     const turn = next();
     const window = windows[between(next, 0, 1)];
-    if (turn < 0.55 && !window.loading) {
+    if (turn < 0.5 && !window.loading && !window.closed) {
       const dealt = next();
       const [name] = DEALT.find(([, upTo]) => dealt < upTo);
       trail.push(`${window.key} ${name}`);
       if (name !== "resolve") window.answered = false;
-      acts[name](window);
+      await acts[name](window);
+    } else if (turn < 0.6) {
+      trail.push(`${window.key} follows`);
+      await follow(window);
+    } else if (turn < 0.63 && app.document.live) {
+      const another = next() < 0.7;
+      trail.push(`the reading ends${another ? "" : " as the one before"}`);
+      app.readEnds(another);
     } else {
       trail.push("server");
       app.step();
@@ -723,8 +973,14 @@ async function run(seed) {
     for (const one of windows) check(one);
   }
 
-  // The app answers again, and each window is brought to its end.
+  // The app answers again, a reading under way ends, and each window is brought
+  // to its end.
   app.faults.on = false;
+  if (app.document.live) app.readEnds(true);
+  for (const window of windows) {
+    await follow(window);
+    await settle();
+  }
   for (let round = 0; round < 300; round += 1) {
     while (app.step()) {
       await settle();
@@ -732,9 +988,17 @@ async function run(seed) {
     }
     let open = false;
     for (const window of windows) {
-      if (window.loading) continue;
+      if (window.closed) continue;
       const { buttons } = read(window.fixes.trouble());
-      if (buttons.has("Keep both")) {
+      if (buttons.has("Load again")) {
+        trail.push(`${window.key} loads again`);
+        acts.loadAgain(window);
+        open = true;
+      } else if (window.loading) {
+        if (!buttons.has("Try again")) continue;
+        buttons.get("Try again")();
+        open = true;
+      } else if (buttons.has("Keep both")) {
         trail.push(`${window.key} resolve`);
         acts.resolve(window);
         open = true;
@@ -748,11 +1012,18 @@ async function run(seed) {
     if (!open && !app.waiting) break;
   }
 
-  const inFile = new Set(typedOf(written(app.file.corrections)));
-  for (const window of windows)
+  const inFile = new Set(
+    [...app.files.values()].flatMap((file) => typedOf(written(file.corrections))),
+  );
+  for (const window of windows) {
+    if (window.closed) continue;
     assert.equal(window.fixes.unsaved(), false, told(`${window.key} is not saved`));
+  }
   for (const one of typed)
-    assert.ok(inFile.has(one) || gone.has(one), told(`${one} was lost`));
+    assert.ok(
+      inFile.has(one) || gone.has(one) || named.has(one),
+      told(`${one} was lost`),
+    );
 }
 
 test("nothing is lost unseen, and no more is said than the file holds", async () => {

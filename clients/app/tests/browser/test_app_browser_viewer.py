@@ -705,7 +705,7 @@ def test_an_app_that_stops_is_said_to_have_and_is_picked_up_again(
     page.get_by_role("button", name="Larger").click()
     said = page.get_by_role("alert")
     expect(said).to_contain_text("The app has stopped")
-    expect(said).to_contain_text("slm-ocr app DOCUMENT --result RESULT.json")
+    expect(said).to_contain_text("uv run slm-ocr app DOCUMENT --result RESULT.json")
     # What was shown is kept, and a page not had says why.
     expect(picture).to_be_visible()
     page.locator('.thumb[data-page="30"]').click()

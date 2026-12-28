@@ -40,6 +40,31 @@ export function take(id) {
   return found.kept;
 }
 
+/** Let go of all that is held of a document, as it is deleted.
+ * @param {string} id */
+export function forget(id) {
+  notes.delete(id);
+  if (held.delete(id)) tell();
+}
+
+/**
+ * Let go of what is held of every document but these, as the others are not there
+ * any more; the names of those of which something was not saved.
+ *
+ * @param {string[]} ids
+ */
+export function forgetAllBut(ids) {
+  const there = new Set(ids);
+  const lost = [];
+  for (const [id, { name }] of held) {
+    if (there.has(id)) continue;
+    held.delete(id);
+    lost.push(name);
+  }
+  for (const id of [...notes.keys()]) if (!there.has(id)) notes.delete(id);
+  return lost;
+}
+
 /** The documents with changes that are not saved, and whether they are on their
  * way. */
 export const notSaved = () =>
@@ -56,11 +81,15 @@ export function onNotSaved(one) {
 }
 
 /**
- * @typedef {object} Note What became of a clash with another window, which stays
- *   until the person closes it, also after the document is left and opened again.
+ * @typedef {object} Note What became of changes that are not kept as they were
+ *   made, which stays until the person closes it, also after the document is left
+ *   and opened again.
+ * @property {boolean} answered Whether a clash with another window was answered.
  * @property {boolean} threw Whether the person chose what the other window saved
  *   in place of their own.
  * @property {import("./model.js").Clash[]} clashes What was here and is not kept.
+ * @property {unknown[]} gone What was not saved of a reading that was replaced, in
+ *   words.
  */
 
 /** @type {Map<string, Note>} By the document's ID. */
@@ -76,4 +105,5 @@ export function setNote(id, note) {
 }
 
 /** Whether any note names what is nowhere else. */
-export const anyNote = () => [...notes.values()].some((note) => note.clashes.length);
+export const anyNote = () =>
+  [...notes.values()].some((note) => note.clashes.length || note.gone.length);

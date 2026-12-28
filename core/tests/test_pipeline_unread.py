@@ -58,13 +58,14 @@ def png(image: Image.Image) -> bytes:
     return out.getvalue()
 
 
-def written_page() -> bytes:
-    """A page with two lines of words near its top."""
+def written_page(*, second_line: bool = True) -> bytes:
+    """A page with two lines of words near its top, or the first of them."""
     image = Image.new("RGB", (600, 800), "white")
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(36)
     draw.text((60, 70), "Total due: 42 EUR", font=font, fill="black")
-    draw.text((60, 230), "Payable by Friday", font=font, fill="black")
+    if second_line:
+        draw.text((60, 230), "Payable by Friday", font=font, fill="black")
     return png(image)
 
 
@@ -157,7 +158,7 @@ async def test_an_answer_that_is_empty_once_normalised_is_a_failure(
     )
 
     async with pipeline:
-        outcome = await pipeline.parse(written_page())
+        outcome = await pipeline.parse(written_page(second_line=False))
 
     empty = not answer.strip("`\n")
     assert outcome.outcome is (Outcome.FAILED if empty else Outcome.SUCCEEDED)
@@ -178,7 +179,9 @@ async def test_a_parse_that_read_nothing_of_its_ink_failed() -> None:
 )
 async def test_an_empty_answer_for_a_picture_is_no_failure(label: str) -> None:
     # A picture need hold no lettering, so its empty text is what was read.
-    outcome = await parsed(written_page(), [region(label)], answers(""))
+    outcome = await parsed(
+        written_page(second_line=False), [region(label)], answers("")
+    )
 
     assert outcome.outcome is Outcome.SUCCEEDED
     assert outcome.result is not None
@@ -195,13 +198,18 @@ async def test_an_empty_answer_for_a_picture_is_no_failure(label: str) -> None:
 async def test_an_empty_answer_for_a_region_without_ink_is_no_failure(
     data: bytes, box: tuple[float, float, float, float]
 ) -> None:
-    outcome = await parsed(data, [region(box=box)], answers(""))
+    # Beside a bare region of a written page, one over its words, which else
+    # would be marked as print that no region covers.
+    regions = [region(box=box)]
+    if box == BARE:
+        regions.append(region(box=(0.0, 0.0, 600.0, 320.0), order=1))
+
+    outcome = await parsed(data, regions, answers("", "Total due"))
 
     assert outcome.outcome is Outcome.SUCCEEDED
     assert outcome.result is not None
-    assert [(e.status, e.text) for e in outcome.result.elements] == [
-        (ElementStatus.SUCCEEDED, "")
-    ]
+    first = outcome.result.elements[0]
+    assert (first.status, first.text) == (ElementStatus.SUCCEEDED, "")
 
 
 async def test_an_inked_page_with_no_region_is_a_failed_element_over_it() -> None:
@@ -229,7 +237,7 @@ async def test_an_inked_page_with_no_region_beside_one_that_was_read() -> None:
     recogniser = answers("Total due")
     pipeline = Pipeline(
         pipeline_config(),
-        layout=StandInLayout({1: [region(box=(0.0, 0.0, 1600.0, 500.0))]}),
+        layout=StandInLayout({1: [region(box=(0.0, 0.0, 1600.0, 1000.0))]}),
         recogniser=recogniser,
     )
 

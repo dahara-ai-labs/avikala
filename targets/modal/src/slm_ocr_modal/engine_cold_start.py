@@ -35,7 +35,7 @@ from pydantic import ValidationError
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile
 from slm_ocr.pipeline.settings import SettingsError, read_header_variable
 from slm_ocr_modal import cold_start, engine_probe
-from slm_ocr_modal.engine_cloud import Cloud, ModalCloud, RunningContainer
+from slm_ocr_modal.engine_cloud import Cloud, CloudError, ModalCloud, RunningContainer
 from slm_ocr_modal.engine_probe import Engine, ProbeError, Streamed
 from slm_ocr_modal.engines import ENGINES, EngineSpec
 from slm_ocr_modal.published import (
@@ -144,6 +144,9 @@ class Recording:
     text: str
     """What the streamed request was answered."""
 
+    gpu_unread: str | None = None
+    """Why the GPU could not be read, where it could not."""
+
 
 def _written(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
@@ -190,18 +193,31 @@ class Recorder:
                 )
             self.sleep(_POLL_SECONDS)
 
-    def _gpu(self) -> tuple[str, str, bool]:
-        """The container that answered, its GPU as ``nvidia-smi`` in it names it
-        and ``True``. Where that cannot be read, what the app asked for, said so,
-        and ``False``: the run is paid for."""
+    def _gpu(self) -> tuple[str, str, str | None]:
+        """The container that answered, its GPU as ``nvidia-smi`` in it names it,
+        and ``None``. Where that cannot be read, asked twice: what the app asked
+        for, said so, and why, since the run is paid for."""
         container = ""
-        try:
-            container = containers_of(self.cloud, self.spec)[0].container_id
-            printed = self.cloud.execute(container, GPU_QUERY)
-            return container, printed.strip().splitlines()[0], True
-        except Exception:
-            asked = f"{self.spec.container.gpu} (requested; not read in the container)"
-            return container, asked, False
+        reasons: list[str] = []
+        for again in (False, True):
+            if again:
+                self.sleep(_POLL_SECONDS)
+            try:
+                running = containers_of(self.cloud, self.spec)
+                if not running:
+                    reasons.append("no running container of the app was listed")
+                    continue
+                container = running[0].container_id
+                printed = self.cloud.execute(container, GPU_QUERY)
+                return container, printed.strip().splitlines()[0], None
+            except CloudError as error:
+                reasons.append(str(error))
+            except Exception as error:
+                reasons.append(type(error).__name__)
+        # Both, as the first is often the one that says what went wrong.
+        why = "; then ".join(dict.fromkeys(reasons))
+        asked = f"{self.spec.container.gpu} (requested; not read in the container)"
+        return container, asked, why
 
     def record(self, content: Mapping[str, object]) -> Recording:
         """One cold start, with ``content`` as its request, written as a file."""
@@ -225,8 +241,11 @@ class Recorder:
             "image": self.spec.image.digest,
         }
         try:
-            container, gpu, gpu_reported = self._gpu()
+            container, gpu, unread = self._gpu()
+            gpu_reported = unread is None
             facts |= {"gpu": gpu, "gpu_read_in_the_container": gpu_reported}
+            if unread:
+                facts["gpu_not_read_because"] = unread
             version, reported = engine_version(self.engine, self.spec)
             facts |= {"engine_version": version, "engine_version_reported": reported}
             facts["client"] = client().model_dump(mode="json")
@@ -280,6 +299,7 @@ class Recorder:
             version_reported=reported,
             resends=streamed.resends,
             text=streamed.text,
+            gpu_unread=unread,
         )
 
 

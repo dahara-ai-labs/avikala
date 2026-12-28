@@ -2,6 +2,7 @@
 // counts what was found, and the button that lists the keys.
 
 import { provide } from "../places.js";
+import { live } from "../reading/words.js";
 import { icon, sign } from "../signs.js";
 import { places as counted, unchecked, verdict } from "../state.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -25,8 +26,11 @@ export function switchViews(desk) {
 /** @param {Desk} desk */
 function found(desk) {
   const { findings, checks, state } = desk.document;
-  if (state !== "finished") return nothing;
   const count = counted(findings);
+  // While it is read nothing is checked; and of one that was not read to its end,
+  // where nothing was marked, nothing is said here of what was found.
+  // `opening` is one that is live too.
+  if (live(state) || (state !== "finished" && !count)) return nothing;
   const missed = unchecked(checks).length > 0;
   const words = count ? needing(count, findings.failed) : verdict(desk.document).head;
   const kinds = READ_KINDS.filter(

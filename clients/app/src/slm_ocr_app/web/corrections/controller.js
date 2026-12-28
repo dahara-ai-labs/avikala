@@ -9,7 +9,7 @@ import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import { changedAny, changesOf, dealt, openCounts } from "./dealt.js";
-import { hold, noteOf, setNote, take } from "./held.js";
+import { forget, hold, noteOf, notSaved, setNote, take } from "./held.js";
 import { addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
@@ -76,7 +76,8 @@ export function correcting({ send, key, id, host }) {
   const entries = () => kept?.entries ?? [];
   // Nothing is offered until what is kept is known, so that none is saved over.
   const ready = () =>
-    kept !== undefined && !["loading", "unread", "stale"].includes(kept.state.status);
+    kept !== undefined &&
+    !["loading", "unread", "none", "stale"].includes(kept.state.status);
 
   /** The place that is chosen, with its element. */
   function place() {
@@ -344,32 +345,102 @@ export function correcting({ send, key, id, host }) {
       : html`${page}, ${what}: yours was <q dir="auto">${marked(entry.now)}</q>`;
   }
 
-  /** Note what a clash came to. @param {"both" | "theirs"} how
-   * @param {import("./model.js").Clash[]} clashes */
-  function answer(how, clashes) {
-    const before = noteOf(id);
-    // A note that is still open keeps what it says.
+  /** Note what became of changes; a note that is still open keeps what it says.
+   * @param {Partial<import("./held.js").Note>} more */
+  function note(more) {
+    const before = noteOf(id) ?? {
+      answered: false,
+      threw: false,
+      clashes: [],
+      gone: [],
+    };
     setNote(id, {
-      threw: how === "theirs" || Boolean(before?.threw),
-      clashes: [...(before?.clashes ?? []), ...clashes],
+      answered: before.answered || Boolean(more.answered),
+      threw: before.threw || Boolean(more.threw),
+      clashes: [...before.clashes, ...(more.clashes ?? [])],
+      gone: [...before.gone, ...(more.gone ?? [])],
     });
   }
 
-  /** What became of a clash, in words that stay true. */
+  /** Note what a clash came to. @param {"both" | "theirs"} how
+   * @param {import("./model.js").Clash[]} clashes */
+  const answer = (how, clashes) =>
+    note({ answered: true, threw: how === "theirs", clashes });
+
+  /** What is typed or changed here and is not saved, in words. */
+  function pending() {
+    /** @type {unknown[]} */
+    const said = [];
+    if (kept?.state.unsaved) {
+      const saved_ = new Set(kept.state.base.map((entry) => JSON.stringify(entry)));
+      for (const entry of kept.entries) {
+        if (!saved_.has(JSON.stringify(entry)))
+          said.push(clashSaid({ entry, removed: false }));
+      }
+    }
+    if (editing && editing.values.join("\n") !== editing.was) {
+      const texts = editing.values.filter(Boolean).join(", ");
+      said.push(html`What you were typing: <q dir="auto">${marked(texts)}</q>`);
+    }
+    return said;
+  }
+
+  /** See that what is loaded is of the reading that is shown. */
+  async function look() {
+    if (!(await kept?.check())) return;
+    // A field that was open is of the reading before: what is in it is said.
+    const gone = pending();
+    if (gone.length) note({ gone });
+    editing = null;
+    done = false;
+    host.redraw();
+  }
+
+  /**
+   * The document is read anew: what was changed is of the reading that goes, and
+   * nothing is carried over to the new one.
+   *
+   * @param {boolean} said Whether to say what goes unsaved; not where the person
+   *   has just been asked.
+   */
+  function reset(said) {
+    const gone = said ? pending() : [];
+    if (gone.length) note({ gone });
+    editing = null;
+    done = false;
+    kept = undefined;
+    take(id);
+  }
+
+  /** What became of changes that are not kept as they were made, in words that
+   * stay true, until it is closed. */
   function noted() {
-    const note = noteOf(id);
-    if (!note) return nothing;
-    const { threw, clashes } = note;
-    const words = threw
-      ? "What the other window saved was kept, and what you had changed here was not."
-      : clashes.length
-        ? "Where both changed the same place, what the other window saved stands."
-        : saved()
-          ? "Your change was kept, with what the other window saved."
-          : "Your change is not saved yet, with what the other window saved.";
+    const found = noteOf(id);
+    if (!found) return nothing;
+    const { answered, threw, clashes, gone } = found;
+    const words = !answered
+      ? ""
+      : threw
+        ? "What the other window saved was kept, and what you had changed here was not."
+        : clashes.length
+          ? "Where both changed the same place, what the other window saved stands."
+          : saved()
+            ? "Your change was kept, with what the other window saved."
+            : "Your change is not saved yet, with what the other window saved.";
     return html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
-      <p dir="auto">${words}
-        ${clashes.map((clash) => html`<span class="clash">${clashSaid(clash)}</span>`)}</p>
+      ${
+        words
+          ? html`<p dir="auto">${words}
+              ${clashes.map((clash) => html`<span class="clash">${clashSaid(clash)}</span>`)}</p>`
+          : nothing
+      }
+      ${
+        gone.length
+          ? html`<p dir="auto">The document was read again, so what you had typed and
+              had not saved does not go with it.
+              ${gone.map((one) => html`<span class="clash">${one}</span>`)}</p>`
+          : nothing
+      }
       <button class="button" type="button" @click=${() => {
         setNote(id, undefined);
         host.redraw();
@@ -384,7 +455,13 @@ export function correcting({ send, key, id, host }) {
   /** What is wrong now. */
   function wrong() {
     const state = kept?.state;
-    if (!state) return nothing;
+    if (!state) {
+      // Opened while the document is read, with what was not saved before.
+      if (!notSaved().some((one) => one.id === id)) return nothing;
+      return html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+        <p>What you changed before is not saved yet. It is held while the
+          document is read.</p></div>`;
+    }
     const button = (/** @type {string} */ words, /** @type {() => void} */ run) =>
       html`<button class="button" type="button" @click=${run}>${words}</button>`;
     const said = (/** @type {unknown} */ words, /** @type {unknown} */ ways) =>
@@ -410,7 +487,7 @@ export function correcting({ send, key, id, host }) {
       ]);
     if (state.status === "stale")
       return said(
-        message,
+        html`${message} ${pending().map((one) => html`<span class="clash">${one}</span>`)}`,
         button("Load again", () => location.reload()),
       );
     return nothing;
@@ -430,6 +507,25 @@ export function correcting({ send, key, id, host }) {
       kept.use(key, changed);
       void kept.check().then(() => kept?.retry());
       host.redraw();
+    },
+    /** Whether what is kept has been asked for, since the last reading. */
+    loaded: () => kept !== undefined,
+    check: () => void look(),
+    reset,
+    /** Keep what is typed and wait for what is on its way: whether all that was
+     * changed here is kept. */
+    async settled() {
+      commit(true);
+      done = false;
+      await kept?.settled();
+      return pending().length === 0;
+    },
+    /** The document is deleted: nothing of it is held any more. */
+    forget() {
+      editing = null;
+      done = false;
+      kept = undefined;
+      forget(id);
     },
     /** Leave the document: what is typed is kept, and what is not saved is held. */
     close() {
@@ -511,10 +607,11 @@ export function correcting({ send, key, id, host }) {
     trouble,
     unsaved: () => Boolean(editing) || Boolean(kept?.state.unsaved),
     /** Whether closing the page would lose something: what is not saved, or the
-     * only note of what a clash left out. */
+     * only note of what was not kept. */
     atRisk: () =>
       Boolean(editing) ||
       Boolean(kept?.state.unsaved) ||
-      Boolean(noteOf(id)?.clashes.length),
+      Boolean(noteOf(id)?.clashes.length) ||
+      Boolean(noteOf(id)?.gone.length),
   };
 }
