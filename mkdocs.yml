@@ -63,6 +63,7 @@ nav:
       - adr/0010-how-the-worker-retries-and-gives-up.md
       - adr/0011-the-modal-target-keeps-jobs-in-a-modal-dict.md
       - adr/0012-the-app-has-a-local-server-of-its-own.md
+      - adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md
   - About this site: site.md
 
 theme:
