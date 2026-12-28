@@ -214,6 +214,14 @@ dialog.ask {
   min-width: 0;
 }
 
+/* As clear of the views beside them as the name is. */
+@media (min-width: 900px) {
+  .app .sent,
+  .app .read-at {
+    margin-inline-end: 18px;
+  }
+}
+
 /* The masthead has no room for them beside the name on a narrow screen. */
 @media (max-width: 899px) {
   .app .masthead:has(.sent, .read-at) {
