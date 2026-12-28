@@ -6,11 +6,16 @@ the tables of a result, ``models fetch`` downloads the layout model's weights
 alone, and ``app`` opens the app of ``slm-ocr-app`` where that is installed
 (C309).
 
+With ``--figures`` it also saves each figure as a picture (``figure_files``),
+which the Markdown file then links. The result and the Markdown are written
+before the pictures, so that nothing that goes wrong with one costs the parse.
+
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Given
 no engine's address, it starts the local engine (``slm_ocr.local``) and ends it
 when it is done. Its exit codes are 0 for a result with no failed element, 3 for
-one with some, 1 for a failed parse or a command that could not run, 2 for a
+one with some, or one of which a picture, their list or the links to them could
+not be saved, 1 for a failed parse or a command that could not run, 2 for a
 wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 ``setup`` exits with 0, 1, 2 or 130. ``check`` exits with 0 if it found nothing,
 3 with findings, 1 if it could not be made and 2 for a wrong command line.
@@ -19,11 +24,15 @@ wrong command line or variable, and 130 if it was stopped with Ctrl-C.
 
 import argparse
 import asyncio
+import contextlib
 import importlib
 import os
 import re
+import shutil
 import stat
 import sys
+import tempfile
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -37,7 +46,16 @@ from slm_ocr.local import engine, setup
 from slm_ocr.local.engine import Local, LocalEngineError
 from slm_ocr.pipeline import models
 from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
+from slm_ocr.pipeline.figure_files import (
+    FiguresError,
+    FiguresListError,
+    check_figures_directory,
+    figure_links,
+    is_in_the_way,
+    save_figures,
+)
+from slm_ocr.pipeline.markdown import to_markdown
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
     HEADERS_VARIABLE,
@@ -128,8 +146,9 @@ def _parser(local: Local) -> argparse.ArgumentParser:
         "--concurrency and the two timeouts need not be given.",
         epilog="Each option but those naming the input and output files can be "
         "set by the variable in brackets; a flag wins over its variable. Exit "
-        "status: 0 succeeded, 3 partial (at least one element failed), 1 failed, "
-        "2 a wrong command line or variable, 130 stopped.",
+        "status: 0 succeeded, 3 partial (at least one element failed, or a "
+        "picture asked for was not saved), 1 failed, 2 a wrong command line or "
+        "variable, 130 stopped.",
         allow_abbrev=False,
     )
     _add_parse_arguments(parse)
@@ -230,6 +249,14 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="also write the result's Markdown there",
     )
+    parse.add_argument(
+        "--figures",
+        type=Path,
+        metavar="DIR",
+        help="also save each figure as a picture there, which the Markdown file "
+        "then links; a new folder, or one that holds no figures. The exit status "
+        "is 3 if a picture or their list cannot be saved",
+    )
     for setting in SETTINGS:
         parse.add_argument(
             setting.flag,
@@ -320,6 +347,8 @@ def _write_json(written: bytes, output: Path | None) -> None:
         # As bytes, so that it is UTF-8 whatever the locale says.
         sys.stdout.flush()
         sys.stdout.buffer.write(written)
+        # Out of the process now: what follows can take long, or end it.
+        sys.stdout.buffer.flush()
 
 
 def _setup(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
@@ -418,6 +447,20 @@ async def _parsed(
         return await pipeline.parse(document)
 
 
+def _name_one_file(first: Path, second: Path) -> bool:
+    """Whether writing at ``second`` would write over what is written at
+    ``first``. A device or a pipe holds nothing to write over."""
+    if first.exists() and second.exists():
+        return first.is_file() and first.samefile(second)
+    # Neither letter case nor the form of an accented letter is relied on, as
+    # some file systems ignore them.
+    spelled = [
+        unicodedata.normalize("NFC", os.path.realpath(path)).casefold()
+        for path in (first, second)
+    ]
+    return spelled[0] == spelled[1]
+
+
 def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None) -> int:
     # An empty variable counts as not set.
     given = arguments.engine_url is not None or os.environ.get("SLM_OCR_ENGINE_URL")
@@ -428,6 +471,39 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     except KeyboardInterrupt:
         _say("slm-ocr: stopped")
         return 130
+
+
+def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
+    """Check the places to write to before the parse, which can take minutes. A
+    command line that would write one thing over another exits with status 2.
+    ``False``, with why said, for a folder that cannot take the pictures."""
+    if (
+        arguments.output is not None
+        and arguments.markdown is not None
+        and _name_one_file(arguments.output, arguments.markdown)
+    ):
+        arguments.parser.error("--output and --markdown name the same file")
+    if arguments.figures is None:
+        return True
+    if options.config.shape == Shape.SINGLE_STAGE:
+        arguments.parser.error(
+            "--figures: a single-stage pipeline detects no layout, and so no figure"
+        )
+    for flag, path in (
+        ("--output", arguments.output),
+        ("--markdown", arguments.markdown),
+    ):
+        if path is not None and is_in_the_way(path, arguments.figures):
+            arguments.parser.error(
+                f"{flag}: it is the folder of --figures, or a file that "
+                "--figures writes"
+            )
+    try:
+        check_figures_directory(arguments.figures)
+    except (FiguresError, OSError) as error:
+        _say(f"slm-ocr: {error}")
+        return False
+    return True
 
 
 def _read(path: Path) -> bytes | int | None:
@@ -443,6 +519,8 @@ def _read(path: Path) -> bytes | int | None:
 
 def _parse_with(arguments: argparse.Namespace, options: Options) -> int:
     """A parse against the engine at the address that was given."""
+    if not _check_outputs(arguments, options):
+        return 1
     if (document := _read(arguments.file)) is None:
         return 1
     try:
@@ -484,6 +562,8 @@ def _parse_locally(arguments: argparse.Namespace) -> int:
     """A parse with the local engine, started for it and ended after it."""
     local: Local = arguments.local
     name, options = _local_options(arguments)
+    if not _check_outputs(arguments, options):
+        return 1
     if (reason := engine.unsupported(local, name)) is not None:
         _say(f"slm-ocr: no engine was given, and {reason}: {_GIVE_AN_ENGINE}")
         return 1
@@ -536,10 +616,10 @@ def _with_local_engine(
             )
         running.failed = bool(outcome.report.failures)
     # The engine has ended, so a result that cannot be written leaves no log.
-    _write(arguments, options, outcome)
+    complete = _write(arguments, options, document, outcome)
     if running.failed:
         _say(f"slm-ocr: what the local engine wrote is in {running.log}")
-    return _EXIT_CODES[outcome.outcome]
+    return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
 
 def _finish(
@@ -549,25 +629,107 @@ def _finish(
     document: bytes | int,
 ) -> int:
     outcome = asyncio.run(_parsed(pipeline, options, document))
-    _write(arguments, options, outcome)
-    return _EXIT_CODES[outcome.outcome]
+    complete = _write(arguments, options, document, outcome)
+    return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
 
 def _write(
-    arguments: argparse.Namespace, options: Options, outcome: "ParseOutcome"
-) -> None:
-    """Write what was asked for of ``outcome``: the report, and the result and
-    its Markdown, or for a failed parse, which has no result, the error."""
+    arguments: argparse.Namespace,
+    options: Options,
+    document: bytes | int,
+    outcome: "ParseOutcome",
+) -> bool:
+    """Write what was asked for of ``outcome``: the report, and the result, its
+    Markdown and its pictures, or for a failed parse, which has no result, the
+    error. Whether every picture asked for was saved."""
     if options.report:
         _say(outcome.report.model_dump_json())
     if outcome.error is not None:
         _say(f"slm-ocr: {outcome.error.code}: {outcome.error.message}")
     if outcome.result is None:
-        return
-    if arguments.markdown is not None:
-        arguments.markdown.write_bytes(outcome.result.markdown.encode())
-    written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
+        return True
+    result = outcome.result
+    written = result.model_dump_json(indent=2).encode() + b"\n"
+    if arguments.figures is None or not isinstance(document, bytes):
+        if arguments.markdown is not None:
+            arguments.markdown.write_bytes(result.markdown.encode())
+        _write_json(written, arguments.output)
+        return True
+    # The result and the text first, so that no picture can cost them. The folder
+    # before both, which may be in it; if it cannot be made, saving says why.
+    with contextlib.suppress(OSError):
+        arguments.figures.mkdir(parents=True, exist_ok=True)
     _write_json(written, arguments.output)
+    if arguments.markdown is not None:
+        arguments.markdown.write_bytes(result.markdown.encode())
+    return _save_figures(arguments, options, document, result)
+
+
+def _save_figures(
+    arguments: argparse.Namespace, options: Options, document: bytes, result: Result
+) -> bool:
+    """Save the pictures, and put the links to them into the Markdown file.
+    Whether all of that was done; what was not is said."""
+    complete = True
+    try:
+        figures = save_figures(
+            document, result, arguments.figures, options.config.documents
+        )
+    except FiguresListError as error:
+        _say(f"slm-ocr: {error}")
+        figures, complete = error.figures, False
+    except (FiguresError, DocumentError, OSError) as error:
+        _say(f"slm-ocr: the pictures were not saved: {error}")
+        return False
+    except (MemoryError, ValueError) as error:
+        # Its message could quote the document.
+        _say(f"slm-ocr: the pictures were not saved: {type(error).__name__}")
+        return False
+    for one in figures.not_saved:
+        _say(
+            f"slm-ocr: the picture of element {one.element_id} was not saved: "
+            f"{one.reason}"
+        )
+    complete = complete and not figures.not_saved
+    markdown = arguments.markdown
+    if markdown is None or not figures.figures:
+        return complete
+    no_links = "slm-ocr: the Markdown file has no links to the pictures"
+    if not _is_a_file(markdown):
+        _say(f"{no_links}: it is not a file")
+        return complete
+    try:
+        links = figure_links(figures, arguments.figures, markdown)
+        _replace(markdown, to_markdown(result.elements, links).encode())
+    except OSError as error:
+        _say(f"{no_links}: {error.strerror or 'an error'}")
+        return False
+    return complete
+
+
+def _is_a_file(path: Path) -> bool:
+    """Whether ``path`` is a file that can be written again: not a pipe or a
+    device, nor standard output by its name under ``/dev``."""
+    real = os.path.realpath(path)
+    named = (os.path.abspath(path), real)  # noqa: PTH100 - the name itself
+    return os.path.isfile(real) and not any(  # noqa: PTH113 - of the real path
+        name.startswith(("/dev/", "/proc/")) for name in named
+    )
+
+
+def _replace(path: Path, data: bytes) -> None:
+    """``data`` in the file at ``path``, which keeps what it held if ``data``
+    cannot be written whole."""
+    real = Path(os.path.realpath(path))
+    handle, name = tempfile.mkstemp(dir=real.parent, prefix=".slm-ocr-")
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        shutil.copymode(real, temporary)
+        temporary.replace(real)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _app(arguments: Sequence[str]) -> int:
