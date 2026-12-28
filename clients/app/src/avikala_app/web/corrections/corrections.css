@@ -168,6 +168,14 @@ span.since {
   }
 }
 
+/* In the document's view it takes a row of its own under the others, however
+   long what it says is, so that the name and the ways stay where they were. */
+.app .masthead:has(.unsaved) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding-top: 12px;
+}
+
 /* On the list of documents, a save that is on its way. */
 .home > .saving {
   margin: 0;
