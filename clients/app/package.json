@@ -21,7 +21,9 @@
     "@fontsource/redaction-35": "6.0.0",
     "@fontsource/redaction-50": "6.0.0",
     "@fontsource/redaction-70": "6.0.0",
+    "axe-core": "4.14.1",
     "lit-html": "3.3.3",
+    "temml": "0.14.1",
     "typescript": "7.1.2"
   }
 }

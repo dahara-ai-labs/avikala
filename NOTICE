@@ -37,12 +37,41 @@ Recogniser profiles (core/src/slm_ocr/pipeline/recogniser_profiles/):
     https://huggingface.co/Qwen/Qwen3.5-4B at revision
     851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
 
+  - paddleocr-vl-1.8.toml takes its prompts and its image sizes from the model
+    card and configuration files of PaddleOCR-VL-1.8, and its token limit and
+    the pictures it leaves unread from PaddleX 3.8.0, named below.
+
 The rule that resizes a crop to a recogniser's geometry (CropGeometry.resized
 in core/src/slm_ocr/pipeline/profiles.py) follows the approach of smart_resize
 in the Qwen2-VL image processor of Hugging Face Transformers, Apache License,
 Version 2.0; the code is our own:
 
     https://github.com/huggingface/transformers
+
+---
+
+PaddleOCR-VL-1.8, a recogniser, published by PaddlePaddle, not included here:
+
+    https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8
+    at revision 7ce6ff8e4aac449e61f6086641912161b09216ae
+
+Licence statement: the model card's metadata at that revision declares
+"apache-2.0"; a comment in the card asks only how to spell the string,
+"Apache License 2.0" or "apache-2.0"; the card's licence badge links to a
+LICENSE file that the repository does not contain. The owner decided on
+27 December 2026 to treat it as Apache-2.0.
+
+---
+
+PaddleX 3.8.0, by PaddlePaddle, licensed under the Apache License, Version 2.0:
+
+    https://github.com/PaddlePaddle/PaddleX
+
+The settings of the paddleocr-vl-1.8 recogniser profile named above follow its
+PaddleOCR-VL pipeline. core/src/slm_ocr/pipeline/otsl.py reads the OTSL tokens
+and the merged cells as its paddlex/inference/pipelines/paddleocr_vl/utils.py
+does, but refuses what that pads or cuts. It is written anew; no source code is
+copied.
 
 ---
 
@@ -512,9 +541,9 @@ program, is under a Creative Commons licence.
 
 ---
 
-The local engine of `just mac-engine` (scripts/mac_engine.py), for trying the
-pipeline on a Mac. The recipe downloads it and the weights below; none of them
-is included in this repository.
+The local engine (core/src/slm_ocr/local), for reading documents on an
+Apple-silicon Mac. `slm-ocr setup` and `just mac-engine` download it and the
+weights below; none of them is included in this repository or in the package.
 
 llama.cpp, by The ggml authors, MIT License: the official build for macOS on
 arm64 of release b13681, llama-b13681-bin-macos-arm64.tar.gz:
@@ -680,8 +709,8 @@ and not for commercial use:
 
 The app (clients/app/) ships two typefaces, unmodified, in the latin and
 latin-ext files of the npm packages named here, each with its licence beside it,
-the SIL Open Font License, Version 1.1 (https://openfontlicense.org). Its
-clickable design uses the same files. A test compares each with its package.
+the SIL Open Font License, Version 1.1 (https://openfontlicense.org). A test
+compares each with its package.
 
 Redaction, in its regular cut and the cuts 35, 50 and 70:
 
@@ -705,6 +734,18 @@ lit-html.js of the npm package, byte for byte, with its licence beside it, in
 clients/app/src/slm_ocr_app/web/vendor/lit-html/:
 
     https://github.com/lit/lit
+
+---
+
+Temml 0.14.1, by Ron Kok, MIT License, in the app: the file dist/temml.mjs of the
+npm package temml, byte for byte, with its licence beside it, in
+clients/app/src/slm_ocr_app/web/vendor/temml/:
+
+    https://github.com/ronkok/Temml
+
+clients/app/src/slm_ocr_app/web/formula/formula.css is adapted from the package's
+dist/Temml-Local.css. The package's font file dist/Temml.woff2 is left out: its
+name table says that it may not be used commercially.
 
 ---
 

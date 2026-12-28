@@ -75,14 +75,16 @@ def slm_ocr_parse(
     )
 
 
-def engine_options(base_url: str, shape: str = "two-stage") -> list[str]:
+def engine_options(
+    base_url: str, shape: str = "two-stage", profile: str = "glm-ocr"
+) -> list[str]:
     return [
         "--engine-url",
         base_url,
         "--model",
         MODEL,
         "--profile",
-        "glm-ocr",
+        profile,
         "--shape",
         shape,
         "--max-tokens",
@@ -106,7 +108,9 @@ def images_of(elements: Sequence[Element]) -> list[str]:
     return images
 
 
-def expected_size(element: Element, page: Image.Image) -> tuple[int, int]:
+def expected_size(
+    element: Element, page: Image.Image, profile: str = "glm-ocr"
+) -> tuple[int, int]:
     """The size the region of ``element`` is sent at: cut out of ``page`` and
     resized as the profile says."""
     width, height = page.size
@@ -118,7 +122,7 @@ def expected_size(element: Element, page: Image.Image) -> tuple[int, int]:
         round(x1 * width, 6),
         round(y1 * height, 6),
     )
-    geometry = load_profile("glm-ocr").geometry
+    geometry = load_profile(profile).geometry
     return geometry.resized(*crop_region(page, box).size)
 
 
@@ -163,11 +167,38 @@ def test_a_parse_gives_a_result_in_which_each_element_has_its_own_image(
     assert report["recognition_requests"] == len(elements)
 
 
+# The simulator's echo is no table in OTSL, so the table fails, and the parse is
+# partial.
+def test_a_parse_with_paddleocr_vl_sends_its_prompts_and_reads_a_table_as_otsl(
+    layout_weights: Path, simulator: Simulator
+) -> None:
+    profile = "paddleocr-vl-1.8"
+
+    run = slm_ocr_parse(*engine_options(simulator.url, profile=profile), str(TEXT_PDF))
+
+    assert run.returncode == 3, run.stderr
+    elements = checked(run.stdout).elements
+    [failed] = [e for e in elements if e.status is ElementStatus.FAILED]
+    assert failed.type is ElementType.TABLE
+    assert failed.error is not None
+    assert failed.error.message == (
+        "the recogniser's table cannot be read: it has no table token"
+    )
+    read = [e for e in elements if e is not failed]
+    page = open_document(TEXT_PDF.read_bytes()).render(1).image
+    for element, image in zip(read, images_of(read), strict=True):
+        sent = Image.open(BytesIO(base64.b64decode(image)))
+        assert sent.size == expected_size(element, page, profile), element.id
+        assert element.text is not None
+        kind = "Formula Recognition:" if element.type is ElementType.FORMULA else "OCR:"
+        assert kind in element.text, element.id
+
+
 @pytest.mark.parametrize(
     ("arguments", "variables"),
     [
-        (["--engine-header", "X-Return-Error: 503"], {}),
-        ([], {"SLM_OCR_ENGINE_HEADERS": "X-Return-Error: 503"}),
+        (["--engine-header", "X-Return-Error: 502"], {}),
+        ([], {"SLM_OCR_ENGINE_HEADERS": "X-Return-Error: 502"}),
     ],
     ids=["header by flag", "header by variable"],
 )
@@ -177,6 +208,11 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
     layout_weights: Path,
     simulator: Simulator,
 ) -> None:
+    # 502 and not 503, which says the engine is draining: the client then holds
+    # the last attempt until 30 s after the first (`RetryPolicy.drain`), and
+    # each of these waited that out. Milestone 3's acceptance lines name 503,
+    # which is still tested at the client: sent by the simulator in
+    # test_engine_simulator.py, and the drain's wait in test_engine_client.py.
     run = slm_ocr_parse(
         *engine_options(simulator.url),
         *arguments,
@@ -186,7 +222,7 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
 
     assert (run.returncode, run.stdout) == (1, ""), run.stderr
     assert run.stderr.startswith("slm-ocr: processing_failed: ")
-    assert "status 503" in run.stderr
+    assert "status 502" in run.stderr
 
 
 def test_a_parse_with_one_region_refused_exits_3_with_that_element_failed(

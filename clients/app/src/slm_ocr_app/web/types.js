@@ -1,0 +1,147 @@
+// What the calls of the app's interface carry, as `slm_ocr_app.shapes` writes it
+// ("The shapes" of the milestone 14 breakdown). A field that does not apply is
+// absent, and one that is not known here is ignored. The sample recordings are held
+// to these types and to the app's own models.
+
+/**
+ * @typedef {"library" | "opened" | "recording"} SourceName
+ * @typedef {"waiting" | "opening" | "reading" | "finished" | "stopped" | "failed"}
+ *   DocumentState
+ * @typedef {"failed" | "doubtful" | "does_not_add_up" | "could_not_be_judged"}
+ *   FindingKind
+ *
+ * @typedef {object} DocumentError Why a document is failed.
+ * @property {"document_too_large" | "unsupported_document_type"
+ *   | "unreadable_document" | "too_many_pages" | "processing_failed"
+ *   | "result_too_large" | "result_invalid" | "result_mismatch"} code
+ * @property {string} message
+ *
+ * @typedef {object} ReadBy
+ * @property {string} recogniser
+ * @property {"two-stage" | "single-stage"} shape
+ *
+ * @typedef {object} DocumentPage
+ * @property {number} number From 1.
+ * @property {number} width
+ * @property {number} height
+ * @property {"point" | "pixel"} unit
+ * @property {"waiting" | "reading" | "done" | "failed"} state
+ *
+ * @typedef {Record<FindingKind, number>} Counts
+ *
+ * @typedef {object} Check
+ * @property {string} id
+ * @property {string} name
+ * @property {"done" | "could_not_run"} state
+ * @property {string} [why]
+ *
+ * @typedef {object} DocumentShape `GET /api/documents/{id}`.
+ * @property {string} id
+ * @property {string} name
+ * @property {SourceName} source
+ * @property {true} [made_up]
+ * @property {DocumentState} state
+ * @property {DocumentError} [error]
+ * @property {number} revision
+ * @property {number[]} changed
+ * @property {ReadBy} [read_by]
+ * @property {DocumentPage[]} pages
+ * @property {Counts} findings
+ * @property {Check[]} checks
+ *
+ * @typedef {object} Listed One document of `GET /api/documents`.
+ * @property {string} id
+ * @property {string} name
+ * @property {SourceName} source
+ * @property {true} [made_up]
+ * @property {DocumentState} state
+ * @property {DocumentError} [error]
+ * @property {ReadBy} [read_by]
+ * @property {number} pages
+ * @property {Counts} findings
+ * @property {Check[]} checks
+ *
+ * @typedef {{ text: string } | { math: string }} Run
+ *
+ * @typedef {{ kind: "text", heading?: number, runs: Run[], source?: string }} TextBlock
+ * @typedef {{ kind: "code", text: string }} CodeBlock
+ * @typedef {{ kind: "formula", latex: string }} FormulaBlock
+ * @typedef {{ kind: "source", text: string, why: string }} SourceBlock
+ *
+ * @typedef {object} Cell
+ * @property {number} row
+ * @property {number} column
+ * @property {string} text
+ * @property {true} [header]
+ * @property {number} [row_span]
+ * @property {number} [column_span]
+ *
+ * @typedef {object} Table
+ * @property {number} rows
+ * @property {number} columns
+ * @property {number} header_rows
+ * @property {string} [caption]
+ * @property {Cell[]} cells
+ *
+ * @typedef {{ kind: "table", table: Table }} TableBlock
+ *
+ * @typedef {TextBlock | CodeBlock | FormulaBlock | TableBlock | SourceBlock} Block
+ *
+ * @typedef {"title" | "section_heading" | "paragraph" | "list_item" | "table"
+ *   | "formula" | "figure" | "caption" | "page_header" | "page_footer"
+ *   | "page_number" | "footnote" | "code" | "other"} ElementKind
+ *
+ * @typedef {object} Element
+ * @property {string} id A string of the result: shown, and never an id, class or
+ *   address of the web page (C310).
+ * @property {ElementKind} type
+ * @property {string} [label]
+ * @property {[number, number, number, number]} box
+ * @property {"waiting" | "succeeded" | "failed"} status
+ * @property {string} [error]
+ * @property {true} [whole_page]
+ * @property {Block[]} blocks
+ *
+ * @typedef {object} Finding
+ * @property {string} id
+ * @property {string} check
+ * @property {FindingKind} kind
+ * @property {number} page
+ * @property {string} [element]
+ * @property {number} [block]
+ * @property {number[]} [rows]
+ * @property {number[]} [columns]
+ * @property {string[]} [rows_added]
+ * @property {string} reason
+ * @property {string} [found]
+ * @property {string} [expected]
+ *
+ * @typedef {object} PageShape `GET /api/documents/{id}/pages/{n}`.
+ * @property {number} number
+ * @property {Element[]} elements
+ * @property {Finding[]} findings
+ *
+ * @typedef {{ element: string, block: number, row?: number, column?: number }} Place
+ *
+ * @typedef {object} Correction
+ * @property {Place} place
+ * @property {string} read
+ * @property {string} now
+ * @property {string} at
+ *
+ * @typedef {object} RowAdded
+ * @property {{ id: string, element: string, block: number, before: number }} row_added
+ * @property {string[]} now
+ * @property {string} at
+ *
+ * @typedef {{ finding: string, looked_at: true, at: string }} LookedAt
+ *
+ * @typedef {object} CorrectionsFile
+ * @property {"1.0.0"} schema_version
+ * @property {string} document
+ * @property {string} result
+ * @property {number} revision
+ * @property {(Correction | RowAdded | LookedAt)[]} corrections
+ */
+
+export {};

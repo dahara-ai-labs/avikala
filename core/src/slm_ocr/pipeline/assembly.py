@@ -1,9 +1,10 @@
 """Assembly: each page's regions and recognitions become a ``result.v1`` result.
 
 A region whose label is configured with no recognition kind is not sent to the
-recogniser. It stays an element, ``succeeded`` with empty ``text``: it claims
-nothing to read, whatever the region holds, because the result has no way to say
-"not read". ``docs/pipeline.md`` says so.
+recogniser, and nor is a picture the recogniser profile leaves unread. It stays
+an element, ``succeeded`` with empty ``text``: it claims nothing to read,
+whatever the region holds, because the result has no way to say "not read".
+``docs/pipeline.md`` says so.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -44,7 +45,16 @@ class ReadRegion:
     region: Region
 
     recognition: Recognition | None
-    """``None`` if the region's label is not sent to the recogniser."""
+    """``None`` if the region was not sent to the recogniser."""
+
+    not_sent: bool = False
+    """Whether the region was left unsent though its label has a recognition
+    kind, as a picture the recogniser profile leaves unread is. Without it, such
+    a region with no recognition is a fault."""
+
+    element_type: ElementType | None = None
+    """What the element is, where it is not what its label is mapped to, as a
+    picture read as the page is not a figure."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -146,17 +156,18 @@ def element_of(
     else:
         mapping = label_mappings[label]
         element_type, kind = mapping.element_type, mapping.kind
+    element_type = read.element_type or element_type
     name = f"page {read_page.page.number}, region {read.region.order}"
     recognition = read.recognition
-    if recognition is None and kind is not None:
+    if recognition is None and kind is not None and not read.not_sent:
         raise ValueError(f"{name} has no recognition")
     if recognition is not None and kind is None:
         raise ValueError(f"{name} is not to be read, and has a recognition")
 
     error = text = text_format = None
     if recognition is None:
-        # Not sent to the recogniser, as the configuration asked: the element
-        # keeps its place and box, with nothing read in it.
+        # Not sent to the recogniser, as the configuration or the profile asked:
+        # the element keeps its place and box, with nothing read in it.
         text, text_format = "", _UNREAD_TEXT_FORMATS.get(element_type)
     elif isinstance(recognition, RecognitionFailure):
         error = ElementError(message=recognition.message)
@@ -169,7 +180,7 @@ def element_of(
         type=element_type,
         layout_label=label,
         page=read_page.page.number,
-        bounding_box=fractions(read.region.box, read_page.size),
+        bounding_box=fractions(read.region.extent, read_page.size),
         reading_order=reading_order,
         status=ElementStatus.SUCCEEDED if error is None else ElementStatus.FAILED,
         text=text,

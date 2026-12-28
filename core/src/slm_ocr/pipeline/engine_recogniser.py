@@ -7,6 +7,7 @@ from PIL import Image
 
 from slm_ocr.engine import EngineClient, EngineError
 from slm_ocr.pipeline.normalisation import normalise
+from slm_ocr.pipeline.otsl import OtslError, otsl_to_html
 from slm_ocr.pipeline.profiles import RecogniserProfile
 from slm_ocr.pipeline.recognition import (
     RecognisedText,
@@ -16,6 +17,15 @@ from slm_ocr.pipeline.recognition import (
     RegionRef,
 )
 from slm_ocr.result import ElementType, TextFormat
+
+
+def _padded(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """``image`` in the middle of a white one of ``size``."""
+    if size == image.size:
+        return image
+    widened = Image.new("RGB", size, "white")
+    widened.paste(image, ((size[0] - image.width) // 2, (size[1] - image.height) // 2))
+    return widened
 
 
 class _Resizable(Protocol):
@@ -52,7 +62,9 @@ class EngineRecogniser:
 
     def prepare(self, image: Image.Image) -> bytes:
         """``image`` at the profile's size and in its encoding."""
-        size = self._profile.geometry.resized(*image.size)
+        geometry = self._profile.geometry
+        image = _padded(image, geometry.padded(*image.size))
+        size = geometry.resized(*image.size)
         encoded = BytesIO()
         # The quality is for JPEG; PNG has none.
         _resized(image, size).save(
@@ -85,11 +97,22 @@ class EngineRecogniser:
                 cut_off=True,
                 attempts=completion.attempts,
             )
+        answer, asked_for = completion.text, self._profile.table_format
+        if asked_for == "otsl":
+            asked_for = "html"
+            if kind is RecognitionKind.TABLE:
+                try:
+                    answer = otsl_to_html(answer)
+                except OtslError as error:
+                    return RecognitionFailure(
+                        message=f"the recogniser's table cannot be read: {error}",
+                        attempts=completion.attempts,
+                    )
         text, text_format = normalise(
-            completion.text,
+            answer,
             element_type=element_type,
             kind=kind,
-            table_format=TextFormat(self._profile.table_format),
+            table_format=TextFormat(asked_for),
         )
         return RecognisedText(
             text=text, text_format=text_format, attempts=completion.attempts

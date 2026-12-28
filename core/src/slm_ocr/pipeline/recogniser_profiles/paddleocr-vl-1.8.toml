@@ -1,0 +1,44 @@
+# Model card: https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8/blob/7ce6ff8e4aac449e61f6086641912161b09216ae/README.md
+# PaddleOCR-VL-1.8, Apache-2.0 (NOTICE says what states it). Not tuned until it
+# runs on a real engine. "The toolkit" below is the makers' own, PaddleX 3.8.0:
+# https://github.com/PaddlePaddle/PaddleX
+
+# The card states no limit for reading documents (its single-element example
+# generates 512 tokens, too few for a table). This is what the toolkit's
+# pipeline asks for.
+max_tokens = 4096
+# The card's table prompt is answered in OTSL, the model's cell-token notation,
+# which is turned into HTML.
+table_format = "otsl"
+image_format = "png"
+
+# The pictures the toolkit does not send to the model by default: images and the
+# images of a page's header and footer (`IMAGE_LABELS`), and charts and seals,
+# whose recognition is off (the card says so too). `docs/pipeline.md` says when one
+# is sent all the same.
+unread_labels = ["chart", "footer_image", "header_image", "image", "seal"]
+
+# preprocessor_config.json of the same revision: `min_pixels` and `max_pixels`,
+# and a side is a multiple of `patch_size` (14) times `merge_size` (2). The
+# toolkit uses the same limits.
+[geometry]
+multiple = 28
+min_pixels = 112896
+max_pixels = 1003520
+# Transformers' image processor for the model, and vLLM's, refuse an image whose
+# longer side is more than 200 times the shorter (`smart_resize`).
+max_side_ratio = 200
+
+# generation_config.json of the same revision sets no sampling, the card's
+# example generates greedily, and the toolkit sends temperature 0.
+[sampling]
+temperature = 0.0
+
+# The card's prompts. It has none for a whole page: the model reads the elements
+# of a page, so this profile is for the two-stage shape, and the text prompt
+# stands in for a page.
+[prompts]
+text = "OCR:"
+table = "Table Recognition:"
+formula = "Formula Recognition:"
+page = "OCR:"

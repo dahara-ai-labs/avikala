@@ -61,7 +61,7 @@ test-rust:
 # Run every check in both languages; changes no tracked files
 check: check-python check-rust
 
-# The Python half of check, run by CI's Python job
+# The Python half of check, which CI runs as three shards of test-python
 check-python: lint-python typecheck test-python
 
 # The Rust half of check, run by CI's Rust job
@@ -114,11 +114,6 @@ bench-chromium:
 # models' weights for the runs)
 test-scorers:
     uv run --locked pytest benchmarks/tests -m scorer --no-cov
-
-# Open the app's clickable design in a browser, on this computer alone; nothing
-# in it is real (plans/milestone-14-app.md, task 14.1)
-app-design *options:
-    @uv run --locked python clients/app/design/serve_design.py {{options}}
 
 # Open the app: a web app over the pipeline, served to this computer alone
 # (docs/app.md)

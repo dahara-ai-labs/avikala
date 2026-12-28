@@ -52,7 +52,6 @@ src = [
   "benchmarks/scripts",
   "benchmarks/src",
   "benchmarks/tests",
-  "clients/app/design",
   "clients/app/scripts",
   "clients/app/src",
   "clients/app/tests",
@@ -132,7 +131,6 @@ venv = ".venv"
 extraPaths = [
   "benchmarks/scripts",
   "benchmarks/tests",
-  "clients/app/design",
   "clients/app/scripts",
   "clients/app/tests",
   "clients/mcp/tests",
@@ -167,7 +165,6 @@ testpaths = [
 pythonpath = [
   "benchmarks/scripts",
   "benchmarks/tests",
-  "clients/app/design",
   "clients/app/scripts",
   "clients/app/tests",
   "clients/mcp/tests",
