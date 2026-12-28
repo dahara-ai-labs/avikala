@@ -30,9 +30,9 @@ Which elements are tables, and how a column's numbers are read, are in
 
 import logging
 import re
-from collections import Counter
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
 from functools import cached_property
@@ -42,7 +42,16 @@ from pydantic import BaseModel, ConfigDict
 
 from slm_ocr.pipeline.numbers import Ambiguous, Number, is_blank, read_number
 from slm_ocr.pipeline.table_grid import Cell, Table
-from slm_ocr.pipeline.tables import decimal_marks, heading_rows, is_year, tables_of
+from slm_ocr.pipeline.table_marks import raised_digits
+from slm_ocr.pipeline.tables import (
+    decimal_marks,
+    is_year,
+    rows_above_values,
+    states_amount,
+    tables_of,
+    unproven,
+    years_head_amounts,
+)
 from slm_ocr.result import Result
 
 _log = logging.getLogger(__name__)
@@ -139,6 +148,7 @@ class Why(StrEnum):
     CURRENCIES = "several_currencies"
     MARKED = "marked_cr_or_dr"
     UNREADABLE = "unreadable_value"
+    RAISED_DIGITS = "raised_digits"
     PLACES = "different_places"
     HEADING = "heading_says_not_a_sum"
     TOTAL_LABEL = "label_says_not_a_sum"
@@ -162,6 +172,7 @@ _WHY_NOT = {
     Why.CURRENCIES: "the values are in several currencies",
     Why.MARKED: "the values are marked CR or DR",
     Why.UNREADABLE: "a value could not be read as a number",
+    Why.RAISED_DIGITS: "it is not summed because of raised digits",
     Why.PLACES: "the values are written to different numbers of places",
     Why.HEADING: "a heading says the values are not for adding",
     Why.TOTAL_LABEL: "the total's label says it is not a plain sum",
@@ -209,8 +220,9 @@ class TableTotal(_Model):
     column: int
     """Where the total is stated."""
 
-    stated: str
-    """Its value, as a plain decimal number."""
+    stated: str | None
+    """Its value, as a plain decimal number; ``None`` where its cell is not read,
+    for raised or lowered digits of its own."""
 
     sum: str | None
     """What the values add up to; ``None`` if nothing was added."""
@@ -222,6 +234,9 @@ class TableTotal(_Model):
     why_not: str | None
     """Why it was not judged, as a code and as a sentence; ``None`` if it
     was."""
+
+    stated_text: str | None = None
+    """The text of the cell that states it, where ``stated`` is ``None``."""
 
 
 class TableChecked(_Model):
@@ -299,11 +314,11 @@ def check_result(result: Result) -> Report:
 
 def check_table(table: Table) -> TableChecked:
     """Check one table."""
-    reading = _Reading(table)
-    if table.row_count * table.column_count > _MAX_JUDGED_PLACES:
-        totals = _too_large(reading)
-    else:
-        totals = [*_row_totals(reading), *_column_totals(reading)]
+    # Years that head amounts are read as the header row that is not marked.
+    years = years_head_amounts(table)
+    reading, totals = _judged_table(_with_header_row(table) if years else table)
+    if years:
+        totals = _unless_counted(totals, _judged_table(table)[1])
     findings = [*_shape(reading), *_two_numbers(reading)]
     findings += (
         _does_not_add_up(total)
@@ -311,6 +326,48 @@ def check_table(table: Table) -> TableChecked:
         if total.answer is Answer.DOES_NOT_HOLD
     )
     return TableChecked(findings=tuple(findings), totals=tuple(totals))
+
+
+def _judged_table(table: Table) -> tuple["_Reading", list[TableTotal]]:
+    """``table`` as the checks read it, with its stated totals judged."""
+    reading = _Reading(table)
+    if table.row_count * table.column_count > _MAX_JUDGED_PLACES:
+        return reading, _too_large(reading)
+    return reading, [*_row_totals(reading), *_column_totals(reading)]
+
+
+def _with_header_row(table: Table) -> Table:
+    cells = (replace(c, header=True) if c.row == 0 else c for c in table.cells)
+    return replace(table, cells=tuple(cells), header_rows=1)
+
+
+def _unless_counted(
+    totals: list[TableTotal], counted: list[TableTotal]
+) -> list[TableTotal]:
+    """``totals``, judged with the first row for the heading, but where it may
+    hold a value after all: a total that does not add up stands only if, with the
+    row counted, it neither holds nor differs by rounding alone."""
+    others = {(t.sums, t.row, t.column): t for t in counted}
+
+    def judged(total: TableTotal) -> TableTotal:
+        other = others.get((total.sums, total.row, total.column))
+        if other is None or total.answer is Answer.HOLDS:
+            return total
+        if other.answer is Answer.HOLDS:
+            return other
+        finding = total.answer is Answer.DOES_NOT_HOLD
+        return other if finding and _nearly_adds(other) else total
+
+    return [judged(total) for total in totals]
+
+
+def _nearly_adds(total: TableTotal) -> bool:
+    """Whether what was added differs from the total only as figures do that are
+    each rounded to the places it is printed to."""
+    stated = Decimal(total.stated or 0)
+    unit = Decimal(1).scaleb(int(stated.as_tuple().exponent))
+    rounding = len(total.added) * unit / 2
+    return total.sum is not None and abs(Decimal(total.sum) - stated) <= rounding
 
 
 def _does_not_add_up(total: TableTotal) -> TableFinding:
@@ -328,7 +385,7 @@ def _does_not_add_up(total: TableTotal) -> TableFinding:
         message=f"The total in row {total.row}, column {total.column} is stated as "
         f"{total.stated}, but {what} add up to {expected}. {_MAY_BE} or be missing.",
         expected=expected,
-        found=total.stated,
+        found=total.stated or "",  # One that is judged is read.
     )
 
 
@@ -383,6 +440,7 @@ class _Reading:
         self.table = table
         self._marks: dict[int, tuple[str, ...]] = {}
         self._values: dict[tuple[int, str], list[_Value]] = {}
+        self._unproven: dict[int, Callable[[str], bool]] = {}
         self._across: dict[str, list[tuple[list[_Value], _Prefixes]]] = {}
 
     @cached_property
@@ -411,9 +469,9 @@ class _Reading:
             if (
                 cell.row not in labels
                 and not is_blank(cell.text)
-                and read_number(cell.text) is None
+                and read_number(cell.figure or "") is None
             ):
-                labels[cell.row] = _Label(cell.text, cell.column)
+                labels[cell.row] = _Label(cell.plain, cell.column)
         return labels
 
     @cached_property
@@ -423,13 +481,47 @@ class _Reading:
         if self.table.header_rows:
             return self.table.header_rows
         with_numbers = (
-            cell.row for cell in self.table.cells if read_number(cell.text) is not None
+            cell.row
+            for cell in self.table.cells
+            if states_amount(cell) or read_number(cell.figure or "") is not None
         )
         return next(with_numbers, self.table.row_count)
 
     @cached_property
+    def raised_rows(self) -> dict[int, list[int]]:
+        """For each column, the rows below the headings whose value in it has
+        raised or lowered digits, from the top."""
+        found: dict[int, list[int]] = defaultdict(list)
+        for cell in self.table.cells:
+            if (
+                cell.row >= self.first_row_to_add
+                and self.covering[cell.row] > 1
+                and raised_digits(cell.parts)
+            ):
+                for column in range(cell.column, cell.column + cell.column_span):
+                    found[column].append(cell.row)
+        return found
+
+    @cached_property
+    def doubtful_columns(self) -> dict[int, Why]:
+        """In a table that marks no header, the columns in which a row taken for
+        the heading holds a figure that a mark keeps from being read: it may be a
+        heading, as a year with a note, or a value, as ``45`` with one. Each with
+        why a total of it is then left open."""
+        if self.table.header_rows:
+            return {}
+        found: dict[int, Why] = {}
+        for cell in self.table.cells:
+            if cell.row >= self.first_row_to_add or not _marked_figure(cell):
+                continue
+            why = Why.RAISED_DIGITS if raised_digits(cell.parts) else Why.UNREADABLE
+            for column in range(cell.column, cell.column + cell.column_span):
+                found[column] = why
+        return found
+
+    @cached_property
     def heading_rows(self) -> int:
-        return heading_rows(self.table)
+        return rows_above_values(self.table)
 
     @cached_property
     def rows_not_to_add(self) -> frozenset[int]:
@@ -457,7 +549,7 @@ class _Reading:
         for cell in self.table.cells:
             if cell.row < self.heading_rows:
                 for column in range(cell.column, cell.column + cell.column_span):
-                    headings[column].append(cell.text)
+                    headings[column].append(cell.plain)
         return headings
 
     def heading(self, columns: Iterable[int]) -> str:
@@ -471,9 +563,15 @@ class _Reading:
         table's other columns can be trusted."""
         codes: dict[int, set[str]] = {}
         for cell in self.table.cells:
-            if _CURRENCY_CODE.fullmatch(cell.text):
-                codes.setdefault(cell.column, set()).add(cell.text)
+            if _CURRENCY_CODE.fullmatch(cell.plain):
+                codes.setdefault(cell.column, set()).add(cell.plain)
         return any(len(found) > 1 for found in codes.values())
+
+    def unproven(self, column: int, text: str) -> bool:
+        """Whether ``text``, of ``column``, is a number only by a guess."""
+        if column not in self._unproven:
+            self._unproven[column] = unproven(self.table, column)
+        return self._unproven[column](text)
 
     def marks(self, column: int) -> tuple[str, ...]:
         if column not in self._marks:
@@ -508,11 +606,11 @@ class _Reading:
         cell = self.table.at(row, column)
         if cell is None or cell.row != row or is_blank(cell.text):
             return _NOTHING
-        number = read_number(cell.text, decimal_mark=mark)
+        number = read_number(cell.figure or "", decimal_mark=mark)
         if cell.column != column:
             # A number over several columns belongs to no one of them for certain.
             return _NOTHING if number is None else _UNREADABLE
-        if not isinstance(number, Number):
+        if not isinstance(number, Number) or self.unproven(column, cell.figure or ""):
             return _UNREADABLE
         return _Value(number)
 
@@ -564,7 +662,7 @@ def _shape(reading: _Reading) -> Iterable[TableFinding]:
         table.column_count > 1
         and len(last) == 1
         and last[0].column_span == 1
-        and _total_label(last[0].text) == "bare"
+        and _total_label(last[0].plain) == "bare"
     ):
         yield _finding(
             Reason.CUT_OFF,
@@ -580,7 +678,8 @@ def _shape(reading: _Reading) -> Iterable[TableFinding]:
 def _has_values(reading: _Reading, row: int) -> bool:
     """Whether ``row`` holds a number after its first cell, as a row of a table
     does and a note does not."""
-    return any(read_number(cell.text) is not None for cell in reading.rows[row][1:])
+    cells = reading.rows[row][1:]
+    return any(read_number(cell.figure or "") is not None for cell in cells)
 
 
 def _lengths(reading: _Reading) -> Iterable[TableFinding]:
@@ -676,9 +775,9 @@ def _two_numbers(reading: _Reading) -> Iterable[TableFinding]:
     for cell in reading.table.cells:
         if cell.header or cell.column_span != 1:
             continue
-        if read_number(cell.text) is not None:
+        if read_number(cell.figure or "") is not None:
             single[cell.column] += 1
-        elif _two_amounts(cell.text):
+        elif _two_amounts(cell.figure or ""):
             doubled.add((cell.row, cell.column))
             twice[cell.column] += 1
     marked: list[tuple[int, list[Cell]]] = []
@@ -687,7 +786,7 @@ def _two_numbers(reading: _Reading) -> Iterable[TableFinding]:
         label = reading.labels.get(row)
         if not (
             len(found) < 2
-            or any(read_number(cell.text) is not None for cell in cells[1:])
+            or any(read_number(cell.figure or "") is not None for cell in cells[1:])
             or (label and _PAIRS.search(_words(label.text)))
             or any(
                 single[cell.column] < 2 or single[cell.column] <= twice[cell.column]
@@ -716,7 +815,8 @@ def _counted_by_a_total(reading: _Reading, row: int, cell: Cell) -> bool:
     its numbers."""
     for mark in reading.marks(cell.column):
         values = reading.values(cell.column, mark)
-        both = [read_number(token, decimal_mark=mark) for token in cell.text.split()]
+        tokens = (cell.figure or "").split()
+        both = [read_number(token, decimal_mark=mark) for token in tokens]
         running = Decimal(0)
         for at in range(reading.first_row_to_add, reading.table.row_count):
             number = values[at].number
@@ -915,6 +1015,9 @@ class _RowTotals:
 
     def judged(self, row: int, column: int, stated: Number, mark: str) -> _Judged:
         reading = self.reading
+        raised = [at for at in reading.raised_rows.get(column, ()) if at < row]
+        if raised:
+            return self._below_raised(row, column, stated, mark, raised[-1])
         values = reading.values(column, mark)
         items: list[_Item] = []
         data: list[_Item] = []
@@ -968,6 +1071,26 @@ class _RowTotals:
         answer = Answer.DOES_NOT_HOLD if why is None else Answer.NOT_JUDGED
         rows = tuple(item.row for item in added)
         return _Judged(answer, stated, rows, total, why)
+
+    def _below_raised(
+        self, row: int, column: int, stated: Number, mark: str, raised: int
+    ) -> _Judged:
+        """A total with raised digits above it, the nearest in row ``raised``:
+        it holds if a total is stated from that row on and the values since add
+        up to it. Else it may add the value that is not read."""
+        reading = self.reading
+        last = max((at for at in self.rows if raised <= at < row), default=None)
+        if last is not None:
+            values = reading.values(column, mark)
+            added = [
+                at
+                for at in range(last + 1, row)
+                if values[at].number and reading.covering[at] > 1
+            ]
+            total = _total(n for at in added if (n := values[at].number))
+            if added and total == stated.value:
+                return _Judged(Answer.HOLDS, stated, tuple(added), total)
+        return _not_judged(stated, Why.RAISED_DIGITS)
 
     def _why_not_these(
         self, row: int, column: int, mark: str, unreadable: bool, labelled: bool
@@ -1028,6 +1151,8 @@ class _RowTotals:
         for under in range(row + 1, self.reading.table.row_count):
             if under in self.rows:
                 break
+            if under in self.reading.raised_rows.get(column, ()):
+                return _not_judged(stated, Why.RAISED_DIGITS)
             number = values[under].number
             if number and self.reading.covering[under] > 1:
                 below.append(under)
@@ -1037,6 +1162,34 @@ class _RowTotals:
         return _not_judged(stated, Why.AT_THE_TOP)
 
 
+def _unsummed(sums: Sums, cell: Cell) -> TableTotal:
+    """A stated total that is not read, for its raised digits."""
+    return TableTotal(
+        answer=Answer.NOT_JUDGED,
+        sums=sums,
+        row=cell.row + 1,
+        column=cell.column + 1,
+        stated=None,
+        stated_text=cell.text,
+        sum=None,
+        added=(),
+        why=Why.RAISED_DIGITS,
+        why_not=_WHY_NOT[Why.RAISED_DIGITS],
+    )
+
+
+def _raised_amount(cell: Cell) -> bool:
+    """Whether ``cell`` states a figure with raised or lowered digits."""
+    base = "".join(part.text for part in cell.parts if part.position is None)
+    return raised_digits(cell.parts) and read_number(base.strip()) is not None
+
+
+def _marked_figure(cell: Cell) -> bool:
+    """Whether a mark keeps a figure of ``cell`` from being read."""
+    plain = (p.text for p in cell.parts if p.position is None and not p.struck)
+    return cell.figure is None and read_number("".join(plain).strip()) is not None
+
+
 def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
     """The cells that state a number in a total row, after its label."""
     for row in sorted(reading.total_rows):
@@ -1044,7 +1197,14 @@ def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
         yield from (
             cell
             for cell in reading.rows[row]
-            if cell.column > label.column and read_number(cell.text) is not None
+            if cell.column > label.column
+            and (
+                _raised_amount(cell)
+                or (
+                    read_number(cell.figure or "") is not None
+                    and not reading.unproven(cell.column, cell.figure or "")
+                )
+            )
         )
 
 
@@ -1052,8 +1212,12 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
     judge = _RowTotals(reading, reading.total_rows)
     totals: list[TableTotal] = []
     for cell in _stated_in_rows(reading):
+        if _raised_amount(cell):
+            totals.append(_unsummed(Sums.ROWS, cell))
+            continue
         marks = reading.marks(cell.column)
-        stated = [read_number(cell.text, decimal_mark=mark) for mark in marks]
+        figure = cell.figure or ""
+        stated = [read_number(figure, decimal_mark=mark) for mark in marks]
         readings = [
             (mark, number)
             for mark, number in zip(marks, stated, strict=True)
@@ -1069,7 +1233,20 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
         else:
             judged = _not_judged(readings[0][1], Why.TOO_MANY)
         totals.append(judged.total(Sums.ROWS, cell.row, cell.column))
-    return _corroborated(totals, reading.total_rows)
+    # Where a value may be taken for a heading, a sum without it proves nothing.
+    return [
+        total.model_copy(
+            update={
+                "answer": Answer.NOT_JUDGED,
+                "why": why,
+                "why_not": _WHY_NOT[why],
+            }
+        )
+        if total.answer is Answer.DOES_NOT_HOLD
+        and (why := reading.doubtful_columns.get(total.column - 1))
+        else total
+        for total in _corroborated(totals, reading.total_rows)
+    ]
 
 
 def _too_large(reading: _Reading) -> list[TableTotal]:
@@ -1083,7 +1260,9 @@ def _too_large(reading: _Reading) -> list[TableTotal]:
     )
     totals: list[TableTotal] = []
     for sums, cell in stated:
-        number = read_number(cell.text, decimal_mark=".")
+        if _raised_amount(cell) and len(totals) < _MAX_TOTAL_CELLS:
+            totals.append(_unsummed(sums, cell))
+        number = read_number(cell.figure or "", decimal_mark=".")
         if isinstance(number, Number) and len(totals) < _MAX_TOTAL_CELLS:
             judged = _not_judged(number, Why.TOO_LARGE)
             totals.append(judged.total(sums, cell.row, cell.column))
@@ -1187,6 +1366,18 @@ def _is_a_product(values: Sequence[_Value], column: int, stated: Decimal) -> boo
     )
 
 
+def _raised_beside(reading: _Reading, row: int, columns: Sequence[int]) -> bool:
+    """Whether a cell of ``row`` in ``columns`` has raised or lowered digits; its
+    label only if it states an amount."""
+    label = reading.labels.get(row)
+    return any(
+        (cell := reading.table.at(row, at)) is not None
+        and raised_digits(cell.parts)
+        and (label is None or at != label.column or _raised_amount(cell))
+        for at in columns
+    )
+
+
 def _judged_across(
     reading: _Reading, column: int, total_columns: frozenset[int], mark: str
 ) -> dict[int, _Judged]:
@@ -1203,16 +1394,28 @@ def _judged_across(
 
     best: _Set | None = None
     held, size = 0, 0
-    for candidate in _column_sets(column, table.column_count):
+    candidates = _column_sets(column, table.column_count)
+    for candidate in candidates:
         holding = sum(
             prefixes.added(candidate) == stated.value for _, stated, _, prefixes in rows
         )
         if holding and (holding, candidate.stop - candidate.start) > (held, size):
             best, held, size = candidate, holding, candidate.stop - candidate.start
-    if best is None or held < 2 or held * 2 <= len(rows):
-        return {row: _not_judged(stated, Why.NO_COLUMNS) for row, stated, _, _ in rows}
+    # A row with raised digits where columns would be added has no say in which.
+    anywhere = sorted({at for each in candidates for at in each.columns(total_columns)})
+    columns = () if best is None else best.columns(total_columns)
+    unsaid = sum(_raised_beside(reading, row, columns) for row, *_ in rows)
+    if best is None or held < 2 or held * 2 <= len(rows) - unsaid:
+        return {
+            row: _not_judged(
+                stated,
+                Why.RAISED_DIGITS
+                if _raised_beside(reading, row, anywhere)
+                else Why.NO_COLUMNS,
+            )
+            for row, stated, _, _ in rows
+        }
 
-    columns = best.columns(total_columns)
     headings = reading.heading(columns)
     against_all: Why | None = None
     bare = any(_total_label(text) == "bare" for text in reading.headings[column])
@@ -1225,6 +1428,9 @@ def _judged_across(
     judged: dict[int, _Judged] = {}
     for row, stated, values, prefixes in rows:
         total = prefixes.added(best)
+        if _raised_beside(reading, row, columns):
+            judged[row] = _not_judged(stated, Why.RAISED_DIGITS)
+            continue
         if total is None:
             judged[row] = _not_judged(stated, Why.UNREADABLE)
             continue
@@ -1272,7 +1478,17 @@ def _column_totals(reading: _Reading) -> list[TableTotal]:
                     if (number := values[row].number) is not None
                 }
             ]
-        for row in sorted(set[int]().union(*under)):
+        raised = {
+            cell.row: cell
+            for cell in reading.table.cells
+            if cell.column == column
+            and cell.row >= reading.heading_rows
+            and _raised_amount(cell)
+        }
+        for row in sorted(set[int](raised).union(*under)):
+            if row in raised:
+                totals.append(_unsummed(Sums.COLUMNS, raised[row]))
+                continue
             judged = [found[row] for found in under if row in found]
             totals.append(_settled(judged).total(Sums.COLUMNS, row, column))
     return totals

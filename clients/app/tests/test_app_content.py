@@ -5,6 +5,8 @@ import gc
 import json
 import random
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -15,9 +17,13 @@ from PIL import Image, ImageDraw, ImageFont
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
 from slm_ocr.pipeline.config import Shape
 from slm_ocr.pipeline.layout import Region
+from slm_ocr.pipeline.normalisation import normalise
+from slm_ocr.pipeline.otsl import otsl_to_html
 from slm_ocr.pipeline.parsing import Pipeline
-from slm_ocr.pipeline.recognition import RecognisedText, RegionRef
-from slm_ocr.result import Result, TextFormat
+from slm_ocr.pipeline.recognition import RecognisedText, RecognitionKind, RegionRef
+from slm_ocr.pipeline.table_grid import Table, read_table
+from slm_ocr.result import ElementType, Result, TextFormat
+from slm_ocr_app import content
 from slm_ocr_app.content import by_page, page_of, runs, uncollected
 from slm_ocr_app.shapes import MathRun, Page, TextBlock, TextRun
 
@@ -341,33 +347,107 @@ def test_the_markup_of_a_cell_s_text_does_not_stop_a_grid() -> None:
     assert [cell["text"] for cell in block["table"]["cells"]] == ["a b", "x < y & z"]
 
 
+def _marked(cell: str) -> str:
+    return f"<table><tr><th>Item</th></tr><tr><td>{cell}</td></tr></table>"
+
+
 @pytest.mark.parametrize(
-    "cell",
+    ("cell", "shown"),
     [
-        "10<sup>6</sup>",
-        "1,250<SUP>1</SUP>",
-        "H<sub>2</sub>O",
-        "<s>100.00</s> 90.00",
-        "<strike>5</strike>",
-        "<del >5</del>",
+        ("10<sup>6</sup>", "10^6"),
+        ("1,250<SUP>1</SUP>", "1,250^1"),
+        ("H<sub>2</sub>O", "H_2O"),
+        ("<s>100.00</s> 90.00", "~~100.00~~ 90.00"),
+        ("<strike>5</strike>", "~~5~~"),
+        ("<del >5</del>", "~~5~~"),
     ],
 )
-def test_a_table_with_raised_lowered_or_struck_text_is_shown_as_read(
-    cell: str,
+def test_a_table_with_raised_lowered_or_struck_text_is_drawn_with_its_marks_said(
+    cell: str, shown: str
 ) -> None:
-    """A grid's text would run it into what stands beside it: 10 to the sixth would
-    read 106. The same holds of a table on a page read whole."""
-    table = f"<table><tr><th>a</th></tr><tr><td>{cell}</td></tr></table>"
-    why = (
-        "This table has raised, lowered or struck text, which a grid would not show, "
-        "so it is shown as it was read."
+    """10 to the sixth must not read 106. The same holds on a page read whole."""
+    (block,) = _table(_marked(cell))
+    assert [each["text"] for each in block["table"]["cells"]] == ["Item", shown]
+
+    (_, whole) = _whole(f"Above.\n\n{_marked(cell)}")
+    assert whole == block
+
+
+# Marks as a recogniser writes them without tags, and as the grid says them.
+_NOTATIONS = [
+    ("1,200$^{2}$", "1,200^2"),
+    ("1,200$^{*}$", "1,200^*"),
+    (r"\(x^2\) 1,200", "x^2 1,200"),
+    ("1,200\u00b2", "1,200^2"),
+]
+
+
+def _from_otsl(cell: str) -> str:
+    """The same table as an answer in OTSL becomes it."""
+    text, _ = normalise(
+        otsl_to_html(f"<fcel>Item<nl><fcel>{cell}<nl>"),
+        element_type=ElementType.TABLE,
+        kind=RecognitionKind.TABLE,
+        table_format=TextFormat.HTML,
     )
+    return text
 
-    (block,) = _table(table)
-    assert block == {"kind": "source", "text": table, "why": why}
 
-    (_, whole) = _whole(f"Above.\n\n{table}")
-    assert whole == {"kind": "source", "text": table, "why": why}
+@pytest.mark.parametrize("written_as", [_marked, _from_otsl], ids=["html", "otsl"])
+@pytest.mark.parametrize(("cell", "shown"), _NOTATIONS)
+def test_a_mark_written_without_a_tag_is_drawn_in_a_grid(
+    written_as: Callable[[str], str], cell: str, shown: str
+) -> None:
+    (block,) = _table(written_as(cell))
+
+    assert block["kind"] == "table"
+    assert [each["text"] for each in block["table"]["cells"]] == ["Item", shown]
+
+
+@pytest.mark.parametrize("written_as", [_marked, _from_otsl], ids=["html", "otsl"])
+@pytest.mark.parametrize(("cell", "shown"), _NOTATIONS)
+def test_a_marked_cell_that_loses_a_character_is_shown_as_read(
+    written_as: Callable[[str], str],
+    cell: str,
+    shown: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text = written_as(cell)
+    for at, character in enumerate(shown):
+        if not character.isalnum():
+            continue
+        lost = shown[:at] + shown[at + 1 :]
+
+        def read(
+            source: str, text_format: TextFormat, lost: str = lost
+        ) -> Table | None:
+            table = read_table(source, text_format)
+            assert table is not None
+            cells = (*table.cells[:-1], replace(table.cells[-1], text=lost))
+            return replace(table, cells=cells)
+
+        monkeypatch.setattr(content, "read_table", read)
+
+        (block,) = _table(text)
+
+        assert (block["kind"], block["text"]) == ("source", text), lost
+
+
+def test_a_mark_in_a_caption_leaves_the_table_a_grid() -> None:
+    text = "<table><caption>Costs$^{1}$</caption><tr><td>5</td></tr></table>"
+
+    (block,) = _table(text)
+
+    assert block["table"]["caption"] == "Costs^1"
+
+
+def test_text_outside_the_cells_is_compared_as_it_stands() -> None:
+    # Between the rows, where no cell holds it: it must not be passed over.
+    text = "<table><tr><td>5</td></tr>x$^{2}$<tr><td>x^2</td></tr></table>"
+
+    (block,) = _table(text)
+
+    assert block["kind"] == "source"
 
 
 @pytest.mark.parametrize(
