@@ -159,3 +159,22 @@ test("what was taken back while it was on its way is named as not saved", async 
 
   assert.match(said(fixes.trouble()), /you had put back what was read/);
 });
+
+test("what is let go of with its reading is not sent again", async () => {
+  let answer;
+  const { fixes, server } = await saving(
+    "five",
+    () =>
+      new Promise((done) => {
+        answer = done;
+      }),
+  );
+  type(fixes, "First.");
+  type(fixes, "Second.");
+
+  fixes.reset();
+  answer({ status: 200, json: async () => ({ revision: 2 }) });
+  await settle();
+
+  assert.equal(server.puts, 1);
+});
