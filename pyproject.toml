@@ -126,6 +126,7 @@ include = [
   "scripts",
   "targets/modal",
   "docs/assets",
+  "docs/assets/recordings",
   "deploy",
 ]
 # Resolve avikala from the project environment even when pyright is started
@@ -144,6 +145,7 @@ extraPaths = [
   "deploy",
   "deploy/tests",
   "docs/assets",
+  "docs/assets/recordings",
   "scripts",
   "services/worker/tests",
   "targets/modal/tests",
@@ -178,6 +180,7 @@ pythonpath = [
   "deploy",
   "deploy/tests",
   "docs/assets",
+  "docs/assets/recordings",
   "scripts",
   "services/worker/tests",
   "targets/modal/tests",

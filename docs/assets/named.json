@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0.0",
+  "pages": [
+    {
+      "number": 1,
+      "width": 595,
+      "height": 842,
+      "unit": "point"
+    }
+  ],
+  "markdown": "Deliveries rose in the spring, mostly to the two northern depots. The chart below shows them month by month.\n\n[Chart p1-2 on page 1: content not read]\n\n<!-- element p1-3 failed -->\n\n<!-- element p1-4 failed -->\n\n[Print p1-4 on page 1: not read]\n",
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [
+        0.06,
+        0.05,
+        0.76,
+        0.26
+      ],
+      "reading_order": 0,
+      "status": "succeeded",
+      "text": "Deliveries rose in the spring, mostly to the two northern depots. The chart below shows them month by month."
+    },
+    {
+      "id": "p1-2",
+      "type": "figure",
+      "page": 1,
+      "bounding_box": [
+        0.06,
+        0.31,
+        0.76,
+        0.57
+      ],
+      "reading_order": 1,
+      "status": "succeeded",
+      "layout_label": "chart",
+      "text": ""
+    },
+    {
+      "id": "p1-3",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [
+        0.06,
+        0.63,
+        0.76,
+        0.8
+      ],
+      "reading_order": 2,
+      "status": "failed",
+      "error": {
+        "message": "the answer was cut off at the token limit"
+      }
+    },
+    {
+      "id": "p1-4",
+      "type": "other",
+      "page": 1,
+      "bounding_box": [
+        0.64,
+        0.85,
+        0.95,
+        0.97
+      ],
+      "reading_order": 3,
+      "status": "failed",
+      "error": {
+        "message": "print here is in no region that layout detection found: not read"
+      }
+    }
+  ]
+}

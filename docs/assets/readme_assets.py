@@ -15,10 +15,16 @@ resolves, anchors included.
 
 It writes and checks the accuracy-versus-cost chart and the benchmark page's
 generated block too, which ``avikala_bench.charts`` draws from the result files
-under ``results/``; that module draws figure 7 as well, once ``showcase.toml``
+under ``results/``; that module draws the benchmarks figure as well, once ``showcase.toml``
 switches it to the results.
 
-The sources: ``showcase.toml``, ``logos/``, ``plans/02-milestones.md``,
+The product's names are in the ``[product]`` table of ``showcase.toml`` and
+nowhere else. The logo is drawn by ``brand.py``, whose every form is written under
+``logo/`` and checked like a figure; the hero carries it, and the figures take
+their accent from its colours. The sizes of the downloads are added up from the code's own pins.
+
+The sources: ``showcase.toml``, ``logos/``, ``named.json``,
+``plans/02-milestones.md``, ``uv.lock``,
 the defect register in ``plans/00-reference-analysis.md`` (section 5),
 ``docs/deviations.md`` and ``contracts/examples/valid/two-stage-pdf.json``,
 whose Markdown is rendered by the pipeline's own ``to_markdown``.
@@ -34,13 +40,19 @@ import re
 import sys
 import tomllib
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+import brand
+
+from avikala.local import engine
+from avikala.local.pins import PINS
+from avikala.local.setup import sized
 from avikala.pipeline.markdown import to_markdown
-from avikala.result import Result
+from avikala.pipeline.models import LAYOUT_FILES
+from avikala.result import Element, ElementStatus, Result
 from avikala_bench import charts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +60,30 @@ ASSETS = ROOT / "docs" / "assets"
 LOGOS = ASSETS / "logos"
 TAPES = ASSETS / "tapes"
 EXAMPLE = ROOT / "contracts" / "examples" / "valid" / "two-stage-pdf.json"
+# The made-up result that figure 1 is drawn from.
+NAMED = ASSETS / "named.json"
+
+# The order the README shows the figures in.
+FIGURE_NUMBERS = {
+    "named": 1,
+    "output": 2,
+    "pipeline": 3,
+    "targets": 4,
+    "defects": 5,
+    "benchmarks": 6,
+    "milestones": 7,
+    "stack": 8,
+    "contributing": 9,
+    "replicate": 10,
+}
+
+# Figures and generated blocks that are built and checked but that the README
+# does not show yet. The pull request that brings its new text empties this.
+NOT_SHOWN_YET = frozenset({"named", "sizes"})
+
+# Figures that the README shows only as another size of a picture, with no alt
+# text of their own.
+SOURCES_ONLY = frozenset({"hero-narrow"})
 
 # Documents whose links and images --check resolves, beside every page of the
 # docs site (docs/, without docs/assets/).
@@ -104,6 +140,11 @@ class Palette:
     code_key: str
     code_string: str
     categories: tuple[str, ...]
+    # The accent of small text: the logo's letter ink on a light card, where its
+    # gold is too pale to read, and the gold on a dark one.
+    accent_text: str
+    # Under the hero's page.
+    shadow: str = ""
 
 
 LIGHT = Palette(
@@ -114,8 +155,8 @@ LIGHT = Palette(
     faint="#D9D3C7",
     ink="#1C1B18",
     muted="#625D54",
-    accent="#C2410C",
-    accent_soft="#FBE5D6",
+    accent=brand.PAPER_GOLD,
+    accent_soft="#F4ECDC",
     done="#0F766E",
     done_soft="#D5EFEA",
     planned="#8A8478",
@@ -126,7 +167,8 @@ LIGHT = Palette(
     code_string="#F5B38A",
     # title, text, table, figure, caption: each checked against both
     # backgrounds for 3:1 graphic contrast.
-    categories=("#C2410C", "#0F766E", "#1D4ED8", "#7E3AAE", "#A16207"),
+    categories=("#B6822D", "#4E8A80", "#5B7CB8", "#7E6A9E", "#B0607F"),
+    accent_text=brand.PAPER_INK,
 )
 
 DARK = Palette(
@@ -137,8 +179,8 @@ DARK = Palette(
     faint="#38414D",
     ink="#ECE8E1",
     muted="#A0A8B3",
-    accent="#FB8A4C",
-    accent_soft="#3A2418",
+    accent=brand.OLD_GOLD,
+    accent_soft="#332A19",
     done="#2DD4BF",
     done_soft="#12332F",
     planned="#7D8794",
@@ -147,10 +189,63 @@ DARK = Palette(
     code_muted="#8B949E",
     code_key="#7DD3C8",
     code_string="#F5B38A",
-    categories=("#FB8A4C", "#2DD4BF", "#7AA2FF", "#C49BF0", "#E9B949"),
+    categories=("#E0B15C", "#6CC3B5", "#8FA9E0", "#BBA3DB", "#D98BA8"),
+    accent_text=brand.OLD_GOLD,
 )
 
 PALETTES = (LIGHT, DARK)
+
+# The hero's own grounds: the logo's paper on a light theme and its midnight ink
+# on a dark one.
+HERO_PAPER = Palette(
+    name="paper",
+    card=brand.PAPER,
+    page=brand.WHITE,
+    rule=brand.PAPER_LINE,
+    faint=brand.PAPER_LINE,
+    ink=brand.PAPER_INK,
+    muted=brand.PAPER_SOFT,
+    accent=brand.PAPER_GOLD,
+    accent_soft="#F4ECDC",
+    done="#4E8A80",
+    done_soft="#DCE9E5",
+    planned="#A3A4B8",
+    code_bg=brand.PAPER_INK,
+    code_ink=brand.PAPER,
+    code_muted=brand.MIDNIGHT_SOFT,
+    code_key="#93E0D4",
+    code_string="#FFD283",
+    categories=LIGHT.categories,
+    accent_text=brand.PAPER_INK,
+    shadow=brand.PAPER_LINE,
+)
+HERO_MIDNIGHT = replace(
+    HERO_PAPER,
+    name="midnight",
+    card=brand.MIDNIGHT,
+    rule=brand.MIDNIGHT_LINE,
+    faint=brand.MIDNIGHT_LINE,
+    ink=brand.IVORY,
+    muted=brand.MIDNIGHT_SOFT,
+    accent=brand.OLD_GOLD,
+    accent_soft="#332A19",
+    code_bg=brand.MIDNIGHT_DEEP,
+    code_ink=brand.IVORY,
+    accent_text=brand.OLD_GOLD,
+    shadow=brand.MIDNIGHT_DEEP,
+)
+# By the name of GitHub's theme.
+HEROES = {LIGHT.name: HERO_PAPER, DARK.name: HERO_MIDNIGHT}
+# The white page drawn in both, with softer colours, and the ink of its tag.
+PAGE = replace(
+    LIGHT,
+    faint="#D9D3C7",
+    muted="#A3A4B8",
+    planned="#A3A4B8",
+    accent="#B98534",
+    categories=("#B98534", "#4E8A80", "#5B7CB8", "#7E6A9E", "#B0607F"),
+)
+TAG_TEXT = brand.MIDNIGHT_DEEP
 
 
 def _luminance(colour: str) -> float:
@@ -295,8 +390,10 @@ class Figure:
             [
                 f".serif{{font-family:{SERIF}}}.sans{{font-family:{SANS}}}",
                 f".mono{{font-family:{MONO}}}",
-                f".ink{{fill:{p.ink}}}.muted{{fill:{p.muted}}}.accent{{fill:{p.accent}}}",
-                f".kicker{{font:700 14px {SANS};letter-spacing:2.4px;fill:{p.accent}}}",
+                f".ink{{fill:{p.ink}}}.muted{{fill:{p.muted}}}",
+                f".accent{{fill:{p.accent_text}}}",
+                f".kicker{{font:700 14px {SANS};letter-spacing:2.4px;",
+                f"fill:{p.accent_text}}}",
                 *self.css,
                 # Respect a reader who asks for less motion: every element is
                 # visible in its final state when no animation runs, and the
@@ -448,7 +545,27 @@ class Deviation:
 
 
 @dataclass(frozen=True)
+class Product:
+    """What the product is called: the ``[product]`` table of showcase.toml."""
+
+    name: str
+    native: str
+    # The large line of the hero, and what the name means.
+    line: str
+    meaning: str
+    command: str
+    mcp_command: str
+    package: str
+    env_prefix: str
+    repository: str
+
+
+@dataclass(frozen=True)
 class Sources:
+    product: Product
+    # The packages of uv.lock: the lock file says what is in use.
+    locked: frozenset[str]
+    named: Result
     as_of: str
     milestones: tuple[Milestone, ...]
     before_tracks: tuple[int, ...]
@@ -462,7 +579,7 @@ class Sources:
     icons: dict[str, Icon]
     example: Result
     example_markdown: str
-    # The result files, once showcase.toml switches figure 7 to them.
+    # The result files, once showcase.toml switches the benchmarks figure to them.
     results: charts.Report | None
 
     def milestone(self, number: int) -> Milestone:
@@ -647,8 +764,12 @@ def load_sources() -> Sources:
             "showcase.toml [benchmarks_figure]: from_results must be true or false"
         )
 
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     example = Result.model_validate_json(EXAMPLE.read_text(encoding="utf-8"))
     return Sources(
+        product=Product(**data["product"]),
+        locked=frozenset(package["name"] for package in lock["package"]),
+        named=Result.model_validate_json(NAMED.read_text(encoding="utf-8")),
         as_of=data["as_of"],
         milestones=tuple(milestones),
         before_tracks=tuple(layout["before"]),
@@ -765,106 +886,59 @@ def milestone_tag(numbers: Iterable[int]) -> str:
 # The figures
 
 
-def hero(sources: Sources, p: Palette) -> Figure:
-    # The targets are the Modal target (milestone 6) and the Kubernetes target
-    # (milestones 7 to 9): each planned until its milestones are done.
-    kubernetes_built = combined_status(sources, (7, 8, 9)) == "done"
-    modal_built = sources.milestone(6).status == "done"
-    targets_words = "two targets" if kubernetes_built else "two planned targets"
-    targets_alt = targets_words
-    if kubernetes_built and modal_built:
-        targets_chip = "Kubernetes or Modal"
-    elif kubernetes_built:
-        targets_chip = "Modal target planned"
-        targets_alt += ", Kubernetes proven on kind and Modal planned"
-    else:
-        targets_chip = "two targets planned"
-    f = Figure(
-        p,
-        WIDTH,
-        440,
-        "Avikala",
-        "A document page is scanned; its regions are found and outlined, and "
-        "Markdown and JSON elements come out. Documents in, Markdown and typed "
-        "elements out, with small open-weight models.",
-        alt="Avikala. Documents in, Markdown and typed elements out, with "
-        f"small open-weight models; one contract, {targets_alt}. An animated page "
-        "is scanned, its regions are outlined, and Markdown and JSON come out.",
-    )
-    kicker(f, "Open-weight document parsing · self-hosted")
-    f.add(
-        text(
-            38,
-            160,
-            "Avikala",
-            "serif ink",
-            extra='font-size="74" font-weight="600" letter-spacing="-1"',
-        ),
-        rect(40, 184, 120, 4, fill=p.accent, extra=f'class="{f.once(0.2, rise=0)}"'),
-        text(
-            40,
-            236,
-            "Documents in. Markdown and typed elements out.",
-            "serif muted",
-            extra='font-size="27" font-style="italic"',
-        ),
-        text(
-            40,
-            272,
-            f"Small open-weight models; one contract, {targets_words}.",
-            "serif muted",
-            extra='font-size="27" font-style="italic"',
-        ),
-    )
-    x = 40.0
-    for chip in (
-        "PDF · PNG · JPEG",
-        "two-stage or single-stage",
-        targets_chip,
-    ):
-        w = width_of(chip, 15) + 30
-        f.add(
-            rect(x, 318, w, 34, rx=17, stroke=p.rule, extra='stroke-width="1.5"'),
-            text(
-                x + w / 2,
-                340,
-                chip,
-                "sans ink",
-                anchor="middle",
-                extra='font-size="15"',
-            ),
-        )
-        x += w + 10
-    pulse = f.keyframes("0%,100%{opacity:1}50%{opacity:.25}")
-    f.css.append(f".pulse{{animation:{pulse} 2.4s ease-in-out infinite}}")
-    released = f"{sources.releases[-1]} released"
-    status = released
-    if sources.current:
-        status += " · current: "
-        status += " · ".join(f"{m.number}, {m.name}" for m in sources.current)
-    # The line ends before the drawing of the page: too many names become numbers.
-    if 60 + width_of(status, 16) > 712:
-        numbers_ = listed([str(m.number) for m in sources.current])
-        status = f"{released} · current: milestones {numbers_}"
-    f.add(
-        f'<circle cx="46" cy="393" r="5" fill="{p.accent}" class="pulse"/>',
-        text(60, 398, status, "sans muted", extra='font-size="16"'),
+def the_promise(product: Product) -> str:
+    """What the name means, said as the aim it is."""
+    meaning = product.meaning[0].lower() + product.meaning[1:]
+    return f"{product.native}: Sanskrit for {meaning} That is the aim."
+
+
+def lockup_at(ground: Palette, x: float, y: float, width: float) -> str:
+    """The logo in the letters and the ring of ``ground``, ``width`` wide."""
+    wide, high = brand.LOCKUP_SIZE
+    return (
+        f'<svg x="{num(x)}" y="{num(y)}" width="{num(width)}" '
+        f'height="{num(width * high / wide)}" '
+        f'viewBox="0 0 {num(wide)} {num(high)}">'
+        f"{brand.lockup(ground.ink, ground.accent)}</svg>"
     )
 
-    # The page, its regions, the scan and the output.
-    cycle = 7.0
-    px, py, pw, ph = 712.0, 52.0, 232.0, 330.0
+
+def hero_words(product: Product) -> str:
+    """What both heroes say, for one who cannot see them."""
+    return (
+        f"{product.name}, {product.native}: {product.line} "
+        f"{the_promise(product)} The logo's one shape, a ring and a stem, is the "
+        f"a of {product.name.lower()} and, hung from a line, the व of "
+        f"{product.native}. An animated page is scanned, its regions are outlined, "
+        "and Markdown and JSON come out; one region is marked as not read."
+    )
+
+
+def page_being_read(
+    f: Figure,
+    ground: Palette,
+    px: float,
+    py: float,
+    *,
+    cycle: float,
+    tag_size: float,
+) -> None:
+    """A page of white paper with a scan passing down it: its regions are found
+    and outlined, and the chart is marked as not read."""
+    paper = PAGE
+    pw, ph = 232.0, 330.0
     f.defs.append(
         f'<linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">'
-        f'<stop offset="0" stop-color="{p.accent}" stop-opacity="0"/>'
-        f'<stop offset=".5" stop-color="{p.accent}" stop-opacity=".32"/>'
-        f'<stop offset="1" stop-color="{p.accent}" stop-opacity="0"/></linearGradient>'
+        f'<stop offset="0" stop-color="{paper.accent}" stop-opacity="0"/>'
+        f'<stop offset=".5" stop-color="{paper.accent}" stop-opacity=".32"/>'
+        f'<stop offset="1" stop-color="{paper.accent}" stop-opacity="0"/></linearGradient>'
         f'<clipPath id="pageclip"><rect x="{num(px)}" y="{num(py)}" width="{num(pw)}" '
         f'height="{num(ph)}" rx="6"/></clipPath>'
     )
     f.add(
-        rect(px + 6, py + 8, pw, ph, rx=6, fill=p.rule, extra='opacity=".6"'),
-        rect(px, py, pw, ph, rx=6, fill=p.page, stroke=p.rule),
+        # The shadow: deep on midnight ink, and on paper no more than a line.
+        rect(px + 6, py + 8, pw, ph, rx=6, fill=ground.shadow, extra='opacity=".55"'),
+        rect(px, py, pw, ph, rx=6, fill=paper.page),
     )
     bars = [
         (24, 24, 150, 14, 0.8),
@@ -881,29 +955,29 @@ def hero(sources: Sources, p: Palette) -> Figure:
                     bw,
                     bh,
                     rx=2,
-                    fill=p.muted,
+                    fill=paper.muted,
                     extra=f'opacity="{num(op)}"',
                 )
             )
     # A table and a figure with its caption.
     tx, ty = px + 24, py + 134
-    f.add(rect(tx, ty, 190, 66, rx=3, stroke=p.faint, extra='stroke-width="1.5"'))
+    f.add(rect(tx, ty, 190, 66, rx=3, stroke=paper.faint, extra='stroke-width="1.5"'))
     for i in (1, 2):
         f.add(
             f'<line x1="{num(tx)}" y1="{num(ty + 22 * i)}" x2="{num(tx + 190)}" '
-            f'y2="{num(ty + 22 * i)}" stroke="{p.faint}" stroke-width="1.2"/>'
+            f'y2="{num(ty + 22 * i)}" stroke="{paper.faint}" stroke-width="1.2"/>'
         )
     for i in (1, 2):
         f.add(
             f'<line x1="{num(tx + 63 * i)}" y1="{num(ty)}" x2="{num(tx + 63 * i)}" '
-            f'y2="{num(ty + 66)}" stroke="{p.faint}" stroke-width="1.2"/>'
+            f'y2="{num(ty + 66)}" stroke="{paper.faint}" stroke-width="1.2"/>'
         )
     fx, fy = px + 24, py + 216
     f.add(
-        rect(fx, fy, 110, 72, rx=3, fill=p.faint, extra='opacity=".7"'),
+        rect(fx, fy, 110, 72, rx=3, fill=paper.faint, extra='opacity=".7"'),
         f'<path d="M{num(fx + 8)} {num(fy + 64)}l28-30 20 18 16-12 30 24z" '
-        f'fill="{p.muted}" opacity=".55"/>',
-        f'<circle cx="{num(fx + 84)}" cy="{num(fy + 18)}" r="8" fill="{p.muted}" opacity=".5"/>',
+        f'fill="{paper.muted}" opacity=".55"/>',
+        f'<circle cx="{num(fx + 84)}" cy="{num(fy + 18)}" r="8" fill="{paper.muted}" opacity=".5"/>',
     )
     for i, w in enumerate((70, 62, 48)):
         f.add(
@@ -913,21 +987,21 @@ def hero(sources: Sources, p: Palette) -> Figure:
                 w,
                 6,
                 rx=2,
-                fill=p.muted,
+                fill=paper.muted,
                 extra='opacity=".4"',
             )
         )
-    f.add(rect(px + 24, py + 306, 60, 5, rx=2, fill=p.muted, extra='opacity=".35"'))
+    f.add(rect(px + 24, py + 306, 60, 5, rx=2, fill=paper.muted, extra='opacity=".35"'))
 
-    cat = p.categories
+    cat = paper.categories
     regions = [
         (19, 19, 160, 24, cat[0], False),
         (19, 47, 102, 19, cat[0], False),
         (19, 67, 200, 54, cat[1], False),
         (19, 129, 200, 76, cat[2], False),
-        (19, 211, 120, 82, cat[3], False),
+        (19, 211, 120, 82, paper.accent, True),
         (141, 219, 82, 46, cat[4], False),
-        (19, 301, 70, 15, p.planned, True),
+        (19, 301, 70, 15, paper.planned, False),
     ]
     for rx_, ry, rw, rh, colour, dashed in regions:
         start = 3 + (ry + rh / 2) / ph * 42
@@ -945,6 +1019,27 @@ def hero(sources: Sources, p: Palette) -> Figure:
                 f'class="{f.phase(start, 88, cycle=cycle, dim=0.3)}"',
             )
         )
+    tag = f.phase(3 + (211 + 41) / ph * 42 + 4, 88, cycle=cycle, dim=0.3)
+    f.add(
+        f'<g class="{tag}">',
+        rect(
+            px + 79 - tag_size * 3.3,
+            py + 252.5 - tag_size * 0.9,
+            tag_size * 6.6,
+            tag_size * 1.8,
+            rx=tag_size * 0.9,
+            fill=paper.accent,
+        ),
+        text(
+            px + 79,
+            py + 252.5 + tag_size * 0.35,
+            "not read",
+            "sans",
+            anchor="middle",
+            extra=f'font-size="{num(tag_size)}" font-weight="700" fill="{TAG_TEXT}"',
+        ),
+        "</g>",
+    )
     scan = f.keyframes(
         f"0%{{transform:translateY(-40px);opacity:0}}3%{{opacity:1}}"
         f"45%{{transform:translateY({num(ph)}px);opacity:1}}"
@@ -955,19 +1050,87 @@ def hero(sources: Sources, p: Palette) -> Figure:
         f'<g clip-path="url(#pageclip)"><g class="scan motion">'
         f"{rect(px, py - 20, pw, 40, fill='url(#beam)')}"
         f'<line x1="{num(px)}" y1="{num(py)}" x2="{num(px + pw)}" y2="{num(py)}" '
-        f'stroke="{p.accent}" stroke-width="1.5" opacity=".8"/></g></g>'
+        f'stroke="{paper.accent}" stroke-width="1.5" opacity=".8"/></g></g>'
     )
+
+
+def hero(sources: Sources, p: Palette) -> Figure:
+    """The logo, what the product does and a page being read, on paper or on
+    midnight ink by GitHub's theme."""
+    p = HEROES[p.name]
+    product = sources.product
+    f = Figure(
+        p,
+        WIDTH,
+        610,
+        product.name,
+        "The logo. A document page is scanned; its regions are found and "
+        "outlined, and Markdown and JSON come out. One region, a chart, is marked "
+        "as not read.",
+        alt=hero_words(product),
+    )
+    kicker(f, "Open-weight document reading · on your own computer", y=54)
+    f.add(
+        lockup_at(p, 40, 88, WIDTH - 80),
+        rect(40, 262, 120, 4, fill=p.accent, extra=f'class="{f.once(0.2, rise=0)}"'),
+        *(
+            text(
+                40,
+                320 + 44 * i,
+                line,
+                "serif ink",
+                extra='font-size="38" font-style="italic"',
+            )
+            for i, line in enumerate(wrap(product.line, 32))
+        ),
+        text(
+            40,
+            398,
+            the_promise(product),
+            "serif muted",
+            extra='font-size="18" font-style="italic"',
+        ),
+    )
+    out = "Markdown, JSON"
+    if "xlsxwriter" in sources.locked:
+        out += ", Excel"
+    f.add(text(40, 450, out, "sans ink", extra='font-size="19" font-weight="600"'))
+    pulse = f.keyframes("0%,100%{opacity:1}50%{opacity:.25}")
+    f.css.append(f".pulse{{animation:{pulse} 2.4s ease-in-out infinite}}")
+    f.add(
+        f'<circle cx="46" cy="507" r="5" fill="{p.accent}" class="pulse"/>',
+        text(
+            60,
+            512,
+            f"{sources.releases[-1]} · free and open source",
+            "sans ink",
+            extra='font-size="16" font-weight="600"',
+        ),
+        text(
+            60,
+            536,
+            "Runs on your own Mac, or beside an engine you run",
+            "sans muted",
+            extra='font-size="16"',
+        ),
+    )
+
+    # The page, its regions, the scan and the output, at the right below the logo.
+    f.add('<g transform="translate(-12,204)">')
+    cycle = 7.0
+    px, py = 712.0, 52.0
+    page_being_read(f, p, px, py, cycle=cycle, tag_size=13)
     # The arrow and the output card.
     flow = f.keyframes("to{stroke-dashoffset:-20}")
     f.css.append(f".flow{{animation:{flow} 1s linear infinite}}")
     f.add(
-        f'<path d="M956 217h26" stroke="{p.muted}" stroke-width="2" '
+        f'<path d="M952 217h24" stroke="{p.muted}" stroke-width="2" '
         f'stroke-dasharray="5 5" class="flow"/>',
-        f'<path d="M980 211l7 6-7 6" fill="none" stroke="{p.muted}" stroke-width="2" '
+        f'<path d="M974 211l7 6-7 6" fill="none" stroke="{p.muted}" stroke-width="2" '
         'stroke-linecap="round" stroke-linejoin="round"/>',
     )
-    ox, oy = 994.0, 88.0
-    f.add(rect(ox, oy, 172, 258, rx=10, fill=p.code_bg, stroke=p.rule))
+    ox, oy = 988.0, 64.0
+    f.add(rect(ox, oy, 184, 308, rx=10, fill=p.code_bg, stroke=p.rule))
     for i, colour in enumerate(("#FF5F57", "#FEBC2E", "#28C840")):
         f.add(
             f'<circle cx="{num(ox + 16 + 13 * i)}" cy="{num(oy + 16)}" r="4" '
@@ -983,6 +1146,9 @@ def hero(sources: Sources, p: Palette) -> Figure:
         ("|--------|", p.code_muted),
         ("| North  |", p.code_ink),
         ("", p.code_ink),
+        ("[Chart p1-2 on page 1:", brand.OLD_GOLD),
+        (" content not read]", brand.OLD_GOLD),
+        ("", p.code_ink),
         ('{"type": "table",', p.code_key),
         (' "page": 1,', p.code_key),
         (' "status": "succeeded"}', p.code_key),
@@ -990,7 +1156,7 @@ def hero(sources: Sources, p: Palette) -> Figure:
     for i, (line, colour) in enumerate(lines):
         if not line:
             continue
-        cls = f.phase(50 + i * 2.6, 88, cycle=cycle, dim=0.3)
+        cls = f.phase(50 + i * 2.1, 88, cycle=cycle, dim=0.3)
         f.add(
             text(
                 ox + 14,
@@ -1000,11 +1166,61 @@ def hero(sources: Sources, p: Palette) -> Figure:
                 extra=f'font-size="11" fill="{colour}" xml:space="preserve"',
             )
         )
+    f.add("</g>")
     return f
+
+
+def hero_narrow(sources: Sources, p: Palette) -> Figure:
+    """The hero for a narrow screen: the logo, the line and the page, large
+    enough to read on a phone."""
+    p = HEROES[p.name]
+    product = sources.product
+    width = 380
+    f = Figure(
+        p,
+        width,
+        610,
+        product.name,
+        "The logo, and a document page being read, with a chart marked as not read.",
+        alt=hero_words(product),
+    )
+    f.add(
+        lockup_at(p, 16, 30, width - 32),
+        rect(16, 94, 80, 4, fill=p.accent),
+        *(
+            text(
+                16,
+                140 + 38 * i,
+                line,
+                "serif ink",
+                extra='font-size="31" font-style="italic"',
+            )
+            for i, line in enumerate(wrap(product.line, 21))
+        ),
+    )
+    page_being_read(f, p, (width - 232) / 2, 250, cycle=7.0, tag_size=15)
+    return f
+
+
+def download_size() -> int:
+    """The bytes that setup downloads on a Mac for the default recogniser: the
+    layout model, the engine and the weights, as their pins state them."""
+    installed = engine.Local(cache=Path()).installed(engine.DEFAULT_PROFILE)
+    return sum(file.size or 0 for file in LAYOUT_FILES) + sum(
+        pinned.size for pinned, _ in installed
+    )
 
 
 def numbers(sources: Sources, p: Palette) -> Figure:
     tiles: list[tuple[str, str, str, str]] = [
+        (
+            sized(download_size()),
+            "downloaded once",
+            "the reader, the layout model and the engine, on a Mac",
+            "The sizes of the pinned files",
+        )
+    ]
+    tiles += [
         (str(t["value"]), str(t["label"]), str(t["detail"]), str(t["source"]))
         for t in sources.figures
     ]
@@ -1083,9 +1299,6 @@ PIPELINE_STEPS = (
 
 
 def pipeline(sources: Sources, p: Palette) -> Figure:
-    # Milestone 3 builds the pipeline, whichever milestone is current.
-    built = sources.milestone(3).status
-    built_words = "built in" if built == "done" else "planned for"
     fixes: dict[str, str] = {}
     for name in ("R8", "R9", "S3", "P1"):
         defect = next(d for d in sources.defects if d.id == name)
@@ -1105,17 +1318,18 @@ def pipeline(sources: Sources, p: Palette) -> Figure:
         "detection and read the whole page. A failed region becomes a failed "
         "element; the pipeline writes no file and contacts no host but the engine; "
         "one limit holds the recognition requests in flight.",
-        alt=f"Figure 1, the pipeline, {built_words} milestone 3. Six steps, left to "
+        alt=f"Figure {FIGURE_NUMBERS['pipeline']}, the pipeline. Six steps, left to "
         "right: document (PDF, PNG or JPEG, checked by signature), page triage "
         "(signals per page; every page goes on), layout (PP-DocLayoutV3 on ONNX "
-        "Runtime, CPU), recognition (a request per region, through the engine), "
+        "Runtime, CPU), recognition (a request per region, through the engine, on "
+        "your Mac or yours elsewhere), "
         "assembly (typed elements in reading order) and output (Markdown plus "
         "result.v1 JSON). A single-stage recogniser skips layout and reads the whole "
         "page. Below, three guarantees: a failed region is a failed element "
         f"({fixing('R8')}); no file written and no host contacted but the engine "
         f"({fixing('R9', 'S3')}); one limit on requests in flight ({fixing('P1')}).",
     )
-    kicker(f, f"Fig. 1 · The pipeline · {built_words} milestone 3")
+    kicker(f, f"Fig. {FIGURE_NUMBERS['pipeline']} · The pipeline")
     cycle = 8.0
     node_w, gap, top, node_h = 170.0, 12.0, 150.0, 132.0
     centres = [60 + i * (node_w + gap) + node_w / 2 for i in range(len(PIPELINE_STEPS))]
@@ -1249,8 +1463,8 @@ def pipeline(sources: Sources, p: Palette) -> Figure:
         text(
             40,
             478,
-            "Two-stage shown. The same interface runs single-stage recognisers "
-            "(milestone 3, task 3.6).",
+            "Two-stage shown; a single-stage recogniser reads the whole page. The "
+            "engine runs on your Mac, or is yours elsewhere.",
             "sans muted",
             extra='font-size="13.5"',
         )
@@ -1269,7 +1483,7 @@ def output(sources: Sources, p: Palette) -> Figure:
         "of its elements and labelled with their types, beside the Markdown the "
         "pipeline renders from those elements and one element as JSON. The example "
         "is written by hand to show the contract; it is not pipeline output.",
-        alt="Figure 2, one result, from the contract's hand-written example, not "
+        alt=f"Figure {FIGURE_NUMBERS['output']}, one result, from the contract's hand-written example, not "
         "pipeline output. Page 1 is drawn from its elements' bounding boxes: a page "
         "header, the title Quarterly report, a section heading, a paragraph, a list "
         "item, a table, a caption, a footnote and a page number, each labelled with "
@@ -1277,7 +1491,11 @@ def output(sources: Sources, p: Palette) -> Figure:
         "and the title element as JSON with its id, type, page, bounding box, reading "
         "order, status, text, layout label and confidence.",
     )
-    kicker(f, "Fig. 2 · One result: the elements on the page, and the Markdown")
+    kicker(
+        f,
+        f"Fig. {FIGURE_NUMBERS['output']} · One result: the elements on the page, "
+        "and the Markdown",
+    )
     page = result.pages[0]
     ph = 500.0
     pw = ph * page.width / page.height
@@ -1524,7 +1742,7 @@ def targets(sources: Sources, p: Palette) -> Figure:
         "engine on a GPU that scales to zero; "
         f"{milestones_by_status(sources, modal)}) are both to satisfy it. The contract "
         "and the pipeline are shared; one contract suite can check any target.",
-        alt="Figure 3, two targets behind one contract. In the middle, the contract: "
+        alt=f"Figure {FIGURE_NUMBERS['targets']}, two targets behind one contract. In the middle, the contract: "
         "POST /v1/jobs, GET /v1/jobs/{id}, GET /v1/jobs/{id}/result, result.v1, "
         f"JSON Schema and Problem Details, {contract_words} since milestone 2, with "
         "one contract suite for both targets. On the left, the Kubernetes target "
@@ -1535,7 +1753,7 @@ def targets(sources: Sources, p: Palette) -> Figure:
         "app that spawns and polls, the pipeline in a function, and an engine on a "
         "GPU that scales to zero. Both share the contract and the pipeline.",
     )
-    kicker(f, "Fig. 3 · Two targets, one contract")
+    kicker(f, f"Fig. {FIGURE_NUMBERS['targets']} · Two targets, one contract")
     flow = f.keyframes("to{stroke-dashoffset:-24}")
     f.css.append(f".flow{{animation:{flow} 1.1s linear infinite}}")
     glow = f.keyframes("0%,100%{opacity:.25}50%{opacity:.9}")
@@ -1820,7 +2038,7 @@ def defects(sources: Sources, p: Palette) -> Figure:
             + (", inferred" if d.inferred else "")
             for d in sources.defects
         ),
-        alt=f"Figure 4, the reference's defect register: {total} defects in "
+        alt=f"Figure {FIGURE_NUMBERS['defects']}, the reference's defect register: {total} defects in "
         + str(len(by_category))
         + " categories, "
         + listed(
@@ -1832,7 +2050,11 @@ def defects(sources: Sources, p: Palette) -> Figure:
         + f", each tile showing the milestones that fix it. As of {sources.as_of}: "
         f"{counted}. {assigned}. Marked inferred in the register: {listed(inferred)}.",
     )
-    kicker(f, f"Fig. 4 · The reference's defects · as of {sources.as_of}")
+    kicker(
+        f,
+        f"Fig. {FIGURE_NUMBERS['defects']} · The reference's defects · "
+        f"as of {sources.as_of}",
+    )
     f.add(
         text(
             38,
@@ -2068,12 +2290,16 @@ def milestones(sources: Sources, p: Palette) -> Figure:
         height,
         "Status by milestone",
         f"{shipped}. {current_words(sources)} {tracks}. {listing}.",
-        alt=f"Figure 5, status by milestone as of {sources.as_of}: {shipped}. After "
+        alt=f"Figure {FIGURE_NUMBERS['milestones']}, status by milestone as of {sources.as_of}: {shipped}. After "
         f"milestone {sources.before_tracks[-1]} the plan splits into two tracks, "
         f"{tracks}, and both lead to milestone {sources.after_tracks[0]}. {listing}. "
         f"Milestones {real_gpu} run real GPUs.",
     )
-    kicker(f, f"Fig. 5 · Status by milestone · as of {sources.as_of}")
+    kicker(
+        f,
+        f"Fig. {FIGURE_NUMBERS['milestones']} · Status by milestone · "
+        f"as of {sources.as_of}",
+    )
     f.add(
         text(38, 126, shipped, "serif ink", extra='font-size="44" font-weight="600"'),
         text(40, 160, status_line, "sans muted", extra='font-size="16.5"'),
@@ -2156,7 +2382,8 @@ def milestones(sources: Sources, p: Palette) -> Figure:
     return f
 
 
-# The steps of "Run it yourself": the command, two lines about it, its typeface.
+# The steps of "Work on the code": the command, two lines about it, its typeface.
+# "parse" is the product's own command.
 REPLICATE_STEPS = (
     ("git clone", "this repository", "", "mono"),
     ("install the tools", "uv · rustup · just", "Docker", "sans"),
@@ -2164,22 +2391,26 @@ REPLICATE_STEPS = (
     ("just fetch-models", "layout weights,", "SHA-256 checked", "mono"),
     ("just check", "lint, types, tests,", "Python and Rust", "mono"),
     ("just sim", "the engine simulator,", "in Docker", "mono"),
-    ("avikala parse", "a document to", "Markdown and JSON", "mono"),
+    ("parse", "a document to", "Markdown and JSON", "mono"),
     ("just contract", "the suite against", "any target's URL", "mono"),
 )
 
 
 def replicate(sources: Sources, p: Palette) -> Figure:
-    steps = REPLICATE_STEPS
+    steps = [
+        (f"{sources.product.command} parse" if c == "parse" else c, a, b, face)
+        for c, a, b, face in REPLICATE_STEPS
+    ]
+    number = FIGURE_NUMBERS["replicate"]
     f = Figure(
         p,
         WIDTH,
         300,
-        "Run it yourself",
+        "Work on the code",
         "Eight steps: clone the repository; install uv, rustup, just and Docker; "
-        "uv sync; just fetch-models; just check; just sim; avikala parse; just "
-        "contract against any target.",
-        alt="Figure 6, run it yourself in eight steps with no GPU: "
+        f"uv sync; just fetch-models; just check; just sim; {sources.product.command} "
+        "parse; just contract against any target.",
+        alt=f"Figure {number}, work on the code in eight steps with no GPU: "
         + "; ".join(
             f"{i + 1} {command}"
             + (" (uv, rustup, just and Docker)" if face == "sans" else "")
@@ -2187,7 +2418,7 @@ def replicate(sources: Sources, p: Palette) -> Figure:
         )
         + ".",
     )
-    kicker(f, "Fig. 6 · Run it yourself · eight steps, no GPU")
+    kicker(f, f"Fig. {number} · Work on the code · eight steps, no GPU")
     line_y = 150.0
     first, step_w = 96.0, (WIDTH - 192) / (len(steps) - 1)
     xs = [first + i * step_w for i in range(len(steps))]
@@ -2272,7 +2503,7 @@ def replicate(sources: Sources, p: Palette) -> Figure:
 
 
 def measured_benchmarks(results: charts.Report, p: Palette) -> Figure:
-    """Figure 7 drawn from the result files, by the code that draws the
+    """The benchmarks figure drawn from the result files, by the code that draws the
     benchmark page's chart."""
     description = charts.description(results)
     f = Figure(
@@ -2281,9 +2512,12 @@ def measured_benchmarks(results: charts.Report, p: Palette) -> Figure:
         440,
         "Benchmarks: accuracy against engine cost",
         description,
-        alt=f"Figure 7, benchmarks. {description}",
+        alt=f"Figure {FIGURE_NUMBERS['benchmarks']}, benchmarks. {description}",
     )
-    kicker(f, "Fig. 7 · Benchmarks · accuracy against engine cost")
+    kicker(
+        f,
+        f"Fig. {FIGURE_NUMBERS['benchmarks']} · Benchmarks · accuracy against engine cost",
+    )
     right = 690 if results.points else 1150
     f.add(*charts.plot(results, p, left=110, top=92, right=right, bottom=360))
     return f
@@ -2301,14 +2535,18 @@ def benchmarks(sources: Sources, p: Palette) -> Figure:
         "milestone 5 and the full chart in milestone 10. To be measured: accuracy on "
         "OmniDocBench v1.6 and olmOCR-bench with their official scorers; throughput; "
         "cost per 1,000 pages; cold start end to end.",
-        alt="Figure 7, benchmarks: an empty accuracy-versus-cost chart marked no "
+        alt=f"Figure {FIGURE_NUMBERS['benchmarks']}, benchmarks: an empty accuracy-versus-cost chart marked no "
         "figures yet, with first scores in milestone 5 and the full chart in "
         "milestone 10. To be measured: accuracy on OmniDocBench v1.6 and olmOCR-bench "
         "with their official scorers (milestones 5 and 10); throughput (milestone 5); "
         "cost per 1,000 pages (milestones 5 and 10); cold start end to end (milestone 6). "
         "The harness is trusted only after it reproduces one published score.",
     )
-    kicker(f, "Fig. 7 · Benchmarks · what will be measured, and when")
+    kicker(
+        f,
+        f"Fig. {FIGURE_NUMBERS['benchmarks']} · Benchmarks · what will be measured, "
+        "and when",
+    )
     x0, y0, x1, y1 = 96.0, 92.0, 620.0, 360.0
     for k in range(1, 4):
         gx = x0 + (x1 - x0) * k / 4
@@ -2415,7 +2653,13 @@ def benchmarks(sources: Sources, p: Palette) -> Figure:
 
 def stack(sources: Sources, p: Palette) -> Figure:
     groups: dict[str, list[dict[str, Any]]] = {}
-    for entry in sources.stack:
+    # An entry that names a package is shown once the lock file holds it.
+    entries = [
+        entry
+        for entry in sources.stack
+        if entry.get("package", "uv") in sources.locked | {"uv"}
+    ]
+    for entry in entries:
         groups.setdefault(entry["group"], []).append(entry)
     per_row, card_h, gap, head_h = 5, 78.0, 12.0, 44.0
     rows = sum((len(v) + per_row - 1) // per_row for v in groups.values())
@@ -2440,16 +2684,20 @@ def stack(sources: Sources, p: Palette) -> Figure:
             for group, items in groups.items()
         ),
     )
-    f.alt = f"Figure 8, the stack. {f.description}."
-    kicker(f, "Fig. 8 · The stack")
-    f.add(
+    f.alt = f"Figure {FIGURE_NUMBERS['stack']}, the stack. {f.description}."
+    kicker(f, f"Fig. {FIGURE_NUMBERS['stack']} · The stack")
+    # With nothing planned there is nothing to tell apart, and no mark.
+    marked = any(entry["status"] != "in use" for entry in entries)
+    legend = [
         glyph(p, "done", 846, 47, 7),
         text(860, 52, "in use", "sans muted", extra='font-size="14"'),
         glyph(p, "planned", 940, 47, 7),
         text(
             954, 52, "planned, with its milestone", "sans muted", extra='font-size="14"'
         ),
-    )
+    ]
+    if marked:
+        f.add(*legend)
     card_w = (WIDTH - 80 - (per_row - 1) * gap) / per_row
     y = 92.0
     index = 0
@@ -2505,8 +2753,10 @@ def stack(sources: Sources, p: Palette) -> Figure:
                     "sans muted",
                     extra='font-size="13.5"',
                 ),
-                glyph(p, "planned" if planned else "done", x + card_w - 18, cy + 18, 6),
             )
+            if marked:
+                state = "planned" if planned else "done"
+                f.add(glyph(p, state, x + card_w - 18, cy + 18, 6))
             if planned:
                 f.add(
                     text(
@@ -2557,9 +2807,10 @@ def contributing(sources: Sources, p: Palette) -> Figure:
         362,
         "The path of a change",
         f"Seven steps: {'; '.join(steps)}.",
-        alt=f"Figure 9, the path of a change, in seven steps: {'; '.join(steps)}.",
+        alt=f"Figure {FIGURE_NUMBERS['contributing']}, the path of a change, in seven "
+        f"steps: {'; '.join(steps)}.",
     )
-    kicker(f, "Fig. 9 · The path of a change")
+    kicker(f, f"Fig. {FIGURE_NUMBERS['contributing']} · The path of a change")
     per_row, gap, card_h = 4, 40.0, 92.0
     card_w = (WIDTH - 80 - (per_row - 1) * gap) / per_row
     cycle = 9.0
@@ -2653,8 +2904,143 @@ def contributing(sources: Sources, p: Palette) -> Figure:
     return f
 
 
+def named_lines(sources: Sources) -> list[tuple[Element, str]]:
+    """Each element of figure 1's made-up page with what the pipeline writes for
+    it in the Markdown, which is empty if it writes nothing."""
+    return [
+        (element, to_markdown([element]).strip("\n"))
+        for element in sources.named.elements
+    ]
+
+
+def named(sources: Sources, p: Palette) -> Figure:
+    """What was not read is named: a made-up page, and beside it the Markdown
+    that ``to_markdown`` writes for it, so that the lines cannot drift."""
+    lines = named_lines(sources)
+    number = FIGURE_NUMBERS["named"]
+    in_words = "; ".join(
+        f"{element.id}: {line or 'nothing'}" for element, line in lines
+    )
+    f = Figure(
+        p,
+        WIDTH,
+        508,
+        "What was not read is named",
+        "A made-up page with a paragraph, a chart, a smudged paragraph and a note "
+        f"in the margin, and the Markdown written for it. {in_words}.",
+        alt=f"Figure {number}, what was not read is named. On the left a made-up "
+        "page with a paragraph, a chart, a smudged paragraph and a note in the "
+        "margin. On the right the Markdown written for it, part by part. "
+        f"{in_words}. Below: the command then exits with 3, so a script notices too.",
+    )
+    kicker(f, f"Fig. {number} · What was not read is named")
+    # The page, whose parts are drawn where the example's boxes are.
+    px, py, pw, ph = 40.0, 80.0, 360.0, 370.0
+    f.add(
+        rect(px + 6, py + 8, pw, ph, rx=6, fill=p.rule, extra='opacity=".6"'),
+        rect(px, py, pw, ph, rx=6, fill=p.page, stroke=p.rule),
+    )
+    boxes = [
+        (px + x0 * pw, py + y0 * ph, (x1 - x0) * pw, (y1 - y0) * ph)
+        for x0, y0, x1, y1 in (element.bounding_box for element, _ in lines)
+    ]
+
+    def bars(x: float, y: float, widths: Sequence[float], *, extra: str = "") -> None:
+        for i, width in enumerate(widths):
+            f.add(
+                rect(x, y + 13 * i, width, 6, rx=3, fill=p.muted, extra=extra),
+            )
+
+    (ax, ay, aw, _), (bx, by, bw, bh), (cx, cy, cw, _), (dx, dy, dw, _) = boxes
+    bars(
+        ax + 10,
+        ay + 12,
+        (aw - 24, aw - 40, aw - 20, aw - 32, aw - 110),
+        extra='opacity=".55"',
+    )
+    base = by + bh - 16
+    f.add(
+        f'<path d="M{num(bx + 18)} {num(by + 14)}V{num(base)}H{num(bx + bw - 14)}" '
+        f'fill="none" stroke="{p.muted}" stroke-width="1.5"/>'
+    )
+    for i, share in enumerate((0.42, 0.66, 0.5, 0.88, 0.72)):
+        high = (bh - 36) * share
+        f.add(
+            rect(bx + 34 + i * (bw - 56) / 5, base - high, (bw - 56) / 8, high,
+                 fill=p.muted, extra='opacity=".55"')
+        )  # fmt: skip
+    # The smudge: the lines are there, and cannot be made out.
+    f.defs.append('<filter id="smudge"><feGaussianBlur stdDeviation="3.2"/></filter>')
+    f.add('<g filter="url(#smudge)">')
+    bars(cx + 10, cy + 12, (cw - 30, cw - 22, cw - 36, cw - 130), extra='opacity=".5"')
+    f.add(
+        f'<ellipse cx="{num(cx + cw * 0.55)}" cy="{num(cy + 30)}" rx="92" ry="22" '
+        f'fill="{p.muted}" opacity=".3"/></g>'
+    )
+    bars(dx + 8, dy + 10, (dw - 18, dw - 28, dw - 16), extra='opacity=".7"')
+
+    step = 1.4
+    tops = [py + 4, py + 126, py + 204, py + 282]
+    cx0 = 446.0
+    f.add(rect(cx0, py, WIDTH - 40 - cx0, ph, rx=10, fill=p.code_bg, stroke=p.rule))
+    for i, ((element, line), (x, y, w, h), top) in enumerate(
+        zip(lines, boxes, tops, strict=True)
+    ):
+        unread = element.status is ElementStatus.FAILED or not element.text
+        colour = p.accent if unread else p.done
+        dash = ' stroke-dasharray="6 4"' if unread else ""
+        tab = max(y - 9, py + 3)
+        f.add(
+            f'<g class="{f.once(0.4 + step * i, duration=0.5, rise=0)}">',
+            rect(x, y, w, h, rx=5, fill=colour, stroke=colour,
+                 extra=f'fill-opacity=".07" stroke-width="2"{dash}'),
+            rect(x + 8, tab, 44, 18, rx=9, fill=colour),
+            text(x + 30, tab + 13, element.id, "mono", anchor="middle",
+                 extra=f'font-size="11.5" font-weight="700" fill="{p.card}"'),
+            "</g>",
+        )  # fmt: skip
+        # The part's Markdown, on the code card, which is dark in both themes.
+        code_colour = DARK.accent if unread else DARK.done
+        shown = [row for part in line.split("\n") for row in wrap(part, 72)]
+        shown = shown or ["(nothing in the Markdown)"]
+        f.add(f'<g class="{f.once(0.9 + step * i, duration=0.6, rise=5)}">')
+        if unread:
+            f.add(
+                rect(cx0 + 12, top + 8, WIDTH - 64 - cx0, 21 * len(shown) + 20,
+                     rx=8, fill=DARK.accent, extra='fill-opacity=".13"')
+            )  # fmt: skip
+        f.add(
+            rect(cx0 + 24, top + 18, 44, 18, rx=9, fill=code_colour),
+            text(cx0 + 46, top + 31, element.id, "mono", anchor="middle",
+                 extra=f'font-size="11.5" font-weight="700" fill="{DARK.card}"'),
+        )  # fmt: skip
+        for j, written in enumerate(shown):
+            fill = DARK.accent if unread and line else p.code_ink
+            if not line:
+                fill = p.code_muted
+            f.add(
+                text(cx0 + 86, top + 32 + 21 * j, written, "mono",
+                     extra=f'font-size="14.5" fill="{fill}"')
+            )  # fmt: skip
+        f.add("</g>")
+    cls = f.once(0.9 + step * len(lines), duration=0.6, rise=0)
+    f.add(
+        f'<g class="{cls}">',
+        rect(40, 470, 62, 24, rx=6, fill=p.accent_soft, stroke=p.accent),
+        text(71, 487, "exit 3", "mono ink", anchor="middle",
+             extra='font-size="13.5" font-weight="700"'),
+        text(116, 487, "A part was not read, and the command says so too: a "
+             "script notices without reading a line.", "sans muted",
+             extra='font-size="15.5"'),
+        "</g>",
+    )  # fmt: skip
+    return f
+
+
 THEMED: dict[str, Callable[[Sources, Palette], Figure]] = {
     "hero": hero,
+    "hero-narrow": hero_narrow,
+    "named": named,
     "numbers": numbers,
     "pipeline": pipeline,
     "output": output,
@@ -2713,7 +3099,13 @@ def status_block(sources: Sources) -> str:
 
 
 def sources_block(sources: Sources) -> str:
-    cites = [str(figure["cite"]) for figure in sources.figures if figure.get("cite")]
+    cites = [
+        "Download: the sizes pinned in "
+        "[`pins.py`](core/src/avikala/local/pins.py) and "
+        "[`models.py`](core/src/avikala/pipeline/models.py), as "
+        f"`{sources.product.command} setup` adds them up."
+    ]
+    cites += [str(figure["cite"]) for figure in sources.figures if figure.get("cite")]
     cites.append(
         f"Deviations: the {len(sources.deviations)} rows of "
         "[`docs/deviations.md`](docs/deviations.md)."
@@ -2783,7 +3175,43 @@ def comparison_block(sources: Sources) -> str:
     return "\n".join(lines)
 
 
+def sizes_block(sources: Sources) -> str:
+    """What setup downloads on a Mac, from the pins it downloads by."""
+    del sources  # from the code's pins
+    pins = PINS
+    recogniser = pins.recognisers[engine.DEFAULT_PROFILE]
+    model = recogniser.served_as.rpartition("/")[2]
+    rows = (
+        (
+            f"{model}, which reads the text",
+            recogniser.weights.size + recogniser.projector.size,
+            recogniser.licence,
+        ),
+        (
+            "PP-DocLayoutV3, which finds the parts of a page",
+            sum(file.size or 0 for file in LAYOUT_FILES),
+            "Apache-2.0",
+        ),
+        (
+            "llama.cpp's `llama-server`, the engine that runs the reading",
+            pins.engine.size,
+            pins.engine_licence,
+        ),
+    )
+    return "\n".join(
+        [
+            "| What is downloaded | Size | Licence |",
+            "|---|---|---|",
+            *(
+                f"| {what} | {sized(size)} | {licence} |"
+                for what, size, licence in rows
+            ),
+        ]
+    )
+
+
 BLOCKS: dict[str, Callable[[Sources], str]] = {
+    "sizes": sizes_block,
     "status": status_block,
     "sources": sources_block,
     "defects": defects_block,
@@ -2812,15 +3240,17 @@ def render_readme(sources: Sources, markdown: str) -> str:
         markdown, count = pattern.subn(
             lambda match, content=content: f"{match[1]}{content}\n", markdown
         )
-        if count != 1:
+        if count != 1 and not (count == 0 and name in NOT_SHOWN_YET):
             raise BuildError(f"README.md: expected one gen:{name} block, found {count}")
     for name, draw in THEMED.items():
+        if name in SOURCES_ONLY:
+            continue
         figure = draw(sources, LIGHT)
         alt = alt_attribute(figure.alt or figure.description)
         pattern = re.compile(rf'<img alt="[^"]*" src="docs/assets/{name}-light\.svg"')
         image = f'<img alt="{alt}" src="docs/assets/{name}-light.svg"'
         markdown, count = pattern.subn(lambda _, image=image: image, markdown)
-        if count != 1:
+        if count != 1 and not (count == 0 and name in NOT_SHOWN_YET):
             raise BuildError(f"README.md: expected one image of {name}, found {count}")
     return markdown
 
@@ -2833,6 +3263,9 @@ def build(sources: Sources) -> dict[Path, str]:
             files[ASSETS / f"{name}-{palette.name}.svg"] = draw(
                 sources, palette
             ).render()
+    product = sources.product
+    for name, content in brand.files(f"{product.name} {product.native}").items():
+        files[ASSETS / "logo" / name] = content
     readme = ROOT / "README.md"
     files[readme] = render_readme(sources, readme.read_text(encoding="utf-8"))
     return files
@@ -2952,6 +3385,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     figures = sum(path.suffix == ".svg" for path in files)
     generated = sorted(ASSETS.glob("*-light.svg")) + sorted(ASSETS.glob("*-dark.svg"))
+    generated += sorted((ASSETS / "logo").glob("*.svg"))
     stale = [path for path in generated if path not in files]
     if not options.check:
         for path, content in files.items():

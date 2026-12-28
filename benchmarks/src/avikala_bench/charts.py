@@ -147,8 +147,8 @@ class Theme:
 
 # The values of the README figures' palettes, which a test holds them to.
 THEMES = (
-    Theme("light", "#FBF9F5", "#E3DDD2", "#1C1B18", "#625D54", "#C2410C", "#0F766E"),
-    Theme("dark", "#11161D", "#2B333E", "#ECE8E1", "#A0A8B3", "#FB8A4C", "#2DD4BF"),
+    Theme("light", "#FBF9F5", "#E3DDD2", "#1C1B18", "#625D54", "#B6822D", "#0F766E"),
+    Theme("dark", "#11161D", "#2B333E", "#ECE8E1", "#A0A8B3", "#E0B15C", "#2DD4BF"),
 )
 
 

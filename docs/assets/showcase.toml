@@ -12,6 +12,21 @@
 # The date the status below describes.
 as_of = "2026-12-28"
 
+# What the product is called. The figures, the recordings' scripts and the tests of
+# the README take its names from here alone.
+[product]
+name = "Avikala"
+native = "अविकल"
+# The large line of the hero. What the name means stands small below it, as the aim
+# and not a promise.
+line = "Reads your documents, and says what it could not read."
+meaning = "Whole, with nothing missing."
+command = "avikala"
+mcp_command = "avikala-mcp"
+package = "avikala"
+env_prefix = "AVIKALA"
+repository = "daharalabs/avikala"
+
 # One entry per milestone in plans/02-milestones.md, which gives the names.
 # status: "done", "current" or "planned". "done" needs a tagged release
 # (D29): until then a milestone whose work is done stays "current" and names
@@ -150,29 +165,23 @@ recorded_in = "deviation V17"
 
 # Measured figures for the "by the numbers" strip. `value` is printed as it is,
 # and `cite` goes into the README's line of sources.
+# The first tile, the size of the download, is added up from the code's pins.
 [[figure]]
-value = "99%"
-label = "line and branch coverage"
-detail = "Python: the pipeline and the contract suite, in just check"
-source = "just check on main at cf8f0d6 (v0.3.0) plus the README changes of #56, Apple M6, macOS 27.2.1, Python 3.12.16, 2026-12-23"
-cite = "Coverage: `just check` on `main` at `cf8f0d6` (`v0.3.0`) plus this README's changes, on an Apple M6, macOS 27.2.1, Python 3.12.16, 2026-12-23."
+value = "0.57–1.16 s"
+label = "layout detection per page"
+detail = "on CPU, pre-processing included, 4-vCPU CI runners"
+source = "ADR 0007: ubuntu-24.04, AMD EPYC 9V45 and 9V74, onnxruntime 1.32.0"
+cite = "Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs."
 
 [[figure]]
 value = "143 MB"
 label = "layout runtime installed"
 detail = "ONNX Runtime, against 902 MB for PyTorch and transformers"
 source = "ADR 0007: du -sh of the environment, Docker linux/arm64"
-cite = "Install size and time per page: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs."
-
-[[figure]]
-value = "0.57–1.16 s"
-label = "layout detection per page"
-detail = "on CPU, pre-processing included, 4-vCPU CI runners"
-source = "ADR 0007: ubuntu-24.04, AMD EPYC 9V45 and 9V74, onnxruntime 1.32.0"
 
 # The fourth tile counts the rows of docs/deviations.md; it is not typed here.
 
-# Figure 7. While `from_results` is false it says what will be measured, and no
+# The benchmarks figure. While `from_results` is false it says what will be measured, and no
 # result file changes it. Task 5.12 sets it to true, which draws the figure from
 # the result files under results/ with the code of the benchmark page's chart
 # (milestone 5, C123).
@@ -239,7 +248,8 @@ deviations = ["V11"]
 
 # The tech stack figure. `icon` names a file in logos/ (Simple Icons); without
 # one, the card shows a monogram of ours. `status` is "in use" or "planned",
-# and a planned entry names its milestones.
+# and a planned entry names its milestones. An entry with `package` is shown once
+# uv.lock holds that package.
 [[stack]]
 group = "The pipeline"
 name = "Python 3.12"
@@ -294,6 +304,49 @@ group = "The pipeline"
 name = "Hugging Face"
 icon = "huggingface"
 role = "pinned weights"
+status = "in use"
+
+[[stack]]
+group = "The pipeline"
+name = "llama.cpp"
+monogram = "lc"
+role = "local engine"
+status = "in use"
+
+[[stack]]
+group = "The app and the MCP tool"
+name = "JavaScript"
+monogram = "JS"
+role = "the app's pages"
+status = "in use"
+
+[[stack]]
+group = "The app and the MCP tool"
+name = "Starlette"
+monogram = "Sl"
+role = "the app's server"
+status = "in use"
+
+[[stack]]
+group = "The app and the MCP tool"
+name = "MCP SDK"
+monogram = "MC"
+role = "the MCP tool"
+status = "in use"
+
+[[stack]]
+group = "The app and the MCP tool"
+name = "XlsxWriter"
+monogram = "Xl"
+role = "Excel files"
+status = "in use"
+package = "xlsxwriter"
+
+[[stack]]
+group = "The app and the MCP tool"
+name = "Playwright"
+monogram = "Pw"
+role = "browser tests"
 status = "in use"
 
 [[stack]]
@@ -414,7 +467,7 @@ milestones = [4]
 group = "Serving and targets"
 name = "Modal"
 icon = "modal"
-role = "GPUs"
+role = "GPUs, a target"
 status = "in use"
 milestones = [4, 6]
 
