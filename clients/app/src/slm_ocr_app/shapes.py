@@ -219,7 +219,7 @@ class Cell(Shape):
     row: Count
     column: Count
     text: str
-    header: bool | None = None
+    header: Literal[True] | None = None
     row_span: Annotated[int, Field(ge=2)] | None = None
     column_span: Annotated[int, Field(ge=2)] | None = None
 

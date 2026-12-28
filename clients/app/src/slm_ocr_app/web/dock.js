@@ -4,12 +4,12 @@
 // correct.
 
 import { sentence } from "./figure/words.js";
-import { expectation, kindOf, WORDS } from "./marks/model.js";
+import { expectation, fillsPage, kindOf, WORDS } from "./marks/model.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
-import { cutText, told as number } from "./text/limits.js";
-import { marked } from "./text/marked.js";
+import { told as number } from "./text/limits.js";
+import { marked, markedUpTo } from "./text/marked.js";
 import { nameOf } from "./text/text.js";
 import { html, nothing } from "./vendor/lit-html/lit-html.js";
 
@@ -114,9 +114,9 @@ function peek([x0, , x1]) {
 
 /** @param {Told} told */
 function acts(told) {
-  const { desk, chosen, larger, showLarger } = told;
+  const { desk, chosen, larger, showLarger, pictured } = told;
   const zoom =
-    !chosen || chosen.element.whole_page
+    !chosen || chosen.element.whole_page || !pictured
       ? nothing
       : html`<button class="button plain" type="button" @click=${showLarger}>
           ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
@@ -142,6 +142,28 @@ function notes({ chosen, target }) {
   return said.map((text) => html`<p class="note">${text}</p>`);
 }
 
+/** The checks that did not run, said beside a mark too. @param {Told} told */
+function notRun({ desk }) {
+  const names = unchecked(desk.document.checks).map(
+    ({ name }) => name.charAt(0).toLowerCase() + name.slice(1),
+  );
+  return names.length
+    ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
+    : nothing;
+}
+
+/** Why, in the finding's words; a long message of a part that was not read is quoted
+ * short there, and the part's own is said instead, with what is cut of it.
+ * @param {Told["chosen"]} chosen @param {Finding} finding */
+function reasonOf(chosen, finding) {
+  const element = chosen?.element;
+  const quoted = kindOf(finding) === "failed" && finding.reason.endsWith("…");
+  if (!quoted || element?.status !== "failed" || !element.error)
+    return markedUpTo(finding.reason, 1000);
+  const what = fillsPage(element) ? "page" : "part";
+  return [`This ${what} could not be read: `, markedUpTo(element.error, 500)];
+}
+
 /** @param {Told} told @param {Finding} finding */
 function ofMark(told, finding) {
   const { desk, chosen, where, at, total, pictured } = told;
@@ -153,10 +175,11 @@ function ofMark(told, finding) {
       ${walk(desk, at, total)}
       <span class="quiet where" dir="auto">${marked(where)}</span>
     </div>
-    <p class="reason" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
+    <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
     ${notes(told)}
+    ${notRun(told)}
     ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box) : nothing}
     ${acts(told)}`;
 }
@@ -185,7 +208,7 @@ function ofElement(told, chosen) {
   const { element, page, cell } = chosen;
   const named = cell ? `, row ${cell.row}, column ${cell.column}` : "";
   return html`<div class="head">
-      <h2>${element.whole_page ? "Page" : nameOf(element)}</h2>
+      <h2>${fillsPage(element) ? "Page" : nameOf(element)}</h2>
       ${walk(desk, undefined, total)}
       <span class="quiet where">page ${page}${named}</span>
     </div>

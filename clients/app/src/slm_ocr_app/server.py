@@ -73,6 +73,7 @@ def create_app(
     samples: Path = SAMPLES,
     opened: Files | None = None,
     say: Callable[[str], None] = lambda line: None,
+    stopping: Callable[[], bool] = lambda: False,
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
 ) -> ASGIApp:
@@ -80,10 +81,13 @@ def create_app(
     holding the samples and the document and result of ``opened``, if given,
     and keeping what a person puts in under ``folder``.
     ``say`` is told why a document was not opened, and why a check did not run.
+    Once ``stopping`` answers true, pictures still waiting to be drawn are not.
     ``checks`` are the app's own unless given."""
     files = page_files(web)
     pictures = Pictures(
-        max_bytes=MAX_DOCUMENT_BYTES, max_pages=DocumentConfig().max_pages
+        max_bytes=MAX_DOCUMENT_BYTES,
+        max_pages=DocumentConfig().max_pages,
+        stopping=stopping,
     )
     checker = findings.Checker(
         checks or findings.checks(), time_limit=check_time_limit, say=say

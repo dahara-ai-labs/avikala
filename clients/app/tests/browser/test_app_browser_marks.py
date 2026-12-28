@@ -384,6 +384,12 @@ def test_what_was_not_checked_is_said_first_beside_marks(
             "Not checked: sums of a statement. No opening balance was found."
         )
         page.keyboard.press("Escape")
+        # And with a mark at hand, side by side.
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 1")
+        expect(page.locator(".dock")).to_contain_text(
+            "Not everything was checked: sums of a statement."
+        )
         page.get_by_role("link", name="One at a time").first.click()
         expect(page.locator(".stage > :first-child")).to_contain_text(
             "Not everything was checked"
@@ -1111,4 +1117,58 @@ def test_places_that_were_all_not_read_are_called_so(
         )
         page.goto(f"{app.origin}/#token={TOKEN}")
         expect(page.locator(".state").first).to_have_text("2 places were not read")
+    _clean(tab)
+
+
+def test_a_page_that_was_not_read_at_all_is_said_as_the_whole_page(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    # A failed page is one failed element whose box is the page.
+    lost = paragraph(
+        "p1-0",
+        0,
+        type="other",
+        box=[0, 0, 1, 1],
+        status="failed",
+        error="Nothing came back.",
+        blocks=[],
+    )
+    lost.pop("label")
+    samples = recording(tmp_path, [([lost], [finding("f0", "failed", element="p1-0")])])
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        page.keyboard.press("j")
+        expect(page.locator(".dock .where")).to_have_text("page 1, the whole page")
+        page.keyboard.press("v")
+        expect(page.locator(".stage .where")).to_have_text("page 1, the whole page")
+        # There is no part of the page to turn from to the whole of it.
+        expect(page.locator(".stage .sheet-picture")).to_be_visible()
+        expect(page.locator(".stage .half-page .label button")).to_have_count(0)
+    _clean(tab)
+
+
+def test_a_document_with_only_places_not_judged_does_not_say_no_problem(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    samples = recording(
+        tmp_path,
+        [
+            (
+                [paragraph("p1-1", 0)],
+                [finding("f1", "could_not_be_judged", element="p1-1")],
+            )
+        ],
+    )
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app, "written")
+        said = "One place could not be judged"
+        expect(page.locator(".dock h2")).to_have_text(said)
+        expect(page.get_by_role("button", name=said, exact=True)).to_be_visible()
+        assert "No problem found" not in page.locator("body").inner_text()
+        page.get_by_role("link", name="One at a time").first.click()
+        expect(page.locator(".stage h2")).to_have_text(said)
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        expect(page.locator(".state").first).to_have_text("1 place could not be judged")
     _clean(tab)

@@ -846,7 +846,9 @@ def test_a_cell_and_an_added_row_of_an_opened_table_are_saved_and_applied(
 def test_the_parts_of_a_page_read_whole_are_corrected_each_on_its_own(
     tmp_path: Path,
 ) -> None:
-    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text=_WHOLE)
+    whole = element(
+        1, type="other", bounding_box=[0, 0, 1, 1], text=_WHOLE, text_format="markdown"
+    )
 
     made = _saved_and_applied(
         tmp_path,
@@ -888,7 +890,13 @@ def test_the_parts_of_a_page_read_whole_are_corrected_each_on_its_own(
 def test_a_page_read_whole_that_is_one_heading_is_corrected_without_its_mark(
     tmp_path: Path,
 ) -> None:
-    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text="# At \\(r\\)")
+    whole = element(
+        1,
+        type="other",
+        bounding_box=[0, 0, 1, 1],
+        text="# At \\(r\\)",
+        text_format="markdown",
+    )
 
     made = _saved_and_applied(
         tmp_path, [whole], change("p1-1", "At \\(r\\)", "At \\(s\\)")
@@ -931,3 +939,112 @@ def test_a_cell_past_what_the_browser_draws_is_corrected(tmp_path: Path) -> None
     (block,) = made.pages[0].elements[0].blocks
     assert _texts(block)[2_000, 2] == "7"
     assert _texts(block)[2_001, 1] == "last"
+
+
+def test_a_displayed_formula_in_brackets_is_corrected_with_them(tmp_path: Path) -> None:
+    """Shown as a text of one run of math, which keeps its source."""
+    whole = element(
+        1,
+        type="other",
+        bounding_box=[0, 0, 1, 1],
+        text="Then:\n\n\\[ a + b \\]",
+        text_format="markdown",
+    )
+    entry = {
+        **change("p1-1", "\\[ a + b \\]", "\\[ a - b \\]"),
+        "place": {"element": "p1-1", "block": 2},
+    }
+
+    made = _saved_and_applied(tmp_path, [whole], entry)
+
+    _, formula = made.pages[0].elements[0].blocks
+    assert isinstance(formula, TextBlock)
+    assert formula.written() == "\\[ a - b \\]"
+
+
+def test_a_save_whose_folder_cannot_be_flushed_is_in_place_and_said_to_be(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new file has replaced the old one by then, so "not saved" would be
+    untrue, and the change sent again would be refused as another window's."""
+    folder = tmp_path / "app"
+    said: list[str] = []
+    first = change("p1-1", "Rent for Mrach", "Rent for March")
+
+    def fails(path: Path) -> None:
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    with running(opened=_opened(tmp_path), folder=folder, say=said.append) as app:
+        opened_document(app)
+        assert put(app, corrected(app, first))[0] == 200
+        with monkeypatch.context() as broken:
+            # The folders are there by now: only the flush after the file is
+            # put in place is left.
+            broken.setattr("slm_ocr_app.keep._flush_folder", fails)
+            status, answer = put(app, corrected(app))
+
+        assert (status, answer) == (200, {"revision": 3})
+        assert kept(app)["corrections"] == []
+        (line,) = said
+        assert line.startswith("slm-ocr app: the change is saved, but ")
+        assert "may not survive a power cut" in line
+        assert str(folder) in line
+        assert put(app, corrected(app, first)) == (200, {"revision": 4})
+
+
+def test_the_folder_is_flushed_to_the_disk_itself_after_the_file_is_put_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On macOS ``fsync`` stops at the drive's own cache, for a folder as for a
+    file, so the rename could be lost with the power."""
+    keep = Keep(tmp_path / "app")
+    flushed: list[str] = []
+
+    class Disk:
+        LOCK_EX = 2
+        F_FULLFSYNC = 51
+
+        def fcntl(self, file: int, operation: int) -> None:
+            assert operation == self.F_FULLFSYNC
+            kind = "folder" if stat.S_ISDIR(os.fstat(file).st_mode) else "file"
+            flushed.append(kind)
+
+        def flock(self, file: int, operation: int) -> None:
+            pass
+
+    monkeypatch.setattr("slm_ocr_app.keep.fcntl", Disk())
+    document, result = f"sha256:{'1' * 64}", f"sha256:{'2' * 64}"
+    keep.write(document, result, "corrections.json", b"first")
+    flushed.clear()
+
+    assert keep.write(document, result, "corrections.json", b"second") is None
+
+    assert flushed == ["file", "folder"]
+
+
+@pytest.mark.parametrize("text_format", ["markdown", "html"])
+def test_a_table_s_caption_is_corrected_as_a_whole(
+    tmp_path: Path, text_format: str
+) -> None:
+    """Text ahead of a table is drawn as its caption, and can hold figures. Its
+    place is the table's block, with no row or column."""
+    said = "All amounts in thousands."
+    texts = {
+        "markdown": f"{said}\n\n| Item | Amount |\n|---|---|\n| Pens | 1 |",
+        "html": f"<table><caption>{said}</caption><tr><td>Pens</td><td>1</td></tr>"
+        "</table>",
+    }
+    table = element(1, type="table", text=texts[text_format], text_format=text_format)
+    now = "All amounts in millions."
+
+    made = _saved_and_applied(
+        tmp_path,
+        [table],
+        change("p1-1", said, now),
+        change("p1-1", "1", "7", row=2 if text_format == "markdown" else 1, column=2),
+    )
+
+    (block,) = made.pages[0].elements[0].blocks
+    assert isinstance(block, TableBlock)
+    assert block.table.caption == now
+    assert "7" in _texts(block).values()

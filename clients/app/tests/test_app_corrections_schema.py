@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from slm_ocr_app.corrections import MAX_ENTRIES, MAX_TEXT, RefusedError, check
-from slm_ocr_app.shapes import CorrectionsFile
+from slm_ocr_app.shapes import CorrectionsFile, Page
 from slm_ocr_app.sources import AsRead
 from slm_ocr_app.sources.recording import SAMPLES
 
@@ -61,6 +61,45 @@ def _entry(at: int, **fields: Any) -> dict[str, Any]:
     return _with(corrections=entries)
 
 
+def _document_of_the_example() -> AsRead:
+    """One that holds every place the example names, so that the example itself
+    is taken, and a change to it is refused for what was changed."""
+    cell = {"row": 4, "column": 3, "text": "964.50"}
+    table = {"rows": 6, "columns": 3, "header_rows": 1, "cells": [cell]}
+    box = [0.0, 0.0, 1.0, 0.5]
+    page = Page.model_validate(
+        {
+            "number": 1,
+            "elements": [
+                {
+                    "id": "p1-3",
+                    "type": "table",
+                    "box": box,
+                    "status": "succeeded",
+                    "blocks": [{"kind": "table", "table": table}],
+                },
+                {
+                    "id": "p1-4",
+                    "type": "paragraph",
+                    "box": box,
+                    "status": "failed",
+                    "blocks": [],
+                },
+            ],
+            "findings": [
+                {
+                    "id": EXAMPLE["corrections"][3]["finding"],
+                    "check": "reading",
+                    "kind": "failed",
+                    "page": 1,
+                    "reason": "This part could not be read.",
+                }
+            ],
+        }
+    )
+    return AsRead(EXAMPLE["document"], EXAMPLE["result"], [page])
+
+
 @pytest.mark.parametrize(
     "file",
     [
@@ -100,6 +139,10 @@ def test_neither_the_schema_nor_the_app_takes_another_shape(
         read = CorrectionsFile.model_validate_json(json.dumps(file), strict=True)
     except ValidationError:
         return
-    # What the shapes alone allow, the check of an entry refuses.
-    with pytest.raises(RefusedError):
-        check(read.corrections, AsRead(read.document, read.result, []), [])
+    # What the shapes alone allow, the check of an entry refuses. It is held to
+    # the document the places are of, so that it is refused for what is wrong
+    # with it and not for naming nothing.
+    document = _document_of_the_example()
+    check(CorrectionsFile.model_validate(EXAMPLE).corrections, document, [])
+    with pytest.raises(RefusedError, match="The ID of an added row"):
+        check(read.corrections, document, [])

@@ -5,6 +5,8 @@ that does not answer."""
 import asyncio
 import hashlib
 import os
+import sys
+import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -116,3 +118,92 @@ def test_a_process_that_cannot_be_asked_refuses_the_document_alone(
         return refused.value.code, failed.value.reason
 
     assert asyncio.run(asked()) == ("processing_failed", "failed")
+
+
+# A drawing process that notes each page it is asked to draw, hangs on page 2 and
+# dies on page 3.
+_FAILING = """
+import os
+import time
+
+from slm_ocr_app.pictures import handle
+from slm_ocr_app.processes import serve
+
+
+def noting(request):
+    if request["do"] == "picture":
+        with open({log!r}, "a", encoding="ascii") as log:
+            log.write(f"{{request['number']}}\\n")
+        if request["number"] == 2:
+            time.sleep(60)
+        if request["number"] == 3:
+            os._exit(9)
+    return handle(request)
+
+
+serve(noting)
+"""
+
+
+def test_a_page_that_failed_the_process_is_refused_at_once_from_then_on(
+    tmp_path: Path,
+) -> None:
+    program = tmp_path / "failing.py"
+    log = tmp_path / "asked"
+    program.write_text(_FAILING.format(log=str(log)), encoding="utf-8")
+    first, other = tmp_path / "first.pdf", tmp_path / "other.pdf"
+    first.write_bytes(plain_pages(3))
+    other.write_bytes(plain_pages(4))
+
+    async def asked() -> list[str]:
+        pictures = Pictures(
+            [sys.executable, str(program)],
+            max_bytes=10**7,
+            max_pages=500,
+            time_limit=4,
+        )
+        hashes = {path: (await pictures.open(path)).sha256 for path in (first, other)}
+
+        async def draw(path: Path, number: int, *, again: bool = False) -> str:
+            try:
+                await pictures.draw(path, hashes[path], number, 100, again=again)
+            except PictureError as error:
+                return error.reason
+            return "drawn"
+
+        said = [await draw(first, 2), await draw(first, 3)]
+        began = time.monotonic()
+        said += [await draw(first, 2), await draw(first, 3)]
+        assert time.monotonic() - began < 0.5
+        said += [await draw(first, 1), await draw(first, 3, again=True)]
+        # It is remembered of this document alone.
+        said += [await draw(other, 3)]
+        await pictures.close()
+        return said
+
+    said = asyncio.run(asked())
+
+    assert said == ["failed", "failed", "failed", "failed", "drawn", "failed", "failed"]
+    assert log.read_text(encoding="ascii").split() == ["2", "3", "1", "3", "3"]
+
+
+def test_two_waiting_for_a_page_that_fails_ask_for_it_once(tmp_path: Path) -> None:
+    program = tmp_path / "failing.py"
+    log = tmp_path / "asked"
+    program.write_text(_FAILING.format(log=str(log)), encoding="utf-8")
+    document = tmp_path / "document.pdf"
+    document.write_bytes(plain_pages(3))
+
+    async def asked() -> None:
+        pictures = Pictures(
+            [sys.executable, str(program)], max_bytes=10**7, max_pages=500
+        )
+        sha256 = (await pictures.open(document)).sha256
+        both = [pictures.draw(document, sha256, 3, width) for width in (100, 800)]
+        failed = await asyncio.gather(*both, return_exceptions=True)
+        assert [type(one) for one in failed] == [PictureError, PictureError]
+        await pictures.close()
+
+    asyncio.run(asked())
+
+    assert log.read_text(encoding="ascii").split() == ["3"]

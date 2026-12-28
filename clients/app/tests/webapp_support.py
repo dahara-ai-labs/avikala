@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,24 +98,29 @@ def running(
     *,
     web: Path = server.WEB,
     opened: tuple[Path, Path] | None = None,
+    at_port: int = 0,
+    token: str = TOKEN,
     checks: findings.Checks | None = None,
     check_time_limit: float = findings.TIME_LIMIT,
     folder: Path | None = None,
     samples: Path | None = None,
+    say: Callable[[str], None] = lambda line: None,
 ) -> Generator[Running]:
-    """The app's server, as ``slm-ocr app`` runs it, on a free port. It keeps in
-    ``folder``, or in a folder of its own that is removed afterwards."""
-    listening = server.listen(0)
+    """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
+    given. It keeps in ``folder``, or in a folder of its own that is removed
+    afterwards."""
+    listening = server.listen(at_port)
     port: int = listening.getsockname()[1]
     own = None if folder else tempfile.TemporaryDirectory()
     made = server.create_app(
         port=port,
-        token=TOKEN,
+        token=token,
         engine=engine or EngineAddress(nothing_listens()),
         web=web,
         opened=None if opened is None else Files(*opened),
         checks=checks,
         check_time_limit=check_time_limit,
+        say=say,
         folder=folder or Path(own.name),  # pyright: ignore[reportOptionalMemberAccess]
         samples=samples or SAMPLES,
     )

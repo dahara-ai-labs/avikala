@@ -1,8 +1,9 @@
 // The pictures of pages that the web page holds (C321): few, however long the
 // document is. Each is fetched with the key, held as long as something shows it, and
 // released at once when nothing does. No more than a limit are held or on their way
-// at once; the pictures of pages come before the thumbnails of the strip, which give
-// way when there is no room.
+// at once. The pictures of pages come before the thumbnails of the strip, and among
+// pages the one on the screen comes first. Where there is no room, thumbnails give
+// way, and then pages farther from the screen.
 
 /**
  * @typedef {object} Want
@@ -12,7 +13,8 @@
  * @property {boolean} [atLeast] Whether a wider picture of the page serves.
  *
  * @typedef {(url: string | null, failed?: string) => void} Shown Told the picture's
- *   address, or `null` with why it cannot be had, or `null` while it waits again.
+ *   address, or why the one asked for cannot be had, with the address of what it
+ *   still shows or `null`; or `null` while it waits again.
  *
  * @typedef {object} Entry
  * @property {string} key
@@ -33,7 +35,10 @@
  * @param {(blob: Blob) => string} [options.make]
  * @param {(url: string) => void} [options.drop]
  * @param {number} [options.limit] The most pictures held or on their way.
- * @param {number} [options.atOnce] The most on their way.
+ * @param {number} [options.atOnce] The most on their way, of which thumbnails take
+ *   one place at most.
+ * @param {(page: number) => number} [options.rank] How far a page is from what is
+ *   on the screen: the less, the sooner its picture is wanted.
  */
 export function pictureStore({
   load,
@@ -41,6 +46,7 @@ export function pictureStore({
   drop = (url) => URL.revokeObjectURL(url),
   limit = 12,
   atOnce = 2,
+  rank = () => 0,
 }) {
   /** @type {Map<string, Entry>} */
   const entries = new Map();
@@ -80,11 +86,20 @@ export function pictureStore({
     use.on(entry.url);
   }
 
-  /** Make room by taking a picture from thumbnails, which wait for it again. */
-  function makeRoom() {
-    const spare = [...entries.values()].find(
-      (entry) => held(entry) && thumbOnly(entry),
-    );
+  /**
+   * Make room for a page's picture by taking one from the thumbnails, or else from
+   * the page farthest from the screen, if it is farther than this one. What loses
+   * its picture waits for it again.
+   *
+   * @param {Entry} wanting
+   */
+  function makeRoom(wanting) {
+    const others = [...entries.values()].filter(held);
+    const spare =
+      others.find(thumbOnly) ??
+      others
+        .filter((entry) => rank(entry.page) > rank(wanting.page))
+        .sort((one, two) => rank(two.page) - rank(one.page))[0];
     if (!spare) return false;
     const waiting = [...spare.holders];
     discard(spare);
@@ -98,10 +113,17 @@ export function pictureStore({
     return true;
   }
 
-  /** The next picture to ask for: a page's before a thumbnail. */
+  /** The next picture to ask for: a page's before a thumbnail, the nearest first. */
   function next() {
-    const waiting = [...entries.values()].filter((entry) => !held(entry));
-    return waiting.find((entry) => !thumbOnly(entry)) ?? waiting[0];
+    const all = [...entries.values()];
+    const waiting = all
+      .filter((entry) => !held(entry))
+      .sort((one, two) => rank(one.page) - rank(two.page));
+    const page = waiting.find((entry) => !thumbOnly(entry));
+    if (page) return page;
+    // One thumbnail on its way at a time, so that a page never waits for two.
+    const under = all.some((entry) => entry.loading && thumbOnly(entry));
+    return under ? undefined : waiting[0];
   }
 
   function pump() {
@@ -109,7 +131,7 @@ export function pictureStore({
       const entry = next();
       if (!entry) return;
       if ([...entries.values()].filter(held).length >= limit) {
-        if (thumbOnly(entry) || !makeRoom()) return;
+        if (thumbOnly(entry) || !makeRoom(entry)) return;
       }
       fetchOne(entry);
     }
@@ -135,7 +157,7 @@ export function pictureStore({
       for (const [holder, use] of waiting) {
         const state = holders.get(holder);
         if (state?.wanted === entry) state.wanted = undefined;
-        use.on(null, why);
+        use.on(state?.shown?.url ?? null, why);
       }
     } finally {
       onTheWay -= 1;
@@ -185,6 +207,9 @@ export function pictureStore({
       if (entry.url) deliver(entry, holder);
       pump();
     },
+
+    /** What is on the screen has changed: ask again for what is now nearest. */
+    reorder: pump,
 
     /** `holder` shows nothing any more. @param {object} holder */
     release(holder) {

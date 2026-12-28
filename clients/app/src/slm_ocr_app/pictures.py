@@ -11,13 +11,20 @@ with full colour resolution (docs/app.md says why not PNG).
 A process serves one document, named by the SHA-256 of its content, and opens no
 other content under that name. The server reads the file's bytes to hash them,
 and decodes nothing of them.
+
+Pictures are drawn one at a time, in the order asked for. The browser asks for
+few at once and sends first what is on the screen. One that it has given up, as
+of a page scrolled past, is dropped when its turn comes, as all are once the app
+is stopping. A page whose drawing timed out or ended the process is remembered for
+that document and refused at once from then on, until it is asked for again, so
+that it cannot hold up the others again and again.
 """
 
 import asyncio
 import hashlib
 import io
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,13 +44,17 @@ from slm_ocr_app.processes import (
     serve,
 )
 from slm_ocr_app.shapes import DocumentPage
-from slm_ocr_app.sources import PictureError
+from slm_ocr_app.sources import PictureError, Wanted
 
 COMMAND = (sys.executable, "-m", "slm_ocr_app.pictures")
 
 # The most one request may take: a page is drawn in well under a second, and the
 # largest document is opened in a few.
 _TIME_LIMIT = 30.0
+
+# Why a page's drawing failed that would likely fail so again, at the cost of the
+# process and of the time of whatever waits.
+_COSTLY = frozenset({"timed_out", "crashed", "flooded", "no_memory"})
 
 # Of a JPEG of a page: visibly the same as PNG at 200 %, and several times smaller
 # and faster on a scan.
@@ -78,9 +89,14 @@ class Pictures:
         max_bytes: int,
         max_pages: int,
         time_limit: float = _TIME_LIMIT,
+        stopping: Callable[[], bool] = lambda: False,
     ) -> None:
         self._process = DocumentProcess(command, time_limit=time_limit)
         self._limits = {"max_bytes": max_bytes, "max_pages": max_pages}
+        self._stopping = stopping
+        self._turn = asyncio.Lock()
+        self._failed: set[tuple[str, int]] = set()
+        """The pages not to be drawn again, by document and number."""
 
     async def _ask(
         self, path: Path, sha256: str, request: Mapping[str, object]
@@ -112,15 +128,36 @@ class Pictures:
         )
 
     async def draw(
-        self, path: Path, sha256: str, number: int, width: int | None
+        self,
+        path: Path,
+        sha256: str,
+        number: int,
+        width: int | None,
+        wanted: Wanted | None = None,
+        *,
+        again: bool = False,
     ) -> bytes:
         """The JPEG of page ``number`` of the document at ``path``, whose content
-        has the hash ``sha256``, at most ``width`` pixels wide; ``PictureError``."""
+        has the hash ``sha256``, at most ``width`` pixels wide; ``PictureError``.
+        A page that failed the process before is asked for only if ``again``."""
         request = {"do": "picture", "number": number, "width": width}
-        try:
-            answer = await self._ask(path, sha256, request)
-        except DocumentProcessError:
-            raise PictureError("failed") from None
+        page = (sha256, number)
+        if again:
+            self._failed.discard(page)
+        if page in self._failed:
+            raise PictureError("failed")
+        async with self._turn:
+            if self._stopping() or (wanted is not None and not await wanted()):
+                raise PictureError("dropped")
+            # It may have failed while this one waited.
+            if page in self._failed:
+                raise PictureError("failed")
+            try:
+                answer = await self._ask(path, sha256, request)
+            except DocumentProcessError as error:
+                if error.reason in _COSTLY:
+                    self._failed.add(page)
+                raise PictureError("failed") from None
         if "refused" in answer.data:
             raise PictureError(answer.data["refused"])
         return answer.body

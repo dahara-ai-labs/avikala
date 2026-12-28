@@ -21,8 +21,10 @@ import threading
 from collections import Counter
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from html import unescape
 from html.parser import HTMLParser
+from typing import Literal
 
 from slm_ocr.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 from slm_ocr.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
@@ -57,11 +59,120 @@ _SPANS = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 
+# Core's rule of which text is math decides only how it is escaped. To draw it drops
+# the dollars and joins the words, so a span is drawn only where it reads as math.
+# Money and prose read as they were written; some math is then left as its source.
+_COMMAND = re.compile(r"\\[a-zA-Z]+")
+# Where words are part of the math: what a command takes as text or as a name, and
+# what is written under or over.
+_SET_APART = re.compile(
+    r"\\(?:text[a-z]*|math[a-z]*|operatorname\*?|mbox|hbox|begin|end|color|textcolor)"
+    r"\s*\{[^{}]*\}|[_^]\s*\{[^{}]*\}"
+)
+_WORD = re.compile(r"[^\W\d_]+")
+# Short words of prose, which math would set as letters run together.
+_PROSE = re.compile(
+    "am|an|and|are|as|at|be|by|for|from|if|in|is|it|not|of|on|or|per|than|the|to|us|vs"
+    "|was|we|with"
+)
+# Functions that are written as words.
+_FUNCTIONS = re.compile(
+    "arg|cos|cosh|cot|csc|deg|det|dim|exp|gcd|inf|ker|lim|log|max|min|mod|sec|sin"
+    "|sinh|sup|tan|tanh"
+)
+# Signs of money of other kinds; a number of nothing but money's marks; and, after a
+# number, what names the currency of the dollar that would close the span.
+_CURRENCIES = re.compile("[\u00a2-\u00a5\u20a0-\u20bf]")
+_AMOUNT = re.compile(
+    r"(?=.*\d)[\d.,'\u2019\s+\-\u2013\u2014/]*(?:k|m|b|bn|mn|tn|K|M|B|T)?\s*"
+)
+_PREFIX = re.compile(r"(?:^|[\s=(,/\-])(?:A|C|R|S|US|HK|NZ|AU|CA|SG|NT|MX)$")
+_REFERENCE = re.compile(r"[\d\s,;.\-\u2013]*")
+# What makes it math: a command, a sign of raising or lowering, a comparison, a
+# sign that no amount of money has, or an operator beside letters.
+_SIGNALS = re.compile(
+    r"\\[a-zA-Z%{}|,;:!]|[\^_=<>\u2264\u2265\u2260\u2248\u00b1\u00d7\u00f7\u00b7]"
+)
+_OPERATORS = re.compile(r"[+\-\u2212*/|]")
+# Or all of it: a letter, a function of something, a tuple or a list of letters and
+# numbers, a factorial, or a number of times a letter that names no sum of money.
+_WHOLE = re.compile(
+    r"""
+      [^\W\d_]'*!?
+    | [^\W\d_]{1,3}'*\(.*\)
+    | [\(\[] \s* (?:-?\d+|[^\W\d_]) (?: \s*,\s* (?:-?\d+|[^\W\d_]) )+ \s* [\)\]]
+    | [^\W\d_] (?: \s*,\s* [^\W\d_] )+
+    | \d+ \s? (?![kmbtKMBT]) [^\W\d_]
+    | d[a-zA-Z]
+    """,
+    re.VERBOSE,
+)
+
+
+def _prose(math: str) -> bool:
+    """Whether the span holds words, as prose does and math does not."""
+    for word in _WORD.finditer(_COMMAND.sub(" ", _SET_APART.sub(" ", math))):
+        said = word[0]
+        if _PROSE.fullmatch(said.lower()):
+            return True
+        if len(said) > 2 and not said.isupper() and not _FUNCTIONS.fullmatch(said):
+            return True
+    return False
+
+
+def _reads_as_math(math: str) -> bool:
+    """Whether what stands between two dollars reads as math, and not as money or
+    prose."""
+    said = math.strip()
+    bare = _COMMAND.sub("\u00a4", said)
+    if (
+        not said
+        or _prose(said)
+        or _CURRENCIES.search(bare.replace("\u00a4", ""))
+        or _AMOUNT.fullmatch(said)
+        or (any(c.isdigit() for c in said) and _PREFIX.search(said))
+    ):
+        return False
+    # Begun or ended as no math is: punctuation before it, or a sign that waits for
+    # what comes after.
+    if said[0] in ",.;:!?)]/%&" or said[-1] in ",;:([":
+        return False
+    if bare[-1] in "+-=<>*/\u2212\u00d7\u00f7\u00b7" and bare[-2:-1] not in "^_{":
+        return False
+    pairs = re.sub(r"\\.", "", said)
+    if "\\left" not in said and sum(map(pairs.count, "([")) != sum(
+        map(pairs.count, ")]")
+    ):
+        return False
+    return bool(
+        _SIGNALS.search(said)
+        or (_OPERATORS.search(said) and _WORD.search(said))
+        or _WHOLE.fullmatch(said)
+    )
+
+
 _NO_GRID = "This table cannot be read as a grid, so it is shown as it was read."
 _TOO_LARGE = (
     "This table is too large to be drawn as a grid, so it is shown as it was read."
 )
 _MORE = "This table holds more than its cells, so it is shown as it was read."
+# Raised, lowered and struck text, which a grid's text runs into what stands beside
+# it: 10 to the sixth would read 106. Until a cell keeps such marks (issue #319),
+# the table is shown as it was read.
+MARKED = re.compile(r"<\s*(?:sup|sub|s|strike|del)(?![^\s/>])", re.IGNORECASE)
+_MARKS = (
+    "This table has raised, lowered or struck text, which a grid would not show, "
+    "so it is shown as it was read."
+)
+
+
+def _money_before(text: str, at: int, math: str) -> bool:
+    """Whether the dollar at ``at``, before ``math``, belongs to what stands before
+    it."""
+    if at and text[at - 1].isalnum():
+        return True
+    before = text[max(0, at - 40) : at].rstrip()
+    return math[:1].isspace() and before[-1:].isdigit()
 
 
 def runs(text: str) -> list[TextRun | MathRun]:
@@ -70,12 +181,27 @@ def runs(text: str) -> list[TextRun | MathRun]:
     if "$" not in text and "\\" not in text:
         return [TextRun(text=text)] if text else []
     made: list[TextRun | MathRun] = []
-    written = 0
-    for span in _SPANS.finditer(text):
-        math = span["round"] or span["square"] or span["double"]
+    written = at = 0
+    while span := _SPANS.search(text, at):
+        at = span.end()
+        bracketed = span["round"] or span["square"]
+        math = bracketed or span["double"]
         if span["single"]:
             math = span["single"][1:-1]
         if math is None:
+            continue
+        if bracketed:
+            # Written to be math, but for a reference or a note in escaped
+            # brackets.
+            if _REFERENCE.fullmatch(math) or (
+                _prose(math) and not _COMMAND.search(math)
+            ):
+                continue
+        # A dollar straight after a letter or a number is money's, as in US$, and so
+        # is one that a space parts from a number where the span has spaces too.
+        elif _money_before(text, span.start(), math) or not _reads_as_math(math):
+            # Its last dollar may open a span of its own.
+            at = span.end() - 1
             continue
         if span.start() > written:
             made.append(TextRun(text=text[written : span.start()]))
@@ -114,9 +240,6 @@ _TABLE_MARKUP = frozenset(
         "i",
         "em",
         "u",
-        "s",
-        "sup",
-        "sub",
         "p",
         "span",
         "div",
@@ -184,8 +307,10 @@ def _holds_all(html: str, table: Table) -> bool:
     if "<" in left:
         markup = _Markup()
         markup.feed(html)
+        # A tag begun and not ended is dropped on closing, with what it holds.
+        unended = "<" in markup.rawdata
         markup.close()
-        if markup.other:
+        if unended or markup.other:
             return False
         letters = markup.letters
     else:
@@ -224,31 +349,42 @@ def _as_read(text: str, why: str) -> SourceBlock:
     return SourceBlock(kind="source", text=text, why=why)
 
 
-def _part(part: Part) -> Block:
+type _Drawn = tuple[Block, Table | None]
+"""A block, and of one that is a table's grid, the table it was made of."""
+
+
+def _part(part: Part) -> _Drawn:
     """One part of a text that was split, as a block."""
     match part:
         case Heading(level=level, text=text):
-            return text_block(text, level)
+            return text_block(text, level), None
         case Code(text=text):
-            return CodeBlock(kind="code", text=text)
-        case Formula(latex=latex):
-            return FormulaBlock(kind="formula", latex=latex)
+            return CodeBlock(kind="code", text=text), None
+        case Formula(source, latex):
+            # A formula block holds its LaTeX alone, which stands for `$$`: one in
+            # brackets is a text of one run of math, which keeps its source.
+            if source.lstrip().startswith("\\["):
+                return text_block(source.strip()), None
+            return FormulaBlock(kind="formula", latex=latex), None
         case TableText(source, text_format):
             table = read_table(source, text_format)
             if table is None:
-                return _as_read(source, _NO_GRID)
-            if text_format is TextFormat.HTML and not _holds_all(source, table):
-                return _as_read(source, _MORE)
-            return _grid(table)
+                return _as_read(source, _NO_GRID), None
+            if text_format is TextFormat.HTML:
+                if MARKED.search(source):
+                    return _as_read(source, _MARKS), None
+                if not _holds_all(source, table):
+                    return _as_read(source, _MORE), None
+            return _grid(table), table
         case Paragraph(source):
-            return text_block(source)
+            return text_block(source), None
 
 
-def _parts(text: str) -> list[Block]:
+def _parts(text: str) -> list[_Drawn]:
     return [_part(part) for part in split(text)]
 
 
-def _table(text: str, text_format: TextFormat) -> list[Block]:
+def _table(text: str, text_format: TextFormat) -> list[_Drawn]:
     """A table element's text: its grid, and what stands after the table. The grid
     is the first block, as a check and a correction take it to be, so text ahead of
     the table is put in its caption, as the pipeline does with that of an HTML
@@ -256,10 +392,13 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
     table = read_table(text, text_format)
     if table is None:
         why = _TOO_LARGE if len(text) > MAX_CHARACTERS else _NO_GRID
-        return [_as_read(text, why)]
+        return [(_as_read(text, why), None)]
     grid = _grid(table)
-    if text_format is TextFormat.HTML and _holds_all(text, table):
-        return [grid]
+    if text_format is TextFormat.HTML:
+        if MARKED.search(text):
+            return [(_as_read(text, _MARKS), None)]
+        if _holds_all(text, table):
+            return [(grid, table)]
     parts = split(text)
     at = next(
         (at for at, part in enumerate(parts) if isinstance(part, TableText)), None
@@ -269,30 +408,31 @@ def _table(text: str, text_format: TextFormat) -> list[Block]:
     ahead = [] if at is None else parts[:at]
     if (
         at is None
-        or _part(parts[at]) != grid
+        or _part(parts[at])[0] != grid
         or not all(isinstance(part, Paragraph) for part in ahead)
     ):
-        return [_as_read(text, _MORE)]
+        return [(_as_read(text, _MORE), None)]
     if ahead:
         said = " ".join(" ".join(part.source.split()) for part in ahead)
         caption = f"{said} {table.caption}".strip()
         grid = grid.model_copy(
             update={"table": grid.table.model_copy(update={"caption": caption})}
         )
-    return [grid, *(_part(part) for part in parts[at + 1 :])]
+    return [(grid, table), *(_part(part) for part in parts[at + 1 :])]
 
 
 def _whole_page(element: Read) -> bool:
-    """Whether the element is a whole page read at once: it has no region, so no
-    layout label, and its box is the page's."""
+    """Whether the element is a page read whole. Only such a reading gives an
+    ``other`` element with no layout label a text format. A page that failed has
+    none, however much of the page it covers, and is a part that was not read."""
     return (
         element.layout_label is None
         and element.type is ElementType.OTHER
-        and element.bounding_box == (0, 0, 1, 1)
+        and element.text_format is TextFormat.MARKDOWN
     )
 
 
-def _blocks(element: Read, whole: bool) -> list[Block]:
+def _blocks(element: Read, whole: bool) -> list[_Drawn]:
     text = element.text
     if not text:
         return []
@@ -303,13 +443,13 @@ def _blocks(element: Read, whole: bool) -> list[Block]:
     ):
         return _table(text, element.text_format or TextFormat.HTML)
     if element.type is ElementType.FORMULA or element.text_format is TextFormat.LATEX:
-        return [FormulaBlock(kind="formula", latex=text)]
+        return [(FormulaBlock(kind="formula", latex=text), None)]
     if element.type is ElementType.CODE:
-        return [CodeBlock(kind="code", text=text)]
+        return [(CodeBlock(kind="code", text=text), None)]
     if element.text_format is TextFormat.MARKDOWN:
         # Of no known type: its text can hold what a page's can.
         return _parts(text)
-    return [text_block(text)]
+    return [(text_block(text), None)]
 
 
 def _element(element: Read) -> Element:
@@ -325,8 +465,106 @@ def _element(element: Read) -> Element:
         status="failed" if failed else "succeeded",
         error=element.error.message if element.error else None,
         whole_page=True if whole else None,
-        blocks=[] if failed else _blocks(element, whole),
+        blocks=[] if failed else [block for block, _ in _blocks(element, whole)],
     )
+
+
+type Unchecked = Literal["failed", "unreadable", "marked", "rows"]
+"""Why a check is not to look at something a table element shows: the element
+failed; a table is not read as rows and columns; it has raised, lowered or
+struck text; or lines that look like a table's rows stand outside one."""
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A table that an element shows, or lines that look like rows of one."""
+
+    block: int | None
+    """Counted from 1; ``None`` where the element shows no block."""
+    table: Table | None
+    """As it was read; ``None`` where a check is not to look at it, for ``why``."""
+    why: Unchecked | None = None
+
+
+# Lines that look like a table's rows: cells parted by pipes, or rows' tags.
+_ROW_TAGS = re.compile(r"<\s*t[rdh](?![a-z0-9-])", re.IGNORECASE)
+_ROWS = re.compile(rf"(?<!\\)\||{_ROW_TAGS.pattern}", re.IGNORECASE)
+
+
+def _holds(parts: Sequence[TextRun | MathRun], rows: re.Pattern[str]) -> bool:
+    """Whether the text, not the math, holds what ``rows`` matches."""
+    return any(isinstance(run, TextRun) and rows.search(run.text) for run in parts)
+
+
+def _looked_at(source: str, text_format: TextFormat) -> Shown:
+    if text_format is TextFormat.HTML and MARKED.search(source):
+        return Shown(None, None, "marked")
+    table = read_table(source, text_format)
+    return Shown(None, table, None if table else "unreadable")
+
+
+def _in_source(source: str, text_format: TextFormat) -> list[Shown]:
+    """The tables and rows of a text that is shown as it was read, with no block
+    yet."""
+    parts = split(source)
+    tables = [part for part in parts if isinstance(part, TableText)]
+    if tables:
+        found = [_looked_at(part.source, part.text_format) for part in tables]
+        rest = [p.source for p in parts if isinstance(p, Paragraph | Heading)]
+    else:
+        # No table stands on lines of its own: it is in other markup, say. Only
+        # the first can be read.
+        found = [_looked_at(source, text_format)]
+        lower = source.lower()
+        start, end = lower.find("<table"), lower.rfind("</table>")
+        rest = [] if start < 0 or end < 0 else [source[:start], source[end + 8 :]]
+        if lower.count("<table") > 1:
+            found.append(Shown(None, None, "rows"))
+    if any(_holds(runs(one), _ROWS) for one in rest):
+        found.append(Shown(None, None, "rows"))
+    return found
+
+
+def tables_shown(element: Read) -> list[Shown]:
+    """Every table the element shows, and every block with lines that look like
+    rows of one and stand outside it, so that a check can look at exactly what is
+    on the screen, or say that it did not. None for a page read whole, which no
+    check looks into (C325)."""
+    a_table = element.type is ElementType.TABLE
+    text = element.text or ""
+    if _whole_page(element):
+        return []
+    if element.status is ElementStatus.FAILED:
+        return [Shown(None, None, "failed")] if a_table else []
+    if not (a_table or "|" in text or "<t" in text.lower()):
+        return []
+    drawn = _blocks(element, False)
+    # Or it holds a table that is shown as text, its part being no Markdown.
+    tabled = (
+        a_table
+        or any(isinstance(block, TableBlock | SourceBlock) for block, _ in drawn)
+        or any(isinstance(part, TableText) for part in split(text))
+    )
+    found: list[Shown] = []
+    for number, (block, table) in enumerate(drawn, 1):
+        if isinstance(block, TableBlock) and table is not None:
+            found.append(Shown(number, table))
+            # Lines ahead of a table are drawn in its caption.
+            ahead = (block.table.caption or "").removesuffix(table.caption)
+            if _ROWS.search(ahead):
+                found.append(Shown(number, None, "rows"))
+        elif isinstance(block, SourceBlock):
+            written = element.text_format or TextFormat.HTML
+            found += [
+                replace(one, block=number) for one in _in_source(block.text, written)
+            ]
+        elif isinstance(block, TextBlock) and _holds(
+            block.runs, _ROWS if tabled else _ROW_TAGS
+        ):
+            found.append(Shown(number, None, "rows"))
+    if a_table and not found:
+        return [Shown(None, None, "unreadable")]
+    return list(dict.fromkeys(found))
 
 
 def by_page(result: Result) -> list[list[Read]]:

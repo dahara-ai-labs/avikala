@@ -221,17 +221,22 @@ export function verdict({ findings, checks }) {
     const not = notLooked(missed).map((said) => `Not checked: ${said}`);
     return {
       head: "Not everything was checked",
-      text: join(...not, looked, judged),
+      text: join(...not, judged, looked),
+      first: false,
+    };
+  }
+  // A place that could not be judged is as open as a check that did not run.
+  if (unjudged) {
+    const them = unjudged === 1 ? "it" : "them";
+    return {
+      head: `${inWords(unjudged)} ${unjudged === 1 ? "place" : "places"} could not be judged`,
+      text: join(`Nothing is claimed about ${them}.`, looked),
       first: false,
     };
   }
   return {
     head: "No problem found",
-    text: join(
-      looked,
-      "A mistake that these checks cannot see is still possible.",
-      judged,
-    ),
+    text: join(looked, "A mistake that these checks cannot see is still possible."),
     first: false,
   };
 }
@@ -246,10 +251,16 @@ export function listedWords(listed) {
   if (listed.state === "failed") return "Not opened";
   if (listed.state !== "finished") return "Opening";
   const count = places(listed.findings);
-  if (count) return needing(count, listed.findings.failed);
-  return listed.checks.some((check) => check.state !== "done")
-    ? "Not everything was checked"
-    : "No problem found";
+  const unjudged = listed.findings.could_not_be_judged;
+  // Everything that is left open, so that "No problem found" stands only alone.
+  const open = [
+    count ? needing(count, listed.findings.failed) : "",
+    unchecked(listed.checks).length ? "Not everything was checked" : "",
+    unjudged
+      ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
+      : "",
+  ].filter(Boolean);
+  return open.join(". ") || "No problem found";
 }
 
 /** @type {Record<import("./types.js").DocumentError["code"], (name: string) => string>} */

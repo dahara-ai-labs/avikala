@@ -12,6 +12,7 @@ from pydantic import ValidationError
 import make_samples
 from slm_ocr.pipeline.documents import open_document
 from slm_ocr_app.shapes import (
+    Cell,
     Correction,
     CorrectionsFile,
     Document,
@@ -253,3 +254,12 @@ def test_no_sample_lies_outside_the_app_s_folder() -> None:
 def test_the_statement_says_where_a_row_may_be_missing() -> None:
     page = json.loads((SAMPLES / "statement" / "pages" / "2.json").read_text("utf-8"))
     assert [one.get("missing_above") for one in page["findings"]] == [True, None]
+
+
+@pytest.mark.parametrize(
+    "cell", [{"header": False}, {"row_span": 1}, {"column_span": 1}]
+)
+def test_a_cell_leaves_out_what_is_as_usual(cell: dict[str, Any]) -> None:
+    """``header`` when it is not one, and a span of 1, are not written."""
+    with pytest.raises(ValidationError):
+        Cell.model_validate({"row": 1, "column": 1, "text": "a", **cell})

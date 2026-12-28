@@ -3,6 +3,8 @@ pages and itself."""
 
 import asyncio
 import hashlib
+import os
+import re
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -17,7 +19,14 @@ from slm_ocr.pipeline.table_check import TableChecked, check_table
 from slm_ocr.pipeline.table_grid import Table
 from slm_ocr.result import Result
 from slm_ocr_app import findings
-from slm_ocr_app.shapes import Document, Finding, Page, SourceBlock, TableBlock
+from slm_ocr_app.shapes import (
+    Document,
+    Element,
+    Finding,
+    Page,
+    SourceBlock,
+    TableBlock,
+)
 from webapp_support import running
 
 
@@ -333,7 +342,8 @@ def test_a_whole_page_that_failed_is_a_finding_for_the_page(
 
     document, page = _findings(tmp_path, whole)
 
-    assert page.elements[0].whole_page
+    # It was not read whole, and is not shown so.
+    assert page.elements[0].whole_page is None
     (finding,) = page.findings
     assert finding.element == "p1-1"
     assert finding.reason == f"This page could not be read: {message.rstrip('.')}."
@@ -364,7 +374,9 @@ def test_tables_in_a_page_read_whole_are_said_not_to_be_checked(
     tmp_path: Path,
 ) -> None:
     text = "# March\n\n| Item | Amount |\n|---|---|\n| Pens | 1 |\n| Total | 9 |"
-    whole = element(1, type="other", bounding_box=[0, 0, 1, 1], text=text)
+    whole = element(
+        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="markdown"
+    )
 
     document, page = _findings(tmp_path, whole)
 
@@ -378,7 +390,14 @@ def test_tables_in_a_page_read_whole_are_said_not_to_be_checked(
 
 def test_pages_read_whole_are_named(tmp_path: Path) -> None:
     elements = [element(1)] + [
-        element(1, number, type="other", bounding_box=[0, 0, 1, 1]) for number in (2, 3)
+        element(
+            1,
+            number,
+            type="other",
+            bounding_box=[0, 0, 1, 1],
+            text_format="markdown",
+        )
+        for number in (2, 3)
     ]
     with running(opened=files(tmp_path, plain_pages(3), elements)) as app:
         document = opened_document(app)
@@ -587,12 +606,11 @@ def test_the_check_process_answers_one_check_of_one_result(tmp_path: Path) -> No
         ("doubtful", "p1-6"),
     ]
     assert answer["could_not_run"] == (
-        "2 tables could not be read, so they were not checked. 1 part holds tables "
-        "among other text, and they were not checked. The other tables were checked."
+        "2 tables could not be read, so they were not checked. 1 part has lines like a "
+        "table's rows outside its tables, and they were not checked. The other tables "
+        "were checked."
     )
     result.write_bytes(data + b" ")
-    # A process that has read it keeps what it read; a new one reads the file.
-    findings._read.clear()  # pyright: ignore[reportPrivateUsage]
     assert findings.handle(request) == ({"changed": True}, b"")
     result.unlink()
     assert findings.handle(request) == ({"changed": True}, b"")
@@ -775,35 +793,23 @@ def test_a_table_shown_as_it_was_read_is_checked_and_marked_as_a_whole(
     assert [one.state for one in document.checks] == ["done", "done"]
 
 
-def test_a_table_among_other_text_is_shown_and_said_not_to_be_checked(
-    tmp_path: Path,
-) -> None:
+def test_a_table_in_a_part_of_another_type_is_checked(tmp_path: Path) -> None:
     """A part of no known type read as Markdown is split as a page read whole is,
-    and its tables are not looked into."""
+    and its tables are drawn: what is drawn is checked."""
     part = element(
-        1, type="other", text=f"Totals\n\n{_MARKDOWN}", text_format="markdown"
+        1,
+        type="other",
+        # A region has its label, and so is no page read whole.
+        layout_label="sidebar",
+        text=f"Totals\n\n{_MARKDOWN}",
+        text_format="markdown",
     )
 
     document, page = _findings(tmp_path, part)
 
-    assert [block.kind for block in page.elements[0].blocks] == [
-        "text",
-        "table",
-        "text",
-    ]
     (finding,) = page.findings
-    assert (finding.kind, finding.block, finding.rows) == (
-        "could_not_be_judged",
-        None,
-        None,
-    )
-    assert finding.reason == (
-        "The tables in this part were not checked: the check does not look into a "
-        "table that stands among other text."
-    )
-    assert document.checks[-1].why == (
-        "1 part holds tables among other text, and they were not checked."
-    )
+    assert (finding.kind, finding.block, finding.rows) == ("does_not_add_up", 2, [4])
+    assert document.checks[-1].state == "done"
 
 
 def test_a_table_past_what_is_drawn_is_checked_whole(tmp_path: Path) -> None:
@@ -837,7 +843,7 @@ def test_a_page_read_whole_that_is_one_table_is_not_checked_either(
 ) -> None:
     text = _table(*_GOODS, ("Total", "46.50"))["text"]
     whole = element(
-        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="html"
+        1, type="other", bounding_box=[0, 0, 1, 1], text=text, text_format="markdown"
     )
 
     document, page = _findings(tmp_path, whole)
@@ -859,3 +865,235 @@ def test_a_row_that_may_be_missing_is_said_only_above_a_row_that_is_there(
         ("Above row 9.", None, None),
         ("Above row 2.", [2], True),
     ]
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ["<sup>6</sup>", "<SUB>6</SUB>", "<s>6</s>", "<del >6</del>", "<strike>6</strike>"],
+)
+def test_a_table_with_raised_or_struck_text_is_not_judged(
+    tmp_path: Path, mark: str
+) -> None:
+    """A grid runs such text into the figure beside it, so that 10 to the sixth
+    reads 106 (issue #319): no figure of the table may be judged."""
+    marked = _table(*_GOODS, ("Ink", f"10{mark}"), ("Total", "46.50"))
+    sound = {**_table(*_GOODS, ("Total", "46.50")), "id": "p1-2", "reading_order": 2000}
+
+    document, page = _findings(tmp_path, marked, sound)
+
+    # The result still says what was raised or struck.
+    assert mark in marked["text"]
+    (block,) = page.elements[0].blocks
+    assert isinstance(block, SourceBlock)
+    assert [(one.kind, one.element) for one in page.findings] == [
+        ("could_not_be_judged", "p1-1"),
+        ("does_not_add_up", "p1-2"),
+    ]
+    assert page.findings[0].reason == (
+        "This table was not checked: it has raised, lowered or struck text, which "
+        "would be read as part of its figures."
+    )
+    assert page.findings[0].found is None
+    (tables,) = [one for one in document.checks if one.id == "tables"]
+    assert (tables.state, tables.why) == (
+        "could_not_run",
+        "1 table has raised, lowered or struck text, so it was not checked. The "
+        "other tables were checked.",
+    )
+
+
+def _amounts(total: int, pens: str = "1.00") -> list[tuple[str, str]]:
+    """Rows whose stated total, a number that is nowhere else, does not hold."""
+    return [
+        ("Item", "Amount"),
+        ("Pens", pens),
+        ("Ink", "2.00"),
+        ("Total", f"{total}.00"),
+    ]
+
+
+def _html(total: int, pens: str = "1.00") -> str:
+    return _table(*_amounts(total, pens))["text"]
+
+
+def _md(total: int) -> str:
+    head, *body = [f"| {item} | {amount} |" for item, amount in _amounts(total)]
+    return "\n".join([head, "|---|---|", *body])
+
+
+def _rows(total: int) -> str:
+    """Rows that no table is around."""
+    return f"| Glue | 3.00 |\n| Total | {total}.00 |"
+
+
+def _of(kind: str, text_format: str, text: str, **fields: Any) -> dict[str, Any]:
+    return element(1, type=kind, text=text, text_format=text_format, **fields)
+
+
+_REGION = {"layout_label": "sidebar"}
+_WHOLE_PAGE = {"bounding_box": [0, 0, 1, 1]}
+
+# Every way a table can come to be on the page: the element, the totals that are
+# marked, and the totals that the check says it did not look at.
+_WAYS: dict[str, tuple[dict[str, Any], set[int], set[int]]] = {
+    "html": (_of("table", "html", _html(901)), {901}, set()),
+    "html in a part of no known type": (
+        _of("other", "html", _html(901), **_REGION),
+        {901},
+        set(),
+    ),
+    "markdown": (_of("table", "markdown", _md(901)), {901}, set()),
+    "html and then markdown": (
+        _of("table", "html", f"{_html(901)}\n\n{_md(902)}"),
+        {901, 902},
+        set(),
+    ),
+    "two of markdown": (
+        _of("table", "markdown", f"{_md(901)}\n\n{_md(902)}"),
+        {901, 902},
+        set(),
+    ),
+    # Core reads them as one grid, so the second total stands below headings.
+    "two of html": (
+        _of("table", "html", f"{_html(901)}\n\n{_html(902)}"),
+        {901, 902},
+        set(),
+    ),
+    "html declared as markdown": (
+        _of("table", "markdown", f"{_html(901)}\n\n{_html(902)}"),
+        {901, 902},
+        set(),
+    ),
+    "rows after a blank line": (
+        _of("table", "markdown", f"{_md(901)}\n\n{_rows(902)}"),
+        {901},
+        {902},
+    ),
+    # Core reads them into the grid above them.
+    "rows after an html table": (
+        _of(
+            "table",
+            "html",
+            f"{_html(901)}\n\n<tr><td>Total</td><td>902.00</td></tr>",
+        ),
+        {901, 902},
+        set(),
+    ),
+    "rows ahead of a table": (
+        _of("table", "markdown", f"{_rows(902)}\n\n{_md(901)}"),
+        {901},
+        {902},
+    ),
+    "a part of text read as markdown": (
+        _of("text", "markdown", f"Totals\n\n{_md(901)}\n\nNet.", **_REGION),
+        {901},
+        set(),
+    ),
+    "a table alone in a part of no known type": (
+        _of("other", "markdown", _md(901), **_REGION),
+        {901},
+        set(),
+    ),
+    "a table shown as text": (
+        _of("text", "html", f"As below. {_html(902)}", **_REGION),
+        set(),
+        {902},
+    ),
+    "a Markdown table shown as text": (
+        element(1, type="text", text=_md(902), **_REGION),
+        set(),
+        {902},
+    ),
+    "a table shown as it was read": (
+        _of("table", "html", _html(901, "<a href='x'>1.00</a>")),
+        {901},
+        set(),
+    ),
+    "a table in other markup": (
+        _of("table", "html", f"<div>{_html(901)}</div>"),
+        {901},
+        set(),
+    ),
+    "a table with raised text": (
+        _of("table", "html", _html(907, "10<sup>6</sup>")),
+        set(),
+        {907},
+    ),
+    "a page read whole": (
+        _of("other", "markdown", f"# March\n\n{_md(901)}\n\n{_html(902)}")
+        | _WHOLE_PAGE,
+        set(),
+        {901, 902},
+    ),
+}
+
+
+def _cells_of(shown: Element, finding: Finding) -> set[int]:
+    """The totals in the cells that a finding names."""
+    if not finding.block or not finding.rows:
+        return set()
+    block = shown.blocks[finding.block - 1]
+    assert isinstance(block, TableBlock)
+    return set[int]().union(
+        *(
+            _totals_of(cell.text)
+            for cell in block.table.cells
+            if cell.row in finding.rows and cell.column in (finding.columns or [])
+        )
+    )
+
+
+def _totals_of(block: object) -> set[int]:
+    return {int(one) for one in re.findall(r"\b(9\d\d)\.00", repr(block))}
+
+
+@pytest.mark.parametrize("way", _WAYS)
+def test_a_table_that_is_drawn_is_checked_or_said_not_to_be(
+    tmp_path: Path, way: str
+) -> None:
+    given, marked, unchecked = _WAYS[way]
+
+    document, page = _findings(tmp_path, given)
+
+    (shown,) = page.elements
+    on_screen = set[int]().union(*(_totals_of(block) for block in shown.blocks))
+    # A finding of the total itself: it does not add up, or cannot be judged at
+    # its cell. A table shown as it was read has no cells to name.
+    flagged = {
+        int(float(one.found or ""))
+        for one in page.findings
+        if one.kind == "does_not_add_up"
+    }.union(*(_cells_of(shown, one) for one in page.findings))
+    # One at a block with no cell: what is there was not checked.
+    said = set[int]().union(
+        *(
+            _totals_of(shown.blocks[one.block - 1])
+            for one in page.findings
+            if one.kind == "could_not_be_judged" and one.block and not one.rows
+        ),
+        on_screen if shown.whole_page else set[int](),
+    )
+    assert on_screen == marked | unchecked
+    assert flagged == marked
+    assert said - flagged == unchecked
+    (tables,) = [one for one in document.checks if one.id == "tables"]
+    assert tables.state == ("could_not_run" if unchecked else "done")
+    assert bool(tables.why) == bool(unchecked)
+
+
+def test_each_check_has_a_process_of_its_own_that_is_ended(tmp_path: Path) -> None:
+    checks = findings.Checks()
+    for name in ("first", "second"):
+        checks.register(checks_standin.process, identifier=name, name=name)
+
+    with running(
+        opened=files(tmp_path, plain_pages(1), [element(1)]), checks=checks
+    ) as app:
+        opened_document(app)
+        first, second = [int(one.reason) for one in opened_page(app).findings]
+        # Ended while the app runs, so that none keeps a result in its memory.
+        for process in (first, second):
+            with pytest.raises(ProcessLookupError):
+                os.kill(process, 0)
+
+    assert first != second
