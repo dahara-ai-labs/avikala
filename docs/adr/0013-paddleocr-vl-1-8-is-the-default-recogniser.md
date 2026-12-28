@@ -18,9 +18,10 @@ The model's card declares Apache License, Version 2.0, and links to a licence fi
 
 - **Pictures are not read.** The recogniser is sent no `image`, `chart`, `seal`, header image or footer image, unless one is the page's content or `--read-pictures on` is given ([the pipeline](../pipeline.md#pictures-a-recogniser-is-not-sent)).
 - **Tables are asked in OTSL** and converted to the result's HTML. A table that cannot be converted is a failed element.
-- **It reads elements, not whole pages**, so it is for the two-stage shape. A single-stage parse names another profile.
+- **It reads elements, not whole pages**, so it is for the two-stage shape. `--shape single-stage` with no `--profile` is refused: the message says why and names the profiles that read whole pages.
+- **Table headings are not marked.** A table whose first row is a heading is marked as such by neither this recogniser nor GLM-OCR.
 - **The simulator stays on the GLM-OCR profile.** It echoes the request, and an echo is no table in OTSL.
 - **Comparisons with the GLM-OCR SDK baseline stay on GLM-OCR**, so that only the pipeline differs ([ADR 0002](0002-own-pipeline-not-glm-ocr-sdk.md)).
-- **On a Mac** the local engine runs the publisher's own GGUF files, about 1.8 GB.
+- **On a Mac** the local engine runs the publisher's own GGUF files, about 1.8 GB: a smaller download than GLM-OCR's 2.3 GB.
 - **The Modal target** offers both real engines, which amends choice C172 of the [milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md).
-- **The GPU runs of milestone 5** have to be planned again around the new default.
+- **The GPU runs of milestone 5** are planned again; which recogniser they measure is decided then.
