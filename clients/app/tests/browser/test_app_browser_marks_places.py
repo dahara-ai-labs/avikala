@@ -661,3 +661,26 @@ def test_up_and_down_lead_out_of_the_cell_after_a_covered_row(
         page.keyboard.press(key)
         _until(page, f"() => {_FOCUSED_ROW} === '{row}'")
     _clean(tab)
+
+
+def test_after_going_back_the_address_names_the_mark_at_hand(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(samples=_many(tmp_path, 6, 0)) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        page.keyboard.press("j")
+        page.wait_for_url("**&at=1.1")
+        page.keyboard.press("v")
+        expect(page.locator(".stage .walk .at")).to_have_text("1 of 6")
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        expect(page.locator(".stage .walk .at")).to_have_text("3 of 6")
+        page.wait_for_url("**view=one&at=1.3")
+        page.go_back()
+        expect(page.locator(".dock .walk .at")).to_have_text("3 of 6")
+        page.wait_for_url("**&at=1.3")
+        page.reload()
+        expect(page.locator(".dock .walk .at")).to_have_text("3 of 6")
+    _clean(tab)

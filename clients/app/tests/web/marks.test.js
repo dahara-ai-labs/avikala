@@ -8,6 +8,7 @@ import {
   beyond,
   expectation,
   kindOf,
+  linesOf,
   lookFirst,
   marksOf,
   needing,
@@ -372,4 +373,13 @@ test("places that are all of what was not read are called so", () => {
   assert.equal(needing(1, 0), "1 place needs a look");
   assert.equal(needing(4, 1), "4 places need a look");
   assert.equal(needing(2, 2, "Two"), "Two places were not read");
+});
+
+test("a row that the reading lost is a line of the page's picture all the same", () => {
+  const lost = { element: "t", block: 1, rows: [7], missing_above: true };
+  const other = { element: "u", block: 1, rows: [2], missing_above: true };
+
+  assert.deepEqual(linesOf([lost, other], "t", 1, 7, 21), { row: 8, rows: 22 });
+  assert.deepEqual(linesOf([lost, other], "t", 1, 6, 21), { row: 6, rows: 22 });
+  assert.deepEqual(linesOf([], "t", 1, 6, 21), { row: 6, rows: 21 });
 });

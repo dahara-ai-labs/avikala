@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Generator
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import pypdfium2 as pdfium
 import pytest
@@ -481,11 +481,48 @@ def test_the_picture_above_a_marked_row_shows_that_row(
         page.keyboard.press("j")
 
 
-def _marked_rows(sample: str) -> list[tuple[str, int, float]]:
-    """Each mark of a sample that names a row of a table: its address, its page, and
-    how far down the page its first row stands: by the document's own text, or, on a
-    page that is a picture alone, by the table's box, of which the row is the last."""
-    found: list[tuple[str, int, float]] = []
+def _across(sample: str, number: int, words: str, down: float) -> list[float]:
+    """From where to where across page ``number`` the ``words`` stand that are
+    ``down`` it, by the document's own text."""
+    data = (SAMPLES / sample / "document.pdf").read_bytes()
+    with closing(pdfium.PdfDocument(data)) as document:
+        page: Any = document[number - 1]
+        text: Any = page.get_textpage()
+        width, height = float(page.get_width()), float(page.get_height())
+        search: Any = text.search(words)
+        found: list[tuple[float, list[float]]] = []
+        while place := search.get_next():
+            first: Any = text.get_charbox(place[0])
+            last: Any = text.get_charbox(place[0] + place[1] - 1)
+            middle = 1 - (float(first[1]) + float(first[3])) / 2 / height
+            across = [float(first[0]) / width, float(last[2]) / width]
+            found.append((abs(middle - down), across))
+    assert found, words
+    return min(found)[1]
+
+
+class _Row(TypedDict):
+    """A mark of a sample that names a row of a table, and where that stands."""
+
+    address: str
+    number: int
+    down: float
+    """The middle of the row, down the page."""
+    pitch: float
+    """The height of a line of the table."""
+    top: float
+    bottom: float
+    """Those of the table."""
+    across: list[float] | None
+    """Where the named cell, or else the figure the reason speaks of, stands across
+    the page; None on a page that is a picture alone."""
+
+
+def _marked_rows(sample: str) -> list[_Row]:
+    """Each mark of ``sample`` that names a row. A row's place is by the document's
+    own text, or, on a page that is a picture alone, by the table's box, of which the
+    row is the last."""
+    rows: list[_Row] = []
     for path in sorted((SAMPLES / sample / "pages").glob("*.json")):
         read = json.loads(path.read_text("utf-8"))
         number = int(path.stem)
@@ -495,25 +532,68 @@ def _marked_rows(sample: str) -> list[tuple[str, int, float]]:
             (part,) = [e for e in read["elements"] if e["id"] == one["element"]]
             table = part["blocks"][one["block"] - 1]["table"]
             row = one["rows"][0]
-            texts = [c["text"] for c in table["cells"] if c["row"] == row]
+            texts = {
+                c["column"]: c["text"]
+                for c in table["cells"]
+                if c["row"] == row and c["text"]
+            }
+            _, top, _, bottom = part["box"]
+            # A row that the reading lost is a line of the picture all the same.
+            lost = sum(
+                1
+                for other in read["findings"]
+                if other.get("missing_above") and other["element"] == one["element"]
+            )
+            pitch = (bottom - top) / (table["rows"] + lost)
+            across = None
             if sample == "delivery":
                 assert row == table["rows"]
-                _, top, _, bottom = part["box"]
-                down = bottom - (bottom - top) / table["rows"] / 2
-            elif sample == "report":
-                # Its figures stand in many rows: a row's words are its first cells.
-                down = _text_at(sample, number, " ".join(texts[:4]))
+                down = bottom - pitch / 2
             else:
-                down = _text_at(sample, number, max(texts, key=len))
-            found.append((f"{number}.{at}", number, down))
-    return found
+                words = (
+                    # Its figures stand in many rows: a row's words are its first.
+                    " ".join(texts[column] for column in sorted(texts)[:4])
+                    if sample == "report"
+                    else max(texts.values(), key=len)
+                )
+                down = _text_at(sample, number, words)
+                if one.get("columns"):
+                    # The figure may have been read wrongly: its column's heading
+                    # stands above it.
+                    (named,) = [
+                        c["text"]
+                        for c in table["cells"]
+                        if c["row"] == 1 and c["column"] == one["columns"][0]
+                    ]
+                    across = _across(sample, number, named, top)
+                else:
+                    # A figure that the reason speaks of, and not a date.
+                    spoken = [
+                        w for w in texts.values() if "." in w and w in one["reason"]
+                    ]
+                    named = spoken[0] if spoken else texts[max(texts)]
+                    across = _across(sample, number, named, down)
+            rows.append(
+                _Row(
+                    address=f"{number}.{at}",
+                    number=number,
+                    down=down,
+                    pitch=pitch,
+                    top=top,
+                    bottom=bottom,
+                    across=across,
+                )
+            )
+    return rows
 
 
-# The part of the page that is in sight in each enlarged picture that is shown, from
-# top to bottom, as fractions of the page.
+# What is in sight in each enlarged picture that is shown, from the upper one: the
+# part of the page, top, bottom, left and right, as fractions of it; where the page
+# stands on the screen; and how far down the headings above reach, where they stay.
 _SEEN_IN_EACH = """(holders) => {
   const shown = [...document.querySelectorAll(holders)]
-    .filter((node) => node.offsetHeight > 0);
+    .filter((node) => node.offsetHeight > 0)
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
   return shown.map((node) => {
     const image = node.querySelector("img");
     if (!image?.complete || !image.naturalWidth) return null;
@@ -522,12 +602,59 @@ _SEEN_IN_EACH = """(holders) => {
     const crop = image.parentElement.getBoundingClientRect();
     const heads = node.closest(".evidence")?.querySelector(".heads .crop")
       ?.getBoundingClientRect();
+    // Above what was read, the picture scrolls as a whole and not by halves.
+    const outer = node.closest(".evidence")?.getBoundingClientRect() ?? view;
     const under = heads?.height ? heads.bottom : 0;
-    const top = Math.max(view.top, crop.top, under);
-    const bottom = Math.min(view.bottom, crop.bottom);
-    return [(top - page.top) / page.height, (bottom - page.top) / page.height];
+    const top = Math.max(view.top, outer.top, crop.top, under);
+    const bottom = Math.min(view.bottom, outer.bottom, crop.bottom);
+    const left = Math.max(view.left, crop.left);
+    const right = Math.min(view.right, crop.right);
+    return {
+      top: (top - page.top) / page.height,
+      bottom: (bottom - page.top) / page.height,
+      left: (left - page.left) / page.width,
+      right: (right - page.left) / page.width,
+      screen: [page.top, page.height, innerHeight],
+      heads: heads?.height ? heads.height / page.height : 0,
+    };
   });
 }"""
+
+
+def _wrong(row: _Row, seen: list[dict[str, Any] | None], side: bool) -> str:
+    """What is wrong with these pictures of ``row``, or nothing."""
+    if not seen or any(one is None for one in seen):
+        return "no picture yet"
+    shown = [one for one in seen if one is not None]
+    down, pitch = row["down"], row["pitch"]
+    for one in shown:
+        # The row's words lie wholly in the picture.
+        if one["top"] > down - 0.3 * pitch or one["bottom"] < down + 0.3 * pitch:
+            return (
+                f"the row at {down:.4f} is not in {one['top']:.4f}-{one['bottom']:.4f}"
+            )
+        # And the picture is centred on the row, as far as the table's edges allow.
+        high = one["bottom"] - one["top"]
+        lowest = row["top"] + one["heads"] + high / 2
+        highest = max(lowest, row["bottom"] - high / 2)
+        wished = min(max(down, lowest), highest)
+        middle = (one["top"] + one["bottom"]) / 2
+        if abs(middle - wished) > 0.45 * pitch:
+            return f"centred on {middle:.4f}, not {wished:.4f}, line {pitch:.4f}"
+    if across := row["across"]:
+        holding = [
+            one
+            for one in shown
+            if one["left"] <= across[0] + 0.005 and one["right"] >= across[1] - 0.005
+        ]
+        if not holding:
+            return f"no picture holds {across}"
+        # Side by side, the named cell is in the window without scrolling: of two
+        # halves that do not both fit, the one that holds it stands first.
+        page_top, page_height, window = holding[0]["screen"]
+        if side and page_top + (down + 0.3 * pitch) * page_height > window + 1:
+            return "the named cell is below the window"
+    return ""
 
 
 @pytest.mark.parametrize("width", [390, 800, 1024, 1440])
@@ -541,27 +668,25 @@ def test_every_mark_of_every_sample_has_its_row_in_each_picture(
     missed: list[str] = []
     with running() as app:
         for sample in ("delivery", "invoice", "report", "statement"):
-            for address, number, at in _marked_rows(sample):
+            for row in _marked_rows(sample):
                 for view, holders in (
                     ("", ".dock .peek .half"),
                     ("&view=one", ".evidence .half"),
                 ):
                     tab.page.goto("about:blank")
-                    page = _open(tab, app, sample, f"&at={address}{view}")
+                    page = _open(tab, app, sample, f"&at={row['address']}{view}")
                     where = ".stage .where" if view else ".dock .where"
-                    expect(page.locator(where)).to_contain_text(f"page {number}")
-                    seen: list[list[float] | None] = []
+                    expect(page.locator(where)).to_contain_text(f"page {row['number']}")
+                    wrong = ""
                     for _ in range(60):
                         seen = page.evaluate(_SEEN_IN_EACH, holders)
-                        if seen and all(
-                            one and one[0] < at - 0.003 and at + 0.003 < one[1]
-                            for one in seen
-                        ):
+                        wrong = _wrong(row, seen, not view)
+                        if not wrong:
                             break
                         page.wait_for_timeout(50)
                     else:
-                        named = f"{sample} {address} {view or 'side'}"
-                        missed.append(f"{named}: row at {at:.3f}, seen {seen}")
+                        named = f"{sample} {row['address']} {view or 'side'}"
+                        missed.append(f"{named}: {wrong}")
     assert not missed, "\n".join(missed)
     _clean(tab)
 
