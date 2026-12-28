@@ -53,6 +53,10 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 **Updating from a version that read with GLM-OCR:** run `slm-ocr setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `SLM_OCR_PROFILE=glm-ocr`.
 
+### Languages
+
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script and is not marked as wrong, so somebody who cannot read the language would not notice. No accuracy by language has been published yet, for these or any other.
+
 ### What setup fetches
 
 `slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
