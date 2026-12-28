@@ -78,7 +78,7 @@ def local_engine_set_up(cache: Path, **given: Any) -> Generator[Local]:
     profile = local_engine.DEFAULT_PROFILE
     with file_server() as served:
         pins = stand_in_installed(served, cache)
-        [stand_in] = pins.recognisers.values()
+        stand_in = pins.recognisers[profile]
         served_as = PINS.recognisers[profile].served_as
         recognisers = {profile: replace(stand_in, served_as=served_as)}
         yield Local(pins=replace(pins, recognisers=recognisers), cache=cache, **given)
