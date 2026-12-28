@@ -192,7 +192,7 @@ def element_of(
         type=element_type,
         layout_label=label,
         page=read_page.page.number,
-        bounding_box=fractions(read.region.box, read_page.size),
+        bounding_box=fractions(read.region.extent, read_page.size),
         reading_order=reading_order,
         status=ElementStatus.SUCCEEDED if error is None else ElementStatus.FAILED,
         text=text,
