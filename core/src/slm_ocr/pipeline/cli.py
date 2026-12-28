@@ -302,6 +302,8 @@ def _write_json(written: bytes, output: Path | None) -> None:
         # As bytes, so that it is UTF-8 whatever the locale says.
         sys.stdout.flush()
         sys.stdout.buffer.write(written)
+        # Out of the process now: what follows can take long, or end it.
+        sys.stdout.buffer.flush()
 
 
 def _options(arguments: argparse.Namespace) -> Options:

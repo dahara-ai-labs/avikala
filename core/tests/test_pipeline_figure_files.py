@@ -6,6 +6,7 @@ Every document here is made up.
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -1199,3 +1200,77 @@ def test_parse_writes_the_result_and_the_text_into_the_folder_of_the_pictures(
     assert code == 0
     assert files_of(out) == ["figures.json", "p1-1.png", "result.json", "result.md"]
     assert "](p1-1.png)\n" in (out / "result.md").read_text("utf-8")
+
+
+def test_parse_keeps_the_links_when_the_list_of_pictures_cannot_be_written(
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    figures_found(monkeypatch)
+
+    def fails(*args: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(figure_files, "_write_manifest", fails)
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--markdown",
+            tmp_path / "result.md",
+            "--figures",
+            tmp_path / "figures",
+            document,
+        )
+
+    assert code == 3
+    assert "the pictures' list was not written" in capsys.readouterr().err
+    assert "](figures/p1-1.png)\n" in (tmp_path / "result.md").read_text("utf-8")
+
+
+# Run in a process of its own, which ends without clearing up, as one that is
+# killed does.
+_ENDED_AT_THE_PICTURES = """
+import os, sys
+
+import pytest
+
+from slm_ocr.pipeline import cli
+from test_pipeline_figure_files import figures_found
+
+with pytest.MonkeyPatch.context() as patch:
+    figures_found(patch)
+    patch.setattr(cli, "save_figures", lambda *args: os._exit(7))
+    cli.main(sys.argv[1:])
+"""
+
+
+def test_parse_has_put_the_result_out_before_a_process_ended_at_a_picture(
+    document: Path, tmp_path: Path
+) -> None:
+    with engine_server(words) as engine:
+        ended = subprocess.run(  # noqa: S603 - our own interpreter and code
+            [
+                sys.executable,
+                "-c",
+                _ENDED_AT_THE_PICTURES,
+                "parse",
+                "--engine-url",
+                engine.base_url,
+                "--model",
+                "test/recogniser",
+                "--profile",
+                "glm-ocr",
+                "--figures",
+                str(tmp_path / "figures"),
+                str(document),
+            ],
+            capture_output=True,
+            check=False,
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+            timeout=120,
+        )
+
+    assert ended.returncode == 7, ended.stderr
+    assert Result.model_validate_json(ended.stdout).elements
