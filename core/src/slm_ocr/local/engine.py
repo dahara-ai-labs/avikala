@@ -28,10 +28,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+from pydantic import SecretStr
 
 from slm_ocr.local import files
 from slm_ocr.local.pins import PINS, PinnedFile, Pins, Recogniser
 from slm_ocr.pipeline import models
+from slm_ocr.pipeline.config import PipelineConfig
 from slm_ocr.pipeline.documents import DocumentConfig
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile
 
@@ -46,6 +48,12 @@ PORT = 18080
 SLOTS = 2
 """The requests the engine takes at once; ``parse`` sends no more, so that none
 waits in its queue past the client's read timeout."""
+
+REQUEST_SECONDS = 1800
+"""How long a recognition request may take: a local engine takes its time."""
+
+START_SECONDS = 600.0
+"""How long the engine is given to be ready."""
 
 # C59's bound: the largest image a page becomes, this much for the prompt and
 # the profile's token limit, rounded up to a multiple of this.
@@ -63,6 +71,10 @@ _STOP_SECONDS = 30.0
 class LocalEngineError(Exception):
     """Why the local engine cannot be used, and what to do, for the person who
     asked."""
+
+
+class StartCancelledError(LocalEngineError):
+    """The engine was not waited for: whoever started it no longer wants it."""
 
 
 @dataclass(frozen=True)
@@ -232,6 +244,28 @@ def engine_command(
     return command
 
 
+def parse_flags(local: Local, name: str) -> dict[str, str]:
+    """What a parse with the local engine for profile ``name`` is set to, by the
+    flag of ``slm-ocr parse``. The address and the key are the running engine's,
+    which ``connected`` puts in their place."""
+    recogniser = local.pins.recognisers.get(name)
+    return {
+        "--engine-url": f"http://{HOST}:{PORT}",
+        "--model": recogniser.served_as if recogniser else name,
+        "--profile": name,
+        "--concurrency": str(SLOTS),
+        "--read-timeout": str(REQUEST_SECONDS),
+        "--overall-timeout": str(REQUEST_SECONDS),
+    }
+
+
+def connected(config: PipelineConfig, running: "RunningEngine") -> PipelineConfig:
+    """``config`` with the address and the key of ``running``."""
+    headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
+    at = {"base_url": running.url, "headers": headers}
+    return config.model_copy(update={"engine": config.engine.model_copy(update=at)})
+
+
 def free_port() -> int:
     """A port of the loopback address that nothing listens on now."""
     with socket.socket() as bound:
@@ -266,12 +300,15 @@ def running(
     *,
     timeout: float,
     max_tokens: int | None = None,
+    cancelled: threading.Event | None = None,
 ) -> Generator[RunningEngine]:
     """The engine for profile ``name``, whose files ``check_installed`` has
     passed, started on a free port and ready within ``timeout`` seconds.
 
     Raises ``LocalEngineError``. The engine is ended when the block is left, and
-    as soon as its supervisor is gone, however that happens.
+    as soon as its supervisor is gone, however that happens. Setting
+    ``cancelled``, from another thread, ends the wait for the engine with
+    ``StartCancelledError``.
     """
     profile = load_profile(name)
     if max_tokens is not None:  # The context has to hold the longer answer.
@@ -329,9 +366,12 @@ def running(
     engine = RunningEngine(f"http://{HOST}:{port}", key, log, process)
     ended_well = False
     try:
-        _wait_until_ready(engine, own_name, timeout)
+        _wait_until_ready(engine, own_name, timeout, cancelled)
         yield engine
         ended_well = not (engine.failed or engine.stopped())
+    except StartCancelledError:
+        ended_well = True  # Nothing went wrong, so there is no log to keep.
+        raise
     finally:
         _stop(process)
         watcher.join()
@@ -347,13 +387,20 @@ def _answers(client: httpx.Client, url: str) -> bool:
     return False
 
 
-def _wait_until_ready(engine: RunningEngine, own_name: str, timeout: float) -> None:
+def _wait_until_ready(
+    engine: RunningEngine,
+    own_name: str,
+    timeout: float,
+    cancelled: threading.Event | None,
+) -> None:
     """Return once the engine that was started answers, and no other server:
     one that gives ``own_name`` back."""
     deadline = time.monotonic() + timeout
     other = False
     with httpx.Client(trust_env=False, timeout=5) as client:
         while True:
+            if cancelled is not None and cancelled.is_set():
+                raise StartCancelledError("the local engine's start was cancelled")
             stopped = engine.stopped()
             if _answers(client, engine.url):
                 with suppress(httpx.HTTPError):

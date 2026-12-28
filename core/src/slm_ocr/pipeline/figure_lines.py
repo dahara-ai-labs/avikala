@@ -67,10 +67,13 @@ _STATES = "|".join(
     )
 )
 
+# What a link may be: percent-encoded, it has no space and no parenthesis.
+_LINK = r"[^()\s]*"
+
 # No backreference, which RE2 and the engines like it do not have.
 FIGURE_LINE = (
     rf"^\[({_EVERY_KIND}) (p[0-9]+-[0-9]+) on page ([0-9]+): ({_STATES})\]"
-    r"(?:\([^()\s]*\))?$"
+    rf"(?:\({_LINK}\))?$"
 )
 """What finds the lines, with ``re.MULTILINE``: the kind, the element's ID, the
 page and what the line says. The part in parentheses is for a link."""
@@ -118,10 +121,20 @@ _AS_HTML = re.compile(f"{_DECODED} | {_MARKUP} | {_CHARACTER}", re.VERBOSE | re.
 _MARKS = frozenset("*_`~")
 
 
-def figure_line(element: Element, state: str) -> str:
-    """The line of the figure ``element`` that says ``state``."""
-    kind = _KINDS.get(element.layout_label or "", _OTHER_KIND)
-    return f"[{kind} {element.id} on page {element.page}: {state}]"
+def figure_kind(element: Element) -> str:
+    """What the figure ``element`` is called in its line."""
+    return _KINDS.get(element.layout_label or "", _OTHER_KIND)
+
+
+def figure_line(element: Element, state: str, link: str | None = None) -> str:
+    """The line of the figure ``element`` that says ``state``, as a link to
+    ``link`` if there is one."""
+    line = f"[{figure_kind(element)} {element.id} on page {element.page}: {state}]"
+    if link is None:
+        return line
+    if not re.fullmatch(_LINK, link):
+        raise ValueError("a link must be percent-encoded: no space or parenthesis")
+    return f"{line}({link})"
 
 
 def print_line(element: Element) -> str | None:

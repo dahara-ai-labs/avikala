@@ -1,7 +1,7 @@
 # The MCP tool `parse_document` (C138): a local, stdio-only server that sends a
-# document from a workspace folder to a target. It does not depend on `slm-ocr`,
-# so that it installs without ONNX Runtime or PDFium. docs/mcp.md says what it
-# is.
+# document from a workspace folder to a target, or reads it on this computer. It
+# depends on `slm-ocr` only with the `local` extra, so that without it it
+# installs without ONNX Runtime or PDFium. docs/mcp.md says what it is.
 
 [project]
 name = "slm-ocr-mcp"
@@ -20,9 +20,16 @@ classifiers = [
   "Private :: Do Not Upload",
 ]
 
+[project.optional-dependencies]
+# The reader of the local mode.
+local = ["slm-ocr"]
+
 [project.scripts]
 slm-ocr-mcp = "slm_ocr_mcp.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+slm-ocr = { workspace = true }

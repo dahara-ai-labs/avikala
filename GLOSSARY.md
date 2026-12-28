@@ -162,6 +162,10 @@ _Avoid_: spend limit (Modal's own setting), quota
 A place the whole system is deployed. There are two: the Kubernetes target and the Modal target.
 _Avoid_: environment, platform, adapter, deployment
 
+**Local mode**:
+The MCP tool's way of reading a document on the developer's machine, with the local engine and no target.
+_Avoid_: offline mode, standalone mode
+
 **Contract**:
 The HTTP interface and output schema that every target must satisfy.
 _Avoid_: API spec, interface

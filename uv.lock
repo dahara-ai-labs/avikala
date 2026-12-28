@@ -1914,11 +1914,18 @@ dependencies = [
     { name = "mcp" },
 ]
 
+[package.optional-dependencies]
+local = [
+    { name = "slm-ocr" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "mcp", specifier = ">=2.4.1,<2.5" },
+    { name = "slm-ocr", marker = "extra == 'local'", editable = "core" },
 ]
+provides-extras = ["local"]
 
 [[package]]
 name = "slm-ocr-modal"
