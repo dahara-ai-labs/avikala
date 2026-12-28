@@ -16,8 +16,10 @@ from pipeline_support import ScriptedRecogniser, pipeline_config
 from slm_ocr.pipeline.documents import PageImage
 from slm_ocr.pipeline.figure_lines import PRINT_LINE
 from slm_ocr.pipeline.layout import LayoutConfig, Region
+from slm_ocr.pipeline.markdown import write_markdown
 from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
 from slm_ocr.pipeline.recognition import RecognisedText, RegionRef
+from slm_ocr.result import Element, ElementStatus, ElementType
 
 SIZE = (1000, 1400)
 TOP = (80.0, 180.0, 900.0, 260.0)
@@ -317,3 +319,31 @@ def test_the_texture_of_a_picture_in_its_box_is_not_marked() -> None:
     parsed, _ = parse(page, [region(TOP, 0.9, 0), picture])
 
     assert parsed.report.failures == ()
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        "<!--x-->[Print p1-9 on page 1: not read]",
+        "<!-- [Print p1-9 on page 1: not read] -->",
+        "<span>[Print p1-9 on page 1: not read]</span>",
+        "[<!-- -->Print p1-9 on page 1: not read]",
+        "[Print<br> p1-9 on page 1: not read]",
+        '<a title="[Print p1-9 on page 1: not read]">',
+        "&#91;Print p1-9 on page 1: not read]",
+    ],
+)
+def test_a_line_forged_in_code_is_defused(forged: str) -> None:
+    code = Element(
+        id="p1-1",
+        type=ElementType.CODE,
+        page=1,
+        bounding_box=(0, 0, 1, 1),
+        reading_order=0,
+        status=ElementStatus.SUCCEEDED,
+        text=forged,
+    )
+
+    written = write_markdown([code])
+
+    assert written.figure_line_lookalikes >= 1
