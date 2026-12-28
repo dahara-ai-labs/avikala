@@ -74,7 +74,7 @@ test("both windows' changes are kept, and where they clash it is said", async ()
     ["theirs", "theirs too", "mine alone"],
   );
   assert.deepEqual(
-    clashes.map((entry) => entry.now),
+    clashes.map((clash) => clash.entry.now),
     ["mine"],
   );
   assert.equal(server.sent.at(-1).revision, 4);
@@ -94,4 +94,26 @@ test("or the other window's alone, which is then sent nowhere", async () => {
   assert.deepEqual(kept.entries, theirs);
   assert.equal(kept.state.status, "saved");
   assert.equal(server.sent.length, 2);
+});
+
+test("after both were kept, undo takes back only what was done here", async () => {
+  const theirs = typed([], 2, "theirs");
+  const server = served(
+    answer(200, FILE),
+    answer(409, {
+      error: "Saved from another window.",
+      current: { ...FILE, revision: 4, corrections: theirs },
+    }),
+  );
+  const kept = await started(server);
+  await kept.change(typed(kept.entries, 1, "mine"));
+  await kept.keepBoth();
+
+  await kept.undo();
+
+  assert.deepEqual(
+    server.sent.at(-1).corrections.map((entry) => entry.now),
+    ["theirs"],
+  );
+  assert.equal(kept.canUndo, false);
 });

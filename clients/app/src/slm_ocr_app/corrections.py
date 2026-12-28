@@ -37,13 +37,16 @@ from slm_ocr_app.content import text_block
 from slm_ocr_app.keep import Keep, NotKeptError
 from slm_ocr_app.shapes import (
     AddedRow,
+    Answered,
     Block,
     Cell,
+    Check,
     CodeBlock,
     Correction,
     CorrectionsFile,
     Element,
     FormulaBlock,
+    Listed,
     LookedAt,
     NotSaved,
     Page,
@@ -565,6 +568,29 @@ def apply(read: AsRead, entries: Sequence[Entry]) -> Corrected:
         for page in read.pages
     ]
     return Corrected(pages, rows, not_applied)
+
+
+# --- For the list of documents ---
+
+
+def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Listed:
+    """``listed`` with what a person has changed and answered, where anything;
+    where the file cannot be read, a check that says so."""
+    try:
+        entries = corrections.kept(read).corrections
+    except RefusedError:
+        unread = Check(
+            id="corrections",
+            name="What you changed",
+            state="could_not_run",
+            why="The file of your changes cannot be read.",
+        )
+        return listed.model_copy(update={"checks": [*listed.checks, unread]})
+    if not entries:
+        return listed
+    left = sum(isinstance(entry, LookedAt) for entry in entries)
+    answered = Answered(changed=len(entries) - left, left=left)
+    return listed.model_copy(update={"corrected": answered})
 
 
 # --- The calls ---

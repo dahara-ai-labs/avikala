@@ -15,7 +15,12 @@ from jsonschema import Draft202012Validator
 from playwright.sync_api import Locator, Page, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import assert_no_finding_of_axe, screenshots, shoot
+from browser.viewer_support import (
+    assert_no_finding_of_axe,
+    screenshots,
+    shoot,
+    to_next_mark,
+)
 from marks_support import finding, paragraph, recording, table
 from opened_support import element, files, plain_pages
 from slm_ocr_app.shapes import CorrectionsFile
@@ -36,7 +41,8 @@ def _open(tab: Tab, app: Running, document: str = "statement", rest: str = "") -
     page = tab.page
     page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{rest}")
     expect(page.locator(".app .masthead")).to_be_visible()
-    expect(page.locator(".part").first).to_be_attached()
+    # Each page's text comes by itself: the first is what most tests act on.
+    expect(page.locator('.part[data-page="1"]').first).to_be_attached()
     return page
 
 
@@ -86,7 +92,7 @@ def test_a_cell_is_corrected_with_a_key_typing_and_enter(
     statement: tuple[Page, Running],
 ) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
     page.keyboard.press("e")
     expect(_field(page)).to_be_focused()
@@ -124,7 +130,7 @@ def test_a_cell_is_corrected_with_a_click(statement: tuple[Page, Running]) -> No
 
 def test_escape_leaves_it_as_it_was(statement: tuple[Page, Running]) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.keyboard.press("e")
     _field(page).fill("1")
     page.keyboard.press("Escape")
@@ -138,7 +144,7 @@ def test_what_is_typed_is_not_lost_by_looking_at_the_page(
     statement: tuple[Page, Running],
 ) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.keyboard.press("e")
     _field(page).fill("118.60")
     # Looking at the page is part of typing.
@@ -164,9 +170,9 @@ def test_the_lost_row_is_added_changed_and_taken_out(
     tab = open_tab()
     with running(folder=tmp_path) as app:
         page = _open(tab, app, rest=view)
-        page.keyboard.press("j")
+        to_next_mark(page)
         if not view:
-            page.keyboard.press("j")
+            to_next_mark(page)
         page.get_by_role("button", name="Add the missing row").click()
         _fill_row(page, _LOST)
         row = page.locator(f"{'.stage' if view else '.texts'} tr.added")
@@ -199,9 +205,9 @@ def test_right_as_read_is_as_good_an_answer_and_goes_on(
     statement: tuple[Page, Running],
 ) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.keyboard.press("a")
-    expect(page.locator(".announcer")).to_contain_text("Kept as it was read.")
+    expect(page.locator(".announcer")).to_contain_text("Left as it was read.")
     expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
     expect(page.locator(".saving")).to_have_text("Saved")
     (entry,) = _kept(app)
@@ -214,7 +220,7 @@ def test_changes_are_taken_back_and_made_again(
     statement: tuple[Page, Running],
 ) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.keyboard.press("e")
     _field(page).fill("118.60")
     page.keyboard.press("Enter")
@@ -234,7 +240,7 @@ def test_ending_the_app_right_after_a_change_loses_nothing(
     tab = open_tab()
     with running(folder=tmp_path) as app:
         page = _open(tab, app)
-        page.keyboard.press("j")
+        to_next_mark(page)
         page.keyboard.press("e")
         _field(page).fill("118.60")
         page.keyboard.press("Enter")
@@ -255,7 +261,7 @@ def test_a_folder_that_cannot_be_written_is_said_and_the_text_is_kept(
         page = _open(tab, app)
         folder.chmod(stat.S_IRUSR | stat.S_IXUSR)
         try:
-            page.keyboard.press("j")
+            to_next_mark(page)
             page.keyboard.press("e")
             _field(page).fill("118.60")
             page.keyboard.press("Enter")
@@ -273,13 +279,13 @@ def test_a_second_tab_is_told_and_neither_side_is_lost(
     first, second = open_tab(), open_tab()
     with running(folder=tmp_path) as app:
         one, two = _open(first, app), _open(second, app)
-        one.keyboard.press("j")
+        to_next_mark(one)
         one.keyboard.press("e")
         _field(one).fill("118.60")
         one.keyboard.press("Enter")
         _assert_saved(one, app, "118.60")
 
-        two.keyboard.press("j")
+        to_next_mark(two)
         two.keyboard.press("a")
         expect(two.get_by_role("alert")).to_contain_text("another window")
         assert [entry.get("now") for entry in _kept(app)] == ["118.60"]
@@ -308,7 +314,7 @@ def test_a_part_that_was_not_read_is_typed_and_shown_as_text(
     tab = open_tab()
     with running(samples=samples, folder=tmp_path / "kept") as app:
         page = _open(tab, app, "written")
-        page.keyboard.press("j")
+        to_next_mark(page)
         page.get_by_role("button", name="Type what it says").click()
         _field(page).fill(typed)
         _field(page).press("Enter")
@@ -326,7 +332,7 @@ def test_no_button_for_a_change_is_called_correct(
     statement: tuple[Page, Running],
 ) -> None:
     page, _ = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     expect(page.get_by_role("button", name="Change it")).to_be_visible()
     expect(page.get_by_role("button", name="Right as read")).to_be_visible()
     expect(page.get_by_role("button", name=re.compile(r"^Correct"))).to_have_count(0)
@@ -334,7 +340,7 @@ def test_no_button_for_a_change_is_called_correct(
 
 def test_what_was_read_can_be_put_back(statement: tuple[Page, Running]) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.keyboard.press("e")
     _field(page).fill("118.60")
     page.keyboard.press("Enter")
@@ -349,7 +355,7 @@ def test_a_row_is_added_above_any_row_more_quietly(
     statement: tuple[Page, Running],
 ) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.get_by_role("button", name="Add a row above").click()
     page.get_by_role("textbox", name="New row, Details").fill("Bank charge")
     page.keyboard.press("Enter")
@@ -361,7 +367,7 @@ def test_a_row_is_added_above_any_row_more_quietly(
     # A row of nothing is no row.
     page.keyboard.press("u")
     page.keyboard.press("k")
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.get_by_role("button", name="Add a row above").click()
     page.keyboard.press("Enter")
     expect(page.locator(".texts tr.added")).to_have_count(0)
@@ -377,7 +383,7 @@ def test_a_cell_is_corrected_one_at_a_time(open_tab: Open, tmp_path: Path) -> No
         expect(_field(page)).to_be_focused()
         _field(page).fill("118.60")
         page.keyboard.press("Enter")
-        expect(page.locator(".stage h2")).to_have_text("Corrected")
+        expect(page.locator(".stage h2")).to_have_text("Changed by you")
         expect(_digit(page, ".stage").locator(".now")).to_have_text("118.60")
         expect(page.locator(".stage .done")).to_contain_text(_KEPT)
         _assert_saved(page, app, "118.60")
@@ -483,10 +489,10 @@ def test_a_part_that_was_not_read_can_be_left_unread(
 ) -> None:
     page, app = statement
     for _ in range(4):
-        page.keyboard.press("j")
+        to_next_mark(page)
     expect(page.locator(".dock h2")).to_have_text("Not read")
     page.get_by_role("button", name="Leave it unread").click()
-    expect(page.locator(".announcer")).to_contain_text("Kept as it was read.")
+    expect(page.locator(".announcer")).to_contain_text("Left as it was read.")
     page.keyboard.press("k")
     expect(page.locator(".dock h2")).to_have_text("Left unread")
     expect(page.locator(".saving")).to_have_text("Saved")
@@ -503,7 +509,7 @@ def test_with_every_mark_answered_nothing_is_said_to_be_without_a_problem(
     tab = open_tab()
     with running(samples=samples, folder=tmp_path / "kept") as app:
         page = _open(tab, app, "written")
-        page.keyboard.press("j")
+        to_next_mark(page)
         page.keyboard.press("a")
         page.keyboard.press("Escape")
         expect(page.locator(".dock h2")).to_have_text("Every mark is dealt with")
@@ -516,7 +522,7 @@ def test_keys_that_change_do_nothing_with_letters_off(
     statement: tuple[Page, Running],
 ) -> None:
     page, app = statement
-    page.keyboard.press("j")
+    to_next_mark(page)
     page.keyboard.press("?")
     page.get_by_role("checkbox", name="Use single letters and signs as keys").uncheck()
     page.keyboard.press("Escape")
@@ -560,9 +566,9 @@ def test_a_state_of_correcting_shows_as_designed(
         page = _open(tab, app, rest="&view=one" if state == "one-typing" else "")
         expect(page.locator(".part").first).to_be_attached()
         if state != "one-typing":
-            page.keyboard.press("j")
+            to_next_mark(page)
         if state in ("row", "row-added"):
-            page.keyboard.press("j")
+            to_next_mark(page)
             page.get_by_role("button", name="Add the missing row").click()
             if state == "row-added":
                 _fill_row(page, _LOST)
@@ -596,7 +602,7 @@ def test_a_button_under_the_pointer_stays_readable_on_its_field(
     tab = open_tab(color_scheme=theme)
     with running(folder=tmp_path) as app:
         page = _open(tab, app)
-        page.keyboard.press("j")
+        to_next_mark(page)
         for name in ["Change it", "Right as read", "Add a row above", "Show larger"]:
             page.get_by_role("button", name=name).hover()
             page.wait_for_timeout(250)
@@ -649,7 +655,7 @@ def test_on_a_phone_what_was_changed_stays_in_sight_above_the_panel(
     with running(folder=tmp_path) as app:
         page = _open(tab, app)
         page.locator(".part").first.wait_for()
-        page.keyboard.press("j")
+        to_next_mark(page)
         page.keyboard.press("e")
         _field(page).fill("118.60")
         page.keyboard.press("Enter")

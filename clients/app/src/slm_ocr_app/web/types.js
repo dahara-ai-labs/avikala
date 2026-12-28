@@ -60,6 +60,8 @@
  * @property {number} pages
  * @property {Counts} findings
  * @property {Check[]} checks
+ * @property {{ changed: number, left: number }} [corrected] What a person has
+ *   changed and left as read.
  *
  * @typedef {{ text: string } | { math: string }} Run
  *

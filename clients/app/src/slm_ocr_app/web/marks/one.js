@@ -11,7 +11,15 @@ import { budget, cutText, told as number } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { content, tableMarks } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { expectation, fillsPage, kindOf, linesOf, places, wordOf } from "./model.js";
+import {
+  expectation,
+  fillsPage,
+  kindOf,
+  linesOf,
+  NOT_CHECKED,
+  places,
+  wordOf,
+} from "./model.js";
 import { headline, notChecked } from "./overview.js";
 import { what, where } from "./where.js";
 
@@ -49,9 +57,11 @@ const AROUND = 3;
  * @property {number | undefined} captioned The block whose caption is chosen.
  * @property {import("../corrections/dealt.js").Changes | undefined} changes
  * @property {import("../text/text.js").Typing | undefined} editing
- * @property {(block: number, at: import("../table/table.js").Spot) => void} chooseCell
+ * @property {(block: number, at: import("../table/table.js").Spot,
+ *   from: "click" | "key") => void} chooseCell
  * @property {(block: number) => void} chooseCaption
  * @property {(block: number) => void} chooseBlock
+ * @property {() => void} leave Leave what is being typed, as Escape does.
  */
 
 /** @param {Desk} desk @param {Finding} finding @param {boolean} same Whether the
@@ -69,6 +79,7 @@ function entry(desk, finding, same, at) {
     <span class="folio"><span class="away">Page </span><span
       class=${same ? "away" : ""}>${finding.page}</span></span>
     <span class="what"><strong>${wordOf(finding)}</strong>
+      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
       <span class="short" dir="auto">${name ? marked(name) : ""}</span></span>
     ${sign(kind)}
   </button></li>`;
@@ -155,10 +166,10 @@ function tableOf({ marks, correcting }, block) {
   return {
     cell: cell?.block === block ? cell : null,
     stop: true,
-    choose: (at) => correcting.chooseCell(block, at),
+    choose: (at, from) => correcting.chooseCell(block, at, from),
     captioned: correcting.captioned === block,
     chooseCaption: () => correcting.chooseCaption(block),
-    leave: () => {},
+    leave: () => correcting.leave(),
     marks: tableMarks(marks, block),
     ...(changes
       ? {
@@ -267,6 +278,7 @@ function story(told) {
       <p class="where" dir="auto">${marked(where(finding, desk.read(finding.page)))}</p>
       <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
       ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
+      ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
       ${notes.map((note) => html`<p class="note">${note}</p>`)}
       ${unjudgedToo(desk, "narrow-only")}
       ${walk(desk, at, total)}

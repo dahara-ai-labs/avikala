@@ -14,6 +14,7 @@ import {
   removeRow,
   stateOf,
 } from "../../src/slm_ocr_app/web/corrections/model.js";
+import { between, chance } from "./tables_support.js";
 
 const AT = "2027-01-05T10:12:00Z";
 const LATER = "2027-01-05T10:13:00Z";
@@ -163,7 +164,7 @@ test("what two windows changed is put together, and a clash is said", () => {
   // The other window's stays, and mine is given back to be asked about.
   assert.equal(correctionAt(both.entries, CELL).now, "2.00");
   assert.deepEqual(
-    both.clashes.map((entry) => entry.now),
+    both.clashes.map((clash) => clash.entry.now),
     ["1.00"],
   );
 });
@@ -176,4 +177,154 @@ test("what I took out stays out, unless the other window changed it", () => {
   const kept = merge(base, [], theirs);
   assert.equal(correctionAt(kept.entries, CELL).now, "3.00");
   assert.equal(kept.clashes.length, 1);
+});
+
+test("rows added in two windows that knew nothing of each other are both kept", () => {
+  const before = { ...TABLE, before: 4 };
+  const ids = new Set(
+    Array.from({ length: 500 }, () => addRow([], before, ["x"], AT).id),
+  );
+  assert.equal(ids.size, 500);
+
+  const mine = addRow([], before, ["one"], AT).entries;
+  const theirs = addRow([], { ...before, before: 2 }, ["two"], AT).entries;
+  const together = merge([], mine, theirs);
+
+  assert.deepEqual(together.clashes, []);
+  assert.deepEqual(
+    together.entries.map((entry) => entry.now[0]),
+    ["two", "one"],
+  );
+});
+
+test("only a row added there, or a word, answers a row that is missing", () => {
+  const lost = finding({ columns: undefined, missing_above: true, rows: [7] });
+  const reworded = put([], { ...CELL, row: 7, column: 2 }, "1", "2", AT);
+
+  assert.equal(stateOf(lost, reworded), "open");
+  assert.equal(stateOf(lost, lookAt(reworded, "f", AT)), "looked_at");
+  const added = addRow(reworded, { ...TABLE, before: 7 }, ["x"], AT).entries;
+  assert.equal(stateOf(lost, added), "changed");
+});
+
+test("a mark that names several places is answered when all of them are changed", () => {
+  const two = finding({ rows: [4, 5] });
+  const first = put([], CELL, "1", "2", AT);
+
+  assert.equal(stateOf(two, first), "open");
+  assert.equal(stateOf(two, put(first, { ...CELL, row: 5 }, "1", "2", AT)), "changed");
+  const wide = finding({ columns: [2, 3] });
+  assert.equal(stateOf(wide, first), "open");
+  assert.equal(
+    stateOf(wide, put(first, { ...CELL, column: 2 }, "1", "2", AT)),
+    "changed",
+  );
+});
+
+test("a place that a cell covers is changed where the cell is", () => {
+  const spanning = () => ({
+    rows: 9,
+    columns: 3,
+    header_rows: 1,
+    cells: [{ row: 2, column: 3, text: "a", row_span: 6 }],
+  });
+  const at = put([], { ...CELL, row: 2 }, "a", "b", AT);
+
+  assert.equal(stateOf(finding(), at, spanning), "changed");
+  assert.equal(stateOf(finding({ columns: undefined }), at, spanning), "changed");
+});
+
+test("nothing answers what could not be judged, as nothing is claimed of it", () => {
+  const unjudged = finding({ kind: "could_not_be_judged" });
+  const changed = put([], CELL, "1", "2", AT);
+
+  assert.equal(stateOf(unjudged, changed), "open");
+  assert.equal(stateOf(unjudged, lookAt([], "f", AT)), "open");
+});
+
+test("a mark on a table as a whole is not answered by one of its cells", () => {
+  const whole = finding({ rows: undefined, columns: undefined, kind: "doubtful" });
+  const table = () => ({ rows: 9, columns: 3, header_rows: 1, cells: [] });
+  const cell = put([], CELL, "1", "2", AT);
+  const caption = put([], TABLE, "Sales", "Sale", AT);
+
+  assert.equal(stateOf(whole, cell, table), "open");
+  assert.equal(stateOf(whole, caption, table), "open");
+  assert.equal(stateOf(whole, lookAt(caption, "f", AT), table), "looked_at");
+  // On a text, a change of it is a change of what the mark is on.
+  assert.equal(
+    stateOf(whole, caption, () => undefined),
+    "changed",
+  );
+});
+
+test("a mark is changed only where all that it names was, whatever was changed", () => {
+  const next = chance(7);
+  const table = () => ({ rows: 4, columns: 3, header_rows: 0, cells: [] });
+  const some = (most) =>
+    next() < 0.3
+      ? undefined
+      : [
+          ...new Set(
+            Array.from({ length: between(next, 1, 2) }, () => between(next, 1, most)),
+          ),
+        ];
+  for (let round = 0; round < 3000; round += 1) {
+    const found = finding({
+      rows: some(4),
+      columns: some(3),
+      missing_above: next() < 0.2 ? true : undefined,
+    });
+    let entries = [];
+    for (let at = between(next, 0, 6); at > 0; at -= 1) {
+      const place = { ...CELL, row: between(next, 1, 4), column: between(next, 1, 3) };
+      if (next() < 0.2)
+        entries = addRow(entries, { ...TABLE, before: place.row }, ["x"], AT).entries;
+      else entries = put(entries, place, "1", "2", AT);
+    }
+    if (stateOf(found, entries, table) !== "changed") continue;
+    const cells = entries.filter((entry) => "place" in entry);
+    const said = `round ${round}`;
+    if (found.missing_above && found.rows) {
+      const before = Math.min(...found.rows);
+      assert.ok(
+        entries.some((entry) => entry.row_added?.before === before),
+        said,
+      );
+      continue;
+    }
+    assert.ok(found.rows || found.columns, said);
+    for (const row of found.rows ?? [null]) {
+      for (const column of found.columns ?? [null]) {
+        assert.ok(
+          cells.some(
+            ({ place }) =>
+              (row === null || place.row === row) &&
+              (column === null || place.column === column),
+          ),
+          said,
+        );
+      }
+    }
+  }
+});
+
+test("undo after putting two windows together takes back only what was done here", () => {
+  const one = put([], CELL, "964.50", "874.50", AT);
+  const two = put(one, TABLE, "", "Mine.", LATER);
+  const done = history([]);
+  done.change(one);
+  done.change(two);
+  const theirs = put([], { ...CELL, row: 5 }, "3", "4", LATER);
+
+  // What the other window saved is put into every step.
+  done.change(merge([], two, theirs).entries);
+  done.rebase((step) => merge([], step, theirs).entries);
+
+  const texts = () => done.entries.map((entry) => entry.now).sort();
+  done.undo();
+  assert.deepEqual(texts(), ["4", "874.50"]);
+  done.undo();
+  assert.deepEqual(texts(), ["4"]);
+  assert.equal(done.canUndo, false);
 });

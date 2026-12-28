@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { offers } from "../../src/slm_ocr_app/web/corrections/offers.js";
+import { home, placeIn } from "../../src/slm_ocr_app/web/table/grid.js";
+import { between, chance, madeTable } from "./tables_support.js";
 
 const cells = (rows) =>
   rows.flatMap((texts, row) =>
@@ -185,4 +187,39 @@ test("the cell that says what a covered row is offers no change", () => {
 
   assert.equal(found.change, null);
   assert.equal(found.row.before, 3);
+});
+
+test("an added row that was taken back is not offered to be taken out", () => {
+  const chosen = at(TABLE, { cell: { block: 1, row: 3, column: 2, added: "a1" } });
+  const found = offered(chosen, undefined, []);
+
+  assert.equal(found.takeOut, null);
+  assert.equal(found.change, null);
+});
+
+test("wherever a cell is chosen, what is sent is the name of its cell", () => {
+  for (let seed = 1; seed <= 300; seed += 1) {
+    const next = chance(seed);
+    const table = madeTable(next);
+    const element = {
+      id: "t",
+      type: "table",
+      status: "succeeded",
+      blocks: [{ kind: "table", table }],
+    };
+    for (let step = 0; step < 20; step += 1) {
+      const row = between(next, 1, table.rows);
+      const column = between(next, 1, table.columns);
+      const cell = placeIn(table, { block: 1, row, column }, []);
+      const found = offered(at(element, { cell }));
+      const name = home(table, row, column);
+      assert.deepEqual(found.change.place, { element: "t", block: 1, ...name });
+      const starts = table.cells.find(
+        (one) => one.row === name.row && one.column === name.column,
+      );
+      assert.equal(found.change.read, starts?.text ?? "", `seed ${seed}`);
+      // A row is added above where the person is, which is what is highlighted.
+      if (found.row) assert.equal(found.row.before, row, `seed ${seed}`);
+    }
+  }
 });

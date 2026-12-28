@@ -14,6 +14,13 @@ import { html, nothing } from "../vendor/lit-html/lit-html.js";
 const button = (words, run, mark = nothing, look = "button") =>
   html`<button class=${look} type="button" @click=${run}>${words} ${mark}</button>`;
 
+// What is said of a change just made: that it is kept only once it is.
+const DONE = {
+  kept: "The change is kept. It was not checked.",
+  saving: "Saving the change…",
+  unsaved: "The change is not saved yet.",
+};
+
 /** @param {Desk} desk */
 function actions(desk) {
   const at = desk.correcting;
@@ -25,7 +32,7 @@ function actions(desk) {
   const main = at.done ? "button" : "button main";
   return html`${
     at.done
-      ? html`<p class="done">The change is kept. It was not checked.</p>
+      ? html`<p class="done">${DONE[at.done]}</p>
         ${
           desk.view === "side" && desk.marked
             ? button("Next mark", at.next, hint(desk, "J"), "button main next")

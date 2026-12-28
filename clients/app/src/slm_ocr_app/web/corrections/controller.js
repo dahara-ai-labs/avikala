@@ -3,9 +3,12 @@
 // and draws; the changes and their saving are the session's.
 
 import { sign } from "../signs.js";
+import { sinceChanged } from "../state.js";
 import { marked } from "../text/marked.js";
+import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { changesOf, dealt, openCounts } from "./dealt.js";
+import { changedAny, changesOf, dealt, openCounts } from "./dealt.js";
+import { hold, take } from "./held.js";
 import { addRow, changeRow, lookAt, put, removeRow } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
@@ -25,7 +28,7 @@ import { session } from "./session.js";
  * @property {number} at
  * @property {number} [block]
  * @property {number} [caption]
- * @property {{ block: number, row: number, column: number, added?: string }} [cell]
+ * @property {import("../table/grid.js").Chosen} [cell]
  */
 
 /**
@@ -42,6 +45,10 @@ import { session } from "./session.js";
  * @property {(said: string) => void} announceNext Before the next mark is told.
  * @property {(to: "field" | "next" | "place") => void} focus
  * @property {() => void} showText Where the text is not on the screen, show it.
+ * @property {() => string} name The document's.
+ * @property {(element: string) => { page: number, element: Element } | undefined} find
+ * @property {() => void} lost The app did not answer a save.
+ * @property {() => void} stay Drop a move that was asked for and has not arrived.
  */
 
 /**
@@ -58,8 +65,11 @@ export function correcting({ send, key, id, host }) {
    *   read: string }) | null} What is typed, what stood there when it began, and
    *   what was read there. */
   let editing = null;
+  // After a change, while the person is still at its place.
   let done = false;
-  /** @type {Entry[]} Mine, where another window's change stands in its place. */
+  let announced = false;
+  /** @type {import("./model.js").Clash[]} Mine, where another window's change
+   * stands in its place. */
   let clashed = [];
   /** @type {WeakMap<PageShape, { entries: Entry[], page: PageShape }>} */
   const told = new WeakMap();
@@ -85,6 +95,28 @@ export function correcting({ send, key, id, host }) {
       canUndo: Boolean(kept?.canUndo),
     });
 
+  /** Whether all that was changed is on the disk. */
+  const saved = () => {
+    const status = kept?.state.status;
+    return (status === "saved" || status === "idle") && !kept?.state.unsaved;
+  };
+
+  /** How far the change just made has got. @returns {"kept" | "saving" | "unsaved"} */
+  const progress = () =>
+    saved() ? "kept" : kept?.state.status === "saving" ? "saving" : "unsaved";
+
+  /** After a change of what is kept, or of its saving. */
+  function changed() {
+    // Where the app did not answer, it is looked for, and what failed tried again.
+    if (kept?.state.silent) host.lost();
+    // Said when it is true, and once.
+    if (done && saved() && !announced) {
+      announced = true;
+      host.say("The change is kept. It was not checked.");
+    }
+    host.redraw();
+  }
+
   /** @param {Entry[]} next */
   function make(next) {
     if (!kept || JSON.stringify(next) === JSON.stringify(kept.entries)) return false;
@@ -95,6 +127,8 @@ export function correcting({ send, key, id, host }) {
   /** Begin to type. @param {Pick<Typing, "block" | "cell" | "caption" | "row">} what
    * @param {string[]} values @param {string} [read] */
   function type(what, values, read = "") {
+    // One place is typed at a time, and another begun on keeps the first.
+    commit(true);
     const spot = host.chosen();
     const found = place();
     if (!spot || !found) return;
@@ -113,6 +147,8 @@ export function correcting({ send, key, id, host }) {
       commit: () => commit(false),
       leave,
     };
+    // A mark or a page that is still on its way does not move what is typed.
+    host.stay();
     host.showText();
     host.redraw();
     host.focus("field");
@@ -151,7 +187,7 @@ export function correcting({ send, key, id, host }) {
     if (!made) return;
     editing = null;
     const { element, block, cell, row, values, was } = made;
-    let changed = false;
+    let made_ = false;
     if (row) {
       const texts = values.map((value) => value.trim());
       if (texts.some(Boolean)) {
@@ -161,16 +197,18 @@ export function correcting({ send, key, id, host }) {
           texts,
           now(),
         );
+        made_ = make(added.entries);
+        // Chosen once it is there, by a column that it has a cell in.
         const spot = host.chosen();
         const at = { block, row: row.before, column: 1, added: added.id };
         if (spot && !quiet) host.choose({ page: spot.page, at: spot.at, cell: at });
-        changed = make(added.entries);
       }
     } else if (values.join("\n") !== was) {
       const value = cell ? values[0].trim() : values[0];
-      changed = make(rewritten(made, value));
+      made_ = make(rewritten(made, value));
     }
-    done = changed && !quiet;
+    done = made_ && !quiet;
+    announced = false;
     host.redraw();
     if (quiet) return;
     host.focus(done ? "next" : "place");
@@ -200,9 +238,10 @@ export function correcting({ send, key, id, host }) {
 
   function right() {
     const finding = host.current();
-    if (!ready() || !finding || !offered().right) return;
+    // While something is typed, it is that which is answered: Enter or Escape.
+    if (editing || !ready() || !finding || !offered().right) return;
     done = false;
-    host.announceNext("Kept as it was read.");
+    host.announceNext("Left as it was read.");
     make(lookAt(entries(), finding.id, now()));
     host.redraw();
     host.step(1);
@@ -210,11 +249,13 @@ export function correcting({ send, key, id, host }) {
 
   /** @param {"undo" | "redo"} which */
   function back(which) {
-    if (!ready() || !kept || !(which === "undo" ? kept.canUndo : kept.canRedo)) return;
+    if (editing || !ready() || !kept) return;
+    if (!(which === "undo" ? kept.canUndo : kept.canRedo)) return;
     done = false;
-    editing = null;
     void (which === "undo" ? kept.undo() : kept.redo());
     host.redraw();
+    // What held the focus may be gone with what was taken back.
+    host.focus("place");
     host.say(which === "undo" ? "Taken back." : "Made again.");
   }
 
@@ -223,7 +264,6 @@ export function correcting({ send, key, id, host }) {
     const added = spot?.cell?.added;
     if (!ready() || !spot || added === undefined) return;
     done = false;
-    host.choose({ page: spot.page, at: spot.at });
     make(removeRow(entries(), added));
     host.redraw();
     host.focus("place");
@@ -244,7 +284,7 @@ export function correcting({ send, key, id, host }) {
       ? {
           offers: offered(),
           editing: editing !== null,
-          done,
+          done: done ? progress() : /** @type {const} */ (false),
           change,
           addRow: addBefore,
           right,
@@ -267,6 +307,35 @@ export function correcting({ send, key, id, host }) {
     return html`<p class="saving quiet" role="status">${words}</p>`;
   }
 
+  /** Where a change that another window's stands over was, and what it was.
+   * @param {import("./model.js").Clash} clash */
+  function clashSaid({ entry, removed }) {
+    if ("finding" in entry)
+      return removed
+        ? "A mark whose answer you took back."
+        : "A mark you left as read.";
+    const id = "place" in entry ? entry.place.element : entry.row_added.element;
+    const found = host.find(id);
+    const page = found ? `Page ${found.page}` : "A page not loaded";
+    if ("row_added" in entry) {
+      const where = `${page}, a row before row ${entry.row_added.before}`;
+      const texts = entry.now.filter(Boolean).join(", ");
+      return removed
+        ? `${where}: you had taken it out.`
+        : html`${where}: yours was <q dir="auto">${marked(texts)}</q>`;
+    }
+    const { row, column } = entry.place;
+    const what =
+      row === undefined
+        ? found
+          ? nameOf(found.element).toLowerCase()
+          : "a text"
+        : `row ${row}, column ${column}`;
+    return removed
+      ? `${page}, ${what}: you had put back what was read.`
+      : html`${page}, ${what}: yours was <q dir="auto">${marked(entry.now)}</q>`;
+  }
+
   /** What went wrong with saving, and what can be done. */
   function trouble() {
     const state = kept?.state;
@@ -277,11 +346,9 @@ export function correcting({ send, key, id, host }) {
       html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
         <p dir="auto">${words}</p>${ways}</div>`;
     const message = marked(state.message ?? "");
-    if (state.status === "failed")
-      return said(
-        message,
-        button("Try again", () => void kept?.retry()),
-      );
+    const again = button("Try again", () => void kept?.retry());
+    if (state.status === "failed" || state.status === "unread")
+      return said(message, again);
     if (state.status === "conflict")
       return said(message, [
         button("Keep both", async () => {
@@ -298,15 +365,10 @@ export function correcting({ send, key, id, host }) {
         message,
         button("Load again", () => location.reload()),
       );
-    if (state.status === "unread") return said(message, nothing);
     if (!clashed.length) return nothing;
     return said(
-      html`Where both changed the same place, the other window's stands. Yours was: ${clashed.map(
-        (entry) =>
-          "now" in entry
-            ? html`<q>${marked([entry.now].flat().join(", "))}</q> `
-            : nothing,
-      )}`,
+      html`Where both changed the same place, the other window's stands.
+        ${clashed.map((clash) => html`<span class="clash">${clashSaid(clash)}</span>`)}`,
       button("Close", () => {
         clashed = [];
         host.redraw();
@@ -315,11 +377,27 @@ export function correcting({ send, key, id, host }) {
   }
 
   return {
-    /** Fetch what is kept, once the document is read. */
+    /** Fetch what is kept, once the document is read; or take up what was not
+     * saved when the document was left. */
     load() {
-      kept = session({ send, key, id, changed: () => host.redraw() });
-      void kept.load();
+      const unsaved = take(id);
+      if (!unsaved) {
+        kept = session({ send, key, id, changed });
+        void kept.load();
+        return;
+      }
+      kept = unsaved;
+      kept.use(key, changed);
+      void kept.check().then(() => kept?.retry());
+      host.redraw();
     },
+    /** Leave the document: what is typed is kept, and what is not saved is held. */
+    close() {
+      commit(true);
+      if (kept) hold(id, host.name(), key, kept);
+    },
+    /** Try again what did not work, as the app answers again. */
+    retry: () => void kept?.retry(),
     entries,
     /** A page as it was read, with where a person has left each finding.
      * @param {PageShape | undefined} read */
@@ -328,25 +406,35 @@ export function correcting({ send, key, id, host }) {
       const all = entries();
       let found = told.get(read);
       if (!found || found.entries !== all) {
-        const findings = dealt(read.findings, all);
+        /** @type {import("./model.js").TableAt} */
+        const tableAt = (element, block) => {
+          const of = read.elements.find((one) => one.id === element)?.blocks[block - 1];
+          return of?.kind === "table" ? of.table : undefined;
+        };
+        const findings = dealt(read.findings, all, tableAt);
         const page = findings === read.findings ? read : { ...read, findings };
         found = { entries: all, page };
         told.set(read, found);
       }
       return found.page;
     },
-    /** The document with what still needs a look, and what was answered.
+    /** The document with what still needs a look, what was answered, and what no
+     * check has run on.
      * @param {DocumentShape} document @param {Finding[]} findings */
     document(document, findings) {
       const open = openCounts(document.findings, findings);
-      if (!open.changed && !open.left) return document;
+      const since = changedAny(entries());
+      if (!open.changed && !open.left && !since) return document;
       const { counts, changed, left } = open;
-      return { ...document, findings: counts, dealt: { changed, left } };
+      const checks = since ? sinceChanged(document.checks) : document.checks;
+      return { ...document, findings: counts, checks, dealt: { changed, left } };
     },
     /** @param {Element} element */
     changes: (element) => changesOf(entries(), element.id),
     /** @param {Element} element */
     editing: (element) => (editing?.element === element.id ? editing : undefined),
+    /** Whether something is being typed. */
+    typing: () => editing !== null,
     /** Whether something is being typed at this part. @param {number} page
      * @param {number} at */
     typingAt: (page, at) => editing?.page === page && editing.at === at,
@@ -355,11 +443,24 @@ export function correcting({ send, key, id, host }) {
       commit(true);
       done = false;
     },
+    /** Keep what is typed, and stay. */
+    save: () => commit(false),
+    /** Leave the place as it was. */
+    leave,
+    /** There is no field to type in here, so nothing is being typed. */
+    abandon() {
+      if (!editing) return;
+      editing = null;
+      host.redraw();
+      host.say("This place cannot be changed here.");
+    },
     change,
     addRow: () => addBefore(),
-    /** What "E" does: the missing row where one is, else a change. */
+    /** What "E" does: back to what is being typed, else the missing row where one
+     * is, else a change. */
     edit() {
-      if (ready() && offered().row?.missing) addBefore();
+      if (editing) host.focus("field");
+      else if (ready() && offered().row?.missing) addBefore();
       else change();
     },
     right,

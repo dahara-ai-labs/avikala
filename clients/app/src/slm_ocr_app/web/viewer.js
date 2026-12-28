@@ -7,6 +7,7 @@
 import { ask, documentPath, fetchPicture } from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
+import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { figures } from "./figure/figure.js";
 import { pictureWidth, shownWidth } from "./figure/words.js";
@@ -36,7 +37,7 @@ import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
-import { entered, figureColumns } from "./table/grid.js";
+import { cellAt, entered, figureColumns, placeIn } from "./table/grid.js";
 import { cellNode, rowNode } from "./table/table.js";
 import { named } from "./text/controls.js";
 import { cutText, LIMITS } from "./text/limits.js";
@@ -48,7 +49,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
-/** @typedef {{ block: number, row: number, column: number, added?: string }} Cell */
+/** @typedef {import("./table/grid.js").Chosen} Cell A cell by its one name. */
 /** @typedef {import("./types.js").Finding} Finding */
 /** @typedef {import("./types.js").FindingKind} FindingKind */
 /** @typedef {import("./marks/model.js").ShownKind} ShownKind */
@@ -212,9 +213,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     id,
     host: {
       chosen: () => chosen,
-      choose: (spot) => {
-        chosen = spot;
-      },
+      choose: (spot) => setChosen(spot),
       elementAt: (spot) => elementAt(spot),
       current: () => current,
       step: (by) => {
@@ -234,8 +233,47 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       showText: () => {
         if (view === "side" && PHONE.matches && side === "page") setSide("text");
       },
+      name: () => shown?.name ?? id,
+      find: (element) => {
+        for (const [page, read] of data) {
+          const found = read.elements.find((one) => one.id === element);
+          if (found) return { page, element: found };
+        }
+        return undefined;
+      },
+      lost: () => trouble(),
+      stay: () => {
+        turn += 1;
+      },
     },
   });
+
+  /**
+   * What is chosen, by the one name of its place (C317): a cell by where it starts
+   * in what was read, whatever of the table is shown, spanned or added. Every
+   * choice is set here, so that what is focused, typed in, sent and shown as
+   * changed is that place.
+   *
+   * @param {Spot | null} next
+   */
+  function setChosen(next) {
+    const cell = next?.cell;
+    const element = next && cell ? elementAt(next) : undefined;
+    const block = element?.blocks[(cell?.block ?? 0) - 1];
+    if (!next || !cell || !element || block?.kind !== "table") {
+      chosen = next;
+      return;
+    }
+    const added = addedRows(fixes.entries(), element.id, cell.block);
+    chosen = {
+      ...next,
+      cell: placeIn(
+        block.table,
+        cell,
+        added.map((one) => one.row_added),
+      ),
+    };
+  }
 
   /** A page with where a person has left each of its findings.
    * @param {number} number */
@@ -244,6 +282,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** After a change, or a word of its saving. */
   function redrawAll() {
     if (leaving.signal.aborted || !shown || !frames.length) return;
+    // A row that was chosen may have been taken back.
+    setChosen(chosen);
     const held = current;
     if (held)
       current = findingsOf(held.page)?.find((found) => found.id === held.id) ?? current;
@@ -262,10 +302,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       const field = /** @type {HTMLInputElement | null} */ (
         root?.querySelector(".edit")
       );
-      field?.focus();
+      // Where no field is drawn, nothing is typed.
+      if (!field) return fixes.abandon();
+      field.focus();
       // Typing a figure anew is the common case; a long text keeps its caret.
-      if (field?.localName === "input") field.select();
-      if (field && root) clearOfButtons(root, field);
+      if (field.localName === "input") field.select();
+      if (root) clearOfButtons(root, field);
       return;
     }
     const next = /** @type {HTMLElement | null} */ (
@@ -298,12 +340,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   }
 
   /** Choose within the part that is at hand, one at a time.
-   * @param {Partial<Spot>} within */
-  function chooseHere(within) {
+   * @param {Partial<Spot>} within
+   * @param {"click" | "key"} [from] By key, the focus goes to what is chosen. */
+  function chooseHere(within, from) {
     if (!chosen) return;
     fixes.settle();
-    chosen = { page: chosen.page, at: chosen.at, ...within };
+    setChosen({ page: chosen.page, at: chosen.at, ...within });
     refresh();
+    if (from === "key") focusAt("place");
   }
 
   // --- The marks ---
@@ -381,20 +425,37 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     /** @type {Cell | undefined} */ cell,
   ) {
     const marks = marksOn(number)?.parts.get(at) ?? [];
+    const block = elementAt({ page: number, at })?.blocks[(cell?.block ?? 0) - 1];
     if (!cell) {
       const judged = marks.find(
         (mark) => kindOf(mark.finding) !== "could_not_be_judged",
       );
       return (judged ?? marks[0])?.finding ?? null;
     }
-    const inRow = marks.filter(
+    // The cell that is chosen may cover rows and columns, and the arrows stand
+    // in one of them.
+    const spans =
+      block?.kind === "table" ? cellAt(block.table, cell.row, cell.column) : undefined;
+    const rows = { from: cell.row, to: cell.row + (spans?.row_span ?? 1) };
+    const columns = { from: cell.column, to: cell.column + (spans?.column_span ?? 1) };
+    const within = (
+      /** @type {number | undefined} */ one,
+      /** @type {{ from: number, to: number }} */ range,
+    ) => one !== undefined && one >= range.from && one < range.to;
+    const inRows = marks.filter(
       ({ finding, target }) =>
         target.block === cell.block &&
-        (target.row === cell.row || Boolean(finding.rows?.includes(cell.row))),
+        (within(target.row, rows) || finding.rows?.some((row) => within(row, rows))),
     );
+    const here = cell.via?.row ?? cell.row;
+    const inRow = [
+      ...inRows.filter((mark) => mark.finding.rows?.includes(here)),
+      ...inRows,
+    ];
     const onCell = inRow.find(
       ({ finding, target }) =>
-        target.level === "cell" && finding.columns?.includes(cell.column),
+        target.level === "cell" &&
+        finding.columns?.some((column) => within(column, columns)),
     );
     const whole = marks.find(
       ({ target }) =>
@@ -730,10 +791,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         chooseCell: (
           /** @type {number} */ block,
           /** @type {import("./table/table.js").Spot} */ spot,
-        ) => chooseHere({ cell: { block, ...spot } }),
+          /** @type {"click" | "key"} */ from,
+        ) => chooseHere({ cell: { block, ...spot } }, from),
         chooseCaption: (/** @type {number} */ block) =>
           chooseHere({ caption: block, block }),
         chooseBlock: (/** @type {number} */ block) => chooseHere({ block }),
+        leave: () => fixes.leave(),
       },
       pictured: !why,
       problem: why,
@@ -860,6 +923,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       if (frame.paperFilled || frame.textFilled) ensure(frame.number);
     }
     drawDock();
+    fixes.retry();
     // "One at a time" asks for its picture again, and for a mark not yet reached.
     arranged = "";
     drawOne();
@@ -1374,7 +1438,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           chooseCell: (at, cell, from) =>
             choose(number, at, from === "key" ? "key" : "text", cell),
           enter: (at) => enterTable(number, at),
-          leave: (at) => choose(number, at, "key"),
+          // Escape while something is typed leaves what is typed, and not the cell.
+          leave: (at) => (fixes.typing() ? fixes.leave() : choose(number, at, "key")),
           pictured: !unpictured(frame),
           marks: (at) => marksOn(number)?.parts.get(at) ?? [],
           pageMarks: marksOn(number)?.page ?? [],
@@ -1505,7 +1570,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       marksOn(number)
         ?.parts.get(at)
         ?.some((mark) => mark.finding.id === current?.id);
-    current = held ? current : markFor(number, at, cell);
+    setChosen({ page: number, at, ...(cell ? { cell } : {}) });
+    const asked = chosen?.cell;
+    current = held ? current : markFor(number, at, asked);
     // By pointer, a mark of a row shows its row; by key the arrows stay on the part.
     const found = !cell && !within.block && from !== "key" && current;
     const shownAt = found
@@ -1514,7 +1581,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           data.get(number),
         )
       : cell;
-    chosen = { page: number, at, ...(shownAt ? { cell: shownAt } : {}), ...within };
+    setChosen({ page: number, at, ...(shownAt ? { cell: shownAt } : {}), ...within });
     leader = undefined;
     jumped = undefined;
     moved(before);
@@ -1565,7 +1632,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     current = held;
     whole = false;
     listing = false;
-    chosen =
+    setChosen(
       target.at === undefined
         ? null
         : {
@@ -1573,7 +1640,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
             at: target.at,
             ...(cell ? { cell } : {}),
             ...(block === undefined ? {} : { block }),
-          };
+          },
+    );
     leader = undefined;
     jumped = undefined;
     moved(before);
@@ -1627,7 +1695,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         found = neighbour(read.findings, current.id, by, unjudged);
       } else if (gone === 0 && !current && chosen?.page === number) {
         const marks = marksOn(number)?.all ?? [];
-        const row = chosen.cell?.row ?? 0;
+        const row = (chosen.cell?.via ?? chosen.cell)?.row ?? 0;
         found = beyond(marks, chosen.at, row, by, unjudged)?.finding;
       } else found = neighbour(read.findings, null, by, unjudged);
       if (found) return goTo(found, "step");
@@ -2039,7 +2107,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       // A chosen cell's row, tied to the box of its whole table: the place of a
       // row on the page is not known.
       const node =
-        (found && spot.cell && rowNode(found, spot.cell)) ||
+        (found &&
+          spot.cell &&
+          rowNode(found, { ...spot.cell, row: spot.cell.via?.row ?? spot.cell.row })) ||
         (how === "now" && textNode()) ||
         found;
       if (!element || !node || !frame.paperFilled || unpictured(frame)) return [];
@@ -2076,6 +2146,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
                 ).length
               : 0,
             larger: zoom > 1,
+            touched: Boolean(element && touched(element)),
             pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
             showLarger: larger,
             start,
@@ -2130,6 +2201,17 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       if (block?.kind === "table" && current)
         namedFirst(node, block.table, changedColumn(element) ?? current.columns?.[0]);
     }
+  }
+
+  /** Whether a person changed what is chosen of this part, or added it.
+   * @param {import("./types.js").Element} element */
+  function touched(element) {
+    const changes = fixes.changes(element);
+    if (!changes) return false;
+    const cell = chosen?.cell;
+    if (!cell) return chosen?.block === undefined || changes.blocks.has(chosen.block);
+    if (cell.added !== undefined) return true;
+    return Boolean(changes.cells.get(cell.block)?.has(`${cell.row},${cell.column}`));
   }
 
   /** The column of the chosen cell, where a person changed or added it.
@@ -2254,6 +2336,27 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }[pressed.length === 1 ? pressed.toLowerCase() : pressed];
   }
 
+  /**
+   * The keys while something is typed and its field has not the focus, as after a
+   * look at the page: Enter and Escape do what their buttons say, E goes back to
+   * the field, and no key answers, undoes or starts over what is typed.
+   *
+   * @param {KeyboardEvent} event @param {Element} target
+   * @returns {boolean} Whether the key was one of these.
+   */
+  function typingKeys(event, target) {
+    if (event.isComposing || event.keyCode === 229) return true;
+    const pressed = event.key;
+    if (pressed === "Escape") fixes.leave();
+    // On a button or a link, Enter presses it.
+    else if (pressed === "Enter" && !target.closest?.("button, a, summary"))
+      fixes.save();
+    else if (letters && pressed.toLowerCase() === "e") fixes.edit();
+    else return letters && ["a", "u"].includes(pressed.toLowerCase());
+    event.preventDefault();
+    return true;
+  }
+
   /** @param {KeyboardEvent} event */
   function keys(event) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
@@ -2261,6 +2364,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const target = /** @type {Element} */ (event.target);
     if (target.closest?.("dialog, textarea, select, input:not([type=checkbox])"))
       return;
+    if (fixes.typing() && typingKeys(event, target)) return;
     if (event.key === "Escape") {
       if (listing) list(false);
       // One at a time is always at a mark: there is nothing to let go.
@@ -2287,7 +2391,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   return {
     leave: () => {
-      fixes.settle();
+      fixes.close();
       leaving.abort();
       clearTimeout(again);
       clearTimeout(looking);

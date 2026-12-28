@@ -198,6 +198,24 @@ const UNENDED = {
 };
 
 /**
+ * The checks once something was changed: none has run again on what was changed,
+ * which is listed as not checked, with those that ran on what was read.
+ *
+ * @param {Check[]} checks
+ * @returns {Check[]}
+ */
+export function sinceChanged(checks) {
+  const ran = checks.filter((check) => check.state === "done");
+  const why = ran.length
+    ? `Not run again since you changed it: ${ran.map((check) => lower(check.name)).join("; ")}.`
+    : "No check has run on it.";
+  return [
+    ...checks,
+    { id: "changed", name: "What you changed", state: "could_not_run", why },
+  ];
+}
+
+/**
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
  * Never that anything is correct, and that no problem was found only of a document
@@ -238,20 +256,20 @@ export function verdict({ state, findings, checks, dealt }) {
   const looked = ran.length
     ? `What was checked: ${ran.map((check) => lower(check.name)).join("; ")}.`
     : "";
-  // Changes were not checked, so nothing is said of what they make of it.
-  if (done && state === "finished") {
+  // A check that did not run, on the changes above all, is said first.
+  if (missed.length) {
     const not = notLooked(missed).map((said) => `Not checked: ${said}`);
+    const all = done && state === "finished" ? "Every mark is dealt with." : "";
     return {
-      head: "Every mark is dealt with",
-      text: join(done, ...not, judged),
+      head: "Not everything was checked",
+      text: join(short, ...not, all, done, judged, looked),
       first: false,
     };
   }
-  if (missed.length) {
-    const not = notLooked(missed).map((said) => `Not checked: ${said}`);
+  if (done && state === "finished") {
     return {
-      head: "Not everything was checked",
-      text: join(short, ...not, judged, looked),
+      head: "Every mark is dealt with",
+      text: join(done, judged),
       first: false,
     };
   }
@@ -287,15 +305,15 @@ function answered(dealt) {
     changed ? `${changed} changed` : "",
     left ? `${left} left as read` : "",
   ].filter(Boolean);
-  const unchecked = changed ? " The changes were not checked." : "";
-  return `${said.join(", ")}.${unchecked}`;
+  return `${said.join(", ")}.`;
 }
 
 /**
  * Where a document of the list stands, in a few words.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[] }} listed
+ *   checks: Check[], corrected?: { changed: number, left: number } }} listed
+ *   `corrected` counts what a person has changed and left as read.
  */
 export function listedWords(listed) {
   if (listed.state === "failed") return "Not opened";
@@ -303,14 +321,19 @@ export function listedWords(listed) {
   const count = places(listed.findings);
   const unjudged = listed.findings.could_not_be_judged;
   const ended = listed.state === "finished";
+  const { changed = 0, left = 0 } = listed.corrected ?? {};
+  const marked = `${count} ${count === 1 ? "place" : "places"} marked`;
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
     ended ? "" : UNENDED[/** @type {keyof typeof UNENDED} */ (listed.state)],
-    count ? needing(count, listed.findings.failed) : "",
+    // Which of the marks are answered is not known here.
+    !count ? "" : changed || left ? marked : needing(count, listed.findings.failed),
     unchecked(listed.checks).length ? "Not everything was checked" : "",
     unjudged
       ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
       : "",
+    left ? `${left} left as read` : "",
+    changed ? "Changed by you, not checked since" : "",
   ].filter(Boolean);
   if (!ended) {
     // While it is read, one word of that is enough.

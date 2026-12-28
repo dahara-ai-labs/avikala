@@ -124,6 +124,13 @@
   display: contents;
 }
 
+/* With "Changed by you", wherever a mark is named. */
+span.since {
+  display: block;
+  font-size: 0.875em;
+  font-weight: 400;
+}
+
 /* --- Saving --- */
 
 .masthead .saving {
@@ -145,6 +152,16 @@
     margin: 0;
     flex: 1 1 24ch;
   }
+
+  .clash {
+    display: block;
+  }
+}
+
+/* On the list of documents, a save that is on its way. */
+.home > .saving {
+  margin: 0;
+  padding: var(--s2) var(--s3);
 }
 
 /* --- On the page --- */

@@ -45,9 +45,13 @@ export const WORDS = {
   does_not_add_up: "Does not add up",
   doubtful: "Doubtful",
   could_not_be_judged: "Could not be judged",
-  corrected: "Corrected",
+  corrected: "Changed by you",
   settled: "Left as read",
 };
+
+/** Said with "Changed by you" for as long as it is true: until the checks run
+ * again on what was changed (14.9). */
+export const NOT_CHECKED = "Not checked since you changed it.";
 
 /**
  * What a finding is drawn and told as: its kind, one of ours whatever the string,
@@ -414,11 +418,16 @@ export function needing(count, unread, said = String(count)) {
  * @param {[number, number] | undefined} at Which of how many places.
  */
 export function announcement(finding, where, at) {
-  const head = [WORDS[kindOf(finding)], at ? `${at[0]} of ${at[1]}` : "", where].filter(
-    Boolean,
-  );
+  const kind = kindOf(finding);
+  const head = [WORDS[kind], at ? `${at[0]} of ${at[1]}` : "", where].filter(Boolean);
   const reason = cutText(finding.reason, 1000).text;
-  return [`${head.join(", ")}.`, reason, expectation(finding)]
+  return [
+    `${head.join(", ")}.`,
+    kind === "corrected" ? NOT_CHECKED : "",
+    reason,
+    // What was expected is of the figure as it was read.
+    kind === "corrected" ? "" : expectation(finding),
+  ]
     .filter(Boolean)
     .join(" ");
 }

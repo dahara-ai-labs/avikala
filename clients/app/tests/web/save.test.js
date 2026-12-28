@@ -130,7 +130,10 @@ test("a file that cannot be read is said, and nothing is saved over it", async (
   await kept.load();
 
   assert.equal(kept.state.status, "unread");
-  assert.equal(kept.state.message, "The corrections cannot be read.");
+  assert.equal(
+    kept.state.message,
+    "What you changed before could not be loaded, so it is not shown. The corrections cannot be read.",
+  );
   await kept.keep([entry("a")]);
   assert.equal(server.sent.length, 1);
   assert.equal(kept.state.unsaved, true);
@@ -151,4 +154,44 @@ test("a document read again is said, and nothing of the old reading is sent", as
   await kept.resolve([entry("a")]);
   await kept.retry();
   assert.equal(server.sent.length, 2);
+});
+
+test("a save whose answer was lost, and was written, is taken as saved", async () => {
+  const kept_ = { ...FILE, revision: 2, corrections: [entry("a")] };
+  const server = served(
+    answer(200, FILE),
+    new TypeError("lost"),
+    answer(409, { error: "Saved from another window.", current: kept_ }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+  assert.equal(kept.state.status, "failed");
+  assert.equal(kept.state.unsaved, true);
+
+  await kept.retry();
+
+  assert.equal(kept.state.status, "saved");
+  assert.equal(kept.state.unsaved, false);
+  assert.equal(server.sent.length, 3, "nothing more is sent");
+});
+
+test("what could not be loaded is loaded again, and then with the new key", async () => {
+  const server = served(
+    new TypeError("gone"),
+    answer(200, { ...FILE, corrections: [entry("kept")] }),
+    answer(200, { revision: 2 }),
+  );
+  const kept = made(server);
+  await kept.load();
+  assert.equal(kept.state.status, "unread");
+  assert.equal(kept.state.silent, true);
+  assert.match(kept.state.message, /could not be loaded/);
+
+  kept.use("another");
+  await kept.load();
+  await kept.keep([entry("b")]);
+
+  assert.equal(kept.state.status, "saved");
+  assert.equal(server.sent.at(-1).init.headers.Authorization, "Bearer another");
 });

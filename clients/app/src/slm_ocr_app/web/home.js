@@ -2,8 +2,9 @@
 // each with its first page.
 
 import { ask, fetchPicture } from "./api.js";
+import { notSaved, onNotSaved } from "./corrections/held.js";
 import { pictureStore } from "./page/pictures.js";
-import { icon } from "./signs.js";
+import { icon, sign } from "./signs.js";
 import { headline, listedWords } from "./state.js";
 import { marked } from "./text/marked.js";
 import { themeButton } from "./theme.js";
@@ -113,6 +114,19 @@ export function openHome({ container, key, send }) {
     </section>`;
   }
 
+  /** What was changed in a document and is not saved yet. */
+  const unsaved = () =>
+    notSaved().map(({ id, name, saving }) =>
+      // A save on its way is no alarm, and is said only quietly.
+      saving
+        ? html`<p class="saving quiet" role="status">Saving the changes to
+            <bdi>${marked(name)}</bdi>…</p>`
+        : html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+            <p>Changes to <bdi>${marked(name)}</bdi> are not saved yet.
+              <a href=${`#doc=${encodeURIComponent(id)}`}>Open it</a> to see them.</p>
+          </div>`,
+    );
+
   function draw() {
     if (closed) return;
     const { status, remote, cover } = screen;
@@ -127,6 +141,7 @@ export function openHome({ container, key, send }) {
           <div class="rest">${themeButton(draw)}</div>
           ${remote ? html`<p class="remote">${remote}</p>` : nothing}
         </header>
+        ${unsaved()}
         ${cover ? coverPage(cover) : html`<main class="cover"></main>`}
         ${shelf("Your document", opened)}
         ${shelf("Samples", samples, "Our own documents, with what a reader might have read written by hand.")}
@@ -176,6 +191,11 @@ export function openHome({ container, key, send }) {
     }
   }
 
+  // A save that arrives later changes what the list says.
+  const unwatch = onNotSaved(() => {
+    draw();
+    list();
+  });
   list();
 
   return {
@@ -186,6 +206,7 @@ export function openHome({ container, key, send }) {
     },
     close() {
       closed = true;
+      unwatch();
       clearTimeout(again);
       for (const store of stores.values()) store.close();
       render(nothing, container);

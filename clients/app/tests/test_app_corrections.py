@@ -1059,3 +1059,39 @@ def test_a_table_s_caption_is_corrected_as_a_whole(
     assert isinstance(block, TableBlock)
     assert block.table.caption == now
     assert "7" in _texts(block).values()
+
+
+def _listed(app: Running, document: str) -> Any:
+    found = json.loads(app.call("/api/documents").body)["documents"]
+    return next(one for one in found if one["id"] == document)
+
+
+def test_the_list_of_documents_says_what_a_person_changed_and_answered(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "app"
+    with running(folder=folder) as app:
+        assert "corrected" not in _listed(app, "statement")
+        row = added("a1", "p2-2", 7, *_LOST)
+        first = json.loads(app.call("/api/documents/statement/pages/1").body)
+        left = {
+            "finding": first["findings"][0]["id"],
+            "looked_at": True,
+            "at": "2027-01-05T10:12:00Z",
+        }
+        assert _saved_over(app, row, left)[0] == 200
+
+        assert _listed(app, "statement")["corrected"] == {"changed": 1, "left": 1}
+        assert "corrected" not in _listed(app, "invoice")
+
+        # A file that cannot be read says that the list cannot tell.
+        (file,) = folder.rglob("corrections.json")
+        file.write_bytes(b"{")
+        listed = _listed(app, "statement")
+
+    assert listed["checks"][-1] == {
+        "id": "corrections",
+        "name": "What you changed",
+        "state": "could_not_run",
+        "why": "The file of your changes cannot be read.",
+    }

@@ -7,6 +7,10 @@
 /**
  * @typedef {object} Place One cell of a row, or a place that nothing was read for.
  * @property {number} row From 1, where it starts.
+ * @property {number} [start] Where it is drawn, where that is not its own row: the
+ *   first row shown of a cell that began above a table shown in part.
+ * @property {number} [drawn] The rows it is drawn over, where not all it covers
+ *   are shown.
  * @property {number} column From 1, where it starts.
  * @property {number} rowSpan
  * @property {number} columnSpan
@@ -154,20 +158,132 @@ export function entered(table, row) {
   return column;
 }
 
+/** @typedef {import("../types.js").Cell} Cell */
+
 /**
- * The cell that covers a place, whether or not it starts there.
+ * The cell of a table that a place belongs to: the one that starts there, or else
+ * the one that covers it; none in a place that nothing was read for. The server
+ * takes a change by the same rule.
  *
- * @param {Row[]} rows
+ * @param {Table} table
+ * @param {number} row
+ * @param {number} column
+ * @returns {Cell | undefined}
+ */
+export function cellAt(table, row, column) {
+  return (
+    table.cells.find((cell) => cell.row === row && cell.column === column) ??
+    table.cells.find(
+      (cell) =>
+        cell.row <= row &&
+        row < cell.row + (cell.row_span ?? 1) &&
+        cell.column <= column &&
+        column < cell.column + (cell.column_span ?? 1),
+    )
+  );
+}
+
+/**
+ * The name of a place (C317): where its cell starts in what was read. Whatever is
+ * shown of a table, chosen in it or changed, is named so.
+ *
+ * @param {Table} table
+ * @param {number} row
+ * @param {number} column
+ * @returns {At}
+ */
+export function home(table, row, column) {
+  const cell = cellAt(table, row, column);
+  return cell ? { row: cell.row, column: cell.column } : { row, column };
+}
+
+/**
+ * The columns that a row added before `before` has cells of its own in: all but
+ * those that a cell which spans rows runs through.
+ *
+ * @param {Table} table
+ * @param {number} before
+ */
+export function freeColumns(table, before) {
+  const through = new Set();
+  for (const cell of table.cells) {
+    if (!cell.row_span) continue;
+    if (cell.row >= before || before >= cell.row + cell.row_span) continue;
+    for (let across = 0; across < (cell.column_span ?? 1); across += 1)
+      through.add(cell.column + across);
+  }
+  return Array.from({ length: table.columns }, (_, at) => at + 1).filter(
+    (column) => !through.has(column),
+  );
+}
+
+/**
+ * @typedef {object} Chosen A chosen place of one table of a part.
+ * @property {number} block
+ * @property {number} row Where its cell starts; of an added row, the row it
+ *   stands before.
+ * @property {number} column
+ * @property {string} [added] The added row.
+ * @property {At} [via] Where in a cell that covers several places the arrows are.
+ */
+
+/**
+ * A choice as it is held: by the one name of its place, whatever it was asked for
+ * by. Of a row that was added, the column is one the row has a cell in, and a row
+ * that was taken out leaves the choice where it stood.
+ *
+ * @param {Table} table
+ * @param {Chosen} chosen
+ * @param {{ id: string, before: number }[]} added The rows added to the table.
+ * @returns {Chosen}
+ */
+export function placeIn(table, chosen, added) {
+  const { block, row, column } = chosen;
+  if (chosen.added !== undefined) {
+    const found = added.find((one) => one.id === chosen.added);
+    if (!found)
+      return placeIn(table, { block, row: Math.min(row, table.rows), column }, added);
+    const free = freeColumns(table, found.before);
+    return {
+      block,
+      row: found.before,
+      column: free.includes(column) ? column : (free[0] ?? column),
+      added: chosen.added,
+    };
+  }
+  // After the last column stands what says of a row that cells from above fill.
+  if (column > table.columns) return { block, row, column };
+  const at = home(table, row, column);
+  const asked = chosen.via ?? { row, column };
+  const own = home(table, asked.row, asked.column);
+  const via =
+    own.row === at.row &&
+    own.column === at.column &&
+    (asked.row !== at.row || asked.column !== at.column)
+      ? { row: asked.row, column: asked.column }
+      : undefined;
+  return { block, ...at, ...(via ? { via } : {}) };
+}
+
+/**
+ * The cell drawn over a place, whether or not it starts there.
+ *
+ * @param {Row[]} rows All of a table's, or those shown of it, in order.
  * @param {number} row
  * @param {number} column
  * @returns {Place | undefined}
  */
 export function covering(rows, row, column) {
-  for (let number = Math.min(row, rows.length); number >= 1; number -= 1) {
-    const found = rows[number - 1].places.find(
+  let last = Math.min(row, rows.length) - 1;
+  // Rows that are left out stand after their number.
+  while (last + 1 < rows.length && rows[last + 1].number <= row) last += 1;
+  while (last >= 0 && rows[last].number > row) last -= 1;
+  for (let at = last; at >= 0; at -= 1) {
+    const found = rows[at].places.find(
       (place) =>
         place.column <= column &&
         column < place.column + place.columnSpan &&
+        place.row <= row &&
         row < place.row + place.rowSpan,
     );
     if (found) return found;
@@ -178,7 +294,8 @@ export function covering(rows, row, column) {
 /**
  * Where an arrow key, Home or End leads from a place, or null for another key. The
  * place is kept where there is nothing further, and its row is kept through a cell
- * that covers several, so that the way back is the same.
+ * that covers several, so that the way back is the same. It leads only to rows that
+ * are shown.
  *
  * @param {Row[]} rows
  * @param {At} from
@@ -187,23 +304,39 @@ export function covering(rows, row, column) {
  * @returns {At | null}
  */
 export function move(rows, from, key, whole = false) {
-  const here = covering(rows, from.row, from.column);
+  const numbers = rows.map((row) => row.number);
   const columns = Math.max(
     ...rows.flatMap((row) => row.places.map((p) => p.column + p.columnSpan - 1)),
   );
-  const [row, column] = [from.row, from.column];
+  const { column } = from;
+  /** @param {Place} place */
+  const holds = (place) => (/** @type {number} */ number) =>
+    number >= place.row && number < place.row + place.rowSpan;
+  let { row } = from;
+  // A cell named by a row that is not shown is stood in at the first shown row
+  // that it covers.
+  if (!numbers.includes(row)) {
+    row =
+      numbers.find((number) => {
+        const place = covering(rows, number, column);
+        return place && holds(place)(from.row);
+      }) ?? row;
+  }
+  const here = covering(rows, row, column);
+  const top = here ? (numbers.find(holds(here)) ?? row) : row;
+  const end = here ? here.row + here.rowSpan : row + 1;
   const ways = {
     ArrowLeft: () => [row, (here?.column ?? column) - 1],
     ArrowRight: () => [row, here ? here.column + here.columnSpan : column + 1],
-    ArrowUp: () => [(here?.row ?? row) - 1, column],
-    ArrowDown: () => [here ? here.row + here.rowSpan : row + 1, column],
-    Home: () => [whole ? 1 : row, 1],
-    End: () => [whole ? rows.length : row, columns],
+    ArrowUp: () => [numbers.findLast((number) => number < top), column],
+    ArrowDown: () => [numbers.find((number) => number >= end), column],
+    Home: () => [whole ? numbers[0] : row, 1],
+    End: () => [whole ? numbers.at(-1) : row, columns],
   };
   if (!Object.hasOwn(ways, key)) return null;
   const [down, across] = ways[/** @type {keyof typeof ways} */ (key)]();
-  const found = covering(rows, down, across);
-  if (!found) return { row, column };
+  const found = down === undefined ? undefined : covering(rows, down, across ?? column);
+  if (!found || down === undefined || across === undefined) return { row, column };
   // To the left and to the end, a cell that covers several is entered at its start.
   const start = key === "ArrowLeft" || key === "End";
   return { row: down, column: start ? found.column : across };
@@ -211,7 +344,8 @@ export function move(rows, from, key, whole = false) {
 
 /**
  * The headings and the rows from `from` to `to` of a table, each with what stands
- * in it: a cell that begins above and reaches into them begins at their first.
+ * in it: a cell that begins above and reaches into them is drawn from their first.
+ * Each cell keeps its own row.
  *
  * @param {Row[]} rows All of them, from 1.
  * @param {number} headings
@@ -222,19 +356,15 @@ export function windowed(rows, headings, { from, to }) {
   const shown = rows.filter(
     (row) => row.number <= headings || (row.number >= from && row.number <= to),
   );
-  const numbers = new Set(shown.map((row) => row.number));
+  const numbers = shown.map((row) => row.number);
+  const drawnAt = new Set(numbers);
   return shown.map((row) => {
     const places = [...row.places];
     if (row.number === from) {
       for (const above of rows.slice(0, from - 1)) {
-        if (numbers.has(above.number)) continue;
+        if (drawnAt.has(above.number)) continue;
         for (const place of above.places) {
-          if (place.row + place.rowSpan > from)
-            places.push({
-              ...place,
-              row: from,
-              rowSpan: place.row + place.rowSpan - from,
-            });
+          if (place.row + place.rowSpan > from) places.push(place);
         }
       }
       places.sort((a, b) => a.column - b.column);
@@ -242,10 +372,13 @@ export function windowed(rows, headings, { from, to }) {
     return {
       ...row,
       places: places.map((place) => {
-        let rowSpan = 0;
-        while (rowSpan < place.rowSpan && numbers.has(place.row + rowSpan))
-          rowSpan += 1;
-        return rowSpan === place.rowSpan ? place : { ...place, rowSpan };
+        const start = Math.max(place.row, row.number);
+        const drawn = numbers.filter(
+          (number) => number >= start && number < place.row + place.rowSpan,
+        ).length;
+        const own = start === place.row;
+        if (own && drawn === place.rowSpan) return place;
+        return { ...place, ...(own ? {} : { start }), drawn };
       }),
     };
   });

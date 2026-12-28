@@ -3,6 +3,7 @@
 // saved is kept and said; what another window saved first is never written over.
 
 import { documentPath } from "../api.js";
+import { alike } from "./model.js";
 
 /** @typedef {import("./model.js").Entry} Entry */
 /** @typedef {import("../types.js").CorrectionsFile} CorrectionsFile */
@@ -20,10 +21,14 @@ import { documentPath } from "../api.js";
  * @property {Entry[]} base As they are kept, as far as is known.
  * @property {Entry[]} [theirs] What another window saved.
  * @property {string} [message]
+ * @property {boolean} [silent] Whether it failed for want of an answer.
  * @property {boolean} unsaved
  */
 
 const SILENT = "The app does not answer, so the change is not saved yet.";
+const UNLOADED = "What you changed before could not be loaded, so it is not shown.";
+const AGAIN =
+  "The document was read again since these changes were made, so they are not saved.";
 
 /**
  * @param {object} options
@@ -34,6 +39,7 @@ const SILENT = "The app does not answer, so the change is not saved yet.";
  */
 export function saver({ send, key, id, changed }) {
   const path = `${documentPath(id)}/corrections`;
+  let token = key;
   /** @type {CorrectionsFile | undefined} */
   let file;
   /** @type {State} */
@@ -45,10 +51,12 @@ export function saver({ send, key, id, changed }) {
   };
   /** @type {Promise<void> | undefined} */
   let going;
+  /** @type {Entry[] | undefined} What a save whose answer did not arrive sent. */
+  let sent;
 
   /** @param {Partial<State>} next */
   function now(next) {
-    Object.assign(state, next);
+    Object.assign(state, { silent: false }, next);
     changed();
   }
 
@@ -57,7 +65,7 @@ export function saver({ send, key, id, changed }) {
     const answer = await send(path, {
       ...init,
       headers: {
-        Authorization: `Bearer ${key}`,
+        Authorization: `Bearer ${token}`,
         ...(init ? { "Content-Type": "application/json" } : {}),
       },
       cache: "no-store",
@@ -67,16 +75,24 @@ export function saver({ send, key, id, changed }) {
     return { status: answer.status, body };
   }
 
+  /** @param {CorrectionsFile} other */
+  const sameReading = (other) =>
+    other.document === file?.document && other.result === file?.result;
+
   async function load() {
+    now({ status: "loading", message: undefined });
     try {
       const { status, body } = await call();
-      if (status !== 200)
-        return now({ status: "unread", message: body.error ?? SILENT });
+      if (status !== 200 || !Array.isArray(body.corrections))
+        return now({
+          status: "unread",
+          message: [UNLOADED, body.error ?? ""].join(" ").trim(),
+        });
       file = body;
       const entries = /** @type {CorrectionsFile} */ (body).corrections;
       now({ status: "idle", base: entries, entries, message: undefined });
     } catch {
-      now({ status: "unread", message: SILENT });
+      now({ status: "unread", message: UNLOADED, silent: true });
     }
   }
 
@@ -92,24 +108,37 @@ export function saver({ send, key, id, changed }) {
           body: JSON.stringify({ ...file, corrections: entries }),
         });
       } catch {
-        return now({ status: "failed", message: SILENT });
+        sent = entries;
+        return now({ status: "failed", message: SILENT, silent: true });
       }
       const { status, body } = answer;
       if (status === 409 && body.current) {
-        const read = /** @type {CorrectionsFile} */ (file);
-        const { current } = body;
-        if (current.document !== read.document || current.result !== read.result)
-          return now({ status: "stale", message: body.error });
+        const current = /** @type {CorrectionsFile} */ (body.current);
+        if (!sameReading(current)) return now({ status: "stale", message: body.error });
+        // What is kept is what was sent: it was saved, and only the answer lost.
+        const own = [sent, entries].some(
+          (list) => list && alike(list, current.corrections),
+        );
         file = current;
+        sent = undefined;
+        if (own) {
+          state.base = alike(current.corrections, state.entries)
+            ? state.entries
+            : current.corrections;
+          continue;
+        }
         return now({
           status: "conflict",
-          theirs: body.current.corrections,
+          theirs: current.corrections,
           message: body.error,
         });
       }
-      if (status !== 200)
+      if (status !== 200 || typeof body.revision !== "number") {
+        sent = entries;
         return now({ status: "failed", message: body.error ?? SILENT });
+      }
       file = { .../** @type {CorrectionsFile} */ (file), revision: body.revision };
+      sent = undefined;
       state.base = entries;
     }
     if (file) now({ status: "saved", unsaved: false });
@@ -125,6 +154,21 @@ export function saver({ send, key, id, changed }) {
   return {
     state,
     load,
+    /** @param {string | null} key */
+    use(key) {
+      token = key;
+    },
+    /** Whether what is kept is still of the reading that was loaded. */
+    async check() {
+      if (!file) return;
+      try {
+        const { status, body } = await call();
+        if (status === 200 && body.document && !sameReading(body))
+          now({ status: "stale", message: AGAIN });
+      } catch {
+        // Said when something is next saved.
+      }
+    },
     /** Keep these in place of what is kept. @param {Entry[]} entries */
     keep(entries) {
       now({ entries, unsaved: entries !== state.base });

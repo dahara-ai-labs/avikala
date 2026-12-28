@@ -144,6 +144,15 @@ class Document(Shape):
     checks: list[Check]
 
 
+class Answered(Shape):
+    """What a person has done with a document's reading."""
+
+    changed: int
+    """Places that were changed and rows that were added."""
+    left: int
+    """Findings that were looked at and left as they were."""
+
+
 class Listed(Shape):
     """One document of ``GET /api/documents``."""
 
@@ -159,6 +168,9 @@ class Listed(Shape):
     checks: list[Check]
     """So that the list does not say "no problem found" where a check could not
     run."""
+    corrected: Answered | None = None
+    """There where a person has changed or answered something (C317), so that the
+    list does not say "no problem found" of what no check has run on."""
 
 
 class Documents(Shape):

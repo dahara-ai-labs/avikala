@@ -206,7 +206,10 @@ test("a table shown in part keeps its headings, and what reaches into its rows",
   const shown = windowed(rows, 1, { from: 3, to: 5 });
 
   assert.deepEqual(
-    shown.map((row) => [row.number, row.places.map((p) => `${p.text}:${p.rowSpan}`)]),
+    shown.map((row) => [
+      row.number,
+      row.places.map((p) => `${p.text}:${p.drawn ?? p.rowSpan}`),
+    ]),
     [
       [1, ["Date:1", "Entry:1"]],
       [3, ["March:2", "Water:1"]],

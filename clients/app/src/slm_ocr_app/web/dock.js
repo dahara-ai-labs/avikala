@@ -4,7 +4,7 @@
 // correct.
 
 import { sentence } from "./figure/words.js";
-import { expectation, fillsPage, kindOf, wordOf } from "./marks/model.js";
+import { expectation, fillsPage, kindOf, NOT_CHECKED, wordOf } from "./marks/model.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
@@ -29,6 +29,7 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {number} total How many places are stepped through.
  * @property {number} marksHere How many marks stand on the part chosen.
  * @property {boolean} larger Whether the page is shown larger than it fits.
+ * @property {boolean} touched Whether what is chosen was changed by a person.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
  * @property {() => void} start To the first place of all.
@@ -204,6 +205,7 @@ function ofMark(told, finding) {
     <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
+    ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
     ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
@@ -214,7 +216,8 @@ function ofMark(told, finding) {
 
 /** What is said of a part that is chosen and has no mark at hand.
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
-function saidOf({ desk, marksHere }, { element, cell }) {
+function saidOf({ desk, marksHere, touched }, { element, cell }) {
+  if (touched) return `Changed by you. ${NOT_CHECKED}`;
   if (element.status === "waiting") return "Not read yet.";
   if (element.status === "failed") return "This part could not be read.";
   if (element.whole_page)

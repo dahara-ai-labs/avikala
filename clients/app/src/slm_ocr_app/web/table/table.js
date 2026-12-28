@@ -3,8 +3,10 @@
 // cell that can be chosen by pointer and by arrow keys.
 //
 // A cell is found by its block and its row and column (`cellNode`, `rowNode`), for
-// the marks and corrections that are put there. A row that a person added stands
-// before the row it names, and the rows that were read keep their numbers.
+// the marks and corrections that are put there. Those are the row and column where
+// it starts in what was read, whatever of the table is shown (`placeIn` of
+// grid.js). A row that a person added stands before the row it names, and the rows
+// that were read keep their numbers.
 
 import { changed, field } from "../corrections/editor.js";
 import { KINDS, WORDS } from "../marks/model.js";
@@ -15,6 +17,7 @@ import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
   covering,
   figureColumns,
+  freeColumns,
   isFigure,
   layout,
   MOST_PLACES,
@@ -27,7 +30,9 @@ import {
 /** @typedef {import("./grid.js").Place} Place */
 /** @typedef {import("./grid.js").Row} Row */
 
-/** @typedef {At & { added?: string }} Spot A place of the table, or of a row added to it.
+/** @typedef {At & { added?: string, via?: At }} Spot A place of the table, or of a
+ * row added to it. In a cell that covers several places, `via` is where the arrows
+ * are.
  *
  * @typedef {object} Changes What a person changed in this table (14.8).
  * @property {Map<string, import("../types.js").Correction>} cells By "row,column".
@@ -66,6 +71,14 @@ import {
 const pressing = (held, next) =>
   held && KINDS.indexOf(held) <= KINDS.indexOf(next) ? held : next;
 
+/** The places of these rows, each by its own row and column. @param {Row[]} rows */
+const drawnPlaces = (rows) =>
+  new Map(
+    rows.flatMap((row) =>
+      row.places.map((place) => [`${place.row},${place.column}`, place]),
+    ),
+  );
+
 /**
  * The marks of a table by the place each is drawn at, and by row; how many stand
  * on rows that are not drawn.
@@ -86,16 +99,11 @@ function onPlaces(marks, rows, all) {
   /** @type {Set<number>} Marked rows in which no cell starts. */
   const bare = new Set();
   const drawn = new Map(rows.map((row) => [row.number, row]));
+  const places = drawnPlaces(rows);
   const missed = new Set();
   for (const { row, column, kind } of marks?.cells ?? []) {
     const covered = drawn.has(row) ? covering(all, row, column) : undefined;
-    // Where the rows are shown in part, the cell is the one drawn for it: at its
-    // own row, or, if it began above, at the row of the mark.
-    const place =
-      covered &&
-      (drawn.get(covered.row) ?? drawn.get(row))?.places.find(
-        (one) => one.column === covered.column,
-      );
+    const place = covered && places.get(`${covered.row},${covered.column}`);
     if (place) cells.set(place, pressing(cells.get(place), kind));
     else missed.add(row);
   }
@@ -108,9 +116,8 @@ function onPlaces(marks, rows, all) {
     if (gap) gaps.add(row);
     // Where no cell that starts in the row is marked, the first that does says
     // what the row is: a cell from above is not in this row's own place.
-    const own = new Set(all[row - 1].places.map((place) => place.column));
-    const starting = (drawn.get(row)?.places ?? []).filter((place) =>
-      own.has(place.column),
+    const starting = (drawn.get(row)?.places ?? []).filter(
+      (place) => place.row === row,
     );
     if (starting.some((place) => cells.has(place))) continue;
     if (starting.length) signed.add(starting[0]);
@@ -186,19 +193,22 @@ export function tableView(table, choosing, budget) {
   const direction = rtl ? "rtl" : "ltr";
   const { changes, editing } = choosing;
   const chosenAdded = choosing.cell?.added;
-  const current =
-    choosing.cell && chosenAdded === undefined
-      ? covering(held, choosing.cell.row, choosing.cell.column)
-      : undefined;
+  const read = choosing.cell && chosenAdded === undefined ? choosing.cell : null;
+  const found = read ? covering(held, read.row, read.column) : undefined;
+  const current = found && drawnPlaces(rows).get(`${found.row},${found.column}`);
   const stop = choosing.stop ? (current ?? rows[0]?.places[0]) : undefined;
   // Where rows stand that were not read: before these rows.
   const befores = (changes?.rows ?? []).map((entry) => entry.row_added.before);
   if (editing?.row) befores.push(editing.row.before);
-  /** The rows added inside a cell that spans rows, which it covers too.
-   * @param {Place} place */
+  const shown = new Set(rows.map((row) => row.number));
+  /** The rows added inside a cell that spans rows, as it is drawn, which it
+   * covers too. @param {Place} place */
   const inside = (place) =>
     befores.filter(
-      (before) => before > place.row && before <= place.row + place.rowSpan - 1,
+      (before) =>
+        before > (place.start ?? place.row) &&
+        before < place.row + place.rowSpan &&
+        shown.has(before),
     ).length;
 
   /** @param {Place} place */
@@ -227,7 +237,7 @@ export function tableView(table, choosing, budget) {
 
   /** @param {Place} place */
   const cell = (place) => {
-    const spans = place.rowSpan + inside(place);
+    const spans = (place.drawn ?? place.rowSpan) + inside(place);
     const rowspan = spans > 1 ? spans : nothing;
     const colspan = place.columnSpan > 1 ? place.columnSpan : nothing;
     const tab = place === stop ? "0" : "-1";
@@ -243,7 +253,11 @@ export function tableView(table, choosing, budget) {
     const row = marks.signed.has(place);
     const inner =
       typing && editing
-        ? field(editing, 0, "What the page says")
+        ? field(
+            editing,
+            0,
+            `What the page says, row ${place.row}, ${heading(place.column)}`,
+          )
         : change
           ? changed(change.read, change.now)
           : [
@@ -280,7 +294,7 @@ export function tableView(table, choosing, budget) {
   /** @param {Row} row */
   const line = (row) => {
     const named = [
-      choosing.cell?.row === row.number ? "current-row" : "",
+      (choosing.cell?.via ?? choosing.cell)?.row === row.number ? "current-row" : "",
       marks.gaps.has(row.number) ? "gap" : "",
       row.closes ? "head-end" : "",
     ].filter(Boolean);
@@ -294,44 +308,60 @@ export function tableView(table, choosing, budget) {
     (table.header_rows ? covering(all, table.header_rows, column)?.text : undefined) ||
     `column ${column}`;
 
-  /** The columns of a row added before `before`: all but those that a cell which
-   * spans rows runs through. @param {number} before */
-  const columnsAt = (before) =>
-    Array.from({ length: table.columns }, (_, at) => at + 1).filter((column) => {
-      const above = covering(all, before, column);
-      return !above || above.row >= before;
-    });
+  /**
+   * The cells of a row added before `before`: one in each column but those of a
+   * cell that runs through it from above. A table shown in part may not draw that
+   * cell above the new row, and then its column is left empty in it.
+   *
+   * @param {number} before
+   * @returns {{ column: number, filler: boolean }[]}
+   */
+  const columnsAt = (before) => {
+    const free = new Set(freeColumns(table, before));
+    return Array.from({ length: table.columns }, (_, at) => at + 1)
+      .filter((column) => {
+        // Not where a cell drawn above reaches into the new row.
+        const above = free.has(column) ? undefined : covering(rows, before, column);
+        return !above || (above.start ?? above.row) >= before;
+      })
+      .map((column) => ({ column, filler: !free.has(column) }));
+  };
+  const empty = html`<td class="carried" aria-hidden="true"></td>`;
 
   /** @param {import("../types.js").RowAdded} entry */
   const addedLine = (entry) => {
     const { id, before } = entry.row_added;
-    return html`<tr class="added" data-added=${id} data-kind="corrected">${columnsAt(
-      before,
-    ).map((column, at) => {
-      const typing = editing?.cell?.added === id && editing.cell.column === column;
-      const chosen = chosenAdded === id && choosing.cell?.column === column;
-      const text = entry.now[column - 1] ?? "";
-      // Words wrap as they do in the rows that were read.
-      const look = figures.has(column)
-        ? "figures"
-        : text.length > 60
-          ? "words long"
-          : text.length > 14
-            ? "words"
-            : "";
-      return html`<td class=${look} dir="auto"
-        tabindex="-1" aria-current=${chosen ? "true" : nothing} data-row=${before}
-        data-column=${column} data-added=${id}>${
-          typing && editing
-            ? field(editing, 0, "What the page says")
-            : [
-                at === 0
-                  ? html`${sign("corrected")}<span class="away">Added: </span>`
-                  : nothing,
-                markedUpTo(text, LIMITS.cell),
-              ]
-        }</td>`;
-    })}</tr>`;
+    const at = columnsAt(before);
+    const first = at.find((one) => !one.filler)?.column;
+    return html`<tr class="added" data-added=${id} data-kind="corrected">${at.map(
+      ({ column, filler }) => {
+        if (filler) return empty;
+        const typing = editing?.cell?.added === id && editing.cell.column === column;
+        const chosen = chosenAdded === id && choosing.cell?.column === column;
+        const text = entry.now[column - 1] ?? "";
+        // Words wrap as they do in the rows that were read.
+        const look = figures.has(column)
+          ? "figures"
+          : text.length > 60
+            ? "words long"
+            : text.length > 14
+              ? "words"
+              : "";
+        return html`<td class=${look} dir="auto"
+          tabindex="-1" aria-current=${chosen ? "true" : nothing} data-row=${before}
+          data-column=${column} data-added=${id}>${
+            typing && editing
+              ? field(editing, 0, `What the page says, new row, ${heading(column)}`)
+              : [
+                  column === first
+                    ? html`${sign("corrected")}<span class="away">Added by you. Not
+                        checked since you changed it. </span>`
+                    : nothing,
+                  markedUpTo(text, LIMITS.cell),
+                ]
+          }</td>`;
+      },
+    )}</tr>`;
   };
 
   const newLine = () => {
@@ -340,13 +370,14 @@ export function tableView(table, choosing, budget) {
     const what = added.missing ? "Missing row" : "New row";
     return html`<tr class="added editing" data-kind="corrected">${columnsAt(
       added.before,
-    ).map(
-      (column) =>
-        html`<td class=${figures.has(column) ? "figures" : ""}>${field(
-          editing,
-          column - 1,
-          `${what}, ${heading(column)}`,
-        )}</td>`,
+    ).map(({ column, filler }) =>
+      filler
+        ? empty
+        : html`<td class=${figures.has(column) ? "figures" : ""}>${field(
+            editing,
+            column - 1,
+            `${what}, ${heading(column)}`,
+          )}</td>`,
     )}</tr>`;
   };
 
@@ -402,16 +433,18 @@ export function tableView(table, choosing, budget) {
     // the browser's, such as for going back.
     const whole = event.ctrlKey || event.metaKey;
     if (whole && event.key !== "Home" && event.key !== "End") return;
-    // Where the arrows are in the grid: the chosen place, if this cell covers it,
-    // and else where the cell starts.
-    const held =
-      choosing.cell && covering(rows, choosing.cell.row, choosing.cell.column);
     const at = startOf(node);
     // A row that was added is outside the grid the arrows move in.
     if (at.added !== undefined && event.key.startsWith("Arrow")) return;
+    // Where the arrows are in the grid: the chosen place, if this is its cell, and
+    // else where the cell starts.
+    const held = choosing.cell;
     const here =
-      held && held.row === at.row && held.column === at.column && choosing.cell
-        ? choosing.cell
+      held &&
+      held.added === at.added &&
+      held.row === at.row &&
+      held.column === at.column
+        ? (held.via ?? held)
         : at;
     if (event.key === "Escape") choosing.leave();
     else if (event.key === "Enter" || event.key === " ") choosing.choose(here, "key");
@@ -490,6 +523,18 @@ export function tableView(table, choosing, budget) {
 /** @param {Element} part @param {number} block */
 const blockIn = (part, block) => part.querySelector(`.block[data-block="${block}"]`);
 
+/** The last row, of those that were read, that a drawn cell reaches: the rows
+ * added inside it are none of them. @param {HTMLTableCellElement} cell */
+function lastRowOf(cell) {
+  let line = cell.parentElement;
+  let last = Number(cell.dataset.row);
+  for (let down = 1; down < cell.rowSpan && line?.nextElementSibling; down += 1) {
+    line = /** @type {HTMLElement} */ (line.nextElementSibling);
+    last = Number(/** @type {HTMLElement} */ (line).dataset.row ?? last);
+  }
+  return last;
+}
+
 /**
  * The cell of a part's block that covers a row and column, or null.
  *
@@ -498,21 +543,24 @@ const blockIn = (part, block) => part.querySelector(`.block[data-block="${block}
  * @returns {HTMLTableCellElement | null}
  */
 export function cellNode(part, { block, row, column, added }) {
+  const found = blockIn(part, block);
   if (added !== undefined) {
     const id = CSS.escape(added);
     return (
-      blockIn(part, block)?.querySelector(
-        `td[data-added="${id}"][data-column="${column}"]`,
-      ) ?? null
+      found?.querySelector(`td[data-added="${id}"][data-column="${column}"]`) ?? null
     );
   }
+  // By the name of the place, which a chosen cell has; else by what covers it.
+  const place = `[data-row="${row}"][data-column="${column}"]`;
+  const named = found?.querySelector(`:is(td, th)${place}:not([data-added])`);
+  if (named) return /** @type {HTMLTableCellElement} */ (named);
   const cells = /** @type {Iterable<HTMLTableCellElement>} */ (
-    blockIn(part, block)?.querySelectorAll("td, th") ?? []
+    found?.querySelectorAll("td[data-row], th[data-row]") ?? []
   );
   for (const cell of cells) {
     if (cell.dataset.added !== undefined) continue;
     const [down, across] = [Number(cell.dataset.row), Number(cell.dataset.column)];
-    if (down <= row && row < down + cell.rowSpan) {
+    if (down <= row && row <= lastRowOf(cell)) {
       if (across <= column && column < across + cell.colSpan) return cell;
     }
   }

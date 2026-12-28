@@ -3,6 +3,7 @@
 // is only ever set as text: lit-html writes every value so (C310).
 
 import { askState, takeKey } from "./api.js";
+import { notSaved } from "./corrections/held.js";
 import { openHome } from "./home.js";
 import { askAgainIn, screen } from "./state.js";
 import { applyTheme, darkSystem } from "./theme.js";
@@ -82,6 +83,10 @@ function showNoKey() {
   home.show(screen(known));
 }
 
+// Changes of a document that was left and could not be saved are asked about too.
+addEventListener("beforeunload", (event) => {
+  if (notSaved().length) event.preventDefault();
+});
 applyTheme();
 darkSystem.addEventListener("change", () => home?.show(screen(known)));
 // The address of another start, opened in this tab, changes only the fragment.

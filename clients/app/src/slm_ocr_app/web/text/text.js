@@ -6,7 +6,7 @@ import { figureView } from "../figure/figure.js";
 import { kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
-import { kindOf, places, wordOf, worst } from "../marks/model.js";
+import { kindOf, NOT_CHECKED, places, wordOf, worst } from "../marks/model.js";
 import { icon, sign } from "../signs.js";
 import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -17,7 +17,7 @@ import { marked } from "./marked.js";
 /** @typedef {import("../types.js").Block} Block */
 /** @typedef {import("../types.js").PageShape} PageShape */
 /** @typedef {import("./limits.js").Budget} Budget */
-/** @typedef {{ block: number, row: number, column: number, added?: string }} Cell */
+/** @typedef {import("../table/grid.js").Chosen} Cell */
 
 export const TYPES = {
   title: "Title",
@@ -154,7 +154,9 @@ function markNames(marks, { open, current }) {
       @click=${(/** @type {Event} */ event) => {
         event.stopPropagation();
         open(finding);
-      }}>${sign(kind)}<strong>${wordOf(finding)}</strong></p>`;
+      }}>${sign(kind)}<strong>${wordOf(finding)}</strong>${
+        kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing
+      }</p>`;
   })}${
     marks.length > shown.length
       ? html`<p class="cut-note">${told(marks.length - shown.length)} more here.</p>`
@@ -174,6 +176,9 @@ export function tableMarks(marks, block) {
   const found = { cells: [], rows: [] };
   for (const { finding, target } of marks) {
     if (target.block !== block) continue;
+    // Of a mark that was answered by a change, the cells that were changed say so
+    // themselves, and no other of its cells was.
+    if (kindOf(finding) === "corrected") continue;
     if (target.level !== "cell" && target.level !== "row") continue;
     const kind = kindOf(finding);
     const rows = finding.rows ?? [];
@@ -200,8 +205,9 @@ function rewritten(block, { read, now }, spent) {
   // A formula is drawn as it was put, with the source it was read as.
   return block.kind === "formula" && now
     ? html`<div class="corrected" data-kind="corrected">${sign("corrected")}<span
-        class="away">Corrected: </span>${formula(now, true, spent)}<p class="quiet">Read
-        as <s class="was" dir="ltr">${marked(cutText(read, 2000).text)}</s></p></div>`
+        class="away">Changed by you. Not checked since you changed it. Now </span>
+        ${formula(now, true, spent)}<p class="quiet">Read as
+        <s class="was" dir="ltr">${marked(cutText(read, 2000).text)}</s></p></div>`
     : html`<div class="corrected" data-kind="corrected">${changed(read, now)}</div>`;
 }
 
@@ -408,7 +414,10 @@ function part(page, at, element, choosing, spent) {
   const kind = failed ? "failed" : worst(found);
   const words = [...new Set(places(found).map((one) => wordOf(one).toLowerCase()))];
   if (failed && !words.includes("not read")) words.unshift("not read");
-  if (changes && !words.includes("corrected")) words.push("corrected");
+  if (changes || words.includes("changed by you")) {
+    if (!words.includes("changed by you")) words.push("changed by you");
+    words.push("not checked since you changed it");
+  }
   const chosen = choosing.chosen(at);
   const several = element.blocks.length > 1;
   const classes = [
@@ -440,6 +449,7 @@ function part(page, at, element, choosing, spent) {
               row: cell.row,
               column: cell.column,
               ...(cell.added === undefined ? {} : { added: cell.added }),
+              ...(cell.via ? { via: cell.via } : {}),
             }
           : null,
       captioned: choosing.captioned(at) === block,

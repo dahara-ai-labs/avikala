@@ -3,13 +3,15 @@
 A document is looked up by the ID in the address among those the app holds, and a
 page by its number, so that no part of a request is ever part of a path."""
 
+import asyncio
 from collections.abc import Mapping
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from slm_ocr_app.shapes import Documents, Shape
+from slm_ocr_app.corrections import Corrections, listed_with
+from slm_ocr_app.shapes import Documents, Listed, Shape
 from slm_ocr_app.sources import PictureError, Source
 
 # Wider than any page is drawn (the pipeline's long side), so any more is a mistake.
@@ -39,10 +41,17 @@ def _page_number(request: Request) -> int | None:
     return _count(request.path_params["number"], 1)
 
 
-def routes(sources: Mapping[str, Source]) -> list[Route]:
+def routes(sources: Mapping[str, Source], corrections: Corrections) -> list[Route]:
+    async def one_listed(source: Source) -> Listed:
+        found = await source.listed()
+        read = await source.as_read()
+        if read is None:
+            return found
+        return await asyncio.to_thread(listed_with, found, read, corrections)
+
     async def listed(request: Request) -> Response:
         return _answer(
-            Documents(documents=[await one.listed() for one in sources.values()])
+            Documents(documents=[await one_listed(one) for one in sources.values()])
         )
 
     async def document(request: Request) -> Response:

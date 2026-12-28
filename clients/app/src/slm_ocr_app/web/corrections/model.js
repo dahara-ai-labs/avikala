@@ -3,7 +3,10 @@
 // that was looked at and left. Every change gives a new list and leaves the one it
 // was made from, so that a change is taken back by going to the list before.
 
+import { cellAt } from "../table/grid.js";
+
 /** @typedef {import("../types.js").Place} Place */
+/** @typedef {import("../types.js").Table} Table */
 /** @typedef {import("../types.js").Correction} Correction */
 /** @typedef {import("../types.js").RowAdded} RowAdded */
 /** @typedef {import("../types.js").LookedAt} LookedAt */
@@ -60,15 +63,17 @@ export const addedRows = (entries, element, block) =>
     )
   );
 
+/** An ID for an added row that no other window of the document gives, as each
+ * knows nothing of what the others added. */
+const newRowId = () =>
+  `r${Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("")}`;
+
 /** @param {Entry[]} entries @param {{ element: string, block: number, before: number }} place
  * @param {string[]} now A text for each column of the table. @param {string} at */
 export function addRow(entries, place, now, at) {
-  // Above every number in use, so that no ID is that of a row that is there.
-  const last = entries.reduce((most, entry) => {
-    const number = "row_added" in entry ? /^a(\d+)$/.exec(entry.row_added.id) : null;
-    return number ? Math.max(most, Number(number[1])) : most;
-  }, 0);
-  const id = `a${last + 1}`;
+  const id = newRowId();
   const made = { row_added: { id, ...place }, now, at };
   return { entries: /** @type {Entry[]} */ ([...entries, made]), id };
 }
@@ -92,52 +97,149 @@ export function lookAt(entries, finding, at) {
   return [...entries, { finding, looked_at: true, at }];
 }
 
-/** Whether an entry changes what a finding is about. @param {Finding} finding */
-const changes = (finding) => (/** @type {Entry} */ entry) => {
-  const { element, block = 1, rows, columns, missing_above } = finding;
-  if ("finding" in entry || element === undefined) return false;
-  if ("row_added" in entry) {
-    const added = entry.row_added;
-    return (
-      Boolean(missing_above) &&
-      added.element === element &&
-      added.block === block &&
-      added.before === Math.min(...(rows ?? []))
-    );
+/**
+ * @typedef {object} Index What was done, looked up by where it was done: a
+ *   document can have very many findings and very many changes.
+ * @property {Map<string, import("../types.js").Correction[]>} places By element.
+ * @property {RowAdded[]} rows
+ * @property {Set<string>} left The findings looked at and left.
+ */
+
+/** @type {WeakMap<Entry[], Index>} */
+const indexes = new WeakMap();
+
+/** @param {Entry[]} entries @returns {Index} */
+function indexed(entries) {
+  let index = indexes.get(entries);
+  if (index) return index;
+  index = { places: new Map(), rows: [], left: new Set() };
+  for (const entry of entries) {
+    if ("finding" in entry) index.left.add(entry.finding);
+    else if ("row_added" in entry) index.rows.push(entry);
+    else {
+      const found = index.places.get(entry.place.element);
+      if (found) found.push(entry);
+      else index.places.set(entry.place.element, [entry]);
+    }
   }
-  const { place } = entry;
-  if (place.element !== element) return false;
-  if (finding.block !== undefined && place.block !== block) return false;
-  if (rows && !rows.includes(/** @type {number} */ (place.row))) return false;
-  return !columns || columns.includes(/** @type {number} */ (place.column));
-};
+  indexes.set(entries, index);
+  return index;
+}
+
+/** @typedef {(element: string, block: number) => Table | undefined} TableAt */
+
+/** Whether the change at `place`, which names its cell by where it starts, is of
+ * the row and column named; `null` stands for any.
+ * @param {Place} place @param {number | null} row @param {number | null} column
+ * @param {Table | undefined} table */
+function reaches(place, row, column, table) {
+  if (place.row === undefined || place.column === undefined) return false;
+  const cell = table && cellAt(table, place.row, place.column);
+  const within = (
+    /** @type {number | null} */ named,
+    /** @type {number} */ from,
+    /** @type {number} */ span,
+  ) => named === null || (named >= from && named < from + span);
+  return (
+    within(row, place.row, cell?.row_span ?? 1) &&
+    within(column, place.column, cell?.column_span ?? 1)
+  );
+}
 
 /**
- * Where a mark stands with a person: their change of its place, their word that it
- * is right as read, or neither. A change is not checked again here.
+ * Whether what was changed answers a finding: a row that is missing by a row added
+ * where it is missing, and no other change; cells and rows that it names when all
+ * of them were changed; a text or a part by a change of it; and a table as a
+ * whole by no change of one place. Nothing answers what could not be judged, of
+ * which nothing is claimed.
  *
- * @param {Finding} finding @param {Entry[]} entries
+ * @param {Finding} finding
+ * @param {Index} index
+ * @param {TableAt | undefined} tableAt
+ */
+function answered(finding, index, tableAt) {
+  const { element, block, rows, columns, missing_above } = finding;
+  if (finding.kind === "could_not_be_judged" || element === undefined) return false;
+  if (missing_above && rows?.length) {
+    const before = Math.min(...rows);
+    return index.rows.some(
+      ({ row_added: added }) =>
+        added.element === element &&
+        added.block === (block ?? 1) &&
+        added.before === before,
+    );
+  }
+  const changed = (index.places.get(element) ?? [])
+    .map((entry) => entry.place)
+    .filter((place) => block === undefined || place.block === block);
+  if (!changed.length) return false;
+  if (!rows?.length && !columns?.length)
+    return changed.some(
+      (place) => place.row === undefined && !tableAt?.(element, place.block),
+    );
+  const table = block === undefined ? undefined : tableAt?.(element, block);
+  return (rows?.length ? rows : [null]).every((row) =>
+    (columns?.length ? columns : [null]).every((column) =>
+      changed.some((place) => reaches(place, row, column, table)),
+    ),
+  );
+}
+
+/**
+ * Where a mark stands with a person: their change of what it names, their word
+ * that it is right as read, or neither. A change is not checked again here.
+ *
+ * @param {Finding} finding @param {Entry[]} entries @param {TableAt} [tableAt]
  * @returns {"open" | "changed" | "looked_at"}
  */
-export function stateOf(finding, entries) {
-  if (entries.some(changes(finding))) return "changed";
-  const left = entries.some(
-    (entry) => "finding" in entry && entry.finding === finding.id,
-  );
+export function stateOf(finding, entries, tableAt) {
+  const index = indexed(entries);
+  if (answered(finding, index, tableAt)) return "changed";
+  const left = finding.kind !== "could_not_be_judged" && index.left.has(finding.id);
   return left ? "looked_at" : "open";
 }
 
+/** An entry as text, whatever the order of its fields. @param {unknown} value
+ * @returns {string} */
+const written = (value) =>
+  JSON.stringify(value, (_, held) =>
+    held && typeof held === "object" && !Array.isArray(held)
+      ? Object.fromEntries(Object.entries(held).sort())
+      : held,
+  );
+
 const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) =>
-  JSON.stringify(a) === JSON.stringify(b);
+  a === b || (a !== undefined && b !== undefined && written(a) === written(b));
+
+/** Whether two lists hold the same entries, in whatever order.
+ * @param {Entry[]} a @param {Entry[]} b */
+export function alike(a, b) {
+  if (a.length !== b.length) return false;
+  const held = new Map(b.map((entry) => [about(entry), written(entry)]));
+  return a.every((entry) => held.get(about(entry)) === written(entry));
+}
 
 /** The changes of this session, to be taken back and made again.
  * @param {Entry[]} start */
 export function history(start) {
   /** @type {Entry[][]} */
-  const before = [];
+  let before = [];
   /** @type {Entry[][]} */
-  const after = [];
+  let after = [];
   let entries = start;
+  /** Without the steps that would change nothing, going from what stands now.
+   * @param {Entry[][]} steps The nearest last. */
+  const apart = (steps) => {
+    let last = entries;
+    return steps
+      .toReversed()
+      .filter((step) => {
+        if (alike(step, last)) return false;
+        last = step;
+        return true;
+      })
+      .toReversed();
+  };
   return {
     get entries() {
       return entries;
@@ -152,7 +254,7 @@ export function history(start) {
     change(next) {
       if (same(next, entries)) return;
       before.push(entries);
-      after.length = 0;
+      after = [];
       entries = next;
     },
     undo() {
@@ -171,17 +273,30 @@ export function history(start) {
       }
       return entries;
     },
+    /** Put every step onto what another has saved, so that taking back and making
+     * again touch only what was done here.
+     * @param {(step: Entry[]) => Entry[]} onto */
+    rebase(onto) {
+      entries = onto(entries);
+      before = apart(before.map(onto));
+      after = apart(after.map(onto));
+      return entries;
+    },
   };
 }
 
 /**
  * What another window saved with what was changed here put into it, from the file
- * both started at. Where both changed one thing, theirs stays and mine is among
- * the clashes, so that neither is lost unseen; a clash where I took an entry out
- * is theirs as I had it before.
+ * both started at. Where both changed one thing, theirs stays and what was done
+ * here is among the clashes, so that neither is lost unseen.
+ *
+ * @typedef {object} Clash
+ * @property {Entry} entry What was put here; where it was taken out here, what had
+ *   been there.
+ * @property {boolean} removed
  *
  * @param {Entry[]} base @param {Entry[]} mine @param {Entry[]} theirs
- * @returns {{ entries: Entry[], clashes: Entry[] }}
+ * @returns {{ entries: Entry[], clashes: Clash[] }}
  */
 export function merge(base, mine, theirs) {
   const byWhat = (/** @type {Entry[]} */ list) =>
@@ -189,12 +304,13 @@ export function merge(base, mine, theirs) {
   const [was, kept] = [byWhat(base), byWhat(theirs)];
   const made = byWhat(mine);
   const entries = byWhat(theirs);
-  /** @type {Entry[]} */
+  /** @type {Clash[]} */
   const clashes = [];
   for (const what of new Set([...was.keys(), ...made.keys()])) {
     const [from, my, their] = [was.get(what), made.get(what), kept.get(what)];
     if (same(my, from) || same(my, their)) continue;
-    if (!same(their, from)) clashes.push(/** @type {Entry} */ (my ?? from));
+    if (!same(their, from))
+      clashes.push({ entry: /** @type {Entry} */ (my ?? from), removed: !my });
     else if (my) entries.set(what, my);
     else entries.delete(what);
   }

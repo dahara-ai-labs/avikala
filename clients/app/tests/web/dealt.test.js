@@ -44,7 +44,11 @@ test("an answered mark has its own meaning and word, and is stepped through", ()
   const [a, b, c] = dealt(found, [changed, left]);
 
   assert.deepEqual([a, b, c].map(kindOf), ["corrected", "settled", "doubtful"]);
-  assert.deepEqual([a, b, c].map(wordOf), ["Corrected", "Left unread", "Doubtful"]);
+  assert.deepEqual([a, b, c].map(wordOf), [
+    "Changed by you",
+    "Left unread",
+    "Doubtful",
+  ]);
   assert.equal(wordOf({ ...a, state: "looked_at" }), "Left as read");
   assert.equal(places([a, b, c]).length, 3);
   // What still needs a look is the more pressing.
@@ -72,7 +76,7 @@ test("with every mark answered it says so, and never that nothing was found", ()
   });
 
   assert.equal(said.head, "Every mark is dealt with");
-  assert.equal(said.text, "2 changed, 1 left as read. The changes were not checked.");
+  assert.equal(said.text, "2 changed, 1 left as read.");
   const only = verdict({
     state: "finished",
     findings: none,

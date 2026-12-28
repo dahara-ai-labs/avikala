@@ -2,6 +2,7 @@
 // add a row or take an added one out, and put back what was read. Nothing is
 // offered that would do nothing.
 
+import { cellAt, home } from "../table/grid.js";
 import { addedRows, correctionAt } from "./model.js";
 
 /** @typedef {import("../types.js").Element} Element */
@@ -17,7 +18,7 @@ import { addedRows, correctionAt } from "./model.js";
  * @property {Element} element
  * @property {number} [block]
  * @property {number} [caption] The block whose caption is chosen.
- * @property {{ block: number, row: number, column: number, added?: string }} [cell]
+ * @property {import("../table/grid.js").Chosen} [cell]
  *
  * @typedef {object} Change
  * @property {string} label
@@ -69,14 +70,7 @@ export function readAt(element, number) {
 }
 
 /** @param {Table} table @param {number} row @param {number} column */
-export const cellRead = (table, row, column) =>
-  table.cells.find(
-    (one) =>
-      one.row <= row &&
-      row < one.row + (one.row_span ?? 1) &&
-      one.column <= column &&
-      column < one.column + (one.column_span ?? 1),
-  )?.text ?? "";
+export const cellRead = (table, row, column) => cellAt(table, row, column)?.text ?? "";
 
 /** @param {Entry[]} entries @param {string} label @param {Place} place
  * @param {string} read */
@@ -113,7 +107,7 @@ function changeAt({ element, block, caption, cell }, entries) {
     // After the last column stands only what says of a row that cells from above
     // fill what it is.
     if (found?.kind !== "table" || cell.column > found.table.columns) return null;
-    const { row, column } = cell;
+    const { row, column } = home(found.table, cell.row, cell.column);
     const place = { element: id, block: cell.block, row, column };
     return change(entries, "Change it", place, cellRead(found.table, row, column));
   }
@@ -132,7 +126,9 @@ function rowAt({ element, cell }, finding) {
   if (found?.kind !== "table") return null;
   const { header_rows: heads, columns } = found.table;
   const missing = Boolean(finding?.missing_above && !finding.state);
-  const before = missing ? Math.min(...(finding?.rows ?? [cell.row])) : cell.row;
+  // In a cell over several rows, the row the person is in.
+  const { row } = cell.via ?? cell;
+  const before = missing ? Math.min(...(finding?.rows ?? [row])) : row;
   if (before <= heads) return null;
   const label = missing ? "Add the missing row" : "Add a row above";
   return { label, missing, element: element.id, block: cell.block, before, columns };
@@ -160,7 +156,8 @@ export function offers({ chosen, finding, entries, canUndo }) {
     row: chosen ? rowAt(chosen, finding) : null,
     right: answerOf(finding),
     undo: canUndo,
-    takeOut: chosen?.cell?.added ?? null,
+    // A row that was taken back is still what is chosen, and cannot be taken out.
+    takeOut: made?.added ?? null,
     putBack:
       made && made.added === undefined
         ? (correctionAt(entries, made.place) ?? null)

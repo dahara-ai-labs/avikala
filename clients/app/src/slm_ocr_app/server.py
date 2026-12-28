@@ -134,10 +134,11 @@ def create_app(
         content, kind = found
         return Response(content, media_type=kind)
 
+    changes = corrections.Corrections(Keep(folder))
     routes = [
         Route("/api/state", state),
-        *documents.routes(sources),
-        *corrections.routes(sources, corrections.Corrections(Keep(folder)), say=say),
+        *documents.routes(sources, changes),
+        *corrections.routes(sources, changes, say=say),
         Route("/{path:path}", page),
     ]
 

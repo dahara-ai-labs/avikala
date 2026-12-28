@@ -164,7 +164,7 @@ Between the browser and the local server; internal, versioned with the package, 
 | Call | What it is for |
 |---|---|
 | `GET /api/state` | The version, the limits, whether the engine answers and whether it is on this computer |
-| `GET /api/documents` | The documents kept here, with their state |
+| `GET /api/documents` | The documents kept here, with their state, and for one a person has changed or answered, how many places of each (`corrected`) |
 | `POST /api/documents` | Take a document, as the request's body; its name in a header |
 | `GET /api/documents/{id}?since={revision}` | State, pages with their sizes and states, the count of findings by kind, and which pages changed |
 | `GET /api/documents/{id}/pages/{n}` | The page's elements as data (C310), and its findings |
@@ -311,7 +311,7 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 }
 ```
 
-- A correction has a `place`, a `row_added` or a `finding`. An added row stands before the row `before` of the table as it was read, or after its last if that is one more than there are; `now` then has a text for each column, and rows added before the same one stand in the order of the file. `before` is never a header row. The rows that were read keep their numbers, always: in a place, in a finding, and when a check runs again. An added row has an `id` instead, unique in the file, and a finding about it names it in `rows_added`, a list of such ids beside `rows`. In a place, `row` and `column` go together and are left out for a text or a formula, and for a table's caption, whose place is the table's block as a whole. `read` and `now` are plain text: a text with math in it is corrected in its source form, as `result.v1` has it.
+- A correction has a `place`, a `row_added` or a `finding`. An added row stands before the row `before` of the table as it was read, or after its last if that is one more than there are; `now` then has a text for each column, and rows added before the same one stand in the order of the file. `before` is never a header row. The rows that were read keep their numbers, always: in a place, in a finding, and when a check runs again. An added row has an `id` instead, unique in the file and made by chance, so that two windows cannot give the same one, and a finding about it names it in `rows_added`, a list of such ids beside `rows`. A cell is named by the row and column where it starts, whatever of the table is shown. In a place, `row` and `column` go together and are left out for a text or a formula, and for a table's caption, whose place is the table's block as a whole. `read` and `now` are plain text: a text with math in it is corrected in its source form, as `result.v1` has it.
 - The file says how things stand, and is no history. A cell corrected twice has one entry. An added row is changed by giving its entry another `now`, and removed by leaving the entry out; it has no `read`, as nothing was read there. Undo and redo are the browser's, and end with the session.
 - The server answers the `PUT` with the new `revision`, and from 14.9 on with the findings of the checks that ran again on the corrected figures. The findings of the result as read are kept as they were.
 - `revision` is the one the browser last saw; the server refuses an older one, so that a second tab cannot overwrite a newer file unseen.
@@ -525,12 +525,13 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 **Do**
 - The file of C317 with its JSON Schema and an example; correcting a text, a cell and a formula in place, a block of a page read whole among them; adding a row that was lost; "this is right" for a finding; undo and redo; back to what was read; what was read always one step away.
 - Saving at once, without a button, with a clear word if it fails; two tabs on one document; a document read again.
+- A changed place is told as "Changed by you", with "Not checked since you changed it." beside it, in both views, in the list and to a screen reader, for as long as that is true. A check that ran is listed as not run on what was changed, so that neither "No problem found" nor "Every mark is dealt with" heads a changed document.
 
 **Accept when**
-- Correcting a cell takes a click or a key, typing and Enter. It then waits, with what was read beside what was put, and one more Enter leads to the next mark (the owner, 2026-12-27). Until 14.9 it says that the change is kept and was not checked.
+- Correcting a cell takes a click or a key, typing and Enter. It then waits, with what was read beside what was put, and one more Enter leads to the next mark (the owner, 2026-12-27). Until 14.9 it says that the change is kept, once it is, and was not checked.
 - The lost row of the statement sample can be added in both views, changed, and taken out again.
 - After any series of corrections and undos the result file is unchanged, byte for byte, and the corrections file is valid and holds what was read before each.
-- Ending the app right after a correction loses nothing; a full disk or a folder that cannot be written is said, and what was typed is kept on the screen.
+- Ending the app right after a correction loses nothing; a full disk or a folder that cannot be written is said, and what was typed is kept on the screen. Leaving the document keeps what is not saved, and the list of documents says so.
 - A second tab that saves over newer corrections is told, and neither side is lost silently.
 - A correction that holds markup, a formula or a reversing character is treated as document text is (C310), on the screen and in the file.
 
@@ -542,7 +543,7 @@ No money. No GPU, no Modal, no new account. On CI one job more, for changes that
 **Do**
 *First part, which waits for no other issue:*
 - The downloads of C318: JSON and corrections, Markdown with and without the corrections.
-- Sums shown as designed, in the table, on the page by the table's box, and in the list: the stated totals of #251, and the made-up findings of a financial check in the samples; what could not be judged. The checks run again on corrected figures and say when they add up.
+- Sums shown as designed, in the table, on the page by the table's box, and in the list: the stated totals of #251, and the made-up findings of a financial check in the samples; what could not be judged. The checks run again on corrected figures and say when they add up, and that takes away "Not checked since you changed it" from what they looked at.
 
 *Second part, once #253 and #258 are merged, in a pull request of its own that closes the issue:*
 - Excel through #253's function, with the findings and the corrections on a sheet of their own.

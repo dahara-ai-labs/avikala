@@ -8,6 +8,7 @@ import {
   listedWords,
   refusal,
   screen,
+  sinceChanged,
   verdict,
 } from "../../src/slm_ocr_app/web/state.js";
 
@@ -365,3 +366,92 @@ for (const [found, missed, unjudged, head, listed, state = "finished"] of CASES)
     assert.equal(short === "No problem found", clear);
   });
 }
+
+test("after a change no check stands for what was changed", () => {
+  const checks = sinceChanged([READ, NOT_RUN]);
+
+  assert.deepEqual(checks.slice(0, 2), [READ, NOT_RUN]);
+  assert.deepEqual(checks.slice(2), [
+    {
+      id: "changed",
+      name: "What you changed",
+      state: "could_not_run",
+      why: `Not run again since you changed it: ${READ.name.toLowerCase()}.`,
+    },
+  ]);
+  // Where none ran, that is said too.
+  assert.equal(sinceChanged([])[0].why, "No check has run on it.");
+});
+
+test("nothing is said to be without a problem, or dealt with, after a change", () => {
+  const states = ["waiting", "opening", "reading", "finished", "stopped", "failed"];
+  for (const state of states) {
+    for (const checks of [[], [READ], [READ, NOT_RUN]]) {
+      for (const doubtful of [0, 2]) {
+        for (const unjudged of [0, 1]) {
+          for (const [changed, left] of [
+            [0, 0],
+            [1, 0],
+            [0, 1],
+            [2, 3],
+          ]) {
+            const findings = { ...NONE, doubtful, could_not_be_judged: unjudged };
+            const said = verdict({
+              state,
+              findings,
+              checks: changed ? sinceChanged(checks) : checks,
+              dealt: { changed: 0, left },
+            });
+            const short = listedWords({
+              state,
+              findings,
+              checks,
+              corrected: { changed, left },
+            });
+            const all = `${said.head}. ${said.text}`;
+            const what = JSON.stringify([
+              state,
+              checks.length,
+              doubtful,
+              changed,
+              left,
+            ]);
+            if (!changed) continue;
+            assert.doesNotMatch(all, /No problem found/, what);
+            assert.doesNotMatch(said.head, /dealt with/, what);
+            assert.match(all, /what you changed/i, what);
+            assert.doesNotMatch(short, /No problem found|look/, what);
+            if (!["failed", "opening", "waiting"].includes(state))
+              assert.match(short, /Changed by you, not checked since/, what);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("a check that did not run is said ahead of every mark dealt with", () => {
+  const said = verdict({
+    state: "finished",
+    findings: NONE,
+    checks: [READ, NOT_RUN],
+    dealt: { changed: 0, left: 1 },
+  });
+
+  assert.equal(said.head, "Not everything was checked");
+  assert.match(
+    said.text,
+    /^Not checked: .*Every mark is dealt with\. 1 left as read\./,
+  );
+});
+
+test("the list says what was marked, not what needs a look, once any is answered", () => {
+  const listed = {
+    state: "finished",
+    findings: { ...NONE, doubtful: 4 },
+    checks: [READ],
+    corrected: { changed: 0, left: 4 },
+  };
+
+  assert.equal(listedWords(listed), "4 places marked. 4 left as read");
+});

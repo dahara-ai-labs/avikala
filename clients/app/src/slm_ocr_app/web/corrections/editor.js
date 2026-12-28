@@ -16,12 +16,17 @@ const MOST = 2000;
  * @property {() => void} leave
  */
 
+/** Whether a key is part of putting a character together, as for a script typed
+ * through an input method. Safari gives the Enter that ends it as any other but
+ * for its code, 229. @param {KeyboardEvent} event */
+const composing = (event) => event.isComposing || event.keyCode === 229;
+
 /** @param {Editing} editing @param {boolean} long */
 const pressed = (editing, long) => (/** @type {KeyboardEvent} */ event) => {
-  if (event.isComposing) return;
-  if (event.key === "Escape") editing.leave();
+  const key = composing(event) ? "" : event.key;
+  if (key === "Escape") editing.leave();
   // In a long text, Enter with Shift starts a line.
-  else if (event.key === "Enter" && !(long && event.shiftKey)) editing.commit();
+  else if (key === "Enter" && !(long && event.shiftKey)) editing.commit();
   else {
     // The field's own keys: the table and the page are not told of them.
     event.stopPropagation();
@@ -33,31 +38,40 @@ const pressed = (editing, long) => (/** @type {KeyboardEvent} */ event) => {
 
 const own = (/** @type {Event} */ event) => event.stopPropagation();
 
-/** A line to type in. @param {Editing} editing @param {number} at
+/** A line to type in; a text of several lines is typed in several, as a line
+ * would drop its breaks. @param {Editing} editing @param {number} at
  * @param {string} label */
 export const field = (editing, at, label) =>
-  html`<input class="edit" type="text" dir="auto" autocomplete="off" spellcheck="false"
+  /\n/.test(editing.values[at] ?? "")
+    ? area(editing, label, at)
+    : html`<input class="edit" type="text" dir="auto" autocomplete="off"
+      spellcheck="false" aria-label=${label} .value=${editing.values[at] ?? ""}
+      @click=${own} @input=${(/** @type {Event} */ event) =>
+        editing.typed(at, /** @type {HTMLInputElement} */ (event.target).value)}
+      @keydown=${pressed(editing, false)} />`;
+
+/** A field of several lines, for a text or a formula. @param {Editing} editing
+ * @param {string} [label] @param {number} [at] */
+export const area = (editing, label = "What the page says", at = 0) =>
+  html`<textarea class="edit" dir="auto" autocomplete="off" spellcheck="false" rows="4"
     aria-label=${label} .value=${editing.values[at] ?? ""} @click=${own}
     @input=${(/** @type {Event} */ event) =>
-      editing.typed(at, /** @type {HTMLInputElement} */ (event.target).value)}
-    @keydown=${pressed(editing, false)} />`;
-
-/** A field of several lines, for a text or a formula. @param {Editing} editing */
-export const area = (editing) =>
-  html`<textarea class="edit" dir="auto" autocomplete="off" spellcheck="false" rows="4"
-    aria-label="What the page says" .value=${editing.values[0] ?? ""} @click=${own}
-    @input=${(/** @type {Event} */ event) =>
-      editing.typed(0, /** @type {HTMLTextAreaElement} */ (event.target).value)}
+      editing.typed(at, /** @type {HTMLTextAreaElement} */ (event.target).value)}
     @keydown=${pressed(editing, true)}></textarea>`;
 
 /**
- * What was read, struck through, beside what was put.
+ * What was read, struck through, beside what was put, each said to be which, and
+ * that what was put was not checked.
  *
  * @param {string} read @param {string} now
  */
 export const changed = (read, now) =>
-  html`${sign("corrected")}<span class="away">Corrected: </span>${
-    read ? html`<s class="was" dir="auto">${markedUpTo(read, MOST)}</s> ` : nothing
-  }<span class="now" dir="auto">${
-    now ? markedUpTo(now, MOST) : html`<span class="quiet">empty</span>`
-  }</span>`;
+  html`${sign("corrected")}<span class="away">Changed by you. Not checked since you
+    changed it. </span>${
+      read
+        ? html`<span class="away">Read as </span><s class="was" dir="auto">${markedUpTo(read, MOST)}</s> <span
+        class="away">, now </span>`
+        : nothing
+    }<span class="now" dir="auto">${
+      now ? markedUpTo(now, MOST) : html`<span class="quiet">empty</span>`
+    }</span>`;

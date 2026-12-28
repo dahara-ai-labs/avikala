@@ -8,6 +8,7 @@ import { stateOf } from "./model.js";
 /** @typedef {import("../types.js").Correction} Correction */
 /** @typedef {import("../types.js").RowAdded} RowAdded */
 /** @typedef {import("./model.js").Entry} Entry */
+/** @typedef {import("./model.js").TableAt} TableAt */
 /** @typedef {import("../state.js").Counts} Counts */
 
 /**
@@ -22,18 +23,23 @@ import { stateOf } from "./model.js";
  * same list where there are none.
  *
  * @param {Finding[]} findings @param {Entry[]} entries
+ * @param {TableAt} [tableAt] The tables of the findings' parts.
  */
-export function dealt(findings, entries) {
+export function dealt(findings, entries, tableAt) {
   if (!entries.length) return findings;
   let any = false;
   const told = findings.map((finding) => {
-    const state = stateOf(finding, entries);
+    const state = stateOf(finding, entries, tableAt);
     if (state === "open") return finding;
     any = true;
     return { ...finding, state };
   });
   return any ? told : findings;
 }
+
+/** Whether anything that was read was changed, or a row added: what was checked
+ * was checked without it. @param {Entry[]} entries */
+export const changedAny = (entries) => entries.some((entry) => !("finding" in entry));
 
 /** @typedef {Finding & { state?: "changed" | "looked_at" | "open" }} Told */
 
