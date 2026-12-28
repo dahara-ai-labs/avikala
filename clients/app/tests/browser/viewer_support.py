@@ -1,0 +1,124 @@
+"""What the browser tests of the document view share: opening a document, and
+looking at what is chosen and what is held."""
+
+import os
+import statistics
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from browser.conftest import RESULTS, Tab
+from webapp_support import TOKEN, Running
+
+AXE = Path(__file__).resolve().parents[2] / "node_modules/axe-core/axe.min.js"
+
+# Counts the pictures the page holds: those made less those released (C321).
+COUNT_PICTURES = """
+window.__held = new Set();
+window.__most = 0;
+const make = URL.createObjectURL.bind(URL);
+const drop = URL.revokeObjectURL.bind(URL);
+URL.createObjectURL = (blob) => {
+  const url = make(blob);
+  window.__held.add(url);
+  window.__most = Math.max(window.__most, window.__held.size);
+  return url;
+};
+URL.revokeObjectURL = (url) => {
+  window.__held.delete(url);
+  drop(url);
+};
+"""
+
+
+# Every node of the page, of any kind, as C321 counts them.
+NODES = """(() => {
+  const walk = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+  let count = 0;
+  while (walk.nextNode()) count += 1;
+  return count;
+})()"""
+
+
+def open_document(tab: Tab, app: Running, document: str) -> Page:
+    page = tab.page
+    page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
+    expect(page.locator(".desk")).to_be_visible()
+    return page
+
+
+def part(page: Page, number: int, at: int) -> str:
+    """The selector of a part of the text, by its page and place."""
+    return f'.part[data-page="{number}"][data-at="{at}"]'
+
+
+def box(number: int, at: int) -> str:
+    """The selector of the box of that part on the page."""
+    return f'.paper[data-page="{number}"] g[data-at="{at}"]'
+
+
+# Whether the element lies, up and down, inside what holds it.
+_IN_VIEW = """([selector, pane]) => {
+  const found = document.querySelector(selector)?.getBoundingClientRect();
+  const view = document.querySelector(pane).getBoundingClientRect();
+  return Boolean(found) && found.top >= view.top - 1 && found.bottom <= view.bottom + 1;
+}"""
+
+
+def assert_chosen(page: Page, number: int, at: int) -> None:
+    """The part is marked on both sides, and both are in sight."""
+    expect(page.locator(part(page, number, at))).to_have_class(
+        __import__("re").compile(r"\bchosen\b")
+    )
+    expect(page.locator(box(number, at))).to_have_class(
+        __import__("re").compile(r"\bchosen\b")
+    )
+    expect(page.locator(".part.chosen")).to_have_count(1)
+    expect(page.locator(".boxes g.chosen")).to_have_count(1)
+    for selector, pane in [
+        (part(page, number, at), ".texts"),
+        (f"{box(number, at)} rect.hit", ".pages"),
+    ]:
+        page.wait_for_function(_IN_VIEW, arg=[selector, pane])
+
+
+def shoot(tab: Tab, path: Path) -> None:
+    """A screenshot, without what taking it makes the page complain of: to take
+    one, Playwright's WebKit adds a style to the page, which the policy refuses."""
+    violations = len(tab.violations())
+    errors = len(tab.errors)
+    tab.page.screenshot(path=path)
+    tab.page.evaluate(f"window.__violations.length = {violations}")
+    del tab.errors[errors:]
+
+
+def screenshots(browser_name: str, name: str) -> Path:
+    return RESULTS / "screenshots" / browser_name / f"{name}.png"
+
+
+def assert_no_finding_of_axe(tab: Tab) -> None:
+    """axe-core, put in by the test tool itself, which the page's policy does not
+    bind, finds nothing."""
+    if not AXE.is_file():
+        if os.environ.get("SLM_OCR_REQUIRE_BROWSERS"):
+            pytest.fail("axe-core is not installed: just check-app")
+        pytest.skip("axe-core is not installed: just check-app")
+    page = tab.page
+    violations = len(tab.violations())
+    errors = len(tab.errors)
+    page.evaluate(AXE.read_text(encoding="utf-8"))
+    found: list[dict[str, Any]] = page.evaluate(
+        "axe.run(document).then((run) => run.violations.map((one) =>"
+        " ({ id: one.id, nodes: one.nodes.slice(0, 3).map((n) => n.html) })))"
+    )
+    # What axe tries for itself, and the policy refuses, is not the page's.
+    page.evaluate(f"window.__violations.length = {violations}")
+    del tab.errors[errors:]
+    assert found == [], found
+
+
+def median(times: Sequence[float]) -> float:
+    return statistics.median(times)

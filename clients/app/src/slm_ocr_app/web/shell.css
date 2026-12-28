@@ -1,5 +1,5 @@
-/* The frame of the app, as the design draws the first screen (DESIGN.md). The
-   colours, type and spacing are tokens.css's. */
+/* The frame of the app and the home page, as the design draws the first screen
+   (DESIGN.md). The colours, type and spacing are tokens.css's. */
 
 *,
 *::before,
@@ -22,10 +22,33 @@ body {
 }
 
 h1,
-p {
+h2,
+h3,
+p,
+ul,
+figure {
   margin: 0;
   padding: 0;
+}
+
+h1,
+h2,
+h3,
+p {
   font: inherit;
+}
+
+ul {
+  list-style: none;
+}
+
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: whatever else it is set to. */
+  display: none !important;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
 }
 
 :focus-visible {
@@ -36,6 +59,11 @@ p {
 button {
   font: inherit;
   color: inherit;
+}
+
+/* A place for a part that a later task provides: it takes no room of its own. */
+.place {
+  display: contents;
 }
 
 .button {
@@ -50,6 +78,7 @@ button {
   background: transparent;
   color: var(--ink);
   font-weight: 600;
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -73,6 +102,22 @@ button {
     width: 36px;
     padding: 0;
   }
+
+  &.main {
+    background: var(--ink);
+    color: var(--on-ink);
+
+    &:hover {
+      background: color-mix(in srgb, var(--ink) 82%, var(--on-ink));
+    }
+  }
+
+  &:disabled {
+    color: var(--ink-2);
+    border-color: var(--line);
+    cursor: default;
+    background: transparent;
+  }
 }
 
 svg.icon {
@@ -83,6 +128,40 @@ svg.icon {
   overflow: visible;
 }
 
+.sign {
+  color: var(--kind);
+  display: inline-flex;
+  flex: none;
+
+  svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    overflow: visible;
+  }
+}
+
+.quiet {
+  color: var(--ink-2);
+}
+
+.away {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A character that reorders text, shown where it stands and not obeyed. */
+.control {
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  font: 600 0.7em / 1.3 var(--mono);
+  unicode-bidi: isolate;
+}
+
 .home {
   height: 100dvh;
   overflow-y: auto;
@@ -90,7 +169,7 @@ svg.icon {
   flex-direction: column;
 }
 
-.masthead {
+.home .masthead {
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -128,21 +207,42 @@ svg.icon {
   }
 }
 
+/* A document that is refused: the cover is the field of what was not read. */
+.cover.refused {
+  background: var(--field);
+
+  h1 {
+    font-family: var(--display);
+    font-size: clamp(2.5rem, 7.6vw, 8rem);
+    line-height: 0.94;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
+
 .cover {
   flex: 1 0 auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   gap: 22px;
   padding: 34px clamp(16px, 4vw, 56px);
 
+  /* biome-ignore lint/style/noDescendingSpecificity: the refused one is above. */
   h1 {
-    font-size: clamp(3.25rem, min(12.4vw, 25dvh), 13rem);
+    font-size: clamp(3.25rem, min(12.4vw, 22dvh), 13rem);
     line-height: 0.88;
     letter-spacing: -0.04em;
   }
 
   h1 span {
     white-space: pre;
+  }
+
+  .said {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
   }
 
   .cut-70 {
@@ -185,6 +285,7 @@ svg.icon {
     max-width: 100%;
 
     code {
+      min-width: 0;
       font: 1.0625rem / 46px var(--mono);
       padding: 0 18px;
       overflow-x: auto;
@@ -199,8 +300,83 @@ svg.icon {
   }
 }
 
+/* The documents, under the cover, as the contents of a shelf. */
+.issues {
+  flex: none;
+  padding: 16px clamp(16px, 4vw, 56px) 30px;
+  background: var(--ground);
+
+  & > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin-bottom: 14px;
+  }
+
+  h2 {
+    font: var(--head-s) / 1.2 var(--display);
+    letter-spacing: -0.012em;
+  }
+
+  ul {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 24px;
+    padding: 0;
+  }
+
+  a {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 14px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .front {
+    height: 104px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: var(--paper);
+    transition: translate var(--quick) var(--ease);
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: left top;
+    }
+  }
+
+  a:hover .front {
+    translate: 0 -4px;
+  }
+
+  .what {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  strong {
+    font: 1.1875rem / 1.12 var(--display);
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 1240px) {
+  .issues ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 899px) {
-  .masthead {
+  .home .masthead {
     min-height: 56px;
     padding-inline: 16px 8px;
 
@@ -211,5 +387,51 @@ svg.icon {
 
   .cover h1 {
     font-size: 19vw;
+  }
+
+  /* A long command breaks, with its button under it. */
+  .cover .command {
+    flex-direction: column;
+
+    code {
+      line-height: 1.6;
+      padding-block: 10px;
+      white-space: pre-wrap;
+    }
+
+    .button {
+      border-width: 2px 0 0;
+    }
+  }
+
+  .cover.refused h1 {
+    font-size: 13vw;
+  }
+
+  .issues ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: over every style of motion. */
+    transition: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: over every style of motion. */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: over every style of motion. */
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .button.main {
+    border: 2px solid;
+  }
+
+  .sign {
+    forced-color-adjust: none;
   }
 }
