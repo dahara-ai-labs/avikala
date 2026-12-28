@@ -5,25 +5,35 @@
 
 import { ask, documentPath, fetchPicture } from "./api.js";
 import { dockContent, placeCrop } from "./dock.js";
+import { figures } from "./figure/figure.js";
+import { pictureWidth, shownWidth } from "./figure/words.js";
+import { drawFormulas } from "./formula/formula.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
 import { pictureStore } from "./page/pictures.js";
 import { drawRibbon } from "./page/ribbon.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
+import { cellNode, rowNode } from "./table/table.js";
+import { named } from "./text/controls.js";
+import { cutText, LIMITS } from "./text/limits.js";
 import { marked } from "./text/marked.js";
+import { markScrollers } from "./text/scroll.js";
 import { pageText } from "./text/text.js";
 import { darkSystem, themeButton } from "./theme.js";
 import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
+/** @typedef {{ block: number, row: number, column: number }} Cell */
 
 /**
  * @typedef {object} Frame One page's places on the screen.
  * @property {number} number
  * @property {number} width
  * @property {number} height
+ * @property {"point" | "pixel"} unit
+ * @property {HTMLImageElement[]} pictured The pictures of figures in its text.
  * @property {HTMLElement} paper
  * @property {HTMLElement} text
  * @property {HTMLElement} thumb
@@ -36,7 +46,10 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
  * @property {boolean} [unfetched] Its picture waits for an app that answers.
  */
 
-/** @typedef {{ page: number, at: number }} Spot A part, by its page and place. */
+/**
+ * @typedef {{ page: number, at: number, cell?: Cell }} Spot A part, by its page and
+ *   place, and a cell of one of its tables where one is chosen.
+ */
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // The pipeline draws no page wider than this.
@@ -116,8 +129,10 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** @type {Set<number>} Pages asked to be drawn once more, until they are. */
   const retrying = new Set();
   const pictures = pictureStore({
-    load: (page, width, signal) =>
-      fetchPicture(key, send, id, page, width, signal, retrying.has(page)),
+    // The page itself is tried again, once: not its small picture, which may have
+    // been waiting since before.
+    load: (page, width, signal, small) =>
+      fetchPicture(key, send, id, page, width, signal, !small && retrying.has(page)),
     rank: (page) => Math.abs(page - front),
   });
 
@@ -163,7 +178,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       return;
     }
     shown = found.value;
-    document.title = `${shown.name}, page beside text`;
+    document.title = `${cutText(named(shown.name), 200).text}, page beside text`;
     draw();
     if (shown.state === "opening") again = setTimeout(load, STILL_OPENING);
     else if (shown.state !== "failed") begin();
@@ -316,7 +331,8 @@ export function openViewer({ container, id, key, send, noKey }) {
       if (frame.unfetched) {
         frame.unfetched = false;
         if (frame.paperFilled) drawPaper(frame);
-      }
+        if (frame.textFilled) drawText(frame);
+      } else if (frame.textFilled) drawFigures(frame);
       if (frame.thumbFilled && frame.thumb.querySelector("img")?.hidden)
         drawThumb(frame);
       if (frame.paperFilled || frame.textFilled) ensure(frame.number);
@@ -343,7 +359,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       parent.append(node);
       return node;
     };
-    frames = shown.pages.map(({ number, width, height }) => {
+    frames = shown.pages.map(({ number, width, height, unit }) => {
       const paper = made("div", "paper", number, pages);
       const text = made("section", "page", number, texts);
       text.setAttribute("aria-label", `Page ${number}`);
@@ -362,6 +378,8 @@ export function openViewer({ container, id, key, send, noKey }) {
         number,
         width,
         height,
+        unit,
+        pictured: [],
         paper,
         text,
         thumb,
@@ -563,8 +581,10 @@ export function openViewer({ container, id, key, send, noKey }) {
    * @param {number} wide
    * @param {boolean} [thumb]
    */
-  function want(image, number, wide, thumb = false) {
-    pictures.show(image, { page: number, width: wide, thumb }, (url, why) => {
+  function want(image, number, wide, thumb = false, figure = false) {
+    // A figure is cut from a picture at least as wide, such as the page's own.
+    const asked = { page: number, width: wide, thumb, atLeast: figure };
+    pictures.show(image, asked, (url, why) => {
       if (url) {
         image.src = url;
         image.hidden = false;
@@ -572,8 +592,8 @@ export function openViewer({ container, id, key, send, noKey }) {
         image.removeAttribute("src");
         image.hidden = true;
       }
-      if (why) noPicture(number, why, thumb, Boolean(url));
-      else if (url && !thumb && retrying.delete(number)) {
+      if (why) noPicture(number, why, thumb || figure, Boolean(url));
+      else if (url && !thumb && !figure && retrying.delete(number)) {
         // Its small picture can be had again too.
         const frame = frames[number - 1];
         if (frame.thumbFilled) drawThumb(frame);
@@ -584,14 +604,15 @@ export function openViewer({ container, id, key, send, noKey }) {
   /**
    * @param {number} number
    * @param {string} why
-   * @param {boolean} thumb Whether it was the small picture that was asked for.
+   * @param {boolean} aside Whether what asked was not the page: a small picture,
+   *   or a figure's part of it.
    * @param {boolean} shown Whether what asked still shows a picture of the page.
    */
-  function noPicture(number, why, thumb, shown) {
+  function noPicture(number, why, aside, shown) {
     if (why === "stopped" || why === "no_key") {
       // Nothing is wrong with the page: it waits for the app.
       const frame = frames[number - 1];
-      if (!thumb && !shown) {
+      if (!aside && !shown) {
         frame.unfetched = true;
         if (frame.paperFilled) drawPaper(frame);
       }
@@ -601,6 +622,7 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (why === "gone" || why === "changed") {
       problem = why;
       for (const frame of frames) {
+        if (frame.textFilled) drawText(frame);
         if (frame.paperFilled) drawPaper(frame);
         // Drawn again, not emptied: a press on it must still find what it
         // pressed, and the strip keeps its numbers.
@@ -609,12 +631,13 @@ export function openViewer({ container, id, key, send, noKey }) {
       drawDock();
       return;
     }
-    // A page says for itself that it could not be drawn, not its small picture;
-    // and what it shows of it already is kept.
-    if (thumb || shown) return;
+    // A page says for itself that it could not be drawn, not its small picture or
+    // a figure; and what it shows of it already is kept.
+    if (aside || shown) return;
     const frame = frames[number - 1];
     retrying.delete(number);
     frame.undrawn = true;
+    if (frame.textFilled) drawText(frame);
     if (frame.paperFilled) drawPaper(frame);
     ribbon();
     drawDock();
@@ -625,6 +648,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     frame.undrawn = false;
     retrying.add(frame.number);
     drawPaper(frame);
+    // Its figures can be cut from it again.
+    if (frame.textFilled) drawText(frame);
     drawDock();
     ribbon();
   }
@@ -662,7 +687,7 @@ export function openViewer({ container, id, key, send, noKey }) {
       }
       ${
         read
-          ? boxes(number, frame.width / frame.height, read.elements, {
+          ? boxes(number, frame.width / frame.height, drawnOf(read), {
               chosen: (at) => same(chosen, { page: number, at }),
               hovered: (at) => same(hovered, { page: number, at }),
               choose: (at) => choose(number, at, "page"),
@@ -670,7 +695,7 @@ export function openViewer({ container, id, key, send, noKey }) {
             })
           : nothing
       }
-      ${read ? pins(read.elements, (at) => choose(number, at, "page")) : nothing}`,
+      ${read ? pins(drawnOf(read), (at) => choose(number, at, "page")) : nothing}`,
       frame.paper,
     );
     frame.paperFilled = true;
@@ -685,8 +710,11 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (image) pictures.release(image);
     render(nothing, frame.paper);
     frame.paperFilled = false;
+    const lacked = frame.undrawn || frame.unfetched;
     frame.undrawn = false;
     frame.unfetched = false;
+    // Its figures, left out while it could not be shown, can be asked for again.
+    if (lacked && frame.textFilled) drawText(frame);
   }
 
   /** Ask for the pictures at the width the screen now needs. */
@@ -694,6 +722,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     for (const frame of frames) {
       const image = frame.paperFilled && frame.paper.querySelector("img");
       if (image) want(image, frame.number, width(frame.paper));
+      if (frame.textFilled) {
+        drawFigures(frame);
+        markScrollers(frame.text);
+      }
     }
   }
 
@@ -734,17 +766,67 @@ export function openViewer({ container, id, key, send, noKey }) {
           choose: (at) => choose(number, at, "text"),
           hover: (at) => hover(at === null ? null : { page: number, at }),
           away: lost !== null,
+          cell: (at) => (same(chosen, { page: number, at }) && chosen?.cell) || null,
+          chooseCell: (at, cell, from) =>
+            choose(number, at, from === "key" ? "key" : "text", cell),
+          enter: (at) => enterTable(number, at),
+          leave: (at) => choose(number, at, "key"),
+          pictured: !unpictured(frame),
         }),
         frame.text,
       );
       if (data.has(number)) frame.text.style.removeProperty("min-height");
+      finish(frame);
     });
     frame.textFilled = true;
+  }
+
+  /** What the drawn text still needs: its formulas, the pictures of its figures,
+   * and the reach of what scrolls. @param {Frame} frame */
+  function finish(frame) {
+    const waiting = drawFormulas(frame.text);
+    waiting?.then(() => {
+      if (leaving.signal.aborted || !frame.textFilled) return;
+      steady(frame.text, () => {
+        drawFormulas(frame.text);
+        markScrollers(frame.text);
+      });
+      ribbon();
+    });
+    drawFigures(frame);
+    markScrollers(frame.text);
+  }
+
+  /** The pictures of the figures of a page's text, each cut from the page's
+   * picture: one picture of the page, wide enough for them all.
+   * @param {Frame} frame */
+  function drawFigures(frame) {
+    const found = figures(frame.text);
+    const images = found.map((one) => one.image);
+    for (const old of frame.pictured) if (!images.includes(old)) pictures.release(old);
+    frame.pictured = images;
+    let wide = 0;
+    for (const { image, box } of found) {
+      const crop = /** @type {HTMLElement} */ (image.parentElement);
+      crop.style.setProperty("width", `min(100%, ${shownWidth(box, frame)}px)`);
+      placeCrop(image, box, frame);
+      wide = Math.max(
+        wide,
+        pictureWidth(crop.clientWidth || 1, box[2] - box[0], devicePixelRatio),
+      );
+    }
+    for (const image of images) {
+      // While the app does not answer, only what is held already can be shown.
+      if (!lost || image.getAttribute("src"))
+        want(image, frame.number, wide, false, true);
+    }
   }
 
   /** @param {Frame} frame */
   function emptyText(frame) {
     frame.text.style.setProperty("min-height", `${frame.text.offsetHeight}px`);
+    for (const image of frame.pictured) pictures.release(image);
+    frame.pictured = [];
     render(nothing, frame.text);
     frame.textFilled = false;
   }
@@ -762,8 +844,12 @@ export function openViewer({ container, id, key, send, noKey }) {
       frames[page - 1].text.querySelector(`.part[data-at="${at}"]`)
     );
 
+  /** The parts of a page that are drawn. @param {PageShape} read */
+  const drawnOf = (read) => read.elements.slice(0, LIMITS.parts);
+
   /** @param {Spot} spot */
-  const elementAt = ({ page, at }) => data.get(page)?.elements[at];
+  const elementAt = ({ page, at }) =>
+    at < LIMITS.parts ? data.get(page)?.elements[at] : undefined;
 
   /** Draw again every page whose marks may have changed. */
   function redraw() {
@@ -777,14 +863,15 @@ export function openViewer({ container, id, key, send, noKey }) {
    * @param {number} number
    * @param {number} at
    * @param {"page" | "text" | "key"} from
+   * @param {Cell} [cell]
    */
-  async function choose(number, at, from) {
+  async function choose(number, at, from, cell) {
     const mine = ++turn;
     if (!data.has(number)) await ensure(number);
     if (mine !== turn || leaving.signal.aborted || !elementAt({ page: number, at }))
       return;
     const before = chosen?.page;
-    chosen = { page: number, at };
+    chosen = { page: number, at, ...(cell ? { cell } : {}) };
     leader = undefined;
     jumped = undefined;
     if (before && before !== number) settle(frames[before - 1]);
@@ -793,6 +880,14 @@ export function openViewer({ container, id, key, send, noKey }) {
     reveal(from);
     drawDock();
     ribbon();
+  }
+
+  /** Into the first table of a part, at its first cell. */
+  function enterTable(/** @type {number} */ number, /** @type {number} */ at) {
+    const element = elementAt({ page: number, at });
+    if (!element) return;
+    const block = element.blocks.findIndex((one) => one.kind === "table") + 1;
+    if (block) choose(number, at, "key", { block, row: 1, column: 1 });
   }
 
   function unchoose() {
@@ -824,12 +919,36 @@ export function openViewer({ container, id, key, send, noKey }) {
     const node = partNode(chosen);
     const element = elementAt(chosen);
     if (!node || !element) return;
-    bring(one(".texts"), node, 0.36);
+    const cell = chosen.cell && cellNode(node, chosen.cell);
+    bring(one(".texts"), cell ?? node, 0.36);
+    if (cell) bringAcross(cell);
     if (from !== "page") {
       const box = element.whole_page ? [0, 0, 1, 0.5] : element.box;
       bringBox(frames[chosen.page - 1], box);
     }
-    if (from === "key") node.focus({ preventScroll: true });
+    if (from === "key") (cell ?? node).focus({ preventScroll: true });
+  }
+
+  /** Scroll a wide table's frame to `cell`, past the column that stays.
+   * @param {HTMLElement} cell */
+  function bringAcross(cell) {
+    const frame = cell.closest(".frame");
+    if (!frame || frame.scrollWidth <= frame.clientWidth) return;
+    const view = frame.getBoundingClientRect();
+    const found = cell.getBoundingClientRect();
+    const pinned = frame.classList.contains("pinned")
+      ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
+      : 0;
+    // The column that stays is at the left, or at the right of a table that runs
+    // from right to left.
+    const rtl = frame.getAttribute("dir") === "rtl";
+    const left = view.left + (rtl ? 0 : pinned);
+    const right = view.right - (rtl ? pinned : 0);
+    if (cell.classList.contains("first")) frame.scrollLeft = 0;
+    // In whole pixels, and past the edge: WebKit would else leave a part of one.
+    else if (found.left < left) frame.scrollLeft += Math.floor(found.left - left) - 1;
+    else if (found.right > right)
+      frame.scrollLeft += Math.ceil(found.right - right) + 1;
   }
 
   /** Scroll `node` to `at` of the pane's height, unless it is in sight.
@@ -870,8 +989,9 @@ export function openViewer({ container, id, key, send, noKey }) {
     while (number >= 1 && number <= frames.length) {
       const read = data.get(number) ?? (await ensure(number));
       if (mine !== turn || !read) return;
-      at = Math.min(at, by < 0 ? read.elements.length - 1 : at);
-      if (at >= 0 && at < read.elements.length) return choose(number, at, "key");
+      const count = drawnOf(read).length;
+      at = Math.min(at, by < 0 ? count - 1 : at);
+      if (at >= 0 && at < count) return choose(number, at, "key");
       number += by;
       at = by > 0 ? 0 : Number.POSITIVE_INFINITY;
     }
@@ -1038,7 +1158,10 @@ export function openViewer({ container, id, key, send, noKey }) {
     return spots.flatMap(([spot, how]) => {
       const frame = frames[spot.page - 1];
       const element = elementAt(spot);
-      const node = partNode(spot);
+      const found = partNode(spot);
+      // A chosen cell's row, tied to the box of its whole table: the place of a
+      // row on the page is not known.
+      const node = (found && spot.cell && rowNode(found, spot.cell)) || found;
       if (!element || !node || !frame.paperFilled || unpictured(frame)) return [];
       const kind = element.status === "failed" ? "failed" : undefined;
       /** @type {[number, number, number, number]} */
@@ -1084,7 +1207,11 @@ export function openViewer({ container, id, key, send, noKey }) {
       const read = await ensure(frame.number);
       if (!read && lost) return;
       const at = read?.elements.findIndex((element) => element.status === "failed");
-      if (at !== undefined && at >= 0) return choose(frame.number, at, "key");
+      if (at === undefined || at < 0) continue;
+      // One past what is drawn of a very long page leads to its page.
+      return at < LIMITS.parts
+        ? choose(frame.number, at, "key")
+        : goToPage(frame.number);
     }
   }
 
@@ -1099,9 +1226,11 @@ export function openViewer({ container, id, key, send, noKey }) {
       return;
     }
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    // On a button, a link and the fold, the arrows are its own.
+    // On a button, a link and the fold, and in what scrolls inside the text, the
+    // arrows are its own.
     const target = /** @type {Element} */ (event.target);
-    if (!by || target.closest?.("button, a, input, [role=separator]")) return;
+    const own = "button, a, input, [role=separator], .texts [role=region]";
+    if (!by || target.closest?.(own)) return;
     event.preventDefault();
     partBy(by);
   }

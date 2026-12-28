@@ -35,6 +35,54 @@ One more is met only while the pixels are decoded: libjpeg refuses a JPEG with a
 
 A real shortage of memory while the pixels are decoded is not blamed on the document: the `MemoryError` propagates as a fault. The API's [checker](api.md#document-checks) and the worker's [parse process](worker.md#the-parse-process) are the exceptions: each runs under a cap on its memory, so for the checker a document that needs more is unreadable, and the worker gives up on its job as `memory_limit`.
 
+## Read a file of your own
+
+No checkout is needed: [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git install the command from the repository, and uv fetches Python 3.12 itself where there is none.
+
+```sh
+uv tool install "git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=core"
+slm-ocr setup
+slm-ocr parse my.pdf --markdown my.md --output my.json
+```
+
+If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a new one. The install line again with `--reinstall` takes a newer commit, and `uv tool uninstall slm-ocr` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
+
+The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
+
+### What setup fetches
+
+`slm-ocr setup` lists each file with its address, size and licence, asks once, downloads what is missing and checks each file's SHA-256. `--yes` answers the question. It contacts the hosts it lists and the download hosts they redirect to. A stopped download is resumed by running it again: what arrived is kept, also when the server answers that it is busy (429 or a 5xx), which is asked again a few times first. Only a file with the wrong size or SHA-256 is removed. Nothing is written into a folder that another user can write to, nor through a link, and what is made, the unpacked engine included, has no wider permissions than your own umask gives, and never more than others reading it. Folders of your own that others can write to, such as an earlier version made under umask 002, are named all at once with the `chmod` that closes them; for a shared folder such as `/tmp`, name another folder.
+
+| What | Download | Licence | Kept in |
+|---|---|---|---|
+| The layout model, PP-DocLayoutV3 | 131 MB | Apache-2.0 | `~/.cache/slm-ocr/models` |
+| The engine, llama.cpp's `llama-server` b13681 | 18 MB | MIT | `~/.cache/slm-ocr/mac-engine` |
+| GLM-OCR in GGUF form | 2.27 GB | MIT | `~/.cache/slm-ocr/mac-engine` |
+| `--profile qwen3.5-4b` instead: Qwen 3.5 4B in GGUF form | 9.10 GB | Apache-2.0 | `~/.cache/slm-ocr/mac-engine` |
+
+It ends by saying where the files are and the command that removes them.
+
+### Where it runs
+
+| Machine | What works |
+|---|---|
+| Apple-silicon Mac, macOS 14 or later, 8 GB of memory or more | All of it: `setup` fetches the engine and `parse` starts it. `qwen3.5-4b` asks for 24 GB. |
+| Apple-silicon Mac with less memory | `parse` with the address of an engine elsewhere. |
+| Linux on x86_64 or arm64 (glibc), Windows on x86_64 | `parse` with the address of an engine. `setup` says that there is no local engine for the machine and fetches the layout model only. CI covers Linux on x86_64; arm64 and Windows are not tested. |
+| Intel Mac, Linux with musl such as Alpine | Not supported: ONNX Runtime has no build the install can use, and `uv tool install` fails saying so. |
+
+The memory figures are the least the command asks for before it starts an engine, not measurements. The engine of an address is any [engine](#configuration) that serves one of the recogniser profiles:
+
+```sh
+slm-ocr parse my.pdf --engine-url http://HOST:PORT --model NAME --profile glm-ocr
+```
+
+### The local engine
+
+Given no `--engine-url`, `parse` starts `llama-server` for the profile (`glm-ocr` unless `--profile` says otherwise) on a free port of `127.0.0.1`, with a key and a second name of its own, and sends no page until the server on that port answers with the name, so that another program on the port is not taken for the engine. It ends the engine when the parse ends: on success, on an error, on Ctrl-C, and also if the command itself is killed, or the small process that supervises the engine is. On macOS, if both of those are killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. `--concurrency` is then 2 and the two timeouts 1800 s unless they are given, and `--wait-ready` is how long the engine may take to start (600 s). Before it starts one it checks the machine, the memory, the layout model and each file's SHA-256, and says what to do about the first that fails. If the engine does not start, or stops during the parse, what it wrote stays in `~/.cache/slm-ocr/mac-engine/engine-*.log`, and the message names the file.
+
+It reads with converted and partly quantised weights ([what differs](#what-differs-from-the-measured-engines)). No accuracy, speed or cost of it has been published.
+
 ## Running it
 
 The layout model's weights, about 130 MB, are downloaded once, by a command of their own:
@@ -43,7 +91,7 @@ The layout model's weights, about 130 MB, are downloaded once, by a command of t
 just fetch-models          # or: uv run slm-ocr models fetch
 ```
 
-They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
+They go to `~/.cache/slm-ocr/models`, or `--models-dir` / `SLM_OCR_MODELS_DIR`, which must not be a folder that other users can write to, from a URL that names the revision by commit, and are used only if their SHA-256 is the one written in the code. `parse` downloads nothing: without the weights it fails and names the command.
 
 Then, from the repository root, with the [simulator](simulator.md) running in another terminal (`just sim`):
 
@@ -64,9 +112,9 @@ Flags and `SLM_OCR_*` variables, and nothing else. A flag wins over its variable
 
 | Flag | Variable | Default | |
 |---|---|---|---|
-| `--engine-url` | `SLM_OCR_ENGINE_URL` | required | Where the engine is, `http` or `https`, without `/v1`. |
-| `--model` | `SLM_OCR_MODEL` | required | The name the engine serves the **recogniser** under. |
-| `--profile` | `SLM_OCR_PROFILE` | required | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. |
+| `--engine-url` | `SLM_OCR_ENGINE_URL` | [the local engine](#the-local-engine) | Where the engine is, `http` or `https`, without `/v1`. |
+| `--model` | `SLM_OCR_MODEL` | required with `--engine-url` | The name the engine serves the **recogniser** under. Refused without an address. |
+| `--profile` | `SLM_OCR_PROFILE` | required with `--engine-url`, else `glm-ocr` | The recogniser profile: `glm-ocr`, `paddleocr-vl-1.8` or `qwen3.5-4b`. The local engine has none for `paddleocr-vl-1.8` yet. |
 | `--shape` | `SLM_OCR_SHAPE` | `two-stage` | `two-stage` or `single-stage`. |
 | `--concurrency` | `SLM_OCR_CONCURRENCY` | 32 | The most recognition requests in flight. |
 | `--dpi` | `SLM_OCR_DPI` | 200 | The resolution a PDF page is rendered at. |
@@ -116,7 +164,7 @@ Modal [ends a web request after 150 s](https://modal.com/docs/guide/webhook-time
 
 ### Not a benchmark
 
-On an Apple-silicon Mac, `parse` can run against a real recogniser on the same machine, to see the pipeline work from end to end with no GPU account and no spend. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
+The [local engine](#the-local-engine) lets the pipeline run against a real recogniser on an Apple-silicon Mac, with no GPU account and no spend. From a checkout it can also be run by itself, to see the pipeline work from end to end. It is a smoke test. Nothing it shows says how accurate, fast or costly the pipeline is, and its output may differ from that of the engines the project measures (vLLM and SGLang on an L4) and is not compared with it.
 
 The local engine is llama.cpp's `llama-server`: the official build of release b13681 for macOS on arm64, with the GGUF conversions of the two recognisers that `ggml-org` publishes. Licences and revisions are in [`NOTICE`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/NOTICE); the choices are C63 to C66 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md).
 
@@ -127,17 +175,7 @@ just fetch-models             # the layout model, once
 just mac-engine glm-ocr       # or: just mac-engine qwen3.5-4b
 ```
 
-`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only. On its first run it downloads the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one engine before starting another: both profiles use the same port and the same unpacked copy. Deleting that directory removes all of it.
-
-The downloads need this much disk, and the unpacked engine a little more:
-
-| | Download |
-|---|---|
-| The engine's archive | 18 MB |
-| `glm-ocr` weights | 2.3 GB |
-| `qwen3.5-4b` weights | 9.1 GB |
-
-The `qwen3.5-4b` run needs a larger machine than some Apple-silicon Macs are.
+`just mac-engine` stays in the foreground until Ctrl-C, listening on `127.0.0.1:18080` only, with no key. On its first run it downloads, without asking, the engine and the profile's weights into `~/.cache/slm-ocr/mac-engine/`, the directory `slm-ocr setup` uses. On each run it checks the size and SHA-256 of every file before using it and unpacks the engine afresh, and anything but macOS on arm64 is refused before a download. Stop one `just mac-engine` before starting another: both profiles use the same port and the same unpacked copy. The downloads are those of [the table above](#what-setup-fetches), and the unpacked engine takes a little more disk.
 
 Then, in another terminal, from the repository root:
 
@@ -207,7 +245,8 @@ The tokens reach the client with no request field and no engine flag, so the req
 | 0 | `succeeded`: no element failed. A blank document is one, with no elements. | The result. |
 | 3 | `partial`: at least one element failed and at least one that was sent was read. | The result, in which a failed element has `status` `failed`, a message and no text. |
 | 1 | `failed`: the document was refused, or an element failed and nothing that was sent was read. | The code and a message on standard error, and no result. |
-| 1 | The parse could not be made: the file could not be read or written, the weights are missing, or the engine was not ready in time. | A message on standard error, and no result. |
+| 1 | The parse could not be made: the file could not be read or written, the weights are missing, the engine was not ready in time, or the local engine could not be started or stopped during the parse. | A message on standard error, and no result. |
+| 130 | Stopped with Ctrl-C. | No result. |
 | 2 | A wrong command line or variable. | The usage and what is wrong, on standard error. |
 
 The codes of a `failed` parse are the contract's: `document_too_large`, `unsupported_document_type`, `unreadable_document`, `too_many_pages` and `processing_failed`.

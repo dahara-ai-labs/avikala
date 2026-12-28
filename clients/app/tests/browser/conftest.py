@@ -92,11 +92,16 @@ def open_tab(
     tabs: list[Tab] = []
 
     def open_(
-        *, width: int = 1440, height: int = 900, color_scheme: str = "light"
+        *,
+        width: int = 1440,
+        height: int = 900,
+        color_scheme: str = "light",
+        scale: float = 1,
     ) -> Tab:
         context = browser.new_context(
             viewport=ViewportSize(width=width, height=height),
             color_scheme="dark" if color_scheme == "dark" else "light",
+            device_scale_factor=scale,
         )
         context.set_default_timeout(15_000)
         context.tracing.start(snapshots=True, screenshots=True)
