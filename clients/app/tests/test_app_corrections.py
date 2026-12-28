@@ -12,6 +12,7 @@ import time
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -992,13 +993,18 @@ def test_a_save_whose_folder_cannot_be_flushed_is_in_place_and_said_to_be(
         assert put(app, corrected(app, first)) == (200, {"revision": 4})
 
 
+@pytest.mark.parametrize(("system", "by"), [("darwin", "drive"), ("linux", "fsync")])
 def test_the_folder_is_flushed_to_the_disk_itself_after_the_file_is_put_there(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, system: str, by: str
 ) -> None:
     """On macOS ``fsync`` stops at the drive's own cache, for a folder as for a
     file, so the rename could be lost with the power."""
     keep = Keep(tmp_path / "app")
-    flushed: list[str] = []
+    flushed: list[tuple[str, str]] = []
+
+    def note(file: int, how: str) -> None:
+        folder = stat.S_ISDIR(os.fstat(file).st_mode)
+        flushed.append(("folder" if folder else "file", how))
 
     class Disk:
         LOCK_EX = 2
@@ -1006,20 +1012,25 @@ def test_the_folder_is_flushed_to_the_disk_itself_after_the_file_is_put_there(
 
         def fcntl(self, file: int, operation: int) -> None:
             assert operation == self.F_FULLFSYNC
-            kind = "folder" if stat.S_ISDIR(os.fstat(file).st_mode) else "file"
-            flushed.append(kind)
+            note(file, "drive")
 
         def flock(self, file: int, operation: int) -> None:
             pass
 
     monkeypatch.setattr("slm_ocr_app.keep.fcntl", Disk())
+    monkeypatch.setattr("slm_ocr_app.keep.sys", SimpleNamespace(platform=system))
+
+    def fsync(file: int) -> None:
+        note(file, "fsync")
+
+    monkeypatch.setattr(os, "fsync", fsync)
     document, result = f"sha256:{'1' * 64}", f"sha256:{'2' * 64}"
     keep.write(document, result, "corrections.json", b"first")
     flushed.clear()
 
     assert keep.write(document, result, "corrections.json", b"second") is None
 
-    assert flushed == ["file", "folder"]
+    assert flushed == [("file", by), ("folder", by)]
 
 
 @pytest.mark.parametrize("text_format", ["markdown", "html"])
