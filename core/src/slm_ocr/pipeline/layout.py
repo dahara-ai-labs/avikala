@@ -14,6 +14,8 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol, Self
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field, field_validator
 
 from slm_ocr.pipeline._model import ConfigModel
@@ -301,6 +303,11 @@ _AROUND_PRINT = 8
 # Two boxes are apart if they share no more than this of the smaller one.
 _APART = 0.2
 
+# The ink is looked at again for dropped boxes that come to this many times the
+# page: each look takes as long as its box is large, and they can lie over one
+# another.
+_MOST_LOOKED_AT = 5.0
+
 
 def rescued(
     low: Sequence[Region],
@@ -308,7 +315,8 @@ def rescued(
     printed: Sequence[Box],
     least: float,
     extent: Callable[[Box], Box | None],
-) -> list[Region]:
+    page_size: tuple[int, int],
+) -> tuple[list[Region], list[Box]]:
     """The regions of ``low``, as ``low_scored`` gives them, that are read after
     all: each scored ``least`` or more, holds some of ``printed``, the boxes of
     the print that lies clear of the ``kept`` regions, and lies apart from them
@@ -316,27 +324,37 @@ def rescued(
     of one of its sides is cut off it first, and what is left is drawn in to the
     ink that ``extent`` finds in it, outside the kept regions. A rest of a cut
     box that is lower than its print is not taken: a part of a line cannot be
-    read."""
+    read. Boxes are looked at until they come to ``_MOST_LOOKED_AT`` times the
+    page. With the regions taken come the boxes of ``printed`` they do not
+    hold."""
     taken: list[Region] = []
-    left = list(printed)
+    # As arrays, a dense page having thousands, asked for each of the boxes.
+    marks = np.asarray(printed, dtype=float).reshape(-1, 4)
+    free = np.ones(len(marks), dtype=bool)
+    to_look_at = _MOST_LOOKED_AT * page_size[0] * page_size[1]
     for candidate in low:
         if _score(candidate) < least:
             continue
         rest = _cut_to_uncovered(candidate, kept)
-        if rest is None:
+        if rest is None or area(rest.box) > to_look_at:
             continue
-        held = [mark for mark in left if holds(rest.box, mark)]
-        ink = extent(rest.box) if held else None
+        held = marks[free & _held(rest.box, marks)]
+        if not len(held):
+            continue
+        to_look_at -= area(rest.box)
+        ink = extent(rest.box)
         if ink is None:
             continue
-        line = max(mark[3] - mark[1] for mark in held)
+        line = float((held[:, 3] - held[:, 1]).max())
         region = _drawn_in(rest, ink, line if rest.box != candidate.box else 0)
         if region is None:
             continue
         if all(_apart(region.box, box) for box in (*kept, *(t.box for t in taken))):
             taken.append(region)
-            left = [mark for mark in left if not holds(region.box, mark)]
-    return taken
+            free &= ~_held(region.box, marks)
+    return taken, [
+        mark for mark, kept_free in zip(printed, free, strict=True) if kept_free
+    ]
 
 
 def _cut_to_uncovered(region: Region, kept: Sequence[Box]) -> Region | None:
@@ -380,9 +398,13 @@ def _drawn_in(region: Region, ink: Box, least: float) -> Region | None:
     return replace(region, box=box)
 
 
-def holds(box: Box, mark: Box) -> bool:
-    """Whether ``box`` holds the mark of print: most of it is inside."""
-    return inside(mark, box) >= 0.5
+def _held(box: Box, marks: NDArray[np.float64]) -> NDArray[np.bool_]:
+    """Which of ``marks``, boxes of print, one to a row, ``box`` holds: most of
+    each is inside."""
+    x0, y0, x1, y1 = marks.T
+    across = np.minimum(x1, box[2]) - np.maximum(x0, box[0])
+    down = np.minimum(y1, box[3]) - np.maximum(y0, box[1])
+    return across.clip(0) * down.clip(0) >= 0.5 * (x1 - x0) * (y1 - y0)
 
 
 def _apart(first: Box, second: Box) -> bool:

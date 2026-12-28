@@ -83,7 +83,6 @@ from slm_ocr.pipeline.layout import (
     area,
     blocks,
     grown_to_hold,
-    holds,
     inside,
     low_scored,
     postprocess,
@@ -793,18 +792,14 @@ class Pipeline:
         left = ink.print_outside(sent, claimed=[region.box for region in low])
         taken: list[Region] = []
         if left and self._config.layout.rescue:
-            taken = rescued(
+            taken, left = rescued(
                 low,
                 kept,
                 left,
                 self._config.layout.rescue_score,
                 lambda box: ink.extent(box, outside=sent),
+                page_image.image.size,
             )
-            left = [
-                mark
-                for mark in left
-                if not any(holds(region.box, mark) for region in taken)
-            ]
         return left, taken
 
     def _cut(

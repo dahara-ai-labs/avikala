@@ -1,17 +1,25 @@
 """A region that scored under the threshold is taken back where it holds print
 that no kept region covers."""
 
+import asyncio
+import io
+
+import httpx
 import pytest
 from PIL import Image, ImageDraw
 
-from slm_ocr.pipeline.parsing import ParseOutcome
-from slm_ocr.pipeline.recognition import RecognisedText
+from pipeline_support import pipeline_config
+from slm_ocr.pipeline.layout import rescued
+from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
+from slm_ocr.pipeline.recognition import RecognisedText, RecognitionConfig
 from slm_ocr.pipeline.settings import read_options
 from slm_ocr.result import TextFormat
+from test_pipeline_pictures import Engine
 from test_pipeline_uncovered import (
     LOW,
     PRINT,
     TOP,
+    Fixed,
     box_of,
     parse,
     region,
@@ -256,6 +264,7 @@ def test_a_sheet_that_holds_only_that_stays_a_success(label: str, score: float) 
     assert seen(parsed) == []
 
 
+# With the recogniser of the profile, which is what holds pictures back.
 @pytest.mark.parametrize("profile", ["glm-ocr", "paddleocr-vl-1.8"])
 def test_a_fleck_taken_back_does_not_keep_a_picture_from_being_read(
     profile: str,
@@ -265,15 +274,23 @@ def test_a_fleck_taken_back_does_not_keep_a_picture_from_being_read(
     words(draw, (150, 200), "Corner shop, two coffees", 30)
     words(draw, (150, 260), "Paid with thanks", 30)
     words(draw, (500, 1200), "7", 30)
+    data = io.BytesIO()
+    page.save(data, "PNG")
     picture = region((100, 100, 900, 600), 0.9, 0, "image")
     fleck = region((480, 1190, 540, 1245), 0.15, 1)
 
-    parsed, recogniser = parse(
-        page, [picture, fleck], profile=profile, answers={1: "7"}
-    )
+    async def read() -> ParseOutcome:
+        async with Pipeline(
+            pipeline_config(recognition=RecognitionConfig(profile=profile)),
+            layout=Fixed([picture, fleck]),
+            transport=httpx.MockTransport(Engine("7")),
+        ) as pipeline:
+            return await pipeline.parse(data.getvalue())
 
-    assert sorted(call.ref.order for call in recogniser.calls) == [0, 1]
-    assert seen(parsed) == [("succeeded", "read 0"), ("failed", None)]
+    parsed = asyncio.run(read())
+
+    # The picture is all the page holds but the fleck, so it is sent.
+    assert seen(parsed) == [("succeeded", "7"), ("failed", None)]
     assert parsed.outcome.value == "partial"
 
 
@@ -361,3 +378,21 @@ def test_what_is_left_of_a_line_under_a_kept_region_is_marked_and_not_read() -> 
     assert len(recogniser.calls) == 2
     assert parsed.report.regions_rescued == 0
     assert seen(parsed)[-1] == ("failed", None)
+
+
+@pytest.mark.parametrize(("of_the_page", "looks"), [(1.0, 5), (0.5, 10), (0.01, 50)])
+def test_the_ink_is_looked_at_again_for_boxes_of_five_pages_at_most(
+    of_the_page: float, looks: int
+) -> None:
+    low = [region((0.0, 0.0, 1000.0, 1000.0 * of_the_page), 0.2, n) for n in range(50)]
+    printed = [(1.0, 1.0, 9.0, 9.0)]
+    looked: list[tuple[float, ...]] = []
+
+    def nothing(box: tuple[float, float, float, float]) -> None:
+        looked.append(box)
+
+    taken, left = rescued(low, [], printed, 0.1, nothing, (1000, 1000))
+
+    assert len(looked) == looks
+    # Print in a box that was not looked at is marked, as any that is not read.
+    assert (taken, left) == ([], printed)
