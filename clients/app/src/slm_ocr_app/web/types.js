@@ -115,6 +115,7 @@
  * @property {string} reason
  * @property {string} [found]
  * @property {string} [expected]
+ * @property {true} [missing_above] A row may be missing above the first of `rows`.
  *
  * @typedef {object} PageShape `GET /api/documents/{id}/pages/{n}`.
  * @property {number} number
@@ -142,6 +143,18 @@
  * @property {string} result
  * @property {number} revision
  * @property {(Correction | RowAdded | LookedAt)[]} corrections
+ *
+ * `GET /api/documents/{id}/corrections` answers a `CorrectionsFile`, an empty one
+ * where nothing is kept. `PUT` takes one, with the revision last seen, and answers:
+ *
+ * @typedef {object} Saved It was kept.
+ * @property {number} revision Of the file now; the next `PUT` carries it.
+ *
+ * @typedef {object} NotSaved It was not: 409 for a revision or a reading that is
+ *   not the one kept, 422 for what does not fit the document, 413 for too much,
+ *   500 and 507 for a file or a folder that cannot be read or written.
+ * @property {string} error Why, in words the screen can show.
+ * @property {CorrectionsFile} [current] The file as it is kept, with a 409.
  */
 
 export {};

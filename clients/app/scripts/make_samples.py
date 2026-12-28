@@ -283,7 +283,11 @@ class Page:
                     if key in place
                 },
                 "reason": reason,
-                **{key: place[key] for key in ("found", "expected") if key in place},
+                **{
+                    key: place[key]
+                    for key in ("found", "expected", "missing_above")
+                    if key in place
+                },
             }
         )
 
@@ -603,6 +607,7 @@ def statement() -> list[Page]:
                 rows=[row],
                 found="884.60",
                 expected="788.25",
+                missing_above=True,
             )
             row = (
                 next(
@@ -1321,7 +1326,7 @@ def _check(identifier: str, name: str, why: str | None = None) -> Json:
     return {"id": identifier, "name": name, **state}
 
 
-READING = _check("reading", "Every part was read")
+READING = _check("reading", "Every part found was read")
 TABLES = _check("tables", "Shape and stated totals of tables")
 BALANCES = _check("statement", "Balances of a statement")
 
@@ -1405,9 +1410,12 @@ def documents(sample: Sample) -> dict[str, Json]:
 
 
 def corrections(document: bytes, files: dict[str, Json]) -> Json:
-    """What a person might have put right in the statement."""
+    """What a person might have put right in the statement. The result it names
+    is its pages' files as they are written, as the app takes it."""
     pages = [
-        to_json(value) for name, value in files.items() if name.startswith("pages/")
+        to_json(value) + "\n"
+        for name, value in files.items()
+        if name.startswith("pages/")
     ]
     digit = files["pages/1.json"]["findings"][0]
     lost = files["pages/2.json"]["findings"][0]

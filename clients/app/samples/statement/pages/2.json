@@ -153,7 +153,8 @@
       "rows": [7],
       "reason": "From 17 to 18 March the balance rises by 788.25, but this row pays in 884.60. A row with 96.35 paid out may be missing above it.",
       "found": "884.60",
-      "expected": "788.25"
+      "expected": "788.25",
+      "missing_above": true
     },
     {
       "id": "p2-f2",
