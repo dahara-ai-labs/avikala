@@ -41,9 +41,14 @@ if TYPE_CHECKING:
 APP_NAME = "slm-ocr-target"
 
 SIMULATOR = "simulator"
-ENGINE_CHOICES = (engines.VLLM_GLM_OCR.name, SIMULATOR)
-"""What the app can be built with: the real engine, or the **simulator**, for
-the runs that need no recognition (C183)."""
+ENGINE_CHOICES = (
+    engines.VLLM_PADDLEOCR_VL_1_8.name,
+    engines.VLLM_GLM_OCR.name,
+    SIMULATOR,
+)
+"""What the app can be built with: a real engine, serving the default
+**recogniser** or GLM-OCR, or the **simulator**, for the runs that need no
+recognition (C183)."""
 
 SECRET_NAME = "slm-ocr-engine-proxy"  # noqa: S105 - a Secret's name, not one
 SECRET_KEY = "SLM_OCR_ENGINE_HEADERS"  # noqa: S105 - a variable's name
@@ -114,7 +119,9 @@ def containers(engine: str) -> Mapping[str, engines.Container]:
     """What each function of the app built with ``engine`` is given, by its
     name: what the app is built from and what the guard prices."""
     served = (
-        SIMULATOR_CONTAINER if engine == SIMULATOR else engines.VLLM_GLM_OCR.container
+        SIMULATOR_CONTAINER
+        if engine == SIMULATOR
+        else engines.ENGINES[engine].container
     )
     return {
         "api": API,
@@ -349,7 +356,7 @@ def target_app(options: Options, files: images.Files | None) -> TargetApp:
     if options.engine == SIMULATOR:
         engine = _add_simulator(app, env, files)
     else:
-        engine = engine_apps.add_engine(app, engines.VLLM_GLM_OCR, env=told)
+        engine = engine_apps.add_engine(app, engines.ENGINES[options.engine], env=told)
     sweep = _function(
         app,
         "sweep",

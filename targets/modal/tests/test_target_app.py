@@ -4,6 +4,7 @@ to, for the real engine and for the simulator. Nothing here contacts Modal:
 
 import asyncio
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -29,7 +30,7 @@ from slm_ocr_modal.target.settings import SettingsError
 
 STOP_AT = datetime(2026, 12, 26, 13, 0, tzinfo=UTC)
 JOBS_DICT = "slm-ocr-target-jobs-7f3a"
-EVERY = ("vllm-glm-ocr", "simulator")
+EVERY = ("vllm-paddleocr-vl-1.8", "vllm-glm-ocr", "simulator")
 FUNCTIONS = ["api", "parse", "serve", "sweep"]
 
 
@@ -125,6 +126,7 @@ SHAPE = {
     "sweep": ((0.25, 0.25), (256, 512), 1),
 }
 ENGINE_SHAPE = {
+    "vllm-paddleocr-vl-1.8": ((4.0, 4.0), (16_384, 24_576), 1),
     "vllm-glm-ocr": ((4.0, 4.0), (16_384, 24_576), 1),
     "simulator": ((1.0, 1.0), (1024, 1024), 1),
 }
@@ -163,7 +165,7 @@ def test_the_web_functions_are_behind_proxy_authentication(
     built: Built, engine: str
 ) -> None:
     assert built.web["serve_api"] == ("asgi_app", {"requires_proxy_auth": True})
-    served = "serve_simulator" if engine == "simulator" else "serve_vllm_glm_ocr"
+    served = "serve_" + re.sub("[^a-z0-9]", "_", engine)
     kind, given = built.web[served]
     assert kind == "web_server"
     assert given["requires_proxy_auth"] is True
@@ -266,15 +268,22 @@ def test_the_options_are_read_back_from_a_function_s_environment(engine: str) ->
         assert apps.Options.from_env(environ) == what
 
 
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        ("vllm-paddleocr-vl-1.8", "serve_vllm_paddleocr_vl_1_8"),
+        ("vllm-glm-ocr", "serve_vllm_glm_ocr"),
+    ],
+)
 def test_the_engine_is_built_as_milestone_4_builds_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    name: str, body: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    built = build(options("vllm-glm-ocr"), monkeypatch, tmp_path)
+    built = build(options(name), monkeypatch, tmp_path)
     info = settings(built.target.engine)
 
     assert info.gpus == [("L4", 1)]
     assert info.timeout == 3600
-    assert built.web["serve_vllm_glm_ocr"] == (
+    assert built.web[body] == (
         "web_server",
         {"startup_timeout": 1200, "requires_proxy_auth": True},
     )
@@ -297,6 +306,7 @@ def test_a_simulator_s_app_sets_the_image_builder_too(
 
 # The guard (C53): the ceiling of a second of the app, from the app as built.
 CEILINGS = {
+    "vllm-paddleocr-vl-1.8": Decimal("0.0004921685"),
     "vllm-glm-ocr": Decimal("0.0004921685"),
     "simulator": Decimal("0.0001956195"),
 }
@@ -334,10 +344,11 @@ def test_the_guard_s_figures_follow_the_app_s(monkeypatch: pytest.MonkeyPatch) -
     assert parse.max_containers == 3
 
 
-def test_the_engine_the_guard_prices_is_the_spec_s() -> None:
-    resources = {r.name: r for r in target_resources("vllm-glm-ocr")}
+@pytest.mark.parametrize("name", ["vllm-paddleocr-vl-1.8", "vllm-glm-ocr"])
+def test_the_engine_the_guard_prices_is_the_spec_s(name: str) -> None:
+    resources = {r.name: r for r in target_resources(name)}
 
-    assert resources["serve"].gpu == engines.VLLM_GLM_OCR.container.gpu
+    assert resources["serve"].gpu == engines.ENGINES[name].container.gpu
 
 
 # In a container, Modal imports the module, and finds its functions' handles in
@@ -421,7 +432,11 @@ def test_the_simulator_is_started_with_its_config(
 def test_each_body_is_what_modal_imports_by_its_name() -> None:
     for body in (apps.serve_api, apps.run_parse, apps.run_sweep, apps.serve_simulator):
         assert getattr(apps, body.__name__) is body
-    assert engine_apps.BODIES["vllm-glm-ocr"] is engine_apps.serve_vllm_glm_ocr
+    for choice in apps.ENGINE_CHOICES:
+        if choice != apps.SIMULATOR:
+            assert engine_apps.BODIES[choice].__name__ == "serve_" + re.sub(
+                "[^a-z0-9]", "_", choice
+            )
 
 
 @pytest.mark.parametrize(

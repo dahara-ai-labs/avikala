@@ -241,7 +241,7 @@ The Modal **target** serves the [contract](contract.md) with one Modal app, `slm
 | --- | --- | --- | --- | --- | --- |
 | `api` | Serves the contract, up to 32 requests at once, and checks each document in a process of its own, at most 2 at once | Web, proxy authentication | 1 to 2, 2 to 4 GiB | 1 | 0.000035172 |
 | `parse` | Parses one **job** to its ending, in the worker's [parse process](worker.md), with a `timeout` of 7,200 s and no retries | None | 4, 8 GiB | 2 | 0.000140688 |
-| `serve`, the engine | [`vllm-glm-ocr`](#the-engines), as milestone 4 builds it | Web, proxy authentication | 4, 16 to 24 GiB, one `L4` | 1 | 0.000311912 |
+| `serve`, the engine | [`vllm-paddleocr-vl-1.8` or `vllm-glm-ocr`](#the-engines), as milestone 4 builds them | Web, proxy authentication | 4, 16 to 24 GiB, one `L4` | 1 | 0.000311912 |
 | `serve`, the simulator | The [simulator](simulator.md), in the engine's place, for runs that need no recognition | Web, proxy authentication | 1, 1 GiB | 1 | 0.000015363 |
 | `sweep` | Every hour while deployed, deletes expired jobs; past the session's deadline, stops the app | None | 0.25, 256 to 512 MiB | 1 | 0.000004397 |
 
@@ -255,7 +255,7 @@ The app is built for one **session**, from these, which each function gets as va
 
 | Variable | Given to | Meaning |
 | --- | --- | --- |
-| `SLM_OCR_TARGET_ENGINE` | every function | `vllm-glm-ocr` or `simulator` |
+| `SLM_OCR_TARGET_ENGINE` | every function | `vllm-paddleocr-vl-1.8`, the default **recogniser**'s ([ADR 0013](adr/0013-paddleocr-vl-1-8-is-the-default-recogniser.md)), `vllm-glm-ocr` or `simulator` |
 | `SLM_OCR_TARGET_JOBS_DICT` | every function | The session's `modal.Dict`, which holds its jobs ([ADR 0011](adr/0011-the-modal-target-keeps-jobs-in-a-modal-dict.md)) and which must exist before the app runs |
 | `SLM_OCR_TARGET_STOP_AT` | every function | The session's deadline: from then on `api` takes no document, `parse` ends its job and `sweep` stops the app |
 | `SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS` | `parse` | Test-only headers for the engine; refused unless the engine is the simulator |
@@ -272,7 +272,7 @@ export SLM_OCR_MODAL_BUDGET=30
 just modal-target simulator                          # an ephemeral session of 30 minutes
 just modal-target simulator --max-tokens 2500
 just modal-target simulator --engine-header 'X-Return-Error: 500'
-just modal-target vllm-glm-ocr --deploy --limit 60   # a deployed session
+just modal-target vllm-paddleocr-vl-1.8 --deploy --limit 60   # a deployed session
 ```
 
 The breakdown's sessions run with a budget of $30 (C184), the workspace's monthly credits. The [variable](#settings) has to be set, as it has no default.

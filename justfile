@@ -147,8 +147,9 @@ test-app $SLM_OCR_REQUIRE_BROWSERS="1":
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}
 
-# Run the Modal target for one session, `vllm-glm-ocr` or `simulator`, and stop
-# it at its limit; it spends (docs/modal.md, Sessions of the Modal target)
+# Run the Modal target for one session, `vllm-paddleocr-vl-1.8`, `vllm-glm-ocr`
+# or `simulator`, and stop it at its limit; it spends (docs/modal.md, Sessions
+# of the Modal target)
 modal-target engine *options:
     @uv run --locked python scripts/modal_target.py {{engine}} {{options}}
 
