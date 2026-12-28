@@ -650,7 +650,7 @@ def test_up_and_down_lead_out_of_the_cell_after_a_covered_row(
     open_tab: Open, tmp_path: Path, key: str, row: str
 ) -> None:
     element, marked, _, _ = _SHAPES["a row that spans cover"]
-    place = {"element": "p1-0", "block": 1, "rows": [marked]}
+    place: dict[str, Any] = {"element": "p1-0", "block": 1, "rows": [marked]}
     samples = recording(tmp_path, [([element], [finding("f0", "doubtful", **place)])])
     tab = open_tab()
     with running(samples=samples) as app:
