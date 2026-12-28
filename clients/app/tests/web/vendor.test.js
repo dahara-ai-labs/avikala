@@ -35,7 +35,8 @@ function sources(path) {
   const [folder, ...rest] = path.split("/");
   if (folder === "vendor") {
     const [name, file] = rest;
-    return [`${name}/${file}`];
+    // Temml keeps what a browser runs in its dist folder.
+    return [file === "temml.mjs" ? `${name}/dist/${file}` : `${name}/${file}`];
   }
   const [file] = rest;
   if (file === "LICENSE-Redaction.txt") return REDACTION.map((p) => `${p}/LICENSE`);
@@ -46,7 +47,10 @@ function sources(path) {
 }
 
 // What tells TypeScript the types of a vendored module; it is ours.
-const SHIMS = { "vendor/lit-html/lit-html.d.ts": 'export * from "lit-html";\n' };
+const SHIMS = {
+  "vendor/lit-html/lit-html.d.ts": 'export * from "lit-html";\n',
+  "vendor/temml/temml.d.mts": 'export { default } from "temml";\n',
+};
 
 test("every kept file is its package's", () => {
   const files = kept();
@@ -75,6 +79,7 @@ test("NOTICE names each package at the version the lock holds", () => {
     `from ${regular}, ${cuts[0]}, ${cuts[1]} and ${cuts[2]}, version ${version(regular)}`,
     `from ${ATKINSON}, version ${version(ATKINSON)}`,
     `lit-html ${version("lit-html")}, by`,
+    `Temml ${version("temml")}, by`,
   ];
   for (const words of named) {
     const after = notice.split(words)[1];
@@ -85,8 +90,16 @@ test("NOTICE names each package at the version the lock holds", () => {
 test("each library and font has its licence beside it", () => {
   const files = new Set(kept());
   assert.ok(files.has("vendor/lit-html/LICENSE"));
+  assert.ok(files.has("vendor/temml/LICENSE"));
   assert.ok(files.has("fonts/LICENSE-Redaction.txt"));
   assert.ok(files.has("fonts/LICENSE-Atkinson-Hyperlegible-Next.txt"));
+});
+
+test("Temml's font file is not kept, nor asked for", () => {
+  // Its name table says that it may not be used commercially (NOTICE).
+  assert.ok(!kept().some((path) => path.endsWith(".woff2") && /temml/i.test(path)));
+  const css = read(join(WEB, "formula/formula.css")).toString();
+  assert.doesNotMatch(css, /@font-face|font-family:[^;]*Temml|url\("data/);
 });
 
 test("each package is pinned exactly, and installed as the lock holds it", () => {

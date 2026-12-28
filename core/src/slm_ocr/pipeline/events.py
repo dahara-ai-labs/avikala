@@ -178,7 +178,7 @@ class Teller:
                         if region.label is None
                         else self._label_mappings[region.label].element_type,
                         layout_label=region.label,
-                        bounding_box=fractions(region.box, size),
+                        bounding_box=fractions(region.extent, size),
                     )
                     for position, region in enumerate(regions, start=1)
                 ),
