@@ -49,7 +49,8 @@ class Cell:
     text: str
     """As read, without the space around it. A line break between two digits
     stays one; every other run of spaces and breaks is one space. The same
-    table's text always gives the same.
+    table's text always gives the same, and how it is written is stable: a
+    correction of a cell is compared with it letter by letter.
 
     Where ``parts`` is not empty, their marks are written in it: ``10^6``,
     ``H_2O``, ``~~850.00~~ 900.00``. A page can print ``^``, ``_`` and ``~~``

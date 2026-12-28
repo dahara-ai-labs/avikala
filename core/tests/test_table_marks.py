@@ -13,7 +13,7 @@ from slm_ocr.pipeline.numbers import read_number
 from slm_ocr.pipeline.recognition import RecognitionKind
 from slm_ocr.pipeline.table_check import Answer, Reason, Why, check_table
 from slm_ocr.pipeline.table_grid import Cell, read_table
-from slm_ocr.pipeline.table_marks import Part
+from slm_ocr.pipeline.table_marks import Part, in_plain_characters
 from slm_ocr.pipeline.tables import Certainty, column_reading, rows_above_values
 from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 
@@ -975,3 +975,56 @@ def test_a_doubtful_first_row_leaves_the_other_columns_judged() -> None:
         (4, 2, Answer.NOT_JUDGED, Why.RAISED_DIGITS),
         (4, 3, Answer.DOES_NOT_HOLD, None),
     ]
+
+
+# The names that notation writes beside its signs, which may go with them.
+_NOTATION_NAMES = (
+    "textbf", "textrm", "text", "mathrm", "mathbf",
+    "sout", "ddagger", "dagger", "ast", "star",
+)  # fmt: skip
+_AS_PRINTED = str.maketrans(
+    "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207f\u2082",
+    "0123456789n2",
+)
+_NOTATION_PIECES = [
+    "a", "s", "t", "B", "7", "0", "1", ".", ",", " ", "$", "$", "^", "_", "{", "}",
+    "{", "}", "\\(", "\\)", "\\sout{", "\\text{", "\\mathrm{", "\\textbf{",
+    "\\ast", "\\dagger", "\\sqrt", "\\%", "\\$", "\\_", "~~", "~", "\u00b2",
+    "\u207f", "\u2082", "*", "<", ">", "%", "\n", "(", ")", "=", "\\",
+]  # fmt: skip
+
+
+def _letters_and_digits(text: str) -> str:
+    for name in _NOTATION_NAMES:
+        text = text.replace(f"\\{name}", "")
+    return "".join(c for c in text.translate(_AS_PRINTED) if c.isalnum())
+
+
+def test_saying_a_cells_marks_in_plain_characters_loses_nothing() -> None:
+    # Every letter and digit stays, as often and in the same order. What may go
+    # is the signs of notation and the names above.
+    chosen = Random(319)  # noqa: S311 - the same cells on every run
+    changed = 0
+    for _ in range(100_000):
+        cell = "".join(chosen.choices(_NOTATION_PIECES, k=chosen.randint(1, 14)))
+        said = in_plain_characters(cell)
+        changed += said != cell
+
+        assert _letters_and_digits(said) == _letters_and_digits(cell), cell
+
+    assert changed > 5_000
+
+
+@pytest.mark.parametrize(
+    ("cell", "said"),
+    [
+        ("1,200$^{2}$", "1,200^2"),
+        (r"\(x^2\)", "x^2"),
+        ("1,200\u00b2", "1,200^2"),
+        (r"$\sqrt{2}$", r"$\sqrt{2}$"),
+        ("$5 and $10", "$5 and $10"),
+        ("  plain  text ", "  plain  text "),
+    ],
+)
+def test_a_cells_marks_are_said_as_the_grid_says_them(cell: str, said: str) -> None:
+    assert in_plain_characters(cell) == said

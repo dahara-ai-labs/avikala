@@ -254,6 +254,26 @@ def parts_of(pieces: Iterable[Part]) -> tuple[Part, ...]:
     )
 
 
+# No text without one of these writes a mark: ``may_hold_a_mark`` looks for them.
+_MARK_CHARACTERS = re.compile(rf"[$^_~\\{_RAISED_CHARACTERS}{_LOWERED_CHARACTERS}]")
+
+
+def may_hold_a_mark(text: str) -> bool:
+    """Whether ``text`` may write a mark, so that ``in_plain_characters`` can
+    change it: a test far quicker than reading it."""
+    return _MARK_CHARACTERS.search(text) is not None
+
+
+def in_plain_characters(text: str) -> str:
+    """``text`` of a cell or a caption with the marks that its notation writes,
+    ``$^{2}$``, ``\\(x^2\\)``, ``²``, said in plain characters, as
+    ``table_grid.read_table`` says them; unchanged if it writes none. It drops
+    no letter or digit but those of a command that names a mark, such as
+    ``\\sout`` or ``\\text``. Tags are not read."""
+    parts = parts_of((Part(text),))
+    return written(parts) if parts else text
+
+
 _SIGNS = {"raised": "^", "lowered": "_"}
 
 
