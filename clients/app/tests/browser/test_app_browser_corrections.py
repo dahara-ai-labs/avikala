@@ -579,3 +579,18 @@ def test_a_state_of_correcting_shows_as_designed(
             )
             assert_no_finding_of_axe(tab)
     _clean(tab)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_a_button_under_the_pointer_stays_readable_on_its_field(
+    open_tab: Open, tmp_path: Path, theme: str
+) -> None:
+    tab = open_tab(color_scheme=theme)
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app)
+        page.keyboard.press("j")
+        for name in ["Change it", "Right as read", "Add a row above", "Show larger"]:
+            page.get_by_role("button", name=name).hover()
+            page.wait_for_timeout(250)
+            assert_no_finding_of_axe(tab)
+    _clean(tab)
