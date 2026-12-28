@@ -103,8 +103,9 @@ Both take a `Result`, or a list of `SheetTable`s of the caller's own, and:
 | Argument | |
 |---|---|
 | `findings` | A list of `ExportFinding`, written as given. If `None`, the check runs on the tables, after the corrections, and the failed elements of a result are findings too. |
-| `corrections` | A list of `Correction`, with rows and columns counted from 1. One is put into its cell only if the cell reads as `read`; otherwise it is refused, and listed with why. So the result, or the `SheetTable`s, hold what was read, not corrected text. |
+| `corrections` | A list of `Correction` and `AddedRow`, with rows and columns counted from 1. A `Correction` is put into its cell only if the cell reads as `read`; with no row and column it is of the table's caption. A place of a short row, which has no cell, reads as `""`. An `AddedRow` names the row it stands before and gives a text for each column. Rows are counted as they were read, in both. What cannot be put in is refused and listed with why. So the result, or the `SheetTable`s, hold what was read, not corrected text. |
 | `apply_corrections` | With `False`, the corrections are listed and none is put in: the tables are as read, and the file says so. |
 | `extra_sheets` | `ExtraSheet(name, rows)` of text, for a caller's own lists. A name that Excel does not take, or that is one of these sheets', is refused. |
+| `notes` | What the caller says of the whole file, such as that a page was not read: at the top of the first sheet, or in `notes.csv`. |
 
-`ExportError` is raised for what cannot be written. `block` on a `SheetTable`, a finding and a correction tells apart several tables of one element.
+A finding counts rows as the tables are written, added ones among them, and its `status`, where any finding has one, is written in a column of its own. `ExportError` is raised for what cannot be written. `block` on a `SheetTable`, a finding and a correction tells apart several tables of one element.

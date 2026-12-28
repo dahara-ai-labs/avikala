@@ -1,0 +1,257 @@
+"""Rows that a person added, a caption they put right and a place of a short row
+they filled, in the Excel and CSV files (issue #276), with what a caller has to
+say of the whole file and of each finding."""
+
+import csv
+import io
+
+from avikala.pipeline.export import (
+    AddedRow,
+    Correction,
+    ExportFinding,
+    Kind,
+    sheet_tables,
+)
+from avikala.pipeline.export_csv import to_csv
+from avikala.pipeline.export_xlsx import to_xlsx
+from export_support import element, html, of_tables, result
+from test_export_xlsx import book, listed, said
+from xlsx_reader import external_targets, formulas, read_xlsx
+
+_LOST = html(
+    ["Item", "Amount"],
+    ["Pens", "1.00"],
+    ["Glue", "4.00"],
+    ["Total", "7.00"],
+    head=1,
+    caption="Sails",
+)
+
+
+def files(source: object, **given: object) -> dict[str, list[list[str]]]:
+    return {
+        name: list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline="")))
+        for name, data in to_csv(source, **given).items()  # type: ignore[arg-type]
+    }
+
+
+def test_an_added_row_stands_in_its_place_and_is_checked_with_the_rest() -> None:
+    row = AddedRow(
+        element_id="p1-1",
+        before=4,
+        texts=("Paper", "2.00"),
+        at="2027-01-05T10:12:00Z",
+    )
+
+    sheets = book(of_tables(_LOST), corrections=[row])
+
+    table = sheets["Table 1"]
+    assert table.rows() == [
+        ["Item", "Amount"],
+        ["Pens", 1],
+        ["Glue", 4],
+        ["Paper", 2],
+        ["Total", 7],
+    ]
+    assert table.cells["B4"].fill
+    assert table.comments["A4"] == "Added by a person."
+    # With the row, the total adds up.
+    assert listed(sheets["Findings"]) == []
+    assert listed(sheets["Corrections"]) == [
+        {
+            "Table": "Table 1",
+            "Page": 1.0,
+            "Element": "p1-1",
+            "Row": 4.0,
+            "Column": None,
+            "Read": None,
+            "Said to be read": None,
+            "Corrected to": "Paper | 2.00",
+            "When": "2027-01-05T10:12:00Z",
+            "In the tables": "yes: a row added",
+        }
+    ]
+    assert "1 correction is in these tables" in said(sheets["Tables"])
+    kept = {row["Cell"]: row for row in listed(sheets["As read"])}
+    assert (kept["B9"]["Text as read"], kept["B9"]["Corrected to"]) == (None, "2.00")
+    assert kept["B9"]["Note"] == "Added by a person."
+
+
+def test_a_cell_below_an_added_row_is_still_the_one_that_was_corrected() -> None:
+    given = [
+        Correction(element_id="p1-1", row=4, column=2, read="7.00", now="6.00"),
+        AddedRow(element_id="p1-1", before=2, texts=("Ink", "1.00")),
+    ]
+
+    sheets = book(of_tables(_LOST), corrections=given)
+
+    assert sheets["Table 1"].rows()[1:] == [
+        ["Ink", 1],
+        ["Pens", 1],
+        ["Glue", 4],
+        ["Total", 6],
+    ]
+    assert sheets["Table 1"].comments["B5"] == (
+        "Corrected by a person. It was read as: 7.00"
+    )
+    assert [(one["Row"], one["Column"]) for one in listed(sheets["Corrections"])] == [
+        (5.0, 2.0),
+        (2.0, None),
+    ]
+    assert sheets["Corrections"].links == {"A2": "'Table 1'!B10", "A3": "'Table 1'!A7"}
+
+
+def test_rows_that_are_not_put_in_are_listed_with_why() -> None:
+    given = [
+        AddedRow(element_id="p1-1", before=1, texts=("a", "b")),
+        AddedRow(element_id="p1-1", before=9, texts=("a", "b")),
+        AddedRow(element_id="p1-1", before=2, texts=("a",)),
+        AddedRow(element_id="p1-2", before=2, texts=("a", "b")),
+        AddedRow(element_id="nowhere", before=2, texts=("a", "b")),
+    ]
+    source = result(
+        element(_LOST),
+        element(
+            "Words.",
+            element_id="p1-2",
+            order=1,
+            kind="paragraph",
+            text_format=None,
+        ),
+    )
+
+    sheets = book(source, corrections=given)
+
+    assert len(sheets["Table 1"].rows()) == 4
+    assert [one["In the tables"] for one in listed(sheets["Corrections"])] == [
+        "no: a row is added below the header rows",
+        "no: a row is added below the header rows",
+        "no: an added row has a text for each column",
+        "no: it is of no table",
+        "no: the result has no such element",
+    ]
+    assert "No corrections are in these tables." in said(sheets["Tables"])
+
+
+def test_added_rows_can_be_listed_without_being_put_in() -> None:
+    row = AddedRow(element_id="p1-1", before=4, texts=("Paper", "2.00"))
+
+    sheets = book(of_tables(_LOST), corrections=[row], apply_corrections=False)
+
+    assert len(sheets["Table 1"].rows()) == 4
+    assert [f["Kind"] for f in listed(sheets["Findings"])] == ["Does not add up"]
+    [listed_row] = listed(sheets["Corrections"])
+    assert listed_row["In the tables"] == "no: the tables are as read"
+    assert listed_row["Row"] == 4
+
+
+def test_a_caption_that_was_put_right_is_the_tables() -> None:
+    fix = Correction(element_id="p1-1", read="Sails", now="=Sales")
+
+    written = to_xlsx(of_tables(_LOST), corrections=[fix])
+
+    sheets = read_xlsx(written)
+    assert sheets["Table 1"].value("A3") == "=Sales"
+    assert formulas(written) == []
+    assert external_targets(written) == []
+    [index] = [row for row in sheets["Tables"].rows() if row and row[0] == "Table 1"]
+    assert index[-1] == "=Sales"
+    [listed_fix] = listed(book(of_tables(_LOST), corrections=[fix])["Corrections"])
+    assert (listed_fix["Read"], listed_fix["In the tables"]) == ("Sails", "yes")
+    assert files(of_tables(_LOST), corrections=[fix])["tables.csv"][1][-1] == "'=Sales"
+
+
+def test_a_caption_that_does_not_read_so_is_not_changed() -> None:
+    fix = Correction(element_id="p1-1", read="Sales", now="Sails!")
+
+    sheets = book(of_tables(_LOST), corrections=[fix])
+
+    [listed_fix] = listed(sheets["Corrections"])
+    assert listed_fix["In the tables"] == (
+        "no: the caption does not read as the correction says"
+    )
+
+
+def test_a_place_of_a_short_row_can_be_filled() -> None:
+    short = html(["a", "b", "c"], ["d"])
+    fix = Correction(element_id="p1-1", row=2, column=3, read="", now="=f")
+
+    written = to_xlsx(of_tables(short), corrections=[fix])
+
+    sheets = book(of_tables(short), corrections=[fix])
+    assert sheets["Table 1"].rows() == [["a", "b", "c"], ["d", None, "=f"]]
+    assert sheets["Table 1"].comments["C2"] == (
+        "Typed by a person, where nothing was read."
+    )
+    assert formulas(written) == []
+    assert files(of_tables(short), corrections=[fix])["table-001.csv"] == [
+        ["a", "b", "c"],
+        ["d", "", "'=f"],
+    ]
+
+
+def test_an_added_row_that_starts_like_a_formula_stays_text() -> None:
+    row = AddedRow(element_id="p1-1", before=3, texts=("=HYPERLINK(1)", "-2+3"))
+
+    written = to_xlsx(of_tables(_LOST), corrections=[row])
+    made = files(of_tables(_LOST), corrections=[row])
+
+    assert formulas(written) == []
+    assert made["table-001.csv"][2] == ["'=HYPERLINK(1)", "'-2+3"]
+    assert made["corrections.csv"][1][7] == "'=HYPERLINK(1) | -2+3"
+
+
+def test_what_is_said_of_the_whole_file_stands_first() -> None:
+    notes = ["Page 2 was not read.", "=not a formula"]
+
+    written = to_xlsx(of_tables(_LOST), notes=notes)
+    made = files(of_tables(_LOST), notes=notes)
+
+    sheet = read_xlsx(written)["Tables"]
+    assert [sheet.value("A1"), sheet.value("A2")] == notes
+    assert formulas(written) == []
+    said_ = [["Note"], ["Page 2 was not read."], ["'=not a formula"]]
+    assert made["notes.csv"] == said_
+    assert "notes.csv" not in files(of_tables(_LOST))
+    # The list of tables and the links of its findings are still there.
+    assert "1 finding to look at:" in [row[0] for row in sheet.rows() if row]
+
+
+def test_where_a_finding_stands_now_has_a_column_of_its_own() -> None:
+    tables = sheet_tables(of_tables(_LOST))
+    findings = [
+        ExportFinding(
+            kind=Kind.DOES_NOT_ADD_UP,
+            page=1,
+            element_id="p1-1",
+            reason="The total is 3.00.",
+            status="Left as read by you",
+        ),
+        ExportFinding(kind=Kind.FAILED, page=1, reason="Not read."),
+    ]
+
+    sheets = read_xlsx(to_xlsx(tables, findings))
+    rows = sheets["Findings"].rows()
+    made = files(tables, findings=findings)["findings.csv"]
+
+    assert rows[0][-1] == "Now" == made[0][-1]
+    assert [row[-1] for row in rows[1:]] == ["Left as read by you", None]
+    assert [row[-1] for row in made[1:]] == ["Left as read by you", ""]
+    plain = read_xlsx(to_xlsx(tables))["Findings"].rows()
+    assert "Now" not in plain[0]
+    assert "Now" not in files(tables)["findings.csv"][0]
+
+
+def test_a_correction_of_a_text_given_with_its_page_is_listed_there() -> None:
+    fix = Correction(element_id="p7-1", read="Words.", now="Word.", block=1, page=7)
+
+    sheets = book(of_tables(_LOST), corrections=[fix])
+    of_own = read_xlsx(to_xlsx(sheet_tables(of_tables(_LOST)), [], [fix]))
+
+    for rows in (
+        listed(sheets["Corrections"]),
+        listed(of_own["Corrections"]),
+    ):
+        assert [(one["Page"], one["In the tables"]) for one in rows] == [
+            (7.0, "no: it is not of a table's cell")
+        ]

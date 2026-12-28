@@ -4,8 +4,10 @@ corrections, made ready for ``export_xlsx`` and ``export_csv``.
 The tables are those of ``tables.tables_of``, so that an export and the checks
 read the same cells. A caller may give tables of its own instead, as
 ``SheetTable``s, with its findings. Rows and columns of a finding or a correction
-count from 1. The place of a cell on the page is its table's page and box with
-the row and column: there is no box for a cell.
+count from 1. A correction, and the row an ``AddedRow`` stands before, count the
+rows as they were read; a finding counts them as they are written, the added
+ones among them. The place of a cell on the page is its table's page and box
+with the row and column: there is no box for a cell.
 """
 
 import logging
@@ -13,8 +15,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from avikala.pipeline.table_changes import with_cells, with_rows
 from avikala.pipeline.table_check import Answer, Reason, check_table
-from avikala.pipeline.table_grid import Cell, Table
+from avikala.pipeline.table_grid import Table
 from avikala.pipeline.tables import tables_of
 from avikala.result import BoundingBox, Element, ElementStatus, ElementType, Result
 
@@ -87,6 +90,10 @@ class ExportFinding:
     found: str = ""
     expected: str = ""
 
+    status: str = ""
+    """Where the finding stands now, in words, as after a person's answer. A
+    column of its own is written where any finding has one."""
+
 
 @dataclass(frozen=True, kw_only=True)
 class Correction:
@@ -98,11 +105,33 @@ class Correction:
 
     row: int | None = None
     column: int | None = None
-    """Both ``None`` for a text or a formula, which is not of a table."""
+    """Both ``None`` for a text or a formula, which is not of a table, or for a
+    table's caption."""
 
     block: int | None = None
     at: str = ""
     """When, as written by whoever made it."""
+
+    page: int | None = None
+    """Its page, for one whose element the source does not hold."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class AddedRow:
+    """A row that a person added to a table."""
+
+    element_id: str
+
+    before: int
+    """The row it stands before, as read and counted from 1; one more than there
+    are for after the last."""
+
+    texts: tuple[str, ...]
+    """One for each column; empty under a merged cell that runs through."""
+
+    block: int | None = None
+    at: str = ""
+    page: int | None = None
 
 
 @dataclass(frozen=True)
@@ -125,6 +154,9 @@ class NumberedTable:
 
     read: dict[tuple[int, int], str]
     """For each corrected cell, by its row and column from 0, what was read."""
+
+    added: frozenset[int] = frozenset()
+    """The rows, from 0, that a person added."""
 
     @property
     def status(self) -> str:
@@ -152,7 +184,7 @@ class Placed:
 
 @dataclass(frozen=True)
 class AppliedCorrection:
-    correction: Correction
+    correction: Correction | AddedRow
     table: NumberedTable | None
     page: int | None
 
@@ -162,6 +194,15 @@ class AppliedCorrection:
     read: str
     """What was read at its place, as the result or the table holds it; empty
     if it has no place that is known. It is never what the correction says."""
+
+    row: int | None = None
+    """The row, from 1, as the table is written: of a cell as it stands once
+    rows are added, or of an added row."""
+
+    @property
+    def applied(self) -> bool:
+        """Whether it is in the tables."""
+        return self.outcome.startswith(APPLIED)
 
 
 @dataclass(frozen=True)
@@ -187,7 +228,7 @@ class Prepared:
                 f"{_count(len(given), 'correction is', 'corrections are')} listed "
                 "on the Corrections sheet and not put into them."
             )
-        made = sum(applied.outcome == APPLIED for applied in given)
+        made = sum(applied.applied for applied in given)
         words = (
             f"{_count(made, 'correction is', 'corrections are')} in these tables."
             if made
@@ -236,7 +277,7 @@ def sheet_tables(result: Result) -> list[SheetTable]:
 def prepare(
     source: Result | Sequence[SheetTable],
     findings: Sequence[ExportFinding] | None = None,
-    corrections: Sequence[Correction] | None = None,
+    corrections: Sequence[Correction | AddedRow] | None = None,
     *,
     apply_corrections: bool = True,
     refuse: Callable[[Sequence[SheetTable]], None],
@@ -326,52 +367,130 @@ def left_lines(tables: Sequence[SheetTable]) -> int:
 
 def _corrected(
     tables: list[NumberedTable],
-    corrections: Sequence[Correction],
+    corrections: Sequence[Correction | AddedRow],
     result: Result | None,
     *,
     apply: bool,
 ) -> tuple[AppliedCorrection, ...]:
     """Put ``corrections`` into ``tables``, which are changed in place, and say
-    of each whether it is in them."""
+    of each whether it is in them. Cells and captions first, then added rows, so
+    that a correction counts the rows as they were read."""
     elements = {element.id: element for element in result.elements} if result else {}
     by_place = {(t.source.element_id, t.source.block): n for n, t in enumerate(tables)}
-    cells = [
-        None
-        if t.table is None
-        else {(cell.row, cell.column): cell for cell in t.table.cells}
-        for t in tables
-    ]
-    outcomes: list[tuple[Correction, int | None, str, str]] = []
+    cells: list[dict[tuple[int, int], str]] = [{} for _ in tables]
+    captions: list[str | None] = [None] * len(tables)
+    # The rows to add to each table, each with its place among the outcomes.
+    rows: list[list[tuple[int, AddedRow]]] = [[] for _ in tables]
+    outcomes: list[tuple[Correction | AddedRow, int | None, str, str]] = []
     for correction in corrections:
         number = by_place.get((correction.element_id, correction.block))
         element = elements.get(correction.element_id)
-        if number is None and element is None:
+        if number is None and element is None and correction.page is None:
             missing = (
                 "no: the result has no such element"
                 if result
                 else "no: it is of none of these tables"
             )
             outcome = missing, ""
+        elif isinstance(correction, AddedRow):
+            outcome = _row(correction, number, tables, apply)
+            if number is not None and outcome[0] == APPLIED:
+                rows[number].append((len(outcomes), correction))
         elif correction.row is None or correction.column is None:
-            outcome = _of_no_cell(correction, element)
+            if number is None:
+                outcome = _of_no_cell(correction, element)
+            else:
+                outcome = _caption(correction, tables[number], captions[number], apply)
+                if outcome[0] == APPLIED:
+                    captions[number] = correction.now
         elif number is None:
             outcome = "no: it is of no table", ""
         else:
             place = correction.row, correction.column
             outcome = _apply(correction, place, tables[number], cells[number], apply)
         outcomes.append((correction, number, outcome[0], outcome[1]))
+    where: dict[int, tuple[int | None, ...]] = {}
+    added: dict[int, int] = {}
     for number, numbered in enumerate(tables):
-        held = cells[number]
-        if numbered.table is not None and held is not None:
-            table = replace(numbered.table, cells=tuple(held.values()))
-            tables[number] = replace(numbered, table=table)
+        table = numbered.table
+        if table is None:
+            continue
+        if cells[number]:
+            table = with_cells(table, cells[number])
+        if (caption := captions[number]) is not None:
+            table = replace(table, caption=caption)
+        read, new_rows = numbered.read, frozenset[int]()
+        if given := rows[number]:
+            table, names = with_rows(
+                table, [(row.before - 1, row.texts) for _, row in given]
+            )
+            where[number] = names
+            moved = {old: new for new, old in enumerate(names) if old is not None}
+            read = {(moved[row], column): was for (row, column), was in read.items()}
+            new_rows = frozenset(new for new, old in enumerate(names) if old is None)
+            # Rows before the same one keep the order given.
+            order = sorted(given, key=lambda one: one[1].before)
+            added.update(
+                (index, row + 1)
+                for (index, _), row in zip(order, sorted(new_rows), strict=True)
+            )
+        tables[number] = replace(numbered, table=table, read=read, added=new_rows)
     applied: list[AppliedCorrection] = []
-    for correction, number, outcome, read in outcomes:
+    for index, (correction, number, outcome, read_) in enumerate(outcomes):
         table = None if number is None else tables[number]
         element = elements.get(correction.element_id)
-        page = table.source.page if table else element.page if element else None
-        applied.append(AppliedCorrection(correction, table, page, outcome, read))
+        page = (
+            table.source.page if table else element.page if element else correction.page
+        )
+        if isinstance(correction, AddedRow):
+            row = added.get(index, correction.before)
+            outcome = f"{APPLIED}: a row added" if index in added else outcome
+        else:
+            row = correction.row
+            if row is not None and number in where:
+                row = where[number].index(row - 1) + 1
+        applied.append(
+            AppliedCorrection(correction, table, page, outcome, read_, row=row)
+        )
     return tuple(applied)
+
+
+def _row(
+    row: AddedRow,
+    number: int | None,
+    tables: Sequence[NumberedTable],
+    apply: bool,
+) -> tuple[str, str]:
+    """Whether ``row`` can be put into its table, whose number among ``tables``
+    is ``number``."""
+    if number is None:
+        return "no: it is of no table", ""
+    table = tables[number].table
+    if table is None:
+        return "no: the table was not read", ""
+    try:
+        with_rows(table, [(row.before - 1, row.texts)])
+    except ValueError as error:
+        return f"no: {error}", ""
+    return (APPLIED, "") if apply else ("no: the tables are as read", "")
+
+
+def _caption(
+    correction: Correction,
+    numbered: NumberedTable,
+    now: str | None,
+    apply: bool,
+) -> tuple[str, str]:
+    """The outcome of a correction of a table's caption, which reads ``now``
+    after those before it, and what was read there."""
+    if numbered.table is None:
+        return "no: the table was not read", ""
+    read = numbered.table.caption
+    if correction.read != read:
+        return "no: the caption does not read as the correction says", read
+    if not apply:
+        return "no: the tables are as read", read
+    return APPLIED, read
 
 
 def _of_no_cell(correction: Correction, element: Element | None) -> tuple[str, str]:
@@ -389,27 +508,34 @@ def _apply(
     correction: Correction,
     at: tuple[int, int],
     numbered: NumberedTable,
-    cells: dict[tuple[int, int], Cell] | None,
+    changes: dict[tuple[int, int], str],
     apply: bool,
 ) -> tuple[str, str]:
-    """Put ``correction`` into the cell of ``cells`` at the row and column
-    ``at``, counted from 1, and give its outcome and what was read."""
-    if numbered.table is None or cells is None:
+    """Put ``correction`` into ``changes``, those of the cells of a table, at the
+    row and column ``at``, counted from 1, and give its outcome and what was
+    read."""
+    table = numbered.table
+    if table is None:
         return "no: the table was not read", ""
-    cell = numbered.table.at(at[0] - 1, at[1] - 1)
+    row, column = at[0] - 1, at[1] - 1
+    cell = table.at(row, column)
     if cell is None:
-        return "no: the table has no such cell", ""
-    place = (cell.row, cell.column)
-    read = numbered.read.get(place, cells[place].text)
+        if not (0 <= row < table.row_count and 0 <= column < table.column_count):
+            return "no: the table has no such cell", ""
+        place, read = (row, column), ""
+    else:
+        place = (cell.row, cell.column)
+        read = cell.text
     if correction.read != read:
         return _NOT_AS_READ, read
     if not apply:
         return "no: the tables are as read", read
     if correction.now == read:
         numbered.read.pop(place, None)
+        changes.pop(place, None)
     else:
         numbered.read[place] = read
-    cells[place] = replace(cells[place], text=correction.now, parts=())
+        changes[place] = correction.now
     return APPLIED, read
 
 

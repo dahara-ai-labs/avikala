@@ -25,6 +25,7 @@ from xlsxwriter.worksheet import Worksheet
 
 from avikala.pipeline.export import (
     LEFT_OUT,
+    AddedRow,
     Correction,
     ExportError,
     ExportFinding,
@@ -99,14 +100,16 @@ _STATUS_COLUMN = 9  # Of the first sheet.
 def to_xlsx(
     source: Result | Sequence[SheetTable],
     findings: Sequence[ExportFinding] | None = None,
-    corrections: Sequence[Correction] | None = None,
+    corrections: Sequence[Correction | AddedRow] | None = None,
     *,
     apply_corrections: bool = True,
     extra_sheets: Sequence[ExtraSheet] = (),
+    notes: Sequence[str] = (),
 ) -> bytes:
     """The workbook of ``source``, a result or tables of a caller's own. See
     ``export.prepare`` for ``findings``, ``corrections`` and
-    ``apply_corrections``.
+    ``apply_corrections``. ``notes`` are what the caller says of the whole file,
+    at the top of its first sheet.
 
     A text too long for a cell is left out and listed. Raises ``ExportError``
     for more tables or cells than one workbook takes, and for what is past
@@ -118,16 +121,18 @@ def to_xlsx(
         corrections,
         apply_corrections=apply_corrections,
         extra_sheets=extra_sheets,
+        notes=notes,
     )[0]
 
 
 def build_xlsx(
     source: Result | Sequence[SheetTable],
     findings: Sequence[ExportFinding] | None = None,
-    corrections: Sequence[Correction] | None = None,
+    corrections: Sequence[Correction | AddedRow] | None = None,
     *,
     apply_corrections: bool = True,
     extra_sheets: Sequence[ExtraSheet] = (),
+    notes: Sequence[str] = (),
 ) -> tuple[bytes, int]:
     """``to_xlsx``, with the number of texts too long for a cell."""
     prepared = prepare(
@@ -140,7 +145,7 @@ def build_xlsx(
     _check_sheets(extra_sheets)
     buffer = io.BytesIO()
     book = _Book(buffer)
-    book.write(prepared, extra_sheets)
+    book.write(prepared, extra_sheets, notes)
     return buffer.getvalue(), len(book.too_long)
 
 
@@ -228,7 +233,12 @@ class _Book:
         self.too_long: list[tuple[NumberedTable | None, str, int, int]] = []
         self._gap = 0  # The line of the first sheet for what is left out.
 
-    def write(self, prepared: Prepared, extra_sheets: Sequence[ExtraSheet]) -> None:
+    def write(
+        self,
+        prepared: Prepared,
+        extra_sheets: Sequence[ExtraSheet],
+        notes: Sequence[str],
+    ) -> None:
         marked: dict[int, list[Placed]] = {}
         for placed in prepared.findings:
             if placed.table is not None:
@@ -251,7 +261,7 @@ class _Book:
         as_read = self._book.add_worksheet(_AS_READ)
         for sheet, numbered in tables:
             self._table(sheet, numbered, marked.get(numbered.number, []))
-        self._index(index, prepared, marked)
+        self._index(index, prepared, marked, notes)
         self._findings(findings, prepared.findings)
         if corrections is not None:
             self._corrections(corrections, prepared)
@@ -416,9 +426,11 @@ class _Book:
         for column, width in enumerate(widths):
             sheet.set_column(column, column, width)
         lines = [1] * table.row_count
+        said_added: set[int] = set()
         for cell in table.cells:
             place = (cell.row, cell.column)
             read = numbered.read.get(place)
+            added = cell.row in numbered.added
             number = numbers.get(place)
             wide = sum(widths[cell.column : cell.column + cell.column_span])
             wrapped = not number and ("\n" in cell.text or len(cell.text) > wide - 1)
@@ -429,7 +441,7 @@ class _Book:
             style = _Style(
                 heading=cell.row < headings,
                 marked=place in comments,
-                corrected=read is not None,
+                corrected=read is not None or added,
                 number_format=number[1] if number else "",
                 text=not number and cell.text.startswith(_FORMULA_STARTS),
                 wrapped=wrapped,
@@ -438,13 +450,21 @@ class _Book:
             notes = comments.get(place, [])
             if more[place]:
                 notes = [*notes, f"{more[place]} more: see the Findings sheet."]
-            if read is not None:
+            if read == "":
+                notes = [*notes, "Typed by a person, where nothing was read."]
+            elif read is not None:
                 notes = [*notes, f"Corrected by a person. It was read as: {read}"]
+            elif added and cell.row not in said_added:
+                said_added.add(cell.row)
+                notes = [*notes, "Added by a person."]
             if notes:
-                self._comment(sheet, place, notes, corrected=read is not None)
+                self._comment(sheet, place, notes, corrected=read is not None or added)
             if number or place in signed:
                 as_read, now = (cell.text, "") if read is None else (read, cell.text)
                 note = _MARKED if place in signed else ""
+                if added:
+                    as_read, now = "", cell.text
+                    note = " ".join(filter(None, ("Added by a person.", note)))
                 self._as_read.append((numbered, *place, as_read, now, note))
         # A merged cell's rows have no height of their own, so it is set here.
         for row, needed in enumerate(lines):
@@ -567,8 +587,12 @@ class _Book:
         sheet: Worksheet,
         prepared: Prepared,
         marked: dict[int, list[Placed]],
+        said: Sequence[str],
     ) -> None:
-        top_lines = self._top_findings(sheet, prepared.findings)
+        self._about = None
+        for row, words in enumerate(said):
+            self._put(sheet, row, 0, words, self._plain_line(words))
+        top_lines = self._top_findings(sheet, prepared.findings, len(said))
         notes = [
             prepared.note(),
             "A cell's place in the document is its table's page and box, with the "
@@ -636,13 +660,14 @@ class _Book:
                 status += f"; {_texts_are(long)} too long for a cell: see Left out"
             self._put(sheet, row, _STATUS_COLUMN, status)
 
-    def _top_findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> int:
-        """At the top of the first sheet, what there is to look at, with links:
-        the number of lines written."""
+    def _top_findings(
+        self, sheet: Worksheet, findings: Sequence[Placed], row: int
+    ) -> int:
+        """At the top of the first sheet, from ``row``, what there is to look at,
+        with links: the row after the last written."""
         self._about = None
         marked = [placed for placed in findings if placed.marks]
         unjudged = len(findings) - len(marked)
-        row = 0
         if marked:
             count = "finding" if len(marked) == 1 else "findings"
             self._put(sheet, row, 0, f"{len(marked)} {count} to look at:")
@@ -669,6 +694,7 @@ class _Book:
         return row
 
     def _findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> None:
+        stands = any(placed.finding.status for placed in findings)
         self._rows(
             sheet,
             0,
@@ -684,8 +710,9 @@ class _Book:
                 "Reason",
                 "Found",
                 "Expected",
+                *(("Now",) if stands else ()),
             ),
-            (10, 20, 6, 12, 14, 10, 20, 10, 100, 14, 14),
+            (10, 20, 6, 12, 14, 10, 20, 10, 100, 14, 14, *((40,) if stands else ())),
         )
         for row, placed in enumerate(findings, start=1):
             finding = placed.finding
@@ -709,6 +736,7 @@ class _Book:
                     finding.reason,
                     finding.found,
                     finding.expected,
+                    *((finding.status,) if stands else ()),
                 ),
                 first=2,
             )
@@ -735,10 +763,18 @@ class _Book:
             correction = applied.correction
             numbered = applied.table
             self._about = numbered
+            if isinstance(correction, AddedRow):
+                column, said, now = None, "", " | ".join(correction.texts)
+                at = 0 if applied.applied else None
+            else:
+                column, said, now = correction.column, correction.read, correction.now
+                at = None if column is None else column - 1
             place = None
-            if numbered and numbered.table and correction.row and correction.column:
-                cell = numbered.table.at(correction.row - 1, correction.column - 1)
-                if cell is not None:
+            if numbered and numbered.table and applied.row and at is not None:
+                cell = numbered.table.at(applied.row - 1, at)
+                if isinstance(correction, AddedRow):
+                    place = (applied.row - 1, 0)
+                elif cell is not None:
                     place = (cell.row, cell.column)
             self._link(sheet, row, 0, numbered, place)
             self._list(
@@ -747,11 +783,11 @@ class _Book:
                 (
                     applied.page,
                     correction.element_id,
-                    correction.row,
-                    correction.column,
+                    applied.row,
+                    column,
                     applied.read,
-                    correction.read,
-                    correction.now,
+                    said,
+                    now,
                     correction.at,
                     applied.outcome,
                 ),
