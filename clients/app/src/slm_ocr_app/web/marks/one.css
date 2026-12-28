@@ -329,7 +329,8 @@
 
 .evidence {
   position: relative;
-  max-height: 46dvh;
+  /* In a low window, what was read below still has its place. */
+  max-height: min(46dvh, max(160px, 100dvh - 490px));
   overflow: auto;
   background: #fff;
   box-shadow: var(--paper);

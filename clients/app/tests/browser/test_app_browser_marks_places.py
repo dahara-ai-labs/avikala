@@ -473,3 +473,38 @@ def test_a_table_without_headings_is_spoken_of_without_column_names(
         expect(page.locator(".dock .where")).to_contain_text("column 5")
         assert "“" not in page.locator(".dock .where").inner_text()
     _clean(tab)
+
+
+@pytest.mark.parametrize("shape", _TABLES)
+def test_the_marked_row_is_in_the_panel_s_picture_whatever_the_width(
+    open_tab: Open, tmp_path: Path, shape: str
+) -> None:
+    box, size = _TABLES[shape]
+    element = _grid("p1-0", 6, 3, {}, headers=1, box=box)
+    place: dict[str, Any] = {"element": "p1-0", "block": 1, "rows": [4]}
+    samples = recording(
+        tmp_path,
+        [([element], [finding("f0", "doubtful", **place)])],
+        size=size,
+    )
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        page.keyboard.press("j")
+        expect(page.locator(".dock .peek .half.left img")).to_be_visible()
+        # The whole of the marked row's share, and the rows beside it where the
+        # panel has the room.
+        _until(
+            page,
+            """() => {
+          const half = document.querySelector(".dock .peek .half.left");
+          const crop = half.querySelector(".crop").getBoundingClientRect();
+          const held = half.getBoundingClientRect();
+          const line = crop.height / 6;
+          const top = crop.top + 3 * line;
+          return top >= held.top - 1 && top + line <= held.bottom + 1
+            && held.height >= 2.9 * line;
+        }""",
+        )
+    _clean(tab)

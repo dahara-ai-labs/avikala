@@ -1860,6 +1860,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         const holder = /** @type {HTMLElement} */ (image.parentElement?.parentElement);
         holder.style.removeProperty("height");
         holder.scrollTop = 0;
+        const crop = /** @type {HTMLElement} */ (image.parentElement);
+        crop.style.removeProperty("width");
+        crop.style.removeProperty("margin-inline");
         placeCrop(image, box, frame);
         want(image, chosen.page, width(frame.paper));
         if (row !== undefined && block?.kind === "table")
@@ -1877,8 +1880,6 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const crop = /** @type {HTMLElement | null} */ (holder?.querySelector(".crop"));
     const note = /** @type {HTMLElement | null} */ (node.querySelector(".peek-cut"));
     if (!peek || !holder || !crop || !note) return;
-    crop.style.removeProperty("width");
-    crop.style.removeProperty("margin-inline");
     if (peek.classList.contains("whole")) {
       const most = Number.parseFloat(getComputedStyle(holder).maxHeight);
       if (crop.offsetHeight > most) {
@@ -1895,12 +1896,20 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   function nearRow(image, row, rows) {
     const crop = /** @type {HTMLElement} */ (image.parentElement);
     const holder = /** @type {HTMLElement} */ (crop.parentElement);
-    const line = crop.offsetHeight / rows;
+    let line = crop.offsetHeight / rows;
     holder.style.removeProperty("height");
-    const most = holder.clientHeight;
-    if (!line || !most) return;
+    const most = Number.parseFloat(getComputedStyle(holder).maxHeight);
+    if (!line || !holder.clientHeight) return;
+    // A narrow table is enlarged so much that one row fills the picture: it is
+    // shown less large, so that the rows beside the marked one are there.
+    const needed = line * Math.min(rows, 3);
+    if (needed > most) {
+      crop.style.setProperty("width", `${(most / needed) * 100}%`);
+      crop.style.setProperty("margin-inline", "auto");
+      line *= most / needed;
+    }
     // As many whole rows as there is room for, the row in the middle of them.
-    const shown = Math.max(1, Math.floor(most / line));
+    const shown = Math.max(1, Math.floor(most / line + 0.01));
     holder.style.setProperty("height", `${Math.min(most, Math.ceil(shown * line))}px`);
     holder.scrollTop = Math.max(0, row - 1 - Math.floor((shown - 1) / 2)) * line;
   }
