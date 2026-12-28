@@ -47,6 +47,17 @@ def test_the_lines_of_a_figure_are_left_out_like_a_picture() -> None:
     assert materials.neutral_markdown(text) == ("Above.\n\nQ1\n\n[a part not read]\n")
 
 
+def test_the_line_of_print_that_was_not_read_is_left_to_its_comment() -> None:
+    text = (
+        "Above.\n\n<!-- element p1-2 failed -->\n\n"
+        "[Print p1-2 on page 1: not read]\n\nBelow.\n"
+    )
+
+    assert materials.neutral_markdown(text) == (
+        "Above.\n\n[a part not read]\n\nBelow.\n"
+    )
+
+
 def test_a_page_of_pictures_with_nothing_read_gives_nothing(tmp_path: Path) -> None:
     pdfs, parsed, run = tmp_path / "pdfs", tmp_path / "parsed", tmp_path / "run"
     _pdfs(pdfs)

@@ -42,7 +42,8 @@ BOTTOM: Box = (280, 740, 340, 780)
 
 def page(*written: Box, photograph: Box | None = None) -> bytes:
     """A page with a line of words at the top left of each box in ``written``,
-    and a photograph without lettering, a soft gradient, at ``photograph``."""
+    cut where the box ends so that no print lies outside, and a photograph
+    without lettering, a soft gradient, at ``photograph``."""
     image = Image.new("RGB", PAGE, "white")
     if photograph is not None:
         x0, y0, x1, y1 = (int(side) for side in photograph)
@@ -51,10 +52,11 @@ def page(*written: Box, photograph: Box | None = None) -> bytes:
         light = Image.new("L", gradient.size, 215)
         dark = Image.new("L", gradient.size, 90)
         image.paste(Image.composite(light, dark, gradient), (x0, y0))
-    draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(28)
-    for x0, y0, _, _ in written:
-        draw.text((x0 + 8, y0 + 8), "Total due: 42 EUR", font=font, fill="black")
+    for x0, y0, x1, y1 in written:
+        words = Image.new("L", (int(x1 - x0), int(y1 - y0)))
+        ImageDraw.Draw(words).text((8, 8), "Total due: 42 EUR", font=font, fill=255)
+        image.paste("black", (int(x0), int(y0)), words)
     out = BytesIO()
     image.save(out, format="PNG")
     return out.getvalue()
@@ -419,14 +421,16 @@ def types(parsed: ParseOutcome) -> list[tuple[str | None, ElementType]]:
 # it is no figure. The setting that sends every picture changes nothing of that.
 @pytest.mark.parametrize("read_pictures", [False, True])
 @pytest.mark.parametrize(
-    ("found", "expected"),
+    ("written", "found", "expected"),
     [
-        ([("image", THREE_QUARTERS)], [("image", ElementType.OTHER)]),
+        ([IN_PICTURE], [("image", THREE_QUARTERS)], [("image", ElementType.OTHER)]),
         (
+            [IN_PICTURE, BOTTOM],
             [("image", THREE_QUARTERS), ("number", BOTTOM)],
             [("image", ElementType.OTHER), ("number", ElementType.PAGE_NUMBER)],
         ),
         (
+            [TOP, IN_PICTURE, BOTTOM],
             [("header", TOP), ("image", THREE_QUARTERS), ("paragraph_title", BOTTOM)],
             [
                 ("header", ElementType.PAGE_HEADER),
@@ -438,12 +442,13 @@ def types(parsed: ParseOutcome) -> list[tuple[str | None, ElementType]]:
     ids=["alone", "beside-a-page-number", "beside-other-body"],
 )
 async def test_a_photographed_page_is_read_as_the_page_not_as_a_figure(
+    written: list[Box],
     found: list[tuple[str, Box]],
     expected: list[tuple[str, ElementType]],
     read_pictures: bool,
 ) -> None:
     parsed = await parse(
-        page(TOP, IN_PICTURE, BOTTOM),
+        page(*written),
         found,
         engine=Engine(PAGE_TEXT),
         read_pictures=read_pictures,
@@ -811,3 +816,25 @@ async def test_a_table_in_a_picture_that_is_not_sent_stays_a_table() -> None:
     assert types(parsed)[2] == ("table", ElementType.TABLE)
     assert engine.prompts == ["OCR:", "Table Recognition:"]
     assert parsed.report.pictures_not_read == 1
+
+
+async def test_print_in_the_part_a_picture_grew_by_is_not_called_unread() -> None:
+    # The picture grows down to hold the text box that sticks out of it, and so
+    # takes the word beside that box, which is in no region of its own.
+    taller: Box = (60, 450, 300, 650)
+    with Image.open(BytesIO(page(IN_PICTURE, LOWER_IN_PICTURE, taller))) as written:
+        image = written.copy()
+    ImageDraw.Draw(image).text(
+        (400, 624), "and more", font=ImageFont.load_default(22), fill="black"
+    )
+    data = BytesIO()
+    image.save(data, "PNG")
+
+    parsed = await parse(
+        data.getvalue(),
+        [("image", (30, 60, 570, 620)), ("text", taller)],
+        engine=Engine(PAGE_TEXT),
+    )
+
+    assert elements(parsed) == [("image", PAGE_TEXT)]
+    assert parsed.outcome is Outcome.SUCCEEDED

@@ -132,7 +132,9 @@ async def parse(
 
 
 def boxes_of(outcome: ParseOutcome) -> list[Box]:
-    """The elements' boxes in the pixels of the page."""
+    """The boxes of the regions' elements in the pixels of the page. The noise
+    that no region covers is marked as unread print, in an element with no
+    label, which is left out here."""
     assert outcome.result is not None
     width, height = SIZE
     return [
@@ -142,7 +144,9 @@ def boxes_of(outcome: ParseOutcome) -> list[Box]:
             round(x1 * width, 3),
             round(y1 * height, 3),
         )
-        for x0, y0, x1, y1 in (e.bounding_box for e in outcome.result.elements)
+        for x0, y0, x1, y1 in (
+            e.bounding_box for e in outcome.result.elements if e.layout_label
+        )
     ]
 
 

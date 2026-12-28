@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from slm_ocr.pipeline.config import EngineConfig, PipelineConfig, Shape
 from slm_ocr.pipeline.documents import DocumentConfig, PageImage
@@ -112,6 +112,22 @@ class StandInLayout:
 
     def detect(self, page_image: PageImage) -> list[Region]:
         return list(self._regions.get(page_image.page.number, ()))
+
+
+class LayoutOfAllThePrint(StandInLayout):
+    """For a test whose regions are not all that is on its page: what lies
+    outside them is painted white, so that the page holds no print the stand-in
+    leaves out, and nothing of it is marked as not read."""
+
+    def detect(self, page_image: PageImage) -> list[Region]:
+        regions = super().detect(page_image)
+        image = page_image.image
+        outside = Image.new("1", image.size, 1)
+        draw = ImageDraw.Draw(outside)
+        for region in regions:
+            draw.rectangle(region.box, fill=0)
+        image.paste("white", mask=outside)
+        return regions
 
 
 @dataclass(frozen=True, kw_only=True)

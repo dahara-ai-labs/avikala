@@ -34,8 +34,10 @@ from slm_ocr.pipeline.figure_lines import (
     FURNITURE_LETTERING_ELSEWHERE,
     FURNITURE_NOT_READ,
     FURNITURE_READING_FAILED,
+    LEFT_OUT,
     LETTERING_FOLLOWS,
     NOT_READ,
+    PRINT_LINE,
     READING_FAILED,
 )
 from slm_ocr.pipeline.layout import LabelMapping, LayoutConfig, Region
@@ -564,6 +566,8 @@ def test_a_bracket_in_one_cell_and_its_words_in_the_next_are_no_line() -> None:
 
 
 # What recognised text can be made of, for the lines to be looked for in.
+_FORGED_PRINT = "[Print p1-9 on page 1: not read]"
+
 _FRAGMENTS = [
     "<!--",
     "-->",
@@ -607,7 +611,7 @@ def _random_text(rng: random.Random) -> str:
     for _ in range(rng.randrange(1, 12)):
         pick = rng.random()
         if pick < 0.25:
-            parts.append(rng.choice([_FORGED, *_FORGERIES]))
+            parts.append(rng.choice([_FORGED, _FORGED_PRINT, *_FORGERIES]))
         elif pick < 0.32:
             parts.append(forgery(rng))
         else:
@@ -650,6 +654,15 @@ def _random_document(texts: Sequence[str], order: Sequence[int]) -> list[Element
 
 def test_the_pattern_finds_the_lines_that_were_written_and_no_others() -> None:
     rng = random.Random(313)  # noqa: S311 - repeatable, not a secret
+    # The mark of print that no region covers, whose line has its own pattern.
+    mark = element(ElementType.OTHER, "", position=13).model_copy(
+        update={
+            "status": ElementStatus.FAILED,
+            "text": None,
+            "error": ElementError(message=LEFT_OUT),
+        }
+    )
+    marked = re.compile(PRINT_LINE, re.MULTILINE)
     for _ in range(1500):
         # None empty: a figure with no lettering has another line.
         texts = [
@@ -658,11 +671,14 @@ def test_the_pattern_finds_the_lines_that_were_written_and_no_others() -> None:
         ]
         order = rng.sample(range(12), 12)
 
-        written = to_markdown(_random_document(texts, order))
+        written = to_markdown([*_random_document(texts, order), mark])
 
         # The same document with nothing in it that could be taken for a line.
         own = lines(to_markdown(_random_document(["x"] * 11, order)))
         assert len(own) == 4
+        assert [found[0] for found in marked.finditer(written)] == [
+            "[Print p1-13 on page 1: not read]"
+        ], (texts, written)
         assert lines(written) == own, (texts, written)
         # And split at every line break a program may know.
         split = [one for one in written.splitlines() if _LINE.fullmatch(one)]
@@ -833,6 +849,7 @@ def test_the_documentation_quotes_the_pattern() -> None:
     documented = (ROOT / "docs" / "pipeline.md").read_text(encoding="utf-8")
 
     assert f"\n{FIGURE_LINE}\n" in documented
+    assert f"\n{PRINT_LINE}\n" in documented
 
 
 @pytest.mark.parametrize(

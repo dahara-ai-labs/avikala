@@ -33,6 +33,24 @@ FURNITURE_READING_FAILED = (
     "content not read, in the header or footer, reading it failed"
 )
 
+# Print that no region covers, which the parse marks (#241): the messages of its
+# failed element, by which it is told apart, and the states of its line.
+LEFT_OUT = "print here is in no region that layout detection found: not read"
+LEFT_OUT_IN_SEVERAL = (
+    "print in several places of this page is in no region that layout detection "
+    "found: not read"
+)
+TOO_LITTLE_READ = (
+    "print here is in a region that scored under the threshold, and too little "
+    "was read in it to keep: not read"
+)
+_PRINT_STATES = {
+    LEFT_OUT: "not read",
+    TOO_LITTLE_READ: "not read",
+    LEFT_OUT_IN_SEVERAL: "not read, in several places",
+}
+_PRINT_KIND = "Print"
+
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
 _OTHER_KIND = "Figure"
@@ -57,8 +75,17 @@ FIGURE_LINE = (
 """What finds the lines, with ``re.MULTILINE``: the kind, the element's ID, the
 page and what the line says. The part in parentheses is for a link."""
 
+PRINT_LINE = (
+    rf"^\[{_PRINT_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): "
+    rf"({'|'.join(dict.fromkeys(_PRINT_STATES.values()))})\]$"
+)
+"""What finds the lines that say where print was not read, with
+``re.MULTILINE``: the element's ID, the page and what the line says."""
+
 # How a line opens, as a reader would see it.
-_OPENING = re.compile(rf"\[(?=(?:{_EVERY_KIND}) p[0-9]+-[0-9]+ on page [0-9])")
+_OPENING = re.compile(
+    rf"\[(?=(?:{_EVERY_KIND}|{_PRINT_KIND}) p[0-9]+-[0-9]+ on page [0-9])"
+)
 
 # The brackets that a reader takes for "[": it, the full-width one and the one
 # for upright text. A character reference can write any of them.
@@ -95,6 +122,15 @@ def figure_line(element: Element, state: str) -> str:
     """The line of the figure ``element`` that says ``state``."""
     kind = _KINDS.get(element.layout_label or "", _OTHER_KIND)
     return f"[{kind} {element.id} on page {element.page}: {state}]"
+
+
+def print_line(element: Element) -> str | None:
+    """The line that says where print was not read, if ``element`` is the mark
+    of that; ``None`` for any other."""
+    state = element.error and _PRINT_STATES.get(element.error.message)
+    if not state:
+        return None
+    return f"[{_PRINT_KIND} {element.id} on page {element.page}: {state}]"
 
 
 def defused(markdown: str) -> tuple[str, int]:

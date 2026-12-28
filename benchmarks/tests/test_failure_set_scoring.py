@@ -385,6 +385,15 @@ def test_markdown_marks_are_form() -> None:
     assert reading.items == [(1, ("one",)), (1, ("two", "three"))]
 
 
+def test_the_line_of_print_that_was_not_read_is_no_word_of_the_page() -> None:
+    reading = from_markdown(
+        "text\n\n<!-- element p1-2 failed -->\n\n"
+        "[Print p1-2 on page 1: not read, in several places]\n"
+    )
+
+    assert reading.in_order() == ["text"]
+
+
 def test_a_comment_that_is_not_a_mark_marks_nothing() -> None:
     assert from_markdown("<!-- page 2 -->\n\ntext\n").marks == []
 

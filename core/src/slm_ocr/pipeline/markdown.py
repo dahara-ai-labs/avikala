@@ -56,6 +56,7 @@ from slm_ocr.pipeline.figure_lines import (
     READING_FAILED,
     defused,
     figure_line,
+    print_line,
 )
 from slm_ocr.pipeline.normalisation import (
     SPACED_SPAN,
@@ -177,6 +178,10 @@ def write_markdown(elements: Iterable[Element]) -> Written:
             lookalikes += changed
             if element.type is ElementType.FIGURE:
                 block = _figure(element, block)
+            # A comment is not seen where the Markdown is rendered, and where no
+            # region was found nothing else shows that something is missing.
+            if line := print_line(element):
+                block = f"{block}\n\n{line}"
         if block:
             blocks.append(block)
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""

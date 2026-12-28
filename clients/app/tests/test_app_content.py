@@ -749,7 +749,8 @@ def test_a_page_that_failed_is_a_failed_part_and_not_a_page_read_whole(
     text_format = None if two_stage else TextFormat.MARKDOWN
     read = RecognisedText(text="Total due", attempts=1, text_format=text_format)
     empty = RecognisedText(text="", attempts=1, text_format=text_format)
-    region = Region(label="text", box=(40, 40, 560, 140), score=0.9, order=0)
+    # Over the words, which the page image has where its 200 DPI puts them.
+    region = Region(label="text", box=(40, 40, 1600, 400), score=0.9, order=0)
     pipeline = Pipeline(
         pipeline_config(shape=shape),
         layout=StandInLayout({1: [region]}) if two_stage else None,

@@ -95,6 +95,8 @@ def test_the_whole_page_is_a_region_without_a_label() -> None:
 def test_the_layout_thresholds_have_the_values_of_the_breakdown() -> None:
     assert LayoutConfig().model_dump() == {
         "score_threshold": 0.3,
+        "rescue": True,
+        "rescue_score": 0.1,
         "label_score_thresholds": {},
         "label_mappings": {
             label: {"element_type": element_type, "kind": kind}
