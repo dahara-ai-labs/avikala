@@ -13,7 +13,9 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from browser.conftest import Open, Tab
-from marks_support import finding, paragraph, recording
+from browser.viewer_support import assert_no_finding_of_axe, screenshots, shoot
+from marks_support import finding, paragraph, recording, table
+from opened_support import element, files, plain_pages
 from slm_ocr_app.shapes import CorrectionsFile
 from slm_ocr_app.sources.recording import SAMPLES
 from webapp_support import TOKEN, Running, running
@@ -320,3 +322,260 @@ def test_no_button_for_a_change_is_called_correct(
     expect(page.get_by_role("button", name="Change it")).to_be_visible()
     expect(page.get_by_role("button", name="Right as read")).to_be_visible()
     expect(page.get_by_role("button", name=re.compile(r"^Correct"))).to_have_count(0)
+
+
+def test_what_was_read_can_be_put_back(statement: tuple[Page, Running]) -> None:
+    page, app = statement
+    page.keyboard.press("j")
+    page.keyboard.press("e")
+    _field(page).fill("118.60")
+    page.keyboard.press("Enter")
+    _assert_saved(page, app, "118.60")
+    page.get_by_role("button", name="Put back what was read").click()
+    expect(_digit(page).locator(".was")).to_have_count(0)
+    expect(page.locator(".saving")).to_have_text("Saved")
+    assert _kept(app) == []
+
+
+def test_a_row_is_added_above_any_row_more_quietly(
+    statement: tuple[Page, Running],
+) -> None:
+    page, app = statement
+    page.keyboard.press("j")
+    page.get_by_role("button", name="Add a row above").click()
+    page.get_by_role("textbox", name="New row, Details").fill("Bank charge")
+    page.keyboard.press("Enter")
+    expect(page.locator(".texts tr.added")).to_contain_text("Bank charge")
+    expect(page.locator(".saving")).to_have_text("Saved")
+    (entry,) = _kept(app)
+    assert entry["row_added"]["before"] == 10
+    assert entry["now"] == ["", "Bank charge", "", "", ""]
+    # A row of nothing is no row.
+    page.keyboard.press("u")
+    page.keyboard.press("k")
+    page.keyboard.press("j")
+    page.get_by_role("button", name="Add a row above").click()
+    page.keyboard.press("Enter")
+    expect(page.locator(".texts tr.added")).to_have_count(0)
+    assert _kept(app) == []
+
+
+def test_a_cell_is_corrected_one_at_a_time(open_tab: Open, tmp_path: Path) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, rest="&view=one")
+        expect(page.locator(".stage h2")).to_have_text("Does not add up")
+        page.keyboard.press("e")
+        expect(_field(page)).to_be_focused()
+        _field(page).fill("118.60")
+        page.keyboard.press("Enter")
+        expect(page.locator(".stage h2")).to_have_text("Corrected")
+        expect(_digit(page, ".stage").locator(".now")).to_have_text("118.60")
+        expect(page.locator(".stage .done")).to_contain_text(_KEPT)
+        _assert_saved(page, app, "118.60")
+        page.keyboard.press("Enter")
+        expect(page.locator(".stage .walk .at")).to_have_text("2 of 4")
+        # The place and the change go along to the other view.
+        page.keyboard.press("k")
+        page.keyboard.press("v")
+        expect(_digit(page, ".texts").locator(".now")).to_have_text("118.60")
+    _clean(tab)
+
+
+def _written(folder: Path, elements: list[dict[str, Any]]) -> Path:
+    return recording(folder / "samples", [(elements, [])])
+
+
+def test_a_formula_is_corrected_in_its_source_form(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    formula = paragraph(
+        "p1-0", 0, type="formula", blocks=[{"kind": "formula", "latex": "x^2"}]
+    )
+    tab = open_tab()
+    samples = _written(tmp_path, [formula])
+    with running(samples=samples, folder=tmp_path / "kept") as app:
+        page = _open(tab, app, "written")
+        page.locator(".part").click()
+        page.get_by_role("button", name="Change it").click()
+        expect(_field(page)).to_have_value("x^2")
+        _field(page).fill("x^3")
+        _field(page).press("Enter")
+        part = page.locator(".part")
+        expect(part.locator("math")).to_be_attached()
+        expect(part.locator(".was")).to_have_text("x^2")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        (entry,) = _kept(app, "written")
+        assert (entry["read"], entry["now"]) == ("x^2", "x^3")
+    _clean(tab)
+
+
+def test_a_block_of_a_page_read_whole_is_corrected(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    whole = paragraph(
+        "p1-0",
+        0,
+        type="other",
+        box=[0, 0, 1, 1],
+        whole_page=True,
+        blocks=[
+            {"kind": "text", "runs": [{"text": "First part."}]},
+            {"kind": "text", "runs": [{"text": "Second prat."}]},
+        ],
+    )
+    whole.pop("label")
+    tab = open_tab()
+    samples = _written(tmp_path, [whole])
+    with running(samples=samples, folder=tmp_path / "kept") as app:
+        page = _open(tab, app, "written")
+        page.get_by_text("Second prat.").click()
+        page.get_by_role("button", name="Change it").click()
+        expect(_field(page)).to_have_value("Second prat.")
+        _field(page).fill("Second part.")
+        _field(page).press("Enter")
+        expect(page.locator(".block .now")).to_have_text("Second part.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        (entry,) = _kept(app, "written")
+        assert entry["place"] == {"element": "p1-0", "block": 2}
+    _clean(tab)
+
+
+def test_a_caption_is_corrected_and_can_be_removed(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    captioned = table("p1-0")
+    captioned["blocks"][0]["table"]["caption"] = "Sales in Mrach"
+    tab = open_tab()
+    samples = _written(tmp_path, [captioned])
+    with running(samples=samples, folder=tmp_path / "kept") as app:
+        page = _open(tab, app, "written")
+        caption = page.locator(".part caption")
+        caption.click()
+        page.get_by_role("button", name="Change it").click()
+        expect(_field(page)).to_have_value("Sales in Mrach")
+        _field(page).fill("Sales in March")
+        _field(page).press("Enter")
+        expect(caption.locator(".now")).to_have_text("Sales in March")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        (entry,) = _kept(app, "written")
+        assert entry["place"] == {"element": "p1-0", "block": 1}
+        caption.click()
+        page.get_by_role("button", name="Change it").click()
+        _field(page).fill("")
+        _field(page).press("Enter")
+        expect(caption.locator(".now")).to_have_text("empty")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        assert _kept(app, "written")[0]["now"] == ""
+    _clean(tab)
+
+
+def test_a_part_that_was_not_read_can_be_left_unread(
+    statement: tuple[Page, Running],
+) -> None:
+    page, app = statement
+    for _ in range(4):
+        page.keyboard.press("j")
+    expect(page.locator(".dock h2")).to_have_text("Not read")
+    page.get_by_role("button", name="Leave it unread").click()
+    expect(page.locator(".announcer")).to_contain_text("Kept as it was read.")
+    page.keyboard.press("k")
+    expect(page.locator(".dock h2")).to_have_text("Left unread")
+    expect(page.locator(".saving")).to_have_text("Saved")
+    assert _kept(app)[0]["looked_at"] is True
+
+
+def test_with_every_mark_answered_nothing_is_said_to_be_without_a_problem(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    samples = recording(
+        tmp_path / "samples",
+        [([paragraph("p1-0", 0)], [finding("f0", "doubtful", element="p1-0")])],
+    )
+    tab = open_tab()
+    with running(samples=samples, folder=tmp_path / "kept") as app:
+        page = _open(tab, app, "written")
+        page.keyboard.press("j")
+        page.keyboard.press("a")
+        page.keyboard.press("Escape")
+        expect(page.locator(".dock h2")).to_have_text("Every mark is dealt with")
+        expect(page.locator(".dock")).to_contain_text("1 left as read.")
+        assert "No problem found" not in page.locator("body").inner_text()
+    _clean(tab)
+
+
+def test_keys_that_change_do_nothing_with_letters_off(
+    statement: tuple[Page, Running],
+) -> None:
+    page, app = statement
+    page.keyboard.press("j")
+    page.keyboard.press("?")
+    page.get_by_role("checkbox", name="Use single letters and signs as keys").uncheck()
+    page.keyboard.press("Escape")
+    page.keyboard.press("e")
+    page.keyboard.press("a")
+    expect(_field(page)).to_have_count(0)
+    assert _kept(app) == []
+
+
+def test_a_document_read_again_is_said_and_nothing_is_saved_over_it(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    opened = files(tmp_path, plain_pages(1), [element(0, text="Rent for Mrach")])
+    tab = open_tab()
+    with running(opened=opened, folder=tmp_path / "kept") as app:
+        page = _open(tab, app, "opened")
+        page.locator(".part").click()
+        port = app.port
+    # The document is read again, and the app started on the new reading.
+    files(tmp_path, plain_pages(1), [element(0, text="Rent for April")])
+    with running(opened=opened, folder=tmp_path / "kept", at_port=port) as app:
+        page.get_by_role("button", name="Change it").click()
+        _field(page).fill("Rent for March")
+        _field(page).press("Enter")
+        expect(page.get_by_role("alert")).to_contain_text("another reading")
+        page.get_by_role("button", name="Load again").click()
+        expect(page.locator(".part")).to_contain_text("Rent for April")
+        assert _kept(app, "opened") == []
+
+
+@pytest.mark.parametrize("width", [1440, 1024, 390])
+@pytest.mark.parametrize(
+    "state", ["typing", "corrected", "row", "row-added", "left", "one-typing"]
+)
+def test_a_state_of_correcting_shows_as_designed(
+    open_tab: Open, browser_name: str, tmp_path: Path, state: str, width: int
+) -> None:
+    height = {1440: 900, 1024: 768, 390: 844}[width]
+    tab = open_tab(width=width, height=height)
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, rest="&view=one" if state == "one-typing" else "")
+        expect(page.locator(".part").first).to_be_attached()
+        if state != "one-typing":
+            page.keyboard.press("j")
+        if state in ("row", "row-added"):
+            page.keyboard.press("j")
+            page.get_by_role("button", name="Add the missing row").click()
+            if state == "row-added":
+                _fill_row(page, _LOST)
+        elif state == "left":
+            page.keyboard.press("a")
+            page.keyboard.press("k")
+        else:
+            page.keyboard.press("e")
+            expect(_field(page)).to_be_visible()
+            if state == "corrected":
+                _field(page).fill("118.60")
+                page.keyboard.press("Enter")
+                expect(page.locator(".saving")).to_have_text("Saved")
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)  # pyright: ignore[reportArgumentType]
+            page.evaluate("document.fonts.ready")
+            page.wait_for_timeout(250)
+            assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
+            shoot(
+                tab,
+                screenshots(browser_name, f"correcting-{state}-{theme}-{width}"),
+            )
+            assert_no_finding_of_axe(tab)
+    _clean(tab)
