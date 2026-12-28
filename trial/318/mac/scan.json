@@ -1,0 +1,16 @@
+{
+ "status": 3,
+ "markdown": "## A scanned page\n\n<!-- element p1-2 failed -->\n",
+ "elements": [
+  [
+   "section_heading",
+   "A scanned page",
+   "succeeded"
+  ],
+  [
+   "paragraph",
+   null,
+   "failed"
+  ]
+ ]
+}

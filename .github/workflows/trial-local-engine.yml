@@ -1,0 +1,134 @@
+# A trial on its own branch, not to be merged: whether the local engine works on
+# Windows and Linux. It prints pass or fail, seconds and memory on the
+# repository's own made pages, which it compares with what a Mac read.
+
+name: trial-local-engine
+
+on:
+  push:
+    branches: [trial/local-engine-platforms]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-local-engine
+  cancel-in-progress: true
+
+env:
+  ORT_DISABLE_TELEMETRY: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  # The wheels of this commit, installed as a person would have them: the real
+  # engine and recogniser, set up and used.
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, ubuntu-24.04-arm, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          save-cache: false
+
+      - name: Build the wheels and install them
+        run: |
+          uv build --wheel --package avikala --out-dir "$RUNNER_TEMP/dist"
+          uv build --wheel --package avikala-app --out-dir "$RUNNER_TEMP/dist"
+          uv venv --python 3.12 "$RUNNER_TEMP/venv"
+          python="$RUNNER_TEMP/venv/bin/python"
+          [ -f "$python" ] || python="$RUNNER_TEMP/venv/Scripts/python.exe"
+          uv pip install --python "$python" "$RUNNER_TEMP"/dist/*.whl "xlsxwriter==3.3.7" "psutil==7.1.3"
+          echo "PYTHON=$python" >> "$GITHUB_ENV"
+
+      - name: avikala setup
+        run: |
+          cd "$RUNNER_TEMP"
+          if "$(dirname "$PYTHON")/avikala" setup --yes > setup.log 2>&1; then
+            echo "PASS  setup"
+          else
+            echo "FAIL  setup"
+            sed "s|$HOME|~|g" setup.log | tail -30
+            exit 1
+          fi
+          grep -E "^  [^ ]+  [0-9.]+ [kMG]?B" setup.log || true
+
+      - name: Read the pages
+        run: cd "$RUNNER_TEMP" && "$PYTHON" "$GITHUB_WORKSPACE/trial/318/run.py" read "$RUNNER_TEMP/read"
+
+      - name: Compare with the Mac's reading
+        if: ${{ !cancelled() }}
+        run: cd "$RUNNER_TEMP" && "$PYTHON" "$GITHUB_WORKSPACE/trial/318/run.py" compare "$RUNNER_TEMP/read" "$GITHUB_WORKSPACE/trial/318/mac"
+
+      - name: avikala app, started and stopped
+        if: ${{ !cancelled() }}
+        run: cd "$RUNNER_TEMP" && "$PYTHON" "$GITHUB_WORKSPACE/trial/318/run.py" app
+
+      - name: Kill what reads, and look for the engine
+        if: ${{ !cancelled() }}
+        run: cd "$RUNNER_TEMP" && "$PYTHON" "$GITHUB_WORKSPACE/trial/318/run.py" killed
+
+  # The local engine's tests, with a stand-in engine, on the two systems that
+  # they have not run on. Without coverage, which one system cannot fill.
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          save-cache: false
+
+      - name: Install the locked environment
+        run: uv sync --locked
+
+      - name: Fetch the layout model
+        run: uv run --locked avikala models fetch > /dev/null
+
+      - name: The local engine's tests
+        run: >-
+          uv run --locked pytest --no-cov -q
+          core/tests/test_local_platforms.py
+          core/tests/test_local_engine.py
+          core/tests/test_local_setup.py
+          core/tests/test_local_parse.py
+          core/tests/test_pipeline_models.py
+
+      - name: What else asks what computer this is
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: >-
+          uv run --locked pytest --no-cov -q
+          core/tests/test_pipeline_cli.py
+          core/tests/test_parse_command.py
+          clients/app/tests/test_app_state.py
+          clients/app/tests/test_app_local_engine.py
+          clients/app/tests/test_app_cli.py
+          clients/app/tests/test_app_settings.py
+          clients/mcp/tests/test_local.py
+          clients/mcp/tests/test_local_engine_reading.py
+          scripts/tests/test_readme_commands.py
+          docs/assets/tests
