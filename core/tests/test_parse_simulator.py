@@ -209,7 +209,10 @@ def test_a_parse_whose_every_request_fails_exits_1_with_no_result(
     simulator: Simulator,
 ) -> None:
     # 502 and not 503, which says the engine is draining: the client then holds
-    # the last attempt until 30 s after the first (`RetryPolicy.drain`).
+    # the last attempt until 30 s after the first (`RetryPolicy.drain`), and
+    # each of these waited that out. Milestone 3's acceptance lines name 503,
+    # which is still tested at the client: sent by the simulator in
+    # test_engine_simulator.py, and the drain's wait in test_engine_client.py.
     run = slm_ocr_parse(
         *engine_options(simulator.url),
         *arguments,

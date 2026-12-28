@@ -1173,6 +1173,34 @@ def test_each_shard_runs_the_tests_as_the_job_did() -> None:
         assert tests["env"][f"SLM_OCR_REQUIRE_{required}"] == "1"
 
 
+def test_the_python_job_runs_every_step_of_check_python() -> None:
+    """The job runs the recipe's steps itself, shared out among shards, so a
+    step that the recipe gains and the job does not would run locally and never
+    in CI."""
+    just = shutil.which("just")
+    if just is None:
+        pytest.skip("needs just")
+    dumped = subprocess.run(  # noqa: S603 - just, on this repository's justfile
+        [just, "--dump", "--dump-format", "json"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+    ).stdout
+    recipe = json.loads(dumped)["recipes"]["check-python"]
+    # Lines of its own would run in no step.
+    assert recipe["body"] == []
+    # A step that runs only sometimes, as on a cache that missed, does not count.
+    always = (None, "matrix.shard == 'rest'")
+    commands = [
+        step.get("run", "").split()
+        for step in _jobs()["python"]["steps"]
+        if step.get("if") in always
+    ]
+    run = {name for words in commands if words[:1] == ["just"] for name in words[1:]}
+    assert {dependency["recipe"] for dependency in recipe["dependencies"]} <= run
+
+
 def test_the_shards_coverage_is_reported_together() -> None:
     jobs = _jobs()
     tests = [s for s in jobs["python"]["steps"] if s.get("run") == "just test-python"]
