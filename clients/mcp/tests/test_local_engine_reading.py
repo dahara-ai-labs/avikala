@@ -231,15 +231,22 @@ def test_a_document_that_cannot_be_read_is_refused_with_the_reason(
     assert texts(result)[0].startswith("The document could not be read: ")
 
 
-def test_an_engine_that_cannot_start_is_reported(
-    workspace: Path, local: Local, monkeypatch: pytest.MonkeyPatch
+def test_an_engine_that_cannot_start_is_reported_with_no_path(
+    workspace: Path,
+    local: Local,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setenv("STANDIN_MODE", "exit")
 
     [result] = parsed(workspace, local).results
 
     assert result.is_error
-    assert texts(result)[0].startswith("The local engine could not be started: ")
+    [text] = texts(result)
+    assert text.startswith("The local engine could not be started")
+    assert str(local.directory) not in text
+    # The log says where the engine wrote why.
+    assert str(local.directory) in caplog.text
 
 
 def test_a_pipeline_that_cannot_be_made_leaves_no_engine(
@@ -259,7 +266,8 @@ def test_a_pipeline_that_cannot_be_made_leaves_no_engine(
     ).results
 
     assert result.is_error
-    assert texts(result)[0].startswith("The local engine could not be started: ")
+    assert texts(result)[0].startswith("The local engine could not be started")
+    assert str(tmp_path) not in texts(result)[0]
     assert_ended(pid_file)
 
 
@@ -279,6 +287,7 @@ def test_an_engine_that_dies_is_reported_and_the_next_call_starts_another(
             first = await client.call_tool("parse_document", ARGUMENTS)
             assert first.is_error
             assert "The local engine stopped while it read" in texts(first)[0]
+            assert str(local.directory) not in texts(first)[0]
             died.append(int(pid_file.read_text()))
             monkeypatch.setenv("STANDIN_MODE", "")
             second = await client.call_tool("parse_document", ARGUMENTS)
@@ -289,6 +298,33 @@ def test_an_engine_that_dies_is_reported_and_the_next_call_starts_another(
     assert int(pid_file.read_text()) != died[0]
     # What the engine that died wrote is kept.
     assert list(local.directory.glob("engine-*.log"))
+    assert_ended(pid_file)
+
+
+def test_a_cancelled_call_stops_the_reading_and_leaves_no_engine_behind(
+    workspace: Path,
+    local: Local,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The engine never answers a page.
+    monkeypatch.setenv("STANDIN_MODE", "slow")
+
+    async def run() -> None:
+        settings = load_settings(local_environment(str(workspace)))
+        opener = partial(open_engine_reader, local, stand_in_layout(""))
+        async with Client(build_server(settings, open_reader=opener)) as client:
+            with anyio.move_on_after(5) as given_up:
+                await client.call_tool("parse_document", ARGUMENTS)
+            assert given_up.cancelled_caught
+            # The engine is kept for the next call, whose turn comes at once.
+            assert alive(int(pid_file.read_text()))
+
+    began = time.monotonic()
+    anyio.run(run)
+
+    # The stand-in holds a request for a minute, which the server did not wait for.
+    assert time.monotonic() - began < 40
     assert_ended(pid_file)
 
 

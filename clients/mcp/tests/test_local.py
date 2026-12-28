@@ -147,6 +147,19 @@ def test_the_reader_is_closed_when_the_server_ends(workspace: Path) -> None:
     assert readers.open == 0
 
 
+def test_a_file_outside_the_workspace_is_refused_and_no_reader_is_opened(
+    workspace: Path,
+) -> None:
+    readers = Readers()
+    env = local_environment(str(workspace))
+
+    [answer] = call(env, {"file_path": "../outside.pdf"}, open_reader=readers).results
+
+    assert answer.is_error
+    assert texts(answer) == ["../outside.pdf is outside the workspace"]
+    assert readers.opened == []
+
+
 def test_calls_wait_their_turn(workspace: Path) -> None:
     readers = Readers(delay=0.1)
 

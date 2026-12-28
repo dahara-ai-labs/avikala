@@ -47,10 +47,13 @@ class EngineReader:
             self._running.failed = True  # Keep what the engine wrote.
         if self.stopped():
             self._running.failed = True
+            _log.warning(
+                "the local engine stopped; what it wrote is in %s", self._running.log
+            )
             raise NotReadError(
                 "The local engine stopped while it read the document, for want of "
-                "memory or another reason it has written to "
-                f"{self._running.log}. Call again to start a new one."
+                "memory or another reason that its log gives, which the server's "
+                "log names. Call again to start a new one."
             )
         if outcome.result is None:
             error = outcome.error
@@ -130,5 +133,10 @@ def open_engine_reader(
             context.__exit__(type(error), error, error.__traceback__)
             raise
     except (LocalEngineError, models.ModelError, OSError) as error:
-        raise NotReadError(f"The local engine could not be started: {error}") from None
+        # Its message names files of this computer: for the log, not the answer.
+        _log.warning("%s", error)
+        raise NotReadError(
+            "The local engine could not be started, for want of memory or another "
+            "reason that the server's log gives."
+        ) from None
     return EngineReader(context, running, pipeline)
