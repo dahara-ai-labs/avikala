@@ -21,7 +21,7 @@ from jsonschema import Draft202012Validator
 
 from avikala.pipeline.markdown import to_markdown
 from avikala.pipeline.table_grid import read_table
-from avikala.result import Element, Result, TextFormat
+from avikala.result import Element, TextFormat
 from avikala_app.files import (
     Asked,
     Taken,
@@ -468,20 +468,18 @@ def test_a_reading_that_ended_early_names_what_it_lacks_in_every_file(
 ) -> None:
     found = _partial(tmp_path)
 
-    result = valid(
-        file_of(found, "json", as_read=False), _SCHEMAS / "result.v1.schema.json"
-    )
-    Result.model_validate_json(file_of(found, "json", as_read=False))
-    assert [
-        (one["id"], one["status"], one.get("error", {}).get("message", ""))
-        for one in result["elements"]
-    ] == [
-        ("p1-1", "succeeded", ""),
-        ("p2-1", "succeeded", ""),
-        ("p2-2", "failed", "not read: the reading ended before this part was read"),
-        ("p3-0", "failed", "not read: the reading ended before this page was read"),
+    # The JSON is the file as it was read, to the byte: what was not read is
+    # said on the screen, in the file's name and in the other files.
+    data = file_of(found, "json", as_read=False)
+    assert data == Path(found.asked.result).read_bytes()
+    result = valid(data, _SCHEMAS / "result.v1.schema.json")
+    assert [one["id"] for one in result["elements"]] == ["p1-1", "p2-1"]
+    assert [(one.id, one.status.value) for one in found.result.elements] == [
+        ("p1-1", "succeeded"),
+        ("p2-1", "succeeded"),
+        ("p2-2", "failed"),
+        ("p3-0", "failed"),
     ]
-    assert "<!-- element p3-0 failed -->" in result["markdown"]
     said = [
         "Page 3 was not read.",
         "Page 2 was read only in part.",

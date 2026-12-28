@@ -152,9 +152,7 @@ def completed(result: Result, gaps: Gaps) -> Result:
     for page in pages:
         for element in sorted(page, key=_position):
             elements.append(element.model_copy(update={"reading_order": len(elements)}))
-    return result.model_copy(
-        update={"elements": tuple(elements), "markdown": to_markdown(elements)}
-    )
+    return result.model_copy(update={"elements": tuple(elements)})
 
 
 def _position(element: Element) -> int:
@@ -196,7 +194,7 @@ class Taken:
     result: Result
     """With what was not read standing in it as failed."""
     content: bytes
-    """The JSON of it."""
+    """The JSON of it: the file as it was read, byte for byte."""
 
     @cached_property
     def pages(self) -> list[Page]:
@@ -253,11 +251,7 @@ def taken(asked: Asked) -> Taken | None:
     if hashlib.sha256(data).hexdigest() != asked.sha256:
         return None
     read = Result.model_validate_json(data)
-    result = completed(read, asked.gaps)
-    content = (
-        data if result is read else (result.model_dump_json(indent=1) + "\n").encode()
-    )
-    return Taken(asked, result, content)
+    return Taken(asked, completed(read, asked.gaps), data)
 
 
 # --- What a file says of itself ---
@@ -463,6 +457,13 @@ def _paragraph(text: str) -> str:
     return to_markdown([element]).rstrip("\n")
 
 
+def _written(element: Element) -> str:
+    """One element as core's Markdown writer gives it. All the Markdown of a
+    file's elements comes through here: where the writer comes to say something
+    of a finding, the findings are handed to it here."""
+    return to_markdown([element]).rstrip("\n")
+
+
 def markdown(taken: Taken, *, as_read: bool) -> bytes:
     """The text of every page, in reading order, under what the file says of
     itself. A part that was not read is said in its place."""
@@ -473,7 +474,7 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
     ]
     blocks: list[str] = []
     for element in shown_elements(ordered):
-        written = to_markdown([element]).rstrip("\n")
+        written = _written(element)
         if element.status is ElementStatus.FAILED and "\n[" not in written:
             written = f"{written}\n\n*{_said_of(element)}*".lstrip()
         if written:

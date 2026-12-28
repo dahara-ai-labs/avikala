@@ -26,14 +26,7 @@ import json
 import logging
 import re
 import sys
-from collections.abc import (
-    Awaitable,
-    Callable,
-    Iterable,
-    Iterator,
-    Mapping,
-    Sequence,
-)
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -638,7 +631,7 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
     )
 
 
-def identified(made: Iterable[tuple[str, Found]]) -> list[Finding]:
+def identified(made: Sequence[tuple[str, Found]]) -> list[Finding]:
     """Each as the app keeps a finding, with its ID, of a check by its ID."""
     findings: list[Finding] = []
     seen: dict[str, int] = {}
@@ -803,10 +796,14 @@ class Checker:
                     why=answer.could_not_run,
                 )
             )
-        findings = identified(
-            (check_id, found)
-            for _, check_id, found in sorted(made, key=lambda one: one[0])
-        )
+        findings: list[Finding] = []
+        seen: dict[str, int] = {}
+        for _, check_id, found in sorted(made, key=lambda one: one[0]):
+            identifier = _identity(check_id, found)
+            seen[identifier] = seen.get(identifier, 0) + 1
+            if seen[identifier] > 1:  # The same thing found twice over.
+                identifier = f"{identifier}-{seen[identifier]}"
+            findings.append(_finding(identifier, check_id, found))
         return Marked(findings, states)
 
     async def _here(self, check: Check, subject: Subject) -> Answer:

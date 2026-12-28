@@ -349,3 +349,67 @@ def test_unsaved_changes_are_named_in_the_files() -> None:
     assert said in markdown
     assert said in [line["text"] for line in found["changed"]]
     assert saved_as(fixes) == "delivery-note-4471 (saved changes only) corrections.json"
+
+
+def _ref(row: int, column: int) -> str:
+    return f"{chr(ord('A') + column - 1)}{row}"
+
+
+def _as_shown(value: str | float | None, text: str) -> bool:
+    """Whether a cell of a workbook holds what the screen shows: the text, or the
+    number that it is."""
+    if isinstance(value, float):
+        return float(text.replace(",", "")) == value
+    return (value or "") == text
+
+
+@pytest.mark.parametrize("sample", _SAMPLES)
+def test_the_workbook_of_a_sample_has_its_tables_as_the_screen_shows_them(
+    sample: str,
+) -> None:
+    pages = sorted((SAMPLES / sample / "pages").glob("*.json"))
+    tables = [
+        block["table"]
+        for path in pages
+        for one in json.loads(path.read_text("utf-8"))["elements"]
+        for block in one["blocks"]
+        if block["kind"] == "table"
+    ]
+    with running() as app:
+        workbook = read_xlsx(download(app, sample, "xlsx").body)
+
+    assert tables
+    assert [name for name in workbook if name.startswith("Table ")] == [
+        f"Table {number}" for number in range(1, len(tables) + 1)
+    ]
+    for number, table in enumerate(tables, 1):
+        sheet = workbook[f"Table {number}"].from_row(6)
+        values = sheet.rows()
+        assert len(values) == table["rows"]
+        assert max(len(row) for row in values) == table["columns"]
+        for cell in table["cells"]:
+            ref = _ref(cell["row"], cell["column"])
+            assert _as_shown(sheet.value(ref), cell["text"]), (number, ref, cell)
+        assert sheet.merged == {
+            f"{_ref(cell['row'], cell['column'])}:"
+            + _ref(
+                cell["row"] + cell.get("row_span", 1) - 1,
+                cell["column"] + cell.get("column_span", 1) - 1,
+            )
+            for cell in table["cells"]
+            if "row_span" in cell or "column_span" in cell
+        }
+
+
+def test_a_document_with_no_result_has_nothing_to_check_and_nothing_to_take(
+    tmp_path: Path,
+) -> None:
+    shutil.copytree(SAMPLES / "delivery", tmp_path / "bare")
+    (tmp_path / "bare" / "result.json").unlink()
+    with running(samples=tmp_path) as app:
+        statuses = [
+            app.call("/api/documents/bare/corrections/checked").status,
+            app.call("/api/documents/bare/downloads").status,
+        ]
+
+    assert statuses == [204, 404]
