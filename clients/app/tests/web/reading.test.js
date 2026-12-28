@@ -337,3 +337,23 @@ test("where pictures go is said of the engine of this start", () => {
     went: null,
   });
 });
+
+test("a reading under way says where it goes, whichever app runs it", () => {
+  const read = (sent_to) =>
+    document("reading", ["reading", "waiting"], {
+      source: "library",
+      findings: { failed: 0 },
+      ...(sent_to ? { sent_to } : {}),
+    });
+
+  // Another app on the folder reads it, with an engine elsewhere, or with one here.
+  assert.deepEqual(sentWords(read("other.example:1"), HERE), {
+    goes: "other.example:1",
+    went: null,
+  });
+  assert.deepEqual(sentWords(read("other.example:1"), THERE), {
+    goes: "other.example:1",
+    went: null,
+  });
+  assert.deepEqual(sentWords(read(undefined), THERE), { goes: null, went: null });
+});

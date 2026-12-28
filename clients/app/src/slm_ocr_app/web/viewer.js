@@ -23,7 +23,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
-/** @typedef {import("./state.js").Engine} EngineShape */
+/** @typedef {import("./state.js").EngineAt} EngineAt */
 
 /**
  * @typedef {object} Frame One page's places on the screen.
@@ -124,7 +124,7 @@ export function openViewer({ container, id, key, send, noKey }) {
   let jumped;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
-  /** @type {EngineShape | undefined} The engine of this start of the app. */
+  /** @type {EngineAt | undefined} The engine of this start of the app. */
   let engine;
   let ribbonAsked = false;
   /** @type {IntersectionObserver[]} */
@@ -275,14 +275,15 @@ export function openViewer({ container, id, key, send, noKey }) {
       return;
     }
     // Where pictures go is said before anything can be pressed that sends one.
+    // The engine itself is not asked: looking at a document starts no machine.
     if (!engine) {
-      const state = await ask(key, send, "/api/state");
+      const where = await ask(key, send, "/api/engine");
       if (leaving.signal.aborted) return;
-      if (state.kind !== "ok") {
+      if (where.kind !== "ok") {
         again = setTimeout(load, LOOK_AGAIN);
         return;
       }
-      engine = /** @type {{ engine: EngineShape }} */ (state.value).engine;
+      engine = /** @type {EngineAt} */ (where.value);
     }
     shown = found.value;
     document.title = `${shown.name}, page beside text`;
@@ -429,7 +430,7 @@ export function openViewer({ container, id, key, send, noKey }) {
   }
 
   async function look() {
-    const found = await ask(key, send, "/api/state");
+    const found = await ask(key, send, "/api/engine");
     looking = undefined;
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return sayLost("no_key");
@@ -874,9 +875,17 @@ export function openViewer({ container, id, key, send, noKey }) {
 
   // --- The text ---
 
+  // A write to where a pane is scrolled, even one that moves nothing, ends a
+  // scroll that the person's hand began and that is still gliding. So a pane is
+  // written to, as things are drawn, only where something is to move.
+
   /** Put the text of a page at the top of its pane. @param {Frame} frame */
   function toTop(frame) {
-    one(".texts").scrollTop = frame.text.offsetTop - 8;
+    const pane = one(".texts");
+    // As far as it goes: near the end of the document it cannot be at the top.
+    const most = pane.scrollHeight - pane.clientHeight;
+    const top = Math.max(0, Math.min(most, frame.text.offsetTop - 8));
+    if (Math.abs(pane.scrollTop - top) >= 1) pane.scrollTop = top;
   }
 
   /**
@@ -900,7 +909,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     // is after it, had filled.
     if (jumped) toTop(jumped);
     else if (anchor?.isConnected) {
-      pane.scrollTop += anchor.getBoundingClientRect().top - was;
+      const moved = anchor.getBoundingClientRect().top - was;
+      if (Math.abs(moved) >= 0.5) pane.scrollTop += moved;
     }
   }
 
@@ -1080,7 +1090,8 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** Mark, among the small pages, the one that is on the screen. */
   function markShown() {
     const number = pageShown();
-    if (number !== front) {
+    const turned = number !== front;
+    if (turned) {
       front = number;
       pictures.reorder();
     }
@@ -1093,7 +1104,9 @@ export function openViewer({ container, id, key, send, noKey }) {
     const out =
       offsetTop < strip.scrollTop ||
       offsetTop + offsetHeight > strip.scrollTop + strip.clientHeight;
-    if (out) strip.scrollTop = offsetTop - strip.clientHeight / 2;
+    // Brought into sight as the page on the screen changes, and not otherwise:
+    // the person may be looking further along the strip.
+    if (turned && out) strip.scrollTop = offsetTop - strip.clientHeight / 2;
   }
 
   /** @param {number} number */

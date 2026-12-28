@@ -174,6 +174,8 @@ class Kept:
         self.seen = -1
         """Of one that another app is reading: how much of its journal was read."""
         self.why_stopped: StoppedBy = "app"
+        self.ending = False
+        """Whether the reading has told how it ended, and is only being closed."""
         self.settled = asyncio.Event()
         """Set while no reading of it runs."""
         self.settled.set()
@@ -639,7 +641,9 @@ class Library:
     async def _settled(self, document: Kept) -> None:
         """A reading that has just ended still holds the document for a moment,
         until its process is gone."""
-        if document.claim is not None and document.state not in _LIVE:
+        if document.claim is not None and (
+            document.ending or document.state not in _LIVE
+        ):
             await document.settled.wait()
 
     def _restore(self, document: Kept) -> None:
@@ -825,6 +829,7 @@ class Library:
             raise
         document.claim = claim
         document.elsewhere = False
+        document.ending = False
         document.settled.clear()
         document.show(document.blank_account())
         document.before = before
@@ -856,8 +861,11 @@ class Library:
             self._ended_early(document, why)
             return
         if self._current is not None and self._current[0] is document:
-            document.why_stopped = why
-            self._current[1].cancel()
+            # One that has said how it ended has ended: it is waited for, so that
+            # what was finished, or failed, is not then said to be stopped.
+            if not document.ending and document.state in _LIVE:
+                document.why_stopped = why
+                self._current[1].cancel()
             await document.settled.wait()
 
     def _ended_early(self, document: Kept, why: StoppedBy) -> None:
@@ -969,6 +977,8 @@ class Library:
                         raise DocumentProcessError("crashed", "it ended too soon")
                     told = reading.TOLD.validate_json(frame)
                     page = account.apply(told)
+                    if isinstance(told, reading.Finished | reading.Failed):
+                        document.ending = True
                     match told:
                         case reading.Finished():
                             await self._finished(document, told)
@@ -1028,16 +1038,7 @@ class Library:
         data = told.result.model_dump_json().encode()
         hashed = f"sha256:{hashlib.sha256(data).hexdigest()}"
         report = told.report.model_dump_json().encode()
-        writing = asyncio.create_task(
-            asyncio.to_thread(self._write_result, document.key, hashed, data, report)
-        )
-        try:
-            await asyncio.shield(writing)
-        except asyncio.CancelledError:
-            # The thread is not stopped by this. What cancels a reading may be
-            # about to remove its folder, so nothing may still be written then.
-            await _to_the_end(writing)
-            raise
+        await asyncio.to_thread(self._write_result, document.key, hashed, data, report)
         journal = document.about.journal
         account = document.account
         assert account is not None  # noqa: S101
@@ -1183,15 +1184,6 @@ class Library:
             self.keep.remove(key)
         finally:
             claim.release()
-
-
-async def _to_the_end(task: asyncio.Task[None]) -> None:
-    """Wait for ``task``, however often the waiting is cancelled."""
-    while not task.done():
-        with contextlib.suppress(asyncio.CancelledError):
-            await asyncio.wait({task})
-    if not task.cancelled():
-        task.exception()  # It is looked at: the reading is being given up.
 
 
 def _process_words(error: DocumentProcessError) -> str:

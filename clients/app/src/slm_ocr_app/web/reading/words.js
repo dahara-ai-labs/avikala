@@ -33,19 +33,22 @@ export function progress({ pages }) {
 }
 
 /**
- * Where pictures of a document's parts go, by the engine of this start of the app,
- * and where they went, by the reading that sent them.
+ * Where pictures of a document's parts go, by the reading that is under way or the
+ * engine of this start of the app, and where they went, by a reading that ended.
  *
  * @param {DocumentShape} document
  * @param {{ host: string, on_this_computer: boolean } | undefined} engine
  */
 export function sentWords(document, engine) {
   const { state, source, sent_to: stored } = document;
-  // Whether it is being read, or there is a button that would read it.
+  // While it is read, or waits to be, it is as the app that reads it kept it,
+  // which may be another app on the folder, with another engine.
+  if (live(state)) return { goes: stored ?? null, went: null };
+  // Whether there is a button that would read it.
   const readable =
     source === "library" && (state !== "finished" || document.findings.failed > 0);
   const goes = readable && engine && !engine.on_this_computer ? engine.host : null;
-  const went = stored && stored !== goes && !live(state) ? stored : null;
+  const went = stored && stored !== goes ? stored : null;
   return { goes, went };
 }
 

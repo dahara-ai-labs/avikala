@@ -356,3 +356,63 @@ def test_the_wait_for_the_engine_is_no_step_of_its_own(tmp_path: Path) -> None:
 
     assert meanwhile == "reading"
     assert found["state"] == "finished"
+
+
+@pytest.mark.parametrize("end", ["finish", "fail"])
+@pytest.mark.parametrize("by", ["stop", "the app's end"])
+def test_a_reading_that_has_just_ended_is_not_said_to_be_stopped(
+    by: str, end: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process that read it is still being ended."""
+    close = TellingProcess.close
+
+    async def slow(process: TellingProcess) -> None:
+        await asyncio.sleep(1)
+        await close(process)
+
+    monkeypatch.setattr(TellingProcess, "close", slow)
+    last: dict[str, object] = (
+        {"finish": True} if end == "finish" else {"fail": "no_memory"}
+    )
+    content = scripted([{"open": True}, *a_page(1), last])
+    ended = "finished" if end == "finish" else "failed"
+    folder = tmp_path / "kept"
+
+    with running(folder=folder, command=_COMMAND) as app:
+        id_ = taken(app, content)
+        read(app, id_)
+        if by == "stop":
+            assert post(app, f"/api/documents/{id_}/stop").status == 200
+            assert document(app, id_)["state"] == ended
+    with running(folder=folder, command=_COMMAND) as app:
+        found = document(app, id_)
+
+    assert found["state"] == ended
+    assert "stopped_by" not in found
+
+
+def test_a_stop_while_the_result_is_written_leaves_it_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writing, go = threading.Event(), threading.Event()
+    write = Library._write_result  # pyright: ignore[reportPrivateUsage]
+
+    def held(*args: object) -> None:
+        writing.set()
+        go.wait(30)
+        write(*args)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(Library, "_write_result", held)
+    with running(folder=tmp_path / "kept", command=_COMMAND) as app:
+        id_ = taken(app, _ONE_PAGE)
+        assert writing.wait(60)
+        later = threading.Timer(1, go.set)
+        later.start()
+        status = post(app, f"/api/documents/{id_}/stop").status
+        go.set()
+        later.join()
+        found = read(app, id_)
+
+    assert status == 200
+    assert found["state"] == "finished"
+    assert "stopped_by" not in found

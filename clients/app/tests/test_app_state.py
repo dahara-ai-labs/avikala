@@ -193,3 +193,19 @@ def test_only_a_loopback_engine_is_on_this_computer(
 
     assert address.host == host
     assert address.on_this_computer is here
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"], ids=["here", "elsewhere"])  # noqa: S104
+def test_where_the_engine_is_can_be_asked_without_asking_it(host: str) -> None:
+    with listening(200) as engine:
+        address = EngineAddress(f"http://{host}:{engine.port}", named=True)
+        with running(address) as app:
+            answer = app.call("/api/engine")
+            refused = app.call("/api/engine", token=None)
+
+    assert json.loads(answer.body) == {
+        "host": f"{host}:{engine.port}",
+        "on_this_computer": host == "127.0.0.1",
+    }
+    assert refused.status == 401
+    assert engine.asked == []

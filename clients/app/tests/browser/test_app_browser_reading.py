@@ -34,8 +34,9 @@ from document_support import (
     text_pages,
 )
 from engine_support import standin_engine
+from library_support import read, taken
 from slm_ocr_app.engine import EngineAddress
-from webapp_support import TOKEN, Running, running
+from webapp_support import TOKEN, Running, listening, running
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 STATEMENT = (SAMPLES / "statement/document.pdf").read_bytes()
@@ -910,3 +911,98 @@ def test_the_list_stays_while_the_app_does_not_answer(
 
         expect(page.get_by_text("The app does not answer.")).to_have_count(0)
         expect(kept).to_contain_text("1 place needs a look")
+
+
+def test_opening_a_document_or_a_sample_asks_an_engine_elsewhere_nothing(
+    open_tab: Open,
+) -> None:
+    with listening(200) as engine:
+        # Not a loopback address, and yet nothing leaves this computer.
+        address = EngineAddress(f"http://0.0.0.0:{engine.port}", named=True)
+        with running(address, command=_COMMAND) as app:
+            content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+            kept = taken(app, content)
+            read(app, kept)
+            assert engine.asked == []
+            for document in ("statement", kept):
+                tab = open_tab()
+                tab.page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
+                expect(tab.page.locator(".part").first).to_be_visible()
+                assert tab.errors == []
+            # What a part that was not read can be sent to is still named.
+            expect(tab.page.locator(".name h1")).to_be_visible()
+
+    assert engine.asked == []
+
+
+# Counts the writes to where an element is scrolled to, and what each would move.
+_WRITES = """
+window.__writes = [];
+const place = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+Object.defineProperty(Element.prototype, "scrollTop", {
+  configurable: true,
+  get: place.get,
+  set(to) {
+    window.__writes.push([this.classList[1] ?? this.classList[0],
+      to - place.get.call(this)]);
+    place.set.call(this, to);
+  },
+});
+"""
+
+
+def test_nothing_is_scrolled_as_text_arrives_below_what_is_looked_at(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """A write to where a pane is scrolled, even one that moves nothing, ends a
+    scroll that the person's hand began and that is still gliding."""
+    gate = tmp_path / "go"
+    tab = open_tab(height=500)
+    tab.context.add_init_script(_WRITES)
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        first, second = steps_of(1), steps_of(2)
+        step(gate, *range(first[0], first[1] + 1))
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        # The person looks at the end of the first page, the second below it.
+        page.mouse.move(1000, 200)
+        page.mouse.wheel(0, 1)
+        page.evaluate(
+            """() => {
+              const next = document.querySelector('.page[data-page="2"]');
+              document.querySelector('.texts').scrollTop = next.offsetTop - 250;
+            }"""
+        )
+        page.evaluate(_AT_REST)
+        page.evaluate("window.__writes.length = 0")
+
+        step(gate, *range(second[0], second[1] + 1))
+        expect(dock_heading(page)).to_have_text("Reading page 3 of 3")
+        expect(page.locator('.page[data-page="2"] .part').first).to_be_attached()
+        page.evaluate(_AT_REST)
+
+        writes = page.evaluate("window.__writes")
+    assert [one for one in writes if one[0] in ("texts", "strip")] == []
+
+
+def test_the_strip_stays_where_the_person_scrolled_it(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab(height=500)
+    with app_with() as app:
+        page = home(tab, app)
+        steps = [{"open": True}, {"gate": str(tmp_path / "never")}]
+        drop(page, ("long.pdf", scripted(steps, text_pages(30))))
+        expect(page.locator(".thumb")).to_have_count(30)
+        page.evaluate("document.querySelector('.strip').scrollTop = 600")
+        page.evaluate(_AT_REST)
+        before = page.evaluate("document.querySelector('.strip').scrollTop")
+
+        # The pages move under it, and the one on the screen is still the first.
+        page.evaluate("document.querySelector('.pages').scrollTop = 8")
+        page.evaluate(_AT_REST)
+
+        assert before > 0
+        assert page.evaluate("document.querySelector('.strip').scrollTop") == before

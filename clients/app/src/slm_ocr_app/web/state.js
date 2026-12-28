@@ -2,6 +2,14 @@
 // so that it can be tested by itself.
 
 /**
+ * `GET /api/engine`: where the engine is, said without asking it.
+ *
+ * @typedef {object} EngineAt
+ * @property {string} host
+ * @property {boolean} on_this_computer
+ */
+
+/**
  * `GET /api/state`, as `slm_ocr_app.shapes.State` writes it. A field that does not
  * apply is absent.
  *

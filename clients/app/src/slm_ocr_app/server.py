@@ -20,7 +20,7 @@ from slm_ocr_app import engine as engines
 from slm_ocr_app.guards import AnswerHeaders, Guard
 from slm_ocr_app.keep import Keep
 from slm_ocr_app.pictures import Pictures
-from slm_ocr_app.shapes import Engine, Limits, State
+from slm_ocr_app.shapes import Engine, EngineAt, Limits, State
 from slm_ocr_app.sources import Source
 from slm_ocr_app.sources.library import Library
 from slm_ocr_app.sources.library import Limits as ReadLimits
@@ -165,6 +165,12 @@ def create_app(
         )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
 
+    async def where(request: Request) -> Response:
+        # Said from what the app was started with: nothing is asked of an engine
+        # as a document is looked at.
+        found = EngineAt(host=engine.host, on_this_computer=engine.on_this_computer)
+        return JSONResponse(found.model_dump(mode="json"))
+
     async def page(request: Request) -> Response:
         # The path the guard decided on, not one read out of the URL again.
         found = files.get(request.scope["path"])
@@ -175,6 +181,7 @@ def create_app(
 
     routes = [
         Route("/api/state", state),
+        Route("/api/engine", where),
         *documents.routes(sources, library),
         Route("/{path:path}", page),
     ]

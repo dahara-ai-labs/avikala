@@ -164,6 +164,7 @@ Between the browser and the local server; internal, versioned with the package, 
 | Call | What it is for |
 |---|---|
 | `GET /api/state` | The version, the limits, whether the engine answers and whether it is on this computer |
+| `GET /api/engine` | Where the engine is and whether that is this computer, said without asking it: what a document that is looked at needs |
 | `GET /api/documents` | The documents kept here, with their state |
 | `POST /api/documents` | Take a document, as the request's body; its name in a header |
 | `GET /api/documents/{id}?since={revision}` | State, pages with their sizes and states, the count of findings by kind, and which pages changed |

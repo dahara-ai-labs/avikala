@@ -47,6 +47,13 @@ class Limits(Shape):
     result_bytes: int
 
 
+class EngineAt(Shape):
+    """``GET /api/engine``: where the engine is, said without asking it."""
+
+    host: str
+    on_this_computer: bool
+
+
 class Engine(Shape):
     state: Literal["ready", "starting", "not_answering", "none"]
     """``starting``: it answers that it cannot read yet, as while it loads."""
