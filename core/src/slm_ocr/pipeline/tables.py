@@ -10,7 +10,6 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Decimal
 from enum import StrEnum
 
 from slm_ocr.pipeline.numbers import (
@@ -118,95 +117,27 @@ def heading_rows(table: Table) -> int:
     return next(with_values, 0)
 
 
-_YEARS = range(1900, 2100)
-_SCALE_NUMBERS = (1_000, 1_000_000)
-
-
-def number_heading_rows(table: Table) -> int:
-    """The rows to take for header rows in a table that marks none, because they
-    head its columns with numbers: the first row if it looks like a heading and
-    holds a number, and then 2 if the second names only units or scales, else 1.
-    0 if the table marks its header rows or its first row is no such heading."""
+def years_head_amounts(table: Table) -> bool:
+    """Whether the first row of a table that marks no header can be read as its
+    heading: what stands after its first column is plain years, and every figure
+    below a year is written with two decimals."""
     if table.header_rows:
-        return 0
-    first, second = (
-        [c for c in table.cells if c.row == row and c.column > 0] for row in (0, 1)
+        return False
+    top = [
+        cell
+        for cell in table.cells
+        if cell.row == 0 and cell.column > 0 and not is_blank(cell.text)
+    ]
+    columns = {at for c in top for at in range(c.column, c.column + c.column_span)}
+    below = (
+        read_number(c.text if c.figure is None else c.figure)
+        for c in table.cells
+        if c.row > 0 and c.column in columns
     )
-    numbers = any(_number_in(_unmarked(cell)) is not None for cell in first)
-    if not (numbers and _looks_like_heading(first)):
-        return 0
-    written = [c.text for c in second if not is_blank(c.text)]
-    return 2 if written and all(map(_is_unit, written)) else 1
-
-
-def _is_unit(text: str) -> bool:
-    """Whether ``text`` states only a currency, a scale or ``%``."""
-    number = read_number(text)
-    if number is not None:  # ``1,000 EUR``.
-        read = number.grouped if isinstance(number, Ambiguous) else number
-        return bool(read.currency) and read.value in _SCALE_NUMBERS
-    rest = _MONEY_OR_SCALE.sub("", text.lower())
-    return not rest.strip(" .,'\u2019()[]/-")
-
-
-def _unmarked(cell: Cell) -> str:
-    """The text of ``cell`` without what is raised, lowered or struck."""
-    if not cell.parts:
-        return cell.text
-    plain = (p.text for p in cell.parts if p.position is None and not p.struck)
-    return "".join(plain).strip()
-
-
-def _number_in(text: str) -> Number | None:
-    """``text`` as a number, its mark before three digits read as parting
-    thousands."""
-    read = read_number(text)
-    return read.grouped if isinstance(read, Ambiguous) else read
-
-
-def _looks_like_heading(cells: list[Cell]) -> bool:
-    """Whether ``cells``, those of a row after the first column, hold only what
-    heads a column: words, dates, years in order, column numbers rising by one,
-    or a scale such as ``1,000 EUR``. A row with an amount never does."""
-    columns: list[int] = []
-    years: list[Decimal] = []
-    scales: list[str] = []
-    for cell in cells:
-        text = _unmarked(cell)
-        number = _number_in(text)
-        if number is None:
-            if _SCALED.search(text) or any(map(_states_an_amount, text.split())):
-                return False
-            continue
-        plain = not (number.percent or number.marker or number.places)
-        bare = plain and not number.currency
-        digits = text.strip("*()[] ")
-        if bare and isinstance(read_number(text), Number) and number.value in _YEARS:
-            years.append(number.value)
-            continue
-        if plain and number.value in _SCALE_NUMBERS:
-            # Without a currency it is a scale only where it is said twice.
-            if not number.currency:
-                scales.append(text)
-        elif bare and digits.isdigit() and len(digits) < 3:
-            columns.append(int(digits))
-        else:
-            return False
-    if scales and not (len(scales) > 1 and len(set(scales)) == 1):
-        return False
-    # A head runs its years one way, and may run them again for a second group.
-    order = list(dict.fromkeys(years))
-    if order not in (sorted(order), sorted(order, reverse=True)):
-        return False
-    rising = list(range(columns[0], columns[0] + len(columns))) if columns else []
-    return not columns or (len(columns) > 1 and columns == rising)
-
-
-def _states_an_amount(word: str) -> bool:
     return (
-        _AMOUNT.search(word) is not None
-        and read_number(word) is not None
-        and not is_year(word)
+        bool(top)
+        and all(is_year(cell.text) for cell in top)
+        and all(n is None or (isinstance(n, Number) and n.places == 2) for n in below)
     )
 
 
@@ -360,9 +291,6 @@ _SCALE = re.compile(
     )
 )
 _SHORT = {"k": 1_000, "t": 1_000, "m": 1_000_000, "b": 1_000_000_000}
-
-
-_MONEY_OR_SCALE = re.compile(rf"{_SCALE.pattern}|{_MONEY}|\bin\b|000|%")
 
 
 def _scale_of(word: str) -> int:

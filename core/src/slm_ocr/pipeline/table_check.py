@@ -47,10 +47,10 @@ from slm_ocr.pipeline.tables import (
     decimal_marks,
     heading_rows,
     is_year,
-    number_heading_rows,
     states_amount,
     tables_of,
     unproven,
+    years_head_amounts,
 )
 from slm_ocr.result import Result
 
@@ -314,14 +314,11 @@ def check_result(result: Result) -> Report:
 
 def check_table(table: Table) -> TableChecked:
     """Check one table."""
-    # Rows that head the columns with numbers, such as years, are read as the
-    # header rows that the table does not mark.
-    rows = number_heading_rows(table)
-    reading, totals = _judged_table(_with_header_rows(table, rows) if rows else table)
-    if rows:
-        # A row of units below the first holds no value either way.
-        counted = _with_empty_row(table, 1) if rows > 1 else table
-        totals = _unless_counted(totals, _judged_table(counted)[1])
+    # Years that head amounts are read as the header row that is not marked.
+    years = years_head_amounts(table)
+    reading, totals = _judged_table(_with_header_row(table) if years else table)
+    if years:
+        totals = _unless_counted(totals, _judged_table(table)[1])
     findings = [*_shape(reading), *_two_numbers(reading)]
     findings += (
         _does_not_add_up(total)
@@ -339,23 +336,17 @@ def _judged_table(table: Table) -> tuple["_Reading", list[TableTotal]]:
     return reading, [*_row_totals(reading), *_column_totals(reading)]
 
 
-def _with_header_rows(table: Table, rows: int) -> Table:
-    cells = (replace(c, header=True) if c.row < rows else c for c in table.cells)
-    return replace(table, cells=tuple(cells), header_rows=rows)
-
-
-def _with_empty_row(table: Table, row: int) -> Table:
-    cells = (replace(c, text="", parts=()) if c.row == row else c for c in table.cells)
-    return replace(table, cells=tuple(cells))
+def _with_header_row(table: Table) -> Table:
+    cells = (replace(c, header=True) if c.row == 0 else c for c in table.cells)
+    return replace(table, cells=tuple(cells), header_rows=1)
 
 
 def _unless_counted(
     totals: list[TableTotal], counted: list[TableTotal]
 ) -> list[TableTotal]:
-    """``totals``, judged with the top rows taken for headings, but where the rows
-    may hold values after all: a total that holds with them counted holds, and
-    one that does not add up is not said to where, counted, it cannot be judged
-    for rounding, raised digits or a value that is not read."""
+    """``totals``, judged with the first row for the heading, but where it may
+    hold a value after all: a total that does not add up stands only if, with the
+    row counted, it neither holds nor differs by rounding alone."""
     others = {(t.sums, t.row, t.column): t for t in counted}
 
     def judged(total: TableTotal) -> TableTotal:
@@ -365,31 +356,18 @@ def _unless_counted(
         if other.answer is Answer.HOLDS:
             return other
         finding = total.answer is Answer.DOES_NOT_HOLD
-        doubt = other.why in _MAY_BE_A_VALUE or _nearly_adds(other)
-        return other if finding and doubt else total
+        return other if finding and _nearly_adds(other) else total
 
     return [judged(total) for total in totals]
 
 
-# What, said of a total with the top rows counted, leaves it open.
-_MAY_BE_A_VALUE = frozenset({Why.RAISED_DIGITS, Why.UNREADABLE})
-
-
 def _nearly_adds(total: TableTotal) -> bool:
-    """Whether what was added is the total, or differs from it only as figures do
-    that are each rounded to the places it is printed to."""
-    return (
-        total.sum is not None
-        and total.stated is not None
-        and _but_for_rounding(
-            Decimal(total.sum), Decimal(total.stated), len(total.added)
-        )
-    )
-
-
-def _but_for_rounding(total: Decimal, stated: Decimal, added: int) -> bool:
+    """Whether what was added differs from the total only as figures do that are
+    each rounded to the places it is printed to."""
+    stated = Decimal(total.stated or 0)
     unit = Decimal(1).scaleb(int(stated.as_tuple().exponent))
-    return abs(total - stated) <= added * unit / 2
+    rounding = len(total.added) * unit / 2
+    return total.sum is not None and abs(Decimal(total.sum) - stated) <= rounding
 
 
 def _does_not_add_up(total: TableTotal) -> TableFinding:

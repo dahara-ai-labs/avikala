@@ -44,7 +44,7 @@ A total is checked only where the table states one: a row labelled, or a column 
 
 - the values or the total are percentages, in several currencies, marked `CR` or `DR`, or written to different numbers of places;
 - a value cannot be read as a number;
-- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and a first row that is not [read as its heading](#tables-that-mark-no-heading) holds, in that column, a bare number with a raised digit, which may be a value;
+- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and the row taken for one holds, in that column, a bare number with a raised digit, which may be a value;
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;
@@ -56,13 +56,11 @@ A total at the top holds if the rows below add up to it, and is otherwise not ju
 
 The words are a list in a few languages and cannot be complete, which is why the last three rules look at the numbers alone.
 
-### Tables that mark no heading
+### A heading of years that is not marked
 
-Some recognisers mark no header rows; PaddleOCR-VL is one. In such a table the **first row** is read as a header row where it holds a number and **looks like a heading**: every cell after the first column is words, a date, a year, a column number rising by one (`1`, `2`, `3`, also in brackets), or a scale such as `1,000 EUR`, with years that run one way. A row with any other amount never does. The second row is taken with it only if it names nothing but units or scales (`£000`, `€`, `%`). The first column may hold anything.
+Some recognisers mark no header rows; PaddleOCR-VL is one. In such a table the first row is read as the header row where what stands after its first column is **plain years**, and **every figure below them has two decimals**. The table is then checked as if the row were marked, but a total still holds if it does with the years counted, and is not reported if, counted, it differs only by rounding.
 
-The table is then checked as if those rows were marked, with one guard: the total is also read with them counted. It **holds** if it does that way, and it is not reported if, that way, it differs only by rounding or cannot be judged for raised digits or a value that is not read.
-
-**What it misses**, and reads as before, with the rows counted: short years (`23 | 22`), store or account numbers, class limits (`100`, `500`, `1,000`), a single column number, and a heading of numbers that does not stand in the first row, as under a title or a row of names. Nor is a total reported under **years with a note** (`2023` and a raised `1`), since the figure may be a value with a note, or under column numbers in brackets (`(2)`), which may be amounts taken away. A column number or a year equal to the fault makes a wrong total hold. **And the other way:** a first row of values that all look like years or column numbers is read as a heading, and a wrong total below it is reported with a sum that leaves that row out.
+**Nothing else of an unmarked heading is recognised**, and such a table is read with its first row of numbers among the values: column numbers, scales such as `1,000 EUR`, whole amounts under years, years with a note, and years below the first row, as under a title. A total of such a table is mostly left unjudged, and can be reported on a sound table where the printed total is rounded. **And the other way:** a first row of values that look like years, in a table whose other figures have two decimals, is read as a heading. A sound total can then be reported, where counted it could not be judged for another reason.
 
 ### Numbers
 
