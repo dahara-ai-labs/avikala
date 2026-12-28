@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 # Set to 1, as CI does, to fail rather than skip when the weights are absent.
-REQUIRE_LAYOUT_MODEL_VARIABLE = "SLM_OCR_REQUIRE_LAYOUT_MODEL"
+REQUIRE_LAYOUT_MODEL_VARIABLE = "AVIKALA_REQUIRE_LAYOUT_MODEL"
 
 # The variables by which ONNX Runtime knows a CI run, and sends nothing whatever
 # else it is told.

@@ -7,11 +7,11 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
-from slm_ocr_worker.config import Config, load_config
-from slm_ocr_worker.store import Entry, JobStore
+from avikala_worker.config import Config, load_config
+from avikala_worker.store import Entry, JobStore
 
-STREAM = "slm-ocr:jobs"
-DEAD = "slm-ocr:jobs:dead"
+STREAM = "avikala:jobs"
+DEAD = "avikala:jobs:dead"
 CREATED = "2026-01-01T10:00:00.000Z"
 # The test's own connection to the server, which answers in text. redis-py leaves
 # the types of many of its commands unannotated.
@@ -20,9 +20,9 @@ Server = Any
 MAXMEMORY = "512mb"
 
 PIPELINE = {
-    "SLM_OCR_ENGINE_URL": "http://127.0.0.1:18000",
-    "SLM_OCR_MODEL": "test/recogniser",
-    "SLM_OCR_PROFILE": "glm-ocr",
+    "AVIKALA_ENGINE_URL": "http://127.0.0.1:18000",
+    "AVIKALA_MODEL": "test/recogniser",
+    "AVIKALA_PROFILE": "glm-ocr",
 }
 
 
@@ -42,15 +42,15 @@ def run[T](config: Config, scenario: Callable[[JobStore], Awaitable[T]]) -> T:
 
 
 def record(job_id: str) -> str:
-    return f"slm-ocr:job:{job_id}"
+    return f"avikala:job:{job_id}"
 
 
 def document(job_id: str) -> str:
-    return f"slm-ocr:job:{job_id}:document"
+    return f"avikala:job:{job_id}:document"
 
 
 def result(job_id: str) -> str:
-    return f"slm-ocr:job:{job_id}:result"
+    return f"avikala:job:{job_id}:result"
 
 
 def submit(valkey: Server, job_id: str = "job-1") -> None:

@@ -3,7 +3,7 @@
 # draws a candidate text as a picture; the model itself runs in llama.cpp.
 
 [project]
-name = "slm-ocr-env-jev"
+name = "avikala-env-jev"
 version = "0.0.0"
 description = "MiniCPM-OCR Jev's candidate renderer and scorer, isolated."
 requires-python = "==3.12.*"

@@ -20,7 +20,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       nodeSelector:
-        slm-ocr.dev/pool: cpu
+        avikala.dev/pool: cpu
       # So that the server can finish writing on SIGTERM.
       terminationGracePeriodSeconds: 60
       securityContext:

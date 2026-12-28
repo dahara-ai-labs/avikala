@@ -15,16 +15,15 @@ import pytest
 from PIL import Image
 from pydantic import BaseModel
 
-from simulator_support import MODEL, Simulator
-from slm_ocr.engine import EngineClient, RetryPolicy, Timeouts
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
-from slm_ocr.pipeline.profiles import (
+from avikala.engine import EngineClient, RetryPolicy, Timeouts
+from avikala.pipeline.documents import open_document
+from avikala.pipeline.engine_recogniser import EngineRecogniser
+from avikala.pipeline.profiles import (
     RecogniserProfile,
     load_profile,
     parse_profile,
 )
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.recognition import (
     RecognisedText,
     Recogniser,
     Recognition,
@@ -33,7 +32,8 @@ from slm_ocr.pipeline.recognition import (
     RegionRef,
     crop_region,
 )
-from slm_ocr.result import ElementType, TextFormat
+from avikala.result import ElementType, TextFormat
+from simulator_support import MODEL, Simulator
 
 pytestmark = pytest.mark.anyio
 

@@ -1,8 +1,8 @@
 {
-  "uid": "slm-ocr-api",
-  "title": "slm-ocr / API",
+  "uid": "avikala-api",
+  "title": "Avikala / API",
   "tags": [
-    "slm-ocr"
+    "avikala"
   ],
   "schemaVersion": 41,
   "editable": false,
@@ -31,8 +31,8 @@
         "definition": "label_values(up, namespace)",
         "query": "label_values(up, namespace)",
         "current": {
-          "text": "slm-ocr",
-          "value": "slm-ocr"
+          "text": "avikala",
+          "value": "avikala"
         },
         "refresh": 2
       },
@@ -77,7 +77,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (operation, status) (rate(slm_ocr_api_request_seconds_count{namespace=\"$namespace\"}[$__rate_interval]))",
+          "expr": "sum by (operation, status) (rate(avikala_api_request_seconds_count{namespace=\"$namespace\"}[$__rate_interval]))",
           "legendFormat": "{{operation}} {{status}}",
           "refId": "A"
         }
@@ -110,7 +110,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (operation, le) (rate(slm_ocr_api_request_seconds_bucket{namespace=\"$namespace\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (operation, le) (rate(avikala_api_request_seconds_bucket{namespace=\"$namespace\"}[$__rate_interval])))",
           "legendFormat": "{{operation}}",
           "refId": "A"
         }
@@ -143,7 +143,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (reason) (rate(slm_ocr_api_submissions_refused_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "expr": "sum by (reason) (rate(avikala_api_submissions_refused_total{namespace=\"$namespace\"}[$__rate_interval]))",
           "legendFormat": "{{reason}}",
           "refId": "A"
         }
@@ -176,7 +176,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(slm_ocr_api_check_seconds_bucket{namespace=\"$namespace\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(avikala_api_check_seconds_bucket{namespace=\"$namespace\"}[$__rate_interval])))",
           "legendFormat": "check",
           "refId": "A"
         }
@@ -209,7 +209,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(slm_ocr_api_submissions_in_progress{namespace=\"$namespace\"})",
+          "expr": "sum(avikala_api_submissions_in_progress{namespace=\"$namespace\"})",
           "legendFormat": "submissions",
           "refId": "A"
         },
@@ -218,7 +218,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(slm_ocr_api_checks_in_progress{namespace=\"$namespace\"})",
+          "expr": "sum(avikala_api_checks_in_progress{namespace=\"$namespace\"})",
           "legendFormat": "checks",
           "refId": "B"
         }
@@ -251,7 +251,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(slm_ocr_api_job_store_used_memory_bytes{namespace=\"$namespace\"})",
+          "expr": "max(avikala_api_job_store_used_memory_bytes{namespace=\"$namespace\"})",
           "legendFormat": "used",
           "refId": "A"
         },
@@ -260,7 +260,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(slm_ocr_api_job_store_max_memory_bytes{namespace=\"$namespace\"})",
+          "expr": "max(avikala_api_job_store_max_memory_bytes{namespace=\"$namespace\"})",
           "legendFormat": "maxmemory",
           "refId": "B"
         },
@@ -269,7 +269,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "$high_water * max(slm_ocr_api_job_store_max_memory_bytes{namespace=\"$namespace\"})",
+          "expr": "$high_water * max(avikala_api_job_store_max_memory_bytes{namespace=\"$namespace\"})",
           "legendFormat": "high water",
           "refId": "C"
         }
@@ -302,7 +302,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (kind) (rate(slm_ocr_api_job_store_errors_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "expr": "sum by (kind) (rate(avikala_api_job_store_errors_total{namespace=\"$namespace\"}[$__rate_interval]))",
           "legendFormat": "{{kind}}",
           "refId": "A"
         },
@@ -311,7 +311,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "min(slm_ocr_api_job_store_up{namespace=\"$namespace\"})",
+          "expr": "min(avikala_api_job_store_up{namespace=\"$namespace\"})",
           "legendFormat": "up",
           "refId": "B"
         }

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_bench.blind import METHOD, draw
-from slm_ocr_bench.datasets import load_manifest
+from avikala_bench.blind import METHOD, draw
+from avikala_bench.datasets import load_manifest
 
 _MADE_UP = {
     name: [f"{name}/{number:03}.pdf" for number in range(size)]

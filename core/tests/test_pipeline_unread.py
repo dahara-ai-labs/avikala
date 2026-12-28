@@ -14,25 +14,25 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 from PIL import Image, ImageDraw, ImageFont
 
+from avikala.engine import EngineClient
+from avikala.pipeline.config import Shape
+from avikala.pipeline.documents import ErrorCode, open_document
+from avikala.pipeline.engine_recogniser import EngineRecogniser
+from avikala.pipeline.layout import Region
+from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
+from avikala.pipeline.profiles import load_profile
+from avikala.pipeline.recognition import (
+    RecognisedText,
+    RegionRef,
+    crop_region,
+)
+from avikala.result import ElementStatus, ElementType
 from pipeline_support import (
     ScriptedRecogniser,
     StandInLayout,
     completion,
     pipeline_config,
 )
-from slm_ocr.engine import EngineClient
-from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.documents import ErrorCode, open_document
-from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
-from slm_ocr.pipeline.layout import Region
-from slm_ocr.pipeline.parsing import Outcome, ParseOutcome, Pipeline
-from slm_ocr.pipeline.profiles import load_profile
-from slm_ocr.pipeline.recognition import (
-    RecognisedText,
-    RegionRef,
-    crop_region,
-)
-from slm_ocr.result import ElementStatus, ElementType
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA: Validator = Draft202012Validator(

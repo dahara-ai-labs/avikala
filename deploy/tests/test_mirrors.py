@@ -5,7 +5,7 @@ import tomllib
 
 import pytest
 
-from slm_kube import registries
+from avikala_kube import registries
 
 
 def test_every_registry_but_the_mirrored_ones_has_a_stand_in_too() -> None:
@@ -19,7 +19,7 @@ def test_a_node_asks_a_local_registry_and_has_nothing_to_fall_back_to(
     directory: str,
 ) -> None:
     hosts = tomllib.loads(registries.node_hosts()[directory])
-    assert hosts["server"].startswith("http://slm-ocr-registry-")
+    assert hosts["server"].startswith("http://avikala-registry-")
     assert list(hosts["host"]) == [hosts["server"]]
 
 

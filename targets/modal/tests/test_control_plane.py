@@ -18,12 +18,12 @@ import modal
 import pytest
 
 from app_support import files
+from avikala_modal import target_session
+from avikala_modal.budget import create_ledger, read_ledger, target_resources
+from avikala_modal.session import AppRow
+from avikala_modal.target.settings import JOBS_DICT_VARIABLE, STOP_AT_VARIABLE
+from avikala_modal.target_session import ModalControlPlane
 from rates_support import rates
-from slm_ocr_modal import target_session
-from slm_ocr_modal.budget import create_ledger, read_ledger, target_resources
-from slm_ocr_modal.session import AppRow
-from slm_ocr_modal.target.settings import JOBS_DICT_VARIABLE, STOP_AT_VARIABLE
-from slm_ocr_modal.target_session import ModalControlPlane
 
 STUB_CLI = Path(__file__).with_name("app_list_cli.py")
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
@@ -120,7 +120,7 @@ def test_an_app_that_is_deployed_is_found(
     app = looked_up(state)
     returns_from_lookup(monkeypatch, app)
 
-    assert ModalControlPlane().find_deployed("slm-ocr-target") is app
+    assert ModalControlPlane().find_deployed("avikala-target") is app
 
 
 def test_no_app_is_found_where_none_is_deployed_or_it_is_stopped(
@@ -130,10 +130,10 @@ def test_no_app_is_found_where_none_is_deployed_or_it_is_stopped(
         raise modal.exception.NotFoundError("no such app")
 
     monkeypatch.setattr(modal.App, "lookup", missing)
-    assert ModalControlPlane().find_deployed("slm-ocr-target") is None
+    assert ModalControlPlane().find_deployed("avikala-target") is None
 
     returns_from_lookup(monkeypatch, looked_up("stopped"))
-    assert ModalControlPlane().find_deployed("slm-ocr-target") is None
+    assert ModalControlPlane().find_deployed("avikala-target") is None
 
 
 def test_a_lookup_that_fails_is_not_taken_for_no_app(
@@ -145,7 +145,7 @@ def test_a_lookup_that_fails_is_not_taken_for_no_app(
     monkeypatch.setattr(modal.App, "lookup", lost)
 
     with pytest.raises(modal.exception.ConnectionError):
-        ModalControlPlane().find_deployed("slm-ocr-target")
+        ModalControlPlane().find_deployed("avikala-target")
 
 
 def test_the_app_list_of_the_pinned_client_is_read_and_holds_this_project_s_apps() -> (
@@ -154,9 +154,9 @@ def test_the_app_list_of_the_pinned_client_is_read_and_holds_this_project_s_apps
     control = ModalControlPlane(cli=(sys.executable, str(STUB_CLI)))
 
     assert control.app_list() == [
-        AppRow("ap-ours", "slm-ocr-target", "deployed", "2"),
-        AppRow("ap-running", "slm-ocr-sglang-glm-ocr", "ephemeral", "1"),
-        AppRow("ap-engine", "slm-ocr-vllm-glm-ocr", "stopped", "0"),
+        AppRow("ap-ours", "avikala-target", "deployed", "2"),
+        AppRow("ap-running", "avikala-sglang-glm-ocr", "ephemeral", "1"),
+        AppRow("ap-engine", "avikala-vllm-glm-ocr", "stopped", "0"),
     ]
 
 
@@ -185,7 +185,7 @@ def test_a_ctrl_c_at_the_terminal_does_not_reach_the_app_list() -> None:
     """The child is in a process session of its own."""
     tell = (
         "import json, os; print(json.dumps([{'app_id': 'a', 'description': "
-        "'slm-ocr-x', 'state': str(os.getsid(0)), 'tasks': '0'}]))"
+        "'avikala-x', 'state': str(os.getsid(0)), 'tasks': '0'}]))"
     )
     control = ModalControlPlane(cli=(sys.executable, "-c", tell))
 
@@ -281,7 +281,7 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
 
     code = target_session.main(
         [engine, *(["--deploy"] if deploy else [])],
-        {"SLM_OCR_MODAL_BUDGET": "50"},
+        {"AVIKALA_MODAL_BUDGET": "50"},
         out,
         control_plane=Quiet(),
         files=files,
@@ -301,7 +301,7 @@ def test_the_app_a_session_builds_is_told_its_dict_and_deadline(
     assert sorted(environments) == ["api", "parse", "serve", "sweep"]
     for name, environment in environments.items():
         assert environment[STOP_AT_VARIABLE] == "2026-12-26T12:27:00+00:00", name
-        assert environment[JOBS_DICT_VARIABLE] == f"slm-ocr-target-jobs-{session.id}"
+        assert environment[JOBS_DICT_VARIABLE] == f"avikala-target-jobs-{session.id}"
     assert "https://stand-in.modal.run" in out.getvalue()
     # The ceiling is that of what was built.
     priced = sum(

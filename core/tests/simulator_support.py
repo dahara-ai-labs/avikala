@@ -21,7 +21,7 @@ MODEL = "test/recogniser"
 COMPOSE_FILE = Path(__file__).resolve().parents[2] / "compose.yaml"
 
 # Set to 1, as CI does, to fail rather than skip when Docker is not available.
-REQUIRE_VARIABLE = "SLM_OCR_REQUIRE_SIMULATOR"
+REQUIRE_VARIABLE = "AVIKALA_REQUIRE_SIMULATOR"
 
 # Requests to the simulator stay on this machine, whatever proxy is configured.
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -161,9 +161,9 @@ def running_simulator(*overrides: Path) -> Generator[Simulator]:
     assert docker is not None
     # A project of its own, so that a test run never stops `just sim`, or the
     # other way round.
-    project = f"slm-ocr-sim-test-{uuid.uuid4().hex[:8]}"
+    project = f"avikala-sim-test-{uuid.uuid4().hex[:8]}"
     # Empty ports are free ports.
-    environment = {**os.environ, "SLM_OCR_SIM_PORT": "", "SLM_OCR_SIM_STRICT_PORT": ""}
+    environment = {**os.environ, "AVIKALA_SIM_PORT": "", "AVIKALA_SIM_STRICT_PORT": ""}
 
     files = [
         part for path in (COMPOSE_FILE, *overrides) for part in ("--file", str(path))

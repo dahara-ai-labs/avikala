@@ -3,8 +3,8 @@ exposition, by names and values written out here."""
 
 from collections.abc import Callable
 
+from avikala_worker.metrics import Metrics
 from http_support import samples
-from slm_ocr_worker.metrics import Metrics
 
 ENDINGS = [
     "succeeded",
@@ -20,18 +20,18 @@ STAGES = ["open", "triage", "rasterise", "layout", "crop", "recognise", "assembl
 
 
 def _values(metrics: Metrics) -> Callable[..., float]:
-    """The value of the sample ``slm_ocr_worker_<name>`` with ``labels``, of the
+    """The value of the sample ``avikala_worker_<name>`` with ``labels``, of the
     exposition as it is now."""
     found = samples(metrics.exposition().decode())
 
     def value(name: str, **labels: str) -> float:
-        return found[(f"slm_ocr_worker_{name}", tuple(sorted(labels.items())))]
+        return found[(f"avikala_worker_{name}", tuple(sorted(labels.items())))]
 
     return value
 
 
 def read(metrics: Metrics, name: str, **labels: str) -> float:
-    """The value of the sample ``slm_ocr_worker_<name>`` with ``labels``."""
+    """The value of the sample ``avikala_worker_<name>`` with ``labels``."""
     return _values(metrics)(name, **labels)
 
 

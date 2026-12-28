@@ -2,10 +2,10 @@
 
 import pytest
 
-from slm_ocr.pipeline.settings import SettingsError
-from slm_ocr_contract.suite import headers
+from avikala.pipeline.settings import SettingsError
+from avikala_contract.suite import headers
 
-VARIABLE = "SLM_OCR_CONTRACT_HEADERS"
+VARIABLE = "AVIKALA_CONTRACT_HEADERS"
 
 
 def test_the_options_come_first_and_win_over_the_variable_in_any_case() -> None:

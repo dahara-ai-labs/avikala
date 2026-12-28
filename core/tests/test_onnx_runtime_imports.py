@@ -1,7 +1,7 @@
 """Nothing imports ONNX Runtime while its telemetry is on.
 
 Its official builds start sending at import, and keep a device identifier in the
-home directory. So one module imports it, ``slm_ocr.pipeline.layout_onnx``,
+home directory. So one module imports it, ``avikala.pipeline.layout_onnx``,
 which turns the telemetry off first, and everything else goes through that one.
 """
 
@@ -21,7 +21,7 @@ import pytest
 from layout_model_support import environment_of_a_user
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER = "core/src/slm_ocr/pipeline/layout_onnx.py"
+ADAPTER = "core/src/avikala/pipeline/layout_onnx.py"
 
 # What a statement in a string looks like, for a string that does not parse.
 _IN_CODE = re.compile(
@@ -125,7 +125,7 @@ _WAYS = [
     ('runpy.run_path("site-packages/onnxruntime/tools/make_dynamic.py")', False),
 ]
 # Code that a test runs, in a process where CI is set so that nothing is sent.
-_RUN_BY_A_TEST = "import onnxruntime; import slm_ocr.pipeline.layout_onnx"
+_RUN_BY_A_TEST = "import onnxruntime; import avikala.pipeline.layout_onnx"
 # The strings of the tests that hold code importing ONNX Runtime. Each may stand
 # once in its file: any other string that imports it fails the scan.
 KNOWN_STRINGS = {
@@ -204,7 +204,7 @@ def test_only_the_layout_adapter_imports_onnx_runtime() -> None:
             else:
                 others.append(f"{name}:{each.line}")
     assert not others, (
-        "ONNX Runtime is imported outside slm_ocr.pipeline.layout_onnx, which "
+        "ONNX Runtime is imported outside avikala.pipeline.layout_onnx, which "
         "turns its telemetry off first: import that module, and use its "
         f"onnxruntime. Found at {', '.join(others)}"
     )
@@ -232,21 +232,21 @@ sys.meta_path.insert(0, Guard())
 # What each process that runs the pipeline imports, its own module first. Each
 # reaches the adapter.
 _ENTRY_POINTS = {
-    "slm-ocr": """
-import slm_ocr.pipeline.cli
-import slm_ocr.pipeline.parsing
+    "avikala": """
+import avikala.pipeline.cli
+import avikala.pipeline.parsing
 """,
     # It imports the pipeline where it uses it: these are what it imports there.
-    "slm-ocr-parse-job": """
-import slm_ocr_worker.parse_job
-import slm_ocr.pipeline.settings
-import slm_ocr_worker.config
+    "avikala-parse-job": """
+import avikala_worker.parse_job
+import avikala.pipeline.settings
+import avikala_worker.config
 import PIL.Image
-import slm_ocr.pipeline.layout_onnx
-import slm_ocr.pipeline.parsing
+import avikala.pipeline.layout_onnx
+import avikala.pipeline.parsing
 """,
-    "slm-ocr-bench": """
-import slm_ocr_bench.cli
+    "avikala-bench": """
+import avikala_bench.cli
 """,
 }
 

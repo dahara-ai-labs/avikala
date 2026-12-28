@@ -13,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from rates_support import rates
-from slm_ocr_modal import weights_session
-from slm_ocr_modal.budget import (
+from avikala_modal import weights_session
+from avikala_modal.budget import (
     BUDGET_VARIABLE,
     PRICES,
     CostSummary,
@@ -24,8 +23,9 @@ from slm_ocr_modal.budget import (
     read_ledger,
     weights_resources,
 )
-from slm_ocr_modal.session import Admitted, ModalApp, NotStoppedError
-from slm_ocr_modal.weights import WeightsError
+from avikala_modal.session import Admitted, ModalApp, NotStoppedError
+from avikala_modal.weights import WeightsError
+from rates_support import rates
 
 NOW = datetime(2027, 1, 5, 12, 0, tzinfo=UTC)
 REPORT = ["org/model at abc", "org/model config.json: 2 bytes, downloaded"]
@@ -74,7 +74,7 @@ class Call:
 
 
 class StandInApp:
-    name = "slm-ocr-weights"
+    name = "avikala-weights"
 
     def __init__(self, *, not_stopped: bool = False) -> None:
         self.functions = (weights_resources(),)
@@ -163,7 +163,7 @@ def test_it_runs_the_download_once_and_stops_as_soon_as_it_is_done(
     # Two waits, then the result: nowhere near the limit.
     assert command.time.waited == timedelta(seconds=10)
     session = command.session()
-    assert session.app == "slm-ocr-weights"
+    assert session.app == "avikala-weights"
     assert session.limit_seconds == 900
     assert session.ceiling == 900 * (2 * PRICES.cpu_core + 8 * PRICES.memory_gib)
     assert session.ended == NOW + timedelta(seconds=10)
@@ -224,7 +224,7 @@ def test_an_interrupt_before_the_session_starts_is_said(command: Command) -> Non
 def test_the_command_runs_as_the_recipe_runs_it() -> None:
     """Its help, so that nothing is built or asked of Modal."""
     done = subprocess.run(
-        [sys.executable, "-m", "slm_ocr_modal.weights_session", "--help"],
+        [sys.executable, "-m", "avikala_modal.weights_session", "--help"],
         capture_output=True,
         encoding="utf-8",
         check=False,
@@ -319,7 +319,7 @@ def test_the_app_it_builds_by_default_is_priced_whole(
     app, spawn = weights_session.weights_download()
 
     assert isinstance(app, ModalApp)
-    assert app.name == "slm-ocr-weights"
+    assert app.name == "avikala-weights"
     assert [function.name for function in app.functions] == ["download"]
     assert callable(spawn)
 

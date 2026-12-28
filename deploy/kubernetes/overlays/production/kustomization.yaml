@@ -4,7 +4,7 @@
 # singleProcessOOMKill: true (docs/kubernetes.md, "Out of memory").
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: slm-ocr
+namespace: avikala
 resources:
   - namespace.yaml
   - ../../base
@@ -44,11 +44,11 @@ sortOptions:
 # The project publishes no image (C93): the operator builds or pulls them, pushes
 # them to a registry of their own and sets the names and digests here.
 images:
-  - name: slm-ocr-api
-    newName: registry.example.invalid/slm-ocr-api
+  - name: avikala-api
+    newName: registry.example.invalid/avikala-api
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-  - name: slm-ocr-worker
-    newName: registry.example.invalid/slm-ocr-worker
+  - name: avikala-worker
+    newName: registry.example.invalid/avikala-worker
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 replicas:
   - name: api
@@ -70,7 +70,7 @@ patches:
 replacements:
   - source:
       kind: Namespace
-      name: slm-ocr
+      name: avikala
       fieldPath: metadata.name
     targets:
       - select:
@@ -106,7 +106,7 @@ configMapGenerator:
       - API_MAX_CHECKS=4
     options:
       annotations:
-        slm-ocr.dev/api-replicas: "2"
+        avikala.dev/api-replicas: "2"
   - name: worker-config
     behavior: merge
     literals:

@@ -1,6 +1,6 @@
 """Plain rules made up for the tests of the decisions bench."""
 
-from slm_ocr_bench.decisions.interface import Evidence, Question
+from avikala_bench.decisions.interface import Evidence, Question
 
 
 def by_length(question: Question, evidence: Evidence) -> str:

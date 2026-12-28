@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pictureStore } from "../../src/slm_ocr_app/web/page/pictures.js";
+import { pictureStore } from "../../src/avikala_app/web/page/pictures.js";
 
 /** A store whose pictures arrive when the test says. */
 function store(options = {}) {

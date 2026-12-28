@@ -1,4 +1,4 @@
-"""``--tables`` and ``--tables-csv``, of ``slm-ocr parse`` and ``slm-ocr
+"""``--tables`` and ``--tables-csv``, of ``avikala parse`` and ``avikala
 tables``."""
 
 import importlib.util
@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from avikala.pipeline import cli
+from avikala.result import Result
 from engine_server_support import Answer, Asked, engine_server, reads
 from export_support import element, failed, html, of_tables, result
 from pipeline_support import small_pdf
-from slm_ocr.pipeline import cli
-from slm_ocr.result import Result
 from xlsx_reader import read_xlsx
 
 SUM = html(["a", "1.00"], ["b", "2.00"], ["Total", "4.00"])
@@ -63,7 +63,7 @@ def test_a_saved_result_gives_a_workbook_and_csv_files(
     ]
     said = capsys.readouterr()
     assert said.out == ""
-    assert said.err == "slm-ocr: tables written: 0, not read: 1\n"
+    assert said.err == "avikala: tables written: 0, not read: 1\n"
 
 
 def test_findings_do_not_change_the_exit_status_and_guards_are_counted(
@@ -77,8 +77,8 @@ def test_findings_do_not_change_the_exit_status_and_guards_are_counted(
 
     assert code == 0
     assert capsys.readouterr().err == (
-        "slm-ocr: tables written: 2, not read: 0\n"
-        "slm-ocr: 1 cell of the CSV files was given an apostrophe, so that a "
+        "avikala: tables written: 2, not read: 0\n"
+        "avikala: 1 cell of the CSV files was given an apostrophe, so that a "
         "spreadsheet takes it for text; guarded.csv lists them\n"
     )
 
@@ -137,7 +137,7 @@ def test_a_result_that_cannot_be_read_exits_1(
 
     assert code == 1
     said = capsys.readouterr().err
-    assert said.startswith("slm-ocr: ")
+    assert said.startswith("avikala: ")
     assert "words" not in said
     assert not (tmp_path / "o.xlsx").exists()
 
@@ -165,7 +165,7 @@ def test_a_text_too_long_for_excel_stops_nothing_and_is_said(
     assert (folder / "table-001.csv").read_text("utf-8-sig").count("secret") == 6000
     said = capsys.readouterr().err
     assert (
-        "slm-ocr: 1 text is not in the .xlsx file: its Left out sheet lists it\n"
+        "avikala: 1 text is not in the .xlsx file: its Left out sheet lists it\n"
         in said
     )
     assert "secret" not in said
@@ -194,7 +194,7 @@ def test_a_format_that_cannot_be_written_does_not_stop_the_other(
     )
 
     assert code == 1
-    assert capsys.readouterr().err.startswith("slm-ocr: ")
+    assert capsys.readouterr().err.startswith("avikala: ")
     assert (folder / "tables.csv" if failing == "xlsx" else out).exists()
 
 
@@ -279,7 +279,7 @@ def test_tables_that_cannot_be_written_leave_the_result(
 
     assert code == 1
     assert (tmp_path / "result.json").exists()
-    assert "slm-ocr: " in capsys.readouterr().err
+    assert "avikala: " in capsys.readouterr().err
 
 
 def test_what_is_guarded_and_what_is_read_in_part_is_said(
@@ -294,8 +294,8 @@ def test_what_is_guarded_and_what_is_read_in_part_is_said(
 
     assert code == 0
     said = capsys.readouterr().err
-    assert "slm-ocr: 2 cells of the CSV files were given an apostrophe" in said
-    assert "slm-ocr: 1 table is read in part" in said
+    assert "avikala: 2 cells of the CSV files were given an apostrophe" in said
+    assert "avikala: 1 table is read in part" in said
 
 
 # The tables are written last, so they would take the place of what was written.

@@ -19,13 +19,10 @@ import pytest
 from markdown_it import MarkdownIt
 from PIL import Image, ImageDraw, ImageFont
 
-from engine_server_support import Answer, Asked, engine_server, reads
-from local_engine_support import file_server, stand_in_installed
-from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
-from slm_ocr.local.engine import Local
-from slm_ocr.pipeline import cli, figure_files, layout_onnx, recognition
-from slm_ocr.pipeline.documents import Document, UnreadableDocumentError
-from slm_ocr.pipeline.figure_files import (
+from avikala.local.engine import Local
+from avikala.pipeline import cli, figure_files, layout_onnx, recognition
+from avikala.pipeline.documents import Document, UnreadableDocumentError
+from avikala.pipeline.figure_files import (
     MANIFEST,
     FiguresError,
     FiguresListError,
@@ -33,17 +30,17 @@ from slm_ocr.pipeline.figure_files import (
     figure_links,
     save_figures,
 )
-from slm_ocr.pipeline.figure_lines import FIGURE_LINE
-from slm_ocr.pipeline.layout import Region
-from slm_ocr.pipeline.markdown import to_markdown
-from slm_ocr.pipeline.parsing import Pipeline
-from slm_ocr.pipeline.recognition import (
+from avikala.pipeline.figure_lines import FIGURE_LINE
+from avikala.pipeline.layout import Region
+from avikala.pipeline.markdown import to_markdown
+from avikala.pipeline.parsing import Pipeline
+from avikala.pipeline.recognition import (
     RecognisedText,
     Recognition,
     RecognitionKind,
     RegionRef,
 )
-from slm_ocr.result import (
+from avikala.result import (
     SCHEMA_VERSION,
     Element,
     ElementError,
@@ -53,6 +50,9 @@ from slm_ocr.result import (
     PageUnit,
     Result,
 )
+from engine_server_support import Answer, Asked, engine_server, reads
+from local_engine_support import file_server, stand_in_installed
+from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
 from test_pipeline_figures import page_of_figures
 
 RED = (220, 20, 20)
@@ -430,7 +430,7 @@ def test_a_picture_there_is_no_memory_for_loses_only_itself(
             raise MemoryError
         return cut(image, box)
 
-    monkeypatch.setattr("slm_ocr.pipeline.figure_files.crop_region", once)
+    monkeypatch.setattr("avikala.pipeline.figure_files.crop_region", once)
 
     saved = save_figures(picture(), result([element(), element(position=2)]), tmp_path)
 
@@ -924,7 +924,7 @@ def test_parse_keeps_its_result_when_a_picture_cannot_be_saved(
     captured = capsys.readouterr()
     assert code == 3
     assert captured.err == (
-        "slm-ocr: the picture of element p1-1 was not saved: the page has more "
+        "avikala: the picture of element p1-1 was not saved: the page has more "
         "than 0 figures\n"
     )
     assert Result.model_validate_json(captured.out).elements
@@ -1278,7 +1278,7 @@ import os, sys
 
 import pytest
 
-from slm_ocr.pipeline import cli
+from avikala.pipeline import cli
 from test_pipeline_figure_files import figures_found
 
 with pytest.MonkeyPatch.context() as patch:
@@ -1407,7 +1407,7 @@ def test_parse_can_put_both_the_result_and_the_text_nowhere(
 @pytest.fixture
 def local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Local]:
     for name in cli.VARIABLES:
-        if name != "SLM_OCR_MODELS_DIR":
+        if name != "AVIKALA_MODELS_DIR":
             monkeypatch.delenv(name, raising=False)
     cache = tmp_path / "cache"
     with file_server() as served:

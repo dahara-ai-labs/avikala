@@ -14,21 +14,21 @@ from typing import Any
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
+from avikala.pipeline.config import Shape
+from avikala.pipeline.layout import Region
+from avikala.pipeline.normalisation import normalise
+from avikala.pipeline.otsl import otsl_to_html
+from avikala.pipeline.parsing import Pipeline
+from avikala.pipeline.recognition import RecognisedText, RecognitionKind, RegionRef
+from avikala.pipeline.table_grid import Table, read_table
+from avikala.result import ElementType, Result, TextFormat
+from avikala_app import content
+from avikala_app.content import by_page, page_of, runs, uncollected
+from avikala_app.shapes import MathRun, Page, TextBlock, TextRun
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
-from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.layout import Region
-from slm_ocr.pipeline.normalisation import normalise
-from slm_ocr.pipeline.otsl import otsl_to_html
-from slm_ocr.pipeline.parsing import Pipeline
-from slm_ocr.pipeline.recognition import RecognisedText, RecognitionKind, RegionRef
-from slm_ocr.pipeline.table_grid import Table, read_table
-from slm_ocr.result import ElementType, Result, TextFormat
-from slm_ocr_app import content
-from slm_ocr_app.content import by_page, page_of, runs, uncollected
-from slm_ocr_app.shapes import MathRun, Page, TextBlock, TextRun
 
 GOLDEN = Path(__file__).resolve().parents[3] / "core" / "tests" / "golden"
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
 _NO_GRID = "This table cannot be read as a grid, so it is shown as it was read."
 

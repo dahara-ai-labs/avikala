@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
+from avikala_app.shapes import Document, Documents, Page
 from opened_support import element, files, pdf, picture, plain_pages, result_of
-from slm_ocr_app.shapes import Document, Documents, Page
 from webapp_support import Running, running
 
 ROOT = Path(__file__).resolve().parents[3]

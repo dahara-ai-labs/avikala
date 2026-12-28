@@ -4,14 +4,14 @@
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  name: slm-ocr
+  name: avikala
 spec:
-  gatewayClassName: slm-ocr
+  gatewayClassName: avikala
   infrastructure:
     parametersRef:
       group: gateway.envoyproxy.io
       kind: EnvoyProxy
-      name: slm-ocr
+      name: avikala
   listeners:
     - name: https
       protocol: HTTPS

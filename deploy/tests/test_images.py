@@ -26,21 +26,21 @@ STANDARD_LIBRARY = "usr/local/lib/python3.12"
 
 # The program each image starts.
 ENTRYPOINTS = {
-    images.API: ["/usr/local/bin/slm-ocr-api"],
-    images.WORKER: ["/opt/venv/bin/slm-ocr-worker"],
+    images.API: ["/usr/local/bin/avikala-api"],
+    images.WORKER: ["/opt/venv/bin/avikala-worker"],
 }
 
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("SLM_OCR_TEST_IMAGES"),
+    not os.environ.get("AVIKALA_TEST_IMAGES"),
     reason="needs the built images: just images, then just test-images",
 )
 
 # The source of each package of the project that each image holds.
 PACKAGES = {
-    images.API: {"slm_ocr": "core/src/slm_ocr"},
+    images.API: {"avikala": "core/src/avikala"},
     images.WORKER: {
-        "slm_ocr": "core/src/slm_ocr",
-        "slm_ocr_worker": "services/worker/src/slm_ocr_worker",
+        "avikala": "core/src/avikala",
+        "avikala_worker": "services/worker/src/avikala_worker",
     },
 }
 
@@ -98,7 +98,7 @@ def _config(name: str) -> dict[str, Any]:
 
 def _files(image: str) -> set[str]:
     """Every path, but for directories, in a container of ``image``."""
-    container = f"slm-ocr-test-{uuid.uuid4().hex[:12]}"
+    container = f"avikala-test-{uuid.uuid4().hex[:12]}"
     _docker("create", "--name", container, image)
     try:
         exported = _docker("export", container).stdout
@@ -151,7 +151,7 @@ def test_the_image_adds_the_programs_and_nothing_of_the_tree(name: str) -> None:
     binaries = added - stdlib_bytecode - weights - environment
 
     if name == images.API:
-        assert binaries == {"usr/local/bin/slm-ocr-api"}
+        assert binaries == {"usr/local/bin/avikala-api"}
         assert not weights
     else:
         assert not binaries
@@ -165,7 +165,7 @@ def test_the_image_adds_the_programs_and_nothing_of_the_tree(name: str) -> None:
     installed = {
         path.removeprefix(f"{SITE_PACKAGES}/")
         for path in environment
-        if path.startswith(f"{SITE_PACKAGES}/slm_ocr")
+        if path.startswith(f"{SITE_PACKAGES}/avikala")
         and "/__pycache__/" not in path
         and ".dist-info/" not in path
     }
@@ -217,7 +217,7 @@ def test_the_standard_library_holds_the_bytecode_of_every_module(name: str) -> N
 def test_the_checker_is_on_path_and_loads_compiled_bytecode_alone() -> None:
     ran = _run(
         images.API,
-        "slm-ocr-check-document",
+        "avikala-check-document",
         stdin=DOCUMENT.read_bytes(),
         environment={"PYTHONVERBOSE": "1"},
     )
@@ -232,7 +232,7 @@ def test_the_checker_is_on_path_and_loads_compiled_bytecode_alone() -> None:
     print(f"the .pyc files of the checker's imports ({len(loaded)}):")
     print("\n".join(sorted(loaded)))
     assert [path for path in loaded if not path.endswith(".pyc")] == []
-    assert any("/slm_ocr/pipeline/__pycache__/documents." in path for path in loaded)
+    assert any("/avikala/pipeline/__pycache__/documents." in path for path in loaded)
     assert any(f"/{STANDARD_LIBRARY}/" in path for path in loaded)
 
 
@@ -240,7 +240,7 @@ def test_the_checker_is_on_path_and_loads_compiled_bytecode_alone() -> None:
 def _serving(**environment: str) -> Generator[tuple[str, str]]:
     """The API's image serving on a port of this machine: its container and its
     address."""
-    container = f"slm-ocr-test-{uuid.uuid4().hex[:12]}"
+    container = f"avikala-test-{uuid.uuid4().hex[:12]}"
     options = [option for option in images.HARDENED if option != "--rm"]
     variables = [
         word
@@ -288,12 +288,12 @@ def test_the_api_serves_with_no_job_store_once_its_checker_has_answered() -> Non
 def test_the_worker_passes_its_check_at_startup_without_a_network() -> None:
     ran = _run(
         images.WORKER,
-        "slm-ocr-parse-job",
+        "avikala-parse-job",
         "--check-config",
         environment={
-            "SLM_OCR_ENGINE_URL": "http://engine:8000",
-            "SLM_OCR_MODEL": "test/recogniser",
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": "http://engine:8000",
+            "AVIKALA_MODEL": "test/recogniser",
+            "AVIKALA_PROFILE": "glm-ocr",
         },
     )
 
@@ -306,7 +306,7 @@ def test_the_workers_weights_are_the_ones_the_code_names() -> None:
         images.WORKER,
         "python",
         "-c",
-        "from slm_ocr.pipeline import models; print(models.check_layout_model())",
+        "from avikala.pipeline import models; print(models.check_layout_model())",
     )
 
     assert checked.stdout.startswith(b"/opt/models/")
@@ -364,15 +364,15 @@ def test_the_build_context_holds_no_file_that_git_ignores(tmp_path: Path) -> Non
     tree = tmp_path / "tree"
     wanted = [
         "Cargo.lock",
-        "core/src/slm_ocr/engine.py",
+        "core/src/avikala/engine.py",
         "services/api/src/main.rs",
-        "services/worker/src/slm_ocr_worker/lua/start_job.lua",
+        "services/worker/src/avikala_worker/lua/start_job.lua",
     ]
     # Each at the root and inside a directory that the images are built from.
     ignored = [
         f"{where}{name}"
         for name in _git_ignored_names()
-        for where in ("", "core/src/slm_ocr/", "services/api/src/")
+        for where in ("", "core/src/avikala/", "services/api/src/")
     ]
     unwanted = [*ignored, "core/tests/test_a.py", "services/worker/tests/test_a.py"]
     for name in [*wanted, *unwanted]:

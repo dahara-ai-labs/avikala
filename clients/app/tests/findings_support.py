@@ -5,7 +5,7 @@ import json
 import time
 from typing import Any
 
-from slm_ocr_app.shapes import Document, Page
+from avikala_app.shapes import Document, Page
 from webapp_support import Running
 
 

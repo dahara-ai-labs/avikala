@@ -8,6 +8,24 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from avikala.pipeline import models
+from avikala.pipeline.config import EngineConfig, Shape
+from avikala.pipeline.documents import Document, DocumentConfig, DocumentPage
+from avikala.pipeline.parsing import Outcome, Pipeline
+from avikala.pipeline.recognition import (
+    RecognisedText,
+    RecognitionConfig,
+    RecognitionFailure,
+    RegionRef,
+)
+from avikala.pipeline.report import ParseReport, RegionFailure
+from avikala.pipeline.triage import (
+    PageTriage,
+    RecogniseEveryPage,
+    Triage,
+    TriageDecision,
+)
+from avikala.result import ElementType
 from pipeline_support import (
     ScriptedRecogniser,
     StandInLayout,
@@ -15,24 +33,6 @@ from pipeline_support import (
     pipeline_config,
     small_pdf,
 )
-from slm_ocr.pipeline import models
-from slm_ocr.pipeline.config import EngineConfig, Shape
-from slm_ocr.pipeline.documents import Document, DocumentConfig, DocumentPage
-from slm_ocr.pipeline.parsing import Outcome, Pipeline
-from slm_ocr.pipeline.recognition import (
-    RecognisedText,
-    RecognitionConfig,
-    RecognitionFailure,
-    RegionRef,
-)
-from slm_ocr.pipeline.report import ParseReport, RegionFailure
-from slm_ocr.pipeline.triage import (
-    PageTriage,
-    RecogniseEveryPage,
-    Triage,
-    TriageDecision,
-)
-from slm_ocr.result import ElementType
 
 pytestmark = pytest.mark.anyio
 
@@ -89,7 +89,7 @@ async def test_the_report_counts_what_was_done() -> None:
 async def test_the_report_names_the_package_the_profile_and_the_configuration() -> None:
     report = (await two_page_pipeline().parse(TWO_PAGES)).report
 
-    assert report.package_version == importlib.metadata.version("slm-ocr")
+    assert report.package_version == importlib.metadata.version("avikala")
     assert report.profile == "qwen3.5-4b"
     # The stand-in is not the layout model.
     assert report.layout_model_revision is None

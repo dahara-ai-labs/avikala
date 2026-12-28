@@ -16,11 +16,11 @@ import modal.image
 import pytest
 
 from app_support import settings
-from slm_ocr_modal import engines, timeline, weights
-from slm_ocr_modal.apps import engine as apps
-from slm_ocr_modal.budget import engine_resources, session_ceiling
-from slm_ocr_modal.engines import ENGINES, EngineSpec
-from slm_ocr_modal.session import ModalApp
+from avikala_modal import engines, timeline, weights
+from avikala_modal.apps import engine as apps
+from avikala_modal.budget import engine_resources, session_ceiling
+from avikala_modal.engines import ENGINES, EngineSpec
+from avikala_modal.session import ModalApp
 
 EVERY = tuple(ENGINES.values())
 
@@ -120,7 +120,7 @@ def test_every_app_has_one_function_named_for_its_engine(
     built = build(spec, monkeypatch)
 
     assert built.app is not None
-    assert built.app.name == f"slm-ocr-{spec.name}"
+    assert built.app.name == f"avikala-{spec.name}"
     assert [options["name"] for options in built.functions] == ["serve"]
 
 
@@ -173,12 +173,12 @@ def test_the_weights_are_mounted_read_only_beside_the_compile_cache(
     assert {
         path: (volume.name, volume.read_only) for path, volume in mounts.items()
     } == {
-        "/weights": ("slm-ocr-weights", True),
-        "/cache": ("slm-ocr-engine-cache", False),
+        "/weights": ("avikala-weights", True),
+        "/cache": ("avikala-engine-cache", False),
     }
     assert built.volumes == [
-        ("slm-ocr-weights", {"create_if_missing": True, "version": 2}),
-        ("slm-ocr-engine-cache", {"create_if_missing": True, "version": 2}),
+        ("avikala-weights", {"create_if_missing": True, "version": 2}),
+        ("avikala-engine-cache", {"create_if_missing": True, "version": 2}),
     ]
 
 
@@ -278,8 +278,8 @@ def test_the_guard_prices_every_app(spec: EngineSpec) -> None:
 def test_the_container_needs_nothing_the_engines_image_lacks() -> None:
     """The image has its own Python, without this project's packages (C58)."""
     absent = (
-        "slm_ocr",
-        "slm_ocr_worker",
+        "avikala",
+        "avikala_worker",
         "filelock",
         "pydantic",
         "httpx",
@@ -296,7 +296,7 @@ class Absent:
             raise ImportError(f"{{name}} is not in the engine's image")
 
 sys.meta_path.insert(0, Absent())
-import slm_ocr_modal.apps.engine
+import avikala_modal.apps.engine
 """
 
     done = subprocess.run(  # noqa: S603 - this interpreter, on the code above
@@ -307,4 +307,4 @@ import slm_ocr_modal.apps.engine
 
 
 def test_the_weights_volume_is_the_one_the_download_writes() -> None:
-    assert weights.VOLUME_NAME == "slm-ocr-weights"
+    assert weights.VOLUME_NAME == "avikala-weights"

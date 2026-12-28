@@ -2,7 +2,7 @@
 # released: it is run from this repository, against a target or itself.
 
 [project]
-name = "slm-ocr-contract"
+name = "avikala-contract"
 version = "0.0.0"
 description = "The contract suite, and an in-memory implementation of the contract."
 license = "Apache-2.0"
@@ -16,7 +16,7 @@ dependencies = [
     "referencing>=0.37.0",
     "rfc3339-validator>=0.1.4",
     # The result types of `core/`, whose semantic check the suite runs.
-    "slm-ocr",
+    "avikala",
     # The in-memory implementation. Pillow and pypdf decide whether a document
     # can be opened; pypdf needs cryptography to open a PDF encrypted with AES.
     "pillow>=13.0.0",
@@ -36,4 +36,4 @@ requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-slm-ocr = { workspace = true }
+avikala = { workspace = true }

@@ -6,8 +6,8 @@ manifest made again that holds other figures is a change to put to the owner.
 
 import pytest
 
+from avikala_bench.datasets import load_manifest, pages_over_document_limit
 from hub_support import manifest_of
-from slm_ocr_bench.datasets import load_manifest, pages_over_document_limit
 
 
 @pytest.mark.parametrize(

@@ -1,14 +1,14 @@
-"""Check an installed ``slm-ocr``, as somebody without a checkout has it: it
+"""Check an installed ``avikala``, as somebody without a checkout has it: it
 reads a page with a stand-in engine, one it starts itself and one at an address.
 
-    uv tool install "git+file://<checkout>@<commit>#subdirectory=core"
+    uv tool install --python 3.12 "git+file://<checkout>@<commit>#subdirectory=core"
     cd <an empty folder>
     <tool environment>/bin/python <checkout>/scripts/install_smoke.py
 
-It has to be run by the tool environment's Python, with ``slm-ocr`` on ``PATH``,
+It has to be run by the tool environment's Python, with ``avikala`` on ``PATH``,
 on Linux or macOS. No recogniser is loaded and no engine is downloaded. The
-layout model is the real one, taken from ``SLM_OCR_MODELS_DIR`` or
-``~/.cache/slm-ocr/models``, and downloaded, about 130 MB, if it is not there.
+layout model is the real one, taken from ``AVIKALA_MODELS_DIR`` or
+``~/.cache/avikala/models``, and downloaded, about 130 MB, if it is not there.
 """
 
 import contextlib
@@ -27,15 +27,15 @@ CHECKOUT = Path(__file__).resolve().parents[1]
 # The stand-in engine's files are the tests' own, and import nothing of them.
 sys.path.insert(0, str(CHECKOUT / "core" / "tests"))
 
+from avikala.local import engine, files  # noqa: E402
+from avikala.local.engine import Local  # noqa: E402
+from avikala.pipeline import cli, models  # noqa: E402
 from local_engine_support import (  # noqa: E402
     READ,
     engine_archive,
     file_server,
     standin_pins,
 )
-from slm_ocr.local import engine, files  # noqa: E402
-from slm_ocr.local.engine import Local  # noqa: E402
-from slm_ocr.pipeline import cli, models  # noqa: E402
 
 DOCUMENT = CHECKOUT / "contracts" / "examples" / "documents" / "two-page-text.pdf"
 
@@ -55,17 +55,17 @@ def read_by_the_engine(result: str) -> bool:
 
 
 def parsed_by(local: Local, document: Path) -> tuple[int, str]:
-    """``slm-ocr parse`` in this process, and what it wrote to standard output."""
+    """``avikala parse`` in this process, and what it wrote to standard output."""
     written = document.with_suffix(".json")
     code = cli.main(["parse", str(document), "--output", str(written)], local=local)
     return code, written.read_text(encoding="utf-8") if written.exists() else ""
 
 
 def command(*arguments: str, **variables: str) -> "subprocess.CompletedProcess[str]":
-    """The installed ``slm-ocr``."""
-    executable = shutil.which("slm-ocr")
+    """The installed ``avikala``."""
+    executable = shutil.which("avikala")
     if executable is None:
-        raise SystemExit("install_smoke: failed: slm-ocr is not on PATH")
+        raise SystemExit("install_smoke: failed: avikala is not on PATH")
     return subprocess.run(  # noqa: S603 - the installed command
         [executable, *arguments],
         capture_output=True,
@@ -101,7 +101,7 @@ def main() -> None:
         with contextlib.redirect_stdout(said):
             code = cli.main(["setup", "--yes"], local=local)
         check(
-            code == 0 and "slm-ocr parse FILE" in said.getvalue(),
+            code == 0 and "avikala parse FILE" in said.getvalue(),
             "setup fetches what parse needs",
         )
 
@@ -136,14 +136,14 @@ def main() -> None:
                 "--model", "test/recogniser",
                 "--profile", "glm-ocr",
                 "--wait-ready", "120",
-                SLM_OCR_ENGINE_HEADERS="Authorization: Bearer key",
+                AVIKALA_ENGINE_HEADERS="Authorization: Bearer key",
             )  # fmt: skip
         finally:
             given.terminate()
             given.wait()
         check(
             read.returncode == 0 and read_by_the_engine(read.stdout),
-            f"slm-ocr reads from an engine at an address {read.stderr}",
+            f"avikala reads from an engine at an address {read.stderr}",
         )
     print(f"install_smoke: passed, with the layout model in {models.models_dir()}")
 

@@ -9,9 +9,9 @@ import anyio
 from mcp import Client
 from mcp_types import CallToolResult, TextContent
 
-from slm_ocr_mcp.server import build_server
-from slm_ocr_mcp.settings import load_settings
-from slm_ocr_mcp.target import Pacing
+from avikala_mcp.server import build_server
+from avikala_mcp.settings import load_settings
+from avikala_mcp.target import Pacing
 
 # The contract's fixtures, one of each accepted type.
 DOCUMENTS = Path(__file__).resolve().parents[3] / "contracts" / "examples" / "documents"

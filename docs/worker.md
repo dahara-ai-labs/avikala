@@ -1,15 +1,15 @@
 # Worker
 
-The **worker** is the Kubernetes **target**'s service that takes **jobs** from the [job store](job-store.md), runs the **pipeline** on each and finishes it. It is a Python package of its own, `slm-ocr-worker` in [`services/worker/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/services/worker/), which depends on the pipeline (`slm-ocr`), the job store's client and the metrics library. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md).
+The **worker** is the Kubernetes **target**'s service that takes **jobs** from the [job store](job-store.md), runs the **pipeline** on each and finishes it. It is a Python package of its own, `avikala-worker` in [`services/worker/`](https://github.com/daharalabs/avikala/tree/main/services/worker/), which depends on the pipeline (`avikala`), the job store's client and the metrics library. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
 
-It was built in [milestone 8](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-08-worker.md). It has its [configuration](#configuration), its [logs](#logs), the job store's scripts and the module that runs them ([`store.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/src/slm_ocr_worker/store.py)), [the loop](#how-a-job-moves-through-the-worker) ([`loop.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/src/slm_ocr_worker/loop.py)), the [parse process](#the-parse-process) with the code that runs it ([`parsing.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/src/slm_ocr_worker/parsing.py)), and its [health endpoints](#health-and-readiness) and [metrics](#metrics) ([`http.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/src/slm_ocr_worker/http.py), [`metrics.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/src/slm_ocr_worker/metrics.py)). [Tests with real worker processes](#what-the-exit-evidence-shows) show a killed worker's job finishing on another and a poisoned job dead-lettered.
+It was built in [milestone 8](https://github.com/daharalabs/avikala/blob/main/plans/milestone-08-worker.md). It has its [configuration](#configuration), its [logs](#logs), the job store's scripts and the module that runs them ([`store.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/store.py)), [the loop](#how-a-job-moves-through-the-worker) ([`loop.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/loop.py)), the [parse process](#the-parse-process) with the code that runs it ([`parsing.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/parsing.py)), and its [health endpoints](#health-and-readiness) and [metrics](#metrics) ([`http.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/http.py), [`metrics.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/metrics.py)). [Tests with real worker processes](#what-the-exit-evidence-shows) show a killed worker's job finishing on another and a poisoned job dead-lettered.
 
 ## Two programs
 
 | Command | What it is |
 |---|---|
-| `slm-ocr-worker` | The service. Its own process only does I/O, on one event loop. |
-| `slm-ocr-parse-job` | The **parse process**: one **attempt** at one job, in a process started for it, so that the work on a document is bounded in time and a crash takes no other job with it. |
+| `avikala-worker` | The service. Its own process only does I/O, on one event loop. |
+| `avikala-parse-job` | The **parse process**: one **attempt** at one job, in a process started for it, so that the work on a document is bounded in time and a crash takes no other job with it. |
 
 ## Running it
 
@@ -25,7 +25,7 @@ It then answers on `127.0.0.1:8081`, as in `curl http://127.0.0.1:8081/readyz` (
 
 The worker's parse process loads the layout model, so `just fetch-models` comes first. `just worker` sets the pipeline's three required variables for the simulator, and `WORKER_MAX_RESULT_BYTES` to 2 MiB, which [fits the memory of that Valkey](job-store.md#unfinished-jobs-are-limited) with the limits `just serve-api` sets. A variable that is already set is kept.
 
-**With the API.** `just serve-api` in another terminal takes documents and queues their jobs for the worker, which shares its job store: [running the contract suite against the two](contract.md#the-api-and-the-worker) is the way to see a document go through both. The API and the worker are [given the same](job-store.md#what-the-api-and-the-worker-are-given-alike) server, key prefix and job TTL, and `SLM_OCR_MAX_PAGES` is the worker's side of the API's `API_PAGE_LIMIT`.
+**With the API.** `just serve-api` in another terminal takes documents and queues their jobs for the worker, which shares its job store: [running the contract suite against the two](contract.md#the-api-and-the-worker) is the way to see a document go through both. The API and the worker are [given the same](job-store.md#what-the-api-and-the-worker-are-given-alike) server, key prefix and job TTL, and `AVIKALA_MAX_PAGES` is the worker's side of the API's `API_PAGE_LIMIT`.
 
 ## How a job moves through the worker
 
@@ -33,7 +33,7 @@ One event loop does the worker's own input and output: a coroutine that reads th
 
 **At startup** the worker first [listens](#health-and-readiness) on `WORKER_LISTEN_ADDR`, then [checks its parse process](#the-check-at-startup), so that it takes no job it could not parse. It then makes sure the job stream has its [consumer group](job-store.md#the-job-stream), looking before it creates, refuses to start if the [dead-letter stream's](job-store.md#giving-a-job-up) key holds something else, and [deletes idle consumers](job-store.md#idle-consumers), which it then does hourly. Its consumer name, `<hostname>-<pid>-<8 random hex digits>`, is new for every process.
 
-**The engine's readiness.** The worker asks the engine `GET /health` once a second, each question limited to 1 s. While the answer is not a success it reads no entry, so jobs wait in the stream instead of failing on an engine that has not started, which is a **cold start**. It logs once when the engine becomes unready and then once a minute. An answer that waiting cannot mend (a 4xx other than 408 and 429, a redirect it does not follow) stops the worker with an error naming `SLM_OCR_ENGINE_URL`.
+**The engine's readiness.** The worker asks the engine `GET /health` once a second, each question limited to 1 s. While the answer is not a success it reads no entry, so jobs wait in the stream instead of failing on an engine that has not started, which is a **cold start**. It logs once when the engine becomes unready and then once a minute. An answer that waiting cannot mend (a 4xx other than 408 and 429, a redirect it does not follow) stops the worker with an error naming `AVIKALA_ENGINE_URL`.
 
 **Taking a job.** At most `WORKER_MAX_JOBS` jobs are in hand at once, and an entry is read only when a slot is free, so a worker never holds a job it is not working on. It first looks for an entry whose worker stopped [touching it](job-store.md#heartbeats-and-taking-back), and only then waits, for 1 s, for a new one. Then, for the entry:
 
@@ -59,7 +59,7 @@ One event loop does the worker's own input and output: a coroutine that reads th
 | The job store refuses a step of one job | It gives that job up as `store_refused` |
 | The job store's user lacks a permission (`NOPERM`, or `ACL failure in script`) | It stops, naming `WORKER_REDIS_URL`, and hands back what it holds. `PING`, which only [readiness](#health-and-readiness) needs, makes it unready instead. |
 
-The worker **stops with exit status 1** and a log line naming what to look at when the fault is not a job's: it cannot listen (`WORKER_LISTEN_ADDR`), the engine refuses its readiness question (`SLM_OCR_ENGINE_URL`), the parse process does not pass its check at startup or cannot be started (`WORKER_PARSER`, `WORKER_JOB_MEMORY`), the job store refuses what every job needs, a missing or wrong password and a missing permission among them (`WORKER_REDIS_URL`), or the dead-letter stream cannot be written to (its key). It hands back the jobs it holds, not counted, so none is used up by a broken deployment. A hand-back is itself a script (`XPENDING` and `XCLAIM`): a user who may not run it leaves the deliveries counted. [ADR 0010](adr/0010-how-the-worker-retries-and-gives-up.md) says why the worker retries and gives up as it does.
+The worker **stops with exit status 1** and a log line naming what to look at when the fault is not a job's: it cannot listen (`WORKER_LISTEN_ADDR`), the engine refuses its readiness question (`AVIKALA_ENGINE_URL`), the parse process does not pass its check at startup or cannot be started (`WORKER_PARSER`, `WORKER_JOB_MEMORY`), the job store refuses what every job needs, a missing or wrong password and a missing permission among them (`WORKER_REDIS_URL`), or the dead-letter stream cannot be written to (its key). It hands back the jobs it holds, not counted, so none is used up by a broken deployment. A hand-back is itself a script (`XPENDING` and `XCLAIM`): a user who may not run it leaves the deliveries counted. [ADR 0010](adr/0010-how-the-worker-retries-and-gives-up.md) says why the worker retries and gives up as it does.
 
 ## Shutting down
 
@@ -100,20 +100,20 @@ No more than 32 connections are open at once, so that no number of clients takes
 
 ## Metrics
 
-All are named `slm_ocr_worker_…`, and only the worker's own are exported. They start at zero with each process. No label takes its value from a job or a document: every series is there from the start.
+All are named `avikala_worker_…`, and only the worker's own are exported. They start at zero with each process. No label takes its value from a job or a document: every series is there from the start.
 
 | Metric | Type | Labels | What it says |
 |---|---|---|---|
-| `slm_ocr_worker_attempts_ended_total` | counter | `ending` | Entries of the job stream the worker took in hand and let go of, by [how it let go of them](#how-an-attempt-ends) |
-| `slm_ocr_worker_attempt_seconds` | histogram | `ending` | Seconds from the worker taking an entry in hand to letting go of it: the steps on the job store, the parse process's start and the parse |
-| `slm_ocr_worker_stage_seconds` | histogram | `stage` | Seconds a parse spent in each stage of the pipeline: `open`, `triage`, `rasterise`, `layout`, `crop`, `recognise` and `assemble`, as its [parse report](pipeline.md#the-parse-report) says. A stage is summed over pages and requests, which run side by side, so the stages can add up to more than the parse took. |
-| `slm_ocr_worker_attempts_running` | gauge | | Entries the worker has in hand now, at most `WORKER_MAX_JOBS` |
-| `slm_ocr_worker_entries_taken_back_total` | counter | | Entries [taken back](job-store.md#heartbeats-and-taking-back) from a worker that stopped touching them or that handed them back |
-| `slm_ocr_worker_pages_total` | counter | | Pages of the documents parsed |
-| `slm_ocr_worker_recognition_requests_total` | counter | | Regions, or whole pages, sent to the recogniser |
-| `slm_ocr_worker_recognition_retries_total` | counter | | Recognition requests sent again |
-| `slm_ocr_worker_heartbeats_entry_gone_total` | counter | | Heartbeats that found the entry another consumer's, or gone |
-| `slm_ocr_worker_engine_ready` | gauge | | 1 if the engine's last answer to the readiness question was a success, else 0 |
+| `avikala_worker_attempts_ended_total` | counter | `ending` | Entries of the job stream the worker took in hand and let go of, by [how it let go of them](#how-an-attempt-ends) |
+| `avikala_worker_attempt_seconds` | histogram | `ending` | Seconds from the worker taking an entry in hand to letting go of it: the steps on the job store, the parse process's start and the parse |
+| `avikala_worker_stage_seconds` | histogram | `stage` | Seconds a parse spent in each stage of the pipeline: `open`, `triage`, `rasterise`, `layout`, `crop`, `recognise` and `assemble`, as its [parse report](pipeline.md#the-parse-report) says. A stage is summed over pages and requests, which run side by side, so the stages can add up to more than the parse took. |
+| `avikala_worker_attempts_running` | gauge | | Entries the worker has in hand now, at most `WORKER_MAX_JOBS` |
+| `avikala_worker_entries_taken_back_total` | counter | | Entries [taken back](job-store.md#heartbeats-and-taking-back) from a worker that stopped touching them or that handed them back |
+| `avikala_worker_pages_total` | counter | | Pages of the documents parsed |
+| `avikala_worker_recognition_requests_total` | counter | | Regions, or whole pages, sent to the recogniser |
+| `avikala_worker_recognition_retries_total` | counter | | Recognition requests sent again |
+| `avikala_worker_heartbeats_entry_gone_total` | counter | | Heartbeats that found the entry another consumer's, or gone |
+| `avikala_worker_engine_ready` | gauge | | 1 if the engine's last answer to the readiness question was a success, else 0 |
 
 The stage times and the counts of pages, requests and retries come from the parse report, one observation for each attempt that has one: an attempt whose parse answered `succeeded`, `partial` or `failed`, whatever became of the job, so a job parsed twice counts twice. A parse that did not answer, or whose result was too large to send, has no report.
 
@@ -140,7 +140,7 @@ The [Kubernetes target](kubernetes.md#the-workloads) runs one worker per pod wit
 
 ## What the exit evidence shows
 
-[`test_exit_evidence.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/tests/test_exit_evidence.py) runs `slm-ocr-worker` processes, two at a time, with their parse processes, against Valkey and the [simulator](simulator.md), with jobs written [as the API writes them](job-store.md#submitting-a-job).
+[`test_exit_evidence.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/tests/test_exit_evidence.py) runs `avikala-worker` processes, two at a time, with their parse processes, against Valkey and the [simulator](simulator.md), with jobs written [as the API writes them](job-store.md#submitting-a-job).
 
 | Test | What happens | What it shows |
 |---|---|---|
@@ -148,7 +148,7 @@ The [Kubernetes target](kubernetes.md#the-workloads) runs one worker per pod wit
 | A poisoned job | Three marked jobs come first in the stream: one whose parse process crashes, one whose parse process never ends and one whose parse process kills its worker. Three ordinary jobs follow. A worker that ends is replaced, as Kubernetes would. | The crash is dead-lettered as `crashed` after one attempt; the one that never ends as `attempts_exhausted` after three; the one that kills its worker as `attempts_exhausted` at its fourth delivery, after three workers. Every ordinary job ends `succeeded` before either of the last two is given up on. |
 | A stopped worker | A worker with a job under way is sent SIGTERM, and the job outlasts `WORKER_SHUTDOWN_TIMEOUT` | The job is handed back and the other worker takes it at once, within a third of `WORKER_CLAIM_IDLE` of the signal. It ends `succeeded` with a delivery count of 1: no attempt was counted against it. The stopped worker exits 0. |
 
-No real document that harms a parser is used: the faults come from a test program given as `WORKER_PARSER`, [`faulty_parse_job.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/tests/faulty_parse_job.py), which fails as a marked document says and is `slm-ocr-parse-job` for any other.
+No real document that harms a parser is used: the faults come from a test program given as `WORKER_PARSER`, [`faulty_parse_job.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/tests/faulty_parse_job.py), which fails as a marked document says and is `avikala-parse-job` for any other.
 
 To run them, which needs Docker and the layout model's weights (`just fetch-models`):
 
@@ -156,18 +156,18 @@ To run them, which needs Docker and the layout model's weights (`just fetch-mode
 uv run --locked pytest services/worker/tests/test_exit_evidence.py --no-cov
 ```
 
-Each test prints what it measured. The poisoned job's time limit and `WORKER_CLAIM_IDLE` are set from the time an ordinary job takes on the machine, with a floor of 20 s, so the three tests take some minutes. Without Docker or the weights they are skipped, and `SLM_OCR_REQUIRE_VALKEY=1`, `SLM_OCR_REQUIRE_SIMULATOR=1` and `SLM_OCR_REQUIRE_LAYOUT_MODEL=1`, as CI's `worker` job sets them, make that a failure.
+Each test prints what it measured. The poisoned job's time limit and `WORKER_CLAIM_IDLE` are set from the time an ordinary job takes on the machine, with a floor of 20 s, so the three tests take some minutes. Without Docker or the weights they are skipped, and `AVIKALA_REQUIRE_VALKEY=1`, `AVIKALA_REQUIRE_SIMULATOR=1` and `AVIKALA_REQUIRE_LAYOUT_MODEL=1`, as CI's `worker` job sets them, make that a failure.
 
 ## Configuration
 
-Environment variables only. The worker's own are `WORKER_*`; the pipeline's are the `SLM_OCR_*` variables of [`slm-ocr parse`](pipeline.md#configuration), read by the same code, so that a variable means one thing wherever it is read. Every value is checked at startup, and a value that cannot be used stops the worker, with exit status 2 and a log line that names the variable.
+Environment variables only. The worker's own are `WORKER_*`; the pipeline's are the `AVIKALA_*` variables of [`avikala parse`](pipeline.md#configuration), read by the same code, so that a variable means one thing wherever it is read. Every value is checked at startup, and a value that cannot be used stops the worker, with exit status 2 and a log line that names the variable.
 
 For the `WORKER_*` variables, an empty value is an error, not the default, and times are whole seconds of at least 1. Sizes are whole numbers of bytes.
 
 | Variable | Default | What it sets |
 |---|---|---|
 | `WORKER_REDIS_URL` | `redis://127.0.0.1:16379` | The job store's server: `redis://` or `valkey://`, or a Unix socket as `unix://` or `redis+unix://` with `db`, `user` and `pass`. A password in the URL is used, a socket's path may be percent-encoded, and the URL is never logged. TLS is not built in, so `rediss://` is refused. |
-| `WORKER_KEY_PREFIX` | `slm-ocr` | The start of every [key](job-store.md#keys). Set it as `API_KEY_PREFIX`. |
+| `WORKER_KEY_PREFIX` | `avikala` | The start of every [key](job-store.md#keys). Set it as `API_KEY_PREFIX`. |
 | `WORKER_JOB_TTL` | 86400 | How long, in seconds, a finished job's keys last. Set it as `API_JOB_TTL`. |
 | `WORKER_MAX_JOBS` | 1 | The most attempts at once, from 1 to 10,000. The pool holds 3 connections more, one of them for blocking reads, and [readiness](#health-and-readiness) has one of its own. |
 | `WORKER_JOB_TIMEOUT` | 1800 | The longest, in seconds, an [attempt](#its-bounds) may take |
@@ -179,9 +179,9 @@ For the `WORKER_*` variables, an empty value is an error, not the default, and t
 | `WORKER_DEAD_LETTER_MAXLEN` | 10000 | About the most entries the [dead-letter stream](job-store.md#giving-a-job-up) keeps |
 | `WORKER_SHUTDOWN_TIMEOUT` | 25 | The longest, in seconds, the attempts running may take to finish once the worker is told to stop |
 | `WORKER_LISTEN_ADDR` | `127.0.0.1:8081` | Where [health](#health-and-readiness) and [metrics](#metrics) are served, as `host:port` |
-| `WORKER_PARSER` | `slm-ocr-parse-job` | The parse process's program: a path, or a name found on `PATH` |
+| `WORKER_PARSER` | `avikala-parse-job` | The parse process's program: a path, or a name found on `PATH` |
 
-Of the pipeline's variables, `SLM_OCR_ENGINE_URL`, `SLM_OCR_MODEL` and `SLM_OCR_PROFILE` are required, and `SLM_OCR_MAX_PAGES` is to be set as the API's `API_PAGE_LIMIT`. `SLM_OCR_REPORT` and `SLM_OCR_WAIT_READY` do not apply and are not read: the parse report is always logged, and the worker always waits for the engine.
+Of the pipeline's variables, `AVIKALA_ENGINE_URL`, `AVIKALA_MODEL` and `AVIKALA_PROFILE` are required, and `AVIKALA_MAX_PAGES` is to be set as the API's `API_PAGE_LIMIT`. `AVIKALA_REPORT` and `AVIKALA_WAIT_READY` do not apply and are not read: the parse report is always logged, and the worker always waits for the engine.
 
 ## Logs
 
@@ -189,7 +189,7 @@ JSON lines on standard output with `timestamp`, `level`, `message`, `target` and
 
 ## The parse process
 
-Each **attempt** runs in a process of its own, `WORKER_PARSER`, by default `slm-ocr-parse-job` ([`parse_job.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/services/worker/src/slm_ocr_worker/parse_job.py)), started for it and never reused. The worker reads the **document** from the job store and writes it to the process's standard input; the process parses it with the pipeline and writes one JSON object to standard output. No file is written, and the process is not given the job store's URL. It imports the pipeline and the standard library only.
+Each **attempt** runs in a process of its own, `WORKER_PARSER`, by default `avikala-parse-job` ([`parse_job.py`](https://github.com/daharalabs/avikala/blob/main/services/worker/src/avikala_worker/parse_job.py)), started for it and never reused. The worker reads the **document** from the job store and writes it to the process's standard input; the process parses it with the pipeline and writes one JSON object to standard output. No file is written, and the process is not given the job store's URL. It imports the pipeline and the standard library only.
 
 | It answers | When |
 |---|---|
@@ -200,7 +200,7 @@ Each **attempt** runs in a process of its own, `WORKER_PARSER`, by default `slm-
 
 The report is the pipeline's [parse report](pipeline.md#the-parse-report), which holds no text of the document. The worker reads no more than the result cap and 64 KiB, so a long report is cut: it goes without the pages' triage and with its first 20 failures, and every message is cut.
 
-Its command line is the worker's: `--job-id`, `--worker-pid`, `--cpu-seconds`, `--address-space` and `--max-result-bytes`, or `--check-config` in place of the job. By hand, with the pipeline's `SLM_OCR_*` variables set, `uv run --locked slm-ocr-parse-job < document.pdf` parses one document under the default caps.
+Its command line is the worker's: `--job-id`, `--worker-pid`, `--cpu-seconds`, `--address-space` and `--max-result-bytes`, or `--check-config` in place of the job. By hand, with the pipeline's `AVIKALA_*` variables set, `uv run --locked avikala-parse-job < document.pdf` parses one document under the default caps.
 
 ### Its bounds
 
@@ -216,7 +216,7 @@ Its command line is the worker's: `--job-id`, `--worker-pid`, `--cpu-seconds`, `
 | Its environment | The worker's, less every `WORKER_*` variable, so it never sees `WORKER_REDIS_URL`. The worker sets `MALLOC_ARENA_MAX=2` in it unless it is set, which keeps glibc from reserving an allocation arena of 64 MiB of address space for each of many threads. |
 | What it writes | Its standard output carries the answer alone: the process keeps a copy of it for that and points descriptor 1 at standard error, so that what a library prints, natively or not, is logged and does not spoil the answer. The worker reads at most `WORKER_MAX_RESULT_BYTES` and 64 KiB of it. |
 
-One refusal cannot be told apart: an allocation refused inside libjpeg reaches Python as a broken image, so a JPEG that needs more than the cap is answered `failed` with `unreadable_document`. The job fails after that attempt all the same, but leaves no dead-letter entry. A progressive CMYK JPEG of 9,459 × 9,459 did so in the container of [What a parse takes](#what-a-parse-takes), on 2026-12-24 with the versions there: with 12 CPUs, three times out of three under each `WORKER_JOB_MEMORY` tried from 1,600 to 2,112 MiB, and it parsed every time from 2,240 MiB; with 4 CPUs (`taskset -c 0-3`) it did so at 1,600 MiB and parsed from 1,920 MiB ([how that was measured](https://github.com/daharalabs/slm-ocr-pipeline/pull/120)).
+One refusal cannot be told apart: an allocation refused inside libjpeg reaches Python as a broken image, so a JPEG that needs more than the cap is answered `failed` with `unreadable_document`. The job fails after that attempt all the same, but leaves no dead-letter entry. A progressive CMYK JPEG of 9,459 × 9,459 did so in the container of [What a parse takes](#what-a-parse-takes), on 2026-12-24 with the versions there: with 12 CPUs, three times out of three under each `WORKER_JOB_MEMORY` tried from 1,600 to 2,112 MiB, and it parsed every time from 2,240 MiB; with 4 CPUs (`taskset -c 0-3`) it did so at 1,600 MiB and parsed from 1,920 MiB ([how that was measured](https://github.com/daharalabs/avikala/pull/120)).
 
 Inside, the pipeline's own bounds apply: the [limits on an image](pipeline.md#the-limits-on-an-image), the page images it holds and the requests it has in flight.
 
@@ -245,11 +245,11 @@ Cancelling an attempt kills the process's group and waits for the process before
 
 Before it takes a job, the worker runs `WORKER_PARSER --check-config` under the caps of an attempt, with two differences: its address space is `WORKER_JOB_MEMORY` less 768 MiB, and it has 120 s at most, less if `WORKER_JOB_TIMEOUT` is shorter. The process builds the pipeline, its layout model and recogniser profile included, and runs the layout model once on a blank page made in memory; no document is read and no engine asked. A check that fails stops the worker with a message that names `WORKER_PARSER`, and `WORKER_JOB_MEMORY` when an allocation was refused or the check did not answer in time, so that a cap too low stops the deployment before any job is taken.
 
-**The margin.** A parse of two or more pages runs the layout model again, which takes more address space than the check's one run. With the cap out of the way, the check's peak was 1,692 MiB and that of a parse of `two-page-text.pdf` 2,255 to 2,263 MiB. On CI's runner, x86_64 with 4 CPUs, they were 1,213 and 1,807 MiB ([run](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51641156521)), and `parse-limits` fails if their difference passes the margin. Under the cap of an attempt the check would pass where that parse was then given up on as `memory_limit`. With the margin, the check passed every time from a `WORKER_JOB_MEMORY` of 2,464 MiB with 12 CPUs and 2,176 MiB with 4, and the parse succeeded every time there. The check does not stand for the largest documents: a cap it accepts can still be too low for one of them, which is then given up on as `memory_limit`.
+**The margin.** A parse of two or more pages runs the layout model again, which takes more address space than the check's one run. With the cap out of the way, the check's peak was 1,692 MiB and that of a parse of `two-page-text.pdf` 2,255 to 2,263 MiB. On CI's runner, x86_64 with 4 CPUs, they were 1,213 and 1,807 MiB ([run](https://github.com/daharalabs/avikala/actions/runs/51641156521)), and `parse-limits` fails if their difference passes the margin. Under the cap of an attempt the check would pass where that parse was then given up on as `memory_limit`. With the margin, the check passed every time from a `WORKER_JOB_MEMORY` of 2,464 MiB with 12 CPUs and 2,176 MiB with 4, and the parse succeeded every time there. The check does not stand for the largest documents: a cap it accepts can still be too low for one of them, which is then given up on as `memory_limit`.
 
 **The time limit.** Under some caps too low for it, ONNX Runtime is refused a thread while it loads the model and never returns. With 12 CPUs, a `WORKER_JOB_MEMORY` of 1,584 to 1,656 MiB did this.
 
-The figures not from the runner were measured on 2026-12-24 in the container of [What a parse takes](#what-a-parse-takes) ([how](https://github.com/daharalabs/slm-ocr-pipeline/pull/120)).
+The figures not from the runner were measured on 2026-12-24 in the container of [What a parse takes](#what-a-parse-takes) ([how](https://github.com/daharalabs/avikala/pull/120)).
 
 ### What a parse takes
 
@@ -257,7 +257,7 @@ The figures not from the runner were measured on 2026-12-24 in the container of 
 
 Measured on 2026-12-24 with `just parse-limits`, with onnxruntime 1.32.0, Pillow 13.0.0, pypdfium2 5.16.0 and NumPy 2.5.5, on two machines:
 
-- **CI's runner:** GitHub's `ubuntu-24.04`, Linux x86_64, 4 CPUs, Python 3.12.3 ([run](https://github.com/daharalabs/slm-ocr-pipeline/actions/runs/51591222586)).
+- **CI's runner:** GitHub's `ubuntu-24.04`, Linux x86_64, 4 CPUs, Python 3.12.3 ([run](https://github.com/daharalabs/avikala/actions/runs/51591222586)).
 - **A container on a Mac:** `python:3.12-slim`, Linux aarch64, Docker 29.9.3 on an Apple M6, 12 CPUs, Python 3.12.16.
 
 | Document | Runner: time | Runner: peak address space (`VmPeak`) | Runner: peak resident (`VmHWM`) | Container: time | Container: `VmPeak` | Container: `VmHWM` |
@@ -268,12 +268,12 @@ Measured on 2026-12-24 with `just parse-limits`, with onnxruntime 1.32.0, Pillow
 | Progressive CMYK JPEG, 9,459 × 9,459 | 7.1 s | 1,713 MiB | 1,375 MiB | 2.5 s | 2,173 MiB | 1,298 MiB |
 | PDF of 500 blank pages | 462 s | 3,058 MiB | 1,861 MiB | 241 s | 3,600 MiB | 1,851 MiB |
 
-**Address space, not memory, sets the cap.** It grows with the CPUs, as threads bring stacks and glibc's allocation arenas with them, and is well above what is resident. In the container, with glibc's default arenas the 500 pages took 5,189 MiB of address space, and 3,593 MiB with `MALLOC_ARENA_MAX=2`, which the worker therefore sets ([how that was measured](https://github.com/daharalabs/slm-ocr-pipeline/pull/120)). `WORKER_JOB_MEMORY`'s default of 6 GiB leaves about 1.7 times the largest figure with that setting, and would hold the default arenas there too. A host with many more CPUs, or documents with pages larger than these, may need more: a job given up on as `memory_limit` is the sign.
+**Address space, not memory, sets the cap.** It grows with the CPUs, as threads bring stacks and glibc's allocation arenas with them, and is well above what is resident. In the container, with glibc's default arenas the 500 pages took 5,189 MiB of address space, and 3,593 MiB with `MALLOC_ARENA_MAX=2`, which the worker therefore sets ([how that was measured](https://github.com/daharalabs/avikala/pull/120)). `WORKER_JOB_MEMORY`'s default of 6 GiB leaves about 1.7 times the largest figure with that setting, and would hold the default arenas there too. A host with many more CPUs, or documents with pages larger than these, may need more: a job given up on as `memory_limit` is the sign.
 
 The start-up of a parse process, from spawn to exit, 20 times each after one to warm the caches:
 
 | Process | Runner: median | Runner: p90 | Container: median | Container: p90 |
 |---|---|---|---|---|
 | `python -c pass` | 10 ms | 13 ms | 5 ms | 6 ms |
-| `import slm_ocr.pipeline.parsing` | 387 ms | 390 ms | 178 ms | 192 ms |
-| `slm-ocr-parse-job --check-config`: the caps, the imports, the pipeline and its model, one layout run | 2,389 ms | 2,892 ms | 1,002 ms | 1,467 ms |
+| `import avikala.pipeline.parsing` | 387 ms | 390 ms | 178 ms | 192 ms |
+| `avikala-parse-job --check-config`: the caps, the imports, the pipeline and its model, one layout run | 2,389 ms | 2,892 ms | 1,002 ms | 1,467 ms |

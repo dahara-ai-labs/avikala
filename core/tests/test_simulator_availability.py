@@ -16,7 +16,7 @@ def run_simulator_tests_without_docker(
     require: str,
 ) -> subprocess.CompletedProcess[str]:
     environment = {**os.environ, "DOCKER_HOST": "unix:///nonexistent"}
-    environment["SLM_OCR_REQUIRE_SIMULATOR"] = require
+    environment["AVIKALA_REQUIRE_SIMULATOR"] = require
     # Options meant for the outer run, and a context that would name a daemon.
     for name in ("PYTEST_ADDOPTS", "DOCKER_CONTEXT"):
         environment.pop(name, None)

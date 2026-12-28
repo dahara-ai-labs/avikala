@@ -18,6 +18,17 @@ from typing import Any
 import httpx
 import pytest
 
+from avikala_app.corrections import Corrected, apply
+from avikala_app.keep import Keep, folder_of
+from avikala_app.shapes import (
+    Block,
+    CorrectionsFile,
+    SourceBlock,
+    TableBlock,
+    TextBlock,
+)
+from avikala_app.sources import AsRead
+from avikala_app.sources.recording import SAMPLES
 from findings_support import (
     added,
     change,
@@ -29,17 +40,6 @@ from findings_support import (
     put,
 )
 from opened_support import element, files, plain_pages
-from slm_ocr_app.corrections import Corrected, apply
-from slm_ocr_app.keep import Keep, folder_of
-from slm_ocr_app.shapes import (
-    Block,
-    CorrectionsFile,
-    SourceBlock,
-    TableBlock,
-    TextBlock,
-)
-from slm_ocr_app.sources import AsRead
-from slm_ocr_app.sources.recording import SAMPLES
 from webapp_support import (
     TOKEN,
     Running,
@@ -654,8 +654,8 @@ def test_a_save_that_fails_is_said_and_loses_nothing(
         (file,) = folder.rglob("corrections.json")
         before = file.read_bytes()
         with monkeypatch.context() as broken:
-            broken.setattr("slm_ocr_app.keep.fcntl", None)
-            broken.setattr(f"slm_ocr_app.keep.{at}", fails)
+            broken.setattr("avikala_app.keep.fcntl", None)
+            broken.setattr(f"avikala_app.keep.{at}", fails)
             status, answer = put(app, corrected(app))
 
         assert status == 507
@@ -719,7 +719,7 @@ def test_ending_the_app_right_after_an_answer_loses_nothing(tmp_path: Path) -> N
     document, result = _opened(tmp_path)
     folder = tmp_path / "app"
     arguments = [str(document), "--result", str(result), "--no-open"]
-    environment = {"SLM_OCR_APP_DIR": str(folder)}
+    environment = {"AVIKALA_APP_DIR": str(folder)}
     path = "/api/documents/opened/corrections"
     entry = change("p1-1", "Rent for Mrach", "Rent for March")
 
@@ -746,9 +746,9 @@ def test_ending_the_app_right_after_an_answer_loses_nothing(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     ("environment", "folder"),
     [
-        ({}, Path.home() / ".local/share/slm-ocr/app"),
-        ({"SLM_OCR_APP_DIR": ""}, Path.home() / ".local/share/slm-ocr/app"),
-        ({"SLM_OCR_APP_DIR": "/elsewhere/kept"}, Path("/elsewhere/kept").resolve()),
+        ({}, Path.home() / ".local/share/avikala/app"),
+        ({"AVIKALA_APP_DIR": ""}, Path.home() / ".local/share/avikala/app"),
+        ({"AVIKALA_APP_DIR": "/elsewhere/kept"}, Path("/elsewhere/kept").resolve()),
     ],
     ids=["not set", "empty", "set"],
 )
@@ -981,13 +981,13 @@ def test_a_save_whose_folder_cannot_be_flushed_is_in_place_and_said_to_be(
         with monkeypatch.context() as broken:
             # The folders are there by now: only the flush after the file is
             # put in place is left.
-            broken.setattr("slm_ocr_app.keep._flush_folder", fails)
+            broken.setattr("avikala_app.keep._flush_folder", fails)
             status, answer = put(app, corrected(app))
 
         assert (status, answer) == (200, {"revision": 3})
         assert kept(app)["corrections"] == []
         (line,) = said
-        assert line.startswith("slm-ocr app: the change is saved, but ")
+        assert line.startswith("avikala app: the change is saved, but ")
         assert "may not survive a power cut" in line
         assert str(folder) in line
         assert put(app, corrected(app, first)) == (200, {"revision": 4})
@@ -1017,8 +1017,8 @@ def test_the_folder_is_flushed_to_the_disk_itself_after_the_file_is_put_there(
         def flock(self, file: int, operation: int) -> None:
             pass
 
-    monkeypatch.setattr("slm_ocr_app.keep.fcntl", Disk())
-    monkeypatch.setattr("slm_ocr_app.keep.sys", SimpleNamespace(platform=system))
+    monkeypatch.setattr("avikala_app.keep.fcntl", Disk())
+    monkeypatch.setattr("avikala_app.keep.sys", SimpleNamespace(platform=system))
 
     def fsync(file: int) -> None:
         note(file, "fsync")

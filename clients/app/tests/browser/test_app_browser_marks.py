@@ -14,6 +14,8 @@ import pytest
 from playwright.sync_api import Page, expect
 
 import checks_standin
+from avikala_app import findings
+from avikala_app.sources.recording import SAMPLES
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
     NODES,
@@ -24,8 +26,6 @@ from browser.viewer_support import (
 )
 from marks_support import finding, paragraph, recording, table
 from opened_support import element, files, plain_pages
-from slm_ocr_app import findings
-from slm_ocr_app.sources.recording import SAMPLES
 from webapp_support import TOKEN, Running, running
 
 _SIZES = {1440: 900, 1024: 768, 390: 844}

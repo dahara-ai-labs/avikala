@@ -23,9 +23,8 @@ from modal.exception import ConnectionError as ModalConnectionError
 from starlette.applications import Starlette
 
 from asgi_support import send
-from fake_dict import FakeDict
-from slm_ocr_contract.suite.checks import check_response
-from slm_ocr_contract.suite.documents import (
+from avikala_contract.suite.checks import check_response
+from avikala_contract.suite.documents import (
     BODY_ALLOWANCE,
     DOCUMENT_LIMIT,
     MULTIPART,
@@ -35,12 +34,13 @@ from slm_ocr_contract.suite.documents import (
     multipart,
     png_of_size,
 )
-from slm_ocr_modal.target.checker import Checker, NoVerdictError
-from slm_ocr_modal.target.http import create_app
-from slm_ocr_modal.target.jobs import JobStatus
-from slm_ocr_modal.target.settings import Settings
-from slm_ocr_modal.target.store import Store
-from slm_ocr_worker.logs import JsonFormatter
+from avikala_modal.target.checker import Checker, NoVerdictError
+from avikala_modal.target.http import create_app
+from avikala_modal.target.jobs import JobStatus
+from avikala_modal.target.settings import Settings
+from avikala_modal.target.store import Store
+from avikala_worker.logs import JsonFormatter
+from fake_dict import FakeDict
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 DOCUMENT = fixture("one-page.pdf")
@@ -154,7 +154,7 @@ def logs() -> Iterator[StringIO]:
 def lines(logs: StringIO) -> list[dict[str, Any]]:
     """The target's own lines: the test's client writes lines too."""
     written = [json.loads(line) for line in logs.getvalue().splitlines()]
-    return [line for line in written if line["target"].startswith("slm_ocr_modal")]
+    return [line for line in written if line["target"].startswith("avikala_modal")]
 
 
 # Submitting.

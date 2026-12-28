@@ -14,10 +14,10 @@ import modal.image
 import pytest
 
 from app_support import settings
-from slm_ocr_modal import engines, weights
-from slm_ocr_modal.apps import weights as apps
-from slm_ocr_modal.budget import PRICES, session_ceiling, weights_resources
-from slm_ocr_modal.session import ModalApp
+from avikala_modal import engines, weights
+from avikala_modal.apps import weights as apps
+from avikala_modal.budget import PRICES, session_ceiling, weights_resources
+from avikala_modal.session import ModalApp
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +71,7 @@ def built(monkeypatch: pytest.MonkeyPatch) -> Built:
 
 
 def test_the_app_has_one_function(built: Built) -> None:
-    assert built.app.name == "slm-ocr-weights"
+    assert built.app.name == "avikala-weights"
     assert [options["name"] for options in built.functions] == ["download"]
     assert built.function is built.handles[0]
 
@@ -95,9 +95,9 @@ def test_the_weights_volume_is_mounted_to_be_written(built: Built) -> None:
 
     assert {
         path: (volume.name, volume.read_only) for path, volume in mounts.items()
-    } == {"/weights": ("slm-ocr-weights", False)}
+    } == {"/weights": ("avikala-weights", False)}
     assert built.volumes == [
-        ("slm-ocr-weights", {"create_if_missing": True, "version": 2})
+        ("avikala-weights", {"create_if_missing": True, "version": 2})
     ]
 
 
@@ -135,7 +135,7 @@ def test_the_guard_prices_what_the_app_declares(built: Built) -> None:
 
 
 def test_the_container_needs_the_standard_library_and_modal_only() -> None:
-    absent = ("slm_ocr", "slm_ocr_worker", "filelock", "pydantic", "httpx")
+    absent = ("avikala", "avikala_worker", "filelock", "pydantic", "httpx")
     code = f"""
 import sys
 
@@ -145,7 +145,7 @@ class Absent:
             raise ImportError(f"{{name}} is not in the image")
 
 sys.meta_path.insert(0, Absent())
-import slm_ocr_modal.apps.weights
+import avikala_modal.apps.weights
 """
 
     done = subprocess.run(  # noqa: S603 - this interpreter, on the code above
@@ -190,7 +190,7 @@ def test_the_function_downloads_every_manifest_onto_the_volume(
 
     lines = apps.download_weights()
 
-    assert looked_up == [("slm-ocr-weights", {"version": 2})]
+    assert looked_up == [("avikala-weights", {"version": 2})]
     assert downloaded == [
         (manifest, Path(engines.WEIGHTS_MOUNT)) for manifest in weights.MANIFESTS
     ]

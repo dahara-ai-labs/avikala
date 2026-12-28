@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from slm_ocr.pipeline.documents import DocumentError, open_document
+from avikala.pipeline.documents import DocumentError, open_document
 
 ROOT = Path(__file__).resolve().parents[2]
 

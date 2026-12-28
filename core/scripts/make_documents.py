@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from slm_ocr.pipeline.documents import DocumentConfig, open_document
+from avikala.pipeline.documents import DocumentConfig, open_document
 
 DOCUMENTS = Path(__file__).resolve().parents[1] / "tests" / "documents"
 

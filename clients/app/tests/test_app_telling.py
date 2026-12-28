@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("termios", reason="processes are started and ended by POSIX means")
 
-from slm_ocr_app.processes import DocumentProcessError, TellingProcess
+from avikala_app.processes import DocumentProcessError, TellingProcess
 
 _STANDIN = [sys.executable, str(Path(__file__).with_name("standin_events.py"))]
 
@@ -156,7 +156,7 @@ def test_cancelling_the_wait_ends_the_process(tmp_path: Path) -> None:
 def test_the_request_is_in_no_command_line_and_no_secret_in_its_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", "Modal-Secret: canary-in-env")
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", "Modal-Secret: canary-in-env")
     report = tmp_path / "report.json"
     steps = [{"report": str(report)}, {"say": "canary-in-request"}]
 

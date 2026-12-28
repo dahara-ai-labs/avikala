@@ -1,6 +1,6 @@
 """When CI's jobs on kind, its MCP and install jobs on macOS, the app's job,
-`contract-api` and `parse-limits` run, what `ci-ok` accepts, and how the Python
-tests are shared out: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
+`contract-api`, `parse-limits` and `packages` run, what `ci-ok` accepts, and how
+the Python tests are shared out: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
 
 import ast
 import importlib.util
@@ -50,11 +50,11 @@ def _jobs() -> dict[str, Any]:
         # The MCP tool, which milestone 12's exit evidence starts against the
         # cluster, as a process that no test imports (task 12.6).
         "clients/mcp/pyproject.toml",
-        "clients/mcp/src/slm_ocr_mcp/server.py",
+        "clients/mcp/src/avikala_mcp/server.py",
         "compose.yaml",
-        "contract-suite/src/slm_ocr_contract/suite/checks.py",
+        "contract-suite/src/avikala_contract/suite/checks.py",
         "contracts/openapi.yaml",
-        "core/src/slm_ocr/result.py",
+        "core/src/avikala/result.py",
         "core/tests/valkey_support.py",
         "deploy/kubernetes/base/valkey.conf",
         "docker-bake.hcl",
@@ -63,7 +63,7 @@ def _jobs() -> dict[str, Any]:
         "scripts/ci_jobs.py",
         "scripts/images.py",
         "services/api/Dockerfile",
-        "services/worker/src/slm_ocr_worker/store.py",
+        "services/worker/src/avikala_worker/store.py",
         "simulator/config.yaml",
         "targets/modal/pyproject.toml",
         "uv.lock",
@@ -102,7 +102,7 @@ def test_a_path_that_can_affect_the_jobs_on_kind(path: str) -> None:
         "NOTICE",
         "README.md",
         "benchmarks/envs/omnidocbench/uv.lock",
-        "benchmarks/src/slm_ocr_bench/cli.py",
+        "benchmarks/src/avikala_bench/cli.py",
         "cliff.toml",
         "deny.toml",
         "docs/kubernetes.md",
@@ -110,7 +110,7 @@ def test_a_path_that_can_affect_the_jobs_on_kind(path: str) -> None:
         "plans/02-milestones.md",
         "results/README.md",
         "scripts/tests/test_pages_gate.py",
-        "targets/modal/src/slm_ocr_modal/spend.py",
+        "targets/modal/src/avikala_modal/spend.py",
         "typings/pypdfium2/__init__.pyi",
     ],
 )
@@ -135,12 +135,12 @@ def test_a_path_that_cannot(path: str) -> None:
         "targets/modal/pyproject.toml",
         # The tool, its tests and their coverage settings.
         "clients/mcp/coverage.toml",
-        "clients/mcp/src/slm_ocr_mcp/_open_posix.py",
+        "clients/mcp/src/avikala_mcp/_open_posix.py",
         "clients/mcp/tests/test_workspace.py",
         # pytest loads it in every run.
         "core/tests/onnx_runtime_off.py",
         # The in-memory implementation the tests run against, and its documents.
-        "contract-suite/src/slm_ocr_contract/memory/app.py",
+        "contract-suite/src/avikala_contract/memory/app.py",
         "contracts/examples/documents/one-page.pdf",
         # Listed nowhere, so not known to be unrelated.
         ".gitattributes",
@@ -162,8 +162,8 @@ def test_a_path_that_can_affect_the_mcp_job_on_macos(path: str) -> None:
         ".github/workflows/pages.yml",
         "Cargo.toml",
         "README.md",
-        "benchmarks/src/slm_ocr_bench/cli.py",
-        "core/src/slm_ocr/result.py",
+        "benchmarks/src/avikala_bench/cli.py",
+        "core/src/avikala/result.py",
         "deploy/tests/test_kind_gateway.py",
         "docker-bake.hcl",
         "docs/mcp.md",
@@ -172,8 +172,8 @@ def test_a_path_that_can_affect_the_mcp_job_on_macos(path: str) -> None:
         "scripts/images.py",
         "scripts/tests/test_pages_gate.py",
         "services/api/src/main.rs",
-        "services/worker/src/slm_ocr_worker/store.py",
-        "targets/modal/src/slm_ocr_modal/spend.py",
+        "services/worker/src/avikala_worker/store.py",
+        "targets/modal/src/avikala_modal/spend.py",
     ],
 )
 def test_a_path_that_cannot_affect_the_mcp_job_on_macos(path: str) -> None:
@@ -182,8 +182,8 @@ def test_a_path_that_cannot_affect_the_mcp_job_on_macos(path: str) -> None:
 
 def test_a_change_of_the_app_alone_runs_neither_kind_nor_the_mcp_job() -> None:
     paths = [
-        "clients/app/src/slm_ocr_app/server.py",
-        "clients/app/src/slm_ocr_app/web/shell.js",
+        "clients/app/src/avikala_app/server.py",
+        "clients/app/src/avikala_app/web/shell.js",
         "clients/app/tests/test_app_guards.py",
         "clients/app/package.json",
         "clients/app/package-lock.json",
@@ -218,7 +218,7 @@ def test_a_change_of_the_app_s_manifest_runs_every_job(job: str) -> None:
         "NOTICE",
         # The pipeline, which the app runs, and pytest's plugin.
         "core/pyproject.toml",
-        "core/src/slm_ocr/pipeline/parsing.py",
+        "core/src/avikala/pipeline/parsing.py",
         "core/tests/onnx_runtime_off.py",
         "contracts/openapi.yaml",
         # Listed nowhere, so not known to be unrelated.
@@ -240,9 +240,9 @@ def test_a_path_that_can_affect_the_app_s_job(path: str) -> None:
         ".github/workflows/pages.yml",
         "Cargo.toml",
         "README.md",
-        "benchmarks/src/slm_ocr_bench/cli.py",
-        "clients/mcp/src/slm_ocr_mcp/server.py",
-        "contract-suite/src/slm_ocr_contract/memory/app.py",
+        "benchmarks/src/avikala_bench/cli.py",
+        "clients/mcp/src/avikala_mcp/server.py",
+        "contract-suite/src/avikala_contract/memory/app.py",
         "deploy/tests/test_kind_gateway.py",
         "docker-bake.hcl",
         "docs/app.md",
@@ -251,8 +251,8 @@ def test_a_path_that_can_affect_the_app_s_job(path: str) -> None:
         "scripts/images.py",
         "scripts/tests/test_pages_gate.py",
         "services/api/src/main.rs",
-        "services/worker/src/slm_ocr_worker/store.py",
-        "targets/modal/src/slm_ocr_modal/spend.py",
+        "services/worker/src/avikala_worker/store.py",
+        "targets/modal/src/avikala_modal/spend.py",
     ],
 )
 def test_a_path_that_cannot_affect_the_app_s_job(path: str) -> None:
@@ -266,7 +266,7 @@ def test_a_path_that_cannot_affect_the_app_s_job(path: str) -> None:
         "scripts/ci_jobs.py",
         "scripts/install_smoke.py",
         "core/pyproject.toml",
-        "core/src/slm_ocr/local/engine.py",
+        "core/src/avikala/local/engine.py",
         # The stand-in engine of the smoke test.
         "core/tests/local_engine_support.py",
         # The document it reads.
@@ -288,11 +288,11 @@ def test_a_path_that_can_affect_the_install_job_on_macos(path: str) -> None:
         "README.md",
         "docs/pipeline.md",
         "plans/02-milestones.md",
-        "clients/mcp/src/slm_ocr_mcp/server.py",
-        "services/worker/src/slm_ocr_worker/store.py",
-        "targets/modal/src/slm_ocr_modal/spend.py",
+        "clients/mcp/src/avikala_mcp/server.py",
+        "services/worker/src/avikala_worker/store.py",
+        "targets/modal/src/avikala_modal/spend.py",
         "deploy/kubernetes/base/valkey.conf",
-        "benchmarks/src/slm_ocr_bench/cli.py",
+        "benchmarks/src/avikala_bench/cli.py",
         "contracts/openapi.yaml",
         "scripts/images.py",
         "justfile",
@@ -300,6 +300,55 @@ def test_a_path_that_can_affect_the_install_job_on_macos(path: str) -> None:
 )
 def test_a_path_that_cannot_affect_the_install_job_on_macos(path: str) -> None:
     assert ci_jobs.affecting([path], "install") == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/publish.yml",
+        "scripts/packages.py",
+        "scripts/install_smoke.py",
+        # What the smoke script imports: the stand-in engine of the tests, and
+        # the local engine that it stands in for.
+        "core/tests/local_engine_support.py",
+        "core/src/avikala/local/pins.py",
+        "core/pyproject.toml",
+        "core/README.md",
+        "core/LICENSE",
+        "clients/app/NOTICE",
+        "clients/mcp/README.md",
+        "LICENSE",
+        "NOTICE",
+        "pyproject.toml",
+        "uv.lock",
+    ],
+)
+def test_a_path_that_can_affect_the_packages_job(path: str) -> None:
+    assert ci_jobs.affecting([path], "packages") == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # The check of every file of the packages runs with the Python tests.
+        "core/src/avikala/engine.py",
+        "clients/app/src/avikala_app/web/viewer.js",
+        "docs/publishing.md",
+        "README.md",
+        "services/api/src/lib.rs",
+        "deploy/kubernetes/base/valkey.conf",
+    ],
+)
+def test_a_path_that_cannot_affect_the_packages_job(path: str) -> None:
+    assert ci_jobs.affecting([path], "packages") == []
+
+
+def test_the_publishing_workflow_alone_runs_the_packages_job_alone() -> None:
+    path = ".github/workflows/publish.yml"
+
+    assert [job for job in ci_jobs.LISTS if ci_jobs.affecting([path], job)] == [
+        "packages"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -397,12 +446,12 @@ def _files_of(name: str) -> set[str]:
 
 def test_what_the_tests_on_kind_import_is_a_dependency() -> None:
     deploy = ROOT / "deploy"
-    sources = [*deploy.glob("tests/*.py"), *deploy.glob("slm_kube/*.py")]
+    sources = [*deploy.glob("tests/*.py"), *deploy.glob("avikala_kube/*.py")]
     names = set[str]().union(*(_imported(path) for path in sources))
     imports = names - sys.stdlib_module_names
     found = set[str]().union(*(_files_of(name) for name in imports))
     assert "core/tests/large_documents.py" in found
-    assert "deploy/slm_kube/gateway.py" in found
+    assert "deploy/avikala_kube/gateway.py" in found
     assert ci_jobs.affecting(sorted(found)) == sorted(found)
 
 
@@ -437,17 +486,17 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
     ]
     found = _imported_in_turn(roots)
     assert {
-        "clients/mcp/src/slm_ocr_mcp/server.py",
+        "clients/mcp/src/avikala_mcp/server.py",
         "clients/mcp/tests/mcp_targets.py",
-        "contract-suite/src/slm_ocr_contract/memory/app.py",
+        "contract-suite/src/avikala_contract/memory/app.py",
         # Imported by the in-memory implementation, not by the tool's tests.
-        "contract-suite/src/slm_ocr_contract/memory/documents.py",
+        "contract-suite/src/avikala_contract/memory/documents.py",
         # Run on the way to the modules above, though nothing names them.
-        "contract-suite/src/slm_ocr_contract/__init__.py",
-        "contract-suite/src/slm_ocr_contract/memory/__init__.py",
+        "contract-suite/src/avikala_contract/__init__.py",
+        "contract-suite/src/avikala_contract/memory/__init__.py",
         "core/tests/onnx_runtime_off.py",
         # The local mode's.
-        "core/src/slm_ocr/local/engine.py",
+        "core/src/avikala/local/engine.py",
     } <= found
     # But for the rest of the pipeline, which the local mode reads with: the job
     # on macOS leaves that to the tool's job on Linux and Windows, which runs on
@@ -455,7 +504,7 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
     pipeline = {
         path
         for path in found
-        if path.startswith("core/src/") and "/slm_ocr/local/" not in path
+        if path.startswith("core/src/") and "/avikala/local/" not in path
     }
     assert pipeline
     expected = sorted(found - pipeline)
@@ -472,9 +521,9 @@ def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
     ]
     found = _imported_in_turn(roots)
     assert {
-        "clients/app/src/slm_ocr_app/server.py",
+        "clients/app/src/avikala_app/server.py",
         "clients/app/tests/webapp_support.py",
-        "core/src/slm_ocr/pipeline/process_caps.py",
+        "core/src/avikala/pipeline/process_caps.py",
         "core/tests/onnx_runtime_off.py",
     } <= found
     assert ci_jobs.affecting(sorted(found), "app") == sorted(found)
@@ -543,9 +592,9 @@ def test_the_test_modules_that_packages_share_run_every_job() -> None:
         "rust-toolchain.toml",
         "services/api/src/main.rs",
         "services/api/Cargo.toml",
-        "services/worker/src/slm_ocr_worker/loop.py",
-        "core/src/slm_ocr/result.py",
-        "contract-suite/src/slm_ocr_contract/suite/checks.py",
+        "services/worker/src/avikala_worker/loop.py",
+        "core/src/avikala/result.py",
+        "contract-suite/src/avikala_contract/suite/checks.py",
         "contract-suite/schemathesis.toml",
         "contracts/openapi.yaml",
         # Listed nowhere, so not known to be unrelated.
@@ -564,17 +613,17 @@ def test_a_path_that_can_affect_contract_api(path: str) -> None:
         ".dockerignore",
         ".github/workflows/pages.yml",
         "README.md",
-        "benchmarks/src/slm_ocr_bench/cli.py",
-        "clients/app/src/slm_ocr_app/server.py",
+        "benchmarks/src/avikala_bench/cli.py",
+        "clients/app/src/avikala_app/server.py",
         "clients/app/package-lock.json",
-        "clients/mcp/src/slm_ocr_mcp/server.py",
+        "clients/mcp/src/avikala_mcp/server.py",
         "deploy/kubernetes/base/valkey.conf",
         "docker-bake.hcl",
         "docs/api.md",
         "plans/02-milestones.md",
         "scripts/images.py",
         "scripts/tests/test_pages_gate.py",
-        "targets/modal/src/slm_ocr_modal/spend.py",
+        "targets/modal/src/avikala_modal/spend.py",
     ],
 )
 def test_a_path_that_cannot_affect_contract_api_or_parse_limits(path: str) -> None:
@@ -588,11 +637,11 @@ def test_a_path_that_cannot_affect_contract_api_or_parse_limits(path: str) -> No
         ".python-version",
         "justfile",
         "pyproject.toml",
-        "services/worker/src/slm_ocr_worker/loop.py",
+        "services/worker/src/avikala_worker/loop.py",
         "services/worker/tests/test_parse_job_limits.py",
-        "core/src/slm_ocr/result.py",
+        "core/src/avikala/result.py",
         "core/tests/large_documents.py",
-        "contract-suite/src/slm_ocr_contract/suite/documents.py",
+        "contract-suite/src/avikala_contract/suite/documents.py",
         "contracts/openapi.yaml",
         "new-file",
     ],
@@ -617,7 +666,7 @@ def test_what_parse_limits_imports_is_a_dependency() -> None:
     ]
     found = _imported_in_turn(roots)
     assert {
-        "core/src/slm_ocr/pipeline/models.py",
+        "core/src/avikala/pipeline/models.py",
         "core/tests/simulator_support.py",
         "services/worker/tests/worker_support.py",
     } <= found
@@ -628,15 +677,15 @@ def test_what_contract_api_runs_imports_only_dependencies() -> None:
     plugins = [_in_the_repository(name) for name in _pytest_plugins()]
     roots = [
         ROOT / "contract-suite/schemathesis_hooks.py",
-        *ROOT.glob("contract-suite/src/slm_ocr_contract/suite/*.py"),
+        *ROOT.glob("contract-suite/src/avikala_contract/suite/*.py"),
         *ROOT.glob("services/worker/src/**/*.py"),
         *(ROOT / path for path in plugins if path),
     ]
     found = _imported_in_turn(roots)
     assert {
-        "contract-suite/src/slm_ocr_contract/suite/checks.py",
-        "core/src/slm_ocr/pipeline/models.py",
-        "services/worker/src/slm_ocr_worker/loop.py",
+        "contract-suite/src/avikala_contract/suite/checks.py",
+        "core/src/avikala/pipeline/models.py",
+        "services/worker/src/avikala_worker/loop.py",
     } <= found
     assert ci_jobs.affecting(sorted(found), "api") == sorted(found)
 
@@ -743,7 +792,7 @@ def _jobs_of(*names: str) -> frozenset[str]:
         ("pull_request", ["clients/app/a.js"], _jobs_of("app")),
         ("pull_request", ["services/api/a.rs"], _jobs_of("kind", "api")),
         # Of the contract, the install reads the example documents alone.
-        ("pull_request", ["contracts/a.json"], EVERY - {"install"}),
+        ("pull_request", ["contracts/a.json"], EVERY - {"install", "packages"}),
         ("pull_request", ["uv.lock"], EVERY),
         ("pull_request", ["new-file"], EVERY),
         # A name that git would quote.
@@ -937,6 +986,7 @@ def test_the_workflow_takes_the_decision_from_the_script() -> None:
         "app": "${{ steps.decide.outputs.app }}",
         "api": "${{ steps.decide.outputs.api }}",
         "limits": "${{ steps.decide.outputs.limits }}",
+        "packages": "${{ steps.decide.outputs.packages }}",
     }
     checkout, decide = job["steps"]
     # The merge commit and its parents, which the decision compares.
@@ -1037,7 +1087,7 @@ def test_no_job_or_step_may_fail_without_failing_the_run() -> None:
 
 def _uses_the_cluster(job: dict[str, Any]) -> bool:
     runs = [step.get("run", "") for step in job.get("steps", [])]
-    return any("just kind-" in run or "slm_kube" in run for run in runs)
+    return any("just kind-" in run or "avikala_kube" in run for run in runs)
 
 
 def test_every_job_on_kind_waits_for_the_decision() -> None:
@@ -1156,11 +1206,11 @@ def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
     assert app["strategy"]["fail-fast"] is False
     assert app["strategy"]["matrix"] == {"part": _APP_PARTS}
     # The part outside the browser still needs one, for the loopback step.
-    assert app["env"]["SLM_OCR_APP_BROWSERS"] == (
+    assert app["env"]["AVIKALA_APP_BROWSERS"] == (
         "${{ matrix.part == 'outside' && 'chromium' || matrix.part }}"
     )
     # A browser that is not there fails the tests rather than skipping them.
-    assert app["env"]["SLM_OCR_REQUIRE_BROWSERS"] == "1"
+    assert app["env"]["AVIKALA_REQUIRE_BROWSERS"] == "1"
     when = {step["run"]: step.get("if") for step in app["steps"] if "run" in step}
     assert when["just check-app"] == "matrix.part == 'outside'"
     # The tests in a browser put axe-core into the page.
@@ -1203,7 +1253,8 @@ def test_the_parts_of_the_app_s_job_run_what_test_app_runs() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "output"), [("contract-api", "api"), ("parse-limits", "limits")]
+    ("name", "output"),
+    [("contract-api", "api"), ("parse-limits", "limits"), ("packages", "packages")],
 )
 def test_the_job_waits_for_its_decision(name: str, output: str) -> None:
     job = _jobs()[name]
@@ -1257,7 +1308,7 @@ def test_every_test_of_the_python_job_runs_in_exactly_one_shard() -> None:
     """A selection that misses a test leaves it never run, and two that share one
     run it twice. pytest itself reads each shard's arguments."""
     shards = _shards()
-    assert sorted(shards) == ["benchmarks", "core", "rest"]
+    assert sorted(shards) == ["app", "benchmarks", "core", "rest"]
     whole = [f"--deselect={path}" for path in _OTHER_JOBS_TESTS]
     # Side by side: each takes some seconds, and they share nothing.
     with ThreadPoolExecutor() as pool:
@@ -1287,7 +1338,7 @@ def test_each_shard_runs_the_tests_as_the_job_did() -> None:
     assert "if" not in tests
     assert tests["env"]["PYTEST_ADDOPTS"] == "--verbose ${{ matrix.select }}"
     for required in ("SIMULATOR", "VALKEY", "LAYOUT_MODEL", "KUBECTL"):
-        assert tests["env"][f"SLM_OCR_REQUIRE_{required}"] == "1"
+        assert tests["env"][f"AVIKALA_REQUIRE_{required}"] == "1"
 
 
 def test_the_python_job_runs_every_step_of_check_python() -> None:

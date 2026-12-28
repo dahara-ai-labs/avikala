@@ -18,22 +18,22 @@ import modal
 import pytest
 
 from asgi_support import send
-from delivery_support import Call, Parse
-from fake_dict import FakeDict
-from parse_program_support import answers_with_the_example
-from slm_ocr.engine import EngineClient
-from slm_ocr_contract.suite.documents import (
+from avikala.engine import EngineClient
+from avikala_contract.suite.documents import (
     MULTIPART,
     document_part,
     fixture,
     multipart,
 )
-from slm_ocr_modal.apps.target import Options
-from slm_ocr_modal.target import functions
-from slm_ocr_modal.target.delivery import ParseCallError
-from slm_ocr_modal.target.jobs import JobStatus
-from slm_ocr_modal.target.store import JOB_TTL, Store
-from slm_ocr_worker import logs as worker_logs
+from avikala_modal.apps.target import Options
+from avikala_modal.target import functions
+from avikala_modal.target.delivery import ParseCallError
+from avikala_modal.target.jobs import JobStatus
+from avikala_modal.target.store import JOB_TTL, Store
+from avikala_worker import logs as worker_logs
+from delivery_support import Call, Parse
+from fake_dict import FakeDict
+from parse_program_support import answers_with_the_example
 
 JOB = "0b6a3f0e-8f53-4f43-9c1e-2a1f0f6d9d11"
 DOCUMENT = fixture("one-page.pdf")
@@ -49,8 +49,8 @@ REPOSITORY = Path(__file__).parents[3]
 
 def environment(engine: str = "vllm-glm-ocr", **more: str) -> dict[str, str]:
     """A function's environment, as the app gives it."""
-    options = Options(engine, "slm-ocr-target-jobs-1", STOP_AT)
-    return options.environment() | {"SLM_OCR_ENGINE_HEADERS": SECRET} | more
+    options = Options(engine, "avikala-target-jobs-1", STOP_AT)
+    return options.environment() | {"AVIKALA_ENGINE_HEADERS": SECRET} | more
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def dictionary(monkeypatch: pytest.MonkeyPatch) -> FakeDict:
 
     def jobs_dictionary(name: str) -> FakeDict:
         opened.append(name)
-        assert name == "slm-ocr-target-jobs-1"
+        assert name == "avikala-target-jobs-1"
         return fake
 
     monkeypatch.setattr(functions, "jobs_dictionary", jobs_dictionary)
@@ -138,7 +138,7 @@ def test_the_parse_is_pointed_at_the_engine_s_url_and_recogniser(
     asked = ready(monkeypatch)
     store = queued(dictionary, datetime.now(UTC))
     environ = environment(engine, PATH=str(parse_program.parent)) | {
-        "SLM_OCR_TARGET_STOP_AT": (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+        "AVIKALA_TARGET_STOP_AT": (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     }
 
     asyncio.run(functions.parse_job(JOB, environ, engine_url=engine_url))
@@ -147,10 +147,10 @@ def test_the_parse_is_pointed_at_the_engine_s_url_and_recogniser(
     assert record is not None
     assert record.status is JobStatus.SUCCEEDED
     given = json.loads(parse_program.read_text())
-    assert given["SLM_OCR_ENGINE_URL"] == ENGINE_URL
-    assert given["SLM_OCR_MODEL"] == model
-    assert given["SLM_OCR_PROFILE"] == profile
-    assert given["SLM_OCR_ENGINE_HEADERS"] == SECRET
+    assert given["AVIKALA_ENGINE_URL"] == ENGINE_URL
+    assert given["AVIKALA_MODEL"] == model
+    assert given["AVIKALA_PROFILE"] == profile
+    assert given["AVIKALA_ENGINE_HEADERS"] == SECRET
     assert asked == [ENGINE_URL]
     assert logs.getvalue()
     for line in logs.getvalue().splitlines():
@@ -179,8 +179,8 @@ def test_a_parse_that_ends_in_an_error_raises_the_one_error_it_lets_out(
 def test_a_parse_with_settings_it_cannot_use_raises_the_same_error(
     dictionary: FakeDict, logs: StringIO
 ) -> None:
-    environ = environment(SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS="Authorization: x")
-    environ["SLM_OCR_TARGET_ENGINE"] = "simulator"
+    environ = environment(AVIKALA_TARGET_EXTRA_ENGINE_HEADERS="Authorization: x")
+    environ["AVIKALA_TARGET_ENGINE"] = "simulator"
 
     with pytest.raises(ParseCallError, match="SettingsError"):
         asyncio.run(functions.parse_job(JOB, environ, engine_url=engine_url))
@@ -211,7 +211,7 @@ def test_the_api_serves_the_jobs_of_the_session_s_dict(
 # The session's deadline (C181), which each body has to give on: an app whose
 # launcher died must take no document and parse none past it.
 
-PASSED = {"SLM_OCR_TARGET_STOP_AT": "2000-01-01T00:00:00+00:00"}
+PASSED = {"AVIKALA_TARGET_STOP_AT": "2000-01-01T00:00:00+00:00"}
 
 
 def test_past_the_session_s_deadline_the_api_takes_no_document(
@@ -337,7 +337,7 @@ def test_the_sweep_reads_the_clock_of_its_container(
     dictionary: FakeDict, logs: StringIO
 ) -> None:
     stopped: list[str] = []
-    past = {"SLM_OCR_TARGET_STOP_AT": "2000-01-01T00:00:00+00:00"}
+    past = {"AVIKALA_TARGET_STOP_AT": "2000-01-01T00:00:00+00:00"}
 
     functions.sweep_jobs(
         environment() | past,
@@ -360,9 +360,9 @@ def test_the_jobs_dictionary_is_the_session_s_named_dict(
 
     monkeypatch.setattr(modal.Dict, "from_name", from_name)
 
-    assert functions.jobs_dictionary("slm-ocr-target-jobs-1") is fake
+    assert functions.jobs_dictionary("avikala-target-jobs-1") is fake
     # Not created here: the launcher creates it before the app runs.
-    assert opened == [("slm-ocr-target-jobs-1", {})]
+    assert opened == [("avikala-target-jobs-1", {})]
 
 
 def test_the_simulator_s_recogniser_is_the_one_it_serves() -> None:

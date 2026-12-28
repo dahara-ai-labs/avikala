@@ -1,14 +1,14 @@
-"""What the app reads a document with: the settings of `slm-ocr parse`, as flags
+"""What the app reads a document with: the settings of `avikala parse`, as flags
 and variables, with defaults of the app's own for what need not be said."""
 
 import pytest
 from pydantic import SecretStr
 
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local import pins
-from slm_ocr.pipeline.config import Shape
-from slm_ocr.pipeline.settings import SettingsError
-from slm_ocr_app.engine import DEFAULT_URL, EngineAddress, read_settings
+from avikala.local import engine as local_engine
+from avikala.local import pins
+from avikala.pipeline.config import Shape
+from avikala.pipeline.settings import SettingsError
+from avikala_app.engine import DEFAULT_URL, EngineAddress, read_settings
 
 LOCAL = EngineAddress(DEFAULT_URL)
 
@@ -43,10 +43,10 @@ def test_an_engine_elsewhere_keeps_the_pipeline_s_own_defaults() -> None:
 
 def test_a_flag_wins_over_its_variable_and_a_variable_over_the_default() -> None:
     environment = {
-        "SLM_OCR_PROFILE": "qwen3.5-4b",
-        "SLM_OCR_CONCURRENCY": "7",
-        "SLM_OCR_SHAPE": "single-stage",
-        "SLM_OCR_WAIT_READY": "30",
+        "AVIKALA_PROFILE": "qwen3.5-4b",
+        "AVIKALA_CONCURRENCY": "7",
+        "AVIKALA_SHAPE": "single-stage",
+        "AVIKALA_WAIT_READY": "30",
     }
 
     settings = read_settings(LOCAL, environment, {"--concurrency": "3"})
@@ -65,7 +65,7 @@ def test_the_headers_are_the_address_s_and_those_of_no_other_variable() -> None:
     )
 
     config = read_settings(
-        address, {"SLM_OCR_ENGINE_HEADERS": "Other: x", "SLM_OCR_REPORT": "nope"}, {}
+        address, {"AVIKALA_ENGINE_HEADERS": "Other: x", "AVIKALA_REPORT": "nope"}, {}
     ).config
 
     assert {
@@ -77,7 +77,7 @@ def test_the_headers_are_the_address_s_and_those_of_no_other_variable() -> None:
 @pytest.mark.parametrize(
     ("environment", "flags", "said"),
     [
-        ({"SLM_OCR_CONCURRENCY": "many"}, {}, "SLM_OCR_CONCURRENCY"),
+        ({"AVIKALA_CONCURRENCY": "many"}, {}, "AVIKALA_CONCURRENCY"),
         ({}, {"--profile": "no-such"}, "--model"),
         ({}, {"--dpi": "-1"}, "--dpi"),
     ],

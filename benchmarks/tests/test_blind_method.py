@@ -2,8 +2,8 @@
 
 import re
 
+from avikala_bench.blind import METHOD
 from mac_engine import PINS
-from slm_ocr_bench.blind import METHOD
 
 
 def _text(name: str) -> str:

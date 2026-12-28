@@ -4,8 +4,8 @@
     "includes": [
       "*.json",
       "!package-lock.json",
-      "src/slm_ocr_app/web/**",
-      "!src/slm_ocr_app/web/vendor",
+      "src/avikala_app/web/**",
+      "!src/avikala_app/web/vendor",
       "tests/web/**"
     ]
   },

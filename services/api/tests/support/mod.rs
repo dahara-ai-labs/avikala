@@ -2,7 +2,7 @@
 //! and in a Compose project of its own, and removes it afterwards.
 //!
 //! Without Docker a test returns early, saying why on standard error. With
-//! `SLM_OCR_REQUIRE_VALKEY=1`, as in CI, it fails instead.
+//! `AVIKALA_REQUIRE_VALKEY=1`, as in CI, it fails instead.
 
 // Each test binary uses its own part of this module.
 #![allow(dead_code)]
@@ -23,12 +23,12 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, Instant};
 
+use avikala_api::config::Config;
 use redis::aio::MultiplexedConnection;
-use slm_ocr_api::config::Config;
 use uuid::Uuid;
 
 /// Set to 1, as CI does, to fail rather than skip without Docker.
-const REQUIRE_VARIABLE: &str = "SLM_OCR_REQUIRE_VALKEY";
+const REQUIRE_VARIABLE: &str = "AVIKALA_REQUIRE_VALKEY";
 
 /// A running Valkey.
 pub struct Valkey {
@@ -44,7 +44,7 @@ impl Valkey {
         Self::launch(None).await
     }
 
-    /// Start it with `SLM_OCR_VALKEY_MAXMEMORY` set to `maxmemory`.
+    /// Start it with `AVIKALA_VALKEY_MAXMEMORY` set to `maxmemory`.
     pub async fn start_with_maxmemory(maxmemory: &str) -> Option<Self> {
         Self::launch(Some(maxmemory.to_owned())).await
     }
@@ -59,7 +59,7 @@ impl Valkey {
         }
         let id = Uuid::new_v4().simple().to_string();
         let mut valkey = Self {
-            project: format!("slm-ocr-valkey-test-{}", &id[..8]),
+            project: format!("avikala-valkey-test-{}", &id[..8]),
             port: 0,
             maxmemory,
         };
@@ -134,11 +134,11 @@ impl Valkey {
             .arg(file)
             .args(["--project-name", &self.project])
             .args(arguments)
-            .env("SLM_OCR_VALKEY_PORT", self.port.to_string())
-            .env_remove("SLM_OCR_VALKEY_MAXMEMORY")
+            .env("AVIKALA_VALKEY_PORT", self.port.to_string())
+            .env_remove("AVIKALA_VALKEY_MAXMEMORY")
             .stdin(Stdio::null());
         if let Some(maxmemory) = &self.maxmemory {
-            command.env("SLM_OCR_VALKEY_MAXMEMORY", maxmemory);
+            command.env("AVIKALA_VALKEY_MAXMEMORY", maxmemory);
         }
         let output = command.output().map_err(|error| error.to_string())?;
         if output.status.success() {
@@ -298,7 +298,7 @@ impl Captured {
         // which has none, reached first.
         static SUBSCRIBER: Once = Once::new();
         SUBSCRIBER.call_once(|| {
-            let subscriber = slm_ocr_api::logging::subscriber(|| ThisThreads);
+            let subscriber = avikala_api::logging::subscriber(|| ThisThreads);
             tracing::subscriber::set_global_default(subscriber).unwrap();
         });
         SINK.set(Some(self.clone()));
@@ -343,13 +343,13 @@ pub fn config(url: &str, overrides: &[(&str, &str)]) -> Config {
 }
 
 /// Set to 1, as CI does, to fail rather than skip without the checker.
-const REQUIRE_CHECKER_VARIABLE: &str = "SLM_OCR_REQUIRE_CHECKER";
+const REQUIRE_CHECKER_VARIABLE: &str = "AVIKALA_REQUIRE_CHECKER";
 
-/// The real checker, `slm-ocr-check-document`, where `just` puts it: on `PATH`,
+/// The real checker, `avikala-check-document`, where `just` puts it: on `PATH`,
 /// from the project's Python environment. `None` when it is not there, so the
 /// test can return early.
 pub fn real_checker() -> Option<PathBuf> {
-    let name = format!("slm-ocr-check-document{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("avikala-check-document{}", std::env::consts::EXE_SUFFIX);
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
             .map(|directory| directory.join(&name))

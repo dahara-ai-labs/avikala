@@ -9,7 +9,7 @@ from typing import Any
 
 from PIL import Image
 
-from slm_ocr.pipeline.documents import open_document
+from avikala.pipeline.documents import open_document
 
 
 def pdf(pages: Sequence[str]) -> bytes:

@@ -11,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from avikala_worker import cli
 from loop_support import ScriptedParser
-from slm_ocr_worker import cli
 from worker_support import STREAM, Server, status, submit
 
 PIPELINE = {
-    "SLM_OCR_ENGINE_URL": "http://127.0.0.1:18000",
-    "SLM_OCR_MODEL": "test/recogniser",
-    "SLM_OCR_PROFILE": "glm-ocr",
+    "AVIKALA_ENGINE_URL": "http://127.0.0.1:18000",
+    "AVIKALA_MODEL": "test/recogniser",
+    "AVIKALA_PROFILE": "glm-ocr",
 }
 
 
@@ -27,7 +27,7 @@ def variables(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     """An environment holding the pipeline's settings and no other of the
     worker's or the pipeline's, with the root logger restored afterwards."""
     for name in list(os.environ):
-        if name.startswith(("WORKER_", "SLM_OCR_")):
+        if name.startswith(("WORKER_", "AVIKALA_")):
             monkeypatch.delenv(name)
     for name, value in PIPELINE.items():
         monkeypatch.setenv(name, value)
@@ -140,14 +140,14 @@ def parser_saying(tmp_path: Path, answer: str) -> str:
 
 
 def test_the_worker_script_is_installed() -> None:
-    ran = run("slm-ocr-worker", {"WORKER_HEARTBEAT": "soon"})
+    ran = run("avikala-worker", {"WORKER_HEARTBEAT": "soon"})
 
     assert ran.returncode == 2, ran.stderr
     assert json.loads(ran.stdout)["message"].startswith("WORKER_HEARTBEAT: ")
 
 
 def test_the_parse_job_script_is_installed() -> None:
-    ran = run("slm-ocr-parse-job", {"SLM_OCR_ENGINE_URL": "not a URL"})
+    ran = run("avikala-parse-job", {"AVIKALA_ENGINE_URL": "not a URL"})
 
     assert ran.returncode == 1
     assert ran.stdout == ""

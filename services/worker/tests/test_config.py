@@ -1,16 +1,16 @@
 """The worker's configuration: ``WORKER_*`` variables of its own, and the
-pipeline's ``SLM_OCR_*`` ones, read as ``slm-ocr parse`` reads them (C83)."""
+pipeline's ``AVIKALA_*`` ones, read as ``avikala parse`` reads them (C83)."""
 
 import pytest
 
-from slm_ocr.pipeline import cli
-from slm_ocr_worker.config import Config, ConfigError, RedisServer, load_config
+from avikala.pipeline import cli
+from avikala_worker.config import Config, ConfigError, RedisServer, load_config
 
 # What the pipeline cannot do without.
 PIPELINE = {
-    "SLM_OCR_ENGINE_URL": "http://127.0.0.1:18000",
-    "SLM_OCR_MODEL": "test/recogniser",
-    "SLM_OCR_PROFILE": "glm-ocr",
+    "AVIKALA_ENGINE_URL": "http://127.0.0.1:18000",
+    "AVIKALA_MODEL": "test/recogniser",
+    "AVIKALA_PROFILE": "glm-ocr",
 }
 
 
@@ -27,7 +27,7 @@ def test_the_defaults_are_those_of_the_breakdown() -> None:
     config = load()
 
     assert config.redis == RedisServer(host="127.0.0.1", port=16379)
-    assert config.key_prefix == "slm-ocr"
+    assert config.key_prefix == "avikala"
     assert config.job_ttl == 86400
     assert config.max_jobs == 1
     assert config.job_timeout == 1800
@@ -39,7 +39,7 @@ def test_the_defaults_are_those_of_the_breakdown() -> None:
     assert config.dead_letter_maxlen == 10_000
     assert config.shutdown_timeout == 25
     assert config.listen_addr == ("127.0.0.1", 8081)
-    assert config.parser == "slm-ocr-parse-job"
+    assert config.parser == "avikala-parse-job"
 
 
 def test_every_worker_variable_is_read() -> None:
@@ -217,11 +217,11 @@ def test_three_heartbeats_are_enough() -> None:
 
 def test_the_pipeline_is_configured_by_the_commands_variables() -> None:
     config = load(
-        SLM_OCR_SHAPE="single-stage",
-        SLM_OCR_MAX_PAGES="10",
-        SLM_OCR_CONCURRENCY="4",
-        SLM_OCR_ENGINE_HEADERS="Modal-Key: k\nX-Return-Error: 500",
-        SLM_OCR_READ_TIMEOUT="7",
+        AVIKALA_SHAPE="single-stage",
+        AVIKALA_MAX_PAGES="10",
+        AVIKALA_CONCURRENCY="4",
+        AVIKALA_ENGINE_HEADERS="Modal-Key: k\nX-Return-Error: 500",
+        AVIKALA_READ_TIMEOUT="7",
     ).pipeline
 
     assert config.engine.base_url == "http://127.0.0.1:18000"
@@ -237,20 +237,20 @@ def test_the_pipeline_is_configured_by_the_commands_variables() -> None:
 def test_the_commands_report_and_wait_do_not_apply_to_the_worker() -> None:
     # Whatever they hold: the report is always logged, and the worker always
     # waits.
-    load(SLM_OCR_REPORT="perhaps", SLM_OCR_WAIT_READY="soon")
+    load(AVIKALA_REPORT="perhaps", AVIKALA_WAIT_READY="soon")
 
 
 @pytest.mark.parametrize(
     "bad",
     [
-        {"SLM_OCR_DPI": "high"},
-        {"SLM_OCR_ENGINE_URL": "ftp://engine"},
-        {"SLM_OCR_ENGINE_URL": ""},
-        {"SLM_OCR_PROFILE": "no-such-profile"},
-        {"SLM_OCR_CONCURRENCY": "0"},
-        {"SLM_OCR_SHAPE": "three-stage"},
-        {"SLM_OCR_ENGINE_HEADERS": "no colon"},
-        {"SLM_OCR_OVERALL_TIMEOUT": "inf"},
+        {"AVIKALA_DPI": "high"},
+        {"AVIKALA_ENGINE_URL": "ftp://engine"},
+        {"AVIKALA_ENGINE_URL": ""},
+        {"AVIKALA_PROFILE": "no-such-profile"},
+        {"AVIKALA_CONCURRENCY": "0"},
+        {"AVIKALA_SHAPE": "three-stage"},
+        {"AVIKALA_ENGINE_HEADERS": "no colon"},
+        {"AVIKALA_OVERALL_TIMEOUT": "inf"},
     ],
     ids=lambda bad: next(iter(bad)),
 )
@@ -267,7 +267,7 @@ def test_a_bad_pipeline_setting_gives_the_message_the_command_gives(
         cli.main(["parse", "document.pdf"])
     assert stopped.value.code == 2
     said = capsys.readouterr().err.splitlines()[-1]
-    command = said.removeprefix("slm-ocr parse: error: ")
+    command = said.removeprefix("avikala parse: error: ")
     assert command != said
 
     with pytest.raises(ConfigError) as refused:

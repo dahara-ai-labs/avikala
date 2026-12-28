@@ -1,0 +1,455 @@
+/* The frame of the app and the home page, as the design draws the first screen
+   (DESIGN.md). The colours, type and spacing are tokens.css's. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--panel);
+  color: var(--ink);
+  font: var(--text-m) / 1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2,
+h3,
+p {
+  font: inherit;
+}
+
+ul {
+  list-style: none;
+}
+
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: whatever else it is set to. */
+  display: none !important;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* A place for a part that a later task provides: it takes no room of its own. */
+.place {
+  display: contents;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+
+  &:hover {
+    background: var(--hover);
+  }
+
+  &:active {
+    background: var(--line);
+  }
+
+  &.plain {
+    border-color: transparent;
+    font-weight: 500;
+  }
+
+  &.icon {
+    width: 36px;
+    padding: 0;
+  }
+
+  &.main {
+    background: var(--ink);
+    color: var(--on-ink);
+
+    &:hover {
+      background: color-mix(in srgb, var(--ink) 82%, var(--on-ink));
+    }
+  }
+
+  &:disabled {
+    color: var(--ink-2);
+    border-color: var(--line);
+    cursor: default;
+    background: transparent;
+  }
+}
+
+svg.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: block;
+  overflow: visible;
+}
+
+.sign {
+  color: var(--kind);
+  display: inline-flex;
+  flex: none;
+
+  svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    overflow: visible;
+  }
+}
+
+.quiet {
+  color: var(--ink-2);
+}
+
+.away {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A character that reorders text, shown where it stands and not obeyed. */
+.control {
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  font: 600 0.7em / 1.3 var(--mono);
+  unicode-bidi: isolate;
+}
+
+.home {
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.home .masthead {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 68px;
+  padding: 0 16px 0 clamp(16px, 4vw, 56px);
+  border-bottom: 2px solid var(--ink);
+
+  /* The names in colour, here alone: beside a document a colour is a mark. */
+  .logo {
+    flex: none;
+    width: 230px;
+    margin-right: 22px;
+    aspect-ratio: 1695.46 / 206;
+    background: var(--logo) center / contain no-repeat;
+  }
+
+  /* A row of its own height, also with no words in it. */
+  .rest {
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+  }
+
+  .engine {
+    flex: 1;
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* Its own line, as wide as the masthead: it is never to be missed. */
+  .remote {
+    order: 9;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 7px 12px;
+    background: var(--ink);
+    color: var(--panel);
+    font-size: var(--text-s);
+    overflow-wrap: anywhere;
+  }
+}
+
+/* A document that is refused: the cover is the field of what was not read. */
+.cover.refused {
+  background: var(--field);
+
+  h1 {
+    font-family: var(--display);
+    font-size: clamp(2.5rem, 7.6vw, 8rem);
+    line-height: 0.94;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
+
+.cover {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 22px;
+  padding: 34px clamp(16px, 4vw, 56px);
+
+  /* biome-ignore lint/style/noDescendingSpecificity: the refused one is above. */
+  h1 {
+    font-size: clamp(3.25rem, min(12.4vw, 22dvh), 13rem);
+    line-height: 0.88;
+    letter-spacing: -0.04em;
+  }
+
+  h1 span {
+    white-space: pre;
+  }
+
+  .said {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+
+  .cut-70 {
+    font-family: "Redaction 70", var(--display);
+  }
+
+  .cut-50 {
+    font-family: "Redaction 50", var(--display);
+  }
+
+  .cut-35 {
+    font-family: "Redaction 35", var(--display);
+  }
+
+  .cut-0 {
+    font-family: var(--display);
+  }
+
+  .lead {
+    font-size: clamp(1.125rem, 1.5vw, 1.375rem);
+    line-height: 1.42;
+    max-width: 40em;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .how {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 22px;
+    font-size: var(--text-l);
+  }
+
+  .command {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    border: 2px solid var(--ink);
+    max-width: 100%;
+
+    code {
+      min-width: 0;
+      font: 1.0625rem / 46px var(--mono);
+      padding: 0 18px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .button {
+      flex: 1 0 auto;
+      border-width: 0 0 0 2px;
+      min-height: 46px;
+    }
+  }
+}
+
+/* The documents, under the cover, as the contents of a shelf. */
+.issues {
+  flex: none;
+  padding: 16px clamp(16px, 4vw, 56px) 30px;
+  background: var(--ground);
+
+  & > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin-bottom: 14px;
+  }
+
+  h2 {
+    font: var(--head-s) / 1.2 var(--display);
+    letter-spacing: -0.012em;
+  }
+
+  ul {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 24px;
+    padding: 0;
+  }
+
+  a {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 14px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .front {
+    height: 104px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: var(--paper);
+    transition: translate var(--quick) var(--ease);
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: left top;
+    }
+  }
+
+  a:hover .front {
+    translate: 0 -4px;
+  }
+
+  .what {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  strong {
+    font: 1.1875rem / 1.12 var(--display);
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 1240px) {
+  .issues ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 899px) {
+  .home .masthead {
+    min-height: 56px;
+    padding-inline: 16px 8px;
+
+    .logo {
+      width: 180px;
+      margin-right: auto;
+    }
+
+    /* Under the names, where it has the whole width. */
+    .engine {
+      flex-basis: 100%;
+      order: 8;
+      padding-bottom: 12px;
+      font-size: var(--text-s);
+    }
+  }
+
+  .cover h1 {
+    font-size: 19vw;
+  }
+
+  /* A long command breaks, with its button under it. */
+  .cover .command {
+    flex-direction: column;
+
+    code {
+      line-height: 1.6;
+      padding-block: 10px;
+      white-space: pre-wrap;
+    }
+
+    .button {
+      border-width: 2px 0 0;
+    }
+  }
+
+  .cover.refused h1 {
+    font-size: 13vw;
+  }
+
+  .issues ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: over every style of motion. */
+    transition: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: over every style of motion. */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: over every style of motion. */
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .button.main {
+    border: 2px solid;
+  }
+
+  .sign {
+    forced-color-adjust: none;
+  }
+}

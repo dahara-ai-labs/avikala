@@ -1,5 +1,5 @@
 # pypdfium2 ships no type information. These are the calls that
-# `slm_ocr.pipeline.documents`, the harness's failure set and the maker of the
+# `avikala.pipeline.documents`, the harness's failure set and the maker of the
 # app's samples make, and nothing else.
 
 from collections.abc import Iterator, Sequence

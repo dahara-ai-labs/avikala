@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from slm_ocr_app.processes import telling
+from avikala_app.processes import telling
 
 
 def _wait() -> None:

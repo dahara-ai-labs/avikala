@@ -13,6 +13,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
 from browser.viewer_support import (
     COUNT_PICTURES,
@@ -27,7 +28,6 @@ from browser.viewer_support import (
     shoot,
 )
 from opened_support import element, files, plain_pages, result_of
-from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
     listening,
@@ -704,7 +704,7 @@ def test_an_app_that_stops_is_said_to_have_and_is_picked_up_again(
     page.get_by_role("button", name="Larger").click()
     said = page.get_by_role("alert")
     expect(said).to_contain_text("The app has stopped")
-    expect(said).to_contain_text("uv run slm-ocr app DOCUMENT --result RESULT.json")
+    expect(said).to_contain_text("uv run avikala app DOCUMENT --result RESULT.json")
     # What was shown is kept, and a page not had says why.
     expect(picture).to_be_visible()
     page.locator('.thumb[data-page="30"]').click()
@@ -781,7 +781,10 @@ def _states(folder: Path) -> dict[str, tuple[bytes, list[dict[str, Any]], bytes]
         "failed-element": (two, [element(0), element(1, status="failed")], b""),
         "blank-page": (two, [element(0)], b""),
         "turned-page": (
-            (Path(__file__).resolve().parents[1] / "../samples/delivery/document.pdf")
+            (
+                Path(__file__).resolve().parents[1]
+                / "../src/avikala_app/samples/delivery/document.pdf"
+            )
             .resolve()
             .read_bytes(),
             [element(0, bounding_box=[0.08, 0.11, 0.35, 0.16])],

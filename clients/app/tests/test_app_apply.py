@@ -5,11 +5,11 @@ import asyncio
 import time
 from typing import Any
 
+from avikala_app.corrections import Corrected, apply
+from avikala_app.shapes import CorrectionsFile, Page, TableBlock, TextBlock
+from avikala_app.sources import AsRead
+from avikala_app.sources.recording import SAMPLES, Recording
 from findings_support import added, change, looked_at
-from slm_ocr_app.corrections import Corrected, apply
-from slm_ocr_app.shapes import CorrectionsFile, Page, TableBlock, TextBlock
-from slm_ocr_app.sources import AsRead
-from slm_ocr_app.sources.recording import SAMPLES, Recording
 
 
 def _read(*elements: dict[str, Any]) -> AsRead:

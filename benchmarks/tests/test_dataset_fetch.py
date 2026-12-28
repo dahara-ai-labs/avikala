@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from avikala_bench.datasets import ChecksumError, DownloadError, fetch
 from hub_support import manifest_of, serve
-from slm_ocr_bench.datasets import ChecksumError, DownloadError, fetch
 
 FILES = {
     "README.md": b"a made-up dataset\n",

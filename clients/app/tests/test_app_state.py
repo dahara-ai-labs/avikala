@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local.engine import Local
-from slm_ocr.local.pins import PINS
-from slm_ocr.pipeline import models
-from slm_ocr_app import engine as engines
-from slm_ocr_app.engine import EngineAddress
+from avikala.local import engine as local_engine
+from avikala.local.engine import Local
+from avikala.local.pins import PINS
+from avikala.pipeline import models
+from avikala_app import engine as engines
+from avikala_app.engine import EngineAddress
 from webapp_support import listening, nothing_listens, running
 
 
@@ -29,7 +29,7 @@ def _state(address: EngineAddress) -> dict[str, Any]:
 
 
 def _download(profile: str) -> int:
-    """What ``slm-ocr setup`` downloads where nothing is there yet."""
+    """What ``avikala setup`` downloads where nothing is there yet."""
     local = Local()
     files = [pinned for pinned, _ in local.installed(profile)]
     return sum(one.size for one in files) + sum(
@@ -52,7 +52,7 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
         state = _state(EngineAddress(engine.url))
 
     assert state == {
-        "version": version("slm-ocr-app"),
+        "version": version("avikala-app"),
         "limits": {
             "document_bytes": 104_857_600,
             "pages": 500,
@@ -63,7 +63,7 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "state": "ready",
             "host": f"127.0.0.1:{engine.port}",
             "on_this_computer": True,
-            "command": "uv run slm-ocr setup",
+            "command": "uv run avikala setup",
             "command_download_bytes": _download(local_engine.DEFAULT_PROFILE),
         },
     }
@@ -75,7 +75,7 @@ def test_no_engine_named_and_nothing_listening_is_no_engine() -> None:
     found = _state(EngineAddress(nothing_listens()))["engine"]
 
     assert found["state"] == "none"
-    assert found["command"] == "uv run slm-ocr setup"
+    assert found["command"] == "uv run avikala setup"
     assert "starts_itself" not in found
 
 
@@ -164,7 +164,7 @@ def test_the_engine_is_asked_with_its_headers() -> None:
 def test_the_app_follows_the_default_profile(
     profile: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Which recogniser is the default is ``slm_ocr.local``'s to say: the command,
+    """Which recogniser is the default is ``avikala.local``'s to say: the command,
     what it downloads and the name the engine serves it under follow."""
     monkeypatch.setattr(local_engine, "DEFAULT_PROFILE", profile)
     address = EngineAddress(nothing_listens())
@@ -172,7 +172,7 @@ def test_the_app_follows_the_default_profile(
     found = _state(address)["engine"]
     config = engines.read_settings(address, {}, {}).config
 
-    assert found["command"] == "uv run slm-ocr setup"
+    assert found["command"] == "uv run avikala setup"
     assert found["command_download_bytes"] == _download(profile)
     assert config.recognition.profile == profile
     assert config.engine.model == PINS.recognisers[profile].served_as
@@ -185,7 +185,7 @@ def test_another_profile_than_the_default_is_named_in_the_command() -> None:
 
     offer = engines.LocalEngine(address, settings)
 
-    assert offer.command() == "uv run slm-ocr setup --profile qwen3.5-4b"
+    assert offer.command() == "uv run avikala setup --profile qwen3.5-4b"
 
 
 @pytest.mark.parametrize("why", ["no files", "another system", "named"])

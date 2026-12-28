@@ -7,8 +7,8 @@ from typing import Any
 import pytest
 import yaml
 
-from slm_kube import PLATFORM, manifests
-from slm_kube.manifests import Manifests
+from avikala_kube import PLATFORM, manifests
+from avikala_kube.manifests import Manifests
 
 OVERLAYS = ("kind", "production")
 # The port each program serves its metrics on, by the container port's name and
@@ -110,12 +110,12 @@ def test_kedas_operator_is_scraped_and_its_metrics_keep_their_namespace() -> Non
     [endpoint] = monitor["endpoints"]
     assert endpoint["port"] == "metrics"
     # KEDA's series name the namespace of what they scale in the same label as a
-    # target's own: with this, keda_scaler_*{namespace="slm-ocr"} is that.
+    # target's own: with this, keda_scaler_*{namespace="avikala"} is that.
     assert endpoint["honorLabels"] is True
 
 
 def test_prometheus_takes_every_monitor_and_scrapes_every_5_s() -> None:
-    spec = platform_object("Prometheus", "slm-ocr")["spec"]
+    spec = platform_object("Prometheus", "avikala")["spec"]
     for selector in (
         "serviceMonitorSelector",
         "serviceMonitorNamespaceSelector",

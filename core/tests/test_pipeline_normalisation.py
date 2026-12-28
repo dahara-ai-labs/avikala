@@ -8,10 +8,10 @@ import time
 
 import pytest
 
-from slm_ocr.pipeline.markdown import to_markdown
-from slm_ocr.pipeline.normalisation import normalise
-from slm_ocr.pipeline.recognition import RecognitionKind
-from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
+from avikala.pipeline.markdown import to_markdown
+from avikala.pipeline.normalisation import normalise
+from avikala.pipeline.recognition import RecognitionKind
+from avikala.result import Element, ElementStatus, ElementType, TextFormat
 
 
 def normalised(

@@ -1,4 +1,4 @@
-"""``slm-ocr-bench failures``, which makes the set and scores a folder of
+"""``avikala-bench failures``, which makes the set and scores a folder of
 outputs.
 """
 
@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from avikala_bench import cli
+from avikala_bench.failures.answers import Answer
+from avikala_bench.failures.cases import CASES
 from failure_set_support import markdown, result
-from slm_ocr_bench import cli
-from slm_ocr_bench.failures.answers import Answer
-from slm_ocr_bench.failures.cases import CASES
 
 
 def test_make_writes_each_document_and_its_answer(

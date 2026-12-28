@@ -11,7 +11,7 @@ The files both **targets** are held to. They are language-neutral, and none is g
 
 `valid/` and `invalid/` hold results only.
 
-Python code reads and writes a result with the types in [`slm_ocr.result`](../core/src/slm_ocr/result.py). Terms in **bold** are defined in [`GLOSSARY.md`](../GLOSSARY.md).
+Python code reads and writes a result with the types in [`avikala.result`](../core/src/avikala/result.py). Terms in **bold** are defined in [`GLOSSARY.md`](../GLOSSARY.md).
 
 ## The HTTP contract
 

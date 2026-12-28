@@ -17,6 +17,8 @@ from typing import Any
 import httpx
 from pypdf import PdfReader, PdfWriter
 
+from avikala_contract.suite.checks import check_response
+from avikala_kube import ROOT
 from kind_support import (
     IN,
     Followed,
@@ -31,11 +33,9 @@ from kind_support import (
     unfinished,
     wait_until,
 )
-from slm_kube import ROOT
-from slm_ocr_contract.suite.checks import check_response
 
 DOCUMENTS = ROOT / "contracts" / "examples" / "documents"
-SUITE = ROOT / "contract-suite" / "src" / "slm_ocr_contract" / "suite"
+SUITE = ROOT / "contract-suite" / "src" / "avikala_contract" / "suite"
 
 
 def run_contract_suite(
@@ -46,12 +46,12 @@ def run_contract_suite(
     """The contract suite against the target at ``url``, a kind cluster's, with
     ``environment`` added to this one; it fails unless every test passes. With
     ``key``, every request carries it as ``Authorization: Bearer``, as the
-    gateway asks: the suite reads it from ``SLM_OCR_CONTRACT_HEADERS``, so it
+    gateway asks: the suite reads it from ``AVIKALA_CONTRACT_HEADERS``, so it
     is on no command line, and hides it in what it prints. The options that this
     run's ``PYTEST_ADDOPTS`` adds, such as a CI job's selection of tests, are
     not passed on to it."""
     inherited = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
-    bearer = {"SLM_OCR_CONTRACT_HEADERS": f"Authorization: Bearer {key}"} if key else {}
+    bearer = {"AVIKALA_CONTRACT_HEADERS": f"Authorization: Bearer {key}"} if key else {}
     ran = subprocess.run(  # noqa: S603 - this interpreter, on the suite
         [
             sys.executable,
@@ -285,7 +285,7 @@ def following_every_worker() -> Generator[list[str]]:
 
 
 def dead_letters() -> int:
-    [length] = inspect("XLEN slm-ocr:jobs:dead")
+    [length] = inspect("XLEN avikala:jobs:dead")
     return int(length)
 
 
@@ -315,7 +315,7 @@ def ask():
         except OSError:
             continue
         for line in answer.decode().splitlines():
-            if line.startswith("slm_ocr_worker_attempts_ended_total{"):
+            if line.startswith("avikala_worker_attempts_ended_total{"):
                 if line not in heard:
                     heard.add(line)
                     print(line, flush=True)

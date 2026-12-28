@@ -5,7 +5,7 @@
 # `bench` extra, and with NumPy, which it imports and the extra does not list.
 
 [project]
-name = "slm-ocr-env-olmocrbench"
+name = "avikala-env-olmocrbench"
 version = "0.0.0"
 description = "olmOCR-bench's official scorer, isolated."
 requires-python = "==3.12.*"

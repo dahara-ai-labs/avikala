@@ -35,6 +35,6 @@ configMapGenerator:
     literals:
       - WORKER_LISTEN_ADDR=0.0.0.0:8081
       - WORKER_SHUTDOWN_TIMEOUT=25
-      - SLM_OCR_ENGINE_URL=http://engine:8000
-      - SLM_OCR_MODEL=test/recogniser
-      - SLM_OCR_PROFILE=glm-ocr
+      - AVIKALA_ENGINE_URL=http://engine:8000
+      - AVIKALA_MODEL=test/recogniser
+      - AVIKALA_PROFILE=glm-ocr

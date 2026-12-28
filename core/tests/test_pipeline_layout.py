@@ -1,4 +1,4 @@
-"""The label table and the regions of ``slm_ocr.pipeline.layout``."""
+"""The label table and the regions of ``avikala.pipeline.layout``."""
 
 import json
 from pathlib import Path
@@ -7,10 +7,10 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
-from slm_ocr.pipeline.documents import DocumentPage, PageImage, SourceKind
-from slm_ocr.pipeline.layout import LABEL_TABLE, LabelMapping, LayoutConfig, Region
-from slm_ocr.pipeline.recognition import RecognitionKind
-from slm_ocr.result import ElementType, PageUnit
+from avikala.pipeline.documents import DocumentPage, PageImage, SourceKind
+from avikala.pipeline.layout import LABEL_TABLE, LabelMapping, LayoutConfig, Region
+from avikala.pipeline.recognition import RecognitionKind
+from avikala.result import ElementType, PageUnit
 
 SCHEMA = Path(__file__).resolve().parents[2] / "contracts" / "result.v1.schema.json"
 

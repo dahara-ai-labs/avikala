@@ -7,14 +7,14 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use avikala_api::checks::Checker;
+use avikala_api::health;
+use avikala_api::metrics::{self, Metrics};
+use avikala_api::store::JobStore;
 use axum::Router;
 use redis::AsyncCommands;
 use redis::aio::MultiplexedConnection;
 use redis::streams::{StreamPendingCountReply, StreamReadOptions, StreamReadReply};
-use slm_ocr_api::checks::Checker;
-use slm_ocr_api::health;
-use slm_ocr_api::metrics::{self, Metrics};
-use slm_ocr_api::store::JobStore;
 use support::documents::{DOCUMENT_LIMIT, MULTIPART, Part, document, field, fixture, multipart};
 use support::faults::{Fault, StandIn};
 use support::http::{Answer, get, post, post_head};
@@ -66,7 +66,7 @@ async fn serve(url: &str, vars: &[(&str, &str)]) -> (SocketAddr, SocketAddr, Job
     let store = JobStore::new(&config).unwrap();
     let metrics = Metrics::new();
     let router: Router =
-        slm_ocr_api::router(&config, store.clone(), Checker::new(&config), &metrics);
+        avikala_api::router(&config, store.clone(), Checker::new(&config), &metrics);
     let (listener, address) = listen().await;
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let (listener, metrics_address) = listen().await;
@@ -105,7 +105,7 @@ impl Api {
 /// How many requests for `operation` were answered with `status`.
 fn requests(scrape: &Scrape, operation: &str, status: &str) -> Option<f64> {
     scrape.value(
-        "slm_ocr_api_request_seconds_count",
+        "avikala_api_request_seconds_count",
         &[("operation", operation), ("status", status)],
     )
 }
@@ -153,10 +153,10 @@ async fn requests_are_counted_by_operation_and_status() {
             scrape.text
         );
     }
-    assert_eq!(scrape.families["slm_ocr_api_request_seconds"], "histogram");
+    assert_eq!(scrape.families["avikala_api_request_seconds"], "histogram");
     let seconds = scrape
         .value(
-            "slm_ocr_api_request_seconds_sum",
+            "avikala_api_request_seconds_sum",
             &[("operation", "submitDocument"), ("status", "202")],
         )
         .unwrap();
@@ -191,7 +191,7 @@ fn assert_refusals(scrape: &Scrape, refused: &[&str]) {
     for reason in REASONS {
         let expected = refused.iter().filter(|refused| **refused == reason).count();
         let counted = scrape.value(
-            "slm_ocr_api_submissions_refused_total",
+            "avikala_api_submissions_refused_total",
             &[("reason", reason)],
         );
         assert_eq!(
@@ -236,7 +236,7 @@ async fn refused_documents_are_counted_by_their_code() {
         ],
     );
     assert_eq!(
-        scrape.families["slm_ocr_api_submissions_refused"],
+        scrape.families["avikala_api_submissions_refused"],
         "counter"
     );
 }
@@ -271,7 +271,7 @@ async fn a_submission_with_no_turn_is_counted() {
     let mut holding = TcpStream::connect(api.address).await.unwrap();
     let head = post_head(JOBS, MULTIPART, 1000);
     holding.write_all(head.as_bytes()).await.unwrap();
-    wait_for(&api, "slm_ocr_api_submissions_in_progress", 1.0).await;
+    wait_for(&api, "avikala_api_submissions_in_progress", 1.0).await;
 
     let refused = api.submit(&[document(fixture("one-page.pdf"))]).await;
 
@@ -279,7 +279,7 @@ async fn a_submission_with_no_turn_is_counted() {
     assert_refusals(&api.scrape().await, &["no_turn"]);
     drop(holding);
     // The turn is given back.
-    wait_for(&api, "slm_ocr_api_submissions_in_progress", 0.0).await;
+    wait_for(&api, "avikala_api_submissions_in_progress", 0.0).await;
 }
 
 #[cfg(unix)]
@@ -340,7 +340,7 @@ const VERDICTS: [&str; 6] = [
 ];
 
 fn checks(scrape: &Scrape, verdict: &str) -> Option<f64> {
-    scrape.value("slm_ocr_api_check_seconds_count", &[("verdict", verdict)])
+    scrape.value("avikala_api_check_seconds_count", &[("verdict", verdict)])
 }
 
 #[tokio::test]
@@ -377,9 +377,9 @@ async fn checks_are_counted_and_timed_by_verdict() {
     ] {
         assert_eq!(checks(&scrape, verdict), Some(count), "{verdict}");
     }
-    assert_eq!(scrape.families["slm_ocr_api_check_seconds"], "histogram");
+    assert_eq!(scrape.families["avikala_api_check_seconds"], "histogram");
     let seconds = scrape
-        .value("slm_ocr_api_check_seconds_sum", &[("verdict", "accepted")])
+        .value("avikala_api_check_seconds_sum", &[("verdict", "accepted")])
         .unwrap();
     // Two starts of the checker.
     assert!(seconds > 0.0 && seconds < 60.0, "{seconds}");
@@ -395,7 +395,7 @@ async fn a_check_in_progress_is_shown_until_it_ends() {
     assert_eq!(
         api.scrape()
             .await
-            .value("slm_ocr_api_checks_in_progress", &[]),
+            .value("avikala_api_checks_in_progress", &[]),
         Some(0.0)
     );
     let address = api.address;
@@ -408,10 +408,10 @@ async fn a_check_in_progress_is_shown_until_it_ends() {
         )
         .await
     });
-    wait_for(&api, "slm_ocr_api_checks_in_progress", 1.0).await;
+    wait_for(&api, "avikala_api_checks_in_progress", 1.0).await;
     let during = api.scrape().await;
     assert_eq!(
-        during.value("slm_ocr_api_submissions_in_progress", &[]),
+        during.value("avikala_api_submissions_in_progress", &[]),
         Some(1.0)
     );
 
@@ -419,22 +419,22 @@ async fn a_check_in_progress_is_shown_until_it_ends() {
 
     let after = api.scrape().await;
     assert_eq!(
-        after.value("slm_ocr_api_checks_in_progress", &[]),
+        after.value("avikala_api_checks_in_progress", &[]),
         Some(0.0)
     );
     assert_eq!(
-        after.value("slm_ocr_api_submissions_in_progress", &[]),
+        after.value("avikala_api_submissions_in_progress", &[]),
         Some(0.0)
     );
     assert_eq!(checks(&after, "unreadable_document"), Some(1.0));
     // The check lasted API_CHECK_TIMEOUT, and the request that made it no less.
     for (name, labels) in [
         (
-            "slm_ocr_api_check_seconds_sum",
+            "avikala_api_check_seconds_sum",
             &[("verdict", "unreadable_document")][..],
         ),
         (
-            "slm_ocr_api_request_seconds_sum",
+            "avikala_api_request_seconds_sum",
             &[("operation", "submitDocument"), ("status", "422")],
         ),
     ] {
@@ -466,12 +466,12 @@ async fn a_check_whose_client_goes_away_is_no_longer_in_progress() {
     let head = post_head(JOBS, MULTIPART, body.len());
     client.write_all(head.as_bytes()).await.unwrap();
     client.write_all(&body).await.unwrap();
-    wait_for(&api, "slm_ocr_api_checks_in_progress", 1.0).await;
+    wait_for(&api, "avikala_api_checks_in_progress", 1.0).await;
 
     drop(client);
 
-    wait_for(&api, "slm_ocr_api_checks_in_progress", 0.0).await;
-    wait_for(&api, "slm_ocr_api_submissions_in_progress", 0.0).await;
+    wait_for(&api, "avikala_api_checks_in_progress", 0.0).await;
+    wait_for(&api, "avikala_api_submissions_in_progress", 0.0).await;
     // It gave no verdict, and none was waited for.
     let scrape = api.scrape().await;
     for verdict in VERDICTS {
@@ -501,7 +501,7 @@ fn assert_store_errors(scrape: &Scrape, expected: &[(&str, f64)]) {
             .find(|(named, _)| *named == kind)
             .map_or(0.0, |(_, count)| *count);
         assert_eq!(
-            scrape.value("slm_ocr_api_job_store_errors_total", &[("kind", kind)]),
+            scrape.value("avikala_api_job_store_errors_total", &[("kind", kind)]),
             Some(expected),
             "{kind}\n{}",
             scrape.text
@@ -518,12 +518,12 @@ async fn what_cannot_be_read_in_the_job_store_is_counted_by_kind() {
     assert_store_errors(&api.scrape().await, &[]);
     let mut server = api.valkey.connection().await;
     let () = server
-        .hset("slm-ocr:job:spoiled", "status", "bogus")
+        .hset("avikala:job:spoiled", "status", "bogus")
         .await
         .unwrap();
     let () = server
         .hset_multiple(
-            "slm-ocr:job:done",
+            "avikala:job:done",
             &[
                 ("status", "succeeded"),
                 ("created_at", "2026-12-24T10:11:12.345Z"),
@@ -534,14 +534,14 @@ async fn what_cannot_be_read_in_the_job_store_is_counted_by_kind() {
         .await
         .unwrap();
     let () = server
-        .hset("slm-ocr:job:done:result", "not", "a string")
+        .hset("avikala:job:done:result", "not", "a string")
         .await
         .unwrap();
 
     assert_eq!(get(api.address, "/v1/jobs/spoiled").await.status, 500);
     assert_eq!(get(api.address, "/v1/jobs/done/result").await.status, 500);
     // A job stream that is no stream: the server refuses to say its length.
-    let () = server.set("slm-ocr:jobs", "no stream").await.unwrap();
+    let () = server.set("avikala:jobs", "no stream").await.unwrap();
     let refused = api.submit(&[document(fixture("one-page.pdf"))]).await;
     assert_eq!(refused.status, 503);
 
@@ -620,12 +620,12 @@ async fn a_submission_whose_outcome_is_unknown_is_counted_as_an_internal_error()
 
 /// The gauges read from the job store when scraped.
 const QUEUE_GAUGES: [&str; 6] = [
-    "slm_ocr_api_jobs_unfinished",
-    "slm_ocr_api_jobs_pending",
-    "slm_ocr_api_jobs_waiting",
-    "slm_ocr_api_dead_letter_entries",
-    "slm_ocr_api_job_store_used_memory_bytes",
-    "slm_ocr_api_job_store_max_memory_bytes",
+    "avikala_api_jobs_unfinished",
+    "avikala_api_jobs_pending",
+    "avikala_api_jobs_waiting",
+    "avikala_api_dead_letter_entries",
+    "avikala_api_job_store_used_memory_bytes",
+    "avikala_api_job_store_max_memory_bytes",
 ];
 
 fn gauge(scrape: &Scrape, name: &str) -> Option<f64> {
@@ -667,14 +667,14 @@ async fn the_queue_is_read_from_the_job_store_at_each_scrape() {
     let mut server = api.valkey.connection().await;
     let scrape = api.scrape().await;
     assert_queue(&scrape, [Some(0.0); 4]);
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(1.0));
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(1.0));
     for _ in 0..7 {
         api.accepted().await;
     }
-    read_without_acknowledging(&mut server, "slm-ocr:jobs", 2).await;
+    read_without_acknowledging(&mut server, "avikala:jobs", 2).await;
     for _ in 0..3 {
         let () = server
-            .xadd("slm-ocr:jobs:dead", "*", &[("job_id", "given-up")])
+            .xadd("avikala:jobs:dead", "*", &[("job_id", "given-up")])
             .await
             .unwrap();
     }
@@ -683,25 +683,25 @@ async fn the_queue_is_read_from_the_job_store_at_each_scrape() {
 
     assert_queue(&scrape, [Some(7.0), Some(2.0), Some(5.0), Some(3.0)]);
     assert_eq!(
-        gauge(&scrape, "slm_ocr_api_job_store_max_memory_bytes"),
+        gauge(&scrape, "avikala_api_job_store_max_memory_bytes"),
         // The 512 MiB that `compose.yaml` gives it.
         Some(536_870_912.0)
     );
-    let used = gauge(&scrape, "slm_ocr_api_job_store_used_memory_bytes").unwrap();
+    let used = gauge(&scrape, "avikala_api_job_store_used_memory_bytes").unwrap();
     assert!(used > 100_000.0 && used < 536_870_912.0, "{used}");
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(1.0));
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(1.0));
     for name in QUEUE_GAUGES {
         assert_eq!(scrape.families[name], "gauge", "{name}");
     }
 
     // A job that is finished leaves the queue.
     let reply: StreamPendingCountReply = server
-        .xpending_count("slm-ocr:jobs", "workers", "-", "+", 1)
+        .xpending_count("avikala:jobs", "workers", "-", "+", 1)
         .await
         .unwrap();
     let id = &reply.ids[0].id;
-    let () = server.xack("slm-ocr:jobs", "workers", &[id]).await.unwrap();
-    let () = server.xdel("slm-ocr:jobs", &[id]).await.unwrap();
+    let () = server.xack("avikala:jobs", "workers", &[id]).await.unwrap();
+    let () = server.xdel("avikala:jobs", &[id]).await.unwrap();
 
     assert_queue(
         &api.scrape().await,
@@ -744,7 +744,7 @@ async fn a_server_that_came_back_empty_has_an_empty_queue() {
     let scrape = api.scrape().await;
 
     assert_queue(&scrape, [Some(0.0); 4]);
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(1.0));
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(1.0));
 }
 
 #[tokio::test]
@@ -754,15 +754,15 @@ async fn a_read_that_fails_leaves_out_its_gauges_and_no_others() {
     };
     let mut server = api.valkey.connection().await;
     api.accepted().await;
-    let () = server.set("slm-ocr:jobs:dead", "no stream").await.unwrap();
+    let () = server.set("avikala:jobs:dead", "no stream").await.unwrap();
 
     let scrape = api.scrape().await;
 
     assert_queue(&scrape, [Some(1.0), Some(0.0), Some(1.0), None]);
-    assert!(gauge(&scrape, "slm_ocr_api_job_store_used_memory_bytes").is_some());
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(0.0));
+    assert!(gauge(&scrape, "avikala_api_job_store_used_memory_bytes").is_some());
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(0.0));
 
-    let () = server.del("slm-ocr:jobs:dead").await.unwrap();
+    let () = server.del("avikala:jobs:dead").await.unwrap();
     // As for a user of the job store that may not run this.
     let () = redis::cmd("ACL")
         .arg(&["SETUSER", "default", "-info"])
@@ -774,14 +774,14 @@ async fn a_read_that_fails_leaves_out_its_gauges_and_no_others() {
 
     assert_queue(&scrape, [Some(1.0), Some(0.0), Some(1.0), Some(0.0)]);
     assert_eq!(
-        gauge(&scrape, "slm_ocr_api_job_store_used_memory_bytes"),
+        gauge(&scrape, "avikala_api_job_store_used_memory_bytes"),
         None
     );
     assert_eq!(
-        gauge(&scrape, "slm_ocr_api_job_store_max_memory_bytes"),
+        gauge(&scrape, "avikala_api_job_store_max_memory_bytes"),
         None
     );
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(0.0));
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(0.0));
 
     // As for a user of the job store that may not run this either.
     let () = redis::cmd("ACL")
@@ -793,8 +793,8 @@ async fn a_read_that_fails_leaves_out_its_gauges_and_no_others() {
     let scrape = api.scrape().await;
 
     assert_queue(&scrape, [Some(1.0), None, None, Some(0.0)]);
-    assert!(gauge(&scrape, "slm_ocr_api_job_store_used_memory_bytes").is_some());
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(0.0));
+    assert!(gauge(&scrape, "avikala_api_job_store_used_memory_bytes").is_some());
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(0.0));
 }
 
 /// Scrape, and hold the answer to coming within 1.5 s with none of the job
@@ -810,7 +810,7 @@ async fn assert_down(api: &Api) {
     for name in QUEUE_GAUGES {
         assert_eq!(gauge(&scrape, name), None, "{name}");
     }
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(0.0));
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(0.0));
 }
 
 #[tokio::test]
@@ -827,7 +827,7 @@ async fn a_scrape_answers_in_time_without_a_job_store() {
     assert_down(&api).await;
     drop(paused);
     assert_eq!(
-        gauge(&api.scrape().await, "slm_ocr_api_job_store_up"),
+        gauge(&api.scrape().await, "avikala_api_job_store_up"),
         Some(1.0)
     );
 
@@ -835,7 +835,7 @@ async fn a_scrape_answers_in_time_without_a_job_store() {
     assert_down(&api).await;
     api.valkey.start_again().await;
     assert_eq!(
-        gauge(&api.scrape().await, "slm_ocr_api_job_store_up"),
+        gauge(&api.scrape().await, "avikala_api_job_store_up"),
         Some(1.0)
     );
 }
@@ -850,7 +850,7 @@ async fn a_scrape_takes_no_connection_from_the_requests() {
 
     let scrape = api.scrape().await;
 
-    assert_eq!(gauge(&scrape, "slm_ocr_api_job_store_up"), Some(1.0));
+    assert_eq!(gauge(&scrape, "avikala_api_job_store_up"), Some(1.0));
 }
 
 #[tokio::test]

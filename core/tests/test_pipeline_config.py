@@ -1,14 +1,14 @@
-"""The configuration of a ``Pipeline``: ``slm_ocr.pipeline.config`` (P2)."""
+"""The configuration of a ``Pipeline``: ``avikala.pipeline.config`` (P2)."""
 
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, SecretStr, ValidationError
 
-from slm_ocr.pipeline.config import EngineConfig, PipelineConfig, Shape
-from slm_ocr.pipeline.documents import DocumentConfig
-from slm_ocr.pipeline.layout import LayoutConfig
-from slm_ocr.pipeline.recognition import RecognitionConfig
+from avikala.pipeline.config import EngineConfig, PipelineConfig, Shape
+from avikala.pipeline.documents import DocumentConfig
+from avikala.pipeline.layout import LayoutConfig
+from avikala.pipeline.recognition import RecognitionConfig
 
 ENGINE = {"base_url": "http://engine", "model": "test/recogniser"}
 RECOGNITION = {"profile": "glm-ocr"}

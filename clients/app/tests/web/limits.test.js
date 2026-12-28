@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pieces } from "../../src/slm_ocr_app/web/text/controls.js";
-import { cutText, told } from "../../src/slm_ocr_app/web/text/limits.js";
+import { pieces } from "../../src/avikala_app/web/text/controls.js";
+import { cutText, told } from "../../src/avikala_app/web/text/limits.js";
 
 test("a text within the limit is left as it is", () => {
   assert.deepEqual(cutText("Rent", 4), { text: "Rent", left: 0 });

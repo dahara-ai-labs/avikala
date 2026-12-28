@@ -7,8 +7,8 @@ from collections.abc import Callable
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
+from avikala.pipeline.ink import PageInk
 from ink_pages import BLANK, PRINT, judged
-from slm_ocr.pipeline.ink import PageInk
 
 # An A4 page at 200 DPI, as a PDF page is rendered.
 SIZE = (1654, 2339)
@@ -91,7 +91,7 @@ def dirt(seed: int = 0) -> Image.Image:
     """Specks of up to 4 pixels all over, about one in every 4,000 pixels."""
     image = sheet()
     draw = ImageDraw.Draw(image)
-    digest = hashlib.shake_256(f"slm-ocr dirt {seed}".encode()).digest(5 * 900)
+    digest = hashlib.shake_256(f"avikala dirt {seed}".encode()).digest(5 * 900)
     for n in range(900):
         x = int.from_bytes(digest[5 * n : 5 * n + 2]) % SIZE[0]
         y = int.from_bytes(digest[5 * n + 2 : 5 * n + 4]) % SIZE[1]
@@ -130,7 +130,7 @@ def shadow() -> Image.Image:
 
 def grain() -> Image.Image:
     """Paper grain: every pixel a little off white."""
-    noise = hashlib.shake_256(b"slm-ocr grain").digest(SIZE[0] * SIZE[1])
+    noise = hashlib.shake_256(b"avikala grain").digest(SIZE[0] * SIZE[1])
     grey = Image.frombytes("L", SIZE, noise).point(
         [225 + value % 31 for value in range(256)]
     )

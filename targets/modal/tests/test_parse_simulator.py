@@ -12,6 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from avikala.pipeline import models
+from avikala_modal.target.jobs import JobRecord, JobStatus
+from avikala_modal.target.parse import Limits, parse_body
+from avikala_modal.target.store import Store
+from avikala_worker.logs import JsonFormatter
 from fake_dict import FakeDict
 from layout_model_support import REQUIRE_LAYOUT_MODEL_VARIABLE
 from simulator_support import (
@@ -21,11 +26,6 @@ from simulator_support import (
     running_simulator,
     why_docker_is_unavailable,
 )
-from slm_ocr.pipeline import models
-from slm_ocr_modal.target.jobs import JobRecord, JobStatus
-from slm_ocr_modal.target.parse import Limits, parse_body
-from slm_ocr_modal.target.store import Store
-from slm_ocr_worker.logs import JsonFormatter
 
 JOB = "0b6a3f0e-8f53-4f43-9c1e-2a1f0f6d9d11"
 REPOSITORY = Path(__file__).parents[3]
@@ -94,10 +94,10 @@ def container(url: str, layout_weights: Path, **variables: str) -> dict[str, str
     return {
         "PATH": os.environ["PATH"],
         "HOME": os.environ["HOME"],
-        "SLM_OCR_MODELS_DIR": str(layout_weights.parents[1]),
-        "SLM_OCR_ENGINE_URL": url,
-        "SLM_OCR_MODEL": MODEL,
-        "SLM_OCR_PROFILE": "glm-ocr",
+        "AVIKALA_MODELS_DIR": str(layout_weights.parents[1]),
+        "AVIKALA_ENGINE_URL": url,
+        "AVIKALA_MODEL": MODEL,
+        "AVIKALA_PROFILE": "glm-ocr",
     } | variables
 
 
@@ -118,9 +118,9 @@ def read(store: Store) -> JobRecord:
     ("variables", "status"),
     [
         ({}, JobStatus.SUCCEEDED),
-        ({"SLM_OCR_MAX_TOKENS": "2500"}, JobStatus.PARTIAL),
+        ({"AVIKALA_MAX_TOKENS": "2500"}, JobStatus.PARTIAL),
         (
-            {"SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS": "X-Return-Error: 500"},
+            {"AVIKALA_TARGET_EXTRA_ENGINE_HEADERS": "X-Return-Error: 500"},
             JobStatus.FAILED,
         ),
     ],
@@ -153,7 +153,7 @@ def test_no_token_is_in_a_log_line_a_record_or_a_result(
     layout_weights: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="slm_ocr_modal")
+    caplog.set_level(logging.DEBUG, logger="avikala_modal")
     caplog.set_level(logging.INFO)
     written: list[str] = []
     # A parse that succeeds, and one whose every recognition is refused.
@@ -162,9 +162,9 @@ def test_no_token_is_in_a_log_line_a_record_or_a_result(
         environ = container(
             simulator.url,
             layout_weights,
-            SLM_OCR_ENGINE_HEADERS="Modal-Key: planted-key\n"
+            AVIKALA_ENGINE_HEADERS="Modal-Key: planted-key\n"
             "Modal-Secret: planted-secret",
-            SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS=extra,
+            AVIKALA_TARGET_EXTRA_ENGINE_HEADERS=extra,
         )
         asyncio.run(parse(environ, store))
         assert read(store).status.finished

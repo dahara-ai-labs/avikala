@@ -12,8 +12,8 @@ from collections.abc import Awaitable, Callable, Generator
 
 import pytest
 
+from avikala_worker.http import Answer, ListenError, listening, routes
 from http_support import ask, get, parsed
-from slm_ocr_worker.http import Answer, ListenError, listening, routes
 
 
 async def _up() -> Answer:
@@ -178,7 +178,7 @@ def test_a_route_that_fails_is_logged_by_its_type_and_the_listener_goes_on(
 
     asyncio.run(scenario())
 
-    [logged] = [each for each in caplog.records if each.name == "slm_ocr_worker"]
+    [logged] = [each for each in caplog.records if each.name == "avikala_worker"]
     assert logged.getMessage() == "a request to the worker failed"
     assert vars(logged)["error"] == "ValueError"
     assert "what the error says" not in caplog.text
@@ -245,7 +245,7 @@ def test_only_so_many_connections_are_open_and_a_probe_still_gets_in(
 
     asyncio.run(scenario(), debug=True)
 
-    [logged] = [each for each in caplog.records if each.name == "slm_ocr_worker"]
+    [logged] = [each for each in caplog.records if each.name == "avikala_worker"]
     assert logged.getMessage() == (
         "more than 32 connections are open, so some are closed"
     )
@@ -290,7 +290,7 @@ def test_a_connection_that_cannot_be_accepted_is_logged_once_and_accepting_goes_
     logged = [each for each in caplog.records if each.levelno >= logging.WARNING]
     assert [(each.name, each.getMessage()) for each in logged] == [
         (
-            "slm_ocr_worker",
+            "avikala_worker",
             "a connection could not be accepted: [Errno 24] Too many open files",
         )
     ]

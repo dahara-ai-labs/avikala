@@ -17,6 +17,9 @@ import pytest
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala.local import engine as local_engine
+from avikala.result import Result
+from avikala_app.engine import EngineAddress
 from document_support import PHOTOGRAPH, PICTURE, TEXT_PAGE, text_pages
 from engine_support import StandInEngine, standin_engine
 from library_support import (
@@ -32,11 +35,8 @@ from library_support import (
     until,
 )
 from opened_support import plain_pages
-from slm_ocr.local import engine as local_engine
-from slm_ocr.result import Result
-from slm_ocr_app.engine import EngineAddress
 from standin_engine import MODEL
-from webapp_support import BIN, SLM_OCR, Running, nothing_listens, running, started
+from webapp_support import AVIKALA, BIN, Running, nothing_listens, running, started
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
 
@@ -164,11 +164,11 @@ def test_a_picture_shows_its_regions_before_its_page_is_done(picture: Path) -> N
 
 
 def _parsed(path: Path, url: str, tmp_path: Path) -> dict[str, Any]:
-    """The result ``slm-ocr parse`` gives, with the settings the app reads with."""
+    """The result ``avikala parse`` gives, with the settings the app reads with."""
     output = tmp_path / "parsed.json"
     subprocess.run(  # noqa: S603 - the project's own command
         [
-            SLM_OCR, "parse", str(path), "--output", str(output),
+            AVIKALA, "parse", str(path), "--output", str(output),
             "--engine-url", url, "--model", MODEL,
             "--profile", local_engine.DEFAULT_PROFILE, "--concurrency", "1",
         ],
@@ -524,8 +524,8 @@ def test_the_app_ended_or_killed_mid_way_keeps_what_was_read(
 
 def _as_run(folder: Path) -> dict[str, str]:
     return {
-        "SLM_OCR_APP_DIR": str(folder),
-        "SLM_OCR_MODELS_DIR": str(Path.home() / ".cache/slm-ocr/models"),
+        "AVIKALA_APP_DIR": str(folder),
+        "AVIKALA_MODELS_DIR": str(Path.home() / ".cache/avikala/models"),
     }
 
 
@@ -564,7 +564,7 @@ def test_with_no_engine_it_says_what_starts_one_and_is_read_later() -> None:
     assert failed["error"]["code"] == "no_engine"
     assert f"127.0.0.1:{port}" in failed["error"]["message"]
     if sys.platform == "darwin":
-        assert failed["error"]["command"] == "uv run slm-ocr setup"
+        assert failed["error"]["command"] == "uv run avikala setup"
     assert again["state"] == "finished"
     assert "error" not in again
 
@@ -610,7 +610,7 @@ def test_another_model_and_missing_weights_are_said(tmp_path: Path) -> None:
     assert missing["error"]["code"] == "layout_model_missing"
     folder = local_engine.quoted(tmp_path / "none")
     assert missing["error"]["command"] == (
-        f"uv run slm-ocr models fetch --models-dir {folder}"
+        f"uv run avikala models fetch --models-dir {folder}"
     )
 
 
@@ -681,7 +681,7 @@ def test_with_forget_nothing_is_left_at_the_end(tmp_path: Path) -> None:
         "--no-open",
         "--forget",
         str(tmp_path / "given.pdf"),
-        environment={"SLM_OCR_APP_DIR": str(kept), "TMPDIR": str(tmp_path / "t")},
+        environment={"AVIKALA_APP_DIR": str(kept), "TMPDIR": str(tmp_path / "t")},
     ) as app:
         until_listed = time.monotonic() + 30
         while not list((tmp_path / "t").rglob("about.json")):

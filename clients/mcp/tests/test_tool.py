@@ -10,12 +10,12 @@ import pytest
 from mcp import Client
 from mcp_types import CallToolResult
 
+from avikala_contract.outcomes import example_results
+from avikala_mcp.server import build_server
+from avikala_mcp.settings import load_settings
 from mcp_calls import DOCUMENTS, FAST, Called, call, texts
 from mcp_perimeter import Rule, perimeter
 from mcp_targets import Memory, environment, memory
-from slm_ocr_contract.outcomes import example_results
-from slm_ocr_mcp.server import build_server
-from slm_ocr_mcp.settings import load_settings
 
 
 @pytest.fixture
@@ -194,7 +194,7 @@ def test_the_cap_cuts_the_markdown_and_the_elements_with_a_note(
     assert markdown == expected["markdown"][:20]
     assert (
         f"Markdown cut: the first 20 of its {len(expected['markdown'])} characters "
-        "are shown (SLM_OCR_MCP_MAX_CHARS)."
+        "are shown (AVIKALA_MCP_MAX_CHARS)."
     ) in header
     assert f"Elements cut: 0 of {len(expected['elements'])} are shown" in header
 

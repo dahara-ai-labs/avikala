@@ -11,10 +11,10 @@ from typing import Any
 
 import httpx
 
+from avikala.local import engine as local_engine
+from avikala.local.engine import Local
+from avikala.local.pins import PINS
 from local_engine_support import file_server, stand_in_installed
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local.engine import Local
-from slm_ocr.local.pins import PINS
 
 _PROGRAM = str(Path(__file__).with_name("standin_engine.py"))
 
@@ -73,7 +73,7 @@ def standin_engine(*arguments: str) -> Generator[StandInEngine]:
 
 @contextmanager
 def local_engine_set_up(cache: Path, **given: Any) -> Generator[Local]:
-    """The local engine as ``slm-ocr setup`` leaves it for the default profile,
+    """The local engine as ``avikala setup`` leaves it for the default profile,
     made of core's stand-in for its files, in ``cache``."""
     profile = local_engine.DEFAULT_PROFILE
     with file_server() as served:

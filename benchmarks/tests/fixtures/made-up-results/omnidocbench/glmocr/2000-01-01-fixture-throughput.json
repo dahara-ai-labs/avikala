@@ -4,7 +4,7 @@
     "id": "fixture-throughput",
     "kind": "throughput",
     "commands": [
-      "slm-ocr-bench throughput --made-up fixture-throughput"
+      "avikala-bench throughput --made-up fixture-throughput"
     ],
     "harness_commit": "0000000000000000000000000000000000000000",
     "started_at": "2000-01-01T00:00:00Z",

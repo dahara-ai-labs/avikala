@@ -1,6 +1,6 @@
 # A paid engine session
 
-This page is for the person who runs one **engine**'s paid session on Modal: tasks 4.5, 4.6 and 4.7 of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md). One command does the whole session and stops the app. It spends, so it runs only after the owner approves it in that working session.
+This page is for the person who runs one **engine**'s paid session on Modal: tasks 4.5, 4.6 and 4.7 of the [milestone 4 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-04-inference-on-modal.md). One command does the whole session and stops the app. It spends, so it runs only after the owner approves it in that working session.
 
 All four engines have had a session on Modal, on 2026-12-27 (UTC), at commits `3185b18`, `577970f` and `febcb41`, the last a merge that was never pushed; [`docs/modal.md`](modal.md#what-vllm-with-glm-ocr-did-on-modal) says what each showed. Changes made to the command after those commits have not run there. All of it can be tried against stand-ins, with [`--dry-run`](#try-it-first-for-nothing).
 
@@ -23,7 +23,7 @@ Modal's command line and client use the profile that `MODAL_PROFILE` names, so s
    Modal-Secret: <the token's secret>
    ```
 
-   The session reads the file with `--headers-file`, or the same two lines from `SLM_OCR_ENGINE_HEADERS`. It prints neither, refuses a file that others can read or write, and leaves the option out of the command that a cold-start file records. The Secret `slm-ocr-engine-proxy` is for the [Modal target](modal.md#the-modal-target), not for this.
+   The session reads the file with `--headers-file`, or the same two lines from `AVIKALA_ENGINE_HEADERS`. It prints neither, refuses a file that others can read or write, and leaves the option out of the command that a cold-start file records. The Secret `avikala-engine-proxy` is for the [Modal target](modal.md#the-modal-target), not for this.
 3. The guard's ledger for the profile: `just modal-spend --create-ledger`.
 4. The weights on the Volume, checked: `just modal-weights`.
 
@@ -33,8 +33,8 @@ And on the machine that runs it: `uv sync`, `just fetch-models` (the layout mode
 
 ```sh
 export MODAL_PROFILE=<the profile>
-SLM_OCR_MODAL_BUDGET=30 just modal-session vllm-glm-ocr \
-  --headers-file ~/.cache/slm-ocr/modal/engine-headers
+AVIKALA_MODAL_BUDGET=30 just modal-session vllm-glm-ocr \
+  --headers-file ~/.cache/avikala/modal/engine-headers
 ```
 
 The engines are those of [`engines.py`](modal.md#the-engines): `vllm-glm-ocr`, `vllm-qwen3.5-4b` and `sglang-glm-ocr`.
@@ -48,8 +48,8 @@ Then it starts the app and runs these steps, each with a time limit of its own:
 | Step | What it does | Engines |
 | --- | --- | --- |
 | `unauthorised` | A request without the headers gets 401 and starts no container. Anything else ends the session. | all |
-| `cold-starts` | Clears the compile cache and records three [cold starts](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/results/README.md#cold-start-files). Writes `results/cold-start/`. | all |
-| `smoke` | `slm-ocr parse` of each fixture in both shapes. Writes `results/smoke/<engine>/`. | all |
+| `cold-starts` | Clears the compile cache and records three [cold starts](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files). Writes `results/cold-start/`. | all |
+| `smoke` | `avikala parse` of each fixture in both shapes. Writes `results/smoke/<engine>/`. | all |
 | `paper` | Parses arXiv:1706.03762v7, fetched before the app starts, for cut-off and retried regions. | all |
 | `processor-probe` | A 3,024 × 3,024 image sent as it is: which reading of the processor holds. | GLM-OCR |
 | `encoder-cache` | Single-stage parses of a 2184 × 2184 and a 2688 × 1792 image. vLLM's source says the second is refused, which shows as a check that did not hold. | vLLM with GLM-OCR |
@@ -71,7 +71,7 @@ Lines like these, from a dry run, shortened:
 
 ```text
 vllm-glm-ocr: unauthorised, cold-starts, …; at most 45 min, ceiling $0.85; records in …
-session 1a2b3c4d: starting slm-ocr-vllm-glm-ocr for at most 0:45:00, …
+session 1a2b3c4d: starting avikala-vllm-glm-ocr for at most 0:45:00, …
 unauthorised: passed (0.3 s)
 cold-starts: running, for at most 30 min
   cold start 1 of 3
@@ -83,10 +83,10 @@ the work is done: stopping
 session 1a2b3c4d ended
 the app list showed the app stopped after 0.0 s
 cost: ceiling $0.85; the app's in the billing report so far $0.00 (…)
-still running: nothing of this session (slm-ocr-vllm-glm-ocr)
+still running: nothing of this session (avikala-vllm-glm-ocr)
 ```
 
-**The last thing to look for is `still running: nothing of this session`.** Anything else of the workspace whose name starts with `slm-ocr-` is listed apart, as not this session's: it is left as it is, and does not change the exit status, since it is not the session's to stop and says nothing of how the session went. Check that you know what it is.
+**The last thing to look for is `still running: nothing of this session`.** Anything else of the workspace whose name starts with `avikala-` is listed apart, as not this session's: it is left as it is, and does not change the exit status, since it is not the session's to stop and says nothing of how the session went. Check that you know what it is.
 
 A step is `passed`, `failed` (something it expected did not hold, listed under it as `not so`), `error`, `timed out`, `interrupted` or `not run`.
 
@@ -96,7 +96,7 @@ No address, header or workspace name is printed, and no total of the month.
 
 ## The records
 
-Each step writes its record as it goes to `~/.cache/slm-ocr/modal-sessions/<engine>/<time>/`, outside the checkout: `NN-<step>.json`, the parses, `engine.log` with `log-lines.json` (the lines about the encoder cache, the weights and a stop), `app-stopped.json`, `cost.json` and `summary.json`. The cost of one app comes from `uv run modal billing report --for today -r h`, which the session reads for its own app as it ends; billing can lag by hours, so read it again later. `metered_difference_usd` in `cost.json` is of the whole workspace, not of the app. The cold-start files and the smoke output are written under `results/` in the checkout, to be committed with the task's pull request.
+Each step writes its record as it goes to `~/.cache/avikala/modal-sessions/<engine>/<time>/`, outside the checkout: `NN-<step>.json`, the parses, `engine.log` with `log-lines.json` (the lines about the encoder cache, the weights and a stop), `app-stopped.json`, `cost.json` and `summary.json`. The cost of one app comes from `uv run modal billing report --for today -r h`, which the session reads for its own app as it ends; billing can lag by hours, so read it again later. `metered_difference_usd` in `cost.json` is of the whole workspace, not of the app. The cold-start files and the smoke output are written under `results/` in the checkout, to be committed with the task's pull request.
 
 ## Stop by hand
 
@@ -104,18 +104,18 @@ Ctrl-C once, and wait: the app is stopped and the session says what runs. SIGTER
 
 - **Keep the machine awake and on power** for the session, on macOS with `caffeinate -is just modal-session …`.
 - **Do not pipe the command through a filter** such as `sed` or `grep`: Ctrl-C ends the filter too, and the closing lines, `still running` among them, are lost although the app is still being stopped. The records in the run directory remain.
-- **If the launcher is killed, or the machine loses the network or sleeps,** Modal should stop the app, as it is ephemeral, but its client documents no delay and this has not been observed. With no requests the container scales down after 60 s, and a `slm-ocr parse` the session started ends with it. Check `uv run modal app list` afterwards.
+- **If the launcher is killed, or the machine loses the network or sleeps,** Modal should stop the app, as it is ephemeral, but its client documents no delay and this has not been observed. With no requests the container scales down after 60 s, and a `avikala parse` the session started ends with it. Check `uv run modal app list` afterwards.
 
 If the launcher is gone:
 
 ```sh
-uv run modal app list                 # find the app slm-ocr-<engine>
+uv run modal app list                 # find the app avikala-<engine>
 uv run modal app stop <app ID>
 uv run modal container list           # should list none
 just modal-spend --end-session <id>   # the ID the session printed
 ```
 
-**To check that nothing runs:** `uv run modal app list` shows every `slm-ocr-` app of yours `stopped` with 0 tasks, and `uv run modal container list` is empty. Right after a stop the list can still show the app running for a read or two.
+**To check that nothing runs:** `uv run modal app list` shows every `avikala-` app of yours `stopped` with 0 tasks, and `uv run modal container list` is empty. Right after a stop the list can still show the app running for a read or two.
 
 ## One engine, or one cold start, by hand
 

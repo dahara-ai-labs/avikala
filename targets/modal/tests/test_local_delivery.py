@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
+from avikala.pipeline.settings import SettingsError
+from avikala_modal.target.delivery import LocalDelivery
+from avikala_modal.target.jobs import JobStatus
+from avikala_modal.target.local import local_delivery
+from avikala_modal.target.parse import Limits
+from avikala_modal.target.store import MemoryDictionary, Store
 from engine_server_support import Answer, Asked, engine_server
-from slm_ocr.pipeline.settings import SettingsError
-from slm_ocr_modal.target.delivery import LocalDelivery
-from slm_ocr_modal.target.jobs import JobStatus
-from slm_ocr_modal.target.local import local_delivery
-from slm_ocr_modal.target.parse import Limits
-from slm_ocr_modal.target.store import MemoryDictionary, Store
 
 
 class Jobs:
@@ -128,18 +128,18 @@ def test_closing_ends_the_bodies_still_running() -> None:
 
 
 def test_a_setting_that_cannot_be_used_is_refused_before_any_job() -> None:
-    with pytest.raises(SettingsError, match="SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS"):
+    with pytest.raises(SettingsError, match="AVIKALA_TARGET_EXTRA_ENGINE_HEADERS"):
         local_delivery(
-            {"SLM_OCR_TARGET_EXTRA_ENGINE_HEADERS": "Authorization: x"},
+            {"AVIKALA_TARGET_EXTRA_ENGINE_HEADERS": "Authorization: x"},
             Store(MemoryDictionary()),
         )
 
 
 def engine_at(url: str) -> dict[str, str]:
     return {
-        "SLM_OCR_ENGINE_URL": url,
-        "SLM_OCR_MODEL": "test/recogniser",
-        "SLM_OCR_PROFILE": "glm-ocr",
+        "AVIKALA_ENGINE_URL": url,
+        "AVIKALA_MODEL": "test/recogniser",
+        "AVIKALA_PROFILE": "glm-ocr",
     }
 
 
@@ -157,7 +157,7 @@ def test_an_engine_that_is_not_on_this_machine_is_refused(url: str) -> None:
     with pytest.raises(SettingsError) as refused:
         local_delivery(engine_at(url), Store(MemoryDictionary()))
 
-    assert str(refused.value).startswith("SLM_OCR_ENGINE_URL: ")
+    assert str(refused.value).startswith("AVIKALA_ENGINE_URL: ")
     # The URL can name a workspace, or hold a password.
     assert "planted" not in str(refused.value)
 
@@ -185,9 +185,9 @@ def test_a_spawned_job_is_parsed_to_its_ending(tmp_path: Path) -> None:
             # No weights here: the parse process refuses the document's parse,
             # and every attempt at it fails.
             "HOME": str(tmp_path),
-            "SLM_OCR_ENGINE_URL": server.base_url,
-            "SLM_OCR_MODEL": "test/recogniser",
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": server.base_url,
+            "AVIKALA_MODEL": "test/recogniser",
+            "AVIKALA_PROFILE": "glm-ocr",
         }
         with local_delivery(environ, store, limits=Limits(ask_every=0.01)) as delivery:
             call = delivery.spawn("job")

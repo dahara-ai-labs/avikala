@@ -10,6 +10,8 @@ import pytest
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from uvicorn.protocols.http.h11_impl import H11Protocol
+
 from document_support import text_pages
 from webapp_support import TOKEN, Running, running
 
@@ -120,3 +122,22 @@ def test_a_refused_client_that_stops_sending_is_let_go(length: int, token: str) 
 
         assert _until(lambda: app.connections() == 0), app.connections()
         client.close()
+
+
+def test_a_connection_that_the_ending_server_passed_over_is_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As one that was accepted while the server went through those it holds.
+    real, passed = H11Protocol.shutdown, set[H11Protocol]()
+
+    def passes_over(self: H11Protocol) -> None:
+        if self in passed:
+            real(self)
+        passed.add(self)
+
+    monkeypatch.setattr(H11Protocol, "shutdown", passes_over)
+    with running() as app:
+        idle = _connected(app)
+        assert _until(lambda: app.connections() == 1)
+    # ``running`` holds that none is left.
+    idle.close()

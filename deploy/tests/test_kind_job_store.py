@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 
+from avikala_kube import NAMESPACE, kind_secrets
 from kind_support import (
     delete_pod,
     get,
@@ -15,7 +16,6 @@ from kind_support import (
     valkey_cli,
     wait_until,
 )
-from slm_kube import NAMESPACE, kind_secrets
 from users_support import check_the_default_user_is_refused, check_users
 
 pytestmark = pytest.mark.kubernetes
@@ -98,7 +98,7 @@ def _ready_again(uid: str) -> str | None:
 
 def test_a_submitted_job_outlives_the_servers_pod() -> None:
     job = uuid.uuid4().hex
-    key = f"slm-ocr:job:{job}"
+    key = f"avikala:job:{job}"
     created = "2026-12-25T00:00:00.000Z"
     # As the API writes a job (docs/job-store.md, "Submitting a job").
     submitted = valkey_cli(
@@ -108,17 +108,17 @@ def test_a_submitted_job_outlives_the_servers_pod() -> None:
             "MULTI",
             f"HSET {key} status queued created_at {created}",
             f"EXPIRE {key} 600",
-            f"XADD slm-ocr:jobs * job_id {job}",
+            f"XADD avikala:jobs * job_id {job}",
             "EXEC",
         ],
     )
     entry = submitted.split()[-1]
     assert "-" in entry, submitted
-    valkey_cli("worker", ["XGROUP CREATE slm-ocr:jobs workers 0 MKSTREAM"])
+    valkey_cli("worker", ["XGROUP CREATE avikala:jobs workers 0 MKSTREAM"])
     try:
         read = valkey_cli(
             "worker",
-            ["XREADGROUP GROUP workers survivor COUNT 100 STREAMS slm-ocr:jobs >"],
+            ["XREADGROUP GROUP workers survivor COUNT 100 STREAMS avikala:jobs >"],
         )
         assert entry in read, read
 
@@ -134,15 +134,15 @@ def test_a_submitted_job_outlives_the_servers_pod() -> None:
         record = valkey_cli("inspect", [f"HGETALL {key}"]).split()
         assert record == ["status", "queued", "created_at", created]
         pending = valkey_cli(
-            "inspect", [f"XPENDING slm-ocr:jobs workers {entry} {entry} 1 survivor"]
+            "inspect", [f"XPENDING avikala:jobs workers {entry} {entry} 1 survivor"]
         ).split()
         assert pending[:2] == [entry, "survivor"], pending
     finally:
         valkey_cli(
             "worker",
             [
-                f"XACK slm-ocr:jobs workers {entry}",
-                f"XDEL slm-ocr:jobs {entry}",
+                f"XACK avikala:jobs workers {entry}",
+                f"XDEL avikala:jobs {entry}",
                 f"DEL {key} {key}:document",
             ],
         )

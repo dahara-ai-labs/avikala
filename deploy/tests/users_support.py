@@ -10,7 +10,7 @@ import hashlib
 import re
 from collections.abc import Callable, Sequence
 
-from slm_kube import kind_secrets
+from avikala_kube import kind_secrets
 
 # Runs the lines of commands on one connection as a user, or as no user, and
 # answers what valkey-cli prints.
@@ -19,7 +19,7 @@ Cli = Callable[[str | None, Sequence[str]], str]
 _SCRIPT = "return 1"
 _SHA = hashlib.sha1(_SCRIPT.encode(), usedforsecurity=False).hexdigest()
 _ERROR = re.compile(r"^(ERR|NOPERM|NOAUTH|WRONGPASS|WRONGTYPE|NOGROUP|OOM)\b", re.M)
-_DOCUMENT = "slm-ocr:job:acl:document"
+_DOCUMENT = "avikala:job:acl:document"
 
 ALLOWED: dict[str, list[list[str]]] = {
     "api": [
@@ -30,66 +30,66 @@ ALLOWED: dict[str, list[list[str]]] = {
         [f"SET {_DOCUMENT} x EX 60"],
         [f"GET {_DOCUMENT}"],
         [f"DEL {_DOCUMENT}"],
-        ["MULTI", "HSET slm-ocr:job:acl status queued", "EXEC"],
-        ["HGETALL slm-ocr:job:acl"],
-        ["EXPIRE slm-ocr:job:acl 60"],
-        ["XADD slm-ocr:jobs * job_id acl"],
-        ["XLEN slm-ocr:jobs"],
-        ["XGROUP CREATE slm-ocr:jobs acl-check 0 MKSTREAM"],
-        ["XINFO GROUPS slm-ocr:jobs"],
-        ["XPENDING slm-ocr:jobs acl-check"],
-        ["XLEN slm-ocr:jobs:dead"],
+        ["MULTI", "HSET avikala:job:acl status queued", "EXEC"],
+        ["HGETALL avikala:job:acl"],
+        ["EXPIRE avikala:job:acl 60"],
+        ["XADD avikala:jobs * job_id acl"],
+        ["XLEN avikala:jobs"],
+        ["XGROUP CREATE avikala:jobs acl-check 0 MKSTREAM"],
+        ["XINFO GROUPS avikala:jobs"],
+        ["XPENDING avikala:jobs acl-check"],
+        ["XLEN avikala:jobs:dead"],
     ],
     "worker": [
         ["PING"],
         ["CLIENT SETINFO LIB-NAME acl"],
         [f"EVAL '{_SCRIPT}' 0"],
         [f"EVALSHA {_SHA} 0"],
-        ["SET slm-ocr:job:acl:result x"],
-        ["GET slm-ocr:job:acl:result"],
-        ["TYPE slm-ocr:job:acl:result"],
-        ["DEL slm-ocr:job:acl:result"],
-        ["HSET slm-ocr:job:acl status running"],
-        ["HGET slm-ocr:job:acl status"],
-        ["EXPIRE slm-ocr:job:acl 60"],
-        ["XADD slm-ocr:jobs * job_id acl"],
-        ["XGROUP CREATE slm-ocr:jobs acl-worker 0 MKSTREAM"],
-        ["XINFO GROUPS slm-ocr:jobs"],
-        ["XREADGROUP GROUP acl-worker acl COUNT 1 STREAMS slm-ocr:jobs >"],
-        ["XINFO CONSUMERS slm-ocr:jobs acl-worker"],
-        ["XPENDING slm-ocr:jobs acl-worker"],
-        ["XAUTOCLAIM slm-ocr:jobs acl-worker acl 0 0-0 COUNT 1"],
-        ["XCLAIM slm-ocr:jobs acl-worker acl 0 0-1 JUSTID"],
-        ["XRANGE slm-ocr:jobs - + COUNT 1"],
-        ["XACK slm-ocr:jobs acl-worker 0-1"],
-        ["XDEL slm-ocr:jobs 0-1"],
-        ["XGROUP DELCONSUMER slm-ocr:jobs acl-worker acl"],
+        ["SET avikala:job:acl:result x"],
+        ["GET avikala:job:acl:result"],
+        ["TYPE avikala:job:acl:result"],
+        ["DEL avikala:job:acl:result"],
+        ["HSET avikala:job:acl status running"],
+        ["HGET avikala:job:acl status"],
+        ["EXPIRE avikala:job:acl 60"],
+        ["XADD avikala:jobs * job_id acl"],
+        ["XGROUP CREATE avikala:jobs acl-worker 0 MKSTREAM"],
+        ["XINFO GROUPS avikala:jobs"],
+        ["XREADGROUP GROUP acl-worker acl COUNT 1 STREAMS avikala:jobs >"],
+        ["XINFO CONSUMERS avikala:jobs acl-worker"],
+        ["XPENDING avikala:jobs acl-worker"],
+        ["XAUTOCLAIM avikala:jobs acl-worker acl 0 0-0 COUNT 1"],
+        ["XCLAIM avikala:jobs acl-worker acl 0 0-1 JUSTID"],
+        ["XRANGE avikala:jobs - + COUNT 1"],
+        ["XACK avikala:jobs acl-worker 0-1"],
+        ["XDEL avikala:jobs 0-1"],
+        ["XGROUP DELCONSUMER avikala:jobs acl-worker acl"],
     ],
     "keda": [
         ["PING"],
         ["CLIENT SETINFO LIB-NAME acl"],
-        ["XLEN slm-ocr:jobs"],
+        ["XLEN avikala:jobs"],
     ],
     "probe": [["PING"]],
     "inspect": [
         ["PING"],
         ["CLIENT SETINFO LIB-NAME acl"],
         ["INFO persistence"],
-        ["EXISTS slm-ocr:job:acl"],
-        ["TYPE slm-ocr:job:acl"],
-        ["TTL slm-ocr:job:acl"],
-        ["PTTL slm-ocr:job:acl"],
+        ["EXISTS avikala:job:acl"],
+        ["TYPE avikala:job:acl"],
+        ["TTL avikala:job:acl"],
+        ["PTTL avikala:job:acl"],
         [f"STRLEN {_DOCUMENT}"],
         [f"GET {_DOCUMENT}"],
-        ["HGET slm-ocr:job:acl status"],
-        ["HGETALL slm-ocr:job:acl"],
-        ["XLEN slm-ocr:jobs"],
-        ["XRANGE slm-ocr:jobs - + COUNT 1"],
-        ["XREVRANGE slm-ocr:jobs + - COUNT 1"],
-        ["XPENDING slm-ocr:jobs acl-check"],
-        ["XINFO STREAM slm-ocr:jobs"],
-        ["XINFO GROUPS slm-ocr:jobs"],
-        ["XINFO CONSUMERS slm-ocr:jobs acl-check"],
+        ["HGET avikala:job:acl status"],
+        ["HGETALL avikala:job:acl"],
+        ["XLEN avikala:jobs"],
+        ["XRANGE avikala:jobs - + COUNT 1"],
+        ["XREVRANGE avikala:jobs + - COUNT 1"],
+        ["XPENDING avikala:jobs acl-check"],
+        ["XINFO STREAM avikala:jobs"],
+        ["XINFO GROUPS avikala:jobs"],
+        ["XINFO CONSUMERS avikala:jobs acl-check"],
         ["CONFIG GET appendonly"],
         ["ACL LOG 1"],
     ],
@@ -101,9 +101,9 @@ REFUSED: dict[str, list[str]] = {
     "api": [
         *_ALL_REFUSED,
         "CONFIG GET appendonly",
-        "XDEL slm-ocr:jobs 0-1",
+        "XDEL avikala:jobs 0-1",
         "GET other:key",
-        "XADD slm-ocr:jobs:dead * job_id acl",
+        "XADD avikala:jobs:dead * job_id acl",
     ],
     "worker": [
         *_ALL_REFUSED,
@@ -114,15 +114,15 @@ REFUSED: dict[str, list[str]] = {
     "keda": [
         *_ALL_REFUSED,
         "CONFIG GET appendonly",
-        "XADD slm-ocr:jobs * job_id acl",
-        "XLEN slm-ocr:jobs:dead",
+        "XADD avikala:jobs * job_id acl",
+        "XLEN avikala:jobs:dead",
     ],
-    "probe": [*_ALL_REFUSED, "CONFIG GET appendonly", "XLEN slm-ocr:jobs"],
+    "probe": [*_ALL_REFUSED, "CONFIG GET appendonly", "XLEN avikala:jobs"],
     "inspect": [
         *_ALL_REFUSED,
-        "SET slm-ocr:job:acl x",
-        "DEL slm-ocr:job:acl",
-        "XDEL slm-ocr:jobs 0-1",
+        "SET avikala:job:acl x",
+        "DEL avikala:job:acl",
+        "XDEL avikala:jobs 0-1",
         "GET other:key",
     ],
 }
@@ -131,7 +131,7 @@ REFUSED: dict[str, list[str]] = {
 CLEAN_UP = (
     "EVAL \"for _, e in ipairs(redis.call('XRANGE', KEYS[1], '-', '+')) do "
     "if e[2][2] == 'acl' then redis.call('XDEL', KEYS[1], e[1]) end end "
-    "redis.call('DEL', KEYS[2])\" 2 slm-ocr:jobs slm-ocr:job:acl"
+    "redis.call('DEL', KEYS[2])\" 2 avikala:jobs avikala:job:acl"
 )
 
 

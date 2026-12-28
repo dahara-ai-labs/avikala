@@ -12,15 +12,15 @@ from modal.client import _Client  # pyright: ignore[reportPrivateUsage]
 from modal_proto import api_pb2
 
 APPS = [
-    ("ap-ours", "slm-ocr-target", api_pb2.APP_STATE_DEPLOYED, 2),
-    ("ap-engine", "slm-ocr-vllm-glm-ocr", api_pb2.APP_STATE_STOPPED, 0),
+    ("ap-ours", "avikala-target", api_pb2.APP_STATE_DEPLOYED, 2),
+    ("ap-engine", "avikala-vllm-glm-ocr", api_pb2.APP_STATE_STOPPED, 0),
     ("ap-theirs", "someone-s-other-app", api_pb2.APP_STATE_EPHEMERAL, 1),
-    ("ap-running", "slm-ocr-sglang-glm-ocr", api_pb2.APP_STATE_EPHEMERAL, 1),
+    ("ap-running", "avikala-sglang-glm-ocr", api_pb2.APP_STATE_EPHEMERAL, 1),
 ]
 
 
 CONTAINERS = [
-    ("ta-01ABCDEFGHJKMNPQRSTVWXYZ01", "ap-ours", "slm-ocr-vllm-glm-ocr"),
+    ("ta-01ABCDEFGHJKMNPQRSTVWXYZ01", "ap-ours", "avikala-vllm-glm-ocr"),
     ("ta-theirs", "ap-theirs", "someone-s-other-app"),
 ]
 
@@ -29,7 +29,7 @@ class _Report:
     async def unary_stream(
         self, request: api_pb2.WorkspaceBillingReportRequest
     ) -> AsyncIterator[api_pb2.WorkspaceBillingReportItem]:
-        for name, cost in (("slm-ocr-vllm-glm-ocr", "0.38"), ("another-app", "9")):
+        for name, cost in (("avikala-vllm-glm-ocr", "0.38"), ("another-app", "9")):
             yield api_pb2.WorkspaceBillingReportItem(description=name, cost=cost)
 
 

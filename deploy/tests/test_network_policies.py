@@ -11,12 +11,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from avikala_kube import ROOT, gateway, manifests, measure
+from avikala_kube.manifests import Manifests, Object
 from policy_support import Peer, connects
-from slm_kube import ROOT, gateway, manifests, measure
-from slm_kube.manifests import Manifests, Object
 
 OVERLAYS = ("kind", "production")
-NAMESPACE = "slm-ocr"
+NAMESPACE = "avikala"
 KUBERNETES = Path(__file__).resolve().parents[1] / "kubernetes"
 OVERLAYS_DIRECTORY = KUBERNETES / "overlays"
 _WORKLOADS = (

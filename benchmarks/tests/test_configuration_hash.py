@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from slm_ocr.pipeline.config import PipelineConfig
-from slm_ocr_bench.results import Recogniser, configuration_hash
+from avikala.pipeline.config import PipelineConfig
+from avikala_bench.results import Recogniser, configuration_hash
 
 RECOGNISER = Recogniser(repository="example/recogniser", revision="a" * 40)
 

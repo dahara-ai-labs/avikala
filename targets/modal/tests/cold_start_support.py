@@ -13,7 +13,7 @@ def _document(kind: str, points: dict[str, str]) -> dict[str, Any]:
         "id": "0a1b2c3d",
         "commit": COMMIT,
         "command": f"just modal-target-cold-start '<base-url>' --run-of {kind}",
-        "app": "slm-ocr-target",
+        "app": "avikala-target",
         "engine": {"name": "vllm-glm-ocr", "version": "0.35.0"},
         "images": {
             "engine": DIGEST,

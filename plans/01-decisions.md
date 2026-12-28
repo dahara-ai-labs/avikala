@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | v1.6 — 2026-12-27 (the app: D35, and JavaScript for its pages in D11 and D30). v1.5 — 2026-12-27 (D21: techniques without training may also be chosen after local trials). v1.4 — 2026-12-26 (D17: the launcher's deployed session may deploy a commit on `main`) |
+| Version | v1.7 — 2026-12-28 (the product is named Avikala: D1, ADR 0014). v1.6 — 2026-12-27 (the app: D35, and JavaScript for its pages in D11 and D30). v1.5 — 2026-12-27 (D21: techniques without training may also be chosen after local trials). v1.4 — 2026-12-26 (D17: the launcher's deployed session may deploy a commit on `main`) |
 | Source | Three rounds of design review with the project owner, 2026-11-15 to 2026-11-16 |
 | Status | Every row is agreed. Changing one is the owner's call: raise it, then update this file and bump the version. |
 
@@ -12,7 +12,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. Defect IDs (R1, A2, …) refer t
 
 | ID | Decision |
 |---|---|
-| D1 | A new repository, `slm-ocr-pipeline`, public from the first commit. Created under `sourav-dhar`; the owner moved it to the `daharalabs` organisation (recorded 2026-12-23), and the old address redirects. Apache-2.0. The README and `NOTICE` credit the **reference** course. The reference clone stays read-only. |
+| D1 | A new repository, public from the first commit: `slm-ocr-pipeline` at first, `avikala` since the project was renamed Avikala on 2026-12-28 (`docs/adr/0014-the-product-is-named-avikala.md`). Created under `sourav-dhar`; the owner moved it to the `daharalabs` organisation (recorded 2026-12-23), and the old address redirects. Apache-2.0. The README and `NOTICE` credit the **reference** course. The reference clone stays read-only. |
 | D2 | Follow the reference's architecture and incremental path, but build each piece correctly the first time. Each deliberate deviation is recorded. A few performance settings are reproduced first only so a before/after can be shown. |
 | D3 | Headline claim and what we do not chase: see `docs/adr/0004-compete-on-accuracy-versus-cost.md`. |
 | D4 | Licences and comparison terms: see `docs/adr/0005-licence-and-terms-constraints.md`. |

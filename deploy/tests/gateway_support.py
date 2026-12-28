@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 
+from avikala_kube import api_keys, gateway, kind_secrets
 from kind_jobs import log_lines
 from kind_support import (
     IN,
@@ -22,7 +23,6 @@ from kind_support import (
     steady_port_forward,
     wait_until,
 )
-from slm_kube import api_keys, gateway, kind_secrets
 
 CA = kind_secrets.DIRECTORY / kind_secrets.AUTHORITY
 GATEWAY_NAMESPACE = f"--namespace={gateway.NAMESPACE}"

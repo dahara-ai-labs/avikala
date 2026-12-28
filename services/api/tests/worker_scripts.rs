@@ -1,19 +1,19 @@
 //! The worker's scripts that start and finish a job, in
-//! `services/worker/src/slm_ocr_worker/lua/`, as `docs/job-store.md` has a
+//! `services/worker/src/avikala_worker/lua/`, as `docs/job-store.md` has a
 //! worker use them, on a server that is full.
 
 mod support;
 
 use std::time::Duration;
 
+use avikala_api::store::{DocumentStore, JobId, JobRecord, JobState, JobStore, RecordTime};
 use redis::aio::MultiplexedConnection;
 use redis::streams::{StreamInfoGroupsReply, StreamReadOptions, StreamReadReply};
 use redis::{AsyncCommands, RedisResult};
-use slm_ocr_api::store::{DocumentStore, JobId, JobRecord, JobState, JobStore, RecordTime};
 use support::{Valkey, config};
 
-const START: &str = include_str!("../../worker/src/slm_ocr_worker/lua/start_job.lua");
-const FINISH: &str = include_str!("../../worker/src/slm_ocr_worker/lua/finish_job.lua");
+const START: &str = include_str!("../../worker/src/avikala_worker/lua/start_job.lua");
+const FINISH: &str = include_str!("../../worker/src/avikala_worker/lua/finish_job.lua");
 const CREATED: &str = "2026-12-24T10:00:00.000Z";
 const STARTED: &str = "2026-12-24T10:00:01.000Z";
 const ENDED: &str = "2026-12-24T10:00:09.000Z";
@@ -56,7 +56,7 @@ impl Worker {
         let reply: StreamReadReply = self
             .server
             .xread_options(
-                &["slm-ocr:jobs"],
+                &["avikala:jobs"],
                 &[">"],
                 &StreamReadOptions::default()
                     .group("workers", consumer)
@@ -71,8 +71,8 @@ impl Worker {
         redis::cmd("EVAL")
             .arg(START)
             .arg(2)
-            .arg(format!("slm-ocr:job:{job_id}"))
-            .arg("slm-ocr:jobs")
+            .arg(format!("avikala:job:{job_id}"))
+            .arg("avikala:jobs")
             .arg("workers")
             .arg(entry)
             .arg(STARTED)
@@ -92,10 +92,10 @@ impl Worker {
         redis::cmd("EVAL")
             .arg(FINISH)
             .arg(4)
-            .arg(format!("slm-ocr:job:{job_id}"))
-            .arg(format!("slm-ocr:job:{job_id}:document"))
-            .arg(format!("slm-ocr:job:{job_id}:result"))
-            .arg("slm-ocr:jobs")
+            .arg(format!("avikala:job:{job_id}"))
+            .arg(format!("avikala:job:{job_id}:document"))
+            .arg(format!("avikala:job:{job_id}:result"))
+            .arg("avikala:jobs")
             .arg("workers")
             .arg(entry)
             .arg(600)
@@ -114,8 +114,8 @@ impl Worker {
     /// The entries in the stream, those of them delivered and unacknowledged,
     /// and the group's lag.
     async fn group(&mut self) -> (usize, usize, Option<usize>) {
-        let length = self.server.xlen("slm-ocr:jobs").await.unwrap();
-        let reply: StreamInfoGroupsReply = self.server.xinfo_groups("slm-ocr:jobs").await.unwrap();
+        let length = self.server.xlen("avikala:jobs").await.unwrap();
+        let reply: StreamInfoGroupsReply = self.server.xinfo_groups("avikala:jobs").await.unwrap();
         (length, reply.groups[0].pending, reply.groups[0].lag)
     }
 
@@ -147,10 +147,10 @@ async fn a_job_can_be_started_and_finished_on_a_server_that_refuses_writes() {
     worker.fill_the_server().await;
     // A transaction would not do: the server refuses its `SET` as it is queued,
     // and discards the `DEL` with it.
-    let document = format!("slm-ocr:job:{ran}:document");
+    let document = format!("avikala:job:{ran}:document");
     let transaction: RedisResult<()> = redis::pipe()
         .atomic()
-        .set(format!("slm-ocr:job:{ran}:result"), RESULT)
+        .set(format!("avikala:job:{ran}:result"), RESULT)
         .del(&document)
         .query_async(&mut worker.server)
         .await;
@@ -177,18 +177,18 @@ async fn a_job_can_be_started_and_finished_on_a_server_that_refuses_writes() {
     );
     let result: String = worker
         .server
-        .get(format!("slm-ocr:job:{ran}:result"))
+        .get(format!("avikala:job:{ran}:result"))
         .await
         .unwrap();
     assert_eq!(result, RESULT);
     for key in [
-        format!("slm-ocr:job:{ran}"),
-        format!("slm-ocr:job:{ran}:result"),
+        format!("avikala:job:{ran}"),
+        format!("avikala:job:{ran}:result"),
     ] {
         let ttl: i64 = worker.server.ttl(&key).await.unwrap();
         assert!((1..=600).contains(&ttl), "{key}: {ttl}");
     }
-    assert!(!worker.has(format!("slm-ocr:job:{ran}:document")).await);
+    assert!(!worker.has(format!("avikala:job:{ran}:document")).await);
 
     // A job whose document expired fails straight from the queue.
     let entry = worker.take("w1").await;
@@ -203,7 +203,7 @@ async fn a_job_can_be_started_and_finished_on_a_server_that_refuses_writes() {
             error_message: why.to_owned(),
         })
     );
-    assert!(!worker.has(format!("slm-ocr:job:{expired}:result")).await);
+    assert!(!worker.has(format!("avikala:job:{expired}:result")).await);
     assert_eq!(worker.group().await, (0, 0, Some(0)));
 }
 
@@ -247,14 +247,14 @@ async fn a_script_writes_only_an_allowed_transition_of_a_job_that_is_there() {
     // A record that expired is not made again, and its entry goes.
     let () = worker
         .server
-        .del(format!("slm-ocr:job:{gone}"))
+        .del(format!("avikala:job:{gone}"))
         .await
         .unwrap();
     let entry = worker.take("w1").await;
     assert_eq!(worker.start(&gone, &entry).await.unwrap(), "gone");
     let ended = worker.finish(&gone, &entry, "failed", "late").await;
     assert_eq!(ended.unwrap(), "gone");
-    assert!(!worker.has(format!("slm-ocr:job:{gone}")).await);
+    assert!(!worker.has(format!("avikala:job:{gone}")).await);
     assert_eq!(worker.group().await, (0, 0, Some(0)));
 }
 

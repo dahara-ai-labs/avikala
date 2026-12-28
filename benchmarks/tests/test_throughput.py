@@ -23,16 +23,16 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala.pipeline.config import PipelineConfig
+from avikala.pipeline.documents import PageImage
+from avikala.pipeline.layout import LayoutDetector, Region
+from avikala_bench import throughput
+from avikala_bench.results import ResultFile
+from avikala_modal.budget import CostSummary
 from conftest import SCHEMA_PATH
 from engine_server_support import Answer, Asked, engine_server, reads
 from runner_support import MODAL_ENGINE, SIMULATOR_ENGINE, engine_file, variables
 from simulator_support import Simulator, running_simulator, send
-from slm_ocr.pipeline.config import PipelineConfig
-from slm_ocr.pipeline.documents import PageImage
-from slm_ocr.pipeline.layout import LayoutDetector, Region
-from slm_ocr_bench import throughput
-from slm_ocr_bench.results import ResultFile
-from slm_ocr_modal.budget import CostSummary
 from throughput_support import image_dataset, nearest_rank, the_one_result
 
 METRICS = (
@@ -85,7 +85,7 @@ def run_throughput(
     engine: dict[str, Any] = SIMULATOR_ENGINE,
     max_num_seqs: int = 2,
     run_id: str = "steady",
-    system: str = "slm-ocr",
+    system: str = "avikala",
     environ: dict[str, str] | None = None,
     named_results: Path | None = None,
     **more: Any,
@@ -95,7 +95,7 @@ def run_throughput(
         image_dataset(dataset, pages)
     arguments = throughput.Arguments(
         engine=engine_file(tmp_path, engine),
-        command="slm-ocr-bench throughput",
+        command="avikala-bench throughput",
         max_num_seqs=max_num_seqs,
         system=system,
         concurrency=concurrency,
@@ -238,7 +238,7 @@ def test_the_figures_are_those_of_the_per_page_records_of_the_run(
 
     # What the file states of the run.
     assert result["run"]["kind"] == "throughput"
-    assert result["system"]["name"] == "slm-ocr"
+    assert result["system"]["name"] == "avikala"
     assert result["system"]["configuration"]["concurrency"] == 10
     assert measured["concurrency"] == 10
     assert "max_workers" not in measured
@@ -624,7 +624,7 @@ def test_layout_detection_is_timed_over_the_window_and_not_priced(
             server.base_url,
             pages=121,
             concurrency=1,
-            environ=variables(server.base_url, SLM_OCR_SHAPE="two-stage"),
+            environ=variables(server.base_url, AVIKALA_SHAPE="two-stage"),
             sample_seconds=0.005,
             make_detector=making(OneRegion()),
         )
@@ -667,7 +667,7 @@ def test_layout_seconds_are_the_detector_s_busy_time_not_the_pages_waits(
             server.base_url,
             pages=152,
             concurrency=32,
-            environ=variables(server.base_url, SLM_OCR_SHAPE="two-stage"),
+            environ=variables(server.base_url, AVIKALA_SHAPE="two-stage"),
             sample_seconds=0.005,
             make_detector=making(detector),
         )
@@ -688,7 +688,7 @@ def test_a_two_stage_run_without_its_layout_model_sends_no_page(
     tmp_path: Path, repository: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Where the layout model is looked for, which has none: none is loaded here.
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "no-models"))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path / "no-models"))
     engine = StandInEngine()
     with engine_server(engine.post, get=engine.get) as server:
         ran = run_throughput(
@@ -697,7 +697,7 @@ def test_a_two_stage_run_without_its_layout_model_sends_no_page(
             server.base_url,
             pages=121,
             concurrency=1,
-            environ=variables(server.base_url, SLM_OCR_SHAPE="two-stage"),
+            environ=variables(server.base_url, AVIKALA_SHAPE="two-stage"),
         )
 
     assert ran.code == 1, ran.says
@@ -729,7 +729,7 @@ def test_a_page_the_pipeline_faults_on_makes_the_run_no_figure(
             server.base_url,
             pages=121,
             concurrency=1,
-            environ=variables(server.base_url, SLM_OCR_SHAPE="two-stage"),
+            environ=variables(server.base_url, AVIKALA_SHAPE="two-stage"),
             sample_seconds=0.005,
             make_detector=making(FaultsOnce()),
         )

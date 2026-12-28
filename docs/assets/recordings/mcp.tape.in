@@ -1,0 +1,32 @@
+# The MCP tool, called by mcp_client.py, a small client on the official Python
+# SDK: it needs no account and no model, and prints the call and the answer's
+# first lines. Rendered and run by terminal.py, which puts in the names.
+
+Output mcp.gif
+
+Set Shell "bash"
+Set FontSize 15
+Set Width 1100
+Set Padding 22
+Set Theme "GitHub Dark"
+Set WindowBar Colorful
+Set BorderRadius 10
+Set Framerate 10
+Set TypingSpeed 32ms
+Set PlaybackSpeed @speed@
+Set Height 560
+
+Hide
+Type `@prepare@`
+Enter
+Wait+Line@30s /^\$\s*$/
+Show
+
+Type `@env_prefix@_MCP_WORKSPACE="$PWD" python mcp_client.py @mcp_command@ invoice.pdf`
+Sleep 600ms
+Enter
+Wait+Line@900s /^\$\s*$/
+Sleep 4s
+Screenshot mcp-still.png
+# vhs writes a screenshot with the next frame, so the tape goes on a moment.
+Sleep 1s

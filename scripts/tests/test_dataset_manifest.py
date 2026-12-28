@@ -5,14 +5,14 @@ from pathlib import Path
 import pytest
 
 import dataset_manifest
-from hub_support import REPOSITORY, REVISION, manifest_of, serve
-from slm_ocr_bench import datasets
-from slm_ocr_bench.datasets import (
+from avikala_bench import datasets
+from avikala_bench.datasets import (
     FetchError,
     ManifestError,
     PinnedDataset,
     load_manifest,
 )
+from hub_support import REPOSITORY, REVISION, manifest_of, serve
 
 FILES = {
     "README.md": b"a made-up dataset\n",

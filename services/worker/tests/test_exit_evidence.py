@@ -2,7 +2,7 @@
 another, a poisoned job is dead-lettered without holding up the jobs behind it,
 and a stopped worker's job is handed back uncounted.
 
-Everything here is what runs: ``slm-ocr-worker`` processes with their **parse
+Everything here is what runs: ``avikala-worker`` processes with their **parse
 processes**, a real job store, the **simulator** and jobs written as the API
 writes them. The faults come from ``faulty_parse_job.py`` (C86). Each test says
 what it measured in the test log.
@@ -26,6 +26,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from avikala.result import Result
 from faulty_parse_job import (
     CRASHES,
     KILLS_ITS_WORKER,
@@ -33,7 +34,6 @@ from faulty_parse_job import (
     RUNS_VARIABLE,
 )
 from simulator_support import MODEL, Simulator
-from slm_ocr.result import Result
 from worker_support import (
     STREAM,
     Server,
@@ -63,13 +63,13 @@ SCHEMA: Validator = Draft202012Validator(
 )
 FAULTY_PARSE_JOB = Path(__file__).with_name("faulty_parse_job.py")
 # The console script, beside the interpreter that runs the tests.
-WORKER = str(Path(sys.executable).with_name("slm-ocr-worker"))
+WORKER = str(Path(sys.executable).with_name("avikala-worker"))
 FINISHED = ("succeeded", "partial", "failed")
 
 
 @dataclass(eq=False)
 class Workers:
-    """``slm-ocr-worker`` processes that run until the test ends, each writing its
+    """``avikala-worker`` processes that run until the test ends, each writing its
     log to a file of its own."""
 
     environment: Mapping[str, str]
@@ -143,17 +143,17 @@ def running_workers(
     others = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("WORKER_", "SLM_OCR_"))
+        if not name.startswith(("WORKER_", "AVIKALA_"))
     }
     logs.mkdir()
     workers = Workers(
         others
         | {
-            "SLM_OCR_ENGINE_URL": engine,
-            "SLM_OCR_MODEL": MODEL,
-            "SLM_OCR_PROFILE": "glm-ocr",
+            "AVIKALA_ENGINE_URL": engine,
+            "AVIKALA_MODEL": MODEL,
+            "AVIKALA_PROFILE": "glm-ocr",
             # Above the echo of the largest image the document gives.
-            "SLM_OCR_MAX_TOKENS": "1000000",
+            "AVIKALA_MAX_TOKENS": "1000000",
             "WORKER_REDIS_URL": url,
             # A free port, as the workers run side by side.
             "WORKER_LISTEN_ADDR": "127.0.0.1:0",

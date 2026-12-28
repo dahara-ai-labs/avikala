@@ -12,13 +12,13 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from avikala.engine import EngineClient
+from avikala_worker.config import Config
+from avikala_worker.loop import Engine as LoopEngine
+from avikala_worker.loop import Stop, Worker, WorkerError
+from avikala_worker.parsing import Attempt, Parsed
+from avikala_worker.store import JobStore
 from engine_server_support import Answer, Asked, engine_server
-from slm_ocr.engine import EngineClient
-from slm_ocr_worker.config import Config
-from slm_ocr_worker.loop import Engine as LoopEngine
-from slm_ocr_worker.loop import Stop, Worker, WorkerError
-from slm_ocr_worker.parsing import Attempt, Parsed
-from slm_ocr_worker.store import JobStore
 from worker_support import config_for
 
 RESULT = b'{"pages": []}'
@@ -99,7 +99,7 @@ def running_engine() -> Generator[Engine]:
 
 def settings(url: str, engine: Engine, **variables: str) -> Config:
     """A configuration for the worker against the servers of the test."""
-    return config_for(url, SLM_OCR_ENGINE_URL=engine.url, **variables)
+    return config_for(url, AVIKALA_ENGINE_URL=engine.url, **variables)
 
 
 @dataclass

@@ -4,7 +4,7 @@ script the worker uses, as the API's tests hold it to the API's keys."""
 from importlib import resources
 from pathlib import Path
 
-from slm_ocr_worker.store import Keys
+from avikala_worker.store import Keys
 
 DOCUMENT = Path(__file__).resolve().parents[3] / "docs" / "job-store.md"
 
@@ -28,17 +28,17 @@ def first_cells(heading: str) -> list[str]:
 def test_the_key_list_names_every_key_the_worker_uses() -> None:
     listed = [cell.strip("`") for cell in first_cells("Keys")]
 
-    for key in Keys("slm-ocr").templates():
+    for key in Keys("avikala").templates():
         assert key in listed
 
 
 def test_the_worker_section_names_every_script_and_no_other() -> None:
-    lua = resources.files("slm_ocr_worker") / "lua"
+    lua = resources.files("avikala_worker") / "lua"
     scripts = sorted(entry.name for entry in lua.iterdir())
     # By URL, as the docs site does not hold the sources (just readme-check).
     path = (
-        "https://github.com/daharalabs/slm-ocr-pipeline/blob/main/"
-        "services/worker/src/slm_ocr_worker/lua/"
+        "https://github.com/daharalabs/avikala/blob/main/"
+        "services/worker/src/avikala_worker/lua/"
     )
     listed = sorted(
         cell.removeprefix("[`").split("`")[0]

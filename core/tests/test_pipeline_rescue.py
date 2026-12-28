@@ -8,12 +8,12 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw
 
+from avikala.pipeline.layout import rescued
+from avikala.pipeline.parsing import ParseOutcome, Pipeline
+from avikala.pipeline.recognition import RecognisedText, RecognitionConfig
+from avikala.pipeline.settings import read_options
+from avikala.result import TextFormat
 from pipeline_support import pipeline_config
-from slm_ocr.pipeline.layout import rescued
-from slm_ocr.pipeline.parsing import ParseOutcome, Pipeline
-from slm_ocr.pipeline.recognition import RecognisedText, RecognitionConfig
-from slm_ocr.pipeline.settings import read_options
-from slm_ocr.result import TextFormat
 from test_pipeline_pictures import Engine
 from test_pipeline_uncovered import (
     LOW,
@@ -73,7 +73,7 @@ def test_the_cut_off_is_a_setting() -> None:
     assert taken.report.regions_rescued == 1
     assert left.report.regions_rescued == 0
     options = read_options(
-        {"SLM_OCR_RESCUE_SCORE": "0.2"},
+        {"AVIKALA_RESCUE_SCORE": "0.2"},
         flags={
             "--engine-url": "http://127.0.0.1:1",
             "--model": "none",

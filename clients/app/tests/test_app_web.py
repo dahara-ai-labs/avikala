@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_app import server
+from avikala_app import server
 
 # The files of the page that are ours: not the vendored libraries or the fonts.
 _OURS = sorted(
@@ -53,3 +53,23 @@ def test_a_page_has_no_inline_script_or_style(path: Path) -> None:
 
     assert re.findall(r"<style|\sstyle=|\son[a-z]+=", text) == []
     assert re.findall(r"<script(?![^>]*\ssrc=)", text) == []
+
+
+_ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.mark.parametrize(
+    ("ours", "drawn"),
+    [
+        ("favicon.svg", "icon-32.svg"),
+        ("logo/logo-on-white.svg", "logo-on-white.svg"),
+        ("logo/logo-on-midnight.svg", "logo-on-midnight.svg"),
+    ],
+)
+def test_the_logo_is_the_one_that_is_drawn_for_the_project(
+    ours: str, drawn: str
+) -> None:
+    """The package holds copies, so that it stands by itself."""
+    source = _ROOT / "docs" / "assets" / "logo" / drawn
+
+    assert (server.WEB / ours).read_bytes() == source.read_bytes()

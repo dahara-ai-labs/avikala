@@ -1,7 +1,7 @@
 import tomllib
 from pathlib import Path
 
-import slm_ocr
+import avikala
 
 CORE_PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
@@ -15,4 +15,4 @@ def declared_version() -> str:
 
 
 def test_package_version_reports_the_version_declared_in_pyproject() -> None:
-    assert slm_ocr.package_version() == declared_version()
+    assert avikala.package_version() == declared_version()

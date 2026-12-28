@@ -8,6 +8,7 @@ import pytest
 import redis
 from redis.exceptions import NoPermissionError
 
+from avikala_worker.parsing import DocumentFault, Parsed
 from loop_support import (
     Engine,
     ScriptedParser,
@@ -16,7 +17,6 @@ from loop_support import (
     until,
     working,
 )
-from slm_ocr_worker.parsing import DocumentFault, Parsed
 from store_support import Rigged, rigged
 from valkey_support import Valkey, client_of, require_docker, restartable_valkey
 from worker_support import (
@@ -284,7 +284,7 @@ def test_a_job_stream_that_is_not_a_stream_stops_the_worker_naming_it(
     async def scenario() -> None:
         config = settings(valkey_url, engine)
         async with working(config, ScriptedParser()) as running:
-            assert "slm-ocr:jobs" in await running.fault()
+            assert "avikala:jobs" in await running.fault()
 
     play(scenario())
 

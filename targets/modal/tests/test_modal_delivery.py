@@ -22,20 +22,20 @@ from modal.exception import (
 )
 
 from asgi_support import send
-from delivery_support import Call, Parse, Stats
-from fake_dict import FakeDict
-from slm_ocr_contract.suite.documents import (
+from avikala_contract.suite.documents import (
     MULTIPART,
     document_part,
     fixture,
     multipart,
 )
-from slm_ocr_modal.target.backstop import current_record, sweep
-from slm_ocr_modal.target.delivery import ModalDelivery, ParseCallError
-from slm_ocr_modal.target.http import create_app
-from slm_ocr_modal.target.jobs import JobStatus
-from slm_ocr_modal.target.settings import Settings
-from slm_ocr_modal.target.store import JOB_TTL, Store
+from avikala_modal.target.backstop import current_record, sweep
+from avikala_modal.target.delivery import ModalDelivery, ParseCallError
+from avikala_modal.target.http import create_app
+from avikala_modal.target.jobs import JobStatus
+from avikala_modal.target.settings import Settings
+from avikala_modal.target.store import JOB_TTL, Store
+from delivery_support import Call, Parse, Stats
+from fake_dict import FakeDict
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 DOCUMENT = fixture("one-page.pdf")

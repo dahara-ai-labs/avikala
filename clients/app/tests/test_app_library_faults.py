@@ -16,6 +16,10 @@ import pytest
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
+from avikala_app.engine import EngineAddress
+from avikala_app.keep import Keep, NotKeptError
+from avikala_app.processes import TellingProcess
+from avikala_app.sources.library import Library, Limits
 from document_support import STANDIN_READING, a_page, scripted, text_pages
 from engine_support import standin_engine
 from library_support import (
@@ -29,10 +33,6 @@ from library_support import (
     taken,
     until,
 )
-from slm_ocr_app.engine import EngineAddress
-from slm_ocr_app.keep import Keep, NotKeptError
-from slm_ocr_app.processes import TellingProcess
-from slm_ocr_app.sources.library import Library, Limits
 from webapp_support import nothing_listens, running
 
 _COMMAND = (sys.executable, STANDIN_READING)
@@ -300,10 +300,10 @@ def test_a_document_read_to_the_end_can_be_read_again_at_once(
 # for ever.
 _STUCK = """
 import sys, time
-from slm_ocr.pipeline import parsing
+from avikala.pipeline import parsing
 
 parsing.{name} = lambda *args, **kwargs: time.sleep(600)
-from slm_ocr_app import reading
+from avikala_app import reading
 
 reading.main()
 """

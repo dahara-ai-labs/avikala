@@ -21,12 +21,12 @@ import pytest
 from PIL import Image
 from pydantic import BaseModel, SecretStr, ValidationError
 
+from avikala.pipeline import layout_onnx
+from avikala.pipeline.config import PipelineConfig
+from avikala.pipeline.documents import Document, PageImage
+from avikala.pipeline.layout import Region
+from avikala.pipeline.parsing import Pipeline
 from pipeline_support import StandInLayout, completion
-from slm_ocr.pipeline import layout_onnx
-from slm_ocr.pipeline.config import PipelineConfig
-from slm_ocr.pipeline.documents import Document, PageImage
-from slm_ocr.pipeline.layout import Region
-from slm_ocr.pipeline.parsing import Pipeline
 
 pytestmark = pytest.mark.anyio
 

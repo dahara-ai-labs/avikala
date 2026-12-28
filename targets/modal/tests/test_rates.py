@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from rates_support import RATES, rates
-from slm_ocr_modal.budget import (
+from avikala_modal.budget import (
     PRICES,
     FunctionResources,
     RefusedError,
     compare_rates,
     guard_from_environment,
 )
+from rates_support import RATES, rates
 
 ENGINE = FunctionResources(
     name="serve", gpu="L4", cpu_limit=4, memory_limit_mib=24_576, max_containers=1
@@ -74,7 +74,7 @@ def test_the_billing_guard_compares_and_refuses_rates_it_cannot_read(
 def test_the_ledger_reader_compares_nothing(tmp_path: Path) -> None:
     """It is for a plan that offers no billing read."""
     guard = guard_from_environment(
-        {"SLM_OCR_MODAL_SPEND_READER": "ledger"}, ledger=tmp_path / "ledger.json"
+        {"AVIKALA_MODAL_SPEND_READER": "ledger"}, ledger=tmp_path / "ledger.json"
     )
 
     guard.check_rates([ENGINE])

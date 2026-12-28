@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from slm_ocr.pipeline.ink import PageInk
+from avikala.pipeline.ink import PageInk
 
 SIZE = WIDTH, HEIGHT = 1654, 2339
 DPI = 200

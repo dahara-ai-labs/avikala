@@ -20,9 +20,9 @@ from typing import NotRequired, TypedDict
 
 import pytest
 
-from slm_ocr.pipeline.table_check import check_table
-from slm_ocr.pipeline.table_grid import read_table
-from slm_ocr.result import TextFormat
+from avikala.pipeline.table_check import check_table
+from avikala.pipeline.table_grid import read_table
+from avikala.result import TextFormat
 
 SETS = Path(__file__).resolve().parent / "table_sets"
 

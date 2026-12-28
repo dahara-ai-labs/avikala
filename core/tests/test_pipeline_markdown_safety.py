@@ -8,15 +8,15 @@ import itertools
 
 import pytest
 
-from markdown_support import PARSERS, check_safe, comments, rendered_text
-from slm_ocr.pipeline.markdown import page_markdown, to_markdown
-from slm_ocr.result import (
+from avikala.pipeline.markdown import page_markdown, to_markdown
+from avikala.result import (
     Element,
     ElementError,
     ElementStatus,
     ElementType,
     TextFormat,
 )
+from markdown_support import PARSERS, check_safe, comments, rendered_text
 
 
 def element(

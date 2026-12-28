@@ -9,14 +9,14 @@ import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from slm_ocr_app.corrections import MAX_ENTRIES, MAX_TEXT, RefusedError, check
-from slm_ocr_app.shapes import CorrectionsFile, Page
-from slm_ocr_app.sources import AsRead
-from slm_ocr_app.sources.recording import SAMPLES
+from avikala_app.corrections import MAX_ENTRIES, MAX_TEXT, RefusedError, check
+from avikala_app.shapes import CorrectionsFile, Page
+from avikala_app.sources import AsRead
+from avikala_app.sources.recording import SAMPLES
 
 
 def _packaged(name: str) -> Any:
-    return json.loads(files("slm_ocr_app").joinpath(name).read_text("utf-8"))
+    return json.loads(files("avikala_app").joinpath(name).read_text("utf-8"))
 
 
 SCHEMA = _packaged("corrections.schema.json")

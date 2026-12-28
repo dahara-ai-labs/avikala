@@ -1,4 +1,4 @@
-"""``slm-ocr parse``, run in this process against a stand-in **engine**.
+"""``avikala parse``, run in this process against a stand-in **engine**.
 
 ``test_parse_simulator.py`` runs the command as a process of its own, against
 the **simulator**.
@@ -23,6 +23,8 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from avikala.pipeline import cli, models
+from avikala.result import ElementStatus, Result
 from engine_server_support import (
     ENGINE_DIED,
     MODAL_HEADERS_VARIABLE,
@@ -38,8 +40,6 @@ from engine_server_support import (
     vllm_error,
 )
 from pipeline_support import small_pdf
-from slm_ocr.pipeline import cli, models
-from slm_ocr.result import ElementStatus, Result
 
 MODEL = "test/recogniser"
 
@@ -65,7 +65,7 @@ def document(tmp_path: Path) -> Path:
 def no_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     """No variable of the machine that runs the tests configures the command."""
     for name in cli.VARIABLES:
-        if name != "SLM_OCR_MODELS_DIR":  # It says where the weights are.
+        if name != "AVIKALA_MODELS_DIR":  # It says where the weights are.
             monkeypatch.delenv(name, raising=False)
 
 
@@ -95,7 +95,7 @@ class Ran:
 
 
 def run(capsys: pytest.CaptureFixture[str], arguments: Sequence[str]) -> Ran:
-    """``slm-ocr parse`` with ``arguments``, a usage error included."""
+    """``avikala parse`` with ``arguments``, a usage error included."""
     try:
         code = cli.main(["parse", *arguments])
     except SystemExit as stopped:
@@ -207,7 +207,7 @@ def test_a_failed_parse_exits_1_with_its_code_and_no_result(
         )
 
     assert (ran.code, ran.out) == (1, "")
-    assert ran.err.startswith("slm-ocr: processing_failed: ")
+    assert ran.err.startswith("avikala: processing_failed: ")
     assert not output.exists()
     assert not markdown.exists()
 
@@ -247,7 +247,7 @@ def test_a_refused_document_exits_1_with_the_contracts_code(
         ran = run(capsys, [*single_stage(engine.base_url), str(path)])
 
     assert (ran.code, ran.out) == (1, "")
-    assert ran.err.startswith(f"slm-ocr: {code}: ")
+    assert ran.err.startswith(f"avikala: {code}: ")
     assert engine.asked == []
 
 
@@ -269,7 +269,7 @@ def test_a_file_over_the_limit_is_refused_without_being_read(
     report, error = ran.err.splitlines()
     assert json.loads(report)["recognition_requests"] == 0
     assert error == (
-        "slm-ocr: document_too_large: "
+        "avikala: document_too_large: "
         "the document is 67108864 bytes, more than 10485760"
     )
     assert most_held < 32 * 1024 * 1024
@@ -302,7 +302,7 @@ def test_a_file_that_cannot_be_read_exits_1(
 
     assert (ran.code, ran.out) == (1, "")
     assert (
-        ran.err == "slm-ocr: the document cannot be read: No such file or directory\n"
+        ran.err == "avikala: the document cannot be read: No such file or directory\n"
     )
     assert str(path) not in ran.err  # A mistyped header could make it a secret.
 
@@ -406,7 +406,7 @@ class Hook(importlib.abc.MetaPathFinder):
         return None
 
 sys.meta_path.insert(0, Hook())
-from slm_ocr.pipeline import cli
+from avikala.pipeline import cli
 
 sys.exit(cli.main(sys.argv[1:]))
 """
@@ -454,16 +454,16 @@ def test_an_onnxruntime_that_cannot_be_imported_says_why(document: Path) -> None
 
 
 # The console script, beside the interpreter that runs the tests.
-SLM_OCR = Path(sys.executable).with_name("slm-ocr")
+AVIKALA = Path(sys.executable).with_name("avikala")
 
 
 def parse_without_standard_error(
     arguments: Sequence[str],
 ) -> subprocess.CompletedProcess[str]:
-    """``slm-ocr parse`` as a shell runs it with ``2>&-``."""
+    """``avikala parse`` as a shell runs it with ``2>&-``."""
     shell = ["/bin/sh", "-c", 'exec "$@" 2>&-', "sh"]
     return subprocess.run(  # noqa: S603 - the project's own script
-        [*shell, str(SLM_OCR), "parse", *arguments],
+        [*shell, str(AVIKALA), "parse", *arguments],
         capture_output=True,
         text=True,
         check=False,
@@ -558,7 +558,7 @@ def test_headers_of_the_variable_are_one_a_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv(
-        "SLM_OCR_ENGINE_HEADERS", "Modal-Key: one\nModal-Secret:two: three\n\n"
+        "AVIKALA_ENGINE_HEADERS", "Modal-Key: one\nModal-Secret:two: three\n\n"
     )
 
     with engine_server(read) as engine:
@@ -581,7 +581,7 @@ def test_waiting_for_an_engine_that_refuses_the_question_exits_1(
 
     assert (ran.code, ran.out) == (1, "")
     assert ran.err == (
-        "slm-ocr: the engine was not ready: "
+        "avikala: the engine was not ready: "
         "the engine rejected the request with status 404\n"
     )
     assert engine.completions == []
@@ -698,7 +698,7 @@ def test_a_wrong_command_line_exits_2_with_the_usage(
     ran = run(capsys, [*arguments_of(options("http://engine:8000")), *given])
 
     assert (ran.code, ran.out) == (2, "")
-    assert ran.err.startswith("usage: slm-ocr")
+    assert ran.err.startswith("usage: avikala")
     assert said in ran.err
     assert "secret-token" not in ran.err
 
@@ -735,19 +735,19 @@ def test_an_option_without_a_default_has_to_be_given(
     ran = run(capsys, [*arguments_of(flags), str(document)])
 
     assert (ran.code, ran.out) == (2, "")
-    variable = "SLM_OCR_" + missing.removeprefix("--").replace("-", "_").upper()
+    variable = "AVIKALA_" + missing.removeprefix("--").replace("-", "_").upper()
     assert f"{missing} (or {variable}) is required" in ran.err
 
 
 @pytest.mark.parametrize(
     ("variable", "value", "said"),
     [
-        ("SLM_OCR_CONCURRENCY", "0", "SLM_OCR_CONCURRENCY: Input should be greater"),
-        ("SLM_OCR_DPI", "high", "SLM_OCR_DPI: not a number"),
-        ("SLM_OCR_REPORT", "maybe", "SLM_OCR_REPORT: not 1, true"),
-        ("SLM_OCR_READ_TIMEOUT", "0", "SLM_OCR_READ_TIMEOUT: not a number of"),
-        ("SLM_OCR_OVERALL_TIMEOUT", "-5", "SLM_OCR_OVERALL_TIMEOUT: not a number of"),
-        ("SLM_OCR_ENGINE_HEADERS", "secret-token", "SLM_OCR_ENGINE_HEADERS: a header"),
+        ("AVIKALA_CONCURRENCY", "0", "AVIKALA_CONCURRENCY: Input should be greater"),
+        ("AVIKALA_DPI", "high", "AVIKALA_DPI: not a number"),
+        ("AVIKALA_REPORT", "maybe", "AVIKALA_REPORT: not 1, true"),
+        ("AVIKALA_READ_TIMEOUT", "0", "AVIKALA_READ_TIMEOUT: not a number of"),
+        ("AVIKALA_OVERALL_TIMEOUT", "-5", "AVIKALA_OVERALL_TIMEOUT: not a number of"),
+        ("AVIKALA_ENGINE_HEADERS", "secret-token", "AVIKALA_ENGINE_HEADERS: a header"),
     ],
 )
 def test_a_wrong_variable_exits_2_and_is_named(
@@ -772,7 +772,7 @@ def test_a_wrong_variable_exits_2_and_is_named(
     [
         (["--engine-header", "X-Key:"], "", "--engine-header"),
         (["--engine-header=X-Key:  "], "", "--engine-header"),
-        ([], "Other: one\nX-Key:\n", "SLM_OCR_ENGINE_HEADERS"),
+        ([], "Other: one\nX-Key:\n", "AVIKALA_ENGINE_HEADERS"),
     ],
     ids=["flag", "flag, spaces for a value", "variable"],
 )
@@ -785,7 +785,7 @@ def test_a_header_without_a_value_exits_2_and_quotes_no_file_name(
 ) -> None:
     # With the quotes forgotten and no document, the secret is taken for the
     # document, and a message about that file would quote it.
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", variable)
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", variable)
 
     ran = run(
         capsys,
@@ -815,7 +815,7 @@ def test_the_report_variable_is_a_switch(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_REPORT", value)
+    monkeypatch.setenv("AVIKALA_REPORT", value)
 
     with engine_server(read) as engine:
         ran = run(capsys, [*arguments_of(options(engine.base_url)), str(document)])
@@ -892,7 +892,7 @@ def _named_directory(seen: Seen) -> str:
 
 
 CASES = {
-    "SLM_OCR_ENGINE_URL": Case(
+    "AVIKALA_ENGINE_URL": Case(
         "{engine}",
         lambda seen: seen.ran.code,
         0,
@@ -900,7 +900,7 @@ CASES = {
         "{closed}",
         1,
     ),
-    "SLM_OCR_MODEL": Case(
+    "AVIKALA_MODEL": Case(
         "from-the-variable",
         lambda seen: seen.body["model"],
         "from-the-variable",
@@ -908,7 +908,7 @@ CASES = {
         "from-the-flag",
         "from-the-flag",
     ),
-    "SLM_OCR_PROFILE": Case(
+    "AVIKALA_PROFILE": Case(
         "qwen3.5-4b",
         lambda seen: "chat_template_kwargs" in seen.body,
         True,
@@ -916,7 +916,7 @@ CASES = {
         "glm-ocr",
         False,
     ),
-    "SLM_OCR_SHAPE": Case(
+    "AVIKALA_SHAPE": Case(
         # Without the weights, only a single-stage parse goes through.
         "single-stage",
         lambda seen: seen.ran.code,
@@ -925,7 +925,7 @@ CASES = {
         "two-stage",
         1,
     ),
-    "SLM_OCR_CONCURRENCY": Case(
+    "AVIKALA_CONCURRENCY": Case(
         "1",
         lambda seen: seen.most_in_flight,
         1,
@@ -933,7 +933,7 @@ CASES = {
         "4",
         4,
     ),
-    "SLM_OCR_DPI": Case(
+    "AVIKALA_DPI": Case(
         "72",  # A page of 200 points, at a side GLM-OCR takes.
         lambda seen: seen.image_size,
         (196, 196),
@@ -942,7 +942,7 @@ CASES = {
         (392, 392),
         changed={"--dpi": None},
     ),
-    "SLM_OCR_MAX_LONG_SIDE": Case(
+    "AVIKALA_MAX_LONG_SIDE": Case(
         "280",
         lambda seen: seen.image_size,
         (280, 280),
@@ -951,7 +951,7 @@ CASES = {
         (140, 140),
         changed={"--dpi": None},
     ),
-    "SLM_OCR_MAX_PAGES": Case(
+    "AVIKALA_MAX_PAGES": Case(
         "1",
         lambda seen: "too_many_pages" in seen.ran.err,
         True,
@@ -959,7 +959,7 @@ CASES = {
         "4",
         False,
     ),
-    "SLM_OCR_MODELS_DIR": Case(
+    "AVIKALA_MODELS_DIR": Case(
         "{here}",
         _named_directory,
         "here",
@@ -968,7 +968,7 @@ CASES = {
         "there",
         changed={"--shape": "two-stage"},
     ),
-    "SLM_OCR_RESCUE": Case(
+    "AVIKALA_RESCUE": Case(
         # A single-stage parse detects no layout, and so refuses it.
         "off",
         lambda seen: seen.ran.code,
@@ -977,7 +977,7 @@ CASES = {
         "on",
         0,
     ),
-    "SLM_OCR_RESCUE_SCORE": Case(
+    "AVIKALA_RESCUE_SCORE": Case(
         "0.2",
         lambda seen: seen.ran.code,
         2,
@@ -985,7 +985,7 @@ CASES = {
         "0.1",
         0,
     ),
-    "SLM_OCR_READ_PICTURES": Case(
+    "AVIKALA_READ_PICTURES": Case(
         # A single-stage parse sends no region, and so refuses it.
         "on",
         lambda seen: seen.ran.code,
@@ -994,7 +994,7 @@ CASES = {
         "off",
         0,
     ),
-    "SLM_OCR_MAX_TOKENS": Case(
+    "AVIKALA_MAX_TOKENS": Case(
         "111",
         lambda seen: seen.body["max_tokens"],
         111,
@@ -1002,7 +1002,7 @@ CASES = {
         "222",
         222,
     ),
-    "SLM_OCR_WAIT_READY": Case(
+    "AVIKALA_WAIT_READY": Case(
         "1",
         lambda seen: "not ready within 1 s" in seen.ran.err,
         True,
@@ -1011,7 +1011,7 @@ CASES = {
         False,
         changed={"--engine-url": "{closed}"},
     ),
-    "SLM_OCR_READ_TIMEOUT": Case(
+    "AVIKALA_READ_TIMEOUT": Case(
         "0.000001",  # No answer comes that fast.
         lambda seen: seen.ran.code,
         1,
@@ -1019,7 +1019,7 @@ CASES = {
         "60",
         0,
     ),
-    "SLM_OCR_OVERALL_TIMEOUT": Case(
+    "AVIKALA_OVERALL_TIMEOUT": Case(
         "0.000001",
         lambda seen: seen.ran.code,
         1,
@@ -1027,7 +1027,7 @@ CASES = {
         "60",
         0,
     ),
-    "SLM_OCR_ENGINE_HEADERS": Case(
+    "AVIKALA_ENGINE_HEADERS": Case(
         "X-From: the variable",
         lambda seen: seen.engine.completions[0].headers["x-from"],
         "the variable",
@@ -1035,7 +1035,7 @@ CASES = {
         "X-From: the flag",
         "the flag",
     ),
-    "SLM_OCR_REPORT": Case(
+    "AVIKALA_REPORT": Case(
         # A switch has no flag that turns it off: the flag wins by turning it on.
         "1",
         lambda seen: '"package_version"' in seen.ran.err,
@@ -1073,7 +1073,7 @@ def test_a_variable_configures_a_parse_and_a_flag_wins_over_it(
             "there": str(tmp_path / "there"),
         }
         # Where nothing is, so that a two-stage parse finds no weights.
-        monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "no-weights"))
+        monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path / "no-weights"))
         monkeypatch.setenv(variable, case.value.format(**places))
         flags: dict[str, str | None] = {
             **options(engine.base_url),
@@ -1091,7 +1091,7 @@ def test_a_variable_configures_a_parse_and_a_flag_wins_over_it(
         if by_flag:
             said = case.said_otherwise.format(**places)
             arguments += [case.flag, said] if said else [case.flag]
-            if variable == "SLM_OCR_REPORT":
+            if variable == "AVIKALA_REPORT":
                 monkeypatch.setenv(variable, "0")
         ran = run(capsys, [*arguments, str(path)])
 
@@ -1115,7 +1115,7 @@ def test_a_document_that_cannot_be_read_is_not_named_in_the_error(
 
     assert (ran.code, ran.out) == (1, "")
     assert (
-        ran.err == "slm-ocr: the document cannot be read: No such file or directory\n"
+        ran.err == "avikala: the document cannot be read: No such file or directory\n"
     )
     assert "secret-token" not in ran.err
 
@@ -1176,7 +1176,7 @@ def test_a_parse_goes_through_modals_proxy_and_its_cold_start_redirects(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_ENGINE_HEADERS", MODAL_HEADERS_VARIABLE)
+    monkeypatch.setenv("AVIKALA_ENGINE_HEADERS", MODAL_HEADERS_VARIABLE)
 
     with modal_engine_server("what was read") as engine:
         arguments = [*single_stage(engine.base_url), "--wait-ready", "30"]

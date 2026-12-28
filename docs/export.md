@@ -5,13 +5,13 @@ The tables of a result go into a spreadsheet with merged cells kept, and beside 
 **A sample workbook was opened in Excel 16 on macOS without a warning.** No file has been opened in LibreOffice. The tests read the workbook back with a reader of their own.
 
 ```sh
-slm-ocr parse document.pdf --output result.json --tables tables.xlsx
-slm-ocr tables result.json --tables tables.xlsx --tables-csv tables/
+avikala parse document.pdf --output result.json --tables tables.xlsx
+avikala tables result.json --tables tables.xlsx --tables-csv tables/
 ```
 
-`--tables` writes an Excel file and needs XlsxWriter, which the package's `excel` extra installs (`uv sync --package slm-ocr --extra excel` in a clone; a development environment has it). `--tables-csv` writes CSV files into a folder that is empty or not yet there, and needs nothing more. Both can be given.
+`--tables` writes an Excel file and needs XlsxWriter, which the package's `excel` extra installs (`uv sync --package avikala --extra excel` in a clone; a development environment has it). `--tables-csv` writes CSV files into a folder that is empty or not yet there, and needs nothing more. Both can be given.
 
-`slm-ocr tables` exits with 0 when the files are written, whatever the check found, 1 when one cannot be, and 2 for a wrong command line. With `parse`, tables that cannot be written make the exit status 1 and leave the result. CSV is written first, and a format that cannot be written does not stop the other.
+`avikala tables` exits with 0 when the files are written, whatever the check found, 1 when one cannot be, and 2 for a wrong command line. With `parse`, tables that cannot be written make the exit status 1 and leave the result. CSV is written first, and a format that cannot be written does not stop the other.
 
 ## The workbook
 
@@ -81,14 +81,14 @@ The text of a document is untrusted. In the Excel file it is written only as the
 
 **Size.** A workbook takes at most 2,000 tables, 250,000 cells, counted as rows times columns over all tables, and 20,000 lines of left-out text; CSV at most 2,000,000 cells and 200,000 such lines. Past that the message says which, and nothing of that format is written; the limit is checked before any work is done on the tables.
 
-A table is read within the limits of [`table_grid.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/table_grid.py); one past them is listed as not read. So are the tables inside the text of a whole page, from a single-stage recogniser.
+A table is read within the limits of [`table_grid.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_grid.py); one past them is listed as not read. So are the tables inside the text of a whole page, from a single-stage recogniser.
 
 ## From Python
 
 ```python
-from slm_ocr.pipeline.export import Correction, ExportFinding, ExtraSheet, SheetTable, sheet_tables
-from slm_ocr.pipeline.export_csv import to_csv
-from slm_ocr.pipeline.export_xlsx import to_xlsx
+from avikala.pipeline.export import Correction, ExportFinding, ExtraSheet, SheetTable, sheet_tables
+from avikala.pipeline.export_csv import to_csv
+from avikala.pipeline.export_xlsx import to_xlsx
 
 written = to_xlsx(result)  # bytes
 files = to_csv(result)     # dict of file name to bytes

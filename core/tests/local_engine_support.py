@@ -3,7 +3,7 @@ a few lines of Python, and two small files for a recogniser, served by a server
 on this machine and pinned as they are.
 
 It imports nothing of the tests, so that ``scripts/install_smoke.py`` can use it
-with an installed ``slm-ocr``.
+with an installed ``avikala``.
 """
 
 import hashlib
@@ -21,8 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from slm_ocr.local.engine import DEFAULT_PROFILE, Local
-from slm_ocr.local.pins import PinnedFile, Pins, Recogniser
+from avikala.local.engine import DEFAULT_PROFILE, Local
+from avikala.local.pins import PinnedFile, Pins, Recogniser
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SERVER = "llama-b1/llama-server"

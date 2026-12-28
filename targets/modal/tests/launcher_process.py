@@ -23,14 +23,14 @@ from typing import NamedTuple, cast
 
 import modal
 
-from slm_ocr_modal.budget import (
+from avikala_modal.budget import (
     BillingSpendReader,
     Budget,
     FunctionResources,
     Guard,
     RefusedError,
 )
-from slm_ocr_modal.session import Admitted, AppRow, ModalApp, launch
+from avikala_modal.session import Admitted, AppRow, ModalApp, launch
 
 
 class Summary(NamedTuple):
@@ -40,7 +40,7 @@ class Summary(NamedTuple):
 
 def stuck_engine() -> ModalApp:
     """An engine's app whose run cannot be left, and that nothing can stop."""
-    app = modal.App("slm-ocr-test")
+    app = modal.App("avikala-test")
     function = cast("object", app.function(serialized=True, name="serve")(serve))
 
     def app_id(app: modal.App) -> str:
@@ -55,7 +55,7 @@ def stuck_engine() -> ModalApp:
         raise ConnectionError("lost")
 
     def listing() -> list[AppRow]:
-        return [AppRow("ap-StandInAppStandInApp01", "slm-ocr-test", "ephemeral", "1")]
+        return [AppRow("ap-StandInAppStandInApp01", "avikala-test", "ephemeral", "1")]
 
     # The client's ID is a property that only a run sets.
     setattr(modal.App, "app_id", property(app_id))  # noqa: B010

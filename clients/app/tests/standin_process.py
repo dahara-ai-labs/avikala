@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 
-from slm_ocr_app.processes import serve
+from avikala_app.processes import serve
 
 # The pipe to the server, before `serve` keeps standard output for itself.
 _TO_SERVER = os.dup(1)

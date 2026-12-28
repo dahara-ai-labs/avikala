@@ -21,6 +21,8 @@ from typing import Any
 import httpx
 import pytest
 
+from avikala_contract.suite.documents import MULTIPART, document_part, multipart
+from avikala_kube import OVERLAYS, cluster, manifests, registries, tools
 from kind_jobs import (
     HEAR_ENDINGS,
     api_client,
@@ -63,8 +65,6 @@ from kind_support import (
     wait_until,
 )
 from large_documents import blank_png
-from slm_kube import OVERLAYS, cluster, manifests, registries, tools
-from slm_ocr_contract.suite.documents import MULTIPART, document_part, multipart
 
 pytestmark = pytest.mark.kubernetes
 
@@ -216,7 +216,7 @@ def test_the_namespace_refuses_a_pod_that_runs_as_root() -> None:
 
 # A namespace of its own, without the kind overlay's StatefulSet, whose volume
 # claim template cannot change to production's.
-PRODUCTION_CHECK = "slm-ocr-production-check"
+PRODUCTION_CHECK = "avikala-production-check"
 
 
 def _production() -> list[manifests.Object]:
@@ -436,7 +436,7 @@ def test_a_deleted_worker_hands_a_long_job_back_and_the_other_finishes_it() -> N
     waited = (_at(handed) - _at(stopping)).total_seconds()
     print(f"the job was handed back {waited:.1f} s after the signal")
     assert 5 <= waited < 8
-    assert 'slm_ocr_worker_attempts_ended_total{ending="handed_back"} 1.0' in heard()
+    assert 'avikala_worker_attempts_ended_total{ending="handed_back"} 1.0' in heard()
     assert not logged(log(), "the job is succeeded", job_id)
     # Never a second delivery counted, and the other worker's in the end.
     entries = [entry for sample in samples for entry in sample]
@@ -597,9 +597,9 @@ def test_over_its_memory_limit_a_worker_loses_its_parse_process_alone() -> None:
                 valkey_cli(
                     "worker",
                     [
-                        f"XACK slm-ocr:jobs workers {pending.entry}",
-                        f"XDEL slm-ocr:jobs {pending.entry}",
-                        f"DEL slm-ocr:job:{job_id} slm-ocr:job:{job_id}:document",
+                        f"XACK avikala:jobs workers {pending.entry}",
+                        f"XDEL avikala:jobs {pending.entry}",
+                        f"DEL avikala:job:{job_id} avikala:job:{job_id}:document",
                     ],
                 )
 
@@ -657,13 +657,13 @@ def test_an_engine_removed_with_a_deep_queue_drains_and_no_job_is_lost() -> None
     # answers have just left idle. Each attempt has connections of its own, so only
     # the two jobs running when the engine is removed can send to it, and its queue
     # stays deep only while they have requests left to send. Each is of 10 pages,
-    # the most the kind workers take (SLM_OCR_MAX_PAGES), so 50 requests: with 10
+    # the most the kind workers take (AVIKALA_MAX_PAGES), so 50 requests: with 10
     # in flight each and 1.6 answers a second between them, neither runs short for
     # about 50 s (calculated), against the few seconds from choosing the engine to
     # its SIGTERM, 5 of them its preStop. At most 20 requests then wait or run at
     # the removed engine, which answers them in at most 25 s, inside its 30 s drain.
     environment = {
-        "SLM_OCR_CONCURRENCY": "10",
+        "AVIKALA_CONCURRENCY": "10",
         # A result of these jobs is about 4 MB, over the overlay's 2 MiB.
         "WORKER_MAX_RESULT_BYTES": str(8 * 1024 * 1024),
     }

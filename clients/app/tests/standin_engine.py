@@ -23,11 +23,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from slm_ocr.local import engine as local_engine
-from slm_ocr.local.pins import PINS
-from slm_ocr.pipeline.profiles import load_profile
+from avikala.local import engine as local_engine
+from avikala.local.pins import PINS
+from avikala.pipeline.profiles import load_profile
 
-SAMPLE = Path(__file__).resolve().parents[1] / "samples/statement/pages/1.json"
+APP = Path(__file__).resolve().parents[1]
+SAMPLE = APP / "src/avikala_app/samples/statement/pages/1.json"
 
 # It stands in for the engine of the default profile: it serves that model, is
 # asked in that profile's words and answers a table in its form.
@@ -60,7 +61,7 @@ def statement_table() -> str:
 
 
 def _otsl(table: dict[str, Any]) -> str:
-    """The table in the cell tokens that ``slm_ocr.pipeline.otsl`` reads."""
+    """The table in the cell tokens that ``avikala.pipeline.otsl`` reads."""
     grid = [["<ecel>"] * table["columns"] for _ in range(table["rows"])]
     for cell in table["cells"]:
         row, column = cell["row"] - 1, cell["column"] - 1

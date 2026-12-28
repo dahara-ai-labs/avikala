@@ -6,8 +6,8 @@ mod support;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use slm_ocr_api::metrics::{self, Metrics};
-use slm_ocr_api::store::JobStore;
+use avikala_api::metrics::{self, Metrics};
+use avikala_api::store::JobStore;
 use support::http::{Answer, get};
 use support::{config, free_port};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

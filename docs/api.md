@@ -1,12 +1,12 @@
 # The API
 
-The Kubernetes **target**'s front door: a Rust service built on Axum, in [`services/api/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/services/api/). It implements the [contract](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/README.md), keeps **documents** and **jobs** in the [job store](job-store.md), and hands jobs to workers through a stream there. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md).
+The Kubernetes **target**'s front door: a Rust service built on Axum, in [`services/api/`](https://github.com/daharalabs/avikala/tree/main/services/api/). It implements the [contract](https://github.com/daharalabs/avikala/blob/main/contracts/README.md), keeps **documents** and **jobs** in the [job store](job-store.md), and hands jobs to workers through a stream there. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
 
-It was built in [milestone 7](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-07-rust-api.md). It serves the contract's three operations, [submitting a document](#submitting-a-document) and the two [reads of a job](#reading-a-job), with its [document check](#document-checks), health endpoints, logs and, from [milestone 9](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-09-kubernetes.md), [metrics](#metrics). The [worker](worker.md) takes its jobs and parses them ([running the two together](contract.md#the-api-and-the-worker)). With no worker running, each stays `queued` until it expires, and its stream entry stays after that: the API takes `API_MAX_UNFINISHED` documents and then [refuses more](job-store.md#unfinished-jobs-are-limited). For tests and local work without the layout model and an engine, the [stand-in worker](contract.md#the-api-and-the-stand-in-worker) moves them through their life without parsing them.
+It was built in [milestone 7](https://github.com/daharalabs/avikala/blob/main/plans/milestone-07-rust-api.md). It serves the contract's three operations, [submitting a document](#submitting-a-document) and the two [reads of a job](#reading-a-job), with its [document check](#document-checks), health endpoints, logs and, from [milestone 9](https://github.com/daharalabs/avikala/blob/main/plans/milestone-09-kubernetes.md), [metrics](#metrics). The [worker](worker.md) takes its jobs and parses them ([running the two together](contract.md#the-api-and-the-worker)). With no worker running, each stays `queued` until it expires, and its stream entry stays after that: the API takes `API_MAX_UNFINISHED` documents and then [refuses more](job-store.md#unfinished-jobs-are-limited). For tests and local work without the layout model and an engine, the [stand-in worker](contract.md#the-api-and-the-stand-in-worker) moves them through their life without parsing them.
 
 ## Running it
 
-It needs [Rust](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/CONTRIBUTING.md#running-the-checks-locally), [uv](https://docs.astral.sh/uv/) for the Python environment that holds the [checker](#document-checks), and, for the job store, Docker.
+It needs [Rust](https://github.com/daharalabs/avikala/blob/main/CONTRIBUTING.md#running-the-checks-locally), [uv](https://docs.astral.sh/uv/) for the Python environment that holds the [checker](#document-checks), and, for the job store, Docker.
 
 ```sh
 just valkey       # in one terminal: the job store's server
@@ -15,15 +15,15 @@ curl -i -F document=@contracts/examples/documents/one-page.pdf http://127.0.0.1:
 curl http://127.0.0.1:8082/metrics   # the API's metrics, on a listener of their own
 ```
 
-`just serve-api` runs `uv run --locked cargo run --locked -p slm-ocr-api`: a debug build, for local work. It sets `API_MAX_UNFINISHED` to 32 and `API_MAX_SUBMISSIONS` to 8, unless they are set already, so that they [fit the 512 MiB](job-store.md#unfinished-jobs-are-limited) of the server that `just valkey` runs.
+`just serve-api` runs `uv run --locked cargo run --locked -p avikala-api`: a debug build, for local work. It sets `API_MAX_UNFINISHED` to 32 and `API_MAX_SUBMISSIONS` to 8, unless they are set already, so that they [fit the 512 MiB](job-store.md#unfinished-jobs-are-limited) of the server that `just valkey` runs.
 
-`just valkey` runs the `valkey` service of [`compose.yaml`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/compose.yaml) on `127.0.0.1:16379`, which is where the API looks by default. `SLM_OCR_VALKEY_PORT` changes the port and `SLM_OCR_VALKEY_MAXMEMORY` the memory limit (512 MiB). The server has no password. Its port is published on the loopback interface only, but other containers on Docker's default bridge can reach it too. Ctrl-C stops it, and `docker compose --profile valkey rm --stop --force --volumes valkey` removes it and its data, and nothing else of the Compose project.
+`just valkey` runs the `valkey` service of [`compose.yaml`](https://github.com/daharalabs/avikala/blob/main/compose.yaml) on `127.0.0.1:16379`, which is where the API looks by default. `AVIKALA_VALKEY_PORT` changes the port and `AVIKALA_VALKEY_MAXMEMORY` the memory limit (512 MiB). The server has no password. Its port is published on the loopback interface only, but other containers on Docker's default bridge can reach it too. Ctrl-C stops it, and `docker compose --profile valkey rm --stop --force --volumes valkey` removes it and its data, and nothing else of the Compose project.
 
 On SIGTERM or SIGINT (Ctrl-C) the API takes no more connections, finishes the requests in flight and exits with status 0. It waits for them `API_SHUTDOWN_TIMEOUT` seconds at most, 25 by default: what is still open then is dropped, a [check](#document-checks) still running among it, whose checker is killed, the log says so, and the status is still 0. A signal during [the check at startup](#the-check-at-startup) kills that checker and exits with status 0 too. While it serves, no time limit applies to the head of a request, so a client that never ends one keeps its connection open. Windows, a development platform only, has no signals, and there Ctrl-C does the same.
 
 ## Submitting a document
 
-`POST /v1/jobs` takes one document as the file part named `document` of a `multipart/form-data` request, and answers 202 with `{"job_id": "...", "status": "queued"}` and `Location: jobs/<job_id>`. The reference is relative, so it resolves to the job's status URL under whatever path prefix a gateway serves the API. The job ID is a random UUID. The limits and their order are the [contract](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/openapi.yaml)'s:
+`POST /v1/jobs` takes one document as the file part named `document` of a `multipart/form-data` request, and answers 202 with `{"job_id": "...", "status": "queued"}` and `Location: jobs/<job_id>`. The reference is relative, so it resolves to the job's status URL under whatever path prefix a gateway serves the API. The job ID is a random UUID. The limits and their order are the [contract](https://github.com/daharalabs/avikala/blob/main/contracts/openapi.yaml)'s:
 
 | What is wrong, first to last | Answer |
 |---|---|
@@ -55,7 +55,7 @@ Two sorts of bound keep uploads from exhausting the API.
 - **At once.** At most `API_MAX_SUBMISSIONS` submissions have a turn: each holds one from before its body is read until it is answered, so the documents held in memory are at most that many. The body of one over that is not read while it waits. One that has waited `API_SUBMISSION_WAIT` seconds is turned away with 503 `service_unavailable`, after its body has been read and dropped, within the two time limits below, so that the client still gets the answer. No `Retry-After` is sent: the contract has none.
 - **In time.** A body has `API_BODY_TIMEOUT` seconds from when the API starts to read it, and may go `API_BODY_IDLE_TIMEOUT` seconds at most without any more of it arriving. One that runs out of either is treated as cut short, 400 `missing_document`, or 413 if what did arrive is already over the body's limit. Waiting for a turn, the check and the writes are not counted.
 
-**Memory.** A submission takes more than its document, which is copied while it is written to the job store. With 32 submissions of a 10,485,760-byte PNG at once, all accepted, the API's resident memory peaked at 700 MiB on macOS 27.2.1 (the real checker; `ps`, sampled every 10 ms) and at 803 MiB on Linux (an arm64 `rust:1.100-slim` container under Docker 29.9.3; a stand-in checker; `VmHWM`), from 4 to 5 MiB idle: 22 to 25 MiB a submission. On Linux 653 MiB was still resident after the third of three rounds. These are from an Apple M6 (12 cores, 32 GB) and a release build (`cargo build --release -p slm-ocr-api`, Rust 1.100.1); the script that sends the load is in the description of [pull request #97](https://github.com/daharalabs/slm-ocr-pipeline/pull/97). The checkers' memory comes [on top](#document-checks).
+**Memory.** A submission takes more than its document, which is copied while it is written to the job store. With 32 submissions of a 10,485,760-byte PNG at once, all accepted, the API's resident memory peaked at 700 MiB on macOS 27.2.1 (the real checker; `ps`, sampled every 10 ms) and at 803 MiB on Linux (an arm64 `rust:1.100-slim` container under Docker 29.9.3; a stand-in checker; `VmHWM`), from 4 to 5 MiB idle: 22 to 25 MiB a submission. On Linux 653 MiB was still resident after the third of three rounds. These are from an Apple M6 (12 cores, 32 GB) and a release build (`cargo build --release -p avikala-api`, Rust 1.100.1); the script that sends the load is in the description of [pull request #97](https://github.com/daharalabs/avikala/pull/97). The checkers' memory comes [on top](#document-checks).
 
 These bounds limit what an upload holds and for how long, not who may upload. A client that sends a little more just inside the idle limit still keeps its turn for `API_BODY_TIMEOUT`, and one that opens many connections makes others wait or be turned away. Limits on connections and on the rate of requests are set at the gateway, not by the API (decision D22): on the Kubernetes target, [its rate limits](kubernetes.md#rate-limits) and [limits on clients](kubernetes.md#limits-on-clients).
 
@@ -63,7 +63,7 @@ A body that arrives in time is read to its end before anything is answered, a re
 
 ## Reading a job
 
-The bodies, statuses and codes are the [contract](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/contracts/openapi.yaml)'s.
+The bodies, statuses and codes are the [contract](https://github.com/daharalabs/avikala/blob/main/contracts/openapi.yaml)'s.
 
 | Request | Answer | What it reads in the [job store](job-store.md) |
 |---|---|---|
@@ -99,23 +99,23 @@ It answers `GET /metrics`, in the [OpenMetrics](https://prometheus.io/docs/specs
 
 ### What is measured
 
-On the Kubernetes target, [Prometheus scrapes them](kubernetes.md#scraping) and [the dashboards](kubernetes.md#dashboards) show them. All are named `slm_ocr_api_…`, and only the API's own are exported. No label takes its value from a job, a document or anything else a client sends: each has a fixed set of values. Counts start at zero with each process, and every series is there from the start but those of `slm_ocr_api_request_seconds`, which come with their first request.
+On the Kubernetes target, [Prometheus scrapes them](kubernetes.md#scraping) and [the dashboards](kubernetes.md#dashboards) show them. All are named `avikala_api_…`, and only the API's own are exported. No label takes its value from a job, a document or anything else a client sends: each has a fixed set of values. Counts start at zero with each process, and every series is there from the start but those of `avikala_api_request_seconds`, which come with their first request.
 
 | Metric | Type | Labels | What it says |
 |---|---|---|---|
-| `slm_ocr_api_request_seconds` | histogram | `operation`, `status` | Requests to the API's port, and the seconds from a request's head arriving to its answer |
-| `slm_ocr_api_submissions_refused_total` | counter | `reason` | [Submissions](#submitting-a-document) answered without a job, by why |
-| `slm_ocr_api_submissions_in_progress` | gauge | | Submissions that have a turn now, of `API_MAX_SUBMISSIONS` |
-| `slm_ocr_api_check_seconds` | histogram | `verdict` | [Checks](#document-checks), and the seconds from a check starting its checker to its verdict, the wait for a slot not counted |
-| `slm_ocr_api_checks_in_progress` | gauge | | Checkers running now, of `API_MAX_CHECKS` |
-| `slm_ocr_api_job_store_errors_total` | counter | `kind` | Errors from the job store met in answering a request, readiness included |
-| `slm_ocr_api_jobs_unfinished` | gauge | | Jobs unfinished: the [job stream](job-store.md#the-job-stream)'s length |
-| `slm_ocr_api_jobs_pending` | gauge | | Jobs that a worker has taken and not finished: the group's pending count |
-| `slm_ocr_api_jobs_waiting` | gauge | | Unfinished less pending: jobs that no worker has taken |
-| `slm_ocr_api_dead_letter_entries` | gauge | | The [dead-letter stream](job-store.md#giving-a-job-up)'s length |
-| `slm_ocr_api_job_store_used_memory_bytes` | gauge | | The server's `used_memory` |
-| `slm_ocr_api_job_store_max_memory_bytes` | gauge | | The server's `maxmemory`, 0 for no limit |
-| `slm_ocr_api_job_store_up` | gauge | | 1 if this scrape read all of the above from the job store, else 0 |
+| `avikala_api_request_seconds` | histogram | `operation`, `status` | Requests to the API's port, and the seconds from a request's head arriving to its answer |
+| `avikala_api_submissions_refused_total` | counter | `reason` | [Submissions](#submitting-a-document) answered without a job, by why |
+| `avikala_api_submissions_in_progress` | gauge | | Submissions that have a turn now, of `API_MAX_SUBMISSIONS` |
+| `avikala_api_check_seconds` | histogram | `verdict` | [Checks](#document-checks), and the seconds from a check starting its checker to its verdict, the wait for a slot not counted |
+| `avikala_api_checks_in_progress` | gauge | | Checkers running now, of `API_MAX_CHECKS` |
+| `avikala_api_job_store_errors_total` | counter | `kind` | Errors from the job store met in answering a request, readiness included |
+| `avikala_api_jobs_unfinished` | gauge | | Jobs unfinished: the [job stream](job-store.md#the-job-stream)'s length |
+| `avikala_api_jobs_pending` | gauge | | Jobs that a worker has taken and not finished: the group's pending count |
+| `avikala_api_jobs_waiting` | gauge | | Unfinished less pending: jobs that no worker has taken |
+| `avikala_api_dead_letter_entries` | gauge | | The [dead-letter stream](job-store.md#giving-a-job-up)'s length |
+| `avikala_api_job_store_used_memory_bytes` | gauge | | The server's `used_memory` |
+| `avikala_api_job_store_max_memory_bytes` | gauge | | The server's `maxmemory`, 0 for no limit |
+| `avikala_api_job_store_up` | gauge | | 1 if this scrape read all of the above from the job store, else 0 |
 
 A submission that was accepted is a request with `operation="submitDocument"` and `status="202"`. A request given up before it was answered, as when its client goes away or the drain's deadline passes, is counted neither as a request nor as a refusal, and a check given up so has no verdict and is not counted.
 
@@ -129,7 +129,7 @@ The labels' values:
 | `verdict` | `accepted`, `document_too_large`, `unsupported_document_type`, `unreadable_document`, `too_many_pages`, or `no_verdict` |
 | `kind` | `pool_timeout` (no connection was ready in time), `pool` (the pool failed otherwise), `connection` (the server could not be reached, or the connection broke), `timeout` (it did not answer in time), `reply` (it answered with an error, as for a permission the user lacks), `memory_unread`, `corrupt_record` or `corrupt_result` |
 
-The job store's gauges are [read when the scrape comes](job-store.md#what-the-metrics-read), in one round trip that has 1 s, over connections kept for this, so that a scrape takes none from the requests. A read that fails leaves out its gauges and no others, and `slm_ocr_api_job_store_up` is 0; with a server that does not answer, all of them are left out. The log says why, at most once a minute. The counts are read one after the other while workers run, so they can differ by what happened in between.
+The job store's gauges are [read when the scrape comes](job-store.md#what-the-metrics-read), in one round trip that has 1 s, over connections kept for this, so that a scrape takes none from the requests. A read that fails leaves out its gauges and no others, and `avikala_api_job_store_up` is 0; with a server that does not answer, all of them are left out. The log says why, at most once a minute. The counts are read one after the other while workers run, so they can differ by what happened in between.
 
 Each replica of the API reads the same job store, so take the `max` of these gauges over replicas, not their `sum`. The API's own counts are added up as usual. The API always has a replica, so the queue shows here when no worker runs; the [autoscaler](kubernetes.md#scaling) reads the job store itself, not these.
 
@@ -147,7 +147,7 @@ Each replica of the API reads the same job store, so take the `max` of these gau
 | `API_REDIS_POOL_TIMEOUT` | 5 | The longest, in seconds, getting a connection from the pool may take, waiting for a server that does not answer included; then 503 |
 | `API_REDIS_HIGH_WATER` | 0.8 | The share of the server's `maxmemory` at which new documents are refused with 503, over 0 and at most 1. [Memory](job-store.md#memory) says how. |
 | `API_MAX_UNFINISHED` | 100 | The jobs unfinished at which new documents are refused with 503, at least 1. It is chosen with the server's `maxmemory`: [Unfinished jobs are limited](job-store.md#unfinished-jobs-are-limited) says how. |
-| `API_KEY_PREFIX` | `slm-ocr` | The start of every [key](job-store.md#keys): letters A to Z, digits, `_`, `.`, `:` and `-` |
+| `API_KEY_PREFIX` | `avikala` | The start of every [key](job-store.md#keys): letters A to Z, digits, `_`, `.`, `:` and `-` |
 | `API_JOB_TTL` | 86400 | How long, in seconds, a job's keys last |
 | `API_MAX_SUBMISSIONS` | 32 | The most submissions [in progress at once](#submitting-a-document) |
 | `API_SUBMISSION_WAIT` | 10 | The longest, in seconds, a submission waits for its turn; then 503 |
@@ -156,7 +156,7 @@ Each replica of the API reads the same job store, so take the `max` of these gau
 | `API_PAGE_LIMIT` | 500 | The most pages a PDF may have. [The check](#document-checks) refuses a longer one. |
 | `API_CHECK_TIMEOUT` | 10 | The longest, in seconds, a check of one document may take, Python's start-up included |
 | `API_MAX_CHECKS` | The number of CPUs | The most documents checked at once |
-| `API_CHECKER` | `slm-ocr-check-document` | The program that checks a document: a path, or a name found on `PATH` |
+| `API_CHECKER` | `avikala-check-document` | The program that checks a document: a path, or a name found on `PATH` |
 
 Times are whole numbers of seconds, at least 1. The pool size, the submissions and the checks are from 1 to 10,000.
 
@@ -164,7 +164,7 @@ Four limits are fixed: a new connection to the job store may take 5 s, the check
 
 ## Document checks
 
-The API never parses a **document** itself. For each one it runs the **checker**, `slm-ocr-check-document` (`API_CHECKER`), in a process of its own, which opens the document with the pipeline's own [`open_document`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/documents.py) and exits. So the API and the worker judge a document with the same code, and give the same verdict and page count when both are installed from the same `uv.lock` and given the same page limit. Every [submission](#submitting-a-document) that gets a turn with one document within the size limit runs it once, as does [the start of the API](#the-check-at-startup).
+The API never parses a **document** itself. For each one it runs the **checker**, `avikala-check-document` (`API_CHECKER`), in a process of its own, which opens the document with the pipeline's own [`open_document`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/documents.py) and exits. So the API and the worker judge a document with the same code, and give the same verdict and page count when both are installed from the same `uv.lock` and given the same page limit. Every [submission](#submitting-a-document) that gets a turn with one document within the size limit runs it once, as does [the start of the API](#the-check-at-startup).
 
 The checker reads the document on standard input and writes one JSON object to standard output:
 
@@ -176,7 +176,7 @@ The checker reads the document on standard input and writes one JSON object to s
 It takes the page limit (`--page-limit`) and its caps (`--cpu-seconds`, `--address-space`, in bytes) as options, and can be run by hand:
 
 ```sh
-uv run --locked slm-ocr-check-document < document.pdf
+uv run --locked avikala-check-document < document.pdf
 ```
 
 At most `API_MAX_CHECKS` checks run at once, and the time waited for a slot does not count. Each is bounded:
@@ -198,7 +198,7 @@ So that a crash leaves no copy of the document, the checker limits the size of a
 
 The one way the API and the pipeline can differ is the caps: a document that needs more time or memory than a check may use is refused here, although the pipeline, which has neither cap, would parse it.
 
-A process per check costs Python's start-up each time, and an image at the pixel limit holds up to about 1.75 GiB while it is checked ([measured here](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-07-rust-api.md#the-checkers-start-up-and-memory-done-2026-12-24), with the hardware and versions), so `API_MAX_CHECKS` also sets how much memory the API needs.
+A process per check costs Python's start-up each time, and an image at the pixel limit holds up to about 1.75 GiB while it is checked ([measured here](https://github.com/daharalabs/avikala/blob/main/plans/milestone-07-rust-api.md#the-checkers-start-up-and-memory-done-2026-12-24), with the hardware and versions), so `API_MAX_CHECKS` also sets how much memory the API needs.
 
 The checker is run outside the API's process group, so that Ctrl-C or a SIGTERM to the group, on which the API drains, does not refuse the documents of requests still in flight, and without `API_REDIS_URL`, which may hold a password. What it writes to standard error goes to the API's.
 
@@ -224,6 +224,6 @@ The contract does not fix how long a job is kept. Here its record and document a
 
 ## Tests
 
-`just test-rust`, which runs `cargo test` through `uv run`, so that the checker is on `PATH`. The tests of the metrics read `/metrics` with the Prometheus project's own OpenMetrics parser, from the same environment. A bare `cargo test` returns early from the tests that need the checker and says why on standard error; with `SLM_OCR_REQUIRE_CHECKER=1`, as in CI, they fail instead. The test of the checker's limits writes what a check costs to standard error; with `SLM_OCR_MEASURE_AT_ONCE=1`, as in CI, it also runs one check for each CPU at once, each of which holds up to about 1.75 GiB. The tests that need the job store start their own Valkey from `compose.yaml`, on a free port and in a Compose project of their own, and remove it afterwards. Without Docker they return early and say why on standard error; with `SLM_OCR_REQUIRE_VALKEY=1`, as in CI, they fail instead.
+`just test-rust`, which runs `cargo test` through `uv run`, so that the checker is on `PATH`. The tests of the metrics read `/metrics` with the Prometheus project's own OpenMetrics parser, from the same environment. A bare `cargo test` returns early from the tests that need the checker and says why on standard error; with `AVIKALA_REQUIRE_CHECKER=1`, as in CI, they fail instead. The test of the checker's limits writes what a check costs to standard error; with `AVIKALA_MEASURE_AT_ONCE=1`, as in CI, it also runs one check for each CPU at once, each of which holds up to about 1.75 GiB. The tests that need the job store start their own Valkey from `compose.yaml`, on a free port and in a Compose project of their own, and remove it afterwards. Without Docker they return early and say why on standard error; with `AVIKALA_REQUIRE_VALKEY=1`, as in CI, they fail instead.
 
-A test run that is killed removes nothing and can leave a project named `slm-ocr-valkey-test-<id>`. `docker compose ls --all` lists it, and `docker compose -p <name> down --volumes` removes it.
+A test run that is killed removes nothing and can leave a project named `avikala-valkey-test-<id>`. `docker compose ls --all` lists it, and `docker compose -p <name> down --volumes` removes it.

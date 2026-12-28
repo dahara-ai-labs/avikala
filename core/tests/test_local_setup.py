@@ -1,4 +1,4 @@
-"""``slm-ocr setup``, with stand-in files served by a server on this machine."""
+"""``avikala setup``, with stand-in files served by a server on this machine."""
 
 import hashlib
 import os
@@ -11,6 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from avikala.local import engine, setup
+from avikala.local.engine import Local
+from avikala.local.pins import PinnedFile
+from avikala.pipeline import cli, models
 from local_engine_support import (
     ENGINE_PATH,
     PROJECTOR_PATH,
@@ -19,10 +23,6 @@ from local_engine_support import (
     file_server,
     standin_pins,
 )
-from slm_ocr.local import engine, setup
-from slm_ocr.local.engine import Local
-from slm_ocr.local.pins import PinnedFile
-from slm_ocr.pipeline import cli, models
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def local(served: FileServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         return f"{served.base_url}/layout/{name}"
 
     monkeypatch.setattr(models, "layout_url", layout_url)
-    monkeypatch.delenv("SLM_OCR_MODELS_DIR", raising=False)
+    monkeypatch.delenv("AVIKALA_MODELS_DIR", raising=False)
     layout = models.ModelFile(
         "inference.onnx", hashlib.sha256(LAYOUT).hexdigest(), len(LAYOUT)
     )
@@ -134,7 +134,7 @@ def test_each_file_is_listed_with_its_source_size_and_licence_and_then_asked_for
         str(local.directory),
     ]
     assert str(models_dir / "PP-DocLayoutV3_onnx") in said
-    assert "slm-ocr parse FILE" in said
+    assert "avikala parse FILE" in said
     engine.check_installed(local, "glm-ocr")
 
 
@@ -281,7 +281,7 @@ def test_a_directory_that_cannot_be_written_is_an_error(
     taken.write_bytes(b"a file")
 
     assert run(local, taken, "--yes") == 1
-    assert "slm-ocr:" in capsys.readouterr().err
+    assert "avikala:" in capsys.readouterr().err
 
 
 def test_ctrl_c_during_a_download_says_how_to_go_on(
@@ -348,7 +348,7 @@ def test_the_commands_it_ends_with_name_the_folder_that_was_given(
 
     said = capsys.readouterr().out
     assert command_after(said, "Read a document with:") == [
-        "slm-ocr", "parse", "FILE", "--models-dir", str(models_dir),
+        "avikala", "parse", "FILE", "--models-dir", str(models_dir),
     ]  # fmt: skip
     assert command_after(said, "To remove them:") == [
         "rm", "-rf", str(elsewhere.directory),
@@ -362,12 +362,12 @@ def test_with_no_folder_given_the_command_names_none(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "from-variable"))
+    monkeypatch.setenv("AVIKALA_MODELS_DIR", str(tmp_path / "from-variable"))
 
     assert cli.main(["setup", "--yes"], local=local) == 0
 
     said = capsys.readouterr().out
-    assert command_after(said, "Read a document with:") == ["slm-ocr", "parse", "FILE"]
+    assert command_after(said, "Read a document with:") == ["avikala", "parse", "FILE"]
 
 
 def test_the_command_to_resume_is_the_one_that_was_stopped(
@@ -394,7 +394,7 @@ def test_the_command_to_resume_is_the_one_that_was_stopped(
     assert run(two, models_dir, "--yes", "--profile", "qwen3.5-4b") == 130
 
     assert (
-        f"`slm-ocr setup --profile qwen3.5-4b --models-dir {models_dir}`"
+        f"`avikala setup --profile qwen3.5-4b --models-dir {models_dir}`"
         in capsys.readouterr().err
     )
 

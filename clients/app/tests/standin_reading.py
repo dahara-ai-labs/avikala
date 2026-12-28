@@ -28,15 +28,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from slm_ocr.local import engine as local_engine
-from slm_ocr.pipeline.documents import open_document
-from slm_ocr.pipeline.report import ParseReport, StageSeconds
-from slm_ocr.result import Element, Page, Result
-from slm_ocr_app import reading
-from slm_ocr_app.processes import Say, telling
+from avikala.local import engine as local_engine
+from avikala.pipeline.documents import open_document
+from avikala.pipeline.report import ParseReport, StageSeconds
+from avikala.result import Element, Page, Result
+from avikala_app import reading
+from avikala_app.processes import Say, telling
 
 MARK = b"\n%STANDIN:"
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/avikala_app/samples"
 
 
 def _report() -> ParseReport:

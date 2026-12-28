@@ -8,8 +8,8 @@ from collections.abc import Generator
 import pytest
 from starlette.types import Message, Receive, Scope, Send
 
-from slm_ocr_app import server
-from slm_ocr_app.guards import Guard
+from avikala_app import server
+from avikala_app.guards import Guard
 from webapp_support import TOKEN, Running, running
 
 
@@ -192,6 +192,7 @@ def test_every_answer_has_the_policy_and_no_cors_header(
         ("/tokens.css", "text/css; charset=utf-8"),
         ("/fonts/redaction-latin-400-normal.woff2", "font/woff2"),
         ("/favicon.svg", "image/svg+xml"),
+        ("/logo/logo-on-white.svg", "image/svg+xml"),
     ],
 )
 def test_a_file_of_the_page_has_its_type(

@@ -1,6 +1,6 @@
 """The milestone's exit evidence on the Kubernetes target (task 12.6 of
 ``plans/milestone-12-gateway.md``): the MCP client of the official SDK, driven by
-this test and not by a model (C145), starts ``slm-ocr-mcp`` over stdio as
+this test and not by a model (C145), starts ``avikala-mcp`` over stdio as
 ``docs/mcp.md`` says to run it from a checkout, and parses a file of a workspace
 with the stack on kind, through the gateway: over TLS, with an API key. Run with
 ``just kind-test``, after ``just kind-up``, ``just kind-secrets`` and ``just
@@ -27,6 +27,7 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp_types import CallToolResult
 
+from avikala_kube import ROOT, api_keys, kind_secrets
 from exit_timeline import sample, timeline
 from gateway_support import (
     CA,
@@ -64,7 +65,6 @@ from kind_support import (
     without_restarts,
 )
 from mcp_calls import texts
-from slm_kube import ROOT, api_keys, kind_secrets
 
 pytestmark = pytest.mark.kubernetes
 
@@ -135,7 +135,7 @@ def _environment(
         "TIMEOUT": str(deadline),
         "MAX_CHARS": str(_WHOLE),
     }
-    return {f"SLM_OCR_MCP_{name}": value for name, value in variables.items()}
+    return {f"AVIKALA_MCP_{name}": value for name, value in variables.items()}
 
 
 @dataclass(repr=False)
@@ -187,13 +187,13 @@ def _agent(
     command = StdioServerParameters(
         command="uv",
         args=[
-            *("run", "--directory", str(ROOT), "--package", "slm-ocr-mcp"),
-            "slm-ocr-mcp",
+            *("run", "--directory", str(ROOT), "--package", "avikala-mcp"),
+            "avikala-mcp",
         ],
         env=dict(environment),
     )
     # Longer than the tool's own deadline, which ends a call first.
-    silence = float(environment["SLM_OCR_MCP_TIMEOUT"]) + 60
+    silence = float(environment["AVIKALA_MCP_TIMEOUT"]) + 60
 
     async def run() -> None:
         with log.open("w", encoding="utf-8") as errlog:
@@ -269,7 +269,7 @@ def _tools_calls(first: str, last: str) -> list[tuple[str, str, int]]:
     return [
         (line["method"], line["x-envoy-origin-path"], int(line["response_code"]))
         for line in access_log_between(first, last)
-        if str(line.get("user-agent", "")).startswith("slm-ocr-mcp/")
+        if str(line.get("user-agent", "")).startswith("avikala-mcp/")
     ]
 
 
@@ -462,14 +462,14 @@ def test_with_a_key_the_gateway_does_not_take_the_tool_names_the_key(
     key_file.write_text(wrong, encoding="utf-8")
     with _forwarded_for_the_tool() as gate:
         environment = _environment(workspace, gate.url, "contract")
-        environment["SLM_OCR_MCP_API_KEY_FILE"] = str(key_file)
+        environment["AVIKALA_MCP_API_KEY_FILE"] = str(key_file)
         heard = _agent(environment, tmp_path / "log", "page.pdf")
 
     [result] = heard.results
     assert result.is_error
     assert texts(result) == [
         "The target's perimeter refused the credentials (401). Check "
-        "SLM_OCR_MCP_AUTH and the credential it sends. No job was made."
+        "AVIKALA_MCP_AUTH and the credential it sends. No job was made."
     ]
     # Not compared in the assert itself, which would print the log.
     written = wrong.removeprefix(api_keys.PREFIX) in heard.log

@@ -13,7 +13,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from slm_ocr.pipeline.documents import DocumentConfig, open_document
+from avikala.pipeline.documents import DocumentConfig, open_document
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "core" / "scripts"))
@@ -201,7 +201,7 @@ def fixture() -> dict[str, bytes]:
             {
                 "name": "omnidocbench",
                 "version": "fixture",
-                "repository": "daharalabs/slm-ocr-pipeline-fixture",
+                "repository": "daharalabs/avikala-fixture",
                 "revision": "0" * 40,
             },
             indent=2,

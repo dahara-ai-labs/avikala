@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_ocr_mcp.settings import SettingsError, load_settings
+from avikala_mcp.settings import SettingsError, load_settings
 
 KEY = "canary-gateway-key"
 
@@ -22,7 +22,7 @@ def environment(tmp_path: Path, **changed: str) -> dict[str, str]:
         "AUTH": "none",
         **changed,
     }
-    return {f"SLM_OCR_MCP_{name}": value for name, value in variables.items() if value}
+    return {f"AVIKALA_MCP_{name}": value for name, value in variables.items() if value}
 
 
 def refused(env: Mapping[str, str]) -> str:
@@ -60,13 +60,13 @@ def test_a_required_variable_is_named_when_it_is_missing(
 ) -> None:
     env = environment(tmp_path, **{missing: ""})
 
-    assert refused(env) == f"SLM_OCR_MCP_{missing} is not set"
+    assert refused(env) == f"AVIKALA_MCP_{missing} is not set"
 
 
 @pytest.mark.parametrize("workspace", [".", "documents"])
 def test_a_relative_workspace_stops_the_server(tmp_path: Path, workspace: str) -> None:
     assert refused(environment(tmp_path, WORKSPACE=workspace)) == (
-        "SLM_OCR_MCP_WORKSPACE is not an absolute path"
+        "AVIKALA_MCP_WORKSPACE is not an absolute path"
     )
 
 
@@ -79,12 +79,12 @@ def test_a_workspace_that_cannot_be_opened_stops_the_server(tmp_path: Path) -> N
     finally:
         folder.chmod(0o700)
 
-    assert message == "SLM_OCR_MCP_WORKSPACE cannot be opened: Permission denied"
+    assert message == "AVIKALA_MCP_WORKSPACE cannot be opened: Permission denied"
 
 
 def test_a_workspace_that_is_no_folder_stops_the_server(tmp_path: Path) -> None:
     assert refused(environment(tmp_path, WORKSPACE=str(tmp_path / "none"))) == (
-        "SLM_OCR_MCP_WORKSPACE does not name a directory"
+        "AVIKALA_MCP_WORKSPACE does not name a directory"
     )
 
 
@@ -106,14 +106,14 @@ def test_http_to_another_machine_stops_the_server(
 
     message = refused(env)
 
-    assert message.startswith("SLM_OCR_MCP_URL ")
+    assert message.startswith("AVIKALA_MCP_URL ")
     assert "https" in message
 
 
 def test_no_credential_is_only_for_this_machine(tmp_path: Path) -> None:
     message = refused(environment(tmp_path, URL="https://api.example.com"))
 
-    assert message.startswith("SLM_OCR_MCP_AUTH=none ")
+    assert message.startswith("AVIKALA_MCP_AUTH=none ")
 
 
 @pytest.mark.parametrize(
@@ -147,13 +147,13 @@ def test_a_url_that_is_not_a_base_url_stops_the_server(
 ) -> None:
     env = environment(tmp_path, URL=url, AUTH="gateway", API_KEY=KEY)
 
-    assert refused(env).startswith("SLM_OCR_MCP_URL ")
+    assert refused(env).startswith("AVIKALA_MCP_URL ")
 
 
 def test_another_authentication_mode_stops_the_server(tmp_path: Path) -> None:
     message = refused(environment(tmp_path, AUTH="canary-basic"))
 
-    assert message == "SLM_OCR_MCP_AUTH must be gateway, modal or none"
+    assert message == "AVIKALA_MCP_AUTH must be gateway, modal or none"
 
 
 def test_the_gateway_mode_sends_the_key_as_a_bearer_token(tmp_path: Path) -> None:
@@ -194,36 +194,36 @@ def test_the_modal_mode_sends_modals_two_headers(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("auth", "variables", "message"),
     [
-        ("gateway", {}, "SLM_OCR_MCP_API_KEY or SLM_OCR_MCP_API_KEY_FILE must be set"),
+        ("gateway", {}, "AVIKALA_MCP_API_KEY or AVIKALA_MCP_API_KEY_FILE must be set"),
         (
             "modal",
             {"MODAL_SECRET": KEY},
-            "SLM_OCR_MCP_MODAL_KEY or SLM_OCR_MCP_MODAL_KEY_FILE must be set",
+            "AVIKALA_MCP_MODAL_KEY or AVIKALA_MCP_MODAL_KEY_FILE must be set",
         ),
         (
             "gateway",
             {"API_KEY": KEY, "API_KEY_FILE": "canary"},
-            "SLM_OCR_MCP_API_KEY and SLM_OCR_MCP_API_KEY_FILE are both set",
+            "AVIKALA_MCP_API_KEY and AVIKALA_MCP_API_KEY_FILE are both set",
         ),
         (
             "gateway",
             {"API_KEY_FILE": "/canary/none"},
-            "SLM_OCR_MCP_API_KEY_FILE cannot be read",
+            "AVIKALA_MCP_API_KEY_FILE cannot be read",
         ),
         (
             "gateway",
             {"API_KEY": "canary with a space"},
-            "SLM_OCR_MCP_API_KEY is not one word of printable ASCII",
+            "AVIKALA_MCP_API_KEY is not one word of printable ASCII",
         ),
         (
             "gateway",
             {"API_KEY": "canary\nwith-a-line"},
-            "SLM_OCR_MCP_API_KEY is not one word of printable ASCII",
+            "AVIKALA_MCP_API_KEY is not one word of printable ASCII",
         ),
         (
             "gateway",
             {"API_KEY": "canary-é"},
-            "SLM_OCR_MCP_API_KEY is not one word of printable ASCII",
+            "AVIKALA_MCP_API_KEY is not one word of printable ASCII",
         ),
     ],
 )
@@ -240,7 +240,7 @@ def test_an_empty_key_file_stops_the_server(tmp_path: Path) -> None:
     empty.write_bytes(b"\n")
     env = environment(tmp_path, AUTH="gateway", API_KEY_FILE=str(empty))
 
-    assert refused(env) == "SLM_OCR_MCP_API_KEY_FILE is not one word of printable ASCII"
+    assert refused(env) == "AVIKALA_MCP_API_KEY_FILE is not one word of printable ASCII"
 
 
 def test_a_key_file_that_is_not_text_stops_the_server(tmp_path: Path) -> None:
@@ -248,7 +248,7 @@ def test_a_key_file_that_is_not_text_stops_the_server(tmp_path: Path) -> None:
     binary.write_bytes(b"\xff\xfe")
     env = environment(tmp_path, AUTH="gateway", API_KEY_FILE=str(binary))
 
-    assert refused(env) == "SLM_OCR_MCP_API_KEY_FILE cannot be read"
+    assert refused(env) == "AVIKALA_MCP_API_KEY_FILE cannot be read"
 
 
 def test_a_certificate_authority_is_loaded_at_start(tmp_path: Path) -> None:
@@ -274,19 +274,19 @@ def test_a_certificate_file_that_cannot_be_loaded_stops_the_server(
         file.write_text(content, encoding="utf-8")
 
     assert refused(environment(tmp_path, CA_FILE=str(file))) == (
-        "SLM_OCR_MCP_CA_FILE does not hold a certificate that can be read"
+        "AVIKALA_MCP_CA_FILE does not hold a certificate that can be read"
     )
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "soon"])
 def test_a_timeout_that_is_no_time_stops_the_server(tmp_path: Path, value: str) -> None:
     assert refused(environment(tmp_path, TIMEOUT=value)) == (
-        "SLM_OCR_MCP_TIMEOUT must be a number of seconds above 0"
+        "AVIKALA_MCP_TIMEOUT must be a number of seconds above 0"
     )
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", "all"])
 def test_a_cap_that_is_no_count_stops_the_server(tmp_path: Path, value: str) -> None:
     assert refused(environment(tmp_path, MAX_CHARS=value)) == (
-        "SLM_OCR_MCP_MAX_CHARS must be a whole number above 0"
+        "AVIKALA_MCP_MAX_CHARS must be a whole number above 0"
     )

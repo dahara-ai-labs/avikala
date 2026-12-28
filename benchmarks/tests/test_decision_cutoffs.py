@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from slm_ocr_bench.decisions import cutoffs
+from avikala_bench.decisions import cutoffs
 
 
 def test_the_binomial_tail_is_exact() -> None:

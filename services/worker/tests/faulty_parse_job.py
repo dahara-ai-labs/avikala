@@ -1,5 +1,5 @@
 """A test program to give a worker as ``WORKER_PARSER`` (C86): a **parse
-process** that fails as a marked document says, and is ``slm-ocr-parse-job`` for
+process** that fails as a marked document says, and is ``avikala-parse-job`` for
 any other. No real document that harms the parser is needed.
 
 Each run for a marked document adds the job's ID, a line of its own, to the file
@@ -54,7 +54,7 @@ def main() -> None:
         return
     # The same process from here on, so that the worker's kill and the kernel's
     # reach it. It has read the document, so it gives it back on standard input.
-    program = str(Path(sys.executable).with_name("slm-ocr-parse-job"))
+    program = str(Path(sys.executable).with_name("avikala-parse-job"))
     with tempfile.TemporaryFile() as held:
         held.write(document)
         held.seek(0)

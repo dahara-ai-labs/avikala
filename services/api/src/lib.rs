@@ -5,6 +5,7 @@ pub mod config;
 pub mod health;
 pub mod logging;
 pub mod metrics;
+pub mod old_settings;
 pub mod problem;
 mod read;
 pub mod store;

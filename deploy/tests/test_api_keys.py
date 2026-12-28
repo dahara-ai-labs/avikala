@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from slm_kube import api_keys, pins, tools
+from avikala_kube import api_keys, pins, tools
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIGURATION = ROOT / ".gitleaks.toml"
@@ -23,8 +23,8 @@ DEPLOY = ROOT / "deploy"
 
 def test_a_key_is_the_prefix_and_32_random_bytes_in_base64url() -> None:
     key = api_keys.new_key()
-    assert re.fullmatch(r"slmocr_[A-Za-z0-9_-]{43}", key)
-    assert len(base64.urlsafe_b64decode(key.removeprefix("slmocr_") + "=")) == 32
+    assert re.fullmatch(r"avikala_[A-Za-z0-9_-]{43}", key)
+    assert len(base64.urlsafe_b64decode(key.removeprefix("avikala_") + "=")) == 32
     assert api_keys.new_key() != key
 
 
@@ -78,7 +78,7 @@ def test_a_failed_keys_new_puts_nothing_in_the_secret(tmp_path: Path) -> None:
 
 def _keys_new(client: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - this interpreter, no shell
-        [sys.executable, "-m", "slm_kube", "keys", "new", client],
+        [sys.executable, "-m", "avikala_kube", "keys", "new", client],
         cwd=DEPLOY,
         capture_output=True,
         text=True,
@@ -91,7 +91,7 @@ def test_keys_new_prints_the_key_and_nothing_else() -> None:
     ran = _keys_new("partner.2027-01")
     assert ran.returncode == 0, ran.stderr
     # No newline, which would become part of a key copied into the Secret.
-    assert re.fullmatch(r"slmocr_[A-Za-z0-9_-]{43}", ran.stdout)
+    assert re.fullmatch(r"avikala_[A-Za-z0-9_-]{43}", ran.stdout)
     # What to do with it names the client and the Secret, and not the key.
     assert "partner.2027-01" in ran.stderr
     assert "gateway-api-keys" in ran.stderr
@@ -172,7 +172,7 @@ _SENTENCE = "The client was given {} yesterday."
 def test_the_projects_configuration_finds_a_committed_key(tmp_path: Path) -> None:
     text = _SENTENCE.format(api_keys.new_key())
     found = _found(tmp_path, text, f"--config={CONFIGURATION}")
-    assert found == ["slm-ocr-api-key"]
+    assert found == ["avikala-api-key"]
 
 
 def test_the_default_rules_alone_do_not_find_it(tmp_path: Path) -> None:

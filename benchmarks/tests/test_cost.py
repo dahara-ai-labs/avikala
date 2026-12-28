@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from slm_ocr_bench import cost, pages, runs
-from slm_ocr_bench.results import ResultFile
-from slm_ocr_modal import engines
-from slm_ocr_modal.budget import CostSummary
+from avikala_bench import cost, pages, runs
+from avikala_bench.results import ResultFile
+from avikala_modal import engines
+from avikala_modal.budget import CostSummary
 
 
 def test_the_cost_of_a_known_window_is_the_price_table_s_to_the_cent() -> None:
@@ -101,7 +101,7 @@ class Billing:
 
 # The command that records a session's cost, of the file ``a_result_file`` writes,
 # run in the repository that holds it.
-_RECORDED = "slm-ocr-bench cost results/omnidocbench/glmocr/2027-01-05-0a1b2c3d.json"
+_RECORDED = "avikala-bench cost results/omnidocbench/glmocr/2027-01-05-0a1b2c3d.json"
 
 
 def a_result_file(tmp_path: Path, run: dict[str, Any]) -> Path:

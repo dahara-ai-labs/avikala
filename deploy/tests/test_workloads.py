@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
-from slm_kube import manifests
-from slm_kube.manifests import Manifests
+from avikala_kube import manifests
+from avikala_kube.manifests import Manifests
 
 OVERLAYS = ("kind", "production")
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,9 +100,9 @@ def test_the_programs_listen_where_the_cluster_reaches_them(
     assert api["API_METRICS_ADDR"] == "0.0.0.0:8082"
     worker = environment(overlay, "worker")
     assert worker["WORKER_LISTEN_ADDR"] == "0.0.0.0:8081"
-    assert worker["SLM_OCR_ENGINE_URL"] == "http://engine:8000"
-    assert worker["SLM_OCR_MODEL"] == "test/recogniser"
-    assert worker["SLM_OCR_PROFILE"] == "glm-ocr"
+    assert worker["AVIKALA_ENGINE_URL"] == "http://engine:8000"
+    assert worker["AVIKALA_MODEL"] == "test/recogniser"
+    assert worker["AVIKALA_PROFILE"] == "glm-ocr"
 
 
 @pytest.mark.parametrize(
@@ -126,10 +126,10 @@ def test_the_kind_workers_refuse_a_long_pdf_and_hand_jobs_back_soon(
     rendered: dict[str, Manifests],
 ) -> None:
     kind = environment(rendered["kind"], "worker")
-    assert kind["SLM_OCR_MAX_PAGES"] == "10"
+    assert kind["AVIKALA_MAX_PAGES"] == "10"
     assert kind["WORKER_SHUTDOWN_TIMEOUT"] == "5"
     production = environment(rendered["production"], "worker")
-    assert "SLM_OCR_MAX_PAGES" not in production
+    assert "AVIKALA_MAX_PAGES" not in production
     assert production["WORKER_SHUTDOWN_TIMEOUT"] == "25"
 
 
@@ -181,7 +181,7 @@ def test_a_rollout_of_the_engine_needs_no_spare_gpu(overlay: Manifests) -> None:
 
 def test_only_the_engine_runs_on_the_gpu_node_with_a_gpu(overlay: Manifests) -> None:
     engine = pod_spec(overlay, "engine")
-    assert engine["nodeSelector"] == {"slm-ocr.dev/pool": "gpu"}
+    assert engine["nodeSelector"] == {"avikala.dev/pool": "gpu"}
     assert engine["tolerations"] == [
         {"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}
     ]
@@ -189,7 +189,7 @@ def test_only_the_engine_runs_on_the_gpu_node_with_a_gpu(overlay: Manifests) -> 
     assert resources["limits"]["nvidia.com/gpu"] == 1
     for name in ("api", "worker"):
         spec = pod_spec(overlay, name)
-        assert spec["nodeSelector"] == {"slm-ocr.dev/pool": "cpu"}
+        assert spec["nodeSelector"] == {"avikala.dev/pool": "cpu"}
         assert "tolerations" not in spec
         assert "nvidia.com/gpu" not in container(overlay, name)["resources"]["limits"]
 
@@ -277,7 +277,7 @@ def test_the_kind_overlay_never_pulls_the_projects_images(
 ) -> None:
     found = container(rendered["kind"], name)
     repository, _, tag = found["image"].partition(":")
-    assert repository == f"slm-ocr-{name}"
+    assert repository == f"avikala-{name}"
     assert tag not in ("", "latest")
     assert found["imagePullPolicy"] == "Never"
 
