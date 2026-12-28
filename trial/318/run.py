@@ -214,6 +214,41 @@ def read(out: Path) -> None:
     check(psutil is None or not engines(), "no engine is left after the parses")
 
 
+def differs(a: str, b: str) -> str:
+    """How ``a`` and ``b`` differ, without a character of either."""
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    changed = [
+        (a[i1:i2], b[j1:j2])
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes()
+        if tag != "equal"
+    ]
+    count = sum(max(len(x), len(y)) for x, y in changed)
+    both = "".join(x + y for x, y in changed)
+    kinds = [
+        name
+        for name, found in (
+            ("digits", any(c.isdigit() for c in both)),
+            ("letters", any(c.isalpha() for c in both)),
+            ("spaces", any(c.isspace() for c in both)),
+            ("other signs", any(not (c.isalnum() or c.isspace()) for c in both)),
+        )
+        if found
+    ]
+    return f"{count} of {len(b)} characters, among them {', '.join(kinds)}"
+
+
+def without_boxes(tables: list[list[list[str]]]) -> tuple[list, list[float]]:
+    """The CSV files without the columns of boxes, which are apart."""
+    kept, boxes = [], []
+    for rows in tables:
+        columns = [i for i, name in enumerate(rows[0]) if name.startswith("Box ")]
+        boxes += [float(row[i]) for row in rows[1:] for i in columns]
+        kept.append(
+            [[c for i, c in enumerate(row) if i not in columns] for row in rows]
+        )
+    return kept, boxes
+
+
 def compare(out: Path, reference: Path) -> None:
     for name in PAGES:
         here, there = out / f"{name}.json", reference / f"{name}.json"
@@ -221,21 +256,43 @@ def compare(out: Path, reference: Path) -> None:
             say(f"      {name}: nothing to compare")
             continue
         one, other = (json.loads(p.read_text("utf-8")) for p in (here, there))
-        for key in other:
-            if one.get(key) == other[key]:
+        for key in ("status", "markdown"):
+            if one[key] == other[key]:
                 say(f"      {name}: {key} the same as on the Mac")
-                continue
-            a, b = (json.dumps(x.get(key), ensure_ascii=False) for x in (one, other))
-            matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
-            changed = sum(
-                max(i2 - i1, j2 - j1)
-                for tag, i1, i2, j1, j2 in matcher.get_opcodes()
-                if tag != "equal"
-            )
-            say(
-                f"      {name}: {key} DIFFERS from the Mac in {changed} of "
-                f"{len(b)} characters"
-            )
+            else:
+                how = differs(str(one[key]), str(other[key]))
+                say(f"      {name}: {key} DIFFERS from the Mac in {how}")
+        mine, theirs = one["elements"], other["elements"]
+        if len(mine) != len(theirs):
+            say(f"      {name}: {len(mine)} elements, the Mac {len(theirs)}")
+        wrong = 0
+        for number, (a, b) in enumerate(zip(mine, theirs, strict=False)):
+            if a != b:
+                wrong += 1
+                what = [
+                    k
+                    for k, x, y in zip(("type", "text", "status"), a, b, strict=True)
+                    if x != y
+                ]
+                how = differs(a[1] or "", b[1] or "") if a[1] != b[1] else ""
+                say(
+                    f"      {name}: element {number} ({b[0]}) DIFFERS in "
+                    f"{', '.join(what)} {how}"
+                )
+        if not wrong and len(mine) == len(theirs):
+            say(f"      {name}: all {len(mine)} elements the same as on the Mac")
+        if "csv" not in other:
+            continue
+        kept, boxes = without_boxes(one["csv"])
+        wanted, wanted_boxes = without_boxes(other["csv"])
+        if kept == wanted:
+            say(f"      {name}: exported tables the same, but for the boxes")
+        else:
+            how = differs(json.dumps(kept), json.dumps(wanted))
+            say(f"      {name}: exported tables DIFFER in {how}")
+        if len(boxes) == len(wanted_boxes) and boxes:
+            most = max(abs(x - y) for x, y in zip(boxes, wanted_boxes, strict=True))
+            say(f"      {name}: boxes apart by at most {most:.5f} of the page")
 
 
 def gone(within: float = 30) -> bool:
