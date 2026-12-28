@@ -1151,6 +1151,9 @@ def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
     assert app["env"]["SLM_OCR_REQUIRE_BROWSERS"] == "1"
     when = {step["run"]: step.get("if") for step in app["steps"] if "run" in step}
     assert when["just check-app"] == "matrix.part == 'outside'"
+    # The tests in a browser put axe-core into the page.
+    npm = "npm --prefix clients/app ci --ignore-scripts --no-audit --no-fund"
+    assert when[npm] == "matrix.part != 'outside'"
     assert when["just test-app-outside"] == "matrix.part == 'outside'"
     assert when["just test-app-browsers"] == "matrix.part != 'outside'"
     # Whatever the tests before it did, once what it needs is there.

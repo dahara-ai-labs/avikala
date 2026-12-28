@@ -27,15 +27,16 @@ from library_support import (
     taken,
     until,
 )
-from slm_ocr_app import findings
+from slm_ocr_app import content, findings
 from slm_ocr_app.engine import EngineAddress
-from slm_ocr_app.sources import library
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
 
 # One request at a time, so that regions are read in their order.
 _IN_TURN = {"--concurrency": "1"}
+# What makes a page from a result, as the library uses it.
+_PAGE_OF = "slm_ocr_app.sources.library.page_of"
 # A reading process that does what a document asks, step by step.
 _COMMAND = (sys.executable, STANDIN_READING)
 
@@ -243,13 +244,6 @@ def test_nothing_of_a_document_deleted_while_it_is_checked_is_written_again(
     assert left == []
 
 
-def _appears(path: Path) -> None:
-    stops = time.monotonic() + 120
-    while not path.exists():
-        assert time.monotonic() < stops, path
-        time.sleep(0.02)
-
-
 @pytest.mark.parametrize("ended", ["finished", "stopped"])
 def test_what_the_checks_found_is_shown_where_it_cannot_be_kept(
     ended: str, tmp_path: Path
@@ -303,7 +297,7 @@ def test_a_reading_begun_while_the_old_result_is_checked_lends_it_nothing(
     folder, gate = tmp_path / "kept", tmp_path / "read-on"
     # Page 2 is laid out, and read once there is the file: both readings of the
     # document make the same result.
-    content = scripted(
+    asked = scripted(
         [
             {"open": True},
             *a_page(1),
@@ -318,7 +312,7 @@ def test_a_reading_begun_while_the_old_result_is_checked_lends_it_nothing(
     with standin_engine() as engine:
         gate.touch()
         with running(_engine(engine), command=_COMMAND, folder=folder) as app:
-            id_ = taken(app, content)
+            id_ = taken(app, asked)
             read(app, id_)
         for one in folder.glob("*/*/marks.json"):
             one.unlink()
@@ -327,7 +321,7 @@ def test_a_reading_begun_while_the_old_result_is_checked_lends_it_nothing(
         # The old result is held between its first page and its second, on the way
         # to being checked.
         started, let = threading.Event(), threading.Event()
-        real = library.page_of
+        real = content.page_of
 
         def held(*given: Any) -> Any:
             if not started.is_set():
@@ -335,7 +329,7 @@ def test_a_reading_begun_while_the_old_result_is_checked_lends_it_nothing(
                 let.wait(60)
             return real(*given)
 
-        monkeypatch.setattr(library, "page_of", held)
+        monkeypatch.setattr(_PAGE_OF, held)
         with running(_engine(engine), command=_COMMAND, folder=folder) as app:
             asking = threading.Thread(target=app.call, args=(f"/api/documents/{id_}",))
             asking.start()
@@ -366,7 +360,7 @@ def test_a_stop_before_anything_is_found_leaves_the_old_result_as_checked(
     tmp_path: Path,
 ) -> None:
     gate = tmp_path / "read-on"
-    content = scripted(
+    asked = scripted(
         [
             {"open": True},
             {"lay": 1, "parts": 1},
@@ -376,7 +370,7 @@ def test_a_stop_before_anything_is_found_leaves_the_old_result_as_checked(
         ]
     )
     with standin_engine() as engine, running(_engine(engine), command=_COMMAND) as app:
-        id_ = taken(app, content)
+        id_ = taken(app, asked)
         ended = read(app, id_)
         holds = taken(app, scripted([{"open": True}, {"gate": str(gate)}]))
         post(app, f"/api/documents/{id_}/read")
@@ -395,12 +389,12 @@ def test_the_list_does_not_wait_for_checks_that_are_at_work(
 ) -> None:
     folder = tmp_path / "kept"
     monkeypatch.setenv("TMPDIR", str(tmp_path))
-    content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+    asked = scripted([{"open": True}, *a_page(1), {"finish": True}])
     with (
         standin_engine() as engine,
         running(_engine(engine), command=_COMMAND, folder=folder) as app,
     ):
-        id_ = taken(app, content)
+        id_ = taken(app, asked)
         read(app, id_)
     for one in folder.glob("*/*/marks.json"):
         one.unlink()
@@ -424,22 +418,22 @@ def test_a_document_deleted_on_its_way_to_be_checked_is_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folder = tmp_path / "kept"
-    content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+    asked = scripted([{"open": True}, *a_page(1), {"finish": True}])
     with standin_engine() as engine:
         with running(_engine(engine), command=_COMMAND, folder=folder) as app:
-            id_ = taken(app, content)
+            id_ = taken(app, asked)
             read(app, id_)
         for one in folder.glob("*/*/marks.json"):
             one.unlink()
         started, let = threading.Event(), threading.Event()
-        real = library.page_of
+        real = content.page_of
 
         def held(*given: Any) -> Any:
             started.set()
             let.wait(60)
             return real(*given)
 
-        monkeypatch.setattr(library, "page_of", held)
+        monkeypatch.setattr(_PAGE_OF, held)
         answers: list[int] = []
         with running(_engine(engine), command=_COMMAND, folder=folder) as app:
             asking = threading.Thread(

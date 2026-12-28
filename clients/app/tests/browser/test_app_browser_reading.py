@@ -1152,6 +1152,19 @@ def test_both_views_follow_a_reading_and_the_marks_come_at_its_end(
     assert tab.errors == []
 
 
+_SCROLL_AT_REST = """() => new Promise((done) => {
+  const pane = document.querySelector('.texts');
+  let last = -1;
+  let same = 0;
+  const look = () => {
+    same = pane.scrollTop === last ? same + 1 : 0;
+    last = pane.scrollTop;
+    if (same > 20) done(); else requestAnimationFrame(look);
+  };
+  look();
+})"""
+
+
 def test_marks_arrive_without_moving_what_is_looked_at(
     open_tab: Open, tmp_path: Path
 ) -> None:
@@ -1165,6 +1178,8 @@ def test_marks_arrive_without_moving_what_is_looked_at(
         page.mouse.move(1000, 200)
         page.mouse.wheel(0, 500)
         page.wait_for_function("() => document.querySelector('.texts').scrollTop > 300")
+        # A wheel is followed by scrolling that is still under way.
+        page.evaluate(_SCROLL_AT_REST)
         top = """() => {
           const pane = document.querySelector('.texts').getBoundingClientRect().top;
           const found = [...document.querySelectorAll('.texts .part, .texts .folio')]

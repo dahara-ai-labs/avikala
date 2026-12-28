@@ -520,6 +520,11 @@ jobs:
         if: matrix.part == 'outside'
         run: just check-app
 
+      # axe-core, which the tests in a browser put into the page.
+      - name: Install what the tests in a browser need
+        if: matrix.part != 'outside'
+        run: npm --prefix clients/app ci --ignore-scripts --no-audit --no-fund
+
       - name: Name the weights cache after the revision and the checksums
         id: weights-key
         run: |
