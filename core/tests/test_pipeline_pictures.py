@@ -816,3 +816,25 @@ async def test_a_table_in_a_picture_that_is_not_sent_stays_a_table() -> None:
     assert types(parsed)[2] == ("table", ElementType.TABLE)
     assert engine.prompts == ["OCR:", "Table Recognition:"]
     assert parsed.report.pictures_not_read == 1
+
+
+async def test_print_in_the_part_a_picture_grew_by_is_not_called_unread() -> None:
+    # The picture grows down to hold the text box that sticks out of it, and so
+    # takes the word beside that box, which is in no region of its own.
+    taller: Box = (60, 450, 300, 650)
+    with Image.open(BytesIO(page(IN_PICTURE, LOWER_IN_PICTURE, taller))) as written:
+        image = written.copy()
+    ImageDraw.Draw(image).text(
+        (400, 624), "and more", font=ImageFont.load_default(22), fill="black"
+    )
+    data = BytesIO()
+    image.save(data, "PNG")
+
+    parsed = await parse(
+        data.getvalue(),
+        [("image", (30, 60, 570, 620)), ("text", taller)],
+        engine=Engine(PAGE_TEXT),
+    )
+
+    assert elements(parsed) == [("image", PAGE_TEXT)]
+    assert parsed.outcome is Outcome.SUCCEEDED
