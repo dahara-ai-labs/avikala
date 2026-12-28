@@ -269,7 +269,7 @@ Spends GPU: planned about 45 minutes, $0.79; ceiling $2.24. Runs only after the 
 - As 4.5, for `sglang-glm-ocr`.
 - Confirm SGLang's `/health` answers success only once the engine serves, as the client's readiness check expects. Its source says the port refuses connections while the model loads, `/health` answers 503 until warm-up ends, and, when idle, each `/health` runs a one-token generation; the wrapper's and the client's polling must not keep the container from scaling down. If any of that is wrong on the real engine, the pull request says what was used instead.
 - SGLang refuses a request whose prompt plus `max_tokens` passes the context length (C59): check that no fixture request was refused for it.
-- Move V27 to in place for SGLang; add to V9 that SGLang serves GLM-OCR, with PaddleOCR-VL-1.6 on both engines planned for milestone 10.
+- Move V27 to in place for SGLang; add to V9 that SGLang serves GLM-OCR, with PaddleOCR-VL-1.8 (in place of 1.6 since 2026-12-28) on both engines planned for milestone 10.
 
 **Accept when**
 - Every acceptance criterion of 4.5 holds for this engine: the smoke parses, the paper's report, the three cold-start files, the probe of the processor, the 401 without credentials, the container stopping within 120 s (so SGLang's health checks do not keep it up), the session's cost beside the plan's figure, and the links, with the rows this task names (V27 for SGLang, V9).

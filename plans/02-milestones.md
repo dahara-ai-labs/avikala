@@ -127,7 +127,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 
 **Goal.** The accuracy-versus-cost chart.
 
-**Scope.** Tier-1 recognisers on vLLM; GLM-OCR and PaddleOCR-VL-1.6 on SGLang as well; the six open-source toolkits on the same GPU; the four hosted services on the 500-page subset; our own document set. Tier 2 if budget remains.
+**Scope.** Tier-1 recognisers on vLLM; GLM-OCR and PaddleOCR-VL-1.8 (in place of 1.6 since 2026-12-28) on SGLang as well; the six open-source toolkits on the same GPU; the four hosted services on the 500-page subset; our own document set. Tier 2 if budget remains.
 
 **Exit evidence.** A published benchmark page where every figure links to its result file, configuration and command; provider terms re-read and recorded before publication.
 

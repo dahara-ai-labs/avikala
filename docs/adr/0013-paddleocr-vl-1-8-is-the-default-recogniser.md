@@ -1,6 +1,6 @@
 # PaddleOCR-VL-1.8 is the default recogniser
 
-**Proposed, for the owner.**
+**Accepted.** The owner chose PaddleOCR-VL-1.8 on 27 December 2026. On 28 December 2026 the owner agreed that it may be the real engine of the Modal target, and that it takes the place of PaddleOCR-VL-1.6 among the recognisers the project measures.
 
 Where a person names no **recogniser**, the project's is PaddleOCR-VL-1.8: `slm-ocr parse` and `slm-ocr setup` with no `--profile`, the app, and the real **engine** of the Modal **target**. Wherever an engine's address is given, its profile is still named, as before. **Layout detection** stays PP-DocLayoutV3.
 
@@ -24,4 +24,5 @@ The model's card declares Apache License, Version 2.0, and links to a licence fi
 - **Comparisons with the GLM-OCR SDK baseline stay on GLM-OCR**, so that only the pipeline differs ([ADR 0002](0002-own-pipeline-not-glm-ocr-sdk.md)).
 - **On a Mac** the local engine runs the publisher's own GGUF files, about 1.8 GB: a smaller download than GLM-OCR's 2.3 GB.
 - **The Modal target** offers both real engines, which amends choice C172 of the [milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md).
+- **It takes the place of PaddleOCR-VL-1.6** in the first tier of recognisers and as the second one served with SGLang (D12 and D14, deviations V8 and V9).
 - **The GPU runs of milestone 5** are planned again; which recogniser they measure is decided then.
