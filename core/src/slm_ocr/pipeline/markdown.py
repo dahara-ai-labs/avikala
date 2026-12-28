@@ -47,6 +47,9 @@ from itertools import accumulate
 from slm_ocr.pipeline._table_html import reduce_table_html
 from slm_ocr.pipeline.figure_lines import (
     END_OF_LETTERING,
+    FURNITURE_LETTERING_ELSEWHERE,
+    FURNITURE_NOT_READ,
+    FURNITURE_READING_FAILED,
     LETTERING_FOLLOWS,
     NOT_READ,
     READING_FAILED,
@@ -67,7 +70,7 @@ _FURNITURE_TYPES = frozenset(
 )
 
 # Pictures of a page's header or footer: a logo, but also a seal or a signature at
-# a page's foot. Each has a figure's line (#308).
+# a page's foot. Each has a line, and its lettering stays in the result (#308).
 _FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # What matters in text, in the order it has to be read in: a backslash escape
@@ -161,12 +164,15 @@ def write_markdown(elements: Iterable[Element]) -> Written:
     blocks: list[str] = []
     lookalikes = 0
     for element in sorted(elements, key=lambda element: element.reading_order):
-        if _is_left_out(element):
+        if element.layout_label in _FURNITURE_PICTURE_LABELS:
+            block = _furniture_picture(element)
+        elif is_furniture(element.type, element.layout_label):
             continue
-        block, changed = defused(_block(element))
-        lookalikes += changed
-        if _has_figure_line(element):
-            block = _figure(element, block)
+        else:
+            block, changed = defused(_block(element))
+            lookalikes += changed
+            if element.type is ElementType.FIGURE:
+                block = _figure(element, block)
         if block:
             blocks.append(block)
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
@@ -178,28 +184,10 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
     return to_markdown(element for element in elements if element.page == page)
 
 
-def _has_figure_line(element: Element) -> bool:
-    """Whether ``element`` is a figure in the Markdown, a picture of a header or
-    footer among them."""
-    return (
-        element.type is ElementType.FIGURE
-        or element.layout_label in _FURNITURE_PICTURE_LABELS
-    )
-
-
-def _is_left_out(element: Element) -> bool:
-    """Whether ``element`` is page furniture that has no place in the Markdown.
-    A picture of a header or footer keeps its place, as it may be a seal or a
-    signature at the foot of a page; the words of headers and footers do not."""
-    return element.layout_label not in _FURNITURE_PICTURE_LABELS and is_furniture(
-        element.type, element.layout_label
-    )
-
-
 def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     """Whether an element of this type and label is of the page's furniture, not
-    of its body. The Markdown leaves it out, unless it is the picture of a header
-    or footer."""
+    of its body. The Markdown leaves it out; of the picture of a header or footer
+    it keeps a line, without its words."""
     if layout_label == "aside_text":
         return True
     if element_type is ElementType.FOOTNOTE:
@@ -223,6 +211,17 @@ def _figure(element: Element, block: str) -> str:
             )
         )
     return figure_line(element, NOT_READ)
+
+
+def _furniture_picture(element: Element) -> str:
+    """What the picture of a header or footer ``element`` is in Markdown: a line,
+    as it may be a seal or a signature, and none of its words."""
+    if element.status is ElementStatus.FAILED:
+        line = figure_line(element, FURNITURE_READING_FAILED)
+        return f"{_block(element)}\n{line}"
+    lettered = (element.text or "").strip()
+    state = FURNITURE_LETTERING_ELSEWHERE if lettered else FURNITURE_NOT_READ
+    return figure_line(element, state)
 
 
 def _block(element: Element) -> str:

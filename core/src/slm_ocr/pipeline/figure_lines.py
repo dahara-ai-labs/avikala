@@ -4,7 +4,8 @@ A reader of the Markdown alone, a person or a program that passes it to a
 language model, would not know that a picture was there. So each figure has a
 line in its place in the reading order, which says that its content was not read.
 Where lettering was read in it, a line before the lettering says so and a line
-after it ends it.
+after it ends it. A picture of a page's header or footer has a line too, but its
+lettering stays out of the Markdown, as all of the furniture's words do.
 
 Every word of the lines is here, and the pattern that finds them is made of the
 same words. A line holds nothing of the document: its kind is the layout label's,
@@ -22,12 +23,30 @@ NOT_READ = "content not read"
 LETTERING_FOLLOWS = "content not read, the text that follows is its lettering"
 READING_FAILED = "content not read, reading it failed"
 END_OF_LETTERING = "end of its lettering"
+FURNITURE_NOT_READ = "content not read, in the header or footer"
+FURNITURE_LETTERING_ELSEWHERE = (
+    "content not read, in the header or footer, its lettering is in the result, "
+    "not here"
+)
+FURNITURE_READING_FAILED = (
+    "content not read, in the header or footer, reading it failed"
+)
 
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
 _OTHER_KIND = "Figure"
 _EVERY_KIND = "|".join((_OTHER_KIND, *_KINDS.values()))
-_STATES = "|".join((NOT_READ, LETTERING_FOLLOWS, READING_FAILED, END_OF_LETTERING))
+_STATES = "|".join(
+    (
+        NOT_READ,
+        LETTERING_FOLLOWS,
+        READING_FAILED,
+        END_OF_LETTERING,
+        FURNITURE_NOT_READ,
+        FURNITURE_LETTERING_ELSEWHERE,
+        FURNITURE_READING_FAILED,
+    )
+)
 
 # No backreference, which RE2 and the engines like it do not have.
 FIGURE_LINE = (

@@ -160,9 +160,12 @@ def test_page_furniture_is_elements_and_not_markdown() -> None:
         assert texts[label]
         assert str(texts[label]) not in result.markdown
     assert str(texts["vision_footnote"]) in result.markdown
-    # A picture of the header or footer keeps its place, its lettering marked.
+    # A picture of the header or footer keeps its place; its lettering is in
+    # the result and not in the Markdown.
     for label in pictures:
-        assert f"its lettering]\n\n{texts[label]}\n\n[" in result.markdown
+        assert texts[label]
+        assert str(texts[label]) not in result.markdown
+    assert result.markdown.count("in the header or footer") == len(pictures)
 
 
 def test_reading_order_runs_across_pages() -> None:

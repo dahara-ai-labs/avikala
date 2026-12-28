@@ -29,6 +29,9 @@ from pipeline_support import (
 from slm_ocr.pipeline.figure_lines import (
     END_OF_LETTERING,
     FIGURE_LINE,
+    FURNITURE_LETTERING_ELSEWHERE,
+    FURNITURE_NOT_READ,
+    FURNITURE_READING_FAILED,
     LETTERING_FOLLOWS,
     NOT_READ,
     READING_FAILED,
@@ -223,16 +226,24 @@ def furniture() -> list[Element]:
     ]
 
 
-def test_a_picture_of_a_header_or_footer_has_a_line_and_their_words_do_not() -> None:
+def test_a_picture_of_a_header_or_footer_has_a_line_and_none_of_its_words() -> None:
     assert to_markdown(furniture()).split("\n\n") == [
-        "[Figure p1-1 on page 1: content not read]",
-        "[Figure p1-3 on page 1: content not read, the text that follows is its "
-        "lettering]",
-        "APPROVED 2026",
-        "[Figure p1-3 on page 1: end of its lettering]",
+        "[Figure p1-1 on page 1: content not read, in the header or footer]",
+        "[Figure p1-3 on page 1: content not read, in the header or footer, its "
+        "lettering is in the result, not here]",
         "<!-- element p1-5 failed -->\n"
-        "[Figure p1-5 on page 1: content not read, reading it failed]\n",
+        "[Figure p1-5 on page 1: content not read, in the header or footer, "
+        "reading it failed]\n",
     ]
+
+
+def test_the_lettering_of_a_header_s_picture_is_no_look_alike_to_count() -> None:
+    logo = element(ElementType.PAGE_HEADER, _FORGED, label="header_image")
+
+    written = write_markdown([logo])
+
+    assert written.figure_line_lookalikes == 0
+    assert "Chart" not in written.markdown
 
 
 @pytest.mark.anyio
@@ -618,7 +629,15 @@ def test_the_pattern_needs_no_backreference() -> None:
 
 
 def test_the_pattern_finds_each_state_and_gives_its_parts() -> None:
-    for state in (NOT_READ, LETTERING_FOLLOWS, READING_FAILED, END_OF_LETTERING):
+    for state in (
+        NOT_READ,
+        LETTERING_FOLLOWS,
+        READING_FAILED,
+        END_OF_LETTERING,
+        FURNITURE_NOT_READ,
+        FURNITURE_LETTERING_ELSEWHERE,
+        FURNITURE_READING_FAILED,
+    ):
         found = _LINE.fullmatch(f"[Seal p12-3 on page 12: {state}]")
 
         assert found is not None, state

@@ -8,7 +8,7 @@
       "unit": "point"
     }
   ],
-  "markdown": "[Figure p1-2 on page 1: content not read, the text that follows is its lettering]\n\nExample Institute\n\n[Figure p1-2 on page 1: end of its lettering]\n\nA page is read by first finding its regions.\n\nNote: seconds are wall-clock time.\n\n[Figure p1-8 on page 1: content not read, the text that follows is its lettering]\n\nFunded by nobody\n\n[Figure p1-8 on page 1: end of its lettering]\n",
+  "markdown": "[Figure p1-2 on page 1: content not read, in the header or footer, its lettering is in the result, not here]\n\nA page is read by first finding its regions.\n\nNote: seconds are wall-clock time.\n\n[Figure p1-8 on page 1: content not read, in the header or footer, its lettering is in the result, not here]\n",
   "elements": [
     {
       "id": "p1-1",
