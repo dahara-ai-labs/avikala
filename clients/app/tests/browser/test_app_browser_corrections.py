@@ -6,10 +6,12 @@ import json
 import re
 import stat
 from collections.abc import Generator
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 from playwright.sync_api import Locator, Page, expect
 
 from browser.conftest import Open, Tab
@@ -625,15 +627,12 @@ def test_on_a_phone_what_is_typed_one_at_a_time_is_not_under_the_buttons(
         _in_sight(page, ".stage .edit", ".stage footer")
         # The cell takes the panel's colour while it is typed in, not the mark's.
         fills = page.evaluate(
-            """() => {
-          const cell = document.querySelector(".stage .edit").closest("td");
-          const other = cell.parentElement.nextElementSibling.children[1];
-          return [getComputedStyle(cell).backgroundColor,
-            getComputedStyle(cell.closest(".stage")).backgroundColor,
-            getComputedStyle(other).backgroundColor];
-        }"""
+            """() => [".stage .edit", ".one-sheet"].map((name) => {
+          const node = document.querySelector(name);
+          return getComputedStyle(node.closest("td") ?? node).backgroundColor;
+        })"""
         )
-        assert fills[0] in (fills[1], fills[2], "rgba(0, 0, 0, 0)"), fills
+        assert fills[0] == fills[1], fills
     _clean(tab)
 
 
@@ -651,4 +650,59 @@ def test_on_a_phone_what_was_changed_stays_in_sight_above_the_panel(
         expect(page.locator(".saving")).to_have_text("Saved")
         expect(page.locator(".dock .done")).to_contain_text(_KEPT)
         _in_sight(page, ".texts td[data-kind='corrected']", ".dock")
+    _clean(tab)
+
+
+def test_after_corrections_and_undos_the_result_is_untouched_and_the_file_is_valid(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    html = (
+        "<table><tr><th>Name</th><th>Paid</th></tr>"
+        "<tr><td>Rent</td><td>100</td></tr></table>"
+    )
+    elements = [
+        element(0, type="table", text=html, text_format="html"),
+        element(1, text="Rent for Mrach"),
+    ]
+    opened = files(tmp_path, plain_pages(1), elements)
+    before = opened[1].read_bytes()
+    kept = tmp_path / "kept"
+    tab = open_tab()
+    with running(opened=opened, folder=kept) as app:
+        page = _open(tab, app, "opened")
+        figure = page.locator(".part td").last
+        for read, now in [("100", "110"), ("110", "120")]:
+            figure.click()
+            page.keyboard.press("e")
+            expect(_field(page)).to_have_value(read)
+            _field(page).fill(now)
+            _field(page).press("Enter")
+            expect(figure.locator(".now")).to_have_text(now)
+        page.get_by_text("Rent for Mrach").click()
+        page.get_by_role("button", name="Change it").click()
+        _field(page).fill("Rent for March")
+        _field(page).press("Enter")
+        for key in ["u", "u", "Shift+U", "u", "Shift+U", "Shift+U"]:
+            page.keyboard.press(key)
+        expect(page.locator(".saving")).to_have_text("Saved")
+        for _ in range(100):
+            entries = _kept(app, "opened")
+            if [entry["now"] for entry in entries] == ["120", "Rent for March"]:
+                break
+            page.wait_for_timeout(50)
+        # Each holds what was read, not what stood there before the last change.
+        assert [(entry["read"], entry["now"]) for entry in entries] == [
+            ("100", "120"),
+            ("Rent for Mrach", "Rent for March"),
+        ]
+    assert opened[1].read_bytes() == before
+    (written,) = kept.rglob("corrections.json")
+    file = json.loads(written.read_text("utf-8"))
+    schema = json.loads(
+        resources.files("slm_ocr_app")
+        .joinpath("corrections.schema.json")
+        .read_text("utf-8")
+    )
+    validator: Any = Draft202012Validator(schema)
+    assert [error.message for error in validator.iter_errors(file)] == []
     _clean(tab)
