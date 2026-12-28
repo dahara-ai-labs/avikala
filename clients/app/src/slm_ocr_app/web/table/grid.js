@@ -136,6 +136,25 @@ export function figureColumns(table) {
 }
 
 /**
+ * The first column of a row whose cell starts in that row, or the one after the
+ * last where cells from above fill it.
+ *
+ * @param {Table} table
+ * @param {number} row
+ */
+export function entered(table, row) {
+  const above = new Set();
+  for (const cell of table.cells) {
+    if (cell.row >= row || cell.row + (cell.row_span ?? 1) <= row) continue;
+    for (let across = 0; across < (cell.column_span ?? 1); across += 1)
+      above.add(cell.column + across);
+  }
+  let column = 1;
+  while (column <= table.columns && above.has(column)) column += 1;
+  return column;
+}
+
+/**
  * The cell that covers a place, whether or not it starts there.
  *
  * @param {Row[]} rows
@@ -188,4 +207,46 @@ export function move(rows, from, key, whole = false) {
   // To the left and to the end, a cell that covers several is entered at its start.
   const start = key === "ArrowLeft" || key === "End";
   return { row: down, column: start ? found.column : across };
+}
+
+/**
+ * The headings and the rows from `from` to `to` of a table, each with what stands
+ * in it: a cell that begins above and reaches into them begins at their first.
+ *
+ * @param {Row[]} rows All of them, from 1.
+ * @param {number} headings
+ * @param {{ from: number, to: number }} window
+ * @returns {Row[]}
+ */
+export function windowed(rows, headings, { from, to }) {
+  const shown = rows.filter(
+    (row) => row.number <= headings || (row.number >= from && row.number <= to),
+  );
+  const numbers = new Set(shown.map((row) => row.number));
+  return shown.map((row) => {
+    const places = [...row.places];
+    if (row.number === from) {
+      for (const above of rows.slice(0, from - 1)) {
+        if (numbers.has(above.number)) continue;
+        for (const place of above.places) {
+          if (place.row + place.rowSpan > from)
+            places.push({
+              ...place,
+              row: from,
+              rowSpan: place.row + place.rowSpan - from,
+            });
+        }
+      }
+      places.sort((a, b) => a.column - b.column);
+    }
+    return {
+      ...row,
+      places: places.map((place) => {
+        let rowSpan = 0;
+        while (rowSpan < place.rowSpan && numbers.has(place.row + rowSpan))
+          rowSpan += 1;
+        return rowSpan === place.rowSpan ? place : { ...place, rowSpan };
+      }),
+    };
+  });
 }

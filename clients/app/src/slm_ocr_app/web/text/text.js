@@ -5,6 +5,7 @@ import { figureView } from "../figure/figure.js";
 import { kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
+import { kindOf, places, WORDS, worst } from "../marks/model.js";
 import { icon, sign } from "../signs.js";
 import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -110,12 +111,79 @@ function runs(block, spent) {
   return { made: made.length === 1 ? made[0] : made, left };
 }
 
+/** @typedef {import("../marks/model.js").Mark} Mark */
+/** @typedef {import("../types.js").Finding} Finding */
+
 /**
  * @typedef {object} Drawing What the blocks of one element are drawn with.
  * @property {Element} element
  * @property {Budget} spent
+ * @property {Mark[]} marks Those of the element.
+ * @property {(finding: Finding) => void} open A mark's name is pressed.
+ * @property {string | null} current The mark that is at hand, by its ID.
  * @property {(block: number) => import("../table/table.js").Choosing} table
  */
+
+// More names than this at one place are only counted; all are listed.
+const MOST_NAMED = 5;
+
+/**
+ * The names of the marks that stand at one place, each a sign and a word; the one at
+ * hand is always among them.
+ *
+ * @param {Mark[]} marks
+ * @param {Drawing} drawing
+ */
+function markNames(marks, { open, current }) {
+  if (!marks.length) return nothing;
+  const shown = marks.slice(0, MOST_NAMED);
+  const held = marks.slice(MOST_NAMED).find((one) => one.finding.id === current);
+  if (held) shown[MOST_NAMED - 1] = held;
+  return html`<div class="mark-names">${shown.map(({ finding }) => {
+    const kind = kindOf(finding);
+    return html`<p class="mark-name" data-kind=${kind}
+      aria-current=${finding.id === current ? "true" : nothing}
+      @click=${(/** @type {Event} */ event) => {
+        event.stopPropagation();
+        open(finding);
+      }}>${sign(kind)}<strong>${WORDS[kind]}</strong></p>`;
+  })}${
+    marks.length > shown.length
+      ? html`<p class="cut-note">${told(marks.length - shown.length)} more here.</p>`
+      : nothing
+  }</div>`;
+}
+
+/**
+ * What a table of a block is told of the marks on its cells and rows.
+ *
+ * @param {Mark[]} marks
+ * @param {number} block
+ * @returns {import("../table/table.js").Marked}
+ */
+export function tableMarks(marks, block) {
+  /** @type {import("../table/table.js").Marked} */
+  const found = { cells: [], rows: [] };
+  for (const { finding, target } of marks) {
+    if (target.block !== block) continue;
+    if (target.level !== "cell" && target.level !== "row") continue;
+    const kind = kindOf(finding);
+    const rows = finding.rows ?? [];
+    for (const row of rows.length ? rows : [/** @type {number} */ (target.row)]) {
+      if (target.level === "cell") {
+        for (const column of finding.columns ?? [])
+          found.cells.push({ row, column, kind });
+      }
+      if (rows.length)
+        found.rows.push({
+          row,
+          kind,
+          gap: Boolean(finding.missing_above) && row === Math.min(...rows),
+        });
+    }
+  }
+  return found;
+}
 
 /** @param {Block} block @param {number} number Of the block, from 1.
  * @param {Drawing} drawing */
@@ -159,26 +227,60 @@ function drawBlock(block, number, { element, spent, table }) {
 }
 
 /** The blocks of an element, each in its own place, numbered from 1.
- * @param {Drawing} drawing */
-function blocks(drawing) {
+ * @param {Drawing} drawing
+ * @param {number} [only] One of them alone. */
+function blocks(drawing, only) {
   const all = drawing.element.blocks;
-  const made = (/** @type {Block} */ block, /** @type {number} */ at) =>
-    html`<div class="block" data-block=${at + 1}>${drawBlock(block, at + 1, drawing)}</div>`;
-  if (all.length === 1) return made(all[0], 0);
-  const drawn = all.slice(0, LIMITS.blocks).map(made);
+  /** @type {Map<number, Mark[]>} */
+  const own = new Map();
+  for (const mark of drawing.marks) {
+    const { level, block } = mark.target;
+    if (level !== "block" || block === undefined) continue;
+    const found = own.get(block);
+    if (found) found.push(mark);
+    else own.set(block, [mark]);
+  }
+  // A block with no mark of its own takes no node for one (C321).
+  const made = (/** @type {Block} */ block, /** @type {number} */ number) => {
+    const marks = own.get(number);
+    return marks
+      ? html`<div class="block" data-block=${number} tabindex="-1">${markNames(marks, drawing)}${drawBlock(block, number, drawing)}</div>`
+      : html`<div class="block" data-block=${number}>${drawBlock(block, number, drawing)}</div>`;
+  };
+  if (only !== undefined) return made(all[only - 1], only);
+  if (all.length === 1) return made(all[0], 1);
+  const drawn = all.slice(0, LIMITS.blocks).map((block, at) => made(block, at + 1));
   return all.length > LIMITS.blocks
     ? [drawn, cutNote(all.length - LIMITS.blocks, "blocks are")]
     : drawn;
 }
 
 /**
- * What an element holds.
+ * What an element holds, under the names of the marks on the whole of it.
  *
  * @param {Drawing} drawing
  * @param {number} page
  * @param {boolean} pictured Whether the page's picture can be shown.
+ * @param {number} [only] One of its blocks alone.
  */
-function content(drawing, page, pictured) {
+export function content(drawing, page, pictured, only) {
+  // A part that was not read says so itself, in its own words.
+  const whole = drawing.marks.filter(
+    (mark) =>
+      mark.target.level === "part" &&
+      !(drawing.element.status === "failed" && kindOf(mark.finding) === "failed"),
+  );
+  const said = held(drawing, page, pictured, only);
+  return whole.length ? [markNames(whole, drawing), said] : said;
+}
+
+/**
+ * @param {Drawing} drawing
+ * @param {number} page
+ * @param {boolean} pictured
+ * @param {number} [only]
+ */
+function held(drawing, page, pictured, only) {
   const { element } = drawing;
   const figure = element.type === "figure" ? figureView(element, page, pictured) : null;
   /** @param {unknown} said */
@@ -194,11 +296,11 @@ function content(drawing, page, pictured) {
     );
   }
   // A figure's picture and what was not read of it, then its lettering.
-  if (figure) return [figure, blocks(drawing)];
+  if (figure) return [figure, blocks(drawing, only)];
   if (element.blocks.length === 0) {
     return html`<p class="nothing">${icon("minus")} Nothing to read here</p>`;
   }
-  return blocks(drawing);
+  return blocks(drawing, only);
 }
 
 // A list item that starts with a mark of its own needs no bullet.
@@ -217,13 +319,17 @@ function bulleted(element) {
  * @property {(at: number) => boolean} chosen
  * @property {(at: number) => boolean} hovered
  * @property {number | null} stop The part that Tab reaches, if on this page.
- * @property {(at: number) => void} choose
+ * @property {(at: number, from?: "key") => void} choose
  * @property {(at: number | null) => void} hover
  * @property {(at: number) => Cell | null} cell The chosen cell of a part.
  * @property {(at: number, cell: Cell, from: "click" | "key") => void} chooseCell
  * @property {(at: number) => void} enter Into the part's first table.
  * @property {(at: number) => void} leave Back from a cell to its part.
  * @property {boolean} pictured Whether the page's picture can be shown.
+ * @property {(at: number) => Mark[]} marks What the checks say of a part.
+ * @property {Mark[]} pageMarks What they say of the page, or of what is not on it.
+ * @property {string | null} current The mark at hand, by its ID.
+ * @property {(finding: Finding) => void} open A mark is pressed.
  * @property {boolean} away Whether the app is not answering.
  */
 
@@ -240,6 +346,13 @@ function bulleted(element) {
 function part(page, at, element, choosing, spent) {
   const type = kindOfType(element);
   const failed = element.status === "failed";
+  const marks = choosing.marks(at);
+  const found = marks.map((mark) => mark.finding);
+  const kind = failed ? "failed" : worst(found);
+  const words = [
+    ...new Set(places(found).map((one) => WORDS[kindOf(one)].toLowerCase())),
+  ];
+  if (failed && !words.includes("not read")) words.unshift("not read");
   const classes = [
     "part",
     type,
@@ -252,7 +365,11 @@ function part(page, at, element, choosing, spent) {
   const drawing = {
     element,
     spent,
+    marks,
+    current: choosing.current,
+    open: choosing.open,
     table: (block) => ({
+      marks: tableMarks(marks, block),
       cell: cell?.block === block ? { row: cell.row, column: cell.column } : null,
       // Every table of the part that Tab reaches has a stop of its own: the
       // arrows do not leave a table.
@@ -262,9 +379,9 @@ function part(page, at, element, choosing, spent) {
     }),
   };
   return html`<div class=${classes} role="group" tabindex=${choosing.stop === at ? "0" : "-1"}
-    aria-label=${`${nameOf(element)}, page ${page}${failed ? ", not read" : ""}`}
+    aria-label=${[`${nameOf(element)}, page ${page}`, ...words].join(", ")}
     aria-current=${choosing.chosen(at) ? "true" : nothing}
-    data-page=${page} data-at=${at} data-kind=${failed ? "failed" : nothing}
+    data-page=${page} data-at=${at} data-kind=${kind ?? nothing}
     @click=${() => choosing.choose(at)}
     @keydown=${(/** @type {KeyboardEvent} */ event) => {
       // Not what a cell or a frame inside the part is pressed with, nor what the
@@ -277,10 +394,35 @@ function part(page, at, element, choosing, spent) {
       if (!into && event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       if (into) choosing.enter(at);
-      else choosing.choose(at);
+      else choosing.choose(at, "key");
     }}
     @pointerenter=${() => choosing.hover(at)}
     @pointerleave=${() => choosing.hover(null)}>${content(drawing, page, choosing.pictured)}</div>`;
+}
+
+/** The marks on no part of the page, each as a button: the page as a whole, and
+ * what names a part that is not there. @param {Choosing} choosing */
+function pageNames({ pageMarks, current, open }) {
+  if (!pageMarks.length) return nothing;
+  const shown = pageMarks.slice(0, MOST_NAMED).map((mark, at) => ({ mark, at }));
+  const held = pageMarks.findIndex((one) => one.finding.id === current);
+  if (held >= MOST_NAMED) shown[MOST_NAMED - 1] = { mark: pageMarks[held], at: held };
+  const more = pageMarks.length - shown.length;
+  return html`<div class="page-marks">
+    ${shown.map(({ mark: { finding } }) => {
+      const kind = kindOf(finding);
+      return html`<button class="mark-name" type="button" data-kind=${kind}
+        aria-current=${finding.id === current ? "true" : nothing}
+        @click=${() => open(finding)}>${sign(kind)}<strong>${WORDS[kind]}</strong>
+        <span dir="auto">${marked(cutText(finding.reason, 120).text)}</span></button>`;
+    })}
+    ${
+      more
+        ? html`<p class="cut-note">${told(more)} more on this page are listed under what
+          was found.</p>`
+        : nothing
+    }
+  </div>`;
 }
 
 /**
@@ -292,11 +434,11 @@ function part(page, at, element, choosing, spent) {
  * @param {Choosing} choosing
  */
 export function pageText(number, total, data, choosing) {
-  const unread = data?.elements.filter((element) => element.status === "failed").length;
-  const unreadWords = unread ? `${unread} not read` : "";
+  const count = places(data?.findings ?? []).length;
+  const look = count ? `${told(count)} to look at` : "";
   const folio = html`<h2 class="folio">
     <strong><span class="away">Page </span>${number}</strong>
-    <span class="quiet">${total > 1 ? `of ${total}${unreadWords ? ", " : ""}` : ""}${unreadWords}</span>
+    <span class="quiet">${total > 1 ? `of ${total}${look ? ", " : ""}` : ""}${look}</span>
   </h2>`;
   if (!data) {
     return html`${folio}
@@ -310,6 +452,7 @@ export function pageText(number, total, data, choosing) {
   const whole = data.elements.some((element) => element.whole_page);
   const spent = budget();
   return html`${folio}
+    ${pageNames(choosing)}
     ${
       data.elements.length === 0
         ? html`<p class="nothing">${icon("minus")} Nothing was found on this page: no

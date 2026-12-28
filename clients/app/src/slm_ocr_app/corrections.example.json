@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0.0",
+  "document": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "result": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "revision": 3,
+  "corrections": [
+    {
+      "place": {"element": "p1-3", "block": 1, "row": 4, "column": 3},
+      "read": "964.50",
+      "now": "874.50",
+      "at": "2027-01-05T10:12:00Z"
+    },
+    {
+      "place": {"element": "p1-4", "block": 1},
+      "read": "",
+      "now": "Paid by transfer within 30 days.",
+      "at": "2027-01-05T10:12:20Z"
+    },
+    {
+      "row_added": {"id": "a1", "element": "p1-3", "block": 1, "before": 4},
+      "now": ["12 March", "Ink", "18.20"],
+      "at": "2027-01-05T10:12:40Z"
+    },
+    {"finding": "reading-9f2c6b1e0d4a7c33", "looked_at": true, "at": "2027-01-05T10:13:10Z"}
+  ]
+}

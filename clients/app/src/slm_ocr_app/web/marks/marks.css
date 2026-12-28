@@ -1,0 +1,645 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another element or state. */
+
+/* The marks (DESIGN.md): on the page an outline with a shape of its own, in the text
+   a full field with a sign and a word, above both views the switch and what was
+   found, and the list of it over the text. */
+
+kbd {
+  font: 600 0.75rem / 1 var(--sans);
+  min-width: 18px;
+  padding: 3px 5px;
+  text-align: center;
+  border: 1px solid color-mix(in srgb, currentcolor 55%, transparent);
+}
+
+/* --- Above both views --- */
+
+.switch.views {
+  display: flex;
+  flex: none;
+  gap: 20px;
+
+  a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
+}
+
+.switch.views a,
+.switch.tabs a {
+  color: var(--ink-2);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.switch.views a:hover,
+.switch.tabs a:hover {
+  color: var(--ink);
+}
+
+.switch.tabs a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+.switch.views a[aria-current],
+.switch.tabs a[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -3px 0 0 var(--ink);
+}
+
+.masthead .status {
+  gap: 9px;
+  padding: 0 10px;
+  font-weight: 600;
+
+  svg.icon:last-child {
+    width: 12px;
+    height: 12px;
+  }
+
+  .short {
+    display: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &[aria-expanded="true"] {
+    background: var(--hover);
+  }
+}
+
+.narrow-only {
+  display: none;
+}
+
+/* --- On the page --- */
+
+.boxes {
+  g[data-kind="doubtful"] .halo {
+    stroke-width: 5;
+  }
+
+  g[data-kind="doubtful"] .edge {
+    stroke-width: 2.5;
+    stroke-dasharray: 9 5;
+  }
+
+  /* Two lines: a wide one with a white one along its middle. */
+  g[data-kind="does_not_add_up"] .halo {
+    stroke-width: 9;
+  }
+
+  g[data-kind="does_not_add_up"] .edge {
+    stroke-width: 5.5;
+  }
+
+  g[data-kind="does_not_add_up"] .core {
+    fill: transparent;
+    stroke: #fff;
+    stroke-width: 1.6;
+  }
+
+  g[data-kind="could_not_be_judged"] .halo {
+    stroke-width: 4;
+  }
+
+  g[data-kind="could_not_be_judged"] .edge {
+    stroke-width: 2;
+    stroke-dasharray: 1.5 4.5;
+    stroke-linecap: round;
+  }
+
+  g.chosen[data-kind="does_not_add_up"] .halo {
+    stroke-width: 10;
+  }
+
+  g.chosen[data-kind="does_not_add_up"] .edge {
+    stroke-width: 7;
+  }
+
+  g.chosen[data-kind="does_not_add_up"] .core {
+    stroke-width: 2.4;
+  }
+}
+
+/* The page's picture is never dark, so what stands on it takes the light colours. */
+.pin[data-kind] {
+  --failed: var(--page-failed);
+  --doubtful: var(--page-doubtful);
+  --sums: var(--page-sums);
+  --unjudged: var(--page-unjudged);
+  --kind: var(--page-kind);
+}
+
+/* --- In the text --- */
+
+.mark-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.mark-names + * {
+  margin-top: 6px;
+}
+
+.mark-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px;
+  border: 0;
+  background: var(--field);
+  color: var(--on-field);
+  font-size: var(--text-s);
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  cursor: pointer;
+
+  &[data-kind] .sign {
+    --kind: var(--on-field);
+    --knock: var(--field);
+
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+  }
+
+  &[aria-current="true"] {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+.page-marks {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 0 12px 14px;
+
+  .mark-name {
+    font: inherit;
+    font-size: var(--text-m);
+    text-align: start;
+    padding: 8px 12px;
+
+    strong {
+      white-space: nowrap;
+    }
+
+    span:last-child {
+      font-weight: 500;
+    }
+  }
+}
+
+.block:focus {
+  outline: 0;
+}
+
+.block:focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* A row that a mark names is tinted; the cell it names is filled. */
+.read table.grid tr[data-kind] > th,
+.read table.grid tr[data-kind] > td,
+.read .frame.pinned table.grid tr[data-kind] > .first {
+  background: color-mix(in srgb, var(--kind) var(--tint), var(--panel));
+}
+
+.read table.grid tr > th[data-kind],
+.read table.grid tr > td[data-kind],
+.read .frame.pinned table.grid tr > .first[data-kind] {
+  background: var(--field);
+  color: var(--on-field);
+  font-weight: 600;
+  --knock: var(--field);
+}
+
+.read table.grid {
+  th:has(.sign),
+  td:has(.sign) {
+    white-space: nowrap;
+  }
+
+  th,
+  td {
+    .sign {
+      vertical-align: -3px;
+      margin-inline-end: 6px;
+
+      svg {
+        width: 15px;
+        height: 15px;
+      }
+    }
+  }
+
+  th[data-kind] .sign,
+  td[data-kind] .sign {
+    --kind: var(--on-field);
+  }
+
+  /* A row may be missing above it. */
+  tr.gap > * {
+    border-top: 2px dashed var(--kind);
+  }
+
+  .current[data-kind] {
+    box-shadow:
+      inset 0 0 0 2px var(--panel),
+      0 0 0 2px var(--selected);
+  }
+}
+
+/* A table whose cell or row is chosen shows that, and not the whole of it. */
+.read .part.table.chosen:has([aria-current="true"]),
+.read .part.table.hover:has([aria-current="true"]) {
+  background: none;
+  box-shadow: none;
+}
+
+.read
+  .part.table:has([aria-current="true"])
+  .frame.pinned
+  table.grid
+  tr:not(.current-row)
+  > .first {
+  background: var(--panel);
+}
+
+/* --- The panel below the text --- */
+
+.dock {
+  .walk {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+
+    .quiet {
+      width: auto;
+      padding: 0;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .head .where {
+    order: 5;
+    width: 100%;
+    padding-top: 6px;
+    overflow-wrap: anywhere;
+  }
+
+  .head h2.counted + .walk,
+  .head h2 + .walk {
+    align-self: center;
+  }
+
+  .figures {
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .note {
+    margin-top: 8px;
+    font-size: var(--text-m);
+  }
+}
+
+@media (max-width: 899px) {
+  .masthead .keys-button,
+  .wide-only {
+    display: none;
+  }
+
+  .narrow-only {
+    display: block;
+  }
+
+  .switch.views {
+    display: none;
+  }
+
+  .masthead .status {
+    padding: 0 6px;
+
+    .long {
+      display: none;
+    }
+
+    .short {
+      display: inline;
+    }
+  }
+
+  .dock {
+    kbd {
+      display: none;
+    }
+
+    .walk {
+      gap: 6px;
+
+      .button.icon {
+        width: 42px;
+      }
+    }
+
+    .head .where {
+      width: 100%;
+    }
+
+    /* A long name wraps beside the buttons, so that the panel stays low. */
+    .head .sign + h2 {
+      flex: 1 1 8ch;
+      min-width: 8ch;
+    }
+  }
+}
+
+/* --- What was found --- */
+
+.found-panel {
+  grid-row: -2 / -1;
+  grid-column: 1;
+  justify-self: end;
+  z-index: 6;
+  width: min(460px, 100%);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 26px 32px;
+  background: var(--raised);
+  border-left: 2px solid var(--ink);
+  box-shadow: var(--lift);
+  --knock: var(--raised);
+
+  h2 {
+    font: var(--head-m) / 1.04 var(--display);
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  h2.counted {
+    font: 600 1.75rem / 1.15 var(--sans);
+    letter-spacing: -0.02em;
+  }
+
+  h3 {
+    font: var(--head-s) / 1.15 var(--display);
+    letter-spacing: -0.012em;
+    margin: 26px 0 8px;
+  }
+
+  & > p {
+    margin-top: 10px;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  .unchecked {
+    margin-top: 16px;
+    border-block: 2px solid var(--ink);
+    padding-block: 4px 12px;
+
+    h3 {
+      margin-top: 8px;
+    }
+  }
+
+  .unchecked li,
+  .checks li {
+    display: flex;
+    gap: 11px;
+    padding: 4px 0;
+
+    svg.icon {
+      margin-top: 3px;
+    }
+  }
+
+  .first-pages ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    .button {
+      min-height: 32px;
+      padding: 0 10px;
+      border-color: var(--line-strong);
+      font-weight: 600;
+    }
+
+    .quiet {
+      font-weight: 400;
+    }
+  }
+
+  .kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 22px;
+
+    .button {
+      min-height: 32px;
+      padding: 0 10px;
+      font-weight: 500;
+      border-color: var(--line);
+    }
+
+    .button[aria-pressed="true"] {
+      border-color: var(--ink);
+      background: var(--hover);
+      font-weight: 600;
+    }
+  }
+
+  .more-places {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 12px;
+  }
+
+  .narrow-only {
+    margin-top: 16px;
+  }
+}
+
+.overhead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.found-item {
+  display: flex;
+  gap: 12px;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 9px 12px;
+  text-align: start;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    background: var(--hover);
+  }
+
+  &[aria-current="true"] {
+    background: var(--hover);
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+
+  .sign {
+    margin-top: 2px;
+  }
+
+  & > span:last-child {
+    min-width: 0;
+  }
+
+  strong {
+    font-weight: 600;
+  }
+}
+
+.toggle {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 24px;
+  margin-top: 8px;
+
+  input {
+    accent-color: var(--ink);
+    flex: none;
+    margin: 0;
+    width: 17px;
+    height: 17px;
+  }
+}
+
+.small {
+  font-size: var(--text-s);
+}
+
+@media (max-width: 899px) {
+  .found-panel {
+    width: 100%;
+    padding-inline: 16px;
+    border-left: 0;
+  }
+}
+
+/* --- The keys --- */
+
+.keys {
+  width: 440px;
+  max-width: calc(100vw - 24px);
+  border: 2px solid var(--ink);
+  padding: 18px 24px 24px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--lift);
+  --knock: var(--raised);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.42);
+  }
+
+  h2 {
+    font: var(--head-m) / 1.04 var(--display);
+    letter-spacing: -0.022em;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  li span:last-child {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .toggle {
+    margin-top: 16px;
+    font-weight: 600;
+  }
+
+  p {
+    margin-top: 6px;
+  }
+}
+
+@media (forced-colors: active) {
+  .mark-name,
+  .read table.grid th[data-kind],
+  .read table.grid td[data-kind] {
+    outline: 2px solid;
+    outline-offset: -2px;
+  }
+}
+
+/* Beside a mark, the way to what could not be judged: in "One at a time" only where
+   its list, which has the same, is not shown. */
+.stage .toggle.narrow-only {
+  display: none;
+}
+
+.stage .toggle,
+.dock .toggle {
+  align-items: flex-start;
+  margin-top: 10px;
+
+  input {
+    flex: none;
+    margin-top: 3px;
+  }
+}
+
+@media (max-width: 899px) {
+  .stage .toggle.narrow-only {
+    display: flex;
+  }
+}
+
+/* The cell that says what a row is where cells from above fill it. */
+.read table.grid td.row-note {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* An entry of the list that is out of sight keeps about the height it has. */
+.found-panel li.undrawn {
+  height: 92px;
+}

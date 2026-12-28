@@ -45,7 +45,7 @@ def test_the_samples_are_listed(app: Running) -> None:
             "could_not_be_judged": 1,
         },
         "checks": [
-            {"id": "reading", "name": "Every part was read", "state": "done"},
+            {"id": "reading", "name": "Every part found was read", "state": "done"},
             {
                 "id": "tables",
                 "name": "Shape and stated totals of tables",
