@@ -320,6 +320,30 @@ def test_a_recogniser_that_is_set_up_is_named_when_the_defaults_is_not(
     assert "what is set up here" not in err
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_a_folder_that_cannot_be_read_names_nothing_and_ends_nothing(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    default = engine.DEFAULT_PROFILE
+    pins = local.pins
+    absent = replace(pins.recognisers[default], directory="Absent-GGUF")
+    updated = replace(
+        local,
+        pins=replace(pins, recognisers={**pins.recognisers, default: absent}),
+    )
+    closed = local.directory / pins.recognisers["glm-ocr"].directory
+    closed.chmod(0)
+
+    try:
+        code, out, err = run(updated, capsys, str(document))
+    finally:
+        closed.chmod(0o700)
+
+    assert (code, out) == (1, "")
+    assert_no_engine(err, "Run `slm-ocr setup`")
+    assert "what is set up here" not in err
+
+
 def test_on_a_machine_with_no_local_engine_an_address_is_asked_for(
     local: Local, document: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

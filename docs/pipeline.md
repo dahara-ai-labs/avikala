@@ -49,7 +49,7 @@ If the shell then does not find `slm-ocr`, run `uv tool update-shell` and open a
 
 The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
 
-With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it, and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that block is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)).
+With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it, and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/slm-ocr-pipeline/issues/242)).
 
 **Updating from a version that read with GLM-OCR:** run `slm-ocr setup` again, which fetches the new default. To keep GLM-OCR, whose files stay where they are, give `--profile glm-ocr` or set `SLM_OCR_PROFILE=glm-ocr`.
 

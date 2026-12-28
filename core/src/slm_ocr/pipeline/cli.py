@@ -25,6 +25,7 @@ import re
 import stat
 import sys
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
@@ -512,15 +513,15 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
 def _set_up_instead(local: Local, default: str) -> str:
     """What to say where the files of ``default`` are not there and another
     recogniser's are, as after an update from a version with another default."""
-    others = [
-        name
-        for name in local.pins.recognisers
-        if name != default
-        and all(
-            path.is_file() and path.stat().st_size == pinned.size
-            for pinned, path in local.installed(name)
-        )
-    ]
+    others: list[str] = []
+    for name in local.pins.recognisers:
+        # A folder that cannot be read says nothing of what is in it.
+        with suppress(OSError):
+            if name != default and all(
+                path.is_file() and path.stat().st_size == pinned.size
+                for pinned, path in local.installed(name)
+            ):
+                others.append(name)
     if not others:
         return ""
     named = " or ".join(f"--profile {name}" for name in others)

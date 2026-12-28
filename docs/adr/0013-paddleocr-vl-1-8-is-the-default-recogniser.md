@@ -28,7 +28,7 @@ The model's card declares Apache License, Version 2.0, and links to a licence fi
 - **Table headings are not marked.** OTSL has no header cells, so a table from this recogniser marks no heading; the GLM-OCR output committed to the repository marks none either.
 - **The simulator stays on the GLM-OCR profile.** It echoes the request, and an echo is no table in OTSL.
 - **Comparisons with the GLM-OCR SDK baseline stay on GLM-OCR**, so that only the pipeline differs ([ADR 0002](0002-own-pipeline-not-glm-ocr-sdk.md)).
-- **On a Mac** the local engine runs the publisher's own GGUF files, about 1.8 GB: a smaller download than GLM-OCR's 2.3 GB.
+- **On a Mac** the local engine runs the publisher's own GGUF files, about 1.8 GB: a smaller download than GLM-OCR's 2.3 GB. This changes two choices of the [milestone 4 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-04-inference-on-modal.md): C64, so that a publisher's own conversion is used where `ggml-org` has none, and C65, so that the local engine runs a third profile.
 - **The Modal target** offers both real engines, which amends choice C172 of the [milestone 6 breakdown](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-06-modal-target.md).
 - **It takes the place of PaddleOCR-VL-1.6** in the first tier of recognisers and as the second one served with SGLang (D12 and D14, deviations V8 and V9).
 - **The GPU runs of milestone 5** are planned again; which recogniser they measure is decided then.
