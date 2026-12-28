@@ -193,7 +193,8 @@ def test_nothing_in_a_formula_paints_outside_its_box(
         )
         page.wait_for_timeout(200)
 
-        assert [other.screenshot() for other in others] == before
+        after = [other.screenshot() for other in others]
+        assert not any(_differ(*pair) for pair in zip(after, before, strict=True))
 
 
 def test_a_line_over_or_under_is_drawn_once(open_tab: Open, tmp_path: Path) -> None:
