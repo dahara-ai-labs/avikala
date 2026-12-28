@@ -54,7 +54,7 @@ import httpx
 
 from slm_ocr.engine import EngineClient, Timeouts
 from slm_ocr.pipeline import layout_onnx, models
-from slm_ocr.pipeline.assembly import ReadPage, ReadRegion, assemble, element_id
+from slm_ocr.pipeline.assembly import ReadPage, ReadRegion, assembled, element_id
 from slm_ocr.pipeline.config import PipelineConfig, Shape
 from slm_ocr.pipeline.documents import (
     Document,
@@ -276,6 +276,8 @@ class _Tally:
     triage: dict[int, PageSignals] = field(default_factory=dict[int, PageSignals])
     """By page."""
 
+    figure_line_lookalikes: int = 0
+
     @contextmanager
     def timing(self, stage: str) -> Generator[None]:
         """Add the time the block takes to ``stage``."""
@@ -450,7 +452,8 @@ class Pipeline:
                 raise
             return self._failed(tally, error.code, str(error))
         with tally.timing("assemble"):
-            result = assemble(pages, self._config.layout.label_mappings)
+            result, written = assembled(pages, self._config.layout.label_mappings)
+        tally.figure_line_lookalikes = written.figure_line_lookalikes
         failed = [
             element.error for element in result.elements if element.error is not None
         ]
@@ -518,6 +521,7 @@ class Pipeline:
             pictures_not_read_with_print=tally.unread_pictures_with_print,
             pictures_read_empty=tally.empty_pictures,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
+            figure_line_lookalikes=tally.figure_line_lookalikes,
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
         )
 

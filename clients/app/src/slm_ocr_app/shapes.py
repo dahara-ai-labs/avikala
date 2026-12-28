@@ -285,6 +285,8 @@ class Finding(Shape):
     reason: str
     found: str | None = None
     expected: str | None = None
+    missing_above: Literal[True] | None = None
+    """A row may be missing above the first of ``rows``."""
 
 
 class Page(Shape):
@@ -349,3 +351,19 @@ class CorrectionsFile(Shape):
     result: Hash
     revision: Count
     corrections: list[Correction | RowAdded | LookedAt]
+
+
+class Saved(Shape):
+    """What answers a ``PUT`` of corrections that were kept."""
+
+    revision: Count
+    """Of the file as it is now; the next ``PUT`` carries it."""
+
+
+class NotSaved(Shape):
+    """What answers a ``PUT`` of corrections that were not kept."""
+
+    error: str
+    """Why, in words the screen can show."""
+    current: CorrectionsFile | None = None
+    """The file as it is kept, where what was sent is not of it."""

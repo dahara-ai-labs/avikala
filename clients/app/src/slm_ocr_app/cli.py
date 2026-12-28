@@ -38,7 +38,7 @@ from slm_ocr.pipeline.settings import (
     SettingsError,
     read_header_variable,
 )
-from slm_ocr_app import server
+from slm_ocr_app import keep, server
 from slm_ocr_app.engine import DEFAULT_URL, EngineAddress
 from slm_ocr_app.sources.opened import Files
 
@@ -70,7 +70,8 @@ def _parser() -> argparse.ArgumentParser:
         description="Open the app in a browser, with a DOCUMENT and its result if "
         "given. It is served to this computer alone, and no document leaves it.",
         epilog=f"The engine's headers are read from {HEADERS_VARIABLE}, as "
-        "`slm-ocr parse` reads them.",
+        "`slm-ocr parse` reads them. Corrections are kept under "
+        f"{keep.FOLDER_VARIABLE}, or else ~/.local/share/slm-ocr/app.",
         allow_abbrev=False,
     )
     parser.add_argument(
@@ -215,6 +216,7 @@ def _serve(
             port=port,
             token=token,
             engine=engine,
+            folder=keep.folder_of(os.environ),
             opened=files,
             say=_say,
             stopping=lambda: any(one.should_exit for one in serving),

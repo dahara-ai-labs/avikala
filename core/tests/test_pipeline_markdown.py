@@ -56,7 +56,14 @@ def failed(element_type: ElementType, *, page: int = 1, order: int = 0) -> Eleme
         (ElementType.LIST_ITEM, "an item\ngoes on", None, "- an item\n  goes on"),
         (ElementType.PARAGRAPH, "Some text.\n", None, "Some text."),
         (ElementType.CAPTION, "Table 1", None, "Table 1"),
-        (ElementType.FIGURE, "Output, 2026", None, "Output, 2026"),
+        (
+            ElementType.FIGURE,
+            "Output, 2026",
+            None,
+            "[Figure p1-1 on page 1: content not read, the text that follows is its "
+            "lettering]\n\nOutput, 2026\n\n"
+            "[Figure p1-1 on page 1: end of its lettering]",
+        ),
         (ElementType.OTHER, "(1)", None, "(1)"),
         (
             ElementType.TABLE,
@@ -97,7 +104,8 @@ def test_blocks_are_in_reading_order_with_a_blank_line_between() -> None:
 
 @pytest.mark.parametrize(
     "element_type",
-    [ElementType.FIGURE, ElementType.TITLE, ElementType.CODE, ElementType.LIST_ITEM],
+    # A figure with no text is named: see test_pipeline_figures.py.
+    [ElementType.TITLE, ElementType.CODE, ElementType.LIST_ITEM],
 )
 def test_an_element_with_no_text_leaves_nothing(element_type: ElementType) -> None:
     elements = [
@@ -126,10 +134,8 @@ def test_a_failed_element_is_a_comment() -> None:
     ("element_type", "label"),
     [
         (ElementType.PAGE_HEADER, "header"),
-        (ElementType.PAGE_HEADER, "header_image"),
         (ElementType.PAGE_HEADER, None),
         (ElementType.PAGE_FOOTER, "footer"),
-        (ElementType.PAGE_FOOTER, "footer_image"),
         (ElementType.PAGE_NUMBER, "number"),
         (ElementType.FOOTNOTE, "footnote"),
         (ElementType.FOOTNOTE, None),

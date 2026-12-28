@@ -953,3 +953,17 @@ def test_an_answer_is_read_back_as_it_was_written(name: str) -> None:
     written = answer(name).model_dump_json()
 
     assert Answer.model_validate_json(written) == answer(name)
+
+
+def test_the_lines_of_a_figure_are_not_words_of_the_page() -> None:
+    text = (
+        "Above.\n\n[Figure p1-2 on page 1: content not read]\n\n"
+        "[Chart p1-3 on page 1: content not read, the text that follows is its "
+        "lettering]\n\nQ1\n\n[Chart p1-3 on page 1: end of its lettering]\n\n"
+        "<!-- element p1-4 failed -->\n"
+        "[Seal p1-4 on page 1: content not read, reading it failed]\n\nBelow.\n"
+    )
+
+    assert from_markdown(text) == from_markdown(
+        "Above.\n\nQ1\n\n<!-- element p1-4 failed -->\n\nBelow.\n"
+    )
