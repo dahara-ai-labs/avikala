@@ -9,11 +9,13 @@ with an installed ``avikala``.
 import hashlib
 import io
 import json
+import os
 import platform
 import socketserver
 import sys
 import tarfile
 import threading
+import zipfile
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -25,8 +27,13 @@ from avikala.local.engine import DEFAULT_PROFILE, Local
 from avikala.local.pins import PinnedFile, Pins, Recogniser
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-SERVER = "llama-b1/llama-server"
-ENGINE_PATH = "/releases/download/b1/llama-b1-bin-stand-in.tar.gz"
+# Windows runs no script by its first line, so there the stand-in's server is a
+# batch file that runs it, and the archive a zip, as the engine's builds are.
+WINDOWS = sys.platform == "win32"
+SERVER = "llama-b1/llama-server.cmd" if WINDOWS else "llama-b1/llama-server"
+ENGINE_PATH = "/releases/download/b1/llama-b1-bin-stand-in" + (
+    ".zip" if WINDOWS else ".tar.gz"
+)
 WEIGHTS_PATH = f"/org/model/resolve/{COMMIT}/model.gguf"
 PROJECTOR_PATH = f"/org/model/resolve/{COMMIT}/mmproj.gguf"
 
@@ -103,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    # On Windows this option takes a port that another program listens on.
+    allow_reuse_address = os.name != "nt"
+
     # Without the lookup of this computer's name that `HTTPServer` makes between
     # binding and listening, which takes half a minute on a macOS CI runner.
     def server_bind(self):
@@ -136,9 +146,48 @@ def archive(files: Mapping[str, bytes]) -> bytes:
     return packed.getvalue()
 
 
+def engine_program() -> str:
+    return f"#!{sys.executable}\n{_LLAMA_SERVER}"
+
+
 def engine_archive() -> bytes:
-    program = f"#!{sys.executable}\n{_LLAMA_SERVER}"
-    return archive({SERVER: program.encode()})
+    if not WINDOWS:
+        return archive({SERVER: engine_program().encode()})
+    batch = f'@"{sys.executable}" "%~dp0standin.py" %*\r\n'
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as zipped:
+        zipped.writestr(SERVER, batch)
+        zipped.writestr("llama-b1/standin.py", _LLAMA_SERVER)
+    return packed.getvalue()
+
+
+def alive(pid: int) -> bool:
+    """Whether the process ``pid`` runs."""
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+    # There `os.kill` with 0 would send it Ctrl-C.
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # To ask about it, and no more.
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    code = wintypes.DWORD()
+    told = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+    kernel32.CloseHandle(handle)
+    return bool(told) and code.value == 259  # Still active.
 
 
 @dataclass

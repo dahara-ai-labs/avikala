@@ -3,9 +3,10 @@
 ``running`` starts ``llama-server`` for a recogniser profile on a free port of
 this computer, with a key and a name of its own, and ends it when the block is
 left, however it is left. ``supervise`` ends it too if this process dies, and
-this process ends it if the supervisor does. On Linux the kernel ends it with its
-supervisor; macOS has no such signal, so there an engine outlives only the case
-where the supervisor and this process are both killed outright.
+this process ends it if the supervisor does. On Linux and on Windows the system
+ends it with its supervisor; macOS has nothing of the kind, so there an engine
+outlives only the case where the supervisor and this process are both killed
+outright.
 """
 
 import json
@@ -24,14 +25,21 @@ import threading
 import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
 from pydantic import SecretStr
 
 from avikala.local import files
-from avikala.local.pins import PINS, PinnedFile, Pins, Recogniser
+from avikala.local.pins import (
+    BUILDS,
+    PINS,
+    PinnedFile,
+    Pins,
+    Recogniser,
+    pins_here,
+)
 from avikala.pipeline import models
 from avikala.pipeline.config import PipelineConfig
 from avikala.pipeline.documents import DocumentConfig
@@ -64,8 +72,22 @@ _CONTEXT_STEP = 4096
 # line does not give it.
 _ENGINE_VARIABLES = ("LLAMA_", "MTMD_")
 
+# The computers there is a build for, as they are named to the person.
+_COMPUTERS = "an Apple-silicon Mac, Windows (x64 or Arm64) and Linux (x64 or Arm64)"
+
+# What of the fitted memory may be kept from a system other than macOS, by its
+# firmware and by graphics that have no memory of their own. macOS tells all of it.
+_KEPT_FROM_THE_SYSTEM = 2**30
+
 # How long the supervisor has to end the engine before it is killed itself.
 _STOP_SECONDS = 30.0
+
+# The supervisor is kept from the terminal's Ctrl-C, which is for this process to
+# take: elsewhere by a session of its own, on Windows by a group of its own.
+if sys.platform == "win32":  # pragma: no cover - Windows alone
+    _APART = subprocess.CREATE_NEW_PROCESS_GROUP
+else:
+    _APART = 0
 
 
 class LocalEngineError(Exception):
@@ -81,7 +103,9 @@ class StartCancelledError(LocalEngineError):
 class Local:
     """What the local engine is, and where it is kept."""
 
-    pins: Pins = PINS
+    pins: Pins = field(default_factory=pins_here)
+    """By default those for this computer."""
+
     cache: Path | None = None
     """``None`` for ``cache_dir()``."""
 
@@ -124,12 +148,28 @@ def quoted(path: Path) -> str:
 
 
 def cache_dir() -> Path:
-    return models.cache_folder("mac-engine")
+    # On a Mac the folder keeps the name it has had, so that nothing that is
+    # there is downloaded again.
+    return models.cache_folder("mac-engine" if sys.platform == "darwin" else "engine")
 
 
 def physical_memory() -> int:
-    """The memory of this computer, in bytes."""
+    """The memory of this computer, in bytes: on Windows what is fitted, and
+    elsewhere what the system says it has."""
+    if sys.platform == "win32":  # pragma: no cover - measured on Windows alone
+        return _windows_memory()
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+def _windows_memory() -> int:  # pragma: no cover - Windows alone
+    import ctypes
+
+    kilobytes = ctypes.c_ulonglong()
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # pyright: ignore
+    installed = kernel32.GetPhysicallyInstalledSystemMemory  # pyright: ignore
+    if not installed(ctypes.byref(kilobytes)):
+        raise ctypes.WinError(ctypes.get_last_error())  # pyright: ignore
+    return kilobytes.value * 1024
 
 
 def unsupported(local: Local, name: str) -> str | None:
@@ -139,8 +179,8 @@ def unsupported(local: Local, name: str) -> str | None:
     if (system, machine) != local.pins.platform:
         wanted_system, wanted_machine = local.pins.platform
         wanted = (
-            "an Apple-silicon Mac"
-            if (wanted_system, wanted_machine) == ("Darwin", "arm64")
+            _COMPUTERS
+            if local.pins.platform in BUILDS
             else f"{wanted_system} on {wanted_machine}"
         )
         return (
@@ -149,7 +189,8 @@ def unsupported(local: Local, name: str) -> str | None:
         )
     needed = local.pins.recognisers[name].memory_gib
     have = physical_memory()
-    if have < needed * 2**30:
+    kept = 0 if system == "Darwin" else _KEPT_FROM_THE_SYSTEM
+    if have < needed * 2**30 - kept:
         return (
             f"the local engine for {name} needs a computer with at least {needed} "
             f"GiB of memory, and this one has {have / 2**30:.0f} GiB"
@@ -359,7 +400,8 @@ def running(
          str(log), str(unpacked), *command],
         stdin=subprocess.PIPE,
         env=environment(directory) | variables,
-        start_new_session=True,
+        start_new_session=True,  # Which Windows has not.
+        creationflags=_APART,
     )  # fmt: skip
     watcher = threading.Thread(target=_end_group_after, args=(process,), daemon=True)
     watcher.start()
@@ -378,7 +420,10 @@ def running(
         # The supervisor removes it, unless it was killed.
         shutil.rmtree(unpacked, ignore_errors=True)
         if ended_well:
-            log.unlink(missing_ok=True)
+            # Windows may hold it a moment after the engine is gone, and a log
+            # that stays is no reason to lose what was read.
+            with suppress(PermissionError):
+                log.unlink(missing_ok=True)
 
 
 def _answers(client: httpx.Client, url: str) -> bool:
@@ -421,6 +466,7 @@ def _wait_until_ready(
                 raise LocalEngineError(
                     "the local engine stopped while it started, for want of memory "
                     f"or another reason it has written to {engine.log}"
+                    + _missing_from_windows()
                 )
             if late:
                 raise LocalEngineError(
@@ -430,17 +476,31 @@ def _wait_until_ready(
             time.sleep(0.2)
 
 
-def _kill_group(leader: int) -> None:
-    """Kill what is left of the group that the supervisor leads, the engine
-    among it."""
+def _missing_from_windows() -> str:
+    """What else to say on Windows of an engine that did not start: its build
+    needs a library that not every computer has, and writes nothing without it."""
+    if sys.platform != "win32":
+        return ""
+    return (
+        "; if it wrote nothing, install the Microsoft Visual C++ Redistributable "
+        "(https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)"
+    )
+
+
+def _kill_group(process: "subprocess.Popen[bytes]") -> None:
+    """Kill what is left of the supervisor and the engine."""
+    if sys.platform == "win32":  # pragma: no cover - Windows alone
+        # The supervisor's job ends the engine with it.
+        process.kill()
+        return
     with suppress(OSError):  # Nothing is left of it.
-        os.killpg(leader, signal.SIGKILL)
+        os.killpg(process.pid, signal.SIGKILL)
 
 
 def _end_group_after(process: "subprocess.Popen[bytes]") -> None:
     """Once the supervisor is gone, however it went, so is the engine."""
     process.wait()
-    _kill_group(process.pid)
+    _kill_group(process)
 
 
 def _stop(process: "subprocess.Popen[bytes]") -> None:
@@ -451,5 +511,5 @@ def _stop(process: "subprocess.Popen[bytes]") -> None:
     try:
         process.wait(timeout=_STOP_SECONDS)
     except subprocess.TimeoutExpired:
-        _kill_group(process.pid)
+        _kill_group(process)
         process.wait()

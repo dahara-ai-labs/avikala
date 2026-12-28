@@ -88,7 +88,7 @@ def test_a_named_engine_that_is_not_there_does_not_answer() -> None:
     assert "command" not in found
 
 
-@pytest.mark.parametrize("system", [("Linux", "x86_64"), ("Darwin", "x86_64")])
+@pytest.mark.parametrize("system", [("Linux", "riscv64"), ("Darwin", "x86_64")])
 def test_no_command_is_given_where_the_local_engine_does_not_run(
     system: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

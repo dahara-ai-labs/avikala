@@ -355,6 +355,7 @@ def test_a_resumed_file_that_does_not_match_is_removed(tmp_path: Path) -> None:
     assert _everything_under(tmp_path) == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no `flock`")
 def test_a_second_download_of_the_same_file_is_refused(tmp_path: Path) -> None:
     content = b"the weights"
 

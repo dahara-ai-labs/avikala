@@ -216,12 +216,15 @@ def _finished(
     print(f"\nThe layout model is in {layout}")
     if reason is None:
         print(f"The engine and the recogniser are in {local.directory}")
-        both = f"{engine.quoted(local.directory)} {engine.quoted(layout)}"
-        print(f"To remove them: rm -rf {both}")
+        if sys.platform == "win32":  # Which has no `rm -rf`.
+            print(f"To remove them, delete these folders:\n  {local.directory}")
+            print(f"  {layout}")
+        else:
+            both = f"{engine.quoted(local.directory)} {engine.quoted(layout)}"
+            print(f"To remove them: rm -rf {both}")
         read = engine.with_options("avikala parse FILE", name, models_dir)
         print(f"\nRead a document with:  {read}")
     else:
-        # Windows among these machines, which has no `rm -rf`.
         print("To remove it, delete that folder.")
         print(
             "\nGive `avikala parse` the address of an engine:\n  "

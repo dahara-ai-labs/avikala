@@ -22,6 +22,7 @@ from engine_server_support import Answer, Asked, engine_server, reads
 from local_engine_support import (
     READ,
     FileServer,
+    alive,
     dumped,
     file_server,
     stand_in_installed,
@@ -31,10 +32,6 @@ from pipeline_support import small_pdf
 from xlsx_reader import read_xlsx
 
 TESTS = Path(__file__).resolve().parent
-
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="there is no local engine for Windows"
-)
 
 
 @pytest.fixture(autouse=True)
@@ -68,14 +65,6 @@ def pid_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "engine.pid"
     monkeypatch.setenv("STANDIN_PID", str(path))
     return path
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def assert_ended(pid_file: Path) -> None:
@@ -321,7 +310,10 @@ def test_a_recogniser_that_is_set_up_is_named_when_the_defaults_is_not(
     assert "what is set up here" not in err
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs a folder that its own user cannot read",
+)
 def test_a_folder_that_cannot_be_read_names_nothing_and_ends_nothing(
     local: Local, document: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -494,14 +486,13 @@ def _running_parse(local: Local, document: Path) -> "subprocess.Popen[str]":
     )
 
 
-@pytest.mark.parametrize(
-    "sent", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL]
-)
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals")
+@pytest.mark.parametrize("sent", ["SIGINT", "SIGTERM", "SIGHUP", "SIGKILL"])
 def test_no_engine_is_left_when_the_command_is_stopped(
     local: Local,
     document: Path,
     pid_file: Path,
-    sent: signal.Signals,
+    sent: str,
 ) -> None:
     command = _running_parse(local, document)
     deadline = time.monotonic() + 60
@@ -512,15 +503,35 @@ def test_no_engine_is_left_when_the_command_is_stopped(
     time.sleep(1.5)  # Until the request is with the engine.
 
     # As a terminal does with Ctrl-C: to the whole group of the command.
-    os.killpg(command.pid, sent)
+    os.killpg(command.pid, getattr(signal, sent))
     out, err = command.communicate(timeout=60)
 
     assert_ended(pid_file)
     assert out == ""
-    if sent is signal.SIGINT:
+    if sent == "SIGINT":
         assert command.returncode == 130
         assert "stopped" in err
         assert "Traceback" not in err
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="the signals' test holds this elsewhere"
+)
+def test_on_windows_no_engine_is_left_when_the_command_is_killed(
+    local: Local, document: Path, pid_file: Path
+) -> None:
+    command = _running_parse(local, document)
+    deadline = time.monotonic() + 60
+    while not (pid_file.exists() and pid_file.read_text()):
+        assert command.poll() is None, command.communicate()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    time.sleep(1.5)  # Until the request is with the engine.
+
+    command.kill()
+    command.communicate(timeout=60)
+
+    assert_ended(pid_file)
 
 
 def test_ctrl_c_before_the_engine_answers_ends_it_with_130(

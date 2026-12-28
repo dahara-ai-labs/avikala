@@ -311,22 +311,33 @@ def download(
         except httpx.HTTPError as error:
             kept = stream.tell()
             if not kept:
+                _release(stream)
                 partial.unlink()
             again = "; run the command again to go on where it stopped" if kept else ""
             raise DownloadError(f"cannot download {url}: {error}{again}") from error
         if size is not None and stream.tell() != size:
+            _release(stream)
             partial.unlink()
             raise ChecksumError(
                 f"{path.name} from {url} does not have the size it should; "
                 "nothing was written"
             )
         if found != sha256:
+            _release(stream)
             partial.unlink()
             raise ChecksumError(
                 f"{path.name} from {url} does not have the SHA-256 it should "
                 f"({found}); nothing was written"
             )
+        _release(stream)
         partial.replace(path)
+
+
+def _release(stream: BinaryIO) -> None:
+    """On Windows, which lets no file be renamed or removed while it is open
+    here, close ``stream``. Elsewhere it stays open, and its lock held."""
+    if sys.platform == "win32":
+        stream.close()
 
 
 def _open_partial(partial: Path) -> BinaryIO:
@@ -335,6 +346,9 @@ def _open_partial(partial: Path) -> BinaryIO:
     nobody else can write to, and otherwise a new one. Never through a link."""
     flags = os.O_RDWR | os.O_APPEND
     flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    # Windows has no `O_NOFOLLOW` to refuse a link with.
+    if partial.is_symlink():
+        partial.unlink()
     try:
         descriptor = os.open(partial, flags)
     except FileNotFoundError:

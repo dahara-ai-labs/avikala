@@ -2,12 +2,14 @@
 
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import sys
 from collections.abc import Generator, Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,8 +33,8 @@ def served() -> Generator[FileServer]:
         yield server
 
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="there is no local engine for Windows"
+UNIX_MODES = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no such permission bits"
 )
 
 
@@ -128,11 +130,7 @@ def test_each_file_is_listed_with_its_source_size_and_licence_and_then_asked_for
         "inference.onnx": LAYOUT,
     }
     # Where things are, how to remove them, and what to do next.
-    assert command_after(said, "To remove them:")[:3] == [
-        "rm",
-        "-rf",
-        str(local.directory),
-    ]
+    assert removed_by(said)[0] == str(local.directory)
     assert str(models_dir / "PP-DocLayoutV3_onnx") in said
     assert "avikala parse FILE" in said
     engine.check_installed(local, "glm-ocr")
@@ -334,7 +332,21 @@ def command_after(said: str, label: str) -> list[str]:
     """The words of the command that the line beginning ``label`` gives, as a
     shell reads them."""
     line = next(line for line in said.splitlines() if line.startswith(label))
-    return shlex.split(line.removeprefix(label))
+    words = line.removeprefix(label)
+    if sys.platform == "win32":  # Whose paths a Unix shell would take apart.
+        return [word.strip('"') for word in re.findall(r'"[^"]*"|\S+', words)]
+    return shlex.split(words)
+
+
+def removed_by(said: str) -> list[str]:
+    """The folders that setup says to delete to remove everything."""
+    if sys.platform == "win32":
+        lines = said.splitlines()
+        at = lines.index("To remove them, delete these folders:")
+        return [line.strip() for line in lines[at + 1 : at + 3]]
+    command = command_after(said, "To remove them:")
+    assert command[:2] == ["rm", "-rf"]
+    return command[2:]
 
 
 def test_the_commands_it_ends_with_name_the_folder_that_was_given(
@@ -350,10 +362,10 @@ def test_the_commands_it_ends_with_name_the_folder_that_was_given(
     assert command_after(said, "Read a document with:") == [
         "avikala", "parse", "FILE", "--models-dir", str(models_dir),
     ]  # fmt: skip
-    assert command_after(said, "To remove them:") == [
-        "rm", "-rf", str(elsewhere.directory),
+    assert removed_by(said) == [
+        str(elsewhere.directory),
         str(models_dir / "PP-DocLayoutV3_onnx"),
-    ]  # fmt: skip
+    ]
 
 
 def test_with_no_folder_given_the_command_names_none(
@@ -414,6 +426,7 @@ def test_with_standard_input_closed_nothing_is_downloaded(
     assert served.asked == []
 
 
+@UNIX_MODES
 @pytest.mark.parametrize("which", ["engine", "models"])
 def test_a_folder_others_can_write_to_is_refused_before_anything_is_asked(
     served: FileServer,
@@ -439,6 +452,7 @@ def test_a_folder_others_can_write_to_is_refused_before_anything_is_asked(
     assert (served.asked, asked) == ([], [])
 
 
+@UNIX_MODES
 def test_models_fetch_says_why_it_will_not_write(
     local: Local, models_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -452,6 +466,7 @@ def test_models_fetch_says_why_it_will_not_write(
     assert "Traceback" not in said
 
 
+@UNIX_MODES
 def test_the_folders_of_an_older_layout_are_all_named_in_one_message(
     served: FileServer,
     local: Local,
@@ -488,3 +503,25 @@ def test_the_folders_of_an_older_layout_are_all_named_in_one_message(
     for folder in advised[2:]:
         Path(folder).chmod(0o755)
     assert cli.main(["setup", "--yes"], local=at_home) == 0
+
+
+def test_on_windows_the_folders_to_delete_are_named_and_no_unix_command(
+    local: Local,
+    models_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(setup, "sys", SimpleNamespace(platform="win32"))
+
+    setup._finished(  # pyright: ignore[reportPrivateUsage]
+        local, "glm-ocr", models_dir, None
+    )
+
+    said = capsys.readouterr().out
+    layout = models_dir / "PP-DocLayoutV3_onnx"
+    assert (
+        f"To remove them, delete these folders:\n  {local.directory}\n  {layout}\n"
+        in (said)
+    )
+    assert "rm -rf" not in said
+    assert "avikala parse FILE" in said

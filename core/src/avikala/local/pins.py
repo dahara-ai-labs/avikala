@@ -4,8 +4,9 @@ the size and SHA-256 it must have (C63 and C64 in
 contain are recorded in ``NOTICE``.
 """
 
+import platform
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,15 @@ class PinnedFile:
     url: str
     size: int
     sha256: str
+
+
+@dataclass(frozen=True)
+class Build:
+    """The engine's build for one kind of computer."""
+
+    engine: PinnedFile
+    server: str
+    """Where ``llama-server`` is in the engine's archive."""
 
 
 @dataclass(frozen=True)
@@ -62,6 +72,56 @@ _PADDLEOCR_VL_REVISION = "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2"
 _QWEN_REVISION = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
 
 
+def _build(suffix: str, size: int, sha256: str, server: str) -> Build:
+    name = f"llama-{ENGINE_BUILD}-bin-{suffix}"
+    url = (
+        f"https://github.com/ggml-org/llama.cpp/releases/download/{ENGINE_BUILD}/{name}"
+    )
+    return Build(PinnedFile(name, url, size, sha256), server)
+
+
+_MAC = ("Darwin", "arm64")
+_UNIX_SERVER = f"llama-{ENGINE_BUILD}/llama-server"
+# The Windows zips hold their files at the top.
+_WINDOWS_SERVER = "llama-server.exe"
+
+# The release's builds that run on the processor, and the Mac's, which uses its
+# graphics processor too; by what ``platform.system()`` and
+# ``platform.machine()`` say.
+BUILDS: Mapping[tuple[str, str], Build] = {
+    _MAC: _build(
+        "macos-arm64.tar.gz",
+        17_906_490,
+        "7394369cf68fb72757fe7308c6a0546b1f764e6f152010f68e0888e8ee02f1fd",
+        _UNIX_SERVER,
+    ),
+    ("Linux", "x86_64"): _build(
+        "ubuntu-x64.tar.gz",
+        24_819_567,
+        "1d016eb3f2836426cbc9460136f80ae291d3780bd240757db7f193b89773ed47",
+        _UNIX_SERVER,
+    ),
+    ("Linux", "aarch64"): _build(
+        "ubuntu-arm64.tar.gz",
+        20_251_813,
+        "82a4a7373a84adb813ef1f35df5a110aa9263afe8b8da3f369de04effe90febd",
+        _UNIX_SERVER,
+    ),
+    ("Windows", "AMD64"): _build(
+        "win-cpu-x64.zip",
+        27_768_959,
+        "786bab26212902096b83a302f2cc6b80e45ebde00129965084f0624902338d33",
+        _WINDOWS_SERVER,
+    ),
+    ("Windows", "ARM64"): _build(
+        "win-cpu-arm64.zip",
+        15_593_423,
+        "2a07c75e209f75d39fb5717523119077919053f72824400a29015f2240a1386b",
+        _WINDOWS_SERVER,
+    ),
+}
+
+
 def _weight(
     repository: str, revision: str, name: str, size: int, sha256: str
 ) -> PinnedFile:
@@ -70,14 +130,8 @@ def _weight(
 
 
 PINS = Pins(
-    engine=PinnedFile(
-        f"llama-{ENGINE_BUILD}-bin-macos-arm64.tar.gz",
-        "https://github.com/ggml-org/llama.cpp/releases/download/"
-        f"{ENGINE_BUILD}/llama-{ENGINE_BUILD}-bin-macos-arm64.tar.gz",
-        17_906_490,
-        "7394369cf68fb72757fe7308c6a0546b1f764e6f152010f68e0888e8ee02f1fd",
-    ),
-    server=f"llama-{ENGINE_BUILD}/llama-server",
+    engine=BUILDS[_MAC].engine,
+    server=BUILDS[_MAC].server,
     recognisers={
         "glm-ocr": Recogniser(
             served_as="zai-org/GLM-OCR",
@@ -145,3 +199,12 @@ PINS = Pins(
         ),
     },
 )
+
+
+def pins_here() -> Pins:
+    """``PINS``, which are the Mac's, with the engine's build for this computer
+    where there is one."""
+    computer = (platform.system(), platform.machine())
+    if (build := BUILDS.get(computer)) is None:
+        return PINS
+    return replace(PINS, engine=build.engine, server=build.server, platform=computer)

@@ -8,7 +8,8 @@ other end closes it, or dies in any way, being killed included. So no engine is
 left behind, on systems that have no signal for a parent's death.
 
 If this process is killed outright, the one that started it ends the engine; on
-Linux the kernel does too. On macOS, where both are killed outright at once, the
+Linux the kernel does too, and on Windows the engine is in a job that the system
+ends with this process. On macOS, where both are killed outright at once, the
 engine stays.
 """
 
@@ -29,12 +30,74 @@ _SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP")
 
 _PR_SET_PDEATHSIG = 1
 
+# Of Windows' jobs: the information that holds a job's limits, and the limit that
+# ends the job's processes once nothing holds the job.
+_EXTENDED_LIMITS = 9
+_KILL_ON_JOB_CLOSE = 0x2000
+
 
 # Ignored by pyright, which on another system than Linux sees no use of it.
 def _die_with_parent() -> None:  # pyright: ignore  # pragma: no cover
     """Have Linux kill the command when this process dies. It runs in the new
     process, before the command does."""
     ctypes.CDLL(None).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
+
+
+def _end_with_this_process() -> None:  # pragma: no cover - Windows alone
+    """Put this process in a job of its own on Windows. What it starts is in the
+    job too, and the system ends all of it when this process ends, however it
+    ends: the job is held by a handle that nothing else has."""
+    if sys.platform != "win32":
+        return
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = (
+            ("process_time", ctypes.c_int64),
+            ("job_time", ctypes.c_int64),
+            ("limit_flags", wintypes.DWORD),
+            ("least_working_set", ctypes.c_size_t),
+            ("most_working_set", ctypes.c_size_t),
+            ("active_processes", wintypes.DWORD),
+            ("affinity", ctypes.c_size_t),
+            ("priority_class", wintypes.DWORD),
+            ("scheduling_class", wintypes.DWORD),
+        )
+
+    class Extended(ctypes.Structure):
+        _fields_ = (
+            ("basic", Basic),
+            ("io", ctypes.c_uint64 * 6),
+            ("process_memory", ctypes.c_size_t),
+            ("job_memory", ctypes.c_size_t),
+            ("peak_process_memory", ctypes.c_size_t),
+            ("peak_job_memory", ctypes.c_size_t),
+        )
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    kernel32.SetInformationJobObject.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    )
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+
+    limits = Extended()
+    limits.basic.limit_flags = _KILL_ON_JOB_CLOSE
+    job = kernel32.CreateJobObjectW(None, None)
+    done = (
+        job
+        and kernel32.SetInformationJobObject(
+            job, _EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
+        )
+        and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())
+    )
+    if not done:
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def main(argv: Sequence[str] | None = None, *, watched: int = 0) -> int:
@@ -85,4 +148,5 @@ def _end(engine: "subprocess.Popen[bytes]") -> None:
 
 
 if __name__ == "__main__":  # pragma: no cover - run as a process of its own
+    _end_with_this_process()
     sys.exit(main())

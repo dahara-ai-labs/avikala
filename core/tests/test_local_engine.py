@@ -4,6 +4,7 @@ asked, and ended, however the block is left."""
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -21,12 +22,13 @@ import pytest
 
 from avikala.local import engine, files, supervise
 from avikala.local.engine import Local, LocalEngineError
-from avikala.local.pins import Pins
+from avikala.local.pins import PINS, Pins
 from local_engine_support import (
     SERVER,
     FileServer,
+    alive,
     dumped,
-    engine_archive,
+    engine_program,
     file_server,
     stand_in_installed,
     stranger,
@@ -34,8 +36,11 @@ from local_engine_support import (
 
 TESTS = Path(__file__).resolve().parent
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="there is no local engine for Windows"
+# How a command that was asked to end, and one that was killed, are told to have.
+ENDED = 1 if sys.platform == "win32" else -signal.SIGTERM
+
+UNIX_MODES = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no such permission bits"
 )
 
 
@@ -58,14 +63,6 @@ def pid_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def assert_ended(pid_file: Path) -> None:
     pid = int(pid_file.read_text())
     deadline = time.monotonic() + 15
@@ -75,7 +72,9 @@ def assert_ended(pid_file: Path) -> None:
 
 
 def left_in(cache: Path) -> list[str]:
-    return sorted(path.name for path in cache.glob("*-*") if path.suffix != ".gz")
+    return sorted(
+        path.name for path in cache.glob("*-*") if path.suffix not in (".gz", ".zip")
+    )
 
 
 def ask(running: engine.RunningEngine, key: str) -> int:
@@ -223,7 +222,7 @@ def test_an_engine_that_stops_while_it_starts_is_reported_with_its_log(
     ):
         pass  # pragma: no cover - it never starts
 
-    log = Path(str(error.value).rsplit(" ", 1)[-1])
+    log = Path(re.search(r"written to (.*?\.log)", str(error.value)).group(1))  # pyright: ignore[reportOptionalMemberAccess]
     assert "out of memory" in log.read_text()
 
 
@@ -301,7 +300,7 @@ def test_no_engine_is_left_when_the_process_that_started_it_is_killed(
     assert parent.stdout is not None
     assert parent.stdout.readline() == "ready\n"
 
-    parent.send_signal(signal.SIGKILL)
+    parent.kill()
     parent.wait()
     parent.stdout.close()
 
@@ -367,12 +366,15 @@ def test_the_supervisor_ends_the_command_when_what_it_watches_ends(
 
     closing.join()
     os.close(read)
-    assert code == -signal.SIGTERM
+    assert code == ENDED
     assert not run_directory.exists()
     assert (tmp_path / "log").read_text() == "up\n"
     assert signal.getsignal(signal.SIGTERM) == before
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no signal to ask it with"
+)
 def test_the_supervisor_ends_the_command_when_it_is_asked_to_stop(
     tmp_path: Path,
 ) -> None:
@@ -390,6 +392,9 @@ def test_the_supervisor_ends_the_command_when_it_is_asked_to_stop(
     assert code == -signal.SIGTERM
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="on Windows no command can refuse to end"
+)
 def test_the_supervisor_kills_a_command_that_does_not_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -413,7 +418,7 @@ def test_each_reason_there_is_no_local_engine_here(
 ) -> None:
     assert engine.unsupported(local, "glm-ocr") is None
 
-    mac = Local(cache=local.cache)
+    mac = Local(cache=local.cache, pins=PINS)
     monkeypatch.setattr("platform.system", lambda: "Linux")
     monkeypatch.setattr("platform.machine", lambda: "x86_64")
     reason = engine.unsupported(mac, "glm-ocr")
@@ -461,7 +466,8 @@ def test_the_engine_is_kept_under_the_home_directory(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
-    assert Local().directory == Path.home() / ".cache/avikala/mac-engine"
+    folder = "mac-engine" if sys.platform == "darwin" else "engine"
+    assert Local().directory == Path.home() / ".cache/avikala" / folder
 
 
 def test_a_command_names_the_profile_only_where_it_is_not_the_default() -> None:
@@ -478,6 +484,7 @@ def test_a_folder_is_quoted_as_the_systems_shell_reads_it(
     folder = Path("/a folder")
 
     default = engine.DEFAULT_PROFILE
+    monkeypatch.setattr("sys.platform", "linux")
     assert engine.with_options("x", default, folder) == ("x --models-dir '/a folder'")
     monkeypatch.setattr("sys.platform", "win32")
     assert engine.with_options("x", default, folder) == (f'x --models-dir "{folder}"')
@@ -523,10 +530,7 @@ def test_no_stand_in_looks_up_the_name_of_this_computer_as_it_binds(
         pass
 
     program = tmp_path / "llama-server"
-    with tarfile.open(fileobj=io.BytesIO(engine_archive()), mode="r:gz") as packed:
-        member = packed.extractfile(SERVER)
-        assert member is not None
-        program.write_bytes(member.read())
+    program.write_text(engine_program(), encoding="utf-8")
     port = engine.free_port()
     wrapper = (
         "import runpy, socket, sys\n"
@@ -564,6 +568,7 @@ def writable_by_others(top: Path) -> list[str]:
     ]
 
 
+@UNIX_MODES
 @pytest.mark.parametrize("umask", [0o000, 0o002, 0o022, 0o077])
 def test_nobody_else_can_write_into_what_is_unpacked_whatever_the_umask(
     tmp_path: Path, umask: int
@@ -595,6 +600,7 @@ def test_nobody_else_can_write_into_what_is_unpacked_whatever_the_umask(
     assert (unpacked / "llama-b1" / "llama-server").stat().st_mode & 0o100
 
 
+@UNIX_MODES
 def test_the_engine_that_runs_is_not_writable_by_others_under_a_loose_umask(
     local: Local,
 ) -> None:
