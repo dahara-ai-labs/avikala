@@ -1308,7 +1308,7 @@ def test_every_test_of_the_python_job_runs_in_exactly_one_shard() -> None:
     """A selection that misses a test leaves it never run, and two that share one
     run it twice. pytest itself reads each shard's arguments."""
     shards = _shards()
-    assert sorted(shards) == ["benchmarks", "core", "rest"]
+    assert sorted(shards) == ["app", "benchmarks", "core", "rest"]
     whole = [f"--deselect={path}" for path in _OTHER_JOBS_TESTS]
     # Side by side: each takes some seconds, and they share nothing.
     with ThreadPoolExecutor() as pool:

@@ -16,7 +16,7 @@
 # clusters, one for the gateway's tests and one, in two shards, for the rest, one
 # builds the published packages and installs them, without publishing, and
 # one measures the job store on a kind cluster of its own, when what it measures
-# changed. The Python tests are three jobs side by side, and one that reports
+# changed. The Python tests are four jobs side by side, and one that reports
 # their coverage together. On a pull request into main, the jobs that run the
 # tests on kind, the MCP tool's and the install's on macOS, the app's,
 # `contract-api`, `parse-limits` and `packages` run only if the change can affect
@@ -82,16 +82,17 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: python3 scripts/ci_jobs.py decide
 
-  # The Python half of `just check`, in three jobs side by side, so that a run
-  # waits for the slowest third and not for the whole. `rest` runs what the other
-  # two do not, so a new folder of tests is its without anyone naming it, and
-  # lint and the types with it. A test holds the three to running every test of
+  # The Python half of `just check`, in four jobs side by side, so that a run
+  # waits for the slowest part and not for the whole. `rest` runs what the other
+  # three do not, so a new folder of tests is its without anyone naming it, and
+  # lint and the types with it. A test holds the four to running every test of
   # the job exactly once (scripts/tests/test_ci_jobs.py). The shares are by
   # measured time, not by name: move a folder when one shard falls behind.
   python:
     name: python (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # The three were one job of 19 to 26 minutes; each took 8 when it was split.
+    # One job of 19 to 26 minutes was split in three of 8 each. The app's tests
+    # have since grown to 17 minutes, and are a part of their own.
     timeout-minutes: 25
     strategy:
       # One shard's failure does not hide what the others find.
@@ -104,6 +105,9 @@ jobs:
           - shard: benchmarks
             select: >-
               benchmarks/tests deploy/tests core/tests/test_parse_simulator.py
+          - shard: app
+            select: >-
+              clients/app/tests --deselect=clients/app/tests/browser
           # The worker's tests are the `worker` job's, the MCP tool's the `mcp`
           # jobs' and the app's in a browser the `app` job's: deselected, as
           # `--ignore` does not reach a directory of `testpaths`.
@@ -114,6 +118,7 @@ jobs:
               --deselect=deploy/tests
               --deselect=services/worker/tests
               --deselect=clients/mcp/tests
+              --deselect=clients/app/tests
               --deselect=clients/app/tests/browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -194,7 +199,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The three shards' coverage as one report, as the whole suite gives in one
+  # The four shards' coverage as one report, as the whole suite gives in one
   # run. It sets no threshold, as that run sets none.
   python-coverage:
     needs: python
