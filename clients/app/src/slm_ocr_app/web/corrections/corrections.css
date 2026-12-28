@@ -47,6 +47,13 @@
 
   /* --- What was read, beside what was put --- */
 
+  /* The cell that is typed in is the field itself, not the mark's. */
+  table.grid tr > td:has(> input.edit),
+  table.grid tr > th:has(> input.edit) {
+    background: var(--panel);
+    vertical-align: middle;
+  }
+
   .was {
     font-weight: 400;
     opacity: 0.85;

@@ -259,12 +259,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       field?.focus();
       // Typing a figure anew is the common case; a long text keeps its caret.
       if (field?.localName === "input") field.select();
+      if (field && root) clearOfButtons(root, field);
       return;
     }
     const next = /** @type {HTMLElement | null} */ (
       (view === "one" ? root : one(".dock"))?.querySelector(".next")
     );
-    if (to === "next" && next) return next.focus();
+    if (to === "next" && next) {
+      next.focus();
+      // What was changed stays in sight beside the way on.
+      const changed = view === "side" ? textNode() : null;
+      changed?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
     const node =
       view === "one"
         ? /** @type {HTMLElement | null} */ (
@@ -273,6 +280,15 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           )
         : textNode();
     node?.focus({ preventScroll: true });
+  }
+
+  /** Scroll what is typed in out from under the buttons that stay at the foot of
+   * "One at a time". @param {HTMLElement} stage @param {Element} field */
+  function clearOfButtons(stage, field) {
+    const foot = stage.querySelector("footer");
+    if (!foot) return;
+    const [box, over] = [field.getBoundingClientRect(), foot.getBoundingClientRect()];
+    if (box.bottom > over.top) stage.scrollTop += box.bottom - over.top + 8;
   }
 
   /** Choose within the part that is at hand, one at a time.

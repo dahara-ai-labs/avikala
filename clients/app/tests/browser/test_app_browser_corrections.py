@@ -594,3 +594,61 @@ def test_a_button_under_the_pointer_stays_readable_on_its_field(
             page.wait_for_timeout(250)
             assert_no_finding_of_axe(tab)
     _clean(tab)
+
+
+# Whether the element that ``selector`` names is wholly in sight: within the window,
+# and under nothing that stands over the pane it is in.
+_WHOLE = """([selector, over]) => {
+  const box = document.querySelector(selector).getBoundingClientRect();
+  const roof = document.querySelector(over).getBoundingClientRect();
+  return box.top >= 0 && box.bottom <= roof.top + 1;
+}"""
+
+
+def _in_sight(page: Page, selector: str, over: str) -> None:
+    for _ in range(100):
+        if page.evaluate(_WHOLE, [selector, over]):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"{selector} is under {over}")
+
+
+def test_on_a_phone_what_is_typed_one_at_a_time_is_not_under_the_buttons(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab(width=390, height=844)
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, rest="&view=one")
+        expect(page.locator(".stage h2")).to_have_text("Does not add up")
+        page.keyboard.press("e")
+        expect(_field(page)).to_be_focused()
+        _in_sight(page, ".stage .edit", ".stage footer")
+        # The cell takes the panel's colour while it is typed in, not the mark's.
+        fills = page.evaluate(
+            """() => {
+          const cell = document.querySelector(".stage .edit").closest("td");
+          const other = cell.parentElement.nextElementSibling.children[1];
+          return [getComputedStyle(cell).backgroundColor,
+            getComputedStyle(cell.closest(".stage")).backgroundColor,
+            getComputedStyle(other).backgroundColor];
+        }"""
+        )
+        assert fills[0] in (fills[1], fills[2], "rgba(0, 0, 0, 0)"), fills
+    _clean(tab)
+
+
+def test_on_a_phone_what_was_changed_stays_in_sight_above_the_panel(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab(width=390, height=844)
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        page.keyboard.press("j")
+        page.keyboard.press("e")
+        _field(page).fill("118.60")
+        page.keyboard.press("Enter")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        expect(page.locator(".dock .done")).to_contain_text(_KEPT)
+        _in_sight(page, ".texts td[data-kind='corrected']", ".dock")
+    _clean(tab)
