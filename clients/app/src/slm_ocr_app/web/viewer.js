@@ -402,8 +402,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     },
     draw: () => drawDock(),
     settled: () => fixes.settled(),
-    // What was typed since, while the app was asked, is said.
-    anew: (saved) => fixes.reset(saved),
+    anew: () => fixes.reset(),
     forget: () => fixes.forget(),
   });
 
@@ -423,7 +422,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (!before) return;
     // What was changed is of the reading that this one replaces. Before anything
     // is let go: nothing more of it is saved.
-    if (live(next.state) && !live(before.state)) fixes.reset(true);
+    if (live(next.state) && !live(before.state)) fixes.reset();
     shown = next;
     const said = readingAnnouncement(before, next);
     if (said) say(said);

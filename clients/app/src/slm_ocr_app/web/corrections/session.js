@@ -67,6 +67,9 @@ export function session({ send, key, id, changed }) {
       return true;
     },
     settled: () => kept.settled(),
+    maybe: () => kept.maybe(),
+    drop: () => kept.drop(),
+    onDisk: () => kept.onDisk(),
     /** @param {Entry[]} next */
     change(next) {
       made.change(next);

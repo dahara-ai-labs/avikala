@@ -218,7 +218,9 @@ def create_app(
         Route("/api/state", state),
         Route("/api/engine", where),
         *documents.routes(sources, library, changes),
-        *corrections.routes(sources, changes, say=say),
+        *corrections.routes(
+            sources, changes, deleted=library.deleted.__contains__, say=say
+        ),
         Route("/{path:path}", page),
     ]
 

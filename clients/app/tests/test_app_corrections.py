@@ -620,7 +620,9 @@ def test_what_is_kept_can_be_read_by_its_user_alone(tmp_path: Path) -> None:
         os.umask(before)
 
     made = [folder, *folder.rglob("*")]
-    assert len(made) == 5  # The folder, the document's, the result's and two files.
+    # The folder, the document's, the result's and three files: the corrections,
+    # where each is, and the lock.
+    assert len(made) == 6
     for path in made:
         expected = 0o700 if path.is_dir() else 0o600
         assert stat.S_IMODE(path.stat().st_mode) == expected, path
@@ -668,6 +670,7 @@ def test_a_save_that_fails_is_said_and_loses_nothing(
         assert sorted(path.name for path in file.parent.iterdir()) == [
             ".lock",
             "corrections.json",
+            "places.json",
         ]
         # Once it is put right, the same change goes in.
         assert put(app, corrected(app))[0] == 200
@@ -1125,7 +1128,7 @@ def test_a_save_under_way_while_its_document_is_deleted_makes_nothing_anew(
         monkeypatch.setattr(Corrections, "stands", deleted_meanwhile)
         status, answer = put(app, sent)
 
-        assert status == 404
+        assert status == 410
         assert "was deleted" in answer["error"]
         assert not (folder / document.removeprefix("sha256:")).exists()
         assert list(folder.iterdir()) == []

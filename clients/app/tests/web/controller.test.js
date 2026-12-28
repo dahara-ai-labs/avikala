@@ -96,3 +96,66 @@ test("a look that finds the same reading leaves the field as it is", async () =>
   assert.equal(fixes.typing(), true);
   assert.doesNotMatch(said(fixes.trouble()), /Still being typed/);
 });
+
+/** A view over a server that answers each save as `saves` says. */
+async function saving(id, saves) {
+  const server = { puts: 0 };
+  const send = async (_, init) => {
+    if (!init.body) return { status: 200, json: async () => fileOf(1) };
+    server.puts += 1;
+    return saves(server.puts);
+  };
+  const host = {
+    chosen: () => ({ page: 1, at: 0 }),
+    choose() {},
+    elementAt: () => ELEMENT,
+    current: () => null,
+    step() {},
+    redraw() {},
+    say() {},
+    announceNext() {},
+    focus() {},
+    showText() {},
+    name: () => "d.pdf",
+    find: () => ({ page: 1, element: ELEMENT }),
+    lost() {},
+    stay() {},
+  };
+  forget(id);
+  const fixes = correcting({ send, key: "k", id, host });
+  fixes.load();
+  await settle();
+  return { fixes, server };
+}
+
+const type = (fixes, value) => {
+  fixes.change();
+  fixes.editing(ELEMENT).typed(0, value);
+  fixes.save();
+};
+
+test("what could not be saved is sent once more before it is asked about", async () => {
+  const { fixes, server } = await saving("three", (put) =>
+    put === 1
+      ? { status: 507, json: async () => ({ error: "Full." }) }
+      : { status: 200, json: async () => ({ revision: 2 }) },
+  );
+  type(fixes, "Typed once.");
+  await settle();
+
+  const found = await fixes.settled();
+
+  assert.equal(found.unsaved, false);
+  assert.equal(found.changes, 1);
+  assert.equal(server.puts, 2);
+});
+
+test("what was taken back while it was on its way is named as not saved", async () => {
+  const { fixes } = await saving("four", () => new Promise(() => {}));
+  type(fixes, "On its way.");
+  fixes.undo();
+
+  fixes.reset();
+
+  assert.match(said(fixes.trouble()), /you had put back what was read/);
+});

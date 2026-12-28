@@ -48,20 +48,18 @@ export function forget(id) {
 }
 
 /**
- * Let go of what is held of every document but these, as the others are not there
- * any more; the names of those of which something was not saved.
+ * Let go of what is held of documents that the app says were deleted; the names
+ * of those of which something was not saved.
  *
  * @param {string[]} ids
  */
-export function forgetAllBut(ids) {
-  const there = new Set(ids);
+export function forgetDeleted(ids) {
   const lost = [];
-  for (const [id, { name }] of held) {
-    if (there.has(id)) continue;
-    held.delete(id);
-    lost.push(name);
+  for (const id of ids) {
+    const found = held.get(id);
+    if (found) lost.push(found.name);
+    forget(id);
   }
-  for (const id of [...notes.keys()]) if (!there.has(id)) notes.delete(id);
   return lost;
 }
 

@@ -295,6 +295,20 @@ class Kept:
             "parts_not_read": self.account.parts_not_read,
         }
 
+    def nothing_read(self) -> bool:
+        """Whether what is shown is a reading that ended with no part read, so
+        that there is no result of it."""
+        account = self.account
+        return (
+            self.state not in _LIVE
+            and account is not None
+            and not any(
+                one.id in account.read[number]
+                for number, found in account.found.items()
+                for one in found
+            )
+        )
+
     def counts(self) -> tuple[int, int]:
         """The elements that failed, and the pages that have been read."""
         if self.account is None:
@@ -623,6 +637,8 @@ class Library:
         self._max_bytes = settings.config.documents.max_document_bytes
         self._max_pages = settings.config.documents.max_pages
         self._documents: dict[str, Kept] = {}
+        self.deleted: set[str] = set()
+        """The IDs of the documents deleted since the app started."""
         self._given: _Given | None = None
         self._queue: deque[Kept] = deque()
         self._queued = asyncio.Event()
@@ -1550,6 +1566,7 @@ class Library:
             await self._halt(document, "person")
             self._remove(document.key)
             self._documents.pop(document.id, None)
+            self.deleted.add(document.id)
             await self.pictures.close()
 
     async def delete_all(self) -> None:
@@ -1569,6 +1586,7 @@ class Library:
                     held = True
                 else:
                     self._documents.pop(key.removeprefix("sha256:"), None)
+                    self.deleted.add(key.removeprefix("sha256:"))
             self._given = None
             await self.pictures.close()
             if held:

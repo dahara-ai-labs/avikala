@@ -139,16 +139,22 @@ def routes(
         if isinstance(source, Kept) and not corrections.any_of(source.key):
             return found
         read = await source.as_read()
-        if read is None:
+        if read is not None:
+            return await asyncio.to_thread(listed_with, found, read, corrections)
+        if not isinstance(source, Kept) or not source.nothing_read():
             return found
-        return await asyncio.to_thread(listed_with, found, read, corrections)
+        # A reading with no result has none of what was changed of an earlier one.
+        behind = await asyncio.to_thread(corrections.behind, source.key, None)
+        return found.model_copy(update={"earlier": True}) if behind else found
 
     async def listed(request: Request) -> Response:
         # Together, so that the list waits for checks no longer than for one.
         all_listed = await asyncio.gather(
             *(one_listed(one) for one in [*sources.values()])
         )
-        return _answer(Documents(documents=list(all_listed)))
+        # One that was taken in again is there.
+        gone = sorted(library.deleted - set(sources))
+        return _answer(Documents(documents=list(all_listed), deleted=gone or None))
 
     async def document(request: Request) -> Response:
         source = sources.get(request.path_params["document"])

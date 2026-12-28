@@ -277,21 +277,52 @@ test("a document of which nothing is read has nothing to correct, and no alarm",
 });
 
 test("a save refused because the document is being read anew is not tried again", async () => {
-  for (const status of [404, 409]) {
-    const server = served(
-      answer(200, FILE),
-      answer(status, { error: "This document is being read, so nothing was saved." }),
-    );
-    const kept = made(server);
-    await kept.load();
-    await kept.keep([entry("a")]);
+  const server = served(
+    answer(200, FILE),
+    answer(409, { error: "This document is being read, so nothing was saved." }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
 
-    assert.equal(kept.state.status, "stale");
-    assert.match(kept.state.message, /is being read/);
-    assert.equal(kept.state.unsaved, true);
-    await kept.retry();
-    assert.equal(server.sent.length, 2);
-  }
+  assert.equal(kept.state.status, "stale");
+  assert.match(kept.state.message, /is being read/);
+  assert.equal(kept.state.unsaved, true);
+  await kept.retry();
+  assert.equal(server.sent.length, 2);
+});
+
+test("a save of a document that is only not there is held, and can be sent again", async () => {
+  const server = served(
+    answer(200, FILE),
+    answer(404, { error: "there is no such thing here" }),
+    answer(200, { revision: 2 }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+
+  assert.equal(kept.state.status, "failed");
+  assert.match(kept.state.message, /not there just now/);
+  assert.equal(kept.state.unsaved, true);
+  await kept.retry();
+  assert.equal(kept.state.status, "saved");
+});
+
+test("a save of a document that was deleted says so, and is not sent again", async () => {
+  const server = served(
+    answer(200, FILE),
+    answer(410, { error: "This document was deleted." }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+
+  assert.equal(kept.state.status, "deleted");
+  assert.equal(kept.state.unsaved, true);
+  await kept.retry();
+  await kept.keep([entry("b")]);
+  assert.equal(server.sent.length, 2);
 });
 
 test("a reading that is another is said where something is unsaved, else taken up", async () => {

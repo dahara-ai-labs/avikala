@@ -9,8 +9,9 @@ import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import { changedAny, changesOf, dealt, openCounts } from "./dealt.js";
+import { earlier } from "./earlier.js";
 import { forget, hold, noteOf, notSaved, setNote, take } from "./held.js";
-import { addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
+import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
 
@@ -62,6 +63,10 @@ import { session } from "./session.js";
 export function correcting({ send, key, id, host }) {
   /** @type {ReturnType<typeof session> | undefined} */
   let kept;
+  // The changes of earlier readings, which this one does not show.
+  const before = earlier({ send, key, id, changed: () => host.redraw() });
+  // Whether what is kept of the reading shown is being fetched.
+  let fetching = true;
   /** @type {(Typing & { element: string, page: number, at: number, was: string,
    *   read: string }) | null} What is typed, what stood there when it began, and
    *   what was read there. */
@@ -77,7 +82,7 @@ export function correcting({ send, key, id, host }) {
   // Nothing is offered until what is kept is known, so that none is saved over.
   const ready = () =>
     kept !== undefined &&
-    !["loading", "unread", "none", "stale"].includes(kept.state.status);
+    !["loading", "unread", "none", "stale", "deleted"].includes(kept.state.status);
 
   /** The place that is chosen, with its element. */
   function place() {
@@ -107,6 +112,11 @@ export function correcting({ send, key, id, host }) {
 
   /** After a change of what is kept, or of its saving. */
   function changed() {
+    // With what is kept of a reading, whenever that is fetched, what earlier
+    // readings have that it does not.
+    const loading = kept?.state.status === "loading";
+    if (fetching && !loading) void before.load();
+    fetching = loading;
     // Where the app did not answer, it is looked for, and what failed tried again.
     if (kept?.state.silent) host.lost();
     // Said when it is true, and once.
@@ -367,16 +377,28 @@ export function correcting({ send, key, id, host }) {
   const answer = (how, clashes) =>
     note({ answered: true, threw: how === "theirs", clashes });
 
-  /** What is typed or changed here and is not saved, in words. */
+  /** What is typed, changed or taken back here and is not saved, in words. */
   function pending() {
     /** @type {unknown[]} */
     const said = [];
     if (kept?.state.unsaved) {
-      const saved_ = new Set(kept.state.base.map((entry) => JSON.stringify(entry)));
+      // Not saved is what the file may lack, or may hold though it was taken back.
+      const may = kept.maybe();
+      const holds = may.map(
+        (one) => new Set(one.map((entry) => JSON.stringify(entry))),
+      );
       for (const entry of kept.entries) {
-        if (!saved_.has(JSON.stringify(entry)))
+        const words = JSON.stringify(entry);
+        if (!holds.every((one) => one.has(words)))
           said.push(clashSaid({ entry, removed: false }));
       }
+      const here = new Set(kept.entries.map(about));
+      const taken = new Map(may.flat().map((entry) => [about(entry), entry]));
+      for (const [what, entry] of taken) {
+        if (!here.has(what)) said.push(clashSaid({ entry, removed: true }));
+      }
+      // Sent, and not known to have arrived.
+      if (!said.length) said.push("What you last did may not be saved.");
     }
     if (editing && editing.values.join("\n") !== editing.was) {
       const texts = editing.values.filter(Boolean).join(", ");
@@ -396,20 +418,17 @@ export function correcting({ send, key, id, host }) {
     host.redraw();
   }
 
-  /**
-   * The document is read anew: what was changed is of the reading that goes, and
-   * nothing is carried over to the new one.
-   *
-   * @param {boolean} said Whether to say what goes unsaved; not where the person
-   *   has just been asked.
-   */
-  function reset(said) {
-    const gone = said ? pending() : [];
+  /** The document is read anew: what was changed is of the reading that goes,
+   * and nothing is carried over to the new one. What is not saved is noted. */
+  function reset() {
+    const gone = pending();
     if (gone.length) note({ gone });
     editing = null;
     done = false;
+    kept?.drop();
     kept = undefined;
-    take(id);
+    take(id)?.drop();
+    before.clear();
   }
 
   /** What became of changes that are not kept as they were made, in words that
@@ -436,20 +455,24 @@ export function correcting({ send, key, id, host }) {
       }
       ${
         gone.length
-          ? html`<p dir="auto">The document was read again, so what you had typed and
+          ? html`<p dir="auto">The document was read again, so what you had changed and
               had not saved does not go with it.
               ${gone.map((one) => html`<span class="clash">${one}</span>`)}</p>`
           : nothing
       }
-      <button class="button" type="button" @click=${() => {
+      ${button("Close", () => {
         setNote(id, undefined);
         host.redraw();
-      }}>Close</button></div>`;
+      })}</div>`;
   }
 
-  /** What went wrong with saving, and what can be done. */
+  const button = (/** @type {string} */ words, /** @type {() => void} */ run) =>
+    html`<button class="button" type="button" @click=${run}>${words}</button>`;
+
+  /** What went wrong with saving, what an earlier reading has, and what can be
+   * done. */
   function trouble() {
-    return [wrong(), noted()];
+    return [wrong(), noted(), before.view()];
   }
 
   /** What is wrong now. */
@@ -462,8 +485,6 @@ export function correcting({ send, key, id, host }) {
         <p>What you changed before is not saved yet. It is held while the
           document is read.</p></div>`;
     }
-    const button = (/** @type {string} */ words, /** @type {() => void} */ run) =>
-      html`<button class="button" type="button" @click=${run}>${words}</button>`;
     const said = (/** @type {unknown} */ words, /** @type {unknown} */ ways) =>
       html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
         <p dir="auto">${words}</p>${ways}</div>`;
@@ -485,10 +506,17 @@ export function correcting({ send, key, id, host }) {
           host.redraw();
         }),
       ]);
+    const lines = () => pending().map((one) => html`<span class="clash">${one}</span>`);
     if (state.status === "stale")
       return said(
-        html`${message} ${pending().map((one) => html`<span class="clash">${one}</span>`)}`,
+        html`${message} ${lines()}`,
         button("Load again", () => location.reload()),
+      );
+    if (state.status === "deleted")
+      return said(
+        html`<bdi>${marked(host.name())}</bdi> was deleted in another window, so
+          your change was not saved. ${lines()}`,
+        nothing,
       );
     return nothing;
   }
@@ -499,10 +527,13 @@ export function correcting({ send, key, id, host }) {
     load() {
       const unsaved = take(id);
       if (!unsaved) {
+        fetching = true;
         kept = session({ send, key, id, changed });
         void kept.load();
         return;
       }
+      fetching = false;
+      void before.load();
       kept = unsaved;
       kept.use(key, changed);
       void kept.check().then(() => kept?.retry());
@@ -512,20 +543,34 @@ export function correcting({ send, key, id, host }) {
     loaded: () => kept !== undefined,
     check: () => void look(),
     reset,
-    /** Keep what is typed and wait for what is on its way: whether all that was
-     * changed here is kept. */
+    /** Keep what is typed and wait for what is on its way, and count what a new
+     * reading would start without: what the app keeps and what only stands here.
+     * @returns {Promise<import("../reading/acts.js").Changes>} */
     async settled() {
       commit(true);
       done = false;
+      await kept?.retry();
       await kept?.settled();
-      return pending().length === 0;
+      const onDisk = kept ? await kept.onDisk() : [];
+      const all = new Map(
+        [...(onDisk ?? []), ...entries()].map((one) => [about(one), one]),
+      );
+      const left = [...all.values()].filter((one) => "finding" in one).length;
+      return {
+        unsaved: pending().length > 0,
+        unknown: onDisk === null || kept?.state.status === "unread",
+        changes: all.size - left,
+        left,
+      };
     },
     /** The document is deleted: nothing of it is held any more. */
     forget() {
       editing = null;
       done = false;
+      kept?.drop();
       kept = undefined;
       forget(id);
+      before.clear();
     },
     /** Leave the document: what is typed is kept, and what is not saved is held. */
     close() {
@@ -533,7 +578,10 @@ export function correcting({ send, key, id, host }) {
       if (kept) hold(id, host.name(), key, kept);
     },
     /** Try again what did not work, as the app answers again. */
-    retry: () => void kept?.retry(),
+    retry() {
+      void kept?.retry();
+      before.retry();
+    },
     entries,
     /** A page as it was read, with where a person has left each finding.
      * @param {PageShape | undefined} read */

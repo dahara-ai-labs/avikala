@@ -18,7 +18,7 @@ const placeKey = ({ element, block, row, column }) =>
   JSON.stringify([element, block, row ?? null, column ?? null]);
 
 /** What an entry is about: the file has one of each. @param {Entry} entry */
-function about(entry) {
+export function about(entry) {
   if ("place" in entry) return `place ${placeKey(entry.place)}`;
   if ("row_added" in entry) return `row ${entry.row_added.id}`;
   return `finding ${entry.finding}`;

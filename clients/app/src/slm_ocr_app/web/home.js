@@ -2,7 +2,7 @@
 // engine, and the documents it holds, each with its first page.
 
 import { act, ask, documentPath, fetchPicture } from "./api.js";
-import { forget, forgetAllBut, notSaved, onNotSaved } from "./corrections/held.js";
+import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -13,6 +13,7 @@ import { themeButton } from "./theme.js";
 import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").Listed} Listed */
+/** @typedef {{ documents: Listed[], deleted?: string[] }} Documents */
 /** @typedef {import("./state.js").Screen} Screen */
 /** @typedef {import("./state.js").Cover} Cover */
 /** @typedef {import("./reading/intake.js").Taking} Taking */
@@ -55,6 +56,8 @@ export function openHome({ container, key, send, give, given }) {
   let screen = { status: null, remote: null, cover: null };
   /** @type {Listed[]} */
   let documents = [];
+  // Whether the documents have been listed, so that one can be said to be missing.
+  let known = false;
   let intake = given;
   let copied = false;
   let closed = false;
@@ -172,8 +175,8 @@ export function openHome({ container, key, send, give, given }) {
       deleted,
       (name) => html`<div class="unsaved field" data-kind="failed" role="alert">
         ${sign("failed")}
-        <p><bdi>${marked(name)}</bdi> was deleted, so what you had changed in it and
-          had not saved is gone.</p>
+        <p><bdi>${marked(name)}</bdi> was deleted in another window, so what you had
+          changed in it was not saved, and is gone.</p>
         <button class="button" type="button" @click=${() => {
           deleted.delete(name);
           draw();
@@ -223,11 +226,17 @@ export function openHome({ container, key, send, give, given }) {
   /** What was changed in a document and is not saved yet. */
   const unsaved = () =>
     notSaved().map(({ id, name, saving }) =>
-      // A save on its way is no alarm, and is said only quietly.
-      saving
-        ? html`<p class="saving quiet" role="status">Saving the changes to
+      // One that is only not listed is not said to be deleted: it is held.
+      known && !documents.some((one) => one.id === id)
+        ? html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+            <p><bdi>${marked(name)}</bdi> is not there just now. What you changed in
+              it and had not saved is held while this page stays open.</p>
+          </div>`
+        : // A save on its way is no alarm, and is said only quietly.
+          saving
+          ? html`<p class="saving quiet" role="status">Saving the changes to
             <bdi>${marked(name)}</bdi>…</p>`
-        : html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+          : html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
             <p>Changes to <bdi>${marked(name)}</bdi> are not saved yet.
               <a href=${`#doc=${encodeURIComponent(id)}`}>Open it</a> to see them.</p>
           </div>`,
@@ -319,10 +328,9 @@ export function openHome({ container, key, send, give, given }) {
     clearTimeout(again);
     asked += 1;
     const turn = asked;
-    const found =
-      /** @type {Awaited<ReturnType<typeof ask<{ documents: Listed[] }>>>} */ (
-        await ask(key, send, "/api/documents")
-      );
+    const found = /** @type {Awaited<ReturnType<typeof ask<Documents>>>} */ (
+      await ask(key, send, "/api/documents")
+    );
     if (closed || turn !== asked) return;
     if (found.kind === "no_key") {
       documents = [];
@@ -337,8 +345,9 @@ export function openHome({ container, key, send, give, given }) {
       return;
     }
     documents = found.value.documents;
-    // What was held of a document that is not there any more goes with it.
-    for (const name of forgetAllBut(documents.map((one) => one.id))) deleted.add(name);
+    known = true;
+    // What was held of a document that was deleted goes with it.
+    for (const name of forgetDeleted(found.value.deleted ?? [])) deleted.add(name);
     behind.clear();
     for (const { id } of notSaved()) behind.add(id);
     for (const [id, store] of stores) {

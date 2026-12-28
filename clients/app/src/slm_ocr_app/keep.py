@@ -219,6 +219,24 @@ class Keep:
         """Where the file ``name`` of this document is."""
         return self.folder / _named(document) / name
 
+    def results(self, document: str, name: str) -> list[str]:
+        """The readings of the document for which a file ``name`` is kept, the
+        one written longest ago first; ``NotKeptError``."""
+        folder = self.folder / _named(document)
+        try:
+            found = [
+                (path.stat().st_mtime_ns, path.parent.name)
+                for path in folder.glob(f"*/{name}")
+                if _HASHED.fullmatch(path.parent.name)
+            ]
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        return [f"sha256:{result}" for _, result in sorted(found)]
+
+    def remove_result_file(self, document: str, result: str, name: str) -> None:
+        with contextlib.suppress(OSError):
+            self.path(document, result, name).unlink()
+
     def holds(self, document: str, name: str) -> bool:
         """Whether a file ``name`` is kept for any reading of the document."""
         folder = self.folder / _named(document)

@@ -225,8 +225,13 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         gate.unlink()
         _type(page, "Typed and not yet entered.", enter=False)
         page.get_by_role("button", name="Read it again").click()
-        # Saved at once, so there is nothing to ask about.
-        expect(page.get_by_role("dialog")).to_have_count(0)
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text(
+            "A new reading starts without your 1 change. It is listed for you "
+            "afterwards."
+        )
+        expect(dialog).not_to_contain_text("saved")
+        dialog.get_by_role("button", name="Read it again").click()
         expect(page.locator(".masthead .progress")).to_contain_text("Reading")
         assert _state(app, id_) == "reading"
         expect(page.locator(".edit:visible")).to_have_count(0)
@@ -239,7 +244,47 @@ def test_reading_again_keeps_what_an_open_field_holds_with_the_old_reading(
         files = [path.read_text() for path in folder.glob(f"{id_}/*/corrections.json")]
         assert len(files) == 1
         assert "Typed and not yet entered." in files[0]
+        listed = page.locator(".unsaved.earlier")
+        expect(listed).to_contain_text("This one does not have those changes")
+        # The field was at the part that was not read.
+        expect(listed.locator("li")).to_contain_text(
+            "Page 1, paragraph: nothing was read there, you had put Typed and not "
+            "yet entered."
+        )
+
+        # Also after the page is loaded again, and the document left.
+        page.reload()
+        expect(listed).to_contain_text("Typed and not yet entered.")
+        page.get_by_role("link", name="Documents").click()
+        entry = page.locator(".issues li").first
+        expect(entry).to_contain_text(
+            "Changes of an earlier reading are not on this one"
+        )
+        expect(entry).not_to_contain_text("No problem found")
+
+    # And after the app is started again, until the list is closed.
+    other = open_tab()
+    with app_with(folder) as app:
+        page = open_document(other, app, id_)
+        listed = page.locator(".unsaved.earlier")
+        expect(listed).to_contain_text("Typed and not yet entered.")
+        copy = listed.get_by_role("button", name="Copy")
+        if tab.page.context.browser.browser_type.name == "chromium":
+            page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+            copy.click()
+            expect(listed.get_by_role("button", name="Copied")).to_be_visible()
+            found = page.evaluate("() => navigator.clipboard.readText()")
+            assert found == "Typed and not yet entered."
+        listed.get_by_role("button", name="Close this list").click()
+        expect(listed).to_have_count(0)
+        page.reload()
+        expect(page.locator(_FIRST)).to_be_visible()
+        expect(page.locator(".saving")).to_be_attached()
+        expect(listed).to_have_count(0)
+        # Closing deletes nothing.
+        assert len(list(folder.glob(f"{id_}/*/corrections.json"))) == 1
     _expected_refusals_only(tab)
+    _expected_refusals_only(other)
 
 
 def test_what_is_typed_while_reading_again_is_asked_for_is_listed(
@@ -253,7 +298,8 @@ def test_what_is_typed_while_reading_again_is_asked_for_is_listed(
         page = _one_at_a_time(tab, app, id_)
         gate.unlink()
         page.route("**/read", held.append)
-        page.get_by_role("button", name="Read it again").click()
+        with page.expect_request("**/read"):
+            page.get_by_role("button", name="Read it again").click()
         _type(page, "Typed while asking.", enter=False)
         held.pop().continue_()
         expect(page.get_by_role("alert")).to_contain_text("Typed while asking.")
@@ -278,7 +324,8 @@ def test_reading_again_asks_about_what_could_not_be_saved(
             again = page.get_by_role("button", name="Read it again")
             again.click()
             dialog = page.get_by_role("dialog")
-            expect(dialog).to_contain_text("not saved yet goes")
+            expect(dialog).to_contain_text("starts without your 1 change.")
+            expect(dialog).to_contain_text("Not all of this is saved")
             # No letter does anything behind the question.
             for key in ("e", "a", "u"):
                 page.keyboard.press(key)
@@ -290,11 +337,115 @@ def test_reading_again_asks_about_what_could_not_be_saved(
             again.click()
             dialog.get_by_role("button", name="Read it again").click()
             expect(page.locator(".masthead .progress")).to_contain_text("Reading")
-        # Said yes to: it is gone, and nothing goes on saying it is not saved.
-        expect(page.locator(".unsaved")).to_have_count(0)
+        # What is not saved is listed, as said, until it is closed.
+        note = page.locator(".unsaved")
+        expect(note).to_contain_text("yours was Cannot be saved.")
+        note.get_by_role("button", name="Close").click()
+        expect(note).to_have_count(0)
         gate.touch()
         read(app, id_)
         expect(page.locator("body")).not_to_contain_text("not saved")
+    _expected_refusals_only(tab)
+
+
+def test_a_change_taken_back_and_not_saved_is_asked_about_and_listed(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = _one_at_a_time(tab, app, id_)
+        gate.unlink()
+        _type(page, "Put right.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        with _unwritable(folder, id_):
+            page.keyboard.press("u")
+            expect(page.locator(".unsaved")).to_contain_text("not saved")
+            page.get_by_role("button", name="Read it again").click()
+            dialog = page.get_by_role("dialog")
+            expect(dialog).to_contain_text("Not all of this is saved")
+            dialog.get_by_role("button", name="Read it again").click()
+            expect(page.locator(".masthead .progress")).to_contain_text("Reading")
+        expect(page.locator(".unsaved")).to_contain_text(
+            "Page 1, paragraph: you had put back what was read."
+        )
+        gate.touch()
+        read(app, id_)
+    _expected_refusals_only(tab)
+
+
+def test_the_same_reading_again_shows_the_changes_and_no_list(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = _one_at_a_time(tab, app, id_)
+        _type(page, "Put right.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        gate.unlink()
+        page.get_by_role("button", name="Read it again").click()
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
+        expect(page.locator(".masthead .progress")).to_contain_text("Reading")
+        gate.touch()
+        read(app, id_)
+        # The change is there again by itself.
+        expect(page.locator(".stage")).to_contain_text("1 changed.")
+        assert _kept(app, id_) == ["Put right."]
+        expect(page.locator(".unsaved")).to_have_count(0)
+    _expected_refusals_only(tab)
+
+
+def test_a_document_deleted_elsewhere_is_named_where_it_is_open(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = _one_at_a_time(tab, app, id_)
+        assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        _type(page, "Typed after it went.")
+        alert = page.get_by_role("alert")
+        expect(alert).to_contain_text(
+            "statement.pdf was deleted in another window, so your change was not saved."
+        )
+        expect(alert).to_contain_text("yours was Typed after it went.")
+        expect(alert.get_by_role("button")).to_have_count(0)
+    _expected_refusals_only(tab)
+
+
+def test_a_document_that_is_only_not_there_is_not_said_to_be_deleted(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = open_document(tab, app, id_)
+        expect(page.locator(_FIRST)).to_be_visible()
+        with _unwritable(folder, id_):
+            _choose_the_first_part(page)
+            _type(page, "Never saved.")
+            expect(page.locator(".unsaved")).to_contain_text("not saved")
+            page.get_by_role("link", name="Documents").click()
+            expect(page.get_by_role("alert")).to_contain_text("are not saved yet")
+        # Out of the folder for a while, and deleted by nobody.
+        (folder / id_).rename(tmp_path / "aside")
+        page.evaluate("() => { location.hash = 'doc=x' }")
+        page.evaluate("() => { location.hash = '' }")
+        alert = page.get_by_role("alert")
+        expect(alert).to_contain_text("statement.pdf is not there just now")
+        expect(alert).not_to_contain_text("deleted")
+        (tmp_path / "aside").rename(folder / id_)
+        page.evaluate("() => { location.hash = 'doc=x' }")
+        page.evaluate("() => { location.hash = '' }")
+        expect(page.get_by_role("alert")).to_contain_text("are not saved yet")
+        page.get_by_role("link", name="Open it").click()
+        expect(page.locator(".saving")).to_have_text("Saved")
+        assert _kept(app, id_) == ["Never saved."]
     _expected_refusals_only(tab)
 
 
@@ -398,7 +549,7 @@ def test_a_document_deleted_elsewhere_is_said_to_have_taken_what_was_not_saved(
         page.locator(".issues li a").first.click()
         page.get_by_role("link", name="Documents").click()
         alert = page.get_by_role("alert")
-        expect(alert).to_contain_text("statement.pdf was deleted")
+        expect(alert).to_contain_text("statement.pdf was deleted in another window")
         expect(alert).not_to_contain_text("not saved yet")
         alert.get_by_role("button", name="Close").click()
         expect(page.locator(".unsaved")).to_have_count(0)

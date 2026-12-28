@@ -17,11 +17,11 @@ import { alike } from "./model.js";
  * `none` where nothing is read of the document that could be corrected;
  * `conflict` where another window saved, until the person has said what to keep;
  * `stale` where the document was read again, so that these are of a reading that
- * is no longer shown.
+ * is no longer shown; `deleted` where the app says that the document was.
  *
  * @typedef {object} State
  * @property {"loading" | "idle" | "saving" | "saved" | "failed" | "conflict" | "unread"
- *   | "none" | "stale"} status
+ *   | "none" | "stale" | "deleted"} status
  * @property {Entry[]} entries As they stand here, saved or not.
  * @property {Entry[]} base As they are kept, as far as is known.
  * @property {Entry[]} [theirs] What another window saved.
@@ -34,6 +34,7 @@ const SILENT = "The app does not answer, so the change is not saved yet.";
 const UNLOADED = "What you changed before could not be loaded, so it is not shown.";
 const AGAIN =
   "The document was read again since these changes were made, so they are not saved.";
+const ABSENT = "The document is not there just now, so the change is not saved yet.";
 const OTHER =
   "Corrections were saved from another window since this one loaded them, so these were not saved.";
 
@@ -66,12 +67,15 @@ export function saver({ send, key, id, changed }) {
   };
   /** @type {Promise<void> | undefined} */
   let going;
+  // Let go of with the reading that these are of: nothing more is sent.
+  let dropped = false;
   /** @type {{ id: string, entries: Entry[] }[]} The saves whose outcome is not
    * known, the oldest first. */
   let doubtful = [];
-  // Whether a save is on its way: until it is answered, nothing is known to be
+  // The save that is on its way: until it is answered, nothing is known to be
   // kept, whatever stands here.
-  let flying = false;
+  /** @type {Entry[] | undefined} */
+  let flying;
 
   /** @param {Partial<State>} next */
   function now(next) {
@@ -79,9 +83,9 @@ export function saver({ send, key, id, changed }) {
     changed();
   }
 
-  /** @param {RequestInit} [init] */
-  async function call(init) {
-    const answer = await send(path, {
+  /** @param {RequestInit} [init] @param {string} [query] */
+  async function call(init, query = "") {
+    const answer = await send(`${path}${query}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -98,7 +102,10 @@ export function saver({ send, key, id, changed }) {
    * being read, or nothing of it was. @param {number} status
    * @param {{ current?: unknown }} body */
   const nothingThere = (status, body) =>
-    status === 204 || status === 404 || (status === 409 && !body.current);
+    status === 204 || (status === 409 && !body.current);
+
+  /** Whether the document is not there: deleted, or just not now. */
+  const absent = (/** @type {number} */ status) => status === 404 || status === 410;
 
   /** @param {CorrectionsFile} other */
   const sameReading = (other) =>
@@ -108,7 +115,7 @@ export function saver({ send, key, id, changed }) {
     now({ status: "loading", message: undefined });
     try {
       const { status, body } = await call();
-      if (nothingThere(status, body))
+      if (nothingThere(status, body) || absent(status))
         return now({ status: "none", message: undefined });
       if (status !== 200 || !Array.isArray(body.corrections))
         return now({
@@ -173,8 +180,9 @@ export function saver({ send, key, id, changed }) {
 
   // Sends until what is kept is what stands here, or it cannot be.
   async function sendAll() {
-    while (file && (doubtful.length || state.entries !== state.base)) {
+    while (!dropped && file && (doubtful.length || state.entries !== state.base)) {
       if (doubtful.length && !(await look())) return;
+      if (dropped) return;
       // With a save still in doubt, one more is sent even where nothing seems to
       // differ: once it is written, the late one can no longer be.
       if (!doubtful.length && state.entries === state.base) break;
@@ -182,19 +190,22 @@ export function saver({ send, key, id, changed }) {
       const sends = [...(file.sends ?? []), sent.id].slice(-SENDS);
       now({ status: "saving", message: undefined });
       let answer;
-      flying = true;
+      flying = sent.entries;
       try {
         answer = await call({
           method: "PUT",
           body: JSON.stringify({ ...file, sends, corrections: sent.entries }),
         });
-        flying = false;
+        flying = undefined;
       } catch {
-        flying = false;
+        flying = undefined;
         doubtful.push(sent);
         return now({ status: "failed", message: SILENT, silent: true });
       }
       const { status, body } = answer;
+      if (status === 410) return now({ status: "deleted" });
+      // Only not there: it is held, and can be sent again.
+      if (status === 404) return now({ status: "failed", message: ABSENT });
       if (nothingThere(status, body))
         return now({ status: "stale", message: body.error ?? AGAIN });
       if (status === 409 && body.current) {
@@ -234,6 +245,10 @@ export function saver({ send, key, id, changed }) {
     use(key) {
       token = key;
     },
+    /** Send nothing more, as these are let go of. */
+    drop() {
+      dropped = true;
+    },
     /** See that what is kept is still of the reading that was loaded. Where it
      * is of another and nothing is unsaved here, the answer is true: it is to be
      * loaded anew. */
@@ -241,9 +256,13 @@ export function saver({ send, key, id, changed }) {
       const looked = file;
       if (!looked) return false;
       try {
-        const { status, body } = await call();
+        const { status, body } = await call(undefined, "?check");
         // Another look has dealt with it meanwhile.
         if (file !== looked) return false;
+        if (status === 410) {
+          now(state.unsaved ? { status: "deleted" } : { status: "none" });
+          return false;
+        }
         const another =
           nothingThere(status, body) ||
           (status === 200 && body.document && !sameReading(body));
@@ -262,15 +281,36 @@ export function saver({ send, key, id, changed }) {
       }
       return false;
     },
+    /** What the file may hold of these: what it was last known to, and what
+     * each save that is not answered for would leave in it. */
+    maybe: () => [
+      state.base,
+      ...doubtful.map((one) => one.entries),
+      ...(flying ? [flying] : []),
+    ],
     /** Once nothing is on its way: saved, or said why not. */
     settled: () => going ?? Promise.resolve(),
+    /** The entries that the app keeps of the document as it is read now, none
+     * where it has none to correct, `null` where that cannot be had. Nothing is
+     * taken up of them. @returns {Promise<Entry[] | null>} */
+    async onDisk() {
+      try {
+        const { status, body } = await call(undefined, "?count");
+        if (nothingThere(status, body) || absent(status)) return [];
+        return status === 200 && Array.isArray(body.corrections)
+          ? body.corrections
+          : null;
+      } catch {
+        return null;
+      }
+    },
     /** Keep these in place of what is kept. @param {Entry[]} entries */
     keep(entries) {
       now({
         entries,
-        unsaved: flying || doubtful.length > 0 || entries !== state.base,
+        unsaved: flying !== undefined || doubtful.length > 0 || entries !== state.base,
       });
-      if (state.status === "conflict" || state.status === "stale" || !file)
+      if (["conflict", "stale", "deleted"].includes(state.status) || !file)
         return Promise.resolve();
       return flush();
     },

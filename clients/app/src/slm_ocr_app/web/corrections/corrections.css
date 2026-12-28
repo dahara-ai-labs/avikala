@@ -156,6 +156,16 @@ span.since {
   .clash {
     display: block;
   }
+
+  /* The changes of an earlier reading, which can be very many. */
+  ul {
+    flex-basis: 100%;
+    max-height: 30vh;
+    overflow: auto;
+    margin: 0;
+    padding-inline-start: var(--s3);
+    overflow-wrap: anywhere;
+  }
 }
 
 /* On the list of documents, a save that is on its way. */

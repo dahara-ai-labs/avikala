@@ -397,7 +397,8 @@ function answered(dealt) {
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
  *   checks: Check[], pages?: number, pages_read?: number, pages_in_part?: number,
- *   corrected?: { changed: number, left: number }, unsaved?: boolean }} listed Its
+ *   corrected?: { changed: number, left: number }, unsaved?: boolean,
+ *   earlier?: boolean }} listed Its
  *   pages where it is read here; `corrected` counts what a person has changed and
  *   left as read, and `unsaved` says that this browser holds changes of the
  *   document that are not saved, so that nothing is said of its checks.
@@ -430,6 +431,9 @@ export function listedWords(listed) {
     return [came, count ? marked : "", "Changes not saved yet"]
       .filter(Boolean)
       .join(". ");
+  const before = listed.earlier
+    ? "Changes of an earlier reading are not on this one"
+    : "";
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
     came,
@@ -441,6 +445,7 @@ export function listedWords(listed) {
       : "",
     left ? `${left} left as read` : "",
     changed ? "Changed by you, not checked since" : "",
+    before,
   ].filter(Boolean);
   return open.join(". ") || "No problem found";
 }

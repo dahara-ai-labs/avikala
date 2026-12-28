@@ -5,6 +5,11 @@
 // again and delete it. The server refuses, fails, loses its answers and answers
 // late and out of order; a reading gives another result, or the same one.
 //
+// What was saved counts as much as what was typed: the question before a new
+// reading gives the number of changes, the ones of an earlier reading are listed
+// until the list is closed, and a change that was taken back and is not saved is
+// named like any other that is not saved.
+//
 // The record is kept apart from the app: what each window should hold follows
 // from what its person did, worked out here and nowhere else. It is compared with
 // the window after every step, with the file wherever a window says that nothing
@@ -24,7 +29,7 @@ globalThis.document = /** @type {Document} */ (
 const { correcting } = await import(
   "../../src/slm_ocr_app/web/corrections/controller.js"
 );
-const { forget, forgetAllBut, noteOf, notSaved } = await import(
+const { forget, forgetDeleted, noteOf, notSaved } = await import(
   "../../src/slm_ocr_app/web/corrections/held.js"
 );
 const { placeIn } = await import("../../src/slm_ocr_app/web/table/grid.js");
@@ -215,24 +220,52 @@ function server(next) {
     return { status, json: async () => JSON.parse(text) };
   };
   const hooks = { wrote: () => {}, told: () => {} };
+  /** The revision at which the list of an earlier reading was closed. */
+  const closed = new Map();
 
-  function handle(who, init) {
-    if (document.deleted) return answer(404, { error: "There is no such document." });
+  /** The earlier readings with changes whose list has not been closed. */
+  const earlier = () =>
+    [...files.values()].filter(
+      (file) =>
+        file.result !== document.result &&
+        file.corrections.length &&
+        closed.get(file.result) !== file.revision,
+    );
+
+  /** What the server does with a request: its answer, and with it, where one says
+   * what the file holds, what the window learns if the answer arrives. */
+  function handle(who, path, init) {
+    if (document.deleted) return answer(410, { error: "This document was deleted." });
     if (document.live) return answer(409, { error: "This document is being read." });
+    if (path.endsWith("/earlier/close")) {
+      for (const one of JSON.parse(init.body).readings)
+        closed.set(one.result, one.revision);
+      return answer(200, {});
+    }
+    if (path.endsWith("/earlier")) {
+      const readings = earlier().map(({ result, revision, corrections }) => ({
+        result,
+        revision,
+        items: corrections.map((change) => ({ change, page: 1 })),
+      }));
+      return answer(200, { readings, unread: [] });
+    }
     const file = files.get(document.result);
     if (!init.body) {
-      hooks.told(who, file);
+      // What shows by itself again is not listed again until it is left again.
+      closed.delete(document.result);
+      // Asked for to be counted: nothing is taken up of it. Asked for to see
+      // which reading it is of: it is taken up only where that is another.
+      if (!path.endsWith("?count")) hooks.told(who, file, path.endsWith("?check"));
       return answer(200, file);
     }
     const sent = JSON.parse(init.body);
-    if (sent.result !== file.result) {
-      hooks.told(who, file);
-      return answer(409, { error: "Of another reading.", current: file });
-    }
-    if (sent.revision !== file.revision) {
-      hooks.told(who, file);
-      return answer(409, { error: "Saved from another window.", current: file });
-    }
+    const refused = (error) => ({
+      ...answer(409, { error, current: file }),
+      learnt: () => hooks.told(who, file),
+    });
+    if (sent.result !== file.result) return refused("Of another reading.");
+    if (sent.revision !== file.revision) return refused("Saved from another window.");
     if (!sent.corrections.every(fits))
       return answer(422, { error: "That is not of this document." });
     const stored = { ...sent, revision: file.revision + 1 };
@@ -241,7 +274,7 @@ function server(next) {
     return answer(200, { revision: stored.revision });
   }
 
-  const send = (_, init) =>
+  const send = (path, init) =>
     new Promise((resolve, reject) => {
       const who = init.headers.Authorization.slice("Bearer ".length);
       const fault = faults.on ? next() : 1;
@@ -249,9 +282,10 @@ function server(next) {
         if (fault < 0.08) return reject(new TypeError("no answer"));
         if (fault < 0.13)
           return resolve(answer(507, { error: "The change was not saved." }));
-        const answered = handle(who, init);
+        const answered = handle(who, path, init);
         // Written, and the answer lost on its way.
         if (fault < 0.24 && init.body) return reject(new TypeError("no answer"));
+        answered.learnt?.();
         resolve(answered);
       });
     });
@@ -262,6 +296,7 @@ function server(next) {
     hooks,
     document,
     files,
+    earlier,
     get file() {
       return files.get(document.result);
     },
@@ -310,6 +345,16 @@ const said = (template) =>
     .words.join(" ")
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ");
+
+/** What a window says of a change that was taken back. */
+function takenBack([key, value]) {
+  if (key.startsWith("look")) return "whose answer you took back";
+  if (key.startsWith("row "))
+    return `a row before row ${value[0]}: you had taken it out`;
+  const [row, column] = key.slice(5).split(",");
+  const where = key === "text" ? "paragraph" : `row ${row}, column ${column}`;
+  return `${where}: you had put back what was read`;
+}
 
 const addedOf = (window) =>
   window.fixes
@@ -443,7 +488,7 @@ async function run(seed) {
   ticks = 0;
   tick = seed % 4 === 0 ? 0 : 1;
   drawn = chance(-seed);
-  forgetAllBut([]);
+  forgetDeleted(["dw0", "dw1"]);
   const next = chance(seed);
   const app = server(next);
   const windows = [opened(app, "w0"), opened(app, "w1")];
@@ -475,13 +520,19 @@ async function run(seed) {
     window.inConflict = false;
     window.answered = false;
   };
-  app.hooks.told = (who, file) => {
+  app.hooks.told = (who, file, onlyWhich) => {
     const window = byKey(who);
-    if (!window) return;
+    if (!window || (onlyWhich && file.result === window.hash)) return;
     window.lastTold = written(file.corrections);
     // The file holds what the window shows: that is saved, whoever wrote it.
     if (!window.loading && file.result === window.hash) {
-      if (equal(window.lastTold, window.view)) window.base = window.view;
+      // To the letter, as two windows' marks of one thing differ in their time.
+      const lines = (entries) => entries.map((one) => JSON.stringify(one)).sort();
+      if (
+        equal(window.lastTold, window.view) &&
+        same(lines(file.corrections), lines(window.fixes.entries()))
+      )
+        window.base = window.view;
     }
     if (window.loading) {
       // What the view starts from.
@@ -566,27 +617,46 @@ async function run(seed) {
       // Deleted elsewhere: the view is left, and the list lets go of it.
       const unsaved = window.fixes.unsaved();
       window.fixes.close();
-      const others = windows.filter((one) => one !== window).map((one) => one.id);
-      const lost = forgetAllBut(others);
+      const lost = forgetDeleted([window.id]);
       if (unsaved) assert.deepEqual(lost, ["d.pdf"], told("deleted and not said"));
       assert.ok(!notSaved().some((one) => one.id === window.id), told("still held"));
       for (const one of typedOf(window.view)) gone.add(one);
       window.closed = true;
     } else if (document.live && !window.sawLive) {
       window.sawLive = true;
-      const lost = unkept(window);
-      window.fixes.reset(true);
-      for (const one of lost) {
-        assert.ok(names(window, one), told(`${one} went unsaid`));
-        named.add(one);
-      }
-      empty(window);
+      startAgain(window);
     } else if (!document.live) {
+      // What was held and has arrived since is no longer: the view is a new one.
+      if (window.parked && !isHeld(window)) empty(window);
       window.sawLive = false;
       window.parked = false;
       if (!window.fixes.loaded()) window.fixes.load();
       else window.fixes.check();
     }
+  }
+
+  /** Changes that are kept and that this window took back. */
+  const removals = (window) => {
+    const onDisk = written(app.files.get(window.hash)?.corrections ?? []);
+    return [...window.base]
+      .filter(([key]) => onDisk.has(key) && !window.view.has(key))
+      .map(takenBack);
+  };
+
+  const isHeld = (window) => notSaved().some((one) => one.id === window.id);
+
+  /** The view learns that the document is read anew: what is not saved is named. */
+  function startAgain(window) {
+    const lost = unkept(window);
+    const back = removals(window);
+    window.fixes.reset(true);
+    for (const one of lost) {
+      assert.ok(names(window, one), told(`${one} went unsaid`));
+      named.add(one);
+    }
+    for (const one of back)
+      assert.ok(saidBy(window).includes(one), told(`"${one}" went unsaid`));
+    empty(window);
   }
 
   /** Let the server answer until what was asked is answered. */
@@ -612,16 +682,38 @@ async function run(seed) {
     async readAgain(window) {
       if (app.document.live || window.sawLive || window.parked || next() < 0.5) return;
       // As the page does: keep what is typed, wait, and ask about the rest.
-      const all = await until(window.fixes.settled());
-      if (!all && next() < 0.5) return;
+      const found = await until(window.fixes.settled());
+      if (!found.unsaved) assert.deepEqual(removals(window), [], told("not saved"));
+      const shownNow =
+        window.hash === app.document.result && !window.loading && !app.document.deleted;
+      if (shownNow && !found.unknown) {
+        // The number asked about: what is kept, and what only stands here.
+        const all = new Set([
+          ...written(app.file.corrections).keys(),
+          ...window.view.keys(),
+        ]);
+        assert.equal(found.changes + found.left, all.size, told("the number"));
+      }
+      const asks = found.unsaved || found.unknown || found.changes + found.left > 0;
+      if (asks && next() < 0.5) return;
       await drain();
       if (app.document.live || app.document.deleted) return;
-      // Said yes to, so it is thrown away.
-      if (!all) for (const one of unkept(window)) gone.add(one);
       app.document.live = true;
-      window.fixes.reset(false);
       window.sawLive = true;
-      empty(window);
+      startAgain(window);
+    },
+    async closeList(window) {
+      const close = read(window.fixes.trouble()).buttons.get("Close this list");
+      if (!close) return;
+      close();
+      await drain();
+      await settle();
+      // Where the app did not close it, it is still shown.
+      if (app.earlier().length && !app.document.live && !app.document.deleted)
+        assert.ok(
+          read(window.fixes.trouble()).buttons.has("Close this list"),
+          told("the list went unclosed"),
+        );
     },
     async remove(window) {
       if (next() < 0.75) return;
@@ -791,11 +883,14 @@ async function run(seed) {
       buttons.get("Close")();
     },
     again(window) {
-      read(window.fixes.trouble()).buttons.get("Try again")?.();
+      const { buttons } = read(window.fixes.trouble());
+      buttons.get("Try again")?.();
+      buttons.get("Ask again")?.();
     },
     leave(window) {
-      // Held where not all is saved, and taken up again; else loaded anew.
-      const held = window.fixes.unsaved();
+      // Held where not all is saved, and taken up again; else loaded anew. What
+      // was held already is still held by a view that never took it up.
+      const held = window.fixes.unsaved() || (window.parked && isHeld(window));
       window.again();
       if (!held) empty(window);
       // Nothing is loaded while it is read.
@@ -851,19 +946,24 @@ async function run(seed) {
     ["redo", 0.8],
     ["again", 0.84],
     ["close", 0.86],
-    ["leave", 0.9],
-    ["readAgain", 0.93],
-    ["loadAgain", 0.95],
-    ["remove", 0.96],
+    ["leave", 0.89],
+    ["readAgain", 0.92],
+    ["loadAgain", 0.94],
+    ["closeList", 0.955],
+    ["remove", 0.965],
     ["resolve", 1],
   ];
 
   /** Compare one window with the record, and with the file. */
   function check(window) {
     if (window.closed) return;
+    assert.doesNotMatch(saidBy(window), /no such/, told("what became of it"));
     for (const one of saidBy(window).match(/v\d+-\d+/g) ?? []) named.add(one);
     if (window.parked) {
-      assert.match(saidBy(window), /not saved yet/, told("held and not said"));
+      // Held, unless what was on its way has arrived meanwhile.
+      if (isHeld(window))
+        assert.match(saidBy(window), /not saved yet/, told("held and not said"));
+      else assert.deepEqual(window.base, window.view, told("let go unsaved"));
       return;
     }
     // What is shown as not saved of a reading that is gone is listed.
@@ -1007,9 +1107,37 @@ async function run(seed) {
         open = true;
       }
     }
+    for (const window of windows) {
+      if (window.closed) continue;
+      const ask = read(window.fixes.trouble()).buttons.get("Ask again");
+      if (!ask) continue;
+      ask();
+      open = true;
+    }
     await settle();
     for (const one of windows) check(one);
     if (!open && !app.waiting) break;
+  }
+
+  // Every change of an earlier reading whose list was not closed is shown, and
+  // the list of documents does not call the document clean meanwhile.
+  const left = app.document.deleted
+    ? []
+    : app.earlier().flatMap((file) => [...written(file.corrections)]);
+  for (const window of windows) {
+    if (window.closed || window.hash !== app.document.result) continue;
+    const words = saidBy(window);
+    for (const [key, value] of left) {
+      const sought = key.startsWith("look")
+        ? ["you left as read"]
+        : typedOf(new Map([[key, value]]));
+      for (const one of sought)
+        assert.ok(words.includes(one), told(`${one} of an earlier reading is gone`));
+    }
+  }
+  if (left.length) {
+    const listed = listedWords({ ...DOCUMENT, earlier: true });
+    assert.doesNotMatch(listed, /No problem found/, told(listed));
   }
 
   const inFile = new Set(
