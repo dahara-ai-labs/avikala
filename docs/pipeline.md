@@ -240,9 +240,20 @@ A blank page is a clean success, as before. Nothing is asked again, and looking 
 
 The other way, a drawing or a stain in several different pieces can count, as can irregular dirt where there is much of it, a hundred or more specks of a millimetre and over, and now and then a blot with a soft edge. Such a page is reported as failed.
 
-Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground, nor ink that layout detection puts in no region on a page where it finds others.
+Neither rule notices print that differs from its ground by less than about a fifth of the grey range, such as very pale grey or a colour as light as its ground.
 
 The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/ink.py).
+
+### Print that no region covers
+
+Layout detection scores what it finds, and drops what scores under the threshold of 0.3. Print in no region that is kept would be lost without a word, so on a page with regions it is marked. Print counts as covered where half of it or more lies in what is sent of a region, its box with the crop margin. Of what lies outside:
+
+- **a line of print** is marked: a word run into one, or three letters or more side by side;
+- **in a region of text that was dropped for its score**, of 0.1 or more, anything that could be a letter is marked, however little, as layout detection says there is text there. A lone outline, such as the square that ends a proof, is not.
+
+Each group of marks that stand together is a `failed` element of the type `other`, with no label and its own box, after the page's regions. A page with more than 8 such groups has one, around them all. The Markdown says it where it is rendered too, as `[Print p1-7 on page 1: not read]`, or `[Print p1-7 on page 1: not read, in several places]`. The parse is `partial`, as something on the page was not read: the command exits with 3, and a worker's job ends as `partial`. `result.v1` does not change, the mark being a failed element like any other.
+
+**What is not marked,** where layout detection has nothing there at all: a short word of one or two letters on its own, such as a page number. Nor anywhere: very pale print or a colour as light as its ground, print in the margin of 3% of each side, and print that lies mostly inside a region, which is taken to have been read with it. It is no detector of text the other way either: three or more irregular marks in a row can count as a line, and a stain or a speck in a region dropped for its score as a letter. On an old scan, a fleck, a crease, a torn edge or a shadow at the sheet's edge can be marked in this way.
 
 ## Figures in the Markdown
 

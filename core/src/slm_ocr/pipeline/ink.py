@@ -26,7 +26,7 @@ mark. ``PageInk`` keeps the ink as bits, so that a box can still be asked about
 once the page image is gone.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple, Self
 
@@ -130,6 +130,19 @@ _WORD_STROKES = 6
 _WORD_RULED = 0.9
 _WORD_HIGH = 60
 
+# How far inside a box ink that no region covers is still looked for: more than
+# a letter of body text is high.
+_BAND = 24
+
+# An outline alone, such as the square that ends a proof, is no text even where
+# something claims it. Its corners can be round, so its sides need less ink than
+# an empty box's.
+_OUTLINE_EDGE = 0.75
+
+# A line of print that no region covers has at least this many letters side by
+# side, so that two blots, holes or ends of a fold are not one.
+_LINE_LETTERS = 3
+
 # Of a whole page, the share of each side that is left out: the edge of the
 # sheet.
 _MARGIN = 0.03
@@ -228,6 +241,63 @@ class PageInk:
             asked[y0:y1, x0:x1] = False
         return self._print(asked)
 
+    def print_outside(
+        self,
+        boxes: Sequence[tuple[float, float, float, float]],
+        *,
+        claimed: Sequence[tuple[float, float, float, float]] = (),
+    ) -> list[tuple[float, float, float, float]]:
+        """The box of each mark of print that lies less than half in ``boxes``,
+        in page pixels: those of a line of print (a word run into one, or
+        ``_LINE_LETTERS`` letters or more side by side), and any that could be a
+        letter and lies mostly in a box of ``claimed``, where something else
+        says that there is text. By the rule for a page otherwise."""
+        width, height = self._size
+        taken = [self._within(box) for box in boxes]
+        covered = np.zeros((height, width), dtype=np.bool_)
+        asked = np.ones((height, width), dtype=np.bool_)
+        holes: list[tuple[int, int, int, int]] = []
+        for x0, y0, x1, y1 in taken:
+            covered[y0:y1, x0:x1] = True
+            # Deep inside a box nothing is looked at. A letter that crosses its
+            # edge is seen whole, and judged by where most of it is.
+            hole = (x0 + _BAND, y0 + _BAND, x1 - _BAND, y1 - _BAND)
+            if hole[2] > hole[0] and hole[3] > hole[1]:
+                holes.append(hole)
+                asked[hole[1] : hole[3], hole[0] : hole[2]] = False
+        claims = [self._within(box) for box in claimed]
+        across, down, _, _ = self._sheet()
+        left: set[tuple[int, int, int, int]] = set()
+        for mask, (letters, labels) in enumerate(self._letters(asked)):
+            clear: list[_Mark] = []
+            for mark in letters:
+                x0, y0, x1, y1 = at = _at(mark, across, down)
+                if not (
+                    any(_touch(at, hole) for hole in holes)
+                    or covered[y0:y1, x0:x1].mean() >= 0.5
+                ):
+                    clear.append(mark)
+            words = {mark for mark in clear if _is_word(mark, labels)}
+            long = (r for r in _rows(clear, labels) if len(r) >= _LINE_LETTERS)
+            in_lines = words.union(*long)
+            left.update(
+                _at(mark, across, down)
+                for mark in clear
+                if mark in in_lines
+                # Alone, only a whole mark of dark ink counts: not a piece of a
+                # faint one that the strong ink leaves.
+                or (
+                    not mask
+                    and _mostly_inside(at := _at(mark, across, down), claims)
+                    and not _is_frame(_shape(mark, labels), _OUTLINE_EDGE)
+                )
+            )
+        factor = self._factor
+        return [
+            (x0 * factor, y0 * factor, x1 * factor, y1 * factor)
+            for x0, y0, x1, y1 in sorted(left)
+        ]
+
     def unread_share(
         self,
         box: tuple[float, float, float, float],
@@ -309,6 +379,38 @@ class PageInk:
         return rows[:, x0:x1].astype(np.bool_)
 
 
+def _at(mark: "_Mark", across: int, down: int) -> tuple[int, int, int, int]:
+    """The box of ``mark``, found in an image whose corner is at ``across`` and
+    ``down``."""
+    return (
+        mark.left + across,
+        mark.top + down,
+        mark.right + across,
+        mark.bottom + down,
+    )
+
+
+def _touch(one: tuple[int, int, int, int], other: tuple[int, int, int, int]) -> bool:
+    return (
+        one[0] <= other[2]
+        and one[2] >= other[0]
+        and one[1] <= other[3]
+        and one[3] >= other[1]
+    )
+
+
+def _mostly_inside(
+    box: tuple[int, int, int, int], others: Sequence[tuple[int, int, int, int]]
+) -> bool:
+    """Whether half of ``box`` or more lies inside one of ``others``."""
+    x0, y0, x1, y1 = box
+    return any(
+        max(min(x1, right) - max(x0, left), 0) * max(min(y1, bottom) - max(y0, top), 0)
+        >= 0.5 * (x1 - x0) * (y1 - y0)
+        for left, top, right, bottom in others
+    )
+
+
 def _opened(values: NDArray[np.uint8]) -> NDArray[np.uint8]:
     """``values`` without the light strokes narrower than ``_STROKE``: the
     least of each square of that side, and then the most of those."""
@@ -387,7 +489,7 @@ def _is_letter(mark: _Mark, labels: NDArray[np.int32]) -> bool:
     return not _is_frame(shape)
 
 
-def _is_frame(shape: NDArray[np.bool_]) -> bool:
+def _is_frame(shape: NDArray[np.bool_], least: float = _FRAME_EDGE) -> bool:
     """Whether the one mark in ``shape`` is the outline of an empty box."""
     high, wide = shape.shape
     if min(high, wide) < _FRAME_SIDE or max(high, wide) > _FRAME_ASPECT * min(
@@ -402,7 +504,7 @@ def _is_frame(shape: NDArray[np.bool_]) -> bool:
         shape[:, -edge:].any(axis=1),
     )
     middle = shape[high // 3 : high - high // 3, wide // 3 : wide - wide // 3]
-    return all(side.mean() >= _FRAME_EDGE for side in sides) and not middle.any()
+    return all(side.mean() >= least for side in sides) and not middle.any()
 
 
 def _is_word(mark: _Mark, labels: NDArray[np.int32]) -> bool:
@@ -442,6 +544,16 @@ def _differ(one: _Mark, other: _Mark, labels: NDArray[np.int32]) -> bool:
 
 def _side_by_side(letters: list[_Mark], labels: NDArray[np.int32]) -> bool:
     """Whether two of ``letters`` are side by side on a line."""
+    return next(_pairs(letters, labels), None) is not None
+
+
+def _pairs(
+    letters: list[_Mark],
+    labels: NDArray[np.int32],
+    known: Callable[[_Mark, _Mark], bool] = lambda one, other: False,
+) -> Iterator[tuple[_Mark, _Mark]]:
+    """The two of ``letters`` that are side by side on a line, pair by pair,
+    but for those ``known`` says are of no interest."""
     letters = sorted(letters, key=lambda mark: mark.top)
     for index, one in enumerate(letters):
         high = one.bottom - one.top
@@ -459,10 +571,27 @@ def _side_by_side(letters: list[_Mark], labels: NDArray[np.int32]) -> bool:
                 and -across <= _GAP * max(high, other_high)
                 and max(high, other_high) <= _HEIGHTS * min(high, other_high)
                 and one.area + other.area >= _PRINT_AREA
+                and not known(one, other)
                 and _differ(one, other, labels)
             ):
-                return True
-    return False
+                yield one, other
+
+
+def _rows(letters: list[_Mark], labels: NDArray[np.int32]) -> list[set[_Mark]]:
+    """The ``letters`` that are side by side, gathered into the rows they make
+    up."""
+    row_of: dict[_Mark, set[_Mark]] = {}
+
+    def joined_already(one: _Mark, other: _Mark) -> bool:
+        return one in row_of and other in row_of[one]
+
+    for one, other in _pairs(letters, labels, joined_already):
+        row = row_of.get(one) or {one}
+        joined = row_of.get(other) or {other}
+        row |= joined
+        for mark in row:
+            row_of[mark] = row
+    return list({id(row): row for row in row_of.values()}.values())
 
 
 def _without_rules(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
@@ -484,9 +613,11 @@ def _runs(
     padded = np.zeros((mask.shape[0], mask.shape[1] + 2), dtype=np.int8)
     padded[:, 1:-1] = mask
     steps = np.diff(padded, axis=1)
-    rows, starts = np.nonzero(steps == 1)
-    _, ends = np.nonzero(steps == -1)
-    return rows, starts, ends
+    # Flat, which is several times as fast as by row and column.
+    starts = np.flatnonzero(steps == 1)
+    ends = np.flatnonzero(steps == -1)
+    rows, starts = np.divmod(starts, steps.shape[1])
+    return rows, starts, ends % steps.shape[1]
 
 
 def _marks(

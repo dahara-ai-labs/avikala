@@ -36,7 +36,8 @@ BOTTOM: Box = (280, 740, 340, 780)
 
 def page(*written: Box, photograph: Box | None = None) -> bytes:
     """A page with a line of words at the top left of each box in ``written``,
-    and a photograph without lettering, a soft gradient, at ``photograph``."""
+    cut where the box ends so that no print lies outside, and a photograph
+    without lettering, a soft gradient, at ``photograph``."""
     image = Image.new("RGB", PAGE, "white")
     if photograph is not None:
         x0, y0, x1, y1 = (int(side) for side in photograph)
@@ -45,10 +46,11 @@ def page(*written: Box, photograph: Box | None = None) -> bytes:
         light = Image.new("L", gradient.size, 215)
         dark = Image.new("L", gradient.size, 90)
         image.paste(Image.composite(light, dark, gradient), (x0, y0))
-    draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(28)
-    for x0, y0, _, _ in written:
-        draw.text((x0 + 8, y0 + 8), "Total due: 42 EUR", font=font, fill="black")
+    for x0, y0, x1, y1 in written:
+        words = Image.new("L", (int(x1 - x0), int(y1 - y0)))
+        ImageDraw.Draw(words).text((8, 8), "Total due: 42 EUR", font=font, fill=255)
+        image.paste("black", (int(x0), int(y0)), words)
     out = BytesIO()
     image.save(out, format="PNG")
     return out.getvalue()
@@ -409,14 +411,16 @@ def types(parsed: ParseOutcome) -> list[tuple[str | None, ElementType]]:
 # it is no figure. The setting that sends every picture changes nothing of that.
 @pytest.mark.parametrize("read_pictures", [False, True])
 @pytest.mark.parametrize(
-    ("found", "expected"),
+    ("written", "found", "expected"),
     [
-        ([("image", THREE_QUARTERS)], [("image", ElementType.OTHER)]),
+        ([IN_PICTURE], [("image", THREE_QUARTERS)], [("image", ElementType.OTHER)]),
         (
+            [IN_PICTURE, BOTTOM],
             [("image", THREE_QUARTERS), ("number", BOTTOM)],
             [("image", ElementType.OTHER), ("number", ElementType.PAGE_NUMBER)],
         ),
         (
+            [TOP, IN_PICTURE, BOTTOM],
             [("header", TOP), ("image", THREE_QUARTERS), ("paragraph_title", BOTTOM)],
             [
                 ("header", ElementType.PAGE_HEADER),
@@ -428,13 +432,12 @@ def types(parsed: ParseOutcome) -> list[tuple[str | None, ElementType]]:
     ids=["alone", "beside-a-page-number", "beside-other-body"],
 )
 async def test_a_photographed_page_is_read_as_the_page_not_as_a_figure(
+    written: list[Box],
     found: list[tuple[str, Box]],
     expected: list[tuple[str, ElementType]],
     read_pictures: bool,
 ) -> None:
-    parsed = await parse(
-        page(TOP, IN_PICTURE, BOTTOM), found, read_pictures=read_pictures
-    )
+    parsed = await parse(page(*written), found, read_pictures=read_pictures)
 
     assert types(parsed) == expected
     assert elements(parsed) == [(label, "read") for label, _ in found]

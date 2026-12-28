@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from pipeline_support import (
+    LayoutOfAllThePrint,
     ScriptedRecogniser,
     StandInLayout,
     completion,
@@ -244,12 +245,14 @@ def golden_in(name: str, shape: Shape) -> tuple[bytes, StandInLayout | None, Hel
     layout = None
     if Shape(spec["shape"]) is shape:
         if shape is Shape.TWO_STAGE:
-            layout = StandInLayout.from_file(case / "layout.json")
+            layout = LayoutOfAllThePrint.from_file(case / "layout.json")
         scripted_answers = ScriptedRecogniser.from_file(case / "recognitions.json")
     else:
         order = [0]
         if shape is Shape.TWO_STAGE:
-            layout = StandInLayout({number: grid_of_regions(2) for number in numbers})
+            layout = LayoutOfAllThePrint(
+                {number: grid_of_regions(2) for number in numbers}
+            )
             order = [0, 1]
         scripted_answers = ScriptedRecogniser(
             {

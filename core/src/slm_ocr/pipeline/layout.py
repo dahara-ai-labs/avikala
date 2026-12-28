@@ -93,8 +93,8 @@ class Region:
 
     label: str | None
     """The layout model's label, a key of ``LABEL_TABLE`` and so of
-    ``LayoutConfig.label_mappings``; ``None`` for a whole page, which no layout
-    detection labelled."""
+    ``LayoutConfig.label_mappings``; ``None`` for what no layout detection
+    labelled: a whole page, or the print that no region covers."""
 
     box: tuple[float, float, float, float]
     """``(x0, y0, x1, y1)`` in the page image's pixels, origin top left. As a
@@ -229,6 +229,79 @@ def postprocess(
     found = _without_page_sized_images(found, width, height, config, unsent)
     found = _without_contained(found, config.containment, unsent)
     return sorted(found, key=lambda region: region.order)
+
+
+# A region that scores this much, though under its threshold, is taken to have
+# something in it.
+_LOW_SCORE = 0.1
+
+# The labels of what need hold no text.
+_NOT_TEXT = _FIGURES | {"header_image", "footer_image"}
+
+
+def low_scored(
+    found: Sequence[Region],
+    page_size: tuple[int, int],
+    config: LayoutConfig,
+    *,
+    unsent: frozenset[str] = frozenset(),
+) -> list[Region]:
+    """The regions of text among ``found``, all a detector returned, that are
+    dropped for their score and scored ``_LOW_SCORE`` or more, their boxes on
+    the page, the better score first."""
+    low = (
+        region
+        for region in found
+        if region.label not in _NOT_TEXT
+        and region.label not in unsent
+        and _score(region) >= _LOW_SCORE
+        and not _scores_enough(region, config)
+    )
+    return sorted(
+        (c for region in low if (c := _clamped(region, *page_size)) is not None),
+        key=lambda region: (-_score(region), region.order),
+    )
+
+
+# Print that stands together: across a line, a gap of this many times the height
+# of its letters, and from line to line this many.
+_GAP_ACROSS, _GAP_DOWN = 3.0, 1.5
+
+# The most groups of print a page is told apart into.
+_MOST_BLOCKS = 8
+
+
+def blocks(marks: Sequence[Box]) -> tuple[list[Box], bool]:
+    """The box around each group of ``marks``, boxes of print, that stand
+    together, from the top of the page down. Where there are more than
+    ``_MOST_BLOCKS`` groups it is one box around them all, and ``True``."""
+    groups: list[tuple[Box, float]] = []  # Its box and the height of its print.
+    for mark in sorted(marks, key=lambda box: (box[1], box[0])):
+        box, high = mark, mark[3] - mark[1]
+        # What it joins can bring it near to another.
+        while near := [g for g in groups if _together(g, (box, high))]:
+            for group in near:
+                groups.remove(group)
+                box, high = _around((box, group[0])), max(high, group[1])
+        groups.append((box, high))
+    found = [box for box, _ in groups]
+    if len(found) > _MOST_BLOCKS:
+        return [_around(found)], True
+    return sorted(found, key=lambda box: (box[1], box[0])), False
+
+
+def _together(one: tuple[Box, float], other: tuple[Box, float]) -> bool:
+    (a, a_high), (b, b_high) = one, other
+    high = max(a_high, b_high)
+    return (
+        max(a[0], b[0]) - min(a[2], b[2]) <= _GAP_ACROSS * high
+        and max(a[1], b[1]) - min(a[3], b[3]) <= _GAP_DOWN * high
+    )
+
+
+def _around(boxes: Sequence[Box]) -> Box:
+    x0, y0, x1, y1 = zip(*boxes, strict=True)
+    return (min(x0), min(y0), max(x1), max(y1))
 
 
 def _score(region: Region) -> float:

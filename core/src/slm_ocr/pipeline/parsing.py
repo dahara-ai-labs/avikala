@@ -67,6 +67,7 @@ from slm_ocr.pipeline.documents import (
 )
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
 from slm_ocr.pipeline.events import Observer, Teller
+from slm_ocr.pipeline.figure_lines import LEFT_OUT, LEFT_OUT_IN_SEVERAL
 from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import (
     LABEL_TABLE,
@@ -74,7 +75,9 @@ from slm_ocr.pipeline.layout import (
     LayoutDetector,
     Region,
     area,
+    blocks,
     inside,
+    low_scored,
     postprocess,
 )
 from slm_ocr.pipeline.markdown import is_furniture
@@ -519,7 +522,7 @@ class Pipeline:
 
     async def _read_page(self, parse: _Parse, page: DocumentPage) -> ReadPage:
         try:
-            size, cuts, unread = await self._cut_page(parse, page)
+            size, cuts, unread, (left, joined) = await self._cut_page(parse, page)
             parse.backlog.add(sum(cut.reading is not None for cut in cuts))
         finally:
             parse.page_images.release()
@@ -532,7 +535,25 @@ class Pipeline:
             parse.teller.element_done(page, size, 1, read)
             parse.teller.page_done(page.number)
             return ReadPage(page=page, size=size, regions=[read])
-        parse.teller.laid_out(page, size, [cut.region for cut in cuts])
+        # What no region covers follows the regions, and is done already.
+        lost: list[ReadRegion] = []
+        for position, box in enumerate(left, start=len(cuts) + 1):
+            failure = RecognitionFailure(
+                message=LEFT_OUT_IN_SEVERAL if joined else LEFT_OUT,
+                nothing_read=True,
+                attempts=0,
+            )
+            parse.tally.failed(page.number, position, failure)
+            order = max(cut.region.order for cut in cuts) + len(lost) + 1
+            region = Region(label=None, box=box, score=None, order=order)
+            lost.append(ReadRegion(region=region, recognition=failure))
+        parse.teller.laid_out(
+            page,
+            size,
+            [cut.region for cut in cuts] + [read.region for read in lost],
+        )
+        for position, read in enumerate(lost, start=len(cuts) + 1):
+            parse.teller.element_done(page, size, position, read)
         async with asyncio.TaskGroup() as group:
             regions = [
                 group.create_task(self._read_and_tell(parse, page, size, position, cut))
@@ -542,15 +563,18 @@ class Pipeline:
             del cuts
         parse.teller.page_done(page.number)
         return ReadPage(
-            page=page, size=size, regions=[task.result() for task in regions]
+            page=page, size=size, regions=[task.result() for task in regions] + lost
         )
 
     async def _cut_page(
         self, parse: _Parse, page: DocumentPage
-    ) -> tuple[tuple[int, int], list[_Cut], RecognitionFailure | None]:
+    ) -> tuple[
+        tuple[int, int], list[_Cut], RecognitionFailure | None, tuple[list[Box], bool]
+    ]:
         """The size of the page image of ``page``, its regions cut out of it and
-        prepared, in reading order, and the failure of a page with ink on which
-        no region was found. The page image is let go of on return."""
+        prepared, in reading order, the failure of a page with ink on which no
+        region was found, and the boxes around the print of a page that no region
+        covers. The page image is let go of on return."""
         tally = parse.tally
         with tally.timing("triage"):
             triage = await asyncio.to_thread(self._triage.triage, parse.document, page)
@@ -583,34 +607,68 @@ class Pipeline:
                 (payload, RecognitionKind.PAGE),
                 ink,
             )
-            return size, [cut], None
+            return size, [cut], None, ([], False)
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
-            regions = await asyncio.to_thread(self._detect, self._layout, page_image)
+            found, regions = await asyncio.to_thread(
+                self._detect, self._layout, page_image
+            )
         with tally.timing("crop"):
             ink = await asyncio.to_thread(PageInk.of, page_image.image)
+            left = await asyncio.to_thread(
+                self._left_out, page_image, found, regions, ink
+            )
             cuts = await asyncio.to_thread(self._cut, page_image, regions, ink)
         unread = None
-        if not cuts and await asyncio.to_thread(ink.on_page):
-            unread = RecognitionFailure(
-                message=_NO_REGION, nothing_read=True, attempts=0
-            )
-        return size, cuts, unread
+        if not cuts:  # The page is judged as a whole, as before.
+            left = []
+            if await asyncio.to_thread(ink.on_page):
+                unread = RecognitionFailure(
+                    message=_NO_REGION, nothing_read=True, attempts=0
+                )
+        return size, cuts, unread, blocks(left)
 
-    def _detect(self, layout: LayoutDetector, page_image: PageImage) -> list[Region]:
-        # What is not sent takes nothing inside it with it.
+    def _detect(
+        self, layout: LayoutDetector, page_image: PageImage
+    ) -> tuple[Sequence[Region], list[Region]]:
+        """All that ``layout`` finds on the page, and what of it is kept."""
+        found = layout.detect(page_image)
+        return found, postprocess(
+            found,
+            page_image.image.size,
+            self._config.layout,
+            unsent=self._unsent(),
+        )
+
+    def _unsent(self) -> frozenset[str]:
+        """The labels that are not sent. What is not sent takes nothing inside it
+        with it."""
         pictures = frozenset[str]() if self._send_pictures else self._pictures
-        unsent = pictures | {
+        return pictures | {
             label
             for label, mapping in self._config.layout.label_mappings.items()
             if mapping.kind is None
         }
-        return postprocess(
-            layout.detect(page_image),
-            page_image.image.size,
-            self._config.layout,
-            unsent=unsent,
+
+    def _left_out(
+        self,
+        page_image: PageImage,
+        found: Sequence[Region],
+        regions: Sequence[Region],
+        ink: PageInk,
+    ) -> list[Box]:
+        """The boxes of the print on the page that the ``regions`` kept of
+        ``found`` do not cover, by what is sent of each: the lines of print, and
+        any mark in a region that was dropped for its score."""
+        margin = self._config.recognition.crop_margin
+        sent = [
+            (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+            for x0, y0, x1, y1 in (region.box for region in regions)
+        ]
+        low = low_scored(
+            found, page_image.image.size, self._config.layout, unsent=self._unsent()
         )
+        return ink.print_outside(sent, claimed=[region.box for region in low])
 
     def _cut(
         self, page_image: PageImage, regions: Sequence[Region], ink: PageInk
