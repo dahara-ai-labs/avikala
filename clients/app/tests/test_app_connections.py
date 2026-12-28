@@ -103,3 +103,20 @@ def test_a_server_that_ends_holds_no_connection() -> None:
     # ``running`` holds that none is left.
     for client in (idle, uploading, refused):
         client.close()
+
+
+# What is refused before its body is read may get more of it afterwards, which
+# nothing reads. The server must not keep such a connection for good: a client may
+# go quiet, and its going may never reach the server.
+@pytest.mark.parametrize(
+    ("length", "token"), [(10**7, "wrong"), (10**9, TOKEN)], ids=["key", "length"]
+)
+def test_a_refused_client_that_stops_sending_is_let_go(length: int, token: str) -> None:
+    with running() as app:
+        client = _connected(app)
+        client.sendall(_request(app, length, b"x" * 1000, token=token))
+        assert client.recv(65536).startswith(b"HTTP/1.1 4")
+        client.sendall(b"x" * 1000)
+
+        assert _until(lambda: app.connections() == 0), app.connections()
+        client.close()

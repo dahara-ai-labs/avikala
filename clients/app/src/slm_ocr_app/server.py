@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import ASGIApp
+from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from slm_ocr.local.engine import Local
 from slm_ocr_app import corrections, documents, findings, reading
@@ -247,6 +248,29 @@ def listen(port: int) -> socket.socket:
     return socket.create_server((HOST, port))
 
 
+class _Protocol(H11Protocol):
+    """Keeps the idle time running for what arrives after an answer.
+
+    A request that is refused is answered before its body is read. uvicorn stops
+    the idle time of a connection when bytes arrive and starts it again only when
+    an answer ends, so more of that body left the connection open for as long as
+    the client said nothing, and for good where its going did not arrive.
+    """
+
+    def data_received(self, data: bytes) -> None:
+        super().data_received(data)
+        # There is no cycle before the first request.
+        answered = bool(self.cycle) and self.cycle.response_complete
+        if (
+            answered
+            and self.timeout_keep_alive_task is None
+            and not self.transport.is_closing()
+        ):
+            self.timeout_keep_alive_task = self.loop.call_later(
+                self.timeout_keep_alive, self.timeout_keep_alive_handler
+            )
+
+
 def config(app: ASGIApp) -> uvicorn.Config:
     return uvicorn.Config(
         app,
@@ -254,6 +278,7 @@ def config(app: ASGIApp) -> uvicorn.Config:
         access_log=False,
         log_level="warning",
         server_header=False,
+        http=_Protocol,
         # Nothing stands between the browser and the server whose word to take.
         proxy_headers=False,
         ws="none",
