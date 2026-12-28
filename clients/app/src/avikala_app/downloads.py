@@ -277,7 +277,7 @@ class Downloads:
         )
         gaps = wanted.held.gaps
         partly = bool(gaps.parts or gaps.pages or gaps.in_part)
-        if kind == "json" and not partly:
+        if kind == "json":
             content = await self._plain(wanted)
         else:
             answer = await self._ask(
@@ -316,8 +316,16 @@ class Downloads:
         return content
 
     async def checked(self, request: Request) -> Response:
-        """The tables that were changed, checked again."""
-        wanted = await self._wanted(request)
+        """The tables that were changed, checked again; no content where nothing
+        of the document can be checked."""
+        try:
+            wanted = await self._wanted(request)
+        except _RefusedError as refused:
+            if refused.status == 404 and request.path_params["document"] in (
+                self._sources
+            ):
+                return Response(status_code=204)
+            raise
         if wanted.kept is None:
             raise _RefusedError(409, "The file of your changes cannot be read.")
         values = wanted.kept.corrections

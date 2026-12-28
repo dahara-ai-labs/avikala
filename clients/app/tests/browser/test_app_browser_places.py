@@ -687,6 +687,8 @@ def test_a_changed_figure_is_said_not_checked_everywhere_it_is_named(
 def test_no_problem_found_does_not_stand_after_a_change(
     open_tab: Open, tmp_path: Path
 ) -> None:
+    """The table is checked again on what was put, and even so the app does not
+    say of a document that a person changed that no problem was found."""
     tab = open_tab()
     page = tab.page
     with running(folder=tmp_path) as app:
@@ -697,16 +699,20 @@ def test_no_problem_found_does_not_stand_after_a_change(
         _field(page).fill("999,999.00")
         page.keyboard.press("Enter")
         expect(page.locator(".saving")).to_have_text("Saved")
-        _says_unchecked(page.locator(".dock"))
+        expect(page.locator(".dock")).to_contain_text(
+            "Changed by you. Its table was checked again."
+        )
         page.keyboard.press("Escape")
-        for view, said in [("", ".dock"), ("&view=one", ".stage")]:
+        for view in ["", "&view=one"]:
             page.goto(f"{app.origin}/#doc=invoice{view}")
             page.reload()
-            expect(page.locator(said)).to_contain_text("Not checked: what you changed")
+            expect(page.locator(".app")).to_contain_text(
+                re.compile("could not be judged|Checked again")
+            )
             expect(page.locator("body")).not_to_contain_text("No problem found")
         page.goto(f"{app.origin}/#")
         entry = page.locator(".issues li").filter(has_text=re.compile("invoice", re.I))
-        expect(entry).to_contain_text("Changed by you, not checked since")
+        expect(entry).to_contain_text("Changed by you")
         expect(entry).not_to_contain_text("No problem found")
     _clean(tab)
 

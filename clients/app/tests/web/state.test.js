@@ -517,3 +517,16 @@ test("the list says what was marked, not what needs a look, once any is answered
 
   assert.equal(listedWords(listed), "4 places marked. 4 left as read");
 });
+
+test("of a document that a person changed, no problem found is never said", () => {
+  const said = verdict({
+    state: "finished",
+    findings: NONE,
+    checks: [READ],
+    dealt: { changed: 0, left: 0, edited: true },
+  });
+
+  assert.equal(said.head, "Checked again");
+  assert.match(said.text, /With your changes, these checks found nothing\./);
+  assert.doesNotMatch(`${said.head} ${said.text}`, /No problem found/);
+});

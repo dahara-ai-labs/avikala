@@ -163,7 +163,9 @@ def test_the_made_up_financial_findings_stay_as_a_person_left_them() -> None:
     failed = statement.pages[2].findings[-1]
     entries: list[Any] = [fix, row, looked(failed.id)]
 
-    assert statement.check(entries).tables == [(digit.element, 1), (lost.element, 1)]
+    # Its balance is marked by a check that does not run again: the tables are not
+    # said to have been checked.
+    assert statement.check(entries).tables == []
     assert statement.check(entries).findings == []
     assert statement.stands(entries) == [
         ("statement", "changed"),

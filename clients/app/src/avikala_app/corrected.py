@@ -40,6 +40,8 @@ _log = logging.getLogger(__name__)
 
 # The check that runs again on corrected figures.
 TABLES = "tables"
+# Which parts failed: no change of a table's figures bears on it.
+READING = "reading"
 
 type Entry = Correction | RowAdded | LookedAt
 type State = Literal["open", "looked_at", "changed", "holds"]
@@ -173,7 +175,8 @@ def check_again(
     """Check again each table of ``elements`` that ``entries`` change, and say
     what becomes of each of the findings ``found`` in them as they were read.
     A table that cannot be checked is not named, and so is not said to have
-    been."""
+    been; nor is one that another check had marked, which has not looked
+    again."""
     looked: list[tuple[str, int]] = []
     before: list[tuple[str, checking.Found]] = []
     now: list[tuple[str, checking.Found]] = []
@@ -186,7 +189,13 @@ def check_again(
             # The type alone: a message could quote the document.
             _log.warning("a table could not be checked: %s", type(error).__name__)
             continue
-        looked.append((one.element, one.block))
+        if not any(
+            finding.check not in (TABLES, READING)
+            and finding.element == one.element
+            and finding.block in (None, one.block)
+            for finding in found
+        ):
+            looked.append((one.element, one.block))
         before += ((TABLES, each) for each in was)
         now += ((TABLES, _as_read(each, one.rows)) for each in made)
     return Checked(

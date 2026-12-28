@@ -653,7 +653,8 @@ export function correcting({ send, key, id, host }) {
       const checks = since
         ? sinceChanged(document.checks, allChecked(entries(), checked))
         : document.checks;
-      return { ...document, findings: counts, checks, dealt: { changed, left } };
+      const dealtWith = { changed, left, ...(since ? { edited: true } : {}) };
+      return { ...document, findings: counts, checks, dealt: dealtWith };
     },
     /** @param {Element} element */
     changes: (element) => changesOf(entries(), element.id, checkedNow()),

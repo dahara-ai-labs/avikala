@@ -306,6 +306,9 @@ export function sinceChanged(checks, again = false) {
   ];
 }
 
+/** @typedef {{ changed: number, left: number, edited?: boolean }} Dealt What a
+ * person has answered, and whether they changed anything. */
+
 /**
  * What can be said of a document that was read: what needs a look, or else that no
  * problem was found, and with what was checked; a check that could not run first.
@@ -313,7 +316,7 @@ export function sinceChanged(checks, again = false) {
  * that was read to its end.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[], dealt?: { changed: number, left: number } }} document
+ *   checks: Check[], dealt?: Dealt }} document
  *   `findings` counts what still needs a look, and `dealt` what a person has
  *   answered.
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
@@ -380,15 +383,24 @@ export function verdict({ state, findings, checks, dealt }) {
       first: false,
     };
   }
+  const unseen = "A mistake that these checks cannot see is still possible.";
+  // Of a document that a person has changed, it is never said that no problem
+  // was found: the figures are theirs.
+  if (dealt?.edited)
+    return {
+      head: "Checked again",
+      text: join("With your changes, these checks found nothing.", looked, unseen),
+      first: false,
+    };
   return {
     head: "No problem found",
-    text: join(looked, "A mistake that these checks cannot see is still possible."),
+    text: join(looked, unseen),
     first: false,
   };
 }
 
 /** What a person has answered, in words.
- * @param {{ changed: number, left: number } | undefined} dealt */
+ * @param {Dealt | undefined} dealt */
 function answered(dealt) {
   const { changed = 0, left = 0 } = dealt ?? {};
   if (!changed && !left) return "";
