@@ -185,6 +185,13 @@ def test_the_pictures_of_headers_and_footers_are_saved_with_the_others(
         ("p1-1", "figure"),
         ("p1-2", "figure"),
     ]
+    links = figure_links(saved, tmp_path / "f", tmp_path / "r.md")
+    assert to_markdown(elements, links).split("\n\n") == [
+        "[Figure p1-1 on page 1: content not read, in the header or footer]"
+        "(f/p1-1.png)",
+        "[Figure p1-2 on page 1: content not read, in the header or footer]"
+        "(f/p1-2.png)\n",
+    ]
     assert sorted(path.name for path in (tmp_path / "f").iterdir()) == [
         MANIFEST,
         "p1-1.png",

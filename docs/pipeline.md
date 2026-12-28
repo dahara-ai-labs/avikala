@@ -246,7 +246,7 @@ The code is [`ink.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/
 
 ## Figures in the Markdown
 
-A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page.
+A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page. Its line says [where it stands, and nothing of its lettering](#pictures-of-headers-and-footers).
 
 With no lettering read in it:
 
@@ -275,14 +275,27 @@ Where reading it failed, the line stands with the comment of every failed elemen
 - **Finding them.** This regular expression, with the multiline flag, finds every line and nothing else. It gives the kind, the ID, the page and what the line says:
 
 ```text
-^\[(Figure|Chart|Seal) (p[0-9]+-[0-9]+) on page ([0-9]+): (content not read|content not read, the text that follows is its lettering|content not read, reading it failed|end of its lettering)\](?:\([^()\s]*\))?$
+^\[(Figure|Chart|Seal) (p[0-9]+-[0-9]+) on page ([0-9]+): (content not read|content not read, the text that follows is its lettering|content not read, reading it failed|end of its lettering|content not read, in the header or footer|content not read, in the header or footer, its lettering is in the result, not here|content not read, in the header or footer, reading it failed)\](?:\([^()\s]*\))?$
 ```
 
   The optional part in parentheses is the link to [the saved picture](#saving-the-pictures), when pictures were asked for: the words stay the same, and a reader that drops links keeps them. A result's own `markdown` has none.
 - **Recognised text is never one.** Where the page's own words would be read as a line, a space is added after the bracket (`[ Chart p1-9 on page 1…`), wherever they are: in a paragraph, a table, a formula or a code block. It is judged by what comes out: what a renderer or a conversion to plain text shows, with character references and backslash escapes decoded, marks of emphasis and code gone, and full-width forms, unusual spaces and characters of no width made plain. This changes the Markdown only. The element's `text` is as it was read, and the parse report counts the places as `figure_line_lookalikes`. Not covered: letters of another script that look like these, and what a math renderer draws.
 - **Every figure is named, however small.** A document with many icons gets a line for each.
 
-The words of page headers and footers are left out of the Markdown, but not their pictures, so a logo that repeats has a line on each page. A page read as one picture is an element of type `other` once text comes back for it, and is no figure. A single-stage pipeline detects no layout, and names no figure.
+### Pictures of headers and footers
+
+The words of page headers and footers are left out of the Markdown, and so is the lettering of their pictures: it is in the result, in the element's `text`. The picture itself has one line, so a logo that repeats has a line on each page. A stamp or a seal at the foot of a page that reads "APPROVED" is named where it stands, and its words are in the JSON and not in the Markdown.
+
+```text
+[Figure p1-8 on page 1: content not read, in the header or footer]
+[Figure p1-8 on page 1: content not read, in the header or footer, its lettering is in the result, not here]
+<!-- element p1-8 failed -->
+[Figure p1-8 on page 1: content not read, in the header or footer, reading it failed]
+```
+
+The first is a picture in which no lettering was read, or that was not sent to the recogniser. These are elements with the label `header_image` or `footer_image`.
+
+A page read as one picture is an element of type `other` once text comes back for it, and is no figure. A single-stage pipeline detects no layout, and names no figure.
 
 The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `slm_ocr.pipeline.markdown.to_markdown`.
 
@@ -429,7 +442,7 @@ The command's JSON leaves out the totals that are `not_judged` unless `--unjudge
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure and the lines of a header's or footer's pictures. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
 
 It is **not** safe against:
 

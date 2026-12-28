@@ -627,24 +627,28 @@ async def test_a_page_read_from_a_picture_is_not_counted_as_empty() -> None:
 
 
 @pytest.mark.parametrize(
-    ("label", "kind"),
+    ("label", "line"),
     [
-        ("image", "Figure"),
-        ("chart", "Chart"),
-        ("seal", "Seal"),
-        ("header_image", "Figure"),
-        ("footer_image", "Figure"),
+        ("image", "Figure p1-2 on page 1: content not read"),
+        ("chart", "Chart p1-2 on page 1: content not read"),
+        ("seal", "Seal p1-2 on page 1: content not read"),
+        (
+            "header_image",
+            "Figure p1-2 on page 1: content not read, in the header or footer",
+        ),
+        (
+            "footer_image",
+            "Figure p1-2 on page 1: content not read, in the header or footer",
+        ),
     ],
 )
 async def test_a_picture_that_is_not_sent_has_its_line_and_no_failure(
-    label: str, kind: str
+    label: str, line: str
 ) -> None:
     parsed = await parse(page(TOP, IN_PICTURE), [("text", TOP), (label, PICTURE)])
 
     assert parsed.result is not None
-    assert parsed.result.markdown == (
-        f"read\n\n[{kind} p1-2 on page 1: content not read]\n"
-    )
+    assert parsed.result.markdown == f"read\n\n[{line}]\n"
     assert parsed.outcome is Outcome.SUCCEEDED
     assert parsed.report.failures == ()
 
