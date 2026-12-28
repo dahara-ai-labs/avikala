@@ -851,6 +851,40 @@ def test_parse_saves_the_pictures_and_links_them_from_the_markdown_alone(
     assert "figures/" not in found.markdown
 
 
+@pytest.mark.parametrize("tables_fail", [False, True], ids=["written", "not written"])
+def test_parse_saves_the_pictures_and_then_the_tables(
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tables_fail: bool,
+) -> None:
+    figures_found(monkeypatch)
+    out = tmp_path / "out"
+    out.mkdir()
+    if tables_fail:
+        (out / "tables").write_text("a file, where a folder is to be made")
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--output",
+            out / "result.json",
+            "--markdown",
+            out / "result.md",
+            "--figures",
+            out / "figures",
+            "--tables-csv",
+            out / "tables",
+            document,
+        )
+
+    # Tables that cannot be written cost neither the result nor the pictures.
+    assert code == (1 if tables_fail else 0)
+    written = files_of(out)
+    assert {"figures/p1-1.png", "result.json", "result.md"} <= set(written)
+    assert ("tables/tables.csv" in written) is not tables_fail
+    assert "](figures/p1-1.png)\n" in (out / "result.md").read_text("utf-8")
+
+
 def test_parse_refuses_a_folder_that_holds_figures_before_it_reads(
     document: Path,
     tmp_path: Path,
