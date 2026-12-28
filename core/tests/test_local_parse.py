@@ -28,6 +28,7 @@ from slm_ocr.local import engine
 from slm_ocr.local.engine import Local
 from slm_ocr.pipeline import cli
 from slm_ocr.result import Result
+from xlsx_reader import read_xlsx
 
 TESTS = Path(__file__).resolve().parent
 
@@ -458,6 +459,75 @@ def test_a_result_that_cannot_be_written_leaves_no_engine_and_no_log(
     assert "Traceback" not in err
     assert_ended(pid_file)
     assert not list(local.directory.glob("engine-*.log"))
+
+
+def test_a_local_parse_writes_the_tables_beside_its_result(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("STANDIN_MODE", "table")
+    workbook, folder = tmp_path / "out.xlsx", tmp_path / "csv"
+
+    code, out, err = run(
+        local, capsys, *SINGLE, "--tables", str(workbook),
+        "--tables-csv", str(folder), str(document),
+    )  # fmt: skip
+
+    assert code == 0, err
+    assert Result.model_validate_json(out).markdown.startswith("| a | b |")
+    listed = {
+        value for row in read_xlsx(workbook.read_bytes())["Tables"].rows()
+        for value in row
+    }  # fmt: skip
+    assert "not read: a table inside the text of a whole page" in listed
+    assert (folder / "tables.csv").exists()
+    assert_ended(pid_file)
+
+
+def test_tables_that_a_local_parse_cannot_write_are_said_and_the_result_stays(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    pid_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, out, err = run(
+        local, capsys, *SINGLE, "--tables", str(tmp_path / "no" / "out.xlsx"),
+        str(document),
+    )  # fmt: skip
+
+    assert code == 1
+    assert Result.model_validate_json(out).elements
+    assert "slm-ocr: " in err
+    assert "Traceback" not in err
+    assert_ended(pid_file)
+
+
+@pytest.mark.parametrize(
+    ("flag", "name", "code"),
+    [("--tables", "out.txt", 2), ("--tables-csv", ".", 1)],
+    ids=["not-xlsx", "folder-not-empty"],
+)
+def test_tables_that_cannot_be_written_start_no_local_engine(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    pid_file: Path,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+    name: str,
+    code: int,
+) -> None:
+    found, out, _ = run(
+        local, capsys, *SINGLE, flag, str(tmp_path / name), str(document)
+    )
+
+    assert (found, out) == (code, "")
+    assert not pid_file.exists()
 
 
 def test_the_setup_command_named_keeps_the_folder_of_the_layout_model(

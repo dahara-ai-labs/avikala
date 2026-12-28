@@ -28,6 +28,7 @@ from typing import Literal
 
 from slm_ocr.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 from slm_ocr.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
+from slm_ocr.pipeline.table_marks import in_plain_characters, may_hold_a_mark
 from slm_ocr.result import Element as Read
 from slm_ocr.result import ElementStatus, ElementType, Result, TextFormat
 from slm_ocr_app.shapes import (
@@ -156,14 +157,6 @@ _TOO_LARGE = (
     "This table is too large to be drawn as a grid, so it is shown as it was read."
 )
 _MORE = "This table holds more than its cells, so it is shown as it was read."
-# Raised, lowered and struck text, which a grid's text runs into what stands beside
-# it: 10 to the sixth would read 106. Until a cell keeps such marks (issue #319),
-# the table is shown as it was read.
-MARKED = re.compile(r"<\s*(?:sup|sub|s|strike|del)(?![^\s/>])", re.IGNORECASE)
-_MARKS = (
-    "This table has raised, lowered or struck text, which a grid would not show, "
-    "so it is shown as it was read."
-)
 
 
 def _money_before(text: str, at: int, math: str) -> bool:
@@ -235,6 +228,12 @@ _TABLE_MARKUP = frozenset(
         "th",
         "td",
         "br",
+        # The marks, which the grid says in a cell's text.
+        "sup",
+        "sub",
+        "s",
+        "strike",
+        "del",
         "b",
         "strong",
         "i",
@@ -271,21 +270,47 @@ _PLAIN_TAG = re.compile(
 
 
 class _Markup(HTMLParser):
-    """The text of a table's HTML, and whether it holds anything but a table."""
+    """The text of a table's HTML, and whether it holds anything but a table. The
+    text of a cell or a caption is counted with its marks said as the grid says
+    them; any other as it stands."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.letters: Counter[str] = Counter()
         self.other = False
+        self._in_cell = False
+        # The text since the last tag, which a ``<`` in it parts in several.
+        self._held: list[str] = []
+
+    def _count(self) -> None:
+        text = "".join(self._held)
+        self._held.clear()
+        if self._in_cell:
+            text = in_plain_characters(text)
+        self.letters.update("".join(text.split()))
+
+    def close(self) -> None:
+        super().close()
+        self._count()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag not in _TABLE_MARKUP or any(
             name not in _TABLE_ATTRIBUTES for name, _ in attrs
         ):
             self.other = True
+        self._count()
+        if tag in ("td", "th", "caption"):
+            self._in_cell = True
+        elif tag in ("tr", "table"):
+            self._in_cell = False
+
+    def handle_endtag(self, tag: str) -> None:
+        self._count()
+        if tag in ("td", "th", "caption", "tr", "table"):
+            self._in_cell = False
 
     def handle_data(self, data: str) -> None:
-        self.letters.update("".join(data.split()))
+        self._held.append(data)
 
     def handle_comment(self, data: str) -> None:
         self.other = True
@@ -304,7 +329,7 @@ def _holds_all(html: str, table: Table) -> bool:
     """Whether the grid shows all of the text of ``html``, which holds nothing
     but a table."""
     left = _PLAIN_TAG.sub(" ", html)
-    if "<" in left:
+    if "<" in left or may_hold_a_mark(unescape(left)):
         markup = _Markup()
         markup.feed(html)
         # A tag begun and not ended is dropped on closing, with what it holds.
@@ -370,11 +395,8 @@ def _part(part: Part) -> _Drawn:
             table = read_table(source, text_format)
             if table is None:
                 return _as_read(source, _NO_GRID), None
-            if text_format is TextFormat.HTML:
-                if MARKED.search(source):
-                    return _as_read(source, _MARKS), None
-                if not _holds_all(source, table):
-                    return _as_read(source, _MORE), None
+            if text_format is TextFormat.HTML and not _holds_all(source, table):
+                return _as_read(source, _MORE), None
             return _grid(table), table
         case Paragraph(source):
             return text_block(source), None
@@ -394,11 +416,8 @@ def _table(text: str, text_format: TextFormat) -> list[_Drawn]:
         why = _TOO_LARGE if len(text) > MAX_CHARACTERS else _NO_GRID
         return [(_as_read(text, why), None)]
     grid = _grid(table)
-    if text_format is TextFormat.HTML:
-        if MARKED.search(text):
-            return [(_as_read(text, _MARKS), None)]
-        if _holds_all(text, table):
-            return [(grid, table)]
+    if text_format is TextFormat.HTML and _holds_all(text, table):
+        return [(grid, table)]
     parts = split(text)
     at = next(
         (at for at, part in enumerate(parts) if isinstance(part, TableText)), None
@@ -469,10 +488,10 @@ def _element(element: Read) -> Element:
     )
 
 
-type Unchecked = Literal["failed", "unreadable", "marked", "rows"]
+type Unchecked = Literal["failed", "unreadable", "rows"]
 """Why a check is not to look at something a table element shows: the element
-failed; a table is not read as rows and columns; it has raised, lowered or
-struck text; or lines that look like a table's rows stand outside one."""
+failed; a table is not read as rows and columns; or lines that look like a
+table's rows stand outside one."""
 
 
 @dataclass(frozen=True)
@@ -497,8 +516,6 @@ def _holds(parts: Sequence[TextRun | MathRun], rows: re.Pattern[str]) -> bool:
 
 
 def _looked_at(source: str, text_format: TextFormat) -> Shown:
-    if text_format is TextFormat.HTML and MARKED.search(source):
-        return Shown(None, None, "marked")
     table = read_table(source, text_format)
     return Shown(None, table, None if table else "unreadable")
 

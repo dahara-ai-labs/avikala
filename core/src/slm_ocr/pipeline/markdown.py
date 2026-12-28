@@ -1,7 +1,8 @@
 r"""Markdown from elements (C27).
 
-The Markdown is a pure function of the elements. Recognised text cannot add raw
-HTML or a link to it:
+The Markdown is a pure function of the elements. A figure has a line of its own
+that says its content was not read (``figure_lines``), and recognised text cannot
+be taken for one. Recognised text cannot add raw HTML or a link to it:
 
 - outside math, ``<`` and ``]`` are escaped: no link, image or reference
   definition can do without a ``]``. ``[`` is left as it is, because ``\[`` opens
@@ -14,10 +15,11 @@ HTML or a link to it:
   ``$ … $`` with a space just inside each, on one line;
 - a code block's fence is longer than any run of backticks in the code, and no
   other text can open a code block that runs on past it;
-- the only raw HTML is a table of nothing but table tags, every one of them
-  closed, and the comment that stands for a failed element. Its brackets are
-  written as character references, so that it holds no link where a renderer has
-  raw HTML turned off and reads it as Markdown.
+- the only raw HTML is a table of nothing but table tags and ``sup``, ``sub``,
+  ``s`` and ``del`` (C28), every one of them closed, and the comment that stands
+  for a failed element. Its brackets are written as character references, so
+  that it holds no link where a renderer has raw HTML turned off and reads it
+  as Markdown.
 
 The Markdown of a whole page, from a single-stage recogniser, keeps its headings,
 lists and closed code blocks. A table of it that starts a line and is closed is
@@ -30,7 +32,7 @@ opens no HTML and no link either way.
 Not covered: an element's own ``text``, which is what was recognised; a bare URL
 that a renderer turns into a link by itself; and the commands with which a math
 renderer makes links. Shown as text rather than as recognised: an element's table
-with any other tag or attribute than a table's, ``colspan`` and ``rowspan``, with
+with any other tag or attribute than those, ``colspan`` and ``rowspan``, with
 a ``<`` in a cell or with tags that do not balance; a page's table that is never
 closed or does not start a line; a table with a line that could open a code
 block; and the backslashes in a page's code spans, indented code and code blocks
@@ -40,9 +42,21 @@ in a quote.
 import re
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from itertools import accumulate
 
 from slm_ocr.pipeline._table_html import reduce_table_html
+from slm_ocr.pipeline.figure_lines import (
+    END_OF_LETTERING,
+    FURNITURE_LETTERING_ELSEWHERE,
+    FURNITURE_NOT_READ,
+    FURNITURE_READING_FAILED,
+    LETTERING_FOLLOWS,
+    NOT_READ,
+    READING_FAILED,
+    defused,
+    figure_line,
+)
 from slm_ocr.pipeline.normalisation import (
     SPACED_SPAN,
     TIGHT_SPAN,
@@ -55,6 +69,10 @@ from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 _FURNITURE_TYPES = frozenset(
     {ElementType.PAGE_HEADER, ElementType.PAGE_FOOTER, ElementType.PAGE_NUMBER}
 )
+
+# Pictures of a page's header or footer: a logo, but also a seal or a signature at
+# a page's foot. Each has a line, and its lettering stays in the result (#308).
+_FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
 
 # What matters in text, in the order it has to be read in: a backslash escape
 # hides what follows it, so `\\[` is an escaped backslash and then a bracket.
@@ -104,7 +122,8 @@ _BLANK_LINES = re.compile(r"(\n(?:[ \t]*\n)+)")
 _TABLE_TAG = re.compile(
     r"""
     <(?P<closing>/?)
-    (?P<name> table | caption | colgroup | col | thead | tbody | tfoot | tr | th | td )
+    (?P<name> table | caption | colgroup | col | thead | tbody | tfoot | tr | th | td
+        | sup | sub | s | del )
     (?: [ \t\n]+ (?: colspan | rowspan ) [ \t\n]* = [ \t\n]*
         (?: "[^"<>]*" | '[^'<>]*' | [0-9]+ )
     )*
@@ -126,15 +145,42 @@ _TABLE_BOUNDARY = re.compile(
 _LINE_BREAK_BEFORE_BLANK = re.compile(r"\n[ \t]*(?=\n)")
 
 
+@dataclass(frozen=True, kw_only=True)
+class Written:
+    """The Markdown of some elements, and what writing it did."""
+
+    markdown: str
+
+    figure_line_lookalikes: int
+    """The places in recognised text that got a space, so that they cannot be
+    taken for a figure's line."""
+
+
 def to_markdown(elements: Iterable[Element]) -> str:
     """The Markdown of ``elements``, in reading order."""
-    blocks = [
-        block
-        for element in sorted(elements, key=lambda element: element.reading_order)
-        if not is_furniture(element.type, element.layout_label)
-        and (block := _block(element))
-    ]
-    return "\n\n".join(blocks) + "\n" if blocks else ""
+    return write_markdown(elements).markdown
+
+
+def write_markdown(elements: Iterable[Element]) -> Written:
+    """``to_markdown`` of ``elements``, with what it did."""
+    blocks: list[str] = []
+    lookalikes = 0
+    for element in sorted(elements, key=lambda element: element.reading_order):
+        if element.layout_label in _FURNITURE_PICTURE_LABELS and is_furniture(
+            element.type, element.layout_label
+        ):
+            block = _furniture_picture(element)
+        elif is_furniture(element.type, element.layout_label):
+            continue
+        else:
+            block, changed = defused(_block(element))
+            lookalikes += changed
+            if element.type is ElementType.FIGURE:
+                block = _figure(element, block)
+        if block:
+            blocks.append(block)
+    markdown = "\n\n".join(blocks) + "\n" if blocks else ""
+    return Written(markdown=markdown, figure_line_lookalikes=lookalikes)
 
 
 def page_markdown(elements: Iterable[Element], page: int) -> str:
@@ -143,8 +189,9 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
 
 
 def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
-    """Whether the Markdown leaves out an element of this type and label: it is
-    of the page's furniture, not of its body."""
+    """Whether an element of this type and label is of the page's furniture, not
+    of its body. The Markdown leaves it out; of the picture of a header or footer
+    it keeps a line, without its words."""
     if layout_label == "aside_text":
         return True
     if element_type is ElementType.FOOTNOTE:
@@ -152,8 +199,38 @@ def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     return element_type in _FURNITURE_TYPES
 
 
+def _figure(element: Element, block: str) -> str:
+    """What the figure ``element`` is in Markdown, ``block`` being what was read
+    of it as ``_block`` writes it."""
+    if element.status is ElementStatus.FAILED:
+        # One mark: the comment of every failed element, and the line that says
+        # the same to a reader who sees no comment.
+        return f"{block}\n{figure_line(element, READING_FAILED)}"
+    if block:
+        return "\n\n".join(
+            (
+                figure_line(element, LETTERING_FOLLOWS),
+                block,
+                figure_line(element, END_OF_LETTERING),
+            )
+        )
+    return figure_line(element, NOT_READ)
+
+
+def _furniture_picture(element: Element) -> str:
+    """What the picture of a header or footer ``element`` is in Markdown: a line,
+    as it may be a seal or a signature, and none of its words."""
+    if element.status is ElementStatus.FAILED:
+        line = figure_line(element, FURNITURE_READING_FAILED)
+        return f"{_block(element)}\n{line}"
+    lettered = (element.text or "").strip()
+    state = FURNITURE_LETTERING_ELSEWHERE if lettered else FURNITURE_NOT_READ
+    return figure_line(element, state)
+
+
 def _block(element: Element) -> str:
-    """What ``element`` is in Markdown; empty if it leaves no trace."""
+    """What was read of ``element``, or that it failed, in Markdown; empty if
+    there is nothing."""
     # A reader of the Markdown alone sees the gap.
     if element.status is ElementStatus.FAILED:
         return f"<!-- element {element.id} failed -->"
