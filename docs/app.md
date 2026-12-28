@@ -2,7 +2,7 @@
 
 `slm-ocr app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/app/) (`slm_ocr_app`) and is being built in [milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
-**What it does today:** it shows a **document** beside what was read on it, tables, formulas and pictures among it: one you give it with its result, or a sample. It checks an opened result, draws each **finding** on the page and in the text, and takes you through them. Its server also keeps corrections, which the page cannot yet make. The app does not read a document itself yet, and does not yet download anything. Those follow, task by task.
+**What it does today:** it shows a **document** beside what was read on it, tables, formulas and pictures among it: one you give it with its result, or a sample. It checks an opened result, draws each **finding** on the page and in the text, takes you through them, and keeps what you [correct](#corrections). The app does not read a document itself yet, and does not yet download anything. Those follow, task by task.
 
 ## Running it
 
@@ -74,6 +74,9 @@ The button in the masthead counts the places and opens the list of all that was 
 | Z | Show larger on the page, or the whole page |
 | O | Everything that was found |
 | V | Side by side, or one at a time |
+| E | Change what is chosen, or add the missing row |
+| A | Right as read, or leave it unread |
+| U, ⇧U | Take back, make again |
 | ? | The list of the keys |
 | Arrows | From part to part, and in a table from cell to cell |
 | Enter, Escape | Choose; close or let go |
@@ -100,6 +103,8 @@ Raised, lowered and struck text is caught only where a result still holds its ta
 Each check but the first runs in a process of its own, like the ones that [open documents](#documents-are-opened-apart), which is ended once it has answered, with a limit of 30 seconds. One that raises, takes too long, crashes, needs too much memory or gives back too much counts as not run, with the reason, and the document and the other checks are not affected. The first check only reads which parts failed, so it runs in the server, and what it marks cannot be lost with a process. An opened document is shown once its checks have run or have run out of time.
 
 ## Corrections
+
+Choose a cell, a text, a formula or a table's caption, or go to a mark, then press **Change it** (or E), type, and press Enter. What was read stays beside what you put, struck through, and the app waits: it says that the change is kept and was not checked, and one more Enter goes to the next mark. Escape leaves it as it was. Going anywhere else keeps what you typed, and looking at the page does not end the typing. A part that was not read can be typed out. Where a row may be missing, **Add the missing row** puts it above the row where the sums show it; a row can be added above any other row too, and one that was added can be taken out. **Right as read** (or A) answers a mark without changing anything, and is as good an answer as a change. U takes back the last change and ⇧U makes it again, and **Put back what was read** restores one place. A change is saved as it is made; the masthead says *Saved*, and says so plainly if it could not be.
 
 What you put in place of something that was read is a **correction**: a text, a formula, a cell of a table, a table's caption (which holds the text written ahead of the table, and can hold figures), a row that was lost, or a finding you looked at and left as read. They are kept apart from the result, in `corrections.json`, which is described by [its JSON Schema](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/src/slm_ocr_app/corrections.schema.json) and [an example](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/src/slm_ocr_app/corrections.example.json). Each names its place and what was read there before. A place is a part, one of its blocks and, in a table, a row and a column, as the app shows them; a table's block with no row or column is its caption, corrected as a whole. A text with math in it is corrected in its source form. Boxes, the order and the types of parts cannot be corrected, and a caption that was not read cannot be added. The result file is never changed.
 
