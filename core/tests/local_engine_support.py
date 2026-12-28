@@ -90,7 +90,10 @@ class Handler(BaseHTTPRequestHandler):
             os._exit(9)
         if mode == "slow":
             time.sleep(60)
-        message = {"role": "assistant", "content": "what the stand-in engine read"}
+        read = "what the stand-in engine read"
+        if mode == "table":
+            read = "| a | b |\n|---|---|\n| 1 | 2 |"
+        message = {"role": "assistant", "content": read}
         choice = {"index": 0, "finish_reason": "stop", "message": message}
         usage = {"prompt_tokens": 1, "completion_tokens": 1}
         self.answer(200, {"choices": [choice], "usage": usage})

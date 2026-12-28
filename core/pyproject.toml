@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pypdfium2>=5.16.0",
 ]
+optional-dependencies.excel = ["xlsxwriter>=3.3.7"]
 classifiers = [
   "Private :: Do Not Upload",
 ]

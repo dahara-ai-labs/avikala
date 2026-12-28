@@ -1,0 +1,13 @@
+# XlsxWriter ships no type information. These are the calls that
+# `slm_ocr.pipeline.export_xlsx` makes, and nothing else.
+
+from io import BytesIO
+
+from xlsxwriter.format import Format
+from xlsxwriter.worksheet import Worksheet
+
+class Workbook:
+    def __init__(self, filename: BytesIO, options: dict[str, bool]) -> None: ...
+    def add_worksheet(self, name: str) -> Worksheet: ...
+    def add_format(self, properties: dict[str, str]) -> Format: ...
+    def close(self) -> None: ...

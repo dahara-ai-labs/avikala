@@ -5,7 +5,8 @@ Numbers are written in many forms: ``1,265.30``, ``1.265,30``, ``1 265,30``,
 ``1,265`` and ``1.265`` have one mark before three digits, which can part
 thousands or decimals. Such a number is ``Ambiguous`` unless the other cells of
 its column say which mark they use for decimals. A number with a zero in front,
-such as ``000123``, is an identifier and not a number. Only the digits 0 to 9 are
+such as ``000123``, is an identifier and not a number. Digits on two lines are
+not one number. Only the digits 0 to 9 are
 digits: a circled, superscript or subscript one is not. A number with a word
 after it that multiplies it, such as ``12k`` or ``5 lakh``, is not read. The text
 is never changed.
@@ -111,6 +112,19 @@ def is_blank(text: str) -> bool:
     return text.strip().lower() in _BLANK
 
 
+def has_footnote(text: str) -> bool:
+    """Whether a footnote's mark, which ``read_number`` passes over, ends
+    ``text``."""
+    return _footnote(_unbolded(text)) is not None
+
+
+def _unbolded(text: str) -> str:
+    text = text.strip()
+    if len(text) > 4 and text.startswith("**") and text.endswith("**"):
+        return text[2:-2].strip()
+    return text
+
+
 def read_number(
     text: str, *, decimal_mark: str | None = None
 ) -> Number | Ambiguous | None:
@@ -141,7 +155,7 @@ def decimal_mark_of(table: Table, columns: Iterable[int]) -> str | None:
         for cell in table.cells
         if cell.column in wanted
         and cell.row >= table.header_rows
-        and (found := _read(cell.text))
+        and (found := _read(cell.figure or ""))
     } - {None}
     return shown.pop() if len(shown) == 1 else None
 
@@ -154,9 +168,7 @@ def _read(text: str) -> tuple[Number | Ambiguous, str | None] | None:
 # A check reads a cell once for each total it may be part of.
 @lru_cache(maxsize=4096)
 def _read_short(text: str) -> tuple[Number | Ambiguous, str | None] | None:
-    text = text.strip()
-    if len(text) > 4 and text.startswith("**") and text.endswith("**"):
-        text = text[2:-2].strip()
+    text = _unbolded(text)
     while mark := _footnote(text):
         text = text[: mark.start()]
     marker = ""

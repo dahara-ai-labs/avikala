@@ -146,9 +146,6 @@ class Grid:
     """Its rows and cells, counted from 0; ``None`` if no check is to look at it,
     for ``why``."""
     why: Unchecked | None = None
-    """``marked`` is for raised, lowered or struck text, which a grid's text runs
-    into the figure beside it, so that 10 to the sixth reads 106 (issue #319).
-    Until a cell keeps such marks, no figure of such a table is judged."""
 
 
 @dataclass(frozen=True)
@@ -471,11 +468,6 @@ _NOT_CHECKED: Mapping[Unchecked, tuple[str, str]] = {
         "table_not_read",
         "This table was not checked: it could not be read as rows and columns.",
     ),
-    "marked": (
-        "table_marked",
-        "This table was not checked: it has raised, lowered or struck text, which "
-        "would be read as part of its figures.",
-    ),
     "rows": (
         "table_rows",
         "Lines here look like rows of a table but stand outside the tables that "
@@ -497,25 +489,19 @@ def _not_checked(grid: Grid, why: Unchecked) -> Found:
     )
 
 
-def _tables_not_looked_at(
-    unread: int, marked: int, rows: int, checked: int
-) -> Iterator[str]:
+def _tables_not_looked_at(unread: int, rows: int, checked: int) -> Iterator[str]:
     """How many tables were not looked at, and why, in words."""
     if unread:
         those = "1 table" if unread == 1 else f"{unread} tables"
         was = "it was" if unread == 1 else "they were"
         yield f"{those} could not be read, so {was} not checked."
-    if marked:
-        those = "1 table has" if marked == 1 else f"{marked} tables have"
-        was = "it was" if marked == 1 else "they were"
-        yield f"{those} raised, lowered or struck text, so {was} not checked."
     if rows:
         parts = "1 part has" if rows == 1 else f"{rows} parts have"
         yield (
             f"{parts} lines like a table's rows outside its tables, and they were "
             "not checked."
         )
-    if (unread or marked or rows) and checked:
+    if (unread or rows) and checked:
         yield "The other tables were checked."
 
 
@@ -524,7 +510,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
     findings. A table that was not looked at is never passed over: it is named at
     its place where it has one, and the check counts as not run."""
     found: list[Found] = []
-    unread = marked = read = 0
+    unread = read = 0
     with_rows: set[tuple[int, str]] = set()
     for grid in subject.tables:
         checked = None
@@ -536,9 +522,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
                 _log.warning("a table could not be checked: %s", type(error).__name__)
         if checked is None or grid.table is None:
             why = grid.why or "unreadable"
-            if why == "marked":
-                marked += 1
-            elif why == "rows":
+            if why == "rows":
                 with_rows.add((grid.page, grid.element))
             else:
                 unread += 1
@@ -551,7 +535,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
 
     not_looked_at = [
         *_pages_not_looked_at(subject),
-        *_tables_not_looked_at(unread, marked, len(with_rows), read),
+        *_tables_not_looked_at(unread, len(with_rows), read),
     ]
     return Answer(found, " ".join(not_looked_at) or None)
 
