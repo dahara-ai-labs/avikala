@@ -135,3 +135,20 @@ test("a file that cannot be read is said, and nothing is saved over it", async (
   assert.equal(server.sent.length, 1);
   assert.equal(kept.state.unsaved, true);
 });
+
+test("a document read again is said, and nothing of the old reading is sent", async () => {
+  const other = { ...FILE, result: `sha256:${"3".repeat(64)}`, revision: 1 };
+  const server = served(
+    answer(200, FILE),
+    answer(409, { error: "Read again.", current: other }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+
+  assert.equal(kept.state.status, "stale");
+  assert.equal(kept.state.message, "Read again.");
+  await kept.resolve([entry("a")]);
+  await kept.retry();
+  assert.equal(server.sent.length, 2);
+});

@@ -8,7 +8,7 @@ import { places as counted, inWords, unchecked, verdict } from "../state.js";
 import { cutText, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { KINDS, kindOf, lookFirst, places, summary, WORDS } from "./model.js";
+import { kindOf, lookFirst, places, READ_KINDS, summary, WORDS } from "./model.js";
 import { what } from "./where.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
@@ -96,7 +96,7 @@ function panel(desk) {
   const { checks, findings } = desk.document;
   const judged = places(desk.findings);
   const unjudged = desk.findings.filter((one) => kindOf(one) === "could_not_be_judged");
-  const kinds = KINDS.filter(
+  const kinds = READ_KINDS.filter(
     (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
   );
   const only = desk.only && kinds.includes(desk.only) ? desk.only : null;

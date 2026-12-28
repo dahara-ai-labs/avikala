@@ -37,17 +37,17 @@ import {
  */
 
 /**
- * @typedef {import("../types.js").FindingKind} FindingKind
+ * @typedef {import("../marks/model.js").ShownKind} ShownKind
  *
  * @typedef {object} Marked
- * @property {{ row: number, column: number, kind: FindingKind }[]} cells
- * @property {{ row: number, kind: FindingKind, gap: boolean }[]} rows Those named
+ * @property {{ row: number, column: number, kind: ShownKind }[]} cells
+ * @property {{ row: number, kind: ShownKind, gap: boolean }[]} rows Those named
  *   by a mark, whether it names their cells or not; `gap` where a row may be
  *   missing above.
  */
 
-/** The more pressing of two meanings. @param {FindingKind | undefined} held
- * @param {FindingKind} next */
+/** The more pressing of two meanings. @param {ShownKind | undefined} held
+ * @param {ShownKind} next */
 const pressing = (held, next) =>
   held && KINDS.indexOf(held) <= KINDS.indexOf(next) ? held : next;
 
@@ -60,9 +60,9 @@ const pressing = (held, next) =>
  * @param {Row[]} all Every row from the first, of which those drawn are part.
  */
 function onPlaces(marks, rows, all) {
-  /** @type {Map<Place, FindingKind>} */
+  /** @type {Map<Place, ShownKind>} */
   const cells = new Map();
-  /** @type {Map<number, FindingKind>} */
+  /** @type {Map<number, ShownKind>} */
   const lines = new Map();
   /** @type {Set<number>} */
   const gaps = new Set();
@@ -96,7 +96,7 @@ function onPlaces(marks, rows, all) {
   return { cells, lines, gaps, signed, missed: missed.size };
 }
 
-/** @param {FindingKind} kind */
+/** @param {ShownKind} kind */
 const said = (kind) => html`${sign(kind)}<span class="away">${WORDS[kind]}: </span>`;
 
 // The most characters of a cell of the first column that is kept on one line.
@@ -201,7 +201,7 @@ export function tableView(table, choosing, budget) {
     const inner = [
       kind ? said(kind) : nothing,
       !kind && row
-        ? said(/** @type {FindingKind} */ (marks.lines.get(place.row)))
+        ? said(/** @type {ShownKind} */ (marks.lines.get(place.row)))
         : nothing,
       words(place),
     ];

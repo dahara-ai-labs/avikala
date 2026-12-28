@@ -27,25 +27,46 @@ import { cutText } from "../text/limits.js";
 /** @typedef {{ finding: Finding, target: Target }} Mark */
 
 /** The kinds, the most pressing first. */
-export const KINDS = /** @type {const} */ ([
+export const READ_KINDS = /** @type {const} */ ([
   "failed",
   "does_not_add_up",
   "doubtful",
   "could_not_be_judged",
 ]);
 
-/** @type {Record<FindingKind, string>} */
+/** Those, and what a person has answered (14.8), which presses least. */
+export const KINDS = /** @type {const} */ ([...READ_KINDS, "corrected", "settled"]);
+
+/** @typedef {typeof KINDS[number]} ShownKind What a mark is drawn and told as. */
+
+/** @type {Record<ShownKind, string>} */
 export const WORDS = {
   failed: "Not read",
   does_not_add_up: "Does not add up",
   doubtful: "Doubtful",
   could_not_be_judged: "Could not be judged",
+  corrected: "Corrected",
+  settled: "Left as read",
 };
 
-/** The kind of a finding, one of ours whatever the string. @param {Finding} finding
- * @returns {FindingKind} */
-export const kindOf = (finding) =>
-  Object.hasOwn(WORDS, finding.kind) ? finding.kind : "could_not_be_judged";
+/**
+ * What a finding is drawn and told as: its kind, one of ours whatever the string,
+ * or what a person has answered it with.
+ *
+ * @param {Finding & { state?: string }} finding
+ * @returns {ShownKind}
+ */
+export function kindOf(finding) {
+  if (finding.state === "changed") return "corrected";
+  if (finding.state === "looked_at") return "settled";
+  return Object.hasOwn(WORDS, finding.kind) ? finding.kind : "could_not_be_judged";
+}
+
+/** The word for it. @param {Finding & { state?: string }} finding */
+export const wordOf = (finding) =>
+  finding.state === "looked_at" && finding.kind === "failed"
+    ? "Left unread"
+    : WORDS[kindOf(finding)];
 
 /** The most pressing kind of these, or none. @param {Finding[]} found */
 export const worst = (found) =>
@@ -276,7 +297,7 @@ export function rowName(table, rows, columns) {
  * pressing kind.
  *
  * @param {Finding[]} found
- * @returns {{ page: number, places: number, kind: FindingKind }[]}
+ * @returns {{ page: number, places: number, kind: ShownKind }[]}
  */
 export function lookFirst(found) {
   /** @type {Map<number, Finding[]>} */
@@ -290,7 +311,7 @@ export function lookFirst(found) {
     .map(([page, of]) => ({
       page,
       places: of.length,
-      kind: /** @type {FindingKind} */ (worst(of)),
+      kind: /** @type {ShownKind} */ (worst(of)),
     }))
     .sort(
       (a, b) =>

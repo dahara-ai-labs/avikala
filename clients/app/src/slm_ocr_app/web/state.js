@@ -192,11 +192,13 @@ const notLooked = (missed) =>
  * problem was found, and with what was checked; a check that could not run first.
  * Never that anything is correct.
  *
- * @param {{ findings: Counts, checks: Check[] }} document
+ * @param {{ findings: Counts, checks: Check[],
+ *   dealt?: { changed: number, left: number } }} document `findings` counts what
+ *   still needs a look, and `dealt` what a person has answered.
  * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
  *   place to show first.
  */
-export function verdict({ findings, checks }) {
+export function verdict({ findings, checks, dealt }) {
   const count = places(findings);
   const missed = unchecked(checks);
   const unjudged = findings.could_not_be_judged;
@@ -204,6 +206,7 @@ export function verdict({ findings, checks }) {
     ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged.`
     : "";
   const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
+  const done = answered(dealt);
   if (count > 0) {
     const head = needing(count, findings.failed, inWords(count));
     // Where none of them was read, the headline has said so.
@@ -211,12 +214,21 @@ export function verdict({ findings, checks }) {
     const not = missed.length
       ? `Not everything was checked: ${notLooked(missed).join(" ")}`
       : "";
-    return { head, text: join(not, told, judged), first: true };
+    return { head, text: join(not, told, done, judged), first: true };
   }
-  const done = checks.filter((check) => check.state === "done");
-  const looked = done.length
-    ? `What was checked: ${done.map((check) => lower(check.name)).join("; ")}.`
+  const ran = checks.filter((check) => check.state === "done");
+  const looked = ran.length
+    ? `What was checked: ${ran.map((check) => lower(check.name)).join("; ")}.`
     : "";
+  // Changes were not checked, so nothing is said of what they make of it.
+  if (done) {
+    const not = notLooked(missed).map((said) => `Not checked: ${said}`);
+    return {
+      head: "Every mark is dealt with",
+      text: join(done, ...not, judged),
+      first: false,
+    };
+  }
   if (missed.length) {
     const not = notLooked(missed).map((said) => `Not checked: ${said}`);
     return {
@@ -239,6 +251,19 @@ export function verdict({ findings, checks }) {
     text: join(looked, "A mistake that these checks cannot see is still possible."),
     first: false,
   };
+}
+
+/** What a person has answered, in words.
+ * @param {{ changed: number, left: number } | undefined} dealt */
+function answered(dealt) {
+  const { changed = 0, left = 0 } = dealt ?? {};
+  if (!changed && !left) return "";
+  const said = [
+    changed ? `${changed} changed` : "",
+    left ? `${left} left as read` : "",
+  ].filter(Boolean);
+  const unchecked = changed ? " The changes were not checked." : "";
+  return `${said.join(", ")}.${unchecked}`;
 }
 
 /**

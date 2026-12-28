@@ -8,13 +8,13 @@ import { html, nothing, svg } from "../vendor/lit-html/lit-html.js";
 
 /** @typedef {import("../types.js").Element} Part */
 
-/** @typedef {import("../types.js").FindingKind} FindingKind */
+/** @typedef {import("../marks/model.js").ShownKind} ShownKind */
 
 /**
  * @typedef {object} Marking
  * @property {(at: number) => boolean} chosen
  * @property {(at: number) => boolean} hovered
- * @property {(at: number) => FindingKind | undefined} kind The meaning a part's
+ * @property {(at: number) => ShownKind | undefined} kind The meaning a part's
  *   box is drawn in.
  * @property {(at: number) => void} choose
  * @property {(at: number | null) => void} hover
@@ -75,7 +75,7 @@ export function boxes(number, ratio, elements, marking) {
 /** A sign on the page, for the pointer: the text side is what a keyboard and a
  * screen reader go through.
  *
- * @param {FindingKind} kind
+ * @param {ShownKind} kind
  * @param {number} left As a fraction of the page's width.
  * @param {number} top
  * @param {number} beside Which of the signs at this place, from 0.
@@ -93,10 +93,10 @@ const pin = (kind, left, top, beside, choose) =>
  * goes by `placePins`, as the policy allows no style in markup.
  *
  * @param {Part[]} elements
- * @param {(at: number) => FindingKind[]} kinds Those of a part, the most pressing
+ * @param {(at: number) => ShownKind[]} kinds Those of a part, the most pressing
  *   first.
- * @param {FindingKind[]} ofPage
- * @param {(at: number | null, kind: FindingKind) => void} choose
+ * @param {ShownKind[]} ofPage
+ * @param {(at: number | null, kind: ShownKind) => void} choose
  */
 export function pins(elements, kinds, ofPage, choose) {
   const whole = new Set(ofPage);

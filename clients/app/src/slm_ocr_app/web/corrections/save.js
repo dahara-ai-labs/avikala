@@ -9,10 +9,13 @@ import { documentPath } from "../api.js";
 
 /**
  * `unread` where the file kept cannot be had, so that nothing is saved over it;
- * `conflict` where another window saved, until the person has said what to keep.
+ * `conflict` where another window saved, until the person has said what to keep;
+ * `stale` where the document was read again, so that these are of a reading that
+ * is no longer shown.
  *
  * @typedef {object} State
- * @property {"loading" | "idle" | "saving" | "saved" | "failed" | "conflict" | "unread"} status
+ * @property {"loading" | "idle" | "saving" | "saved" | "failed" | "conflict" | "unread"
+ *   | "stale"} status
  * @property {Entry[]} entries As they stand here, saved or not.
  * @property {Entry[]} base As they are kept, as far as is known.
  * @property {Entry[]} [theirs] What another window saved.
@@ -93,7 +96,11 @@ export function saver({ send, key, id, changed }) {
       }
       const { status, body } = answer;
       if (status === 409 && body.current) {
-        file = body.current;
+        const read = /** @type {CorrectionsFile} */ (file);
+        const { current } = body;
+        if (current.document !== read.document || current.result !== read.result)
+          return now({ status: "stale", message: body.error });
+        file = current;
         return now({
           status: "conflict",
           theirs: body.current.corrections,
@@ -121,7 +128,8 @@ export function saver({ send, key, id, changed }) {
     /** Keep these in place of what is kept. @param {Entry[]} entries */
     keep(entries) {
       now({ entries, unsaved: entries !== state.base });
-      if (state.status === "conflict" || !file) return Promise.resolve();
+      if (state.status === "conflict" || state.status === "stale" || !file)
+        return Promise.resolve();
       return flush();
     },
     /** Send again what could not be saved. */

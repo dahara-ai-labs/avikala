@@ -46,6 +46,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 /** @typedef {{ block: number, row: number, column: number }} Cell */
 /** @typedef {import("./types.js").Finding} Finding */
 /** @typedef {import("./types.js").FindingKind} FindingKind */
+/** @typedef {import("./marks/model.js").ShownKind} ShownKind */
 /** @typedef {import("./marks/desk.js").View} View */
 /** @typedef {import("./marks/desk.js").Desk} Desk */
 
@@ -1271,7 +1272,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   function choosePin(
     /** @type {number} */ number,
     /** @type {number | null} */ at,
-    /** @type {FindingKind} */ kind,
+    /** @type {ShownKind} */ kind,
   ) {
     const marks = marksOn(number);
     const of = at === null ? marks?.page : marks?.parts.get(at);
