@@ -86,7 +86,8 @@ def assert_ended(pid_file: Path) -> None:
 
 
 # A single-stage parse loads no layout model.
-SINGLE = ("--shape", "single-stage")
+# A single-stage parse names its recogniser: the default reads no whole page.
+SINGLE = ("--shape", "single-stage", "--profile", "glm-ocr")
 
 
 def run(
@@ -152,18 +153,68 @@ def test_a_header_of_the_environment_does_not_reach_the_local_engine(
     assert code == 0, err
 
 
-def test_a_two_stage_parse_reads_a_pages_regions(
+def test_with_no_profile_a_pages_regions_are_read_by_the_default_recogniser(
     local: Local,
     document: Path,
     capsys: pytest.CaptureFixture[str],
     layout_weights: Path,
 ) -> None:
-    code, out, err = run(local, capsys, str(document))
+    code, out, err = run(local, capsys, "--report", str(document))
 
     assert code == 0, err
     result = Result.model_validate_json(out)
     assert result.elements
     assert {element.text for element in result.elements} <= {READ, ""}
+    assert "starting the local engine with paddleocr-vl-1.8" in err
+    report = json.loads(next(line for line in err.splitlines() if line[0] == "{"))
+    assert report["profile"] == "paddleocr-vl-1.8"
+    assert report["configuration"]["engine"]["model"] == (
+        "PaddlePaddle/PaddleOCR-VL-1.8"
+    )
+
+
+@pytest.mark.parametrize("by", ["flag", "variable"])
+def test_a_single_stage_parse_with_no_profile_is_refused_and_says_why(
+    tmp_path: Path,
+    document: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    by: str,
+) -> None:
+    given = ("--shape", "single-stage")
+    if by == "variable":
+        monkeypatch.setenv("SLM_OCR_SHAPE", "single-stage")
+        given = ()
+
+    code, out, err = run(Local(cache=tmp_path), capsys, *given, str(document))
+
+    assert (code, out) == (2, "")
+    said = err.splitlines()[-1]
+    assert "paddleocr-vl-1.8, has no prompt for a whole page" in said
+    assert "--profile glm-ocr or --profile qwen3.5-4b" in said
+    assert "starting the local engine" not in err
+
+
+@pytest.mark.parametrize("by", ["flag", "variable"])
+def test_a_profile_that_is_named_is_read_with_whatever_its_shape(
+    tmp_path: Path,
+    document: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    by: str,
+) -> None:
+    given = ("--profile", "paddleocr-vl-1.8")
+    if by == "variable":
+        monkeypatch.setenv("SLM_OCR_PROFILE", "paddleocr-vl-1.8")
+        given = ()
+
+    code, _, err = run(
+        Local(cache=tmp_path), capsys, "--shape", "single-stage", *given, str(document)
+    )
+
+    # Taken as it is: what stops it here is that nothing is set up.
+    assert code == 1, err
+    assert "no prompt for a whole page" not in err
 
 
 @pytest.mark.parametrize("engine_url", ["--engine-url", "SLM_OCR_ENGINE_URL"])
@@ -220,7 +271,7 @@ def test_a_profile_the_local_engine_has_no_recogniser_for_is_a_usage_error(
     code, _, err = run(local, capsys, "--profile", "qwen3.5-4b", str(document))
 
     assert code == 2
-    assert "glm-ocr" in err
+    assert "glm-ocr, paddleocr-vl-1.8" in err
     assert "--engine-url" in err
 
     code, _, err = run(local, capsys, "--profile", "none", str(document))
@@ -242,6 +293,56 @@ def test_with_no_engine_set_up_the_next_step_is_said(
 
     assert (code, out) == (1, "")
     assert_no_engine(err, "model.gguf is missing", "slm-ocr setup")
+    assert "what is set up here" not in err
+
+
+# As after an update from a version with another default.
+def test_a_recogniser_that_is_set_up_is_named_when_the_defaults_is_not(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    default = engine.DEFAULT_PROFILE
+    pins = local.pins
+    absent = replace(pins.recognisers[default], directory="Absent-GGUF")
+    updated = replace(
+        local,
+        pins=replace(pins, recognisers={**pins.recognisers, default: absent}),
+    )
+
+    code, out, err = run(updated, capsys, str(document))
+
+    assert (code, out) == (1, "")
+    assert_no_engine(err, "Run `slm-ocr setup`")
+    assert "To read with what is set up here, add --profile glm-ocr." in err
+
+    # A profile that was asked for is not argued with.
+    code, _, err = run(updated, capsys, "--profile", default, str(document))
+
+    assert code == 1
+    assert "what is set up here" not in err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_a_folder_that_cannot_be_read_names_nothing_and_ends_nothing(
+    local: Local, document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    default = engine.DEFAULT_PROFILE
+    pins = local.pins
+    absent = replace(pins.recognisers[default], directory="Absent-GGUF")
+    updated = replace(
+        local,
+        pins=replace(pins, recognisers={**pins.recognisers, default: absent}),
+    )
+    closed = local.directory / pins.recognisers["glm-ocr"].directory
+    closed.chmod(0)
+
+    try:
+        code, out, err = run(updated, capsys, str(document))
+    finally:
+        closed.chmod(0o700)
+
+    assert (code, out) == (1, "")
+    assert_no_engine(err, "Run `slm-ocr setup`")
+    assert "what is set up here" not in err
 
 
 def test_on_a_machine_with_no_local_engine_an_address_is_asked_for(
@@ -262,10 +363,11 @@ def test_too_little_memory_is_said_with_what_to_do(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    recogniser = replace(local.pins.recognisers["glm-ocr"], memory_gib=8)
+    default = engine.DEFAULT_PROFILE
+    recogniser = replace(local.pins.recognisers[default], memory_gib=8)
     needs = replace(
         local,
-        pins=replace(local.pins, recognisers={"glm-ocr": recogniser}),
+        pins=replace(local.pins, recognisers={default: recogniser}),
     )
     monkeypatch.setattr(engine, "physical_memory", lambda: 4 * 2**30)
 
@@ -376,7 +478,9 @@ def _running_parse(local: Local, document: Path) -> "subprocess.Popen[str]":
         from local_engine_support import load
         from slm_ocr.pipeline import cli
 
-        arguments = ["parse", "--shape", "single-stage", sys.argv[3]]
+        arguments = [
+            "parse", "--shape", "single-stage", "--profile", "glm-ocr", sys.argv[3],
+        ]
         sys.exit(cli.main(arguments, local=load(sys.argv[2])))
         """
     )

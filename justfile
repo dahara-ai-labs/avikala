@@ -133,17 +133,33 @@ check-app:
 app-browsers *options="chromium webkit firefox":
     uv run --locked playwright install --only-shell {{options}}
 
-# Run the app's tests, in browsers too, as CI's app job does (needs
+# Run the app's tests, in browsers too, as CI's app job does in parts (needs
 # `just app-browsers`; SLM_OCR_APP_BROWSERS names fewer)
 test-app $SLM_OCR_REQUIRE_BROWSERS="1":
     uv run --locked pytest clients/app/tests --no-cov
+
+# The app's tests outside a browser, one part of CI's app job
+test-app-outside:
+    uv run --locked pytest clients/app/tests --ignore=clients/app/tests/browser --no-cov
+
+# The app's tests in the browsers that SLM_OCR_APP_BROWSERS names, the other
+# parts of that job
+test-app-browsers $SLM_OCR_REQUIRE_BROWSERS="1":
+    uv run --locked pytest clients/app/tests/browser --no-cov
+
+# The app's journey, with the engine and the browser, in a network namespace that
+# has only a loopback interface; Linux (needs `just app-browsers chromium` and
+# `just fetch-models`)
+test-app-loopback $SLM_OCR_APP_BROWSERS="chromium" $SLM_OCR_REQUIRE_BROWSERS="1" $SLM_OCR_REQUIRE_LAYOUT_MODEL="1" $SLM_OCR_REQUIRE_LOOPBACK_ONLY="1":
+    unshare --user --map-root-user --net sh -c 'ip link set lo up && exec uv run --locked --offline pytest clients/app/tests/browser/test_app_browser_journey.py --no-cov'
 
 # Run a pinned local engine for a recogniser profile on a Mac; not a benchmark
 mac-engine profile:
     @uv run --locked python scripts/mac_engine.py {{profile}}
 
-# Run the Modal target for one session, `vllm-glm-ocr` or `simulator`, and stop
-# it at its limit; it spends (docs/modal.md, Sessions of the Modal target)
+# Run the Modal target for one session, `vllm-paddleocr-vl-1.8`, `vllm-glm-ocr`
+# or `simulator`, and stop it at its limit; it spends (docs/modal.md, Sessions
+# of the Modal target)
 modal-target engine *options:
     @uv run --locked python scripts/modal_target.py {{engine}} {{options}}
 

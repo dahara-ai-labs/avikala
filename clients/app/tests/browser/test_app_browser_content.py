@@ -69,7 +69,10 @@ def golden(open_tab: Open, tmp_path: Path) -> Generator[tuple[Tab, Page]]:
     tab = open_tab(height=2400)
     with running(opened=opened) as app:
         page = open_document(tab, app, "opened")
-        expect(page.locator(".part").first).to_be_visible()
+        # Each page's text is fetched by itself, so any of them may come last.
+        for number in range(1, len(names) + 1):
+            part = page.locator(f'.page[data-page="{number}"] .part').first
+            expect(part).to_be_visible()
         yield tab, page
     _clean(tab)
 
@@ -889,7 +892,9 @@ def test_a_figure_is_kept_when_the_app_stops_and_drawn_when_it_is_back(
         expect(first).to_be_visible()
         port = app.port
 
-    page.get_by_role("button", name="Larger").click()
+    # A small picture of a page not yet looked at is asked for, which is what
+    # tells the page that the app is gone, and nothing that is shown moves.
+    page.locator('.thumb[data-page="30"]').scroll_into_view_if_needed()
     expect(page.get_by_role("alert")).to_contain_text("The app has stopped")
     expect(first).to_be_visible()
     page.locator('.thumb[data-page="30"]').click()

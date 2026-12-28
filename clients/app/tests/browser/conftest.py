@@ -16,6 +16,7 @@ from playwright.sync_api import (
     Page,
     Request,
     ViewportSize,
+    expect,
     sync_playwright,
 )
 
@@ -33,6 +34,28 @@ _VIOLATIONS = (
     "document.addEventListener('securitypolicyviolation', (event) => "
     "window.__violations.push(`${event.effectiveDirective} ${event.blockedURI}`));"
 )
+
+# Each page's text is fetched by itself, two at a time, so pages arrive in any
+# order, and a test that waits for one page and then looks at another passes only
+# by chance. To find such a test, run these tests with each answer for a page
+# held back by up to so many milliseconds, drawn from a fixed seed:
+#
+#     SLM_OCR_APP_LATE_PAGES_MS=400 just test-app-browsers
+_LATE_MS = int(os.environ.get("SLM_OCR_APP_LATE_PAGES_MS", "0"))
+# A document of many pages is then long in coming.
+if _LATE_MS:
+    expect.set_options(timeout=60_000)
+_LATE = """((most) => {
+  const real = window.fetch.bind(window);
+  let seed = 1;
+  const draw = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  window.fetch = async (...given) => {
+    const answer = await real(...given);
+    if (/\\/pages\\/\\d+$/.test(String(given[0]?.url ?? given[0])))
+      await new Promise((done) => setTimeout(done, draw() * most));
+    return answer;
+  };
+})"""
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -106,6 +129,8 @@ def open_tab(
         context.set_default_timeout(15_000)
         context.tracing.start(snapshots=True, screenshots=True)
         context.add_init_script(_VIOLATIONS)
+        if _LATE_MS:
+            context.add_init_script(f"{_LATE}({_LATE_MS})")
         tab = Tab(context.new_page(), context)
         tab.page.on("request", tab.requests.append)
         tab.page.on("pageerror", lambda error: tab.errors.append(str(error)))

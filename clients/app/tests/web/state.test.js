@@ -16,6 +16,7 @@ function engine(state, more = {}) {
     kind: "state",
     state: {
       engine: { state, host: "127.0.0.1:18080", on_this_computer: true, ...more },
+      limits: { document_bytes: 104_857_600, pages: 500, result_bytes: 67_108_864 },
     },
   };
 }
@@ -39,8 +40,10 @@ test("with an engine here, nothing leaves the computer", () => {
     words: "Everything is read on this computer, and nothing leaves it.",
   });
   assert.equal(remote, null);
-  // No engine has to be started: what is left is to open something.
-  assert.equal(cover.command, "slm-ocr app DOCUMENT --result RESULT.json");
+  // No engine has to be started: what is left is to give it a document.
+  assert.equal(cover.choose, true);
+  assert.equal(cover.command, undefined);
+  assert.equal(cover.note, "PDF, PNG or JPEG, up to 100 MB and 500 pages.");
 });
 
 for (const state of ["ready", "not_answering"]) {
@@ -55,14 +58,53 @@ for (const state of ["ready", "not_answering"]) {
   });
 }
 
-test("with no engine it shows the command that starts one", () => {
-  const known = engine("none", { command: "just mac-engine glm-ocr" });
+test("an engine that is loading its model is said to be starting", () => {
+  const known = engine("starting");
+
+  const { status, cover } = screen(known);
+
+  assert.deepEqual(status, { sign: "none", words: "The engine is starting." });
+  assert.equal(headline(cover.title), "The engine is starting.");
+  assert.match(cover.lead, /goes on by itself/);
+  assert.equal(cover.command, undefined);
+  // It is asked again until it is ready.
+  assert.equal(askAgainIn(known), 2000);
+});
+
+test("with no engine it shows the command that sets one up", () => {
+  const known = engine("none", {
+    command: "uv run slm-ocr setup",
+    command_download_bytes: 2_288_081_786,
+  });
   const { status, cover } = screen(known);
 
   assert.equal(status.words, "No engine is running.");
-  assert.equal(cover.command, "just mac-engine glm-ocr");
+  assert.equal(cover.command, "uv run slm-ocr setup");
   assert.match(cover.note, /2\.3 GB/);
   assert.match(cover.lead, /this page will notice/);
+});
+
+test("with an engine set up here a document can be given, and the app starts it", () => {
+  const known = engine("none", { starts_itself: true });
+  const { status, cover } = screen(known);
+
+  assert.match(status.words, /The engine starts with your first document\./);
+  assert.equal(cover.choose, true);
+  assert.equal(cover.command, undefined);
+  assert.equal(askAgainIn(known), null);
+});
+
+test("what the command downloads is the size the app was told", () => {
+  const of = (bytes) =>
+    screen(
+      engine("none", {
+        command: "uv run slm-ocr setup --profile another",
+        command_download_bytes: bytes,
+      }),
+    ).cover.note;
+
+  assert.match(of(9_117_963_138), /downloads about 9\.1 GB\./);
+  assert.match(of(640_000_000), /downloads about 640 MB\./);
 });
 
 test("where no command starts one, it says how to name an engine", () => {
@@ -71,6 +113,20 @@ test("where no command starts one, it says how to name an engine", () => {
   assert.equal(cover.command, undefined);
   assert.equal(cover.note, undefined);
   assert.match(cover.lead, /--engine-url/);
+});
+
+test("what else listens there is named as that, with what to run", () => {
+  const screenShown = screen(engine("other", { command: "slm-ocr setup" }));
+  const without = screen(engine("other"));
+
+  assert.equal(screenShown.status?.words, "No engine is running.");
+  assert.match(screenShown.cover?.lead ?? "", /^Something else listens at /);
+  assert.match(screenShown.cover?.lead ?? "", /nothing is sent to it/);
+  assert.equal(screenShown.cover?.command, "slm-ocr setup");
+  assert.match(without.cover?.lead ?? "", /^Something else listens at /);
+  assert.match(without.cover?.lead ?? "", /--engine-url/);
+  assert.equal(without.cover?.command, undefined);
+  assert.equal(askAgainIn(engine("other")), 2000);
 });
 
 test("an engine that does not answer is said, with where it was looked for", () => {
@@ -133,7 +189,7 @@ test("each headline reads as words, however it is broken into lines", () => {
   ].map((known) => headline(screen(known).cover.title));
 
   assert.deepEqual(headlines, [
-    "Engine ready.",
+    "Drop a document here.",
     "No engine yet.",
     "No answer.",
     "No key here.",
@@ -272,6 +328,12 @@ test("no verdict, list or refusal says that anything is correct", () => {
     assert.doesNotMatch(Object.values(words).join(" "), /\bcorrect\b/i);
 });
 
+test("a server that is gone is to be started as the page was told", () => {
+  const { cover } = screen({ kind: "gone" }, "uv run slm-ocr app");
+
+  assert.match(cover.lead, /Run uv run slm-ocr app again/);
+});
+
 // What was not looked at, or could not be judged, is said wherever what was found
 // is: each case is what was found, whether a check did not run, how many places
 // could not be judged, and, where the document was not read to its end, how far it
@@ -311,7 +373,7 @@ const CASES = [
     "Two places were not read",
     "2 places were not read. Not everything was checked. 1 place could not be judged",
   ],
-  [{}, false, 0, "Not read yet", "Opening", "waiting"],
+  [{}, false, 0, "Not read yet", "Waiting for its turn", "waiting"],
   [{}, false, 0, "Not read yet", "Opening", "opening"],
   [{}, false, 0, "Still reading", "Reading", "reading"],
   [{}, false, 0, "Reading was stopped", "Reading was stopped", "stopped"],

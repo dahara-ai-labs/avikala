@@ -41,10 +41,12 @@ cut off, or if nothing was read of ink. Any other exception fails the parse
 """
 
 import asyncio
+import html
+import re
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from importlib.metadata import version
 from types import TracebackType
@@ -67,6 +69,11 @@ from slm_ocr.pipeline.documents import (
 )
 from slm_ocr.pipeline.engine_recogniser import EngineRecogniser
 from slm_ocr.pipeline.events import Observer, Teller
+from slm_ocr.pipeline.figure_lines import (
+    LEFT_OUT,
+    LEFT_OUT_IN_SEVERAL,
+    TOO_LITTLE_READ,
+)
 from slm_ocr.pipeline.ink import PageInk
 from slm_ocr.pipeline.layout import (
     LABEL_TABLE,
@@ -74,9 +81,12 @@ from slm_ocr.pipeline.layout import (
     LayoutDetector,
     Region,
     area,
+    blocks,
     grown_to_hold,
     inside,
+    low_scored,
     postprocess,
+    rescued,
 )
 from slm_ocr.pipeline.markdown import is_furniture
 from slm_ocr.pipeline.profiles import load_profile
@@ -105,6 +115,21 @@ _NO_REGION = "layout detection found no region on this page, which has ink on it
 # A picture of this share of its page or more, with print that nothing else reads,
 # is taken for the page itself, such as a photographed one.
 _MOSTLY_THE_PAGE = 0.5
+
+# A region taken back though it scored under the threshold is kept for an answer
+# of this many letters or digits. A blot or a mark of the hand is answered with
+# one or two.
+_LEAST_READ = 3
+
+# What of an answer is not a character of its text: the tags of a table, and of
+# a LaTeX command all but one.
+_TABLE_TAG = re.compile(
+    r"</?(?:table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|br)"
+    r"(?![A-Za-z0-9])[^<>]*>",
+    re.IGNORECASE,
+)
+_COMMAND = re.compile(r"\\[A-Za-z]+")
+_MATH = re.compile(r"\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]", re.DOTALL)
 
 # What came back from a picture read as the page is taken for a page's text where
 # at least half of its characters stand in lines this long, and those lines hold
@@ -178,6 +203,10 @@ class _Cut:
 
     printed: bool = False
     """Whether it is not sent for that, and holds print no other region reads."""
+
+    taken_back: bool = False
+    """Whether its region scored under the threshold and is read for the print no
+    other region covers, so that a very short answer is not written."""
 
     def holds_ink(self) -> bool:
         """Whether there is something in the region that an answer should have
@@ -267,6 +296,14 @@ class _Tally:
     unread_pictures: int = 0
     unread_pictures_with_print: int = 0
     empty_pictures: int = 0
+    rescued: int = 0
+
+    added: set[tuple[int, int]] = field(default_factory=set[tuple[int, int]])
+    """The elements, by page and place, that the print no kept region covers
+    brought: marks, and regions taken back."""
+
+    added_requests: int = 0
+    """How many of ``requests`` were for those."""
 
     failures: dict[tuple[int, int], RegionFailure] = field(
         default_factory=dict[tuple[int, int], RegionFailure]
@@ -461,20 +498,24 @@ class Pipeline:
             return self._outcome(tally, Outcome.SUCCEEDED, result=result)
         # Of what was sent: an element that was not is succeeded, and says
         # nothing about whether the recogniser could be reached (question 4).
-        sent_and_failed = sum(
-            failure.attempts > 0 for failure in tally.failures.values()
-        )
-        if sent_and_failed < tally.requests:
+        # What the print outside the kept regions added can make a parse partial,
+        # and never a failure: without it the parse would be as it was.
+        own = [
+            failure
+            for key, failure in sorted(tally.failures.items())
+            if key not in tally.added
+        ]
+        sent_and_failed = sum(failure.attempts > 0 for failure in own)
+        if not own or sent_and_failed < tally.requests - tally.added_requests:
             return self._outcome(tally, Outcome.PARTIAL, result=result)
-        if sent_and_failed < len(failed):  # Some of them were never sent.
-            message = f"nothing could be read; the first: {failed[0].message}"
+        if sent_and_failed < len(own):  # Some of them were never sent.
+            message = f"nothing could be read; the first: {own[0].message}"
         else:
-            sent = (
-                "" if len(failed) == len(result.elements) else " sent to the recogniser"
-            )
+            everything = len(own) == len(result.elements) - len(tally.added)
+            sent = "" if everything else " sent to the recogniser"
             message = (
-                f"recognition failed for all {len(failed)} elements{sent}; "
-                f"the first: {failed[0].message}"
+                f"recognition failed for all {len(own)} elements{sent}; "
+                f"the first: {own[0].message}"
             )
         return self._failed(tally, ErrorCode.PROCESSING_FAILED, message)
 
@@ -520,6 +561,7 @@ class Pipeline:
             pictures_not_read=tally.unread_pictures,
             pictures_not_read_with_print=tally.unread_pictures_with_print,
             pictures_read_empty=tally.empty_pictures,
+            regions_rescued=tally.rescued,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
             figure_line_lookalikes=tally.figure_line_lookalikes,
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
@@ -573,7 +615,7 @@ class Pipeline:
 
     async def _read_page(self, parse: _Parse, page: DocumentPage) -> ReadPage:
         try:
-            size, cuts, unread = await self._cut_page(parse, page)
+            size, cuts, unread, (left, joined) = await self._cut_page(parse, page)
             parse.backlog.add(sum(cut.reading is not None for cut in cuts))
         finally:
             parse.page_images.release()
@@ -586,7 +628,26 @@ class Pipeline:
             parse.teller.element_done(page, size, 1, read)
             parse.teller.page_done(page.number)
             return ReadPage(page=page, size=size, regions=[read])
-        parse.teller.laid_out(page, size, [cut.region for cut in cuts])
+        # What no region covers follows the regions, and is done already.
+        lost: list[ReadRegion] = []
+        for position, box in enumerate(left, start=len(cuts) + 1):
+            failure = RecognitionFailure(
+                message=LEFT_OUT_IN_SEVERAL if joined else LEFT_OUT,
+                nothing_read=True,
+                attempts=0,
+            )
+            parse.tally.failed(page.number, position, failure)
+            parse.tally.added.add((page.number, position))
+            order = max(cut.region.order for cut in cuts) + len(lost) + 1
+            region = Region(label=None, box=box, score=None, order=order)
+            lost.append(ReadRegion(region=region, recognition=failure))
+        parse.teller.laid_out(
+            page,
+            size,
+            [cut.region for cut in cuts] + [read.region for read in lost],
+        )
+        for position, read in enumerate(lost, start=len(cuts) + 1):
+            parse.teller.element_done(page, size, position, read)
         async with asyncio.TaskGroup() as group:
             regions = [
                 group.create_task(self._read_and_tell(parse, page, size, position, cut))
@@ -596,15 +657,18 @@ class Pipeline:
             del cuts
         parse.teller.page_done(page.number)
         return ReadPage(
-            page=page, size=size, regions=[task.result() for task in regions]
+            page=page, size=size, regions=[task.result() for task in regions] + lost
         )
 
     async def _cut_page(
         self, parse: _Parse, page: DocumentPage
-    ) -> tuple[tuple[int, int], list[_Cut], RecognitionFailure | None]:
+    ) -> tuple[
+        tuple[int, int], list[_Cut], RecognitionFailure | None, tuple[list[Box], bool]
+    ]:
         """The size of the page image of ``page``, its regions cut out of it and
-        prepared, in reading order, and the failure of a page with ink on which
-        no region was found. The page image is let go of on return."""
+        prepared, in reading order, the failure of a page with ink on which no
+        region was found, and the boxes around the print of a page that no region
+        covers. The page image is let go of on return."""
         tally = parse.tally
         with tally.timing("triage"):
             triage = await asyncio.to_thread(self._triage.triage, parse.document, page)
@@ -637,33 +701,44 @@ class Pipeline:
                 (payload, RecognitionKind.PAGE),
                 ink,
             )
-            return size, [cut], None
+            return size, [cut], None, ([], False)
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
-            regions, judged = await asyncio.to_thread(
+            found, regions, judged = await asyncio.to_thread(
                 self._detect, self._layout, page_image
             )
         with tally.timing("crop"):
             ink = await asyncio.to_thread(PageInk.of, page_image.image)
             cuts = await asyncio.to_thread(self._cut, page_image, regions, judged, ink)
+            # Every decision about the page is made of what is kept alone.
+            left, taken_back = await asyncio.to_thread(
+                self._cover,
+                page_image,
+                found,
+                [cut.region.extent for cut in cuts],
+                ink,
+            )
+            if taken_back:
+                back = await asyncio.to_thread(
+                    self._cut, page_image, taken_back, [], ink
+                )
+                cuts += [replace(cut, taken_back=True) for cut in back]
+                cuts.sort(key=lambda cut: cut.region.order)
+        tally.rescued += len(taken_back)
         unread = None
+        # With no region the page is judged as a whole.
         if not cuts and await asyncio.to_thread(ink.on_page):
             unread = RecognitionFailure(
                 message=_NO_REGION, nothing_read=True, attempts=0
             )
-        return size, cuts, unread
+        return size, cuts, unread, blocks(left)
 
     def _detect(
         self, layout: LayoutDetector, page_image: PageImage
-    ) -> tuple[list[Region], list[Region]]:
-        """The regions to read, and those there would be with no picture sent,
-        by which it is judged what a picture is."""
-        # What is not sent takes nothing inside it with it.
-        without_a_kind = {
-            label
-            for label, mapping in self._config.layout.label_mappings.items()
-            if mapping.kind is None
-        }
+    ) -> tuple[Sequence[Region], list[Region], list[Region]]:
+        """All that ``layout`` finds on the page, the regions of it to read, and
+        those there would be with no picture sent, by which it is judged what a
+        picture is."""
         found = layout.detect(page_image)
 
         def read(unsent: frozenset[str]) -> list[Region]:
@@ -671,13 +746,61 @@ class Pipeline:
                 found,
                 page_image.image.size,
                 self._config.layout,
-                unsent=unsent | without_a_kind,
+                # What is not sent takes nothing inside it with it.
+                unsent=unsent | self._without_a_kind(),
             )
 
         judged = read(self._pictures)
         if not self._send_pictures or not self._pictures:
-            return judged, judged
-        return read(frozenset()), judged
+            return found, judged, judged
+        return found, read(frozenset()), judged
+
+    def _without_a_kind(self) -> frozenset[str]:
+        """The labels that nothing is read as."""
+        return frozenset(
+            label
+            for label, mapping in self._config.layout.label_mappings.items()
+            if mapping.kind is None
+        )
+
+    def _cover(
+        self,
+        page_image: PageImage,
+        found: Sequence[Region],
+        kept: Sequence[Box],
+        ink: PageInk,
+    ) -> tuple[list[Box], list[Region]]:
+        """The boxes of the print that none of ``kept``, the boxes of the regions
+        of the page, covers by what is sent of each, being the lines of print and
+        any mark in a region of ``found`` that was dropped for its score; and
+        those of the dropped regions that are taken back, whose print is then not
+        among the boxes."""
+        if not kept:  # A page with no region is judged as a whole.
+            return [], []
+        margin = self._config.recognition.crop_margin
+        sent = [
+            (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+            for x0, y0, x1, y1 in kept
+        ]
+        pictures = frozenset[str]() if self._send_pictures else self._pictures
+        low = low_scored(
+            found,
+            page_image.image.size,
+            self._config.layout,
+            unsent=pictures | self._without_a_kind(),
+        )
+        left = ink.print_outside(sent, claimed=[region.box for region in low])
+        taken: list[Region] = []
+        if left and self._config.layout.rescue:
+            taken, left = rescued(
+                low,
+                kept,
+                left,
+                self._config.layout.rescue_score,
+                lambda box: ink.extent(box, outside=sent),
+                page_image.image.size,
+            )
+        return left, taken
 
     def _cut(
         self,
@@ -871,6 +994,9 @@ class Pipeline:
                 # Counted as it is sent: a parse that fails part-way cancels
                 # requests the engine has had.
                 parse.tally.requests += 1
+                if cut.taken_back:
+                    parse.tally.added.add((page, position))
+                    parse.tally.added_requests += 1
                 with parse.tally.timing("recognise"):
                     recognition = await self._recogniser.recognise(
                         payload,
@@ -881,6 +1007,19 @@ class Pipeline:
         finally:
             parse.backlog.done()
         if (
+            cut.taken_back
+            and isinstance(recognition, RecognisedText)
+            and _characters(recognition.text, cut.element_type) < _LEAST_READ
+        ):
+            # The region was not sure and nor is the answer: it is marked as
+            # print that was not read.
+            parse.tally.rescued -= 1
+            recognition = RecognitionFailure(
+                message=TOO_LITTLE_READ,
+                nothing_read=True,
+                attempts=recognition.attempts,
+            )
+        elif (
             isinstance(recognition, RecognisedText)
             and not recognition.text.strip()
             and await asyncio.to_thread(cut.holds_ink)
@@ -902,6 +1041,18 @@ class Pipeline:
         return ReadRegion(
             region=cut.region, recognition=recognition, element_type=element_type
         )
+
+
+def _characters(text: str, element_type: ElementType) -> int:
+    """The letters and digits of ``text``, an answer for an element of
+    ``element_type``."""
+    if element_type is ElementType.TABLE:
+        text = _TABLE_TAG.sub("", html.unescape(text))
+    elif element_type is ElementType.FORMULA:
+        text = _COMMAND.sub("x", text)
+    else:
+        text = _MATH.sub(lambda found: _COMMAND.sub("x", found[0]), text)
+    return sum(map(str.isalnum, text))
 
 
 def _first(errors: BaseExceptionGroup[BaseException]) -> BaseException:

@@ -495,6 +495,11 @@ def cold_starts(context: Context, report: Report) -> None:
                 "seconds_from_request": recording.seconds,
                 "gpu": recording.gpu,
                 "gpu_read_in_the_container": recording.gpu_reported,
+                **(
+                    {"gpu_not_read_because": recording.gpu_unread}
+                    if recording.gpu_unread
+                    else {}
+                ),
                 "engine_version": recording.version,
                 "engine_version_reported": recording.version_reported,
                 "resends": recording.resends,

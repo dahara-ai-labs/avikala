@@ -303,12 +303,27 @@ def _page_not_read(element: Element) -> bool:
     )
 
 
+def _print_not_read(element: Element) -> str | None:
+    """What is said of print that layout detection found no part for, ``None`` of
+    any other element: it has no label, and its box is its own, not the page's."""
+    if element.type != "other" or element.label is not None or element.whole_page:
+        return None
+    if element.box == [0, 0, 1, 1]:
+        return None
+    # Only the message tells that one box stands around several places; should
+    # its words change, what is said stays true.
+    several = "in several places" in (element.error or "")
+    where = " in several places" if several else ""
+    return f"Print{where} here was not read."
+
+
 def _not_read(page: int, element: Element) -> Found:
     what = "page" if _page_not_read(element) else "part"
     return Found(
         kind="failed",
         rule="not_read",
-        reason=f"This {what} could not be read: {_said(element.error)}",
+        reason=_print_not_read(element)
+        or f"This {what} could not be read: {_said(element.error)}",
         page=page,
         element=element.id,
     )

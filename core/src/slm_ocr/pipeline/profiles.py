@@ -133,6 +133,11 @@ class RecogniserProfile(ConfigModel):
     (``Pipeline``), and so is a label that is mapped otherwise than the shipped
     table has it."""
 
+    reads_whole_pages: bool = True
+    """Whether the recogniser has a prompt for a whole page, as a single-stage
+    pipeline sends one. One that has none reads a page with its text prompt, so
+    no table is marked, and it is for the two-stage shape."""
+
     geometry: CropGeometry
     sampling: Sampling
     prompts: Prompts

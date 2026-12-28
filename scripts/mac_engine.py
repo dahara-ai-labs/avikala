@@ -2,6 +2,7 @@
 foreground: the pinned build of llama.cpp's ``llama-server`` and pinned GGUF
 weights, on the port ``slm-ocr parse --engine-url`` is shown with.
 
+    just mac-engine paddleocr-vl-1.8
     just mac-engine glm-ocr
     just mac-engine qwen3.5-4b
 

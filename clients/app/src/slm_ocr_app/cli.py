@@ -8,8 +8,15 @@ writes to a terminal it prints the address with the key, for whoever wants to
 open it by hand; where it writes anywhere else, which may be a log, it names the
 file instead.
 
-``slm-ocr app DOCUMENT --result RESULT.json`` opens a document beside its result
-(C302). Why one is not opened is said in the terminal and in the browser.
+``slm-ocr app DOCUMENT`` takes a document in and reads it, as dropping it on the
+page does; ``slm-ocr app DOCUMENT --result RESULT.json`` opens one beside its
+result (C302). Why one is not opened is said in the terminal and in the browser.
+What a document is read with are the settings of ``slm-ocr parse``, by flag or by
+variable, but for the engine's headers, which no flag takes, as others on the
+computer can read a command line.
+
+The documents taken in are kept under ``SLM_OCR_APP_DIR`` (C315), or with
+``--forget`` in a temporary folder that is removed when the app stops.
 
 Exit status: 0 once stopped by Ctrl-C, 1 if it could not start, such as when a
 file it was given is not there, 2 for a wrong command line or variable.
@@ -26,24 +33,43 @@ import threading
 import webbrowser
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 from typing import NoReturn, cast
 
 import uvicorn
 
+from slm_ocr.local import engine as local_engine
 from slm_ocr.pipeline.settings import (
     HEADERS_VARIABLE,
     SETTINGS,
+    Setting,
     SettingsError,
-    read_header_variable,
 )
 from slm_ocr_app import keep, server
-from slm_ocr_app.engine import DEFAULT_URL, EngineAddress
+from slm_ocr_app.commands import as_run
+from slm_ocr_app.engine import (
+    DEFAULT_URL,
+    ENGINE_URL,
+    EngineAddress,
+    ReadSettings,
+    choose_address,
+    read_settings,
+)
+from slm_ocr_app.sources.library import expected_id
 from slm_ocr_app.sources.opened import Files
 
-# The pipeline's own setting, so that it means here what it means to `parse`.
-_ENGINE_URL = next(setting for setting in SETTINGS if setting.flag == "--engine-url")
+# The settings of `parse` that the app takes as flags, besides the engine's
+# address, and what the help says where the app's own default differs.
+_READ_WITH = tuple(one for one in SETTINGS if one is not ENGINE_URL)
+_HELP = {
+    "--model": "the name the engine serves the recogniser under (default: the one "
+    "the local engine serves the profile's under)",
+    "--profile": f"the recogniser profile (default: {local_engine.DEFAULT_PROFILE})",
+    "--concurrency": "the most recognition requests in flight (default: 2 for an "
+    "engine on this computer, else that of `slm-ocr parse`)",
+}
 
 # What ends the app: Ctrl-C, a stop, and the closing of its terminal.
 _ENDINGS = ("SIGINT", "SIGTERM", "SIGHUP")
@@ -67,11 +93,14 @@ def _port(value: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="slm-ocr app",
-        description="Open the app in a browser, with a DOCUMENT and its result if "
-        "given. It is served to this computer alone, and no document leaves it.",
+        description="Open the app in a browser, to read documents on this "
+        "computer. A DOCUMENT is taken in and read; with --result it is shown "
+        "beside that result instead. The app is served to this computer alone, and "
+        "nothing of a document goes anywhere but to the engine.",
         epilog=f"The engine's headers are read from {HEADERS_VARIABLE}, as "
-        "`slm-ocr parse` reads them. Corrections are kept under "
-        f"{keep.FOLDER_VARIABLE}, or else ~/.local/share/slm-ocr/app.",
+        "`slm-ocr parse` reads them. Documents, what was read of them and "
+        f"corrections are kept under {keep.FOLDER_VARIABLE}, or else "
+        "~/.local/share/slm-ocr/app.",
         allow_abbrev=False,
     )
     parser.add_argument(
@@ -79,7 +108,7 @@ def _parser() -> argparse.ArgumentParser:
         nargs="?",
         type=Path,
         metavar="DOCUMENT",
-        help="a PDF, PNG or JPEG to show beside what was read on it",
+        help="a PDF, PNG or JPEG to read, or to show beside its --result",
     )
     parser.add_argument(
         "--result",
@@ -94,10 +123,12 @@ def _parser() -> argparse.ArgumentParser:
         "--no-open", action="store_true", help="open no browser; only say where it is"
     )
     parser.add_argument(
-        _ENGINE_URL.flag,
-        metavar=_ENGINE_URL.metavar,
-        help=f"where the engine is, without /v1 (default: {DEFAULT_URL}, where "
-        f"`just mac-engine` listens) [{_ENGINE_URL.variable}]",
+        ENGINE_URL.flag,
+        metavar=ENGINE_URL.metavar,
+        help=f"where the engine is, without /v1 (default: an engine that listens at "
+        f"{DEFAULT_URL} and serves the model, or else the one "
+        f"`{as_run('slm-ocr setup')}` installed, which the app starts) "
+        f"[{ENGINE_URL.variable}]",
     )
     parser.add_argument(
         "--remote-engine",
@@ -105,31 +136,25 @@ def _parser() -> argparse.ArgumentParser:
         help="allow an engine on another computer, to which pictures of the "
         "regions of a document are then sent",
     )
+    parser.add_argument(
+        "--forget",
+        action="store_true",
+        help="keep the documents in a temporary folder that is removed when the "
+        f"app stops, not under {keep.FOLDER_VARIABLE}",
+    )
+    reading = parser.add_argument_group("what a document is read with, as for parse")
+    for setting in _READ_WITH:
+        reading.add_argument(
+            setting.flag,
+            metavar=setting.metavar,
+            help=f"{_said(setting)} [{setting.variable}]",
+        )
     return parser
 
 
-def _engine(flag: str | None) -> EngineAddress:
-    """The engine the flag or the variables name, or the local one. The
-    headers, which can hold a secret, are for an engine that was named: at the
-    default address is whatever happens to listen there."""
-    source = _ENGINE_URL.flag
-    url = flag
-    if url is None:
-        source = _ENGINE_URL.variable
-        url = os.environ.get(source) or None
-    if url is not None:
-        try:
-            _ENGINE_URL.convert(url)
-        except ValueError as error:
-            raise SettingsError(f"{source}: {error}") from None
-    headers = read_header_variable(os.environ, HEADERS_VARIABLE)
-    if url is None and headers:
-        _say(
-            f"slm-ocr app: {HEADERS_VARIABLE} is not sent, as no engine is named "
-            f"with {_ENGINE_URL.flag} or {_ENGINE_URL.variable}"
-        )
-        headers = {}
-    return EngineAddress(url or DEFAULT_URL, headers=headers, named=url is not None)
+def _said(setting: Setting) -> str:
+    """What the help says of a setting of `parse`."""
+    return _HELP.get(setting.flag, setting.help)
 
 
 @contextmanager
@@ -183,30 +208,50 @@ def _say(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def _files(document: Path | None, result: Path | None) -> Files | None:
-    """The two files to open, both there to be read; ``OSError`` with the name of
-    the one that is not."""
-    if document is None or result is None:
-        return None
-    for named, path in (("document", document), ("result", result)):
-        try:
-            if not path.is_file():
-                raise OSError("there is no such file")
-            with path.open("rb"):
-                pass
-        except OSError as error:
-            why = error.strerror or error
-            raise OSError(f"the {named} cannot be opened: {why}") from None
-    return Files(document.resolve(), result.resolve())
-
-
-def _serve(
-    engine: EngineAddress, port: int, open_browser: bool, files: Files | None
-) -> int:
+def _there(named: str, path: Path) -> Path:
+    """``path``, there to be read; ``OSError`` with what it was given as."""
     try:
-        listening = server.listen(port)
+        if not path.is_file():
+            raise OSError("there is no such file")
+        with path.open("rb"):
+            pass
     except OSError as error:
-        _say(f"slm-ocr app: port {port} cannot be used: {error.strerror}")
+        why = error.strerror or error
+        raise OSError(f"the {named} cannot be opened: {why}") from None
+    return path.resolve()
+
+
+@contextmanager
+def _folder(forget: bool) -> Generator[Path]:
+    """Where the documents are kept: the user's folder, or with ``forget`` one
+    that is removed afterwards."""
+    if not forget:
+        yield keep.folder_of(os.environ)
+        return
+    with tempfile.TemporaryDirectory(prefix="slm-ocr-app-forget-") as folder:
+        yield Path(folder)
+
+
+@dataclass(frozen=True)
+class _Asked:
+    """What the command line asked the app to serve."""
+
+    engine: EngineAddress
+    settings: ReadSettings
+    port: int
+    open_browser: bool
+    forget: bool
+    document: Path | None
+    """One to take in and read."""
+    files: Files | None
+    """A document and its result."""
+
+
+def _serve(asked: _Asked, folder: Path) -> int:
+    try:
+        listening = server.listen(asked.port)
+    except OSError as error:
+        _say(f"slm-ocr app: port {asked.port} cannot be used: {error.strerror}")
         return 1
     with listening:
         port = listening.getsockname()[1]
@@ -215,15 +260,21 @@ def _serve(
         app = server.create_app(
             port=port,
             token=token,
-            engine=engine,
-            folder=keep.folder_of(os.environ),
-            opened=files,
+            engine=asked.engine,
+            folder=folder,
+            settings=asked.settings,
+            given=asked.document,
+            forget=asked.forget,
+            opened=asked.files,
             say=_say,
             stopping=lambda: any(one.should_exit for one in serving),
         )
         address = f"http://{server.HOST}:{port}/#token={token}"
-        if files is not None:
+        if asked.files is not None:
             address += "&doc=opened"
+        if asked.document is not None:
+            limit = asked.settings.config.documents.max_document_bytes
+            address += f"&doc={expected_id(asked.document, limit)}"
         with _private_file(address) as path:
             if sys.stdout.isatty():
                 print(f"The app is at {address}")
@@ -231,7 +282,7 @@ def _serve(
                 print(f"The app is at http://{server.HOST}:{port}/")
                 print(f"To open it, open this file in a browser: {path}")
             print("Ctrl-C stops it.", flush=True)
-            if open_browser:
+            if asked.open_browser:
                 # Beside the server: some browsers return only when closed.
                 threading.Thread(
                     target=webbrowser.open, args=(path.as_uri(),), daemon=True
@@ -253,7 +304,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         names = [a.partition("=")[0] for a in unknown if a.startswith("--")]
         parser.error(f"unrecognized arguments: {' '.join(names) or '(not shown)'}")
     try:
-        engine = _engine(cast("str | None", arguments.engine_url))
+        engine = choose_address(
+            cast("str | None", arguments.engine_url), os.environ, _say
+        )
     except SettingsError as error:
         parser.error(str(error))
     if not (engine.on_this_computer or arguments.remote_engine):
@@ -262,27 +315,40 @@ def main(argv: Sequence[str] | None = None) -> int:
             "a document's regions would be sent to it. Give --remote-engine if "
             "that is meant"
         )
+    flags = {
+        setting.flag: cast("str", value)
+        for setting in _READ_WITH
+        if (value := getattr(arguments, setting.name)) is not None
+    }
+    try:
+        settings = read_settings(engine, os.environ, flags)
+    except SettingsError as error:
+        parser.error(str(error))
     document = cast("Path | None", arguments.document)
     result = cast("Path | None", arguments.result)
     if document is None and result is not None:
         parser.error("--result needs the DOCUMENT it was read from")
-    if document is not None and result is None:
-        parser.error(
-            "give --result with the DOCUMENT: this version of the app does not read "
-            "one by itself"
-        )
     try:
-        files = _files(document, result)
+        files = None
+        if document is not None:
+            document = _there("document", document)
+            if result is not None:
+                files = Files(document, _there("result", result))
+                document = None
     except OSError as error:
         _say(f"slm-ocr app: {error}")
         return 1
+    asked = _Asked(
+        engine=engine,
+        settings=settings,
+        port=cast("int", arguments.port),
+        open_browser=not cast("bool", arguments.no_open),
+        forget=cast("bool", arguments.forget),
+        document=document,
+        files=files,
+    )
     try:
-        with _ending_cleanly():
-            return _serve(
-                engine,
-                cast("int", arguments.port),
-                not cast("bool", arguments.no_open),
-                files,
-            )
+        with _ending_cleanly(), _folder(asked.forget) as folder:
+            return _serve(asked, folder)
     except KeyboardInterrupt:
         return 0

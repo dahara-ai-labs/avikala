@@ -52,7 +52,10 @@ def test_a_document_returns_its_markdown_and_job_id(workspace: Path, name: str) 
         f"Job ID: {job_id}\n"
         "Status: succeeded\n"
         f"Pages: {len(expected['pages'])}\n"
-        f"Elements: {len(expected['elements'])}"
+        f"Elements: {len(expected['elements'])}\n"
+        # The example's figure, on page 2, was not read.
+        "Not read: 1 element has no text, such as a picture (page 2). Its content "
+        "is not in the Markdown."
     )
     assert markdown == expected["markdown"]
 

@@ -48,12 +48,27 @@ class Limits(Shape):
     result_bytes: int
 
 
+class EngineAt(Shape):
+    """``GET /api/engine``: where the engine is, said without asking it."""
+
+    host: str
+    on_this_computer: bool
+
+
 class Engine(Shape):
-    state: Literal["ready", "not_answering", "none"]
+    state: Literal["ready", "starting", "not_answering", "none", "other"]
+    """``starting``: it answers that it cannot read yet, as while it loads.
+    ``other``: no engine was named, and what listens does not name the model."""
     host: str
     on_this_computer: bool
     command: str | None = None
-    """What starts an engine that the app would find, where there is one."""
+    """What sets up an engine that the app can start, where there is none yet."""
+    command_download_bytes: int | None = None
+    """What that command downloads."""
+
+    starts_itself: Literal[True] | None = None
+    """No engine listens, and the app starts the one set up here for the first
+    document it reads."""
 
 
 class State(Shape):
@@ -62,6 +77,9 @@ class State(Shape):
     version: str
     limits: Limits
     engine: Engine
+    keeps: Literal["until_deleted", "until_stopped"] = "until_deleted"
+    """How long the documents taken in are kept: ``until_stopped`` with
+    ``--forget``."""
 
 
 # --- A document ---
@@ -81,7 +99,15 @@ type ErrorCode = Literal[
     "result_too_large",
     "result_invalid",
     "result_mismatch",
+    # The app's own, for a document read here.
+    "no_engine",
+    "engine_not_answering",
+    "engine_stopped",
+    "engine_wrong_model",
+    "engine_not_started",
+    "layout_model_missing",
 ]
+type StoppedBy = Literal["person", "app"]
 type FindingKind = Literal[
     "failed", "doubtful", "does_not_add_up", "could_not_be_judged"
 ]
@@ -92,11 +118,16 @@ class Error(Shape):
 
     code: ErrorCode
     message: str
+    command: str | None = None
+    """What to run in a terminal to put it right, where one command does."""
 
 
 class ReadBy(Shape):
     recogniser: str
     shape: Literal["two-stage", "single-stage"]
+    engine_at: str | None = None
+    """The host of the engine that read it, where that is on this computer and
+    the app did not start it."""
 
 
 class DocumentPage(Shape):
@@ -105,6 +136,8 @@ class DocumentPage(Shape):
     height: float
     unit: Literal["point", "pixel"]
     state: Literal["waiting", "reading", "done", "failed"]
+    in_part: Literal[True] | None = None
+    """There for a ``failed`` page of which some was read."""
 
 
 class Counts(Shape):
@@ -133,12 +166,21 @@ class Document(Shape):
     """There for a sample written by hand."""
     state: DocumentState
     error: Error | None = None
+    stopped_by: StoppedBy | None = None
+    """For ``stopped``: by the person, or by the app's end."""
+    sent_to: str | None = None
+    """The host that pictures of its regions go to, or went to, where that is not
+    this computer."""
+    engine_starting: Literal[True] | None = None
+    """While it is being read and the app's own engine is not yet there."""
     revision: Count
     changed: list[Count]
     """The pages that changed after the revision asked for."""
     read_by: ReadBy | None = None
     """Absent where nothing says what read the document, as for an opened
     result."""
+    parts_not_read: int | None = None
+    """How many parts were found and not read because the reading ended."""
     pages: list[DocumentPage]
     findings: Counts
     checks: list[Check]
@@ -153,8 +195,13 @@ class Listed(Shape):
     made_up: Literal[True] | None = None
     state: DocumentState
     error: Error | None = None
+    stopped_by: StoppedBy | None = None
     read_by: ReadBy | None = None
     pages: int
+    pages_read: int | None = None
+    """For a document read here, how many of its pages have been."""
+    pages_in_part: int | None = None
+    """Of those not read, how many were read in part."""
     findings: Counts
     checks: list[Check]
     """So that the list does not say "no problem found" where a check could not

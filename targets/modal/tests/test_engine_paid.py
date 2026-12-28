@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from shutil import which
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import httpx
 import pytest
@@ -35,10 +35,11 @@ from slm_ocr_modal import (
     engine_steps,
 )
 from slm_ocr_modal.budget import create_ledger, read_ledger
-from slm_ocr_modal.engine_cloud import CloudError
+from slm_ocr_modal.engine_cloud import Cloud, CloudError, RunningContainer
 from slm_ocr_modal.engine_probe import Answer, Engine, ProbeError
 from slm_ocr_modal.engine_steps import Context, Report, Step
 from slm_ocr_modal.engines import ENGINES
+from slm_ocr_modal.published import Machine, Secrets
 from slm_ocr_modal.session import AppRow
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -734,3 +735,77 @@ def test_an_app_s_cost_that_is_not_there_is_not_known(
     assert cost["app_cost_usd"] is None
     assert "the app's in the billing report so far not known" in paid.printed
     assert "workspace" not in paid.printed.split("cost: ")[1].split("\n")[0]
+
+
+def _nvidia_smi_fails(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch, times: int
+) -> list[str]:
+    execute = paid.parts.cloud.execute
+    failed: list[str] = []
+
+    def failing(container_id: str, command: Sequence[str]) -> str:
+        if command[0] == "nvidia-smi" and len(failed) < times:
+            failed.append(container_id)
+            raise CloudError("`modal container exec`: 1")
+        return execute(container_id, command)
+
+    monkeypatch.setattr(paid.parts.cloud, "execute", failing)
+    return failed
+
+
+def test_a_gpu_that_is_not_read_at_first_is_asked_again(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failed = _nvidia_smi_fails(paid, monkeypatch, times=1)
+
+    assert paid.run("session", GLM, "--only", "cold-starts") == 0, paid.printed
+
+    assert len(failed) == 1
+    runs = paid.record("cold-starts")["detail"]["runs"]
+    assert [run["gpu_read_in_the_container"] for run in runs] == [True] * 3
+    assert all("gpu_not_read_because" not in run for run in runs)
+
+
+def test_why_a_gpu_was_not_read_is_recorded(
+    paid: Paid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failed = _nvidia_smi_fails(paid, monkeypatch, times=99)
+
+    paid.run("session", GLM, "--only", "cold-starts")
+
+    assert len(failed) == 6  # Twice for each of the three.
+    runs = paid.record("cold-starts")["detail"]["runs"]
+    assert [run["gpu_not_read_because"] for run in runs] == [
+        "`modal container exec`: 1"
+    ] * 3
+
+
+def test_the_second_ask_for_the_gpu_keeps_why_the_first_failed(tmp_path: Path) -> None:
+    listed = [[RunningContainer("ta-1", "ap-1", f"slm-ocr-{GLM}")], []]
+
+    class Failing:
+        def containers(self) -> list[RunningContainer]:
+            return listed.pop(0)
+
+        def execute(self, container_id: str, command: Sequence[str]) -> str:
+            raise CloudError("`modal container exec`: TimeoutExpired")
+
+    recorder = engine_cold_start.Recorder(
+        spec=ENGINES[GLM],
+        engine=cast("Engine", None),
+        cloud=cast("Cloud", Failing()),
+        repository=tmp_path,
+        results=tmp_path,
+        commit=COMMIT,
+        command="just modal-cold-start",
+        secrets=Secrets(),
+        machine=Machine(tmp_path, "a-machine"),
+        sleep=lambda seconds: None,
+    )
+
+    _, _, why = recorder._gpu()  # pyright: ignore[reportPrivateUsage]
+
+    assert why == (
+        "`modal container exec`: TimeoutExpired; "
+        "then no running container of the app was listed"
+    )

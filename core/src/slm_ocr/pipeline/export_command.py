@@ -3,12 +3,32 @@ result as an Excel file or as CSV files."""
 
 import argparse
 import importlib.util
+import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 
 from slm_ocr.pipeline.export import ExportError, sheet_tables
 from slm_ocr.pipeline.export_csv import to_csv
 from slm_ocr.result import Result
+
+# What `to_csv` names the files that the command writes.
+_CSV_FILE = re.compile(
+    r"(tables|findings|left_out|corrections|guarded|table-[0-9]{3,})\.csv"
+)
+
+
+def is_in_the_way(path: Path, folder: Path) -> bool:
+    """Whether writing a file at ``path`` would write over what ``--tables-csv``
+    writes in ``folder``, or stand where the folder goes."""
+    # Letter case is ignored, as some file systems ignore it.
+    real, where = (os.path.realpath(each).casefold() for each in (path, folder))
+    parent, name = os.path.split(real)
+    return (
+        where == real
+        or where.startswith(os.path.join(real, ""))  # noqa: PTH118 - a prefix
+        or (parent == where and bool(_CSV_FILE.fullmatch(name)))
+    )
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

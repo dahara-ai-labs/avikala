@@ -97,6 +97,8 @@ CASES: dict[str, tuple[object, str]] = {
         "result",
     ),
     "layout.score_threshold": (0.5, "result"),
+    "layout.rescue": (False, "result"),
+    "layout.rescue_score": (0.5, "result"),
     "layout.label_score_thresholds": ({"text": 0.95}, "result"),
     "layout.duplicate_iou_same_label": (0.4, "result"),
     "layout.duplicate_iou_other_label": (0.4, "result"),
@@ -125,7 +127,18 @@ def fields(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
 # Where the field does nothing with the base: what it is changed from instead,
 # and the regions found then. A picture is left unread only beside a region of
 # the body with ink in it.
+# A region under the threshold over the words at the top of the first page,
+# which no other region covers.
+_LOW = {
+    1: [
+        region("text", (10, 200, 200, 260), 0),
+        region("text", (60, 60, 400, 95), 1, score=0.2),
+    ]
+}
+
 BASES: dict[str, tuple[dict[str, Any], dict[int, list[Region]]]] = {
+    "layout.rescue": (BASE, _LOW),
+    "layout.rescue_score": (BASE, _LOW),
     "recognition.read_pictures": (
         BASE | {"recognition": {"profile": "paddleocr-vl-1.8"}},
         {

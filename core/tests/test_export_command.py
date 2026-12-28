@@ -296,3 +296,37 @@ def test_what_is_guarded_and_what_is_read_in_part_is_said(
     said = capsys.readouterr().err
     assert "slm-ocr: 2 cells of the CSV files were given an apostrophe" in said
     assert "slm-ocr: 1 table is read in part" in said
+
+
+# The tables are written last, so they would take the place of what was written.
+@pytest.mark.parametrize(
+    ("more", "said"),
+    [
+        (("--output", "x.xlsx", "--tables", "x.xlsx"), "--output and --tables name"),
+        (("--markdown", "x.xlsx", "--tables", "X.XLSX"), "--markdown and --tables"),
+        (("--tables-csv", "csv", "--markdown", "csv/tables.csv"), "--markdown: it is"),
+        (("--tables-csv", "csv", "--output", "csv/table-001.csv"), "--output: it is"),
+        (("--tables-csv", "csv", "--output", "csv"), "--output: it is"),
+        (("--tables-csv", "x.xlsx", "--tables", "x.xlsx"), "--tables: it is"),
+        (
+            ("--shape", "two-stage", "--figures", "d.xlsx", "--tables", "d.xlsx"),
+            "--tables: it is the folder of --figures",
+        ),
+    ],
+)
+def test_a_parse_whose_tables_would_write_over_something_is_not_started(
+    more: tuple[str, ...],
+    said: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    with engine_server(whole_page) as engine:
+        code = parse(tmp_path, engine.base_url, *more)
+
+    assert code == 2
+    assert said in capsys.readouterr().err
+    assert engine.completions == []
+    assert [path.name for path in tmp_path.iterdir()] == ["document.pdf"]

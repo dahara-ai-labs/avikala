@@ -41,6 +41,11 @@ const AROUND = 3;
  * @property {() => void} toggleWhole
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {string} problem Why they cannot, in words.
+ * @property {unknown} [reading] The panel of a document that is not read to its end.
+ * @property {unknown} [after] What can be done with a whole document.
+ * @property {() => void} start To the first place of all.
+ * @property {boolean} [rests] Whether to stay at how the reading ended, rather than
+ *   wait for a mark that is being gone to.
  */
 
 /** @param {Desk} desk @param {Finding} finding @param {boolean} same Whether the
@@ -102,21 +107,35 @@ function contents(desk, list) {
 }
 
 /** Nothing to go through: what can be said, and first what was not checked.
- * @param {Desk} desk */
-function end(desk) {
+ * @param {Told} told */
+function end({ desk, reading, after, total, start }) {
+  const toFirst = total
+    ? html`<button class="button main" type="button" @click=${start}>
+      Start with the first ${hint(desk, "J")}</button>`
+    : nothing;
+  const beside = html`<a class="button" href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>`;
+  // Of a document that is not read to its end, how its reading stands, and what
+  // can be done with it: nothing is said to have been found, or not.
+  if (reading) {
+    return html`<div class="end">
+      ${reading}
+      <div class="acts">${toFirst}${beside}</div>
+    </div>`;
+  }
   const { head, text } = verdict(desk.document);
   const unjudged = desk.document.findings.could_not_be_judged;
   return html`<div class="end">
     ${headline(head)}
     <p dir="auto">${marked(text)}</p>
     <div class="acts">
-      <a class="button" href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
+      ${toFirst}${beside}
       ${
         unjudged
           ? html`<button class="button plain" type="button"
             @click=${() => desk.setUnjudged(true)}>Go through what could not be judged</button>`
           : nothing
       }
+      ${after ?? nothing}
     </div>
   </div>`;
 }
@@ -218,6 +237,8 @@ function story(told) {
       : "",
     kind === "could_not_be_judged" ? "Nothing is claimed about this." : "",
   ].filter(Boolean);
+  // Stop, "Read it again" and Delete are not lost by being at a mark.
+  const { reading: unended, after } = told;
   return html`${notChecked(desk.document.checks)}
     <header class="field" data-kind=${kind}>
       <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${WORDS[kind]}</h2></div>
@@ -246,6 +267,7 @@ function story(told) {
       <div class="label"><h3>As it was read</h3></div>
       <div class="reading read">${reading(told)}</div>
     </section>
+    ${unended ? html`<section class="end">${unended}</section>` : nothing}
     <footer>
       ${
         total > 1
@@ -256,6 +278,7 @@ function story(told) {
       <a class=${total > 1 ? "button plain" : "button main"} href=${desk.href("side")}>
         See it side by side ${hint(desk, "V")}</a>
       <div class="place" data-place="actions">${place("actions", told.chosen, desk)}</div>
+      ${after ?? nothing}
     </footer>`;
 }
 
@@ -270,9 +293,9 @@ export function oneView(told) {
       ${
         current
           ? story({ ...told, desk: { ...desk, current } })
-          : told.total
+          : told.total && !told.rests
             ? html`<p class="end" role="status">Opening.</p>`
-            : end(desk)
+            : end(told)
       }
     </main>
   </div>`;

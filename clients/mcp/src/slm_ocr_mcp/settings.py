@@ -20,6 +20,10 @@ _PREFIX = "SLM_OCR_MCP_"
 _TIMEOUT = 900.0
 # The most characters of Markdown and elements one result holds.
 _MAX_CHARS = 100_000
+# How long the local engine may be idle before it is stopped.
+_IDLE_TIMEOUT = 600.0
+# The URL that names no target: the document is read on this computer.
+_LOCAL = "local"
 
 
 class SettingsError(Exception):
@@ -29,8 +33,8 @@ class SettingsError(Exception):
 @dataclass(frozen=True)
 class Settings:
     workspace: Workspace
-    # The target's base URL, without a slash at its end.
-    url: str
+    # The target's base URL, without a slash at its end; None in the local mode.
+    url: str | None
     # What the target's perimeter asks for.
     headers: Mapping[str, str] = field(repr=False)
     # The credentials, to keep them out of every message.
@@ -41,6 +45,7 @@ class Settings:
     trust_env: bool
     timeout: float
     max_chars: int
+    idle_timeout: float
 
 
 def _required(env: Mapping[str, str], name: str) -> str:
@@ -72,9 +77,12 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-def _url(env: Mapping[str, str]) -> tuple[str, bool]:
-    """The base URL, and whether it is on the loopback interface."""
-    value = _required(env, "URL")
+def _url(env: Mapping[str, str]) -> tuple[str | None, bool]:
+    """The base URL, and whether it is on the loopback interface; no URL in the
+    local mode."""
+    value = env.get(_PREFIX + "URL")
+    if not value or value == _LOCAL:
+        return None, True
     try:
         # Parsed as the client that sends the requests parses it.
         url = httpx.URL(value)
@@ -140,6 +148,19 @@ def _authentication(
     return {}, ()
 
 
+def _no_authentication(
+    env: Mapping[str, str],
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """The local mode sends nothing, so a target's mode there means that its URL
+    was forgotten."""
+    if env.get(_PREFIX + "AUTH") not in (None, "", "none"):
+        raise SettingsError(
+            f"{_PREFIX}AUTH is for a target: set {_PREFIX}URL too, or leave AUTH "
+            "out to read on this computer"
+        )
+    return {}, ()
+
+
 def _ssl_context(env: Mapping[str, str]) -> ssl.SSLContext | None:
     file = env.get(_PREFIX + "CA_FILE")
     if not file:
@@ -152,16 +173,16 @@ def _ssl_context(env: Mapping[str, str]) -> ssl.SSLContext | None:
         ) from None
 
 
-def _timeout(env: Mapping[str, str]) -> float:
-    value = env.get(_PREFIX + "TIMEOUT")
+def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
+    value = env.get(_PREFIX + name)
     if not value:
-        return _TIMEOUT
+        return default
     try:
         seconds = float(value)
     except ValueError:
         seconds = math.nan
     if not (math.isfinite(seconds) and seconds > 0):
-        raise SettingsError(f"{_PREFIX}TIMEOUT must be a number of seconds above 0")
+        raise SettingsError(f"{_PREFIX}{name} must be a number of seconds above 0")
     return seconds
 
 
@@ -181,7 +202,9 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     """
     workspace = _workspace(env)
     url, loopback = _url(env)
-    headers, secrets = _authentication(env, loopback)
+    headers, secrets = (
+        _no_authentication(env) if url is None else _authentication(env, loopback)
+    )
     return Settings(
         workspace=workspace,
         url=url,
@@ -189,6 +212,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         secrets=secrets,
         ssl_context=_ssl_context(env),
         trust_env=not loopback,
-        timeout=_timeout(env),
+        timeout=_seconds(env, "TIMEOUT", _TIMEOUT),
         max_chars=_max_chars(env),
+        idle_timeout=_seconds(env, "IDLE_TIMEOUT", _IDLE_TIMEOUT),
     )

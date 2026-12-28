@@ -190,6 +190,23 @@ SETTINGS = (
     ),
     _MODELS_DIR,
     Setting(
+        "--rescue",
+        "SLM_OCR_RESCUE",
+        _switch,
+        ("layout", "rescue"),
+        "on|off",
+        "read a region that scored under the threshold where it holds print no "
+        "other region covers (default: on)",
+    ),
+    Setting(
+        "--rescue-score",
+        "SLM_OCR_RESCUE_SCORE",
+        _number,
+        ("layout", "rescue_score"),
+        "N",
+        "the lowest score at which such a region is read (default: 0.1)",
+    ),
+    Setting(
         "--read-pictures",
         "SLM_OCR_READ_PICTURES",
         _switch,
@@ -323,6 +340,7 @@ def read_options(
     sections: dict[str, dict[str, object]] = {
         "engine": {"headers": _headers(environ, header_lines)},
         "documents": {},
+        "layout": {},
         "recognition": {},
     }
     # What gave each value of the configuration, to name it if it is wrong.
