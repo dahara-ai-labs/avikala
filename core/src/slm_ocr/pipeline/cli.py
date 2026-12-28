@@ -529,22 +529,39 @@ def _check_outputs(arguments: argparse.Namespace, options: Options) -> bool:
     """Check the places to write to before the parse, which can take minutes. A
     command line that would write one thing over another exits with status 2.
     ``False``, with why said, for a folder that cannot take the pictures."""
+    error = arguments.parser.error
     if (
         arguments.output is not None
         and arguments.markdown is not None
         and _name_one_file(arguments.output, arguments.markdown)
     ):
-        arguments.parser.error("--output and --markdown name the same file")
+        error("--output and --markdown name the same file")
+    written = (("--output", arguments.output), ("--markdown", arguments.markdown))
+    tables, folder = arguments.tables, arguments.tables_csv
+    # The tables are written last, over whatever stands where they go.
+    for flag, path in written:
+        if path is None:
+            continue
+        if tables is not None and _name_one_file(path, tables):
+            error(f"{flag} and --tables name the same file")
+        if folder is not None and export_command.is_in_the_way(path, folder):
+            error(
+                f"{flag}: it is the folder of --tables-csv, or a file that "
+                "--tables-csv writes"
+            )
+    if (
+        tables is not None
+        and folder is not None
+        and export_command.is_in_the_way(tables, folder)
+    ):
+        error("--tables: it is the folder of --tables-csv")
     if arguments.figures is None:
         return True
     if options.config.shape == Shape.SINGLE_STAGE:
         arguments.parser.error(
             "--figures: a single-stage pipeline detects no layout, and so no figure"
         )
-    for flag, path in (
-        ("--output", arguments.output),
-        ("--markdown", arguments.markdown),
-    ):
+    for flag, path in (*written, ("--tables", tables)):
         if path is not None and is_in_the_way(path, arguments.figures):
             arguments.parser.error(
                 f"{flag}: it is the folder of --figures, or a file that "
