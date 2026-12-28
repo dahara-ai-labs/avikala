@@ -236,7 +236,7 @@ So lettering in a figure that is less than half a page is not in the result, nor
 
 ### Tables in OTSL
 
-PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
+PaddleOCR-VL answers its table prompt in OTSL, a notation of one token for each cell, which [`otsl.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/otsl.py) turns into HTML with `colspan` and `rowspan`. It has no header cells. A cell's text is escaped, so that it can add no markup, but for `<sup>`, `<sub>`, `<s>`, `<strike>` and `<del>` tags that open and close in order: those [raise, lower or strike out](#a-tables-marks-and-line-breaks) the text, as in an HTML table. It is read strictly: an answer that is not one whole table (no table token, a row cut off, rows of different lengths, a merged cell that is not a rectangle, no text in any cell, or more than a [table's grid](table-check.md) is read to) is a failed element with that reason, and nothing is padded or cut.
 
 The tokens reach the client with no request field and no engine flag, so the requests carry none. In the model's tokenizer they are not special tokens, so vLLM and SGLang, whose `skip_special_tokens` drops only those, keep them (checked by decoding them with Transformers 5.18.0 and 5.25.0 from the pinned tokenizer, not yet on a running engine). In the makers' GGUF file they are user-defined tokens, which llama.cpp writes out. The makers' toolkit sends `skip_special_tokens: false` for tables; if a real engine drops the tokens, every table fails with "it has no table token", and that field is what to send.
 
@@ -256,6 +256,24 @@ The codes of a `failed` parse are the contract's: `document_too_large`, `unsuppo
 An element fails when its request to the engine fails, its answer is cut off by the token limit, or [nothing was read of ink](#nothing-read-is-a-failure), and only then. Any other fault ends the command with a traceback and is never reported as a failed region. A response that was cut off is not kept as text.
 
 A region whose label mapping has `kind = None` is not sent to the recogniser and becomes a `succeeded` element with empty `text` (with the format `html` for a table and `latex` for a formula). That claims there was nothing to read, whatever the region holds, because `result.v1` has no way to say "not read". No label of the default table uses it. So do [pictures a recogniser is not sent](#pictures-a-recogniser-is-not-sent), which the report counts. The [Markdown says of each picture that its content was not read](#figures-in-the-markdown).
+
+## A table's marks and line breaks
+
+A table is reduced to its table tags, and what another tag leaves is a space, with two exceptions that keep a figure from becoming another.
+
+**Raised, lowered and struck-out text keeps its tag.** Flattened, a power or a footnote's mark is part of the figure beside it: `10<sup>6</sup>` would read `106`, and `1,200<sup>2</sup>` `1,2002`. So a table keeps `<sup>`, `<sub>`, `<s>` and `<del>`, with no attributes, in the element's `text` and in the Markdown (`<strike>` is written `<s>`).
+
+In the grid that `read_table` gives, which the table checks and the exports read, a cell **says the mark in its text**, `10^6`, `1,200^2`, `H_2O`, `~~850.00~~ 900.00`, and lists its pieces with how each is printed (`Cell.parts`). The same holds for a mark that a recogniser writes as LaTeX (`1,200$^{2}$`, `$10^{6}$`), as `~~` or as a raised or lowered Unicode character; the element's `text` keeps those as written. A formula that is more than marks, as `$1.2 \times 10^{-3}$`, stays as written in both. Such a notation is read inside one of those tags too, so that `<sup>a²</sup>` is said `^a^2` and `<s>10²</s>` `~~10^2~~`: no raised or lowered character is run into what stands before it.
+
+No such text reads as a number. What a number may be read from is `Cell.figure`: the whole text where nothing is marked, what stands before a mark that **can only be a footnote's**, and nothing else. Such a mark is raised and is stars, daggers, `§`, `#`, or one letter `a` or `b`, alone or in brackets. A raised `c` may be cents, so it gives no figure. **The limit:** a raised `a` or `b` that is in truth a unit, as `b` for billion, is taken for a note; units are usually printed on the line, and these two are the commonest footnote letters.
+
+**No cell with a raised or lowered digit has a figure.** A raised digit may be a note's number, a power, pence or tenths of a penny, and nothing in the cell says which. The cell keeps its text with the mark, `1,200^1`, so nothing is lost, and a total that would add it says that it is **not summed because of raised digits**: in the check's report, on standard error without `--unjudged`, and in an export's findings. Lowered and struck text, any other letter and a formula give no figure either. A heading or a label with a raised mark at its end is read without it, so `£000` with a note still heads its column. In a table that marks no header, a first row that holds a bare figure which a mark keeps from being read may be a heading, as a year with a note, or a value, as `45` with a raised digit or letter or beside a struck figure: it is not decided, and a total of that column that does not add up without it is left unjudged.
+
+**Money is not a formula.** A closing dollar sign before a digit or a mark, or a space on one side only, makes none; and where a cell holds two amounts, a dollar sign is a printed character. No character of a cell is lost.
+
+Not seen: a mark that the recogniser wrote as a plain character, `1,2002`; a lone `_{…}` outside a formula, which is taken for printed text; and in a Markdown table a mark written as `<sup/>`, which stays as written.
+
+**A line break between two digits stays one.** Where a `<br>` or another tag that starts a new line stands between two digits, it is a line break in the element's `text` and in the Markdown: `12<br>500` is two numbers, not `12 500`. A browser shows a line break as a space, so the two look alike there.
 
 ## Nothing read is a failure
 
@@ -412,7 +430,7 @@ Rows and columns of a table count from 0, and those of a finding or a total from
 
 ### A table
 
-`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows` and `caption`. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
+`table_grid.Table` is its `cells`, `row_count`, `column_count`, `header_rows`, `caption` and `left_out`, the pieces of the element's text that are in none of these. A cell has its `row`, `column`, `row_span`, `column_span`, its `text` as read and whether it is a `header`. `at(row, column)` gives the cell that covers a place and `grid()` the whole of it; no two cells cover one place. A span that would have, or that runs past the last row, is cut and its row listed in `clipped` or `overhanging`.
 
 ### A number, and a column
 
@@ -422,7 +440,7 @@ A `Number` has its `value` (a `Decimal`, as written: `12 %` is 12), `places`, `p
 |---|---|
 | `heading` | The texts of the heading rows over it. |
 | `cells` | Each cell that starts in it below the headings: `row`, `text`, `certainty` and `number`. |
-| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
+| `certainty` | `certain`, `ambiguous` (its mark or its unit is not settled, or it is one number only by a guess, as `12 500` or `(1)` with nothing in the column to bear it out: `tables.unproven`), `not_a_number` or `blank`. There is a `number` only for `certain`: **write anything else as text.** |
 | `decimal_mark` | `.` or `,` if the column settles it. |
 | `currency` | The sign or code written with the numbers, or else in the heading; empty if none, `None` if several. |
 | `percent` | Whether the numbers are all percentages. |
@@ -444,11 +462,14 @@ It holds `tables` (how many were checked), `not_read` (the IDs of the elements t
 | `answer` | `holds`, `does_not_hold` (also a finding) or `not_judged`. |
 | `sums` | `rows` for a total of values above or below it, `columns` for one of values beside it. |
 | `row`, `column` | The cell that states it. |
-| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. |
+| `stated`, `sum` | Plain decimal numbers as text; `sum` is `null` if nothing was added. `stated` is `null` where the total's own cell has raised or lowered digits. |
+| `stated_text` | The text of that cell, where `stated` is `null`; else `null`. |
 | `added` | The rows, or columns, of the values in `sum`. |
 | `why`, `why_not` | Why it was not judged, as a code of `table_check.Why` and as a sentence; `null` otherwise. |
 
-The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given. None of this is part of `result.v1` or of a target's contract.
+The command's JSON leaves out the totals that are `not_judged` unless `--unjudged` is given, but for those not summed because of raised digits. None of this is part of `result.v1` or of a target's contract.
+
+The same tables and findings are written to a spreadsheet by [`slm-ocr tables`](export.md).
 
 ## What the Markdown is safe against
 
