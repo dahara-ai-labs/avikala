@@ -65,7 +65,7 @@ What a check says about one place that you should look at is a **finding**. Its 
 
 | Check | What it gives |
 | --- | --- |
-| Every part was read | A finding for each element of the result that failed, with the reason the result holds. |
+| Every part found was read | A finding for each element of the result that failed, with the reason the result holds. Print for which layout detection found no part is not in the result, and no check sees it. |
 | Shape and stated totals of tables | The [table checks](table-check.md): a row, a row of headings or an end of a table that looks wrong is doubtful; a stated total that is not the sum of its figures does not add up, at the cell where it is stated; a total that cannot be judged says why. A table that states no total is checked for its shape alone. A finding names its cell where the table is drawn as a grid, and the table as a whole where it is shown as it was read. |
 
 Every table that is shown is checked, in a part of any type, but for those of a page read whole. The app never says that something is correct. A check that did not look at all it should have says so: a page read whole, a page that was not read, a table that cannot be read as rows and columns or has raised, lowered or struck text, and lines that look like a table's rows but stand outside one (after a blank line, say) are named, and the check counts as not run, so that the app does not say "No problem found". No finding means only that these checks found nothing: they [find a part of the faults](table-check.md#what-it-catches).
