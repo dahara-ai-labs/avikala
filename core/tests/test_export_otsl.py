@@ -76,3 +76,27 @@ def test_a_converted_table_is_a_csv_file_like_any_other() -> None:
         ["Held over", "", ""],
         ["", "", "7.25"],
     ]
+
+
+def test_a_raised_or_struck_figure_of_a_converted_table_is_no_number() -> None:
+    answer = (
+        "<fcel>Item<fcel>Amount<nl>"
+        "<fcel>Rent<fcel>1,200<sup>2</sup><nl>"
+        "<fcel>Heat<fcel><s>850.00</s> 900.00<nl>"
+        "<fcel>Total<fcel>2,100.00<nl>"
+    )
+    text, _ = normalise(
+        otsl_to_html(answer),
+        element_type=ElementType.TABLE,
+        kind=RecognitionKind.TABLE,
+        table_format=TextFormat.HTML,
+    )
+    sheets = read_xlsx(to_xlsx(of_tables(text)))
+
+    sheet = sheets["Table 1"].from_row(6)
+    assert [sheet.value(place) for place in ("B2", "B3")] == [
+        "1,200^2",
+        "~~850.00~~ 900.00",
+    ]
+    said = [str(cell.value) for cell in sheets["Findings"].cells.values()]
+    assert any("raised digits" in value for value in said)

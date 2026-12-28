@@ -28,6 +28,10 @@ _TOKEN = re.compile("(<fcel>|<ecel>|<lcel>|<ucel>|<xcel>|<nl>)")
 # The tokens a cell starts with; the others are part of a merged cell.
 _STARTS_A_CELL = frozenset({"<fcel>", "<ecel>"})
 
+# A tag that raises, lowers or strikes out text, which a table keeps (C28), as it
+# reads once a cell's text is escaped.
+_MARK = re.compile("&lt;(/?)(sup|sub|strike|s|del)&gt;")
+
 _Rows = list[list[tuple[str, str]]]
 """The mark (its token) and the text of each place of each row."""
 
@@ -71,6 +75,22 @@ def _rows(answer: str) -> _Rows:
     return rows
 
 
+def _cell_html(text: str) -> str:
+    """``text`` of a cell as HTML: escaped, but for the tags that mark it where
+    they open and close in order. Any other stays printed characters."""
+    escaped = escape(text, quote=False)
+    open_tags: list[re.Match[str]] = []
+    paired: set[int] = set()
+    for tag in _MARK.finditer(escaped):
+        if not tag[1]:
+            open_tags.append(tag)
+        elif open_tags and open_tags[-1][2] == tag[2]:
+            paired |= {open_tags.pop().start(), tag.start()}
+    return _MARK.sub(
+        lambda tag: f"<{tag[1]}{tag[2]}>" if tag.start() in paired else tag[0], escaped
+    )
+
+
 def otsl_to_html(answer: str) -> str:
     """The HTML of the table ``answer`` writes. Raises ``OtslError`` if it is
     not one whole table, or is larger than ``table_grid`` reads, as answered or
@@ -109,7 +129,7 @@ def otsl_to_html(answer: str) -> str:
                 spans += f' colspan="{right - left}"'
             if bottom - top > 1:
                 spans += f' rowspan="{bottom - top}"'
-            written.append(f"<td{spans}>{escape(text, quote=False)}</td>")
+            written.append(f"<td{spans}>{_cell_html(text)}</td>")
         written.append("</tr>")
     if len(covered) < height * width:
         raise OtslError("part of a merged cell belongs to no cell")
