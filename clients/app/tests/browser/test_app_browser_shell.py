@@ -241,6 +241,7 @@ def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
         expect(tab.page.get_by_role("heading", level=1)).to_be_visible()
         # A letter beyond the first Latin set brings in the second file.
         tab.page.evaluate("document.fonts.load('16px \"Atkinson Next\"', 'ő')")
+        _typefaces_loaded(tab)
         loaded = tab.page.evaluate(
             "[...document.fonts].filter((face) => face.status === 'loaded')"
             ".map((face) => face.family.replaceAll('\"', ''))"

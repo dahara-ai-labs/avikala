@@ -47,13 +47,21 @@ def test_a_marker_is_the_hash_of_the_manifest() -> None:
 
 # The total of every file of the repository at the pinned revision, from the
 # Hugging Face API (milestone 4 breakdown, "The weights"), less the files no
-# engine reads: the model card, .gitattributes, Qwen's LICENSE and GLM-OCR's two
-# files under .eval_results/.
+# engine reads: the model card, .gitattributes, Qwen's LICENSE, GLM-OCR's two
+# files under .eval_results/, and of PaddleOCR-VL-1.8 its two files under
+# .eval_results/, its four Python files, args.json and inference.yml.
 @pytest.mark.parametrize(
     ("found", "profile", "size"),
     [
         (weights.GLM_OCR, "glm-ocr", 2_657_442_283 - (6795 + 1519 + 4784 + 1765)),
         (weights.QWEN3_5_4B, "qwen3.5-4b", 9_342_907_469 - (77661 + 1570 + 11544)),
+        (
+            weights.PADDLEOCR_VL_1_8,
+            "paddleocr-vl-1.8",
+            1_930_509_426
+            - (33_333 + 1570 + 6710 + 1418)
+            - (8104 + 25_032 + 110_957 + 12_253 + 32_540 + 43),
+        ),
     ],
 )
 def test_a_manifest_holds_the_weights_at_the_profile_revision(
@@ -87,6 +95,12 @@ def test_a_manifest_holds_the_weights_at_the_profile_revision(
             "26a93f066e1916adb13453dae5a0c707c0fbc71299ed98779571a907b8e74c61",
         ),
         (
+            weights.PADDLEOCR_VL_1_8,
+            "model.safetensors",
+            1_917_255_968,
+            "f81de9c1db9fa5efcc0e7b330ae139303293706c071bbaeea2b0e8cd21c66b61",
+        ),
+        (
             weights.QWEN3_5_4B,
             "model.safetensors-00002-of-00002.safetensors",
             3_990_429_408,
@@ -98,3 +112,10 @@ def test_a_weights_file_is_the_one_recorded(
     found: Manifest, name: str, size: int, sha256: str
 ) -> None:
     assert WeightFile(name, size, sha256) in found.files
+
+
+def test_no_python_file_of_a_repository_is_downloaded() -> None:
+    # The project allows no remote code (ADR 0005, C58).
+    names = [file.name for file in weights.PADDLEOCR_VL_1_8.files]
+
+    assert not [name for name in names if name.endswith(".py")]

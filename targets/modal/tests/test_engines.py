@@ -13,17 +13,22 @@ from slm_ocr_modal.engines import ENGINES, EngineSpec, command_line
 EVERY = tuple(ENGINES.values())
 GLM_PATH = "/weights/zai-org/GLM-OCR/2e85a62840ccac27daa451df36c736c4636b8628"
 QWEN_PATH = "/weights/Qwen/Qwen3.5-4B/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+PADDLE_PATH = (
+    "/weights/PaddlePaddle/PaddleOCR-VL-1.8/7ce6ff8e4aac449e61f6086641912161b09216ae"
+)
 
 
-def test_the_three_engines_of_the_milestone_are_specified() -> None:
+def test_the_engines_of_the_milestone_and_of_issue_244_are_specified() -> None:
     assert [(name, spec.name, spec.profile) for name, spec in ENGINES.items()] == [
         ("vllm-glm-ocr", "vllm-glm-ocr", "glm-ocr"),
         ("vllm-qwen3.5-4b", "vllm-qwen3.5-4b", "qwen3.5-4b"),
+        ("vllm-paddleocr-vl-1.8", "vllm-paddleocr-vl-1.8", "paddleocr-vl-1.8"),
         ("sglang-glm-ocr", "sglang-glm-ocr", "glm-ocr"),
     ]
     assert [spec.weights for spec in EVERY] == [
         weights.GLM_OCR,
         weights.QWEN3_5_4B,
+        weights.PADDLEOCR_VL_1_8,
         weights.GLM_OCR,
     ]
 
@@ -55,6 +60,17 @@ COMMANDS = {
         "--no-enable-prefix-caching",
         "--gpu-memory-utilization", "0.90",
         "--default-chat-template-kwargs", '{"enable_thinking":false}',
+    ],
+    "vllm-paddleocr-vl-1.8": [
+        "vllm", "serve", PADDLE_PATH,
+        "--served-model-name", "PaddlePaddle/PaddleOCR-VL-1.8",
+        "--host", EVERYWHERE,
+        "--port", "8000",
+        "--max-model-len", "8192",
+        "--limit-mm-per-prompt", '{"image":1,"video":0}',
+        "--mm-processor-cache-gb", "0",
+        "--no-enable-prefix-caching",
+        "--gpu-memory-utilization", "0.90",
     ],
     "sglang-glm-ocr": [
         "python", "-m", "sglang.launch_server",
@@ -111,8 +127,9 @@ def rounded(tokens: int) -> int:
 
 @pytest.mark.parametrize(
     ("profile", "expected"),
-    # The figures of the breakdown's "The context-length check".
-    [("glm-ocr", 14_592), ("qwen3.5-4b", 20_329)],
+    # The figures of the breakdown's "The context-length check", and
+    # PaddleOCR-VL's by the same rule: 1,280 tokens of image, 256 and 4,096.
+    [("glm-ocr", 14_592), ("qwen3.5-4b", 20_329), ("paddleocr-vl-1.8", 5_632)],
 )
 def test_the_bound_is_the_breakdowns(profile: str, expected: int) -> None:
     assert bound(load_profile(profile)) == expected
@@ -123,12 +140,10 @@ def test_the_context_length_holds_the_bound(spec: EngineSpec) -> None:
     assert spec.context_length >= rounded(bound(load_profile(spec.profile)))
 
 
+# No more either: context costs the GPU's memory.
 @pytest.mark.parametrize("spec", EVERY, ids=lambda spec: spec.name)
-def test_a_longer_response_limit_would_not_fit(spec: EngineSpec) -> None:
-    profile = load_profile(spec.profile)
-    longer = profile.model_copy(update={"max_tokens": profile.max_tokens + 2048})
-
-    assert spec.context_length < rounded(bound(longer))
+def test_the_context_length_is_the_bound_rounded_up(spec: EngineSpec) -> None:
+    assert spec.context_length == rounded(bound(load_profile(spec.profile)))
 
 
 @pytest.mark.parametrize("spec", EVERY, ids=lambda spec: spec.name)
@@ -154,6 +169,11 @@ def test_the_served_name_is_the_repository(spec: EngineSpec) -> None:
             "690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2",
         ),
         (
+            "vllm-paddleocr-vl-1.8",
+            "vllm/vllm-openai:v0.36.0@sha256:"
+            "690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2",
+        ),
+        (
             "sglang-glm-ocr",
             "lmsysorg/sglang:v1.0.1@sha256:"
             "a5e89fd879e37fe08dedf8f764c3a9af54a018350b5e316b73f4dea3942f1850",
@@ -175,6 +195,10 @@ C58 = {
 ENVIRONMENTS = {
     "vllm-glm-ocr": {**C58, "VLLM_CACHE_ROOT": "/cache/vllm-glm-ocr"},
     "vllm-qwen3.5-4b": {**C58, "VLLM_CACHE_ROOT": "/cache/vllm-qwen3.5-4b"},
+    "vllm-paddleocr-vl-1.8": {
+        **C58,
+        "VLLM_CACHE_ROOT": "/cache/vllm-paddleocr-vl-1.8",
+    },
     "sglang-glm-ocr": {
         **C58,
         "SGLANG_CACHE_DIR": "/cache/sglang-glm-ocr",

@@ -53,6 +53,10 @@ def serve_vllm_qwen3_5_4b() -> None:
     timeline.serve(engines.VLLM_QWEN3_5_4B)
 
 
+def serve_vllm_paddleocr_vl_1_8() -> None:
+    timeline.serve(engines.VLLM_PADDLEOCR_VL_1_8)
+
+
 def serve_sglang_glm_ocr() -> None:
     timeline.serve(engines.SGLANG_GLM_OCR)
 
@@ -61,6 +65,7 @@ BODIES: Mapping[str, Body] = MappingProxyType(
     {
         engines.VLLM_GLM_OCR.name: serve_vllm_glm_ocr,
         engines.VLLM_QWEN3_5_4B.name: serve_vllm_qwen3_5_4b,
+        engines.VLLM_PADDLEOCR_VL_1_8.name: serve_vllm_paddleocr_vl_1_8,
         engines.SGLANG_GLM_OCR.name: serve_sglang_glm_ocr,
     }
 )
