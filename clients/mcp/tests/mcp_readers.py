@@ -52,6 +52,8 @@ class Readers:
     deaf: bool = False
     # Whether the engine ends during the next read.
     ends_in_a_read: bool = False
+    # Whether it ends as a read begins, which then goes on for ``delay``.
+    ends_as_a_read_begins: bool = False
 
     opened: list["Reader"] = field(default_factory=list["Reader"])
     # The most reads that ran at once.
@@ -94,6 +96,7 @@ class Reader:
         readers = self.readers
         readers.reading += 1
         readers.most_at_once = max(readers.most_at_once, readers.reading)
+        self.ended = self.ended or readers.ends_as_a_read_begins
         try:
             await anyio.sleep(readers.delay)
             await report(1, 2, "1 of 2 pages read")

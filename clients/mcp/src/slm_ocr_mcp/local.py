@@ -156,16 +156,18 @@ class LocalMode:
 
     async def read(self, data: bytes, report: Report) -> dict[str, object]:
         """The result of the document in ``data``, within the deadline, which
-        starts when the call has its turn and covers the start of an engine."""
+        starts when the call arrives and covers the wait for its turn and the
+        start of an engine."""
         if self._idle is not None:
             self._idle.cancel()
             self._idle = None
         self._calls += 1
+        waits = self._turn.locked()
         try:
-            async with self._turn:
-                with anyio.move_on_after(self._timeout):
+            with anyio.move_on_after(self._timeout):
+                async with self._turn:
                     return await self._read(data, report)
-                raise self._out_of_time()
+            raise self._out_of_time(waited=waits)
         except NotReadError:
             raise
         except Exception as error:
@@ -177,12 +179,18 @@ class LocalMode:
                 self._idle = anyio.CancelScope()
                 self._tasks.start_soon(self._close_when_idle, self._idle)
 
-    def _out_of_time(self) -> NotReadError:
-        if self._reader is None:
+    def _out_of_time(self, *, waited: bool) -> NotReadError:
+        if self._starting is not None:
             return NotReadError(
                 f"The local engine was not ready after {self._timeout:g} s. It goes "
                 "on starting: call again in a while, or set SLM_OCR_MCP_TIMEOUT "
                 "higher."
+            )
+        if waited:
+            return NotReadError(
+                f"This call's {self._timeout:g} s ran out, part of them or all while "
+                "another document was being read. Call again when that one is done, "
+                "or set SLM_OCR_MCP_TIMEOUT higher."
             )
         return NotReadError(
             f"The document had not been read after {self._timeout:g} s, and the "

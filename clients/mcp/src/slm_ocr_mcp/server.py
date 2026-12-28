@@ -35,8 +35,8 @@ from slm_ocr_mcp.target import (
 )
 
 _log = logging.getLogger("slm_ocr_mcp")
-# The most characters of a path that a refusal repeats in the local mode.
-_MOST_SHOWN = 200
+# In the local mode a refusal quotes the path, and no more of it than this.
+_QUOTED_TO = 80
 
 _INPUT = """\
 Parse a PDF, PNG or JPEG in the workspace folder into Markdown{where}.
@@ -235,7 +235,7 @@ def build_server(
                     settings.workspace.read,
                     file_path,
                     secrets=settings.secrets,
-                    most_shown=_MOST_SHOWN if url is None else None,
+                    quoted_to=_QUOTED_TO if url is None else None,
                 )
             )
             if local_mode is not None:

@@ -47,7 +47,7 @@ Give the command's full path, as `which slm-ocr-mcp` prints it: a client started
 
 - The first call starts the engine, which takes a while, and later calls use it. It is stopped, or its start given up, when the server ends and after 10 minutes without a call (`SLM_OCR_MCP_IDLE_TIMEOUT`, in seconds). Calls take their turns.
 - The recogniser is the default of `slm-ocr parse`, and the file is read as `parse` reads it. A client that asks for progress is told of each page.
-- The deadline of `SLM_OCR_MCP_TIMEOUT` (900 s from when the call has its turn) covers the engine's start and the reading; a long document may need a higher one. A call that is cancelled, or reaches the deadline, gives its turn back at once: an engine that is still starting goes on starting for the next call, and a reading is stopped, though a page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
+- The deadline of `SLM_OCR_MCP_TIMEOUT` (900 s from when the call arrives) covers the wait for its turn, the engine's start and the reading; a long document may need a higher one. A call that is cancelled, or reaches the deadline, gives its turn back at once: an engine that is still starting goes on starting for the next call, and a reading is stopped, though a page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
 - A fault is answered with its kind and what to do. The details, which can name files of your computer, are in the server's log only.
 - Each server process has an engine of its own, so two clients at once load the model twice.
 
