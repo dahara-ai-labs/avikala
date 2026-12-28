@@ -50,6 +50,16 @@ _TEXT_CONTENT_TAG = re.compile(
     re.I | re.X,
 )
 
+MAX_REFERENCE_DIGITS = 640
+"""A numbered character reference with more digits is text. No character needs
+so many, and Python can be set to convert no fewer."""
+
+# The ``&`` of a reference past that.
+_LONG_REFERENCE = re.compile(
+    rf"&(?=#(?:[0-9]{{{MAX_REFERENCE_DIGITS + 1}}}"
+    rf"|[xX][0-9a-fA-F]{{{MAX_REFERENCE_DIGITS + 1}}}))"
+)
+
 # A `<` that does not open a tag, or a comment, declaration or processing
 # instruction that ends. It is printed text, as in `p<n`, which the parser would
 # otherwise read as a tag. The search for an end stops at the next comment or
@@ -175,6 +185,7 @@ def reduce_table_html(html: str) -> str:
     and ``rowspan`` of a cell, the tags that mark text, and text. Empty if it
     holds no table tag and no text."""
     parser = _Table()
+    html = _LONG_REFERENCE.sub("&amp;", html)
     parser.feed(_LONE_LESS_THAN.sub("&lt;", _TEXT_CONTENT_TAG.sub("", html)))
     parser.close()
     written = "".join(parser.written)

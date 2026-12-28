@@ -3,7 +3,8 @@
 A region whose label is configured with no recognition kind is not sent to the
 recogniser, and nor is a picture the recogniser profile leaves unread. It stays
 an element, ``succeeded`` with empty ``text``: it claims nothing to read,
-whatever the region holds, because the result has no way to say "not read".
+whatever the region holds, because the result has no way to say "not read". For
+a picture, the Markdown says that its content was not read.
 ``docs/pipeline.md`` says so.
 """
 
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 
 from slm_ocr.pipeline.documents import DocumentPage
 from slm_ocr.pipeline.layout import LabelMapping, Region
-from slm_ocr.pipeline.markdown import to_markdown
+from slm_ocr.pipeline.markdown import Written, write_markdown
 from slm_ocr.pipeline.normalisation import without_math_delimiters
 from slm_ocr.pipeline.recognition import (
     Recognition,
@@ -102,7 +103,16 @@ def assemble(
     pages: Iterable[ReadPage],
     label_mappings: Mapping[str, LabelMapping],
 ) -> Result:
-    """The result of a document, from what was read on each of its pages.
+    """``assembled``, without what writing the Markdown did."""
+    return assembled(pages, label_mappings)[0]
+
+
+def assembled(
+    pages: Iterable[ReadPage],
+    label_mappings: Mapping[str, LabelMapping],
+) -> tuple[Result, Written]:
+    """The result of a document, from what was read on each of its pages, and
+    what writing its Markdown did.
 
     ``pages`` holds every page, in any order, and each page's regions in any
     order: the reading order is that of the regions' ``order`` within a page,
@@ -123,7 +133,8 @@ def assemble(
                     reading_order=len(elements),
                 )
             )
-    return Result(
+    written = write_markdown(elements)
+    result = Result(
         schema_version=SCHEMA_VERSION,
         pages=tuple(
             Page(
@@ -134,9 +145,10 @@ def assemble(
             )
             for read_page in pages
         ),
-        markdown=to_markdown(elements),
+        markdown=written.markdown,
         elements=tuple(elements),
     )
+    return result, written
 
 
 def element_of(
