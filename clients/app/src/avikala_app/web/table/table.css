@@ -9,6 +9,18 @@
   &:focus-visible {
     outline-offset: -2px;
   }
+
+  /* What need not scroll sideways lets its headings hold to the pane (scroll.js). */
+  &.fits {
+    overflow: visible;
+  }
+
+  /* A long table that is wider than the text scrolls both ways, so that its
+     headings and its scrollbar stay in view. */
+  &.tall {
+    max-height: var(--frame-height);
+    overflow: auto;
+  }
 }
 
 /* Said beside a table that does not fit, as a scrollbar may not show until used. */
@@ -141,6 +153,29 @@
 /* Of a part that is chosen or pointed at, so as not to stand out from it. */
 .read .part.chosen .frame.pinned table.grid tr:not(.current-row) > .first,
 .read .part.hover .frame.pinned table.grid tr:not(.current-row) > .first {
+  background: var(--hover);
+}
+
+/* The headings stay in view down a long table. */
+.read .frame.held table.grid {
+  thead {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  thead > tr > * {
+    background: var(--panel);
+  }
+
+  /* A cell that is brought into view comes to stand under them. */
+  tbody > tr > * {
+    scroll-margin-top: var(--head-height);
+  }
+}
+
+.read .part.chosen .frame.held table.grid thead > tr:not(.current-row) > *,
+.read .part.hover .frame.held table.grid thead > tr:not(.current-row) > * {
   background: var(--hover);
 }
 

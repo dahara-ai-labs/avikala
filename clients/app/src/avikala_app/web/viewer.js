@@ -1222,6 +1222,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         { ...listen, passive: true },
       );
     }
+    // A long wide table scrolls in its own frame, within the text.
+    one(".texts").addEventListener(
+      "scroll",
+      (event) => {
+        if (event.target !== event.currentTarget) ribbon();
+      },
+      { ...listen, capture: true, passive: true },
+    );
     sizes = new ResizeObserver(() => {
       rewidth();
       // The pictures beside a mark are placed by their size, and what is at hand
@@ -2100,8 +2108,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (number === undefined) return;
     const node = textNode();
     if (node) {
-      bring(one(".texts"), node, 0.36);
-      if (node.matches("td, th")) bringAcross(node);
+      // A frame that scrolls both ways is brought into the pane whole, with its
+      // headings, and then the cell within it.
+      const frame = node.matches("td, th") ? node.closest(".frame.tall") : null;
+      bring(one(".texts"), /** @type {HTMLElement} */ (frame ?? node), 0.36);
+      if (node.matches("td, th")) bringWithin(node);
     }
     const element = chosen && elementAt(chosen);
     if (from !== "page") {
@@ -2116,13 +2127,31 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     to?.focus({ preventScroll: true });
   }
 
-  /** Scroll a wide table's frame to `cell`, past the column that stays.
+  /** The height of the headings that are held over `node`, a cell below them.
+   * @param {Element} node */
+  function heldOver(node) {
+    const head = node.closest(".frame.held")?.querySelector("thead");
+    return head && !head.contains(node) ? head.offsetHeight : 0;
+  }
+
+  /** Scroll a table's own frame to `cell`: past the column that stays, and, of one
+   * that scrolls both ways, under its headings.
    * @param {HTMLElement} cell */
-  function bringAcross(cell) {
+  function bringWithin(cell) {
     const frame = cell.closest(".frame");
-    if (!frame || frame.scrollWidth <= frame.clientWidth) return;
+    if (!frame) return;
     const view = frame.getBoundingClientRect();
     const found = cell.getBoundingClientRect();
+    if (frame.classList.contains("tall")) {
+      // Inside the frame's rule.
+      const inside = view.top + frame.clientTop;
+      const top = inside + heldOver(cell);
+      const bottom = inside + frame.clientHeight;
+      if (found.top < top) frame.scrollTop += Math.floor(found.top - top) - 1;
+      else if (found.bottom > bottom)
+        frame.scrollTop += Math.ceil(found.bottom - bottom) + 1;
+    }
+    if (frame.scrollWidth <= frame.clientWidth) return;
     const pinned = frame.classList.contains("pinned")
       ? (frame.querySelector(".first")?.getBoundingClientRect().width ?? 0)
       : 0;
@@ -2143,9 +2172,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   function bring(pane, node, at) {
     const found = node.getBoundingClientRect();
     const view = pane.getBoundingClientRect();
-    if (found.top >= view.top + 24 && found.bottom <= view.bottom - 24) return;
+    // What headings held to the pane stand over is not in sight; a tall frame
+    // holds its own.
+    const over = node.closest(".frame.tall") ? 0 : heldOver(node);
+    if (found.top >= view.top + over + 24 && found.bottom <= view.bottom - 24) return;
     const tall = Math.min(found.height, view.height * 0.6);
-    pane.scrollTop += found.top - view.top - (view.height - tall) * at;
+    pane.scrollTop += found.top - view.top - over - (view.height - over - tall) * at;
   }
 
   /** @param {Frame} frame @param {number[]} box */

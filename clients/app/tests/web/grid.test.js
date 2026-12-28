@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  columnName,
   covering,
   figureColumns,
   freeColumns,
@@ -276,6 +277,54 @@ test("the arrows reach every cell of every added row, and the way back", () => {
         );
         assert.ok(reached, `seed ${seed}: ${place.row},${place.column} is not reached`);
       }
+    }
+  }
+});
+
+test("a column is named by all its heading rows, and by no title over the table", () => {
+  const table = {
+    rows: 4,
+    columns: 3,
+    header_rows: 3,
+    cells: [
+      cell(1, 1, "Fixed assets", { header: true, column_span: 3 }),
+      cell(2, 1, "Item", { header: true, row_span: 2 }),
+      cell(2, 2, "2026", { header: true, column_span: 2 }),
+      cell(3, 2, "£000", { header: true }),
+      cell(3, 3, "", { header: true }),
+      cell(4, 1, "Vans"),
+      cell(4, 2, "12"),
+      cell(4, 3, "14"),
+    ],
+  };
+  assert.deepEqual(
+    [1, 2, 3].map((column) => columnName(table, column)),
+    ["Item", "2026 £000", "2026"],
+  );
+  // As a person put it, where they did.
+  const put = (/** @type {{ row: number, text: string }} */ one) =>
+    one.row === 2 ? `${one.text}!` : one.text;
+  assert.equal(columnName(table, 2, put), "2026! £000");
+  assert.equal(columnName({ ...table, header_rows: 0 }, 2), "");
+});
+
+test("a column's name is the words of the heading cells over it, over made tables", () => {
+  const next = chance(347);
+  for (let made = 0; made < 300; made += 1) {
+    const table = madeTable(next);
+    for (let column = 1; column <= table.columns; column += 1) {
+      const over = table.cells.filter(
+        (one) =>
+          one.row <= table.header_rows &&
+          (one.column_span ?? 1) < Math.max(2, table.columns) &&
+          one.column <= column &&
+          column < one.column + (one.column_span ?? 1),
+      );
+      assert.equal(
+        columnName(table, column),
+        [...new Set(over.map((one) => one.text))].join(" "),
+        JSON.stringify([column, table]),
+      );
     }
   }
 });

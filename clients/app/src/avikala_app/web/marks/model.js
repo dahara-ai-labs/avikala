@@ -2,7 +2,7 @@
 // stands on a page, what a row is called, and what is said of them. Nothing here
 // touches the page, so that it can be tested by itself.
 
-import { isFigure } from "../table/grid.js";
+import { columnName, isFigure } from "../table/grid.js";
 import { cutText } from "../text/limits.js";
 
 /** @typedef {import("../types.js").Finding} Finding */
@@ -313,10 +313,8 @@ export function rowName(table, rows, columns) {
   if (row === undefined) {
     const [column] = columns;
     if (column === undefined || column > table.columns) return undefined;
-    const head = table.cells.find(
-      (cell) => cell.row <= table.header_rows && cell.column === column && cell.text,
-    );
-    return head ? `the column “${short(head.text)}”` : `column ${column}`;
+    const head = columnName(table, column);
+    return head ? `the column “${short(head)}”` : `column ${column}`;
   }
   if (row > table.rows) return undefined;
   const { words, shared } = wordsOfRows(table);

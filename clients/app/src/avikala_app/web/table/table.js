@@ -15,6 +15,7 @@ import { LIMITS, told } from "../text/limits.js";
 import { markedUpTo } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
+  columnName,
   covering,
   figureColumns,
   freeColumns,
@@ -272,8 +273,11 @@ export function tableView(table, choosing, budget) {
               words(place),
             ];
     // A header cell with no words names nothing, and is read as any cell.
+    // A heading that was changed is read over its column as it was put.
+    const short = change?.now || nothing;
     return place.header && place.text
       ? html`<th class=${classes(place)} dir="auto" scope=${place.scope ?? nothing}
+          abbr=${short}
           rowspan=${rowspan} colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
           data-from=${place.start ?? nothing}
@@ -312,10 +316,14 @@ export function tableView(table, choosing, budget) {
       data-row=${row.number}>${row.places.map(cell)}${note(row.number)}</tr>`;
   };
 
-  /** What a column is headed. @param {number} column */
+  /** What a column is headed, as a heading that was changed says it now.
+   * @param {number} column */
   const heading = (column) =>
-    (table.header_rows ? covering(all, table.header_rows, column)?.text : undefined) ||
-    `column ${column}`;
+    columnName(
+      table,
+      column,
+      (cell) => changes?.cells.get(`${cell.row},${cell.column}`)?.now ?? cell.text,
+    ) || `column ${column}`;
 
   /**
    * The cells of a row added before `before`: one in each column but those of a
@@ -533,7 +541,7 @@ export function tableView(table, choosing, budget) {
               @keydown=${captionPressed}>${captionSaid()}</caption>`
             : nothing
         }
-        ${head.length ? html`<thead>${head.map(line)}</thead>` : nothing}
+        ${head.length ? html`<thead>${head.map(lines)}</thead>` : nothing}
         <tbody>${rows.slice(head.length).map(lines)}${after()}</tbody>
       </table>
     </div>

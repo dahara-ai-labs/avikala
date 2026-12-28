@@ -184,6 +184,26 @@ export function cellAt(table, row, column) {
 }
 
 /**
+ * What a column is headed: the words of the heading cells over it, from the top, or
+ * "" where none are. A cell over all the columns is a title and names none.
+ *
+ * @param {Table} table
+ * @param {number} column
+ * @param {(cell: Cell) => string} [said] What a cell says now.
+ */
+export function columnName(table, column, said = (cell) => cell.text) {
+  /** @type {string[]} */
+  const words = [];
+  for (let row = 1; row <= table.header_rows; row += 1) {
+    const cell = cellAt(table, row, column);
+    if (!cell || (cell.column_span ?? 1) >= Math.max(2, table.columns)) continue;
+    const text = said(cell).trim();
+    if (text && !words.includes(text)) words.push(text);
+  }
+  return words.join(" ");
+}
+
+/**
  * The name of a place (C317): where its cell starts in what was read. Whatever is
  * shown of a table, chosen in it or changed, is named so.
  *

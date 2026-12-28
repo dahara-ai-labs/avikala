@@ -1,5 +1,8 @@
 // A table or formula wider than the text scrolls in its own frame, which a keyboard
-// can then reach; a wide table keeps its first column where that leaves room.
+// can then reach; a wide table keeps its first column where that leaves room. A
+// table's headings are held in view as it is scrolled: at the top of the text's pane
+// where the table fits, and else at the top of its frame, which for a long table is
+// kept to part of the pane so that it scrolls both ways.
 
 /**
  * Let a keyboard reach what scrolls: through the stop of the Tab key inside it,
@@ -22,18 +25,39 @@ function reachable(node, scrolls, name) {
   }
 }
 
+// The most of the pane that headings may take to be held in it, and that the frame
+// of a long table that is wide takes.
+const HEADINGS = 0.35;
+const FRAME = 0.75;
+
+/** @param {HTMLElement} frame @param {number} room The height of the pane. */
+function markTable(frame, room) {
+  // Not on screen: it is looked at again when it is.
+  if (!frame.clientWidth) return;
+  const table = /** @type {HTMLTableElement} */ (frame.querySelector("table"));
+  const wide = table.offsetWidth > frame.clientWidth + 1;
+  reachable(frame, wide, "Table, wider than the text: scroll sideways");
+  frame.classList.toggle("wide", wide);
+  frame.classList.toggle("fits", !wide);
+  const first = /** @type {HTMLElement | null} */ (frame.querySelector(".first"));
+  frame.classList.toggle(
+    "pinned",
+    wide && !!first && first.offsetWidth <= frame.clientWidth * 0.45,
+  );
+  const head = table.tHead?.offsetHeight ?? 0;
+  const held = head > 0 && head <= room * HEADINGS;
+  frame.classList.toggle("held", held);
+  const tall = held && wide && table.offsetHeight > room * FRAME;
+  frame.classList.toggle("tall", tall);
+  frame.style.setProperty("--frame-height", `${Math.floor(room * FRAME)}px`);
+  frame.style.setProperty("--head-height", `${held ? head : 0}px`);
+}
+
 /** @param {Element} root */
 export function markScrollers(root) {
-  for (const frame of root.querySelectorAll(".frame")) {
-    const wide = frame.scrollWidth > frame.clientWidth + 1;
-    reachable(frame, wide, "Table, wider than the text: scroll sideways");
-    frame.classList.toggle("wide", wide);
-    const first = /** @type {HTMLElement | null} */ (frame.querySelector(".first"));
-    frame.classList.toggle(
-      "pinned",
-      wide && !!first && first.offsetWidth <= frame.clientWidth * 0.45,
-    );
-  }
+  const room = root.closest(".texts, .stage")?.clientHeight ?? 0;
+  for (const frame of root.querySelectorAll(".frame"))
+    markTable(/** @type {HTMLElement} */ (frame), room);
   for (const holder of root.querySelectorAll(".tex.is-drawn")) {
     const math = holder.querySelector("math");
     if (!math) continue;

@@ -14,6 +14,26 @@ import { nothing, render, svg } from "../vendor/lit-html/lit-html.js";
  */
 
 /**
+ * How much of the pane `node` can be seen in: a table's own frame takes from it, and
+ * so do headings that are held over its rows.
+ *
+ * @param {Element} node
+ * @param {{ top: number, bottom: number }} pane
+ */
+function seenIn(node, pane) {
+  const frame = node.closest(".frame.held");
+  if (!frame) return pane;
+  const outer = frame.classList.contains("tall") ? frame.getBoundingClientRect() : pane;
+  const head = frame.querySelector("thead");
+  const under =
+    head && !head.contains(node) ? head.getBoundingClientRect().bottom : outer.top;
+  return {
+    top: Math.max(pane.top, outer.top, under),
+    bottom: Math.min(pane.bottom, outer.bottom),
+  };
+}
+
+/**
  * @param {Element} bands The SVG over the desk.
  * @param {Element} desk
  * @param {Element} left The pane of the page.
@@ -31,13 +51,16 @@ export function drawRibbon(bands, desk, left, right, ties) {
     const from = [sheet.top + y0 * sheet.height, sheet.top + y1 * sheet.height];
     const to = [target.top, target.bottom];
     const seenLeft = from[1] > view.top && from[0] < view.bottom;
-    const seenRight = to[1] > words.top && to[0] < words.bottom;
+    const inside = seenIn(node, words);
+    const seenRight = to[1] > inside.top && to[0] < inside.bottom;
     if (how === "now" ? !seenLeft && !seenRight : !seenLeft || !seenRight)
       return nothing;
-    const clamp = (/** @type {number} */ value, /** @type {DOMRect} */ pane) =>
-      Math.min(pane.bottom, Math.max(pane.top, value)) - frame.top;
+    const clamp = (
+      /** @type {number} */ value,
+      /** @type {{ top: number, bottom: number }} */ pane,
+    ) => Math.min(pane.bottom, Math.max(pane.top, value)) - frame.top;
     const [a0, a1] = from.map((value) => clamp(value, view));
-    const [b0, b1] = to.map((value) => clamp(value, words));
+    const [b0, b1] = to.map((value) => clamp(value, inside));
     // Held inside the pane: a page enlarged and scrolled sideways can have the
     // box beyond either edge.
     const edge = sheet.left + x1 * sheet.width;
