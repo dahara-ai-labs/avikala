@@ -133,6 +133,10 @@ class RecogniserProfile(ConfigModel):
     (``Pipeline``), and so is a label that is mapped otherwise than the shipped
     table has it."""
 
+    reads_whole_pages: bool = True
+    """Whether the recogniser reads a whole page, as a single-stage pipeline
+    gives it one. One that reads elements only is for the two-stage shape."""
+
     geometry: CropGeometry
     sampling: Sampling
     prompts: Prompts

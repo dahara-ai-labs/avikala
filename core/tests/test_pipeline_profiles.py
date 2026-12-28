@@ -23,6 +23,15 @@ def test_the_shipped_profiles() -> None:
     assert profile_names() == ["glm-ocr", "paddleocr-vl-1.8", "qwen3.5-4b"]
 
 
+def test_which_recognisers_read_a_whole_page() -> None:
+    assert {name: load_profile(name).reads_whole_pages for name in SHIPPED_NAMES} == {
+        "glm-ocr": True,
+        # Its prompts are for the elements of a page.
+        "paddleocr-vl-1.8": False,
+        "qwen3.5-4b": True,
+    }
+
+
 def test_glm_ocr_is_written_from_its_model_card() -> None:
     profile = load_profile("glm-ocr")
 

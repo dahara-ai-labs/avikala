@@ -35,7 +35,7 @@ from slm_ocr.pipeline import models
 from slm_ocr.pipeline.documents import DocumentConfig
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile
 
-DEFAULT_PROFILE = "glm-ocr"
+DEFAULT_PROFILE = "paddleocr-vl-1.8"
 """The recogniser the local engine reads with when no profile is named."""
 
 # The loopback address only.

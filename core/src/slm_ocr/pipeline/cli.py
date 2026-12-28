@@ -38,6 +38,7 @@ from slm_ocr.local.engine import Local, LocalEngineError
 from slm_ocr.pipeline import models
 from slm_ocr.pipeline.config import Shape
 from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.profiles import load_profile
 from slm_ocr.pipeline.settings import (
     HEADER_FLAG,
     HEADERS_VARIABLE,
@@ -472,9 +473,8 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
             )
             # As the worker says it, which reads the same settings (C83).
             parser.error("--engine-url (or SLM_OCR_ENGINE_URL) is required")
-    name = (
-        arguments.profile or os.environ.get("SLM_OCR_PROFILE") or engine.DEFAULT_PROFILE
-    )
+    named = arguments.profile or os.environ.get("SLM_OCR_PROFILE")
+    name = named or engine.DEFAULT_PROFILE
     recogniser = local.pins.recognisers.get(name)
     options = _options(
         arguments,
@@ -491,6 +491,20 @@ def _local_options(arguments: argparse.Namespace) -> tuple[str, Options]:
         parser.error(
             f"the local engine reads with {', '.join(local.pins.recognisers)}; "
             "for another profile, give --engine-url"
+        )
+    if (
+        not named
+        and options.config.shape == Shape.SINGLE_STAGE
+        and not load_profile(name).reads_whole_pages
+    ):
+        whole = " or ".join(
+            f"--profile {each}"
+            for each in local.pins.recognisers
+            if load_profile(each).reads_whole_pages
+        )
+        parser.error(
+            f"a single-stage parse needs {whole}: the default recogniser, {name}, "
+            "reads one region at a time, not a whole page"
         )
     return name, options
 

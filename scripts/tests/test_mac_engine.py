@@ -411,6 +411,16 @@ SHARED_SETTINGS = {
     "--no-slots": None,
 }
 EXPECTED_SETTINGS = {
+    "paddleocr-vl-1.8": SHARED_SETTINGS
+    | {
+        "--model": "/files/PaddleOCR-VL-1.8-GGUF.gguf",
+        "--mmproj": "/files/PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
+        "--alias": "PaddlePaddle/PaddleOCR-VL-1.8",
+        # Two slots of 8,192.
+        "--ctx-size": "16384",
+        "--image-min-tokens": "144",
+        "--image-max-tokens": "1280",
+    },
     "glm-ocr": SHARED_SETTINGS
     | {
         "--model": "/files/GLM-OCR-f16.gguf",
@@ -441,15 +451,15 @@ def command_for(name: str, profile: RecogniserProfile) -> list[str]:
     )
 
 
-# A profile the Mac smoke test has no files for yet: its local engine comes with
-# the change that makes it the default (issue #244).
-NOT_ON_THE_MAC = ["paddleocr-vl-1.8"]
-
-
 def test_every_shipped_profile_has_pinned_files_and_expected_settings() -> None:
-    on_the_mac = [name for name in profile_names() if name not in NOT_ON_THE_MAC]
-    assert sorted(PINS.recognisers) == on_the_mac
-    assert sorted(EXPECTED_SETTINGS) == on_the_mac
+    assert sorted(PINS.recognisers) == profile_names()
+    assert sorted(EXPECTED_SETTINGS) == profile_names()
+
+
+def test_the_default_recogniser_is_paddleocr_vl_and_fits_a_small_mac() -> None:
+    assert engine.DEFAULT_PROFILE == "paddleocr-vl-1.8"
+    pinned = PINS.recognisers[engine.DEFAULT_PROFILE]
+    assert (pinned.licence, pinned.memory_gib) == ("Apache-2.0", 8)
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_SETTINGS))
@@ -566,13 +576,19 @@ def test_the_pinned_urls_name_a_release_tag_and_commits() -> None:
         "https://github.com/ggml-org/llama.cpp/releases/download/"
         "b13681/llama-b13681-bin-macos-arm64.tar.gz"
     )
-    for recogniser in PINS.recognisers.values():
+    # ggml-org's conversions, and PaddlePaddle's own of its model.
+    for name, recogniser in PINS.recognisers.items():
+        by = "PaddlePaddle" if name == "paddleocr-vl-1.8" else "ggml-org"
         for pinned in (recogniser.weights, recogniser.projector):
-            assert pinned.url.startswith("https://huggingface.co/ggml-org/")
+            assert pinned.url.startswith(f"https://huggingface.co/{by}/")
             assert f"/resolve/{recogniser.revision}/{pinned.name}" in pinned.url
     # The sizes of the downloads, as C64 gives them.
     sizes = {
         name: recogniser.weights.size + recogniser.projector.size
         for name, recogniser in PINS.recognisers.items()
     }
-    assert sizes == {"glm-ocr": 2_270_175_296, "qwen3.5-4b": 9_099_962_784}
+    assert sizes == {
+        "glm-ocr": 2_270_175_296,
+        "paddleocr-vl-1.8": 1_817_539_296,
+        "qwen3.5-4b": 9_099_962_784,
+    }

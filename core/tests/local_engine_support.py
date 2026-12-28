@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from slm_ocr.local.engine import Local
+from slm_ocr.local.engine import DEFAULT_PROFILE, Local
 from slm_ocr.local.pins import PinnedFile, Pins, Recogniser
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -269,19 +269,20 @@ def stranger() -> Generator[Stranger]:
 def standin_pins(served: FileServer) -> Pins:
     """The local engine made of stand-in files that ``served`` holds, for the
     computer this runs on."""
+    glm = Recogniser(
+        served_as="zai-org/GLM-OCR",
+        directory="GLM-OCR-GGUF",
+        revision=COMMIT,
+        weights=served.pin(WEIGHTS_PATH, b"the weights"),
+        projector=served.pin(PROJECTOR_PATH, b"the projector"),
+        licence="MIT",
+    )
+    # The default recogniser's, made of the same two files.
+    default = replace(glm, served_as="PaddlePaddle/PaddleOCR-VL-1.8")
     return Pins(
         engine=served.pin(ENGINE_PATH, engine_archive()),
         server=SERVER,
-        recognisers={
-            "glm-ocr": Recogniser(
-                served_as="zai-org/GLM-OCR",
-                directory="GLM-OCR-GGUF",
-                revision=COMMIT,
-                weights=served.pin(WEIGHTS_PATH, b"the weights"),
-                projector=served.pin(PROJECTOR_PATH, b"the projector"),
-                licence="MIT",
-            )
-        },
+        recognisers={"glm-ocr": glm, DEFAULT_PROFILE: default},
         platform=(platform.system(), platform.machine()),
     )
 

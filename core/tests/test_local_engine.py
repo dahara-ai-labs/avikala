@@ -435,9 +435,10 @@ def test_the_engine_is_kept_under_the_home_directory() -> None:
 
 
 def test_a_command_names_the_profile_only_where_it_is_not_the_default() -> None:
-    assert engine.with_options("slm-ocr setup", "glm-ocr") == "slm-ocr setup"
-    assert engine.with_options("slm-ocr setup", "qwen3.5-4b") == (
-        "slm-ocr setup --profile qwen3.5-4b"
+    default = engine.with_options("slm-ocr setup", "paddleocr-vl-1.8")
+    assert default == "slm-ocr setup"
+    assert engine.with_options("slm-ocr setup", "glm-ocr") == (
+        "slm-ocr setup --profile glm-ocr"
     )
 
 
@@ -446,9 +447,10 @@ def test_a_folder_is_quoted_as_the_systems_shell_reads_it(
 ) -> None:
     folder = Path("/a folder")
 
-    assert engine.with_options("x", "glm-ocr", folder) == ("x --models-dir '/a folder'")
+    default = engine.DEFAULT_PROFILE
+    assert engine.with_options("x", default, folder) == ("x --models-dir '/a folder'")
     monkeypatch.setattr("sys.platform", "win32")
-    assert engine.with_options("x", "glm-ocr", folder) == (f'x --models-dir "{folder}"')
+    assert engine.with_options("x", default, folder) == (f'x --models-dir "{folder}"')
 
 
 def test_a_supervisor_that_does_not_end_is_killed_with_the_engine(
