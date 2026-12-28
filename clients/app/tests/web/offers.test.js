@@ -223,3 +223,31 @@ test("wherever a cell is chosen, what is sent is the name of its cell", () => {
     }
   }
 });
+
+test("no row is added where merged cells run through every column", () => {
+  const table = {
+    id: "m",
+    type: "table",
+    status: "succeeded",
+    blocks: [
+      {
+        kind: "table",
+        table: {
+          rows: 4,
+          columns: 2,
+          header_rows: 1,
+          cells: [
+            { row: 1, column: 1, text: "Item" },
+            { row: 2, column: 1, text: "Both", row_span: 3, column_span: 2 },
+          ],
+        },
+      },
+    ],
+  };
+  const cell = { block: 1, row: 2, column: 1 };
+
+  // Above its first row there is room; inside it there is none.
+  assert.equal(offered(at(table, { cell })).row.before, 2);
+  const inside = { ...cell, via: { row: 3, column: 1 } };
+  assert.equal(offered(at(table, { cell: inside })).row, null);
+});

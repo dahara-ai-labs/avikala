@@ -354,6 +354,9 @@ class LookedAt(Shape):
 
 Hash = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 
+SendId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+Sends = Annotated[list[SendId], Field(max_length=32)]
+
 
 class CorrectionsFile(Shape):
     """``corrections.json``, and the body of the ``PUT``."""
@@ -363,6 +366,9 @@ class CorrectionsFile(Shape):
     result: Hash
     revision: Count
     corrections: list[Correction | RowAdded | LookedAt]
+    sends: Sends | None = None
+    """The IDs of the last saves, the latest last, by which a window whose answer
+    was lost tells whether its save was written."""
 
 
 class Saved(Shape):

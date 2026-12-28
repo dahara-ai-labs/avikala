@@ -53,6 +53,15 @@ export const WORDS = {
  * again on what was changed (14.9). */
 export const NOT_CHECKED = "Not checked since you changed it.";
 
+/** Said of a mark that is still open where something else of what it is on was
+ * changed: what it says, a sum among it, is of the figures as they were. */
+export const FROM_BEFORE = "Worked out before your change, and not again since.";
+
+/** Said of a mark that was answered as right after a part of what it names had
+ * been changed: it is changed, and not left as read. */
+export const REST_AS_READ =
+  "You changed part of what it names, and said the rest is right as read.";
+
 /**
  * What a finding is drawn and told as: its kind, one of ours whatever the string,
  * or what a person has answered it with.
@@ -424,6 +433,8 @@ export function announcement(finding, where, at) {
   return [
     `${head.join(", ")}.`,
     kind === "corrected" ? NOT_CHECKED : "",
+    "rest" in finding && finding.rest ? REST_AS_READ : "",
+    "since" in finding && finding.since ? FROM_BEFORE : "",
     reason,
     // What was expected is of the figure as it was read.
     kind === "corrected" ? "" : expectation(finding),

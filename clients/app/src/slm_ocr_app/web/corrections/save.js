@@ -1,6 +1,10 @@
 // Saving a document's corrections at once, without a button (14.8): the whole file
 // each time, one request at a time, with the revision last seen. What could not be
 // saved is kept and said; what another window saved first is never written over.
+//
+// Where an answer does not come, it is not known whether the file was written, and
+// nothing is called saved until the file has been asked. Each save names itself in
+// the file (`sends`), so that the window knows its own writes among what it finds.
 
 import { documentPath } from "../api.js";
 import { alike } from "./model.js";
@@ -29,6 +33,16 @@ const SILENT = "The app does not answer, so the change is not saved yet.";
 const UNLOADED = "What you changed before could not be loaded, so it is not shown.";
 const AGAIN =
   "The document was read again since these changes were made, so they are not saved.";
+const OTHER =
+  "Corrections were saved from another window since this one loaded them, so these were not saved.";
+
+// How many of the last saves the file names, as its schema allows.
+const SENDS = 32;
+
+const newToken = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 
 /**
  * @param {object} options
@@ -51,8 +65,12 @@ export function saver({ send, key, id, changed }) {
   };
   /** @type {Promise<void> | undefined} */
   let going;
-  /** @type {Entry[] | undefined} What a save whose answer did not arrive sent. */
-  let sent;
+  /** @type {{ id: string, entries: Entry[] }[]} The saves whose outcome is not
+   * known, the oldest first. */
+  let doubtful = [];
+  // Whether a save is on its way: until it is answered, nothing is known to be
+  // kept, whatever stands here.
+  let flying = false;
 
   /** @param {Partial<State>} next */
   function now(next) {
@@ -89,6 +107,7 @@ export function saver({ send, key, id, changed }) {
           message: [UNLOADED, body.error ?? ""].join(" ").trim(),
         });
       file = body;
+      doubtful = [];
       const entries = /** @type {CorrectionsFile} */ (body).corrections;
       now({ status: "idle", base: entries, entries, message: undefined });
     } catch {
@@ -96,50 +115,96 @@ export function saver({ send, key, id, changed }) {
     }
   }
 
+  /**
+   * Take up the file as it is found: true where saving can go on from it, false
+   * where the person has to say first, or the reading is another.
+   *
+   * @param {CorrectionsFile} current
+   * @param {string} [said] Why, if the app said.
+   */
+  function adopt(current, said) {
+    if (!sameReading(current)) {
+      now({ status: "stale", message: said ?? AGAIN });
+      return false;
+    }
+    // Nothing was written since what is known.
+    if (current.revision === file?.revision) return true;
+    // The last of the saves in doubt that was written, if any was.
+    const written = doubtful.findLast((one) => current.sends?.includes(one.id));
+    doubtful = [];
+    file = current;
+    const own = written !== undefined && current.sends?.at(-1) === written.id;
+    if (own || alike(current.corrections, state.entries)) {
+      state.base = alike(current.corrections, state.entries)
+        ? state.entries
+        : current.corrections;
+      return true;
+    }
+    // Another saved: on top of what was written from here, or in its place.
+    if (written) state.base = written.entries;
+    now({ status: "conflict", theirs: current.corrections, message: said ?? OTHER });
+    return false;
+  }
+
+  /** Ask the file what became of the saves in doubt. */
+  async function look() {
+    now({ status: "saving", message: undefined });
+    try {
+      const { status, body } = await call();
+      if (status !== 200 || !Array.isArray(body.corrections)) {
+        now({ status: "failed", message: body.error ?? SILENT });
+        return false;
+      }
+      return adopt(body);
+    } catch {
+      now({ status: "failed", message: SILENT, silent: true });
+      return false;
+    }
+  }
+
   // Sends until what is kept is what stands here, or it cannot be.
   async function sendAll() {
-    while (file && state.entries !== state.base) {
-      const entries = state.entries;
+    while (file && (doubtful.length || state.entries !== state.base)) {
+      if (doubtful.length && !(await look())) return;
+      // With a save still in doubt, one more is sent even where nothing seems to
+      // differ: once it is written, the late one can no longer be.
+      if (!doubtful.length && state.entries === state.base) break;
+      const sent = { id: newToken(), entries: state.entries };
+      const sends = [...(file.sends ?? []), sent.id].slice(-SENDS);
       now({ status: "saving", message: undefined });
       let answer;
+      flying = true;
       try {
         answer = await call({
           method: "PUT",
-          body: JSON.stringify({ ...file, corrections: entries }),
+          body: JSON.stringify({ ...file, sends, corrections: sent.entries }),
         });
+        flying = false;
       } catch {
-        sent = entries;
+        flying = false;
+        doubtful.push(sent);
         return now({ status: "failed", message: SILENT, silent: true });
       }
       const { status, body } = answer;
       if (status === 409 && body.current) {
-        const current = /** @type {CorrectionsFile} */ (body.current);
-        if (!sameReading(current)) return now({ status: "stale", message: body.error });
-        // What is kept is what was sent: it was saved, and only the answer lost.
-        const own = [sent, entries].some(
-          (list) => list && alike(list, current.corrections),
-        );
-        file = current;
-        sent = undefined;
-        if (own) {
-          state.base = alike(current.corrections, state.entries)
-            ? state.entries
-            : current.corrections;
-          continue;
-        }
-        return now({
-          status: "conflict",
-          theirs: current.corrections,
-          message: body.error,
-        });
+        if (!adopt(body.current, body.error)) return;
+        continue;
       }
-      if (status !== 200 || typeof body.revision !== "number") {
-        sent = entries;
+      // A refusal leaves the file as it was. A fault of the app's own, or an
+      // answer that cannot be read, says nothing about it.
+      if (status === 500 || (status === 200 && typeof body.revision !== "number")) {
+        doubtful.push(sent);
         return now({ status: "failed", message: body.error ?? SILENT });
       }
-      file = { .../** @type {CorrectionsFile} */ (file), revision: body.revision };
-      sent = undefined;
-      state.base = entries;
+      if (status !== 200)
+        return now({ status: "failed", message: body.error ?? SILENT });
+      file = {
+        .../** @type {CorrectionsFile} */ (file),
+        sends,
+        revision: body.revision,
+      };
+      doubtful = [];
+      state.base = sent.entries;
     }
     if (file) now({ status: "saved", unsaved: false });
   }
@@ -171,7 +236,10 @@ export function saver({ send, key, id, changed }) {
     },
     /** Keep these in place of what is kept. @param {Entry[]} entries */
     keep(entries) {
-      now({ entries, unsaved: entries !== state.base });
+      now({
+        entries,
+        unsaved: flying || doubtful.length > 0 || entries !== state.base,
+      });
       if (state.status === "conflict" || state.status === "stale" || !file)
         return Promise.resolve();
       return flush();

@@ -57,15 +57,15 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 2. **A box is drawn only where the place is known.** A table's place is known as a whole, and not that of its rows, so the ribbon starts at the whole table. The enlarged picture is only scrolled near the row.
 3. **A change is saved with Enter, and the app then waits**, saying that it is kept only once it is, and, until the checks run again, that it was not checked. One more Enter goes to the next mark.
 4. **What was read stays in sight:** struck through beside the new figure.
-5. **A row that was lost can be added**, above the row where the sums show that it is missing.
+5. **A row that was lost can be added**, above the row where the sums show that it is missing. An added row is reached and changed as any other row is.
 6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
 7. **Where a check could not run, that is said first**, in both views, and never "No problem found" or "Every mark is dealt with". A part that was left unread, or a sum that was kept as read, still says so when it is chosen. After a change, each check that ran is listed as not run on what was changed.
 8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.
 9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
 10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
-11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere. While it is typed, no key answers, undoes or starts it over. What could not be saved is kept when the document is left, and the list of documents says so.
+11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere. While it is typed, no key answers, undoes or starts it over. What could not be saved is kept when the document is left, and the list of documents says so. Nothing is called kept that was not: after another window saved first, the app says what became of each change until the person closes the note.
 12. **A figure shows its picture** (asked for by the owner on 2026-12-28). A chart, a photograph, a drawing or a seal stands in the text where it is read, cut from the page's picture by its box, at about its size on the page, so that a logo stays small. Under it the app says what was not read: what it shows, or all but its lettering, which follows as text; and its caption follows as the reading order has it. It keeps its room before the picture is there, and is never inverted.
-13. **A changed place says so for as long as it is true:** "Changed by you", and "Not checked since you changed it.", in both views, in the list and to a screen reader. A mark is answered only by an answer to it: a change of all that it names, a row added where one is missing, or "Right as read".
+13. **A changed place says so for as long as it is true:** "Changed by you", and "Not checked since you changed it.", in both views, in the list and to a screen reader. A mark left open on a table where something else was changed says "Worked out before your change, and not again since." A mark is answered only by an answer to it: a change of all that it names, a row added where one is missing, or "Right as read".
 
 ## Words
 

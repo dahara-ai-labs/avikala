@@ -28,7 +28,7 @@ function actions(desk) {
   if (at.editing)
     return html`${button("Save", at.save, hint(desk, "Enter"), "button main")}
       ${button("Leave as it was", at.leave, hint(desk, "Esc"))}`;
-  const { change, row, right, undo, takeOut, putBack } = at.offers;
+  const { change, row, right, undo, redo, takeOut, putBack } = at.offers;
   const main = at.done ? "button" : "button main";
   return html`${
     at.done
@@ -58,6 +58,12 @@ function actions(desk) {
     undo
       ? html`<button class="button plain" type="button" @click=${at.undo}>
         ${icon("undo")} Undo ${hint(desk, "U")}</button>`
+      : nothing
+  }
+  ${
+    redo
+      ? html`<button class="button plain" type="button" @click=${at.redo}>
+        ${icon("redo")} Redo ${hint(desk, "⇧U")}</button>`
       : nothing
   }`;
 }

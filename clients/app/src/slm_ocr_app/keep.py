@@ -115,6 +115,37 @@ class Keep:
             parts.append(found[1])
         return self.folder.joinpath(*parts, name)
 
+    def stands(self, document: str) -> int | None:
+        """Which folder holds what is kept of the document, or ``None``: one that
+        was removed, and one made again after it, are not the one that stood."""
+        folder = self.path(document, document, "").parent
+        try:
+            return folder.stat().st_ino
+        except OSError:
+            return None
+
+    @contextlib.contextmanager
+    def changing(self) -> Generator[None]:
+        """Keep a save and the removal of a document apart, another app's process
+        too: both hold this, so that a folder does not go while it is written to,
+        and is not made again by a save that was under way; ``NotKeptError``.
+
+        What is locked is the folder the app keeps in, which makes no file. Where
+        a folder cannot be locked, as on Windows, nothing is."""
+        if fcntl is None:
+            yield
+            return
+        try:
+            self._made(self.folder)
+            lock = os.open(self.folder, os.O_RDONLY)
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(lock)
+
     def read(self, document: str, result: str, name: str, limit: int) -> bytes | None:
         """The file's content, ``None`` if there is none, or ``NotKeptError``. At
         most one byte more than ``limit`` is read."""

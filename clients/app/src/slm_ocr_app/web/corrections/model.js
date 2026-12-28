@@ -186,6 +186,43 @@ function answered(finding, index, tableAt) {
 }
 
 /**
+ * Whether anything that a finding names was changed, if not all of it.
+ *
+ * @param {Finding} finding @param {Entry[]} entries @param {TableAt} [tableAt]
+ */
+export function touches(finding, entries, tableAt) {
+  const { element, block, rows, columns, missing_above } = finding;
+  if (element === undefined) return false;
+  const index = indexed(entries);
+  const changed = (index.places.get(element) ?? [])
+    .map((entry) => entry.place)
+    .filter((place) => block === undefined || place.block === block);
+  if (!rows?.length && !columns?.length) return changed.length > 0;
+  if (missing_above && rows?.length && answered(finding, index, tableAt)) return true;
+  const table = block === undefined ? undefined : tableAt?.(element, block);
+  return (rows?.length ? rows : [null]).some((row) =>
+    (columns?.length && !missing_above ? columns : [null]).some((column) =>
+      changed.some((place) => reaches(place, row, column, table)),
+    ),
+  );
+}
+
+/** Whether the part, or the block, that a finding is on was changed, in any place
+ * of it. @param {Finding} finding @param {Entry[]} entries */
+export function changedOn(finding, entries) {
+  const { element, block } = finding;
+  if (element === undefined) return false;
+  const index = indexed(entries);
+  const on = (/** @type {number} */ one) => block === undefined || one === block;
+  return (
+    (index.places.get(element) ?? []).some((entry) => on(entry.place.block)) ||
+    index.rows.some(
+      ({ row_added: added }) => added.element === element && on(added.block),
+    )
+  );
+}
+
+/**
  * Where a mark stands with a person: their change of what it names, their word
  * that it is right as read, or neither. A change is not checked again here.
  *

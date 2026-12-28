@@ -11,6 +11,7 @@ const MOST = 2000;
 /**
  * @typedef {object} Editing What is being typed, and what is done with it.
  * @property {string[]} values One, or one for each column of a new row.
+ * @property {boolean[]} [long] Which of them had several lines when typing began.
  * @property {(at: number, value: string) => void} typed
  * @property {() => void} commit
  * @property {() => void} leave
@@ -39,10 +40,11 @@ const pressed = (editing, long) => (/** @type {KeyboardEvent} */ event) => {
 const own = (/** @type {Event} */ event) => event.stopPropagation();
 
 /** A line to type in; a text of several lines is typed in several, as a line
- * would drop its breaks. @param {Editing} editing @param {number} at
- * @param {string} label */
+ * would drop its breaks. Which it is stays as it was when typing began, so that
+ * the field under the person is never another. @param {Editing} editing
+ * @param {number} at @param {string} label */
 export const field = (editing, at, label) =>
-  /\n/.test(editing.values[at] ?? "")
+  editing.long?.[at]
     ? area(editing, label, at)
     : html`<input class="edit" type="text" dir="auto" autocomplete="off"
       spellcheck="false" aria-label=${label} .value=${editing.values[at] ?? ""}

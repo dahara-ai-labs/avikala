@@ -57,21 +57,29 @@ export function session({ send, key, id, changed }) {
     redo: () => kept.keep(made.redo()),
     /** Try again what did not work: the fetching, or the saving. */
     retry: () => (kept.state.status === "unread" ? load() : kept.retry()),
-    /** Put mine into what the other window saved; where both changed one thing,
-     * theirs stays and mine is given back. @returns {Promise<Clash[]>} */
-    async keepBoth() {
+    /**
+     * Put mine into what the other window saved; where both changed one thing,
+     * theirs stays and mine is given back, before anything is sent.
+     *
+     * @param {(clashes: Clash[]) => void} [said]
+     * @returns {Promise<Clash[]>}
+     */
+    async keepBoth(said) {
       const { status, base, theirs } = kept.state;
       if (status !== "conflict" || !theirs) return [];
       const { clashes } = merge(base, made.entries, theirs);
       // Every step is put onto what they saved, so that none takes it away.
       made.rebase((step) => merge(base, step, theirs).entries);
+      said?.(clashes);
       await kept.resolve(made.entries);
       return clashes;
     },
-    async useTheirs() {
+    /** @param {() => void} [said] */
+    async useTheirs(said) {
       const { status, theirs } = kept.state;
       if (status !== "conflict" || !theirs) return;
       made = history(theirs);
+      said?.();
       await kept.resolve(theirs);
     },
   };

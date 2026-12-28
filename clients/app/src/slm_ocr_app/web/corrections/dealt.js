@@ -2,7 +2,7 @@
 // finding with where it was left, the counts of what still needs a look, and what
 // each part is drawn with.
 
-import { stateOf } from "./model.js";
+import { changedOn, stateOf, touches } from "./model.js";
 
 /** @typedef {import("../types.js").Finding} Finding */
 /** @typedef {import("../types.js").Correction} Correction */
@@ -30,9 +30,19 @@ export function dealt(findings, entries, tableAt) {
   let any = false;
   const told = findings.map((finding) => {
     const state = stateOf(finding, entries, tableAt);
-    if (state === "open") return finding;
+    // Said to be right after part of it was changed: it is changed, and the rest
+    // of it is what the person said was right.
+    const rest = state === "looked_at" && touches(finding, entries, tableAt);
+    // What an open mark says was worked out before anything was changed.
+    const since = state !== "changed" && !rest && changedOn(finding, entries);
+    if (state === "open" && !since) return finding;
     any = true;
-    return { ...finding, state };
+    if (rest) return { ...finding, state: /** @type {const} */ ("changed"), rest };
+    return {
+      ...finding,
+      ...(state === "open" ? {} : { state }),
+      ...(since ? { since } : {}),
+    };
   });
   return any ? told : findings;
 }

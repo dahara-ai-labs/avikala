@@ -1034,7 +1034,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     window.addEventListener(
       "beforeunload",
       (event) => {
-        if (fixes.unsaved()) event.preventDefault();
+        if (fixes.atRisk()) event.preventDefault();
       },
       listen,
     );

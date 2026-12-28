@@ -2,7 +2,7 @@
 // add a row or take an added one out, and put back what was read. Nothing is
 // offered that would do nothing.
 
-import { cellAt, home } from "../table/grid.js";
+import { cellAt, freeColumns, home } from "../table/grid.js";
 import { addedRows, correctionAt } from "./model.js";
 
 /** @typedef {import("../types.js").Element} Element */
@@ -41,6 +41,7 @@ import { addedRows, correctionAt } from "./model.js";
  * @property {NewRow | null} row
  * @property {string | null} right The answer "Right as read", as it is called here.
  * @property {boolean} undo
+ * @property {boolean} redo
  * @property {string | null} takeOut The added row that can be taken out.
  * @property {import("../types.js").Correction | null} putBack
  *
@@ -129,7 +130,8 @@ function rowAt({ element, cell }, finding) {
   // In a cell over several rows, the row the person is in.
   const { row } = cell.via ?? cell;
   const before = missing ? Math.min(...(finding?.rows ?? [row])) : row;
-  if (before <= heads) return null;
+  // Where merged cells run through every column, a new row would have no cell.
+  if (before <= heads || !freeColumns(found.table, before).length) return null;
   const label = missing ? "Add the missing row" : "Add a row above";
   return { label, missing, element: element.id, block: cell.block, before, columns };
 }
@@ -147,15 +149,17 @@ function answerOf(finding) {
  * @param {Mark | null} at.finding The mark at hand.
  * @param {Entry[]} at.entries
  * @param {boolean} at.canUndo
+ * @param {boolean} [at.canRedo]
  * @returns {Offers}
  */
-export function offers({ chosen, finding, entries, canUndo }) {
+export function offers({ chosen, finding, entries, canUndo, canRedo = false }) {
   const made = chosen ? changeAt(chosen, entries) : null;
   return {
     change: made,
     row: chosen ? rowAt(chosen, finding) : null,
     right: answerOf(finding),
     undo: canUndo,
+    redo: canRedo,
     // A row that was taken back is still what is chosen, and cannot be taken out.
     takeOut: made?.added ?? null,
     putBack:

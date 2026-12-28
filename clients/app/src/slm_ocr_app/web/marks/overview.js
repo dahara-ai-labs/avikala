@@ -9,6 +9,7 @@ import { cutText, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
+  FROM_BEFORE,
   kindOf,
   lookFirst,
   NOT_CHECKED,
@@ -90,6 +91,7 @@ function item(desk, finding, at) {
     aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
     ${sign(kind)}<span><strong>${wordOf(finding)}</strong>
       ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
+      ${"since" in finding && finding.since ? html`<span class="since">${FROM_BEFORE}</span>` : nothing}
       <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
       <span class="why" dir="auto">${marked(cutText(finding.reason, 300).text)}</span></span>
   </button></li>`;

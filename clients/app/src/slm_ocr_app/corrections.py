@@ -22,9 +22,10 @@ it (downloads, and the checks on corrected figures, task 14.9).
 """
 
 import asyncio
+import contextlib
 import re
 from bisect import bisect_right
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -163,6 +164,25 @@ class _Document:
         if _covering(table, row, column):
             raise ValueError("That place is part of a merged cell.")
         return ""
+
+    def covers(self, place: Place) -> tuple[range, range]:
+        """The rows and columns of the cell that starts at a place of a table."""
+        row, column = place.row or 1, place.column or 1
+        element = self.elements.get(place.element)
+        cell = None
+        if element and place.block <= len(element.blocks):
+            block = element.blocks[place.block - 1]
+            if isinstance(block, TableBlock):
+                cells = self._cells.get((place.element, place.block))
+                if cells is None:
+                    cells = self._cells[place.element, place.block] = {
+                        (one.row, one.column): one for one in block.table.cells
+                    }
+                cell = cells.get((row, column))
+        return (
+            range(row, row + ((cell and cell.row_span) or 1)),
+            range(column, column + ((cell and cell.column_span) or 1)),
+        )
 
     def merged(self, element: str, block: int, table: Table) -> list[Cell]:
         """The cells of a table that span rows, looked for once: most have
@@ -358,15 +378,35 @@ class Corrections:
             ) from None
         return found
 
+    def stands(self, read: AsRead) -> int | None:
+        """Which folder of the document's there is as a save is asked for."""
+        return self._keep.stands(read.document)
+
+    @contextlib.contextmanager
+    def _still(self, read: AsRead, stood: int | None) -> Generator[None]:
+        """The result's files held for writing, where the document is still the one
+        that was there when the save was asked for."""
+        if stood is not None and self._keep.stands(read.document) != stood:
+            raise RefusedError(
+                404,
+                "The document was deleted while this was being saved, so nothing "
+                "was saved.",
+            )
+        with self._keep.locked(read.document, read.result):
+            yield
+
     def save(
         self,
         sent: CorrectionsFile,
         read: AsRead,
         say: Callable[[str], None] = lambda line: None,
+        stood: int | None = None,
     ) -> CorrectionsFile:
         """Keep ``sent`` in place of the file, and give the file as it is now;
         ``RefusedError``, and then the file is as it was. ``say`` is told of a
-        change that is saved and may not survive a power cut."""
+        change that is saved and may not survive a power cut. ``stood`` is what
+        `stands` answered when the save was asked for: if the document's folder
+        has gone since, nothing is made anew for it."""
         if (sent.document, sent.result) != (read.document, read.result):
             raise RefusedError(
                 409,
@@ -375,7 +415,7 @@ class Corrections:
                 self.kept(read),
             )
         try:
-            with self._keep.locked(read.document, read.result):
+            with self._keep.changing(), self._still(read, stood):
                 current = self.kept(read)
                 if sent.revision != current.revision:
                     raise RefusedError(
@@ -573,6 +613,40 @@ def apply(read: AsRead, entries: Sequence[Entry]) -> Corrected:
 # --- For the list of documents ---
 
 
+def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
+    """The findings on a part of which something that they name was changed."""
+    texts = [entry for entry in entries if isinstance(entry, Correction)]
+    if not texts:
+        return set()
+    document = _Document(read)
+    # For each element, what was changed of it: the block, and for a cell the rows
+    # and columns that it covers.
+    changed: dict[str, list[tuple[int, range | None, range | None]]] = {}
+    for entry in texts:
+        place = entry.place
+        rows = columns = None
+        if place.row is not None and place.column is not None:
+            rows, columns = document.covers(place)
+        changed.setdefault(place.element, []).append((place.block, rows, columns))
+    found: set[str] = set()
+    for page in read.pages:
+        for mark in page.findings:
+            for block, rows, columns in changed.get(mark.element or "", []):
+                if mark.block not in (None, block):
+                    continue
+                if rows is None or columns is None:  # A text, or a caption.
+                    named = not mark.rows and not mark.columns
+                else:
+                    named = (not mark.rows or any(at in rows for at in mark.rows)) and (
+                        bool(mark.missing_above)
+                        or not mark.columns
+                        or any(at in columns for at in mark.columns)
+                    )
+                if named:
+                    found.add(mark.id)
+    return found
+
+
 def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Listed:
     """``listed`` with what a person has changed and answered, where anything;
     where the file cannot be read, a check that says so."""
@@ -588,8 +662,12 @@ def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Liste
         return listed.model_copy(update={"checks": [*listed.checks, unread]})
     if not entries:
         return listed
-    left = sum(isinstance(entry, LookedAt) for entry in entries)
-    answered = Answered(changed=len(entries) - left, left=left)
+    looked = [entry.finding for entry in entries if isinstance(entry, LookedAt)]
+    # A mark that was answered after a part of what it names was changed is not one
+    # that was left as read.
+    in_part = _changed_in_part(read, entries)
+    left = sum(finding not in in_part for finding in looked)
+    answered = Answered(changed=len(entries) - len(looked), left=left)
     return listed.model_copy(update={"corrected": answered})
 
 
@@ -657,11 +735,13 @@ def routes(
         read = await as_read(request)
         if read is None:
             return JSONResponse({"error": "there is no such thing here"}, 404)
+        # Before anything is waited for: the document may be deleted meanwhile.
+        stood = corrections.stands(read)
         try:
             data = await _body(request)
             async with one_at_a_time:
                 stored = await asyncio.to_thread(
-                    lambda: corrections.save(_sent(data), read, say)
+                    lambda: corrections.save(_sent(data), read, say, stood)
                 )
         except RefusedError as refused:
             if refused.status >= 500:

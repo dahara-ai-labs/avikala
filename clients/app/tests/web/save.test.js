@@ -46,7 +46,9 @@ test("a change is sent whole, with the key and the revision last seen", async ()
   assert.equal(put.init.method, "PUT");
   assert.equal(put.init.headers.Authorization, "Bearer k");
   assert.equal(put.init.headers["Content-Type"], "application/json");
-  assert.deepEqual(put.body, { ...FILE, corrections: [entry("a")] });
+  const { sends, ...sent } = put.body;
+  assert.deepEqual(sent, { ...FILE, corrections: [entry("a")] });
+  assert.equal(sends.length, 1, "the save names itself");
   assert.equal(kept.state.status, "saved");
   assert.equal(kept.state.unsaved, false);
 });
@@ -82,6 +84,7 @@ test("what could not be saved is said in the app's words, and kept", async () =>
     answer(200, FILE),
     answer(507, { error: "The change was not saved: the disk is full." }),
     new TypeError("no answer"),
+    answer(200, FILE),
     answer(200, { revision: 2 }),
   );
   const kept = made(server);
@@ -97,7 +100,9 @@ test("what could not be saved is said in the app's words, and kept", async () =>
   assert.match(kept.state.message, /does not answer/);
   await kept.retry();
   assert.equal(kept.state.status, "saved");
-  assert.deepEqual(server.sent[3].body.corrections, [entry("a")]);
+  // The file was asked first, as it was not known what it holds.
+  assert.equal(server.sent[3].init.method, undefined);
+  assert.deepEqual(server.sent[4].body.corrections, [entry("a")]);
 });
 
 test("a save another window made first is not overwritten", async () => {
@@ -156,12 +161,18 @@ test("a document read again is said, and nothing of the old reading is sent", as
   assert.equal(server.sent.length, 2);
 });
 
+/** The file as it is after the save that was sent `at` in turn was written. */
+const after = (server, at, corrections, more = []) =>
+  answer(200, {
+    ...FILE,
+    revision: 2 + more.length,
+    corrections,
+    sends: [...server.sent[at].body.sends, ...more],
+  });
+
 test("a save whose answer was lost, and was written, is taken as saved", async () => {
-  const kept_ = { ...FILE, revision: 2, corrections: [entry("a")] };
-  const server = served(
-    answer(200, FILE),
-    new TypeError("lost"),
-    answer(409, { error: "Saved from another window.", current: kept_ }),
+  const server = served(answer(200, FILE), new TypeError("lost"), () =>
+    after(server, 1, [entry("a")]),
   );
   const kept = made(server);
   await kept.load();
@@ -174,6 +185,63 @@ test("a save whose answer was lost, and was written, is taken as saved", async (
   assert.equal(kept.state.status, "saved");
   assert.equal(kept.state.unsaved, false);
   assert.equal(server.sent.length, 3, "nothing more is sent");
+});
+
+test("after a lost answer, taking the change back is saved before it is said", async () => {
+  const server = served(
+    answer(200, FILE),
+    new TypeError("lost"),
+    () => after(server, 1, [entry("a")]),
+    answer(200, { revision: 3 }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+
+  // What stands here is what was kept before: the file may hold the change.
+  const taken = kept.keep(kept.state.base);
+  assert.equal(kept.state.unsaved, true);
+  await taken;
+
+  assert.equal(server.sent.length, 4);
+  assert.deepEqual(server.sent[3].body.corrections, []);
+  assert.equal(server.sent[3].body.revision, 2);
+  assert.equal(kept.state.status, "saved");
+});
+
+test("after a lost answer that never arrived, taking it back sends once", async () => {
+  const server = served(
+    answer(200, FILE),
+    new TypeError("lost"),
+    answer(200, FILE),
+    answer(200, { revision: 2 }),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+  await kept.keep(kept.state.base);
+
+  // One more save, so that the late one can no longer be written.
+  assert.equal(server.sent.length, 4);
+  assert.deepEqual(server.sent[3].body.corrections, []);
+  assert.equal(kept.state.status, "saved");
+  assert.equal(kept.state.unsaved, false);
+});
+
+test("what another window saved after a lost answer is not written over", async () => {
+  const server = served(answer(200, FILE), new TypeError("lost"), () =>
+    after(server, 1, [entry("a"), entry("theirs")], ["another"]),
+  );
+  const kept = made(server);
+  await kept.load();
+  await kept.keep([entry("a")]);
+  await kept.keep(kept.state.base);
+
+  assert.equal(server.sent.length, 3);
+  assert.equal(kept.state.status, "conflict");
+  assert.equal(kept.state.unsaved, true);
+  // What was written from here is known to be in what the other saved.
+  assert.deepEqual(kept.state.base, [entry("a")]);
 });
 
 test("what could not be loaded is loaded again, and then with the new key", async () => {

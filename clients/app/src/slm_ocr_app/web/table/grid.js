@@ -274,7 +274,7 @@ export function placeIn(table, chosen, added) {
  * @returns {Place | undefined}
  */
 export function covering(rows, row, column) {
-  let last = Math.min(row, rows.length) - 1;
+  let last = Math.min(Math.floor(row), rows.length) - 1;
   // Rows that are left out stand after their number.
   while (last + 1 < rows.length && rows[last + 1].number <= row) last += 1;
   while (last >= 0 && rows[last].number > row) last -= 1;
@@ -340,6 +340,88 @@ export function move(rows, from, key, whole = false) {
   // To the left and to the end, a cell that covers several is entered at its start.
   const start = key === "ArrowLeft" || key === "End";
   return { row: down, column: start ? found.column : across };
+}
+
+/**
+ * Where an arrow key, Home or End leads in a table with rows that were added: an
+ * added row is a row of the grid like any other, between the row it stands before
+ * and the one above it.
+ *
+ * @param {Row[]} rows Those that are drawn.
+ * @param {{ id: string, before: number, columns: number[] }[]} added Those drawn,
+ *   in the order they are drawn, with the columns they have cells in.
+ * @param {At & { added?: string }} from
+ * @param {string} key
+ * @param {boolean} [whole]
+ * @returns {(At & { added?: string }) | null}
+ */
+export function stepped(rows, added, from, key, whole = false) {
+  if (!added.length) return move(rows, from, key, whole);
+  /** @type {Map<number, typeof added>} */
+  const before = new Map();
+  for (const one of added)
+    before.set(one.before, [...(before.get(one.before) ?? []), one]);
+  // An added row is numbered between the rows it stands between, and a cell that
+  // ends above it ends before its number.
+  /** @type {Map<string, number>} */
+  const numbers = new Map();
+  const ends = (/** @type {Place} */ place) => {
+    const end = place.row + place.rowSpan;
+    const here = before.get(end)?.length ?? 0;
+    return here ? end - here / (here + 1) : end;
+  };
+  const inserted = (/** @type {number} */ number) =>
+    (before.get(number) ?? []).map(({ id, columns }, at, all) => {
+      const line = number - 1 + (at + 1) / (all.length + 1);
+      numbers.set(id, line);
+      const rowSpan = 1 / (2 * all.length + 2);
+      return /** @type {Row} */ ({
+        number: line,
+        head: false,
+        closes: false,
+        places: columns.map((column) => ({
+          row: line,
+          column,
+          rowSpan,
+          columnSpan: 1,
+          text: "",
+          header: false,
+          absent: false,
+          added: id,
+        })),
+      });
+    });
+  const last = rows.at(-1)?.number ?? 0;
+  const grid = [
+    ...rows.flatMap((row) => [
+      ...inserted(row.number),
+      {
+        ...row,
+        places: row.places.map((place) => ({
+          ...place,
+          rowSpan: ends(place) - place.row,
+        })),
+      },
+    ]),
+    ...inserted(last + 1),
+  ];
+  const start =
+    from.added === undefined
+      ? from
+      : { row: numbers.get(from.added) ?? from.row, column: from.column };
+  const next = move(grid, start, key, whole);
+  if (!next) return null;
+  const found = /** @type {(Place & { added?: string }) | undefined} */ (
+    covering(grid, next.row, next.column)
+  );
+  if (found?.added !== undefined) {
+    const one = added.find((each) => each.id === found.added);
+    return { row: one?.before ?? from.row, column: next.column, added: found.added };
+  }
+  // A cell that runs through an added row is entered where it starts.
+  if (!Number.isInteger(next.row))
+    return found ? { row: found.row, column: found.column } : from;
+  return next;
 }
 
 /**

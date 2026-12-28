@@ -2,14 +2,15 @@
 // change does, and what the screen says of saving. The view keeps what is chosen
 // and draws; the changes and their saving are the session's.
 
+import { REST_AS_READ } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { sinceChanged } from "../state.js";
 import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import { changedAny, changesOf, dealt, openCounts } from "./dealt.js";
-import { hold, take } from "./held.js";
-import { addRow, changeRow, lookAt, put, removeRow } from "./model.js";
+import { hold, noteOf, setNote, take } from "./held.js";
+import { addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
 
@@ -68,9 +69,6 @@ export function correcting({ send, key, id, host }) {
   // After a change, while the person is still at its place.
   let done = false;
   let announced = false;
-  /** @type {import("./model.js").Clash[]} Mine, where another window's change
-   * stands in its place. */
-  let clashed = [];
   /** @type {WeakMap<PageShape, { entries: Entry[], page: PageShape }>} */
   const told = new WeakMap();
 
@@ -93,6 +91,7 @@ export function correcting({ send, key, id, host }) {
       finding: host.current(),
       entries: entries(),
       canUndo: Boolean(kept?.canUndo),
+      canRedo: Boolean(kept?.canRedo),
     });
 
   /** Whether all that was changed is on the disk. */
@@ -141,6 +140,7 @@ export function correcting({ send, key, id, host }) {
       was: values.join("\n"),
       read,
       values,
+      long: values.map((value) => value.includes("\n")),
       typed: (at, value) => {
         values[at] = value;
       },
@@ -241,7 +241,14 @@ export function correcting({ send, key, id, host }) {
     // While something is typed, it is that which is answered: Enter or Escape.
     if (editing || !ready() || !finding || !offered().right) return;
     done = false;
-    host.announceNext("Left as it was read.");
+    /** @type {import("./model.js").TableAt} */
+    const tableAt = (element, block) => {
+      const of = host.find(element)?.element.blocks[block - 1];
+      return of?.kind === "table" ? of.table : undefined;
+    };
+    host.announceNext(
+      touches(finding, entries(), tableAt) ? REST_AS_READ : "Left as it was read.",
+    );
     make(lookAt(entries(), finding.id, now()));
     host.redraw();
     host.step(1);
@@ -289,6 +296,7 @@ export function correcting({ send, key, id, host }) {
           addRow: addBefore,
           right,
           undo: () => back("undo"),
+          redo: () => back("redo"),
           takeOut,
           putBack,
           save: () => commit(false),
@@ -336,8 +344,45 @@ export function correcting({ send, key, id, host }) {
       : html`${page}, ${what}: yours was <q dir="auto">${marked(entry.now)}</q>`;
   }
 
+  /** Note what a clash came to. @param {"both" | "theirs"} how
+   * @param {import("./model.js").Clash[]} clashes */
+  function answer(how, clashes) {
+    const before = noteOf(id);
+    // A note that is still open keeps what it says.
+    setNote(id, {
+      threw: how === "theirs" || Boolean(before?.threw),
+      clashes: [...(before?.clashes ?? []), ...clashes],
+    });
+  }
+
+  /** What became of a clash, in words that stay true. */
+  function noted() {
+    const note = noteOf(id);
+    if (!note) return nothing;
+    const { threw, clashes } = note;
+    const words = threw
+      ? "What the other window saved was kept, and what you had changed here was not."
+      : clashes.length
+        ? "Where both changed the same place, what the other window saved stands."
+        : saved()
+          ? "Your change was kept, with what the other window saved."
+          : "Your change is not saved yet, with what the other window saved.";
+    return html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+      <p dir="auto">${words}
+        ${clashes.map((clash) => html`<span class="clash">${clashSaid(clash)}</span>`)}</p>
+      <button class="button" type="button" @click=${() => {
+        setNote(id, undefined);
+        host.redraw();
+      }}>Close</button></div>`;
+  }
+
   /** What went wrong with saving, and what can be done. */
   function trouble() {
+    return [wrong(), noted()];
+  }
+
+  /** What is wrong now. */
+  function wrong() {
     const state = kept?.state;
     if (!state) return nothing;
     const button = (/** @type {string} */ words, /** @type {() => void} */ run) =>
@@ -351,12 +396,15 @@ export function correcting({ send, key, id, host }) {
       return said(message, again);
     if (state.status === "conflict")
       return said(message, [
-        button("Keep both", async () => {
-          clashed = (await kept?.keepBoth()) ?? [];
+        button("Keep both", () => {
+          // Nothing of what was done before is said to be kept.
+          done = false;
+          void kept?.keepBoth((clashes) => answer("both", clashes)).then(host.redraw);
           host.redraw();
         }),
-        button("Use what the other window saved", async () => {
-          await kept?.useTheirs();
+        button("Use what the other window saved", () => {
+          done = false;
+          void kept?.useTheirs(() => answer("theirs", [])).then(host.redraw);
           host.redraw();
         }),
       ]);
@@ -365,15 +413,7 @@ export function correcting({ send, key, id, host }) {
         message,
         button("Load again", () => location.reload()),
       );
-    if (!clashed.length) return nothing;
-    return said(
-      html`Where both changed the same place, the other window's stands.
-        ${clashed.map((clash) => html`<span class="clash">${clashSaid(clash)}</span>`)}`,
-      button("Close", () => {
-        clashed = [];
-        host.redraw();
-      }),
-    );
+    return nothing;
   }
 
   return {
@@ -470,5 +510,11 @@ export function correcting({ send, key, id, host }) {
     saving,
     trouble,
     unsaved: () => Boolean(editing) || Boolean(kept?.state.unsaved),
+    /** Whether closing the page would lose something: what is not saved, or the
+     * only note of what a clash left out. */
+    atRisk: () =>
+      Boolean(editing) ||
+      Boolean(kept?.state.unsaved) ||
+      Boolean(noteOf(id)?.clashes.length),
   };
 }

@@ -145,6 +145,7 @@
  * @property {string} result
  * @property {number} revision
  * @property {(Correction | RowAdded | LookedAt)[]} corrections
+ * @property {string[]} [sends] The IDs of the last saves, the latest last.
  *
  * `GET /api/documents/{id}/corrections` answers a `CorrectionsFile`, an empty one
  * where nothing is kept. `PUT` takes one, with the revision last seen, and answers:

@@ -4,7 +4,15 @@
 // correct.
 
 import { sentence } from "./figure/words.js";
-import { expectation, fillsPage, kindOf, NOT_CHECKED, wordOf } from "./marks/model.js";
+import {
+  expectation,
+  FROM_BEFORE,
+  fillsPage,
+  kindOf,
+  NOT_CHECKED,
+  REST_AS_READ,
+  wordOf,
+} from "./marks/model.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
@@ -204,6 +212,8 @@ function ofMark(told, finding) {
     </div>
     <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
+    ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
+    ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
     ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
     ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}

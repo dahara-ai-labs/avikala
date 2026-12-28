@@ -6,8 +6,10 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import socket
 import stat
+import threading
 import time
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
@@ -28,8 +30,9 @@ from findings_support import (
     opened_page,
     put,
 )
+from marks_support import finding, recording
 from opened_support import element, files, plain_pages
-from slm_ocr_app.corrections import Corrected, apply
+from slm_ocr_app.corrections import Corrected, Corrections, apply
 from slm_ocr_app.keep import Keep, folder_of
 from slm_ocr_app.shapes import (
     Block,
@@ -1095,3 +1098,88 @@ def test_the_list_of_documents_says_what_a_person_changed_and_answered(
         "state": "could_not_run",
         "why": "The file of your changes cannot be read.",
     }
+
+
+def _delete(folder: Path, document: str) -> None:
+    """Remove what is kept of a document as a deletion does: under the lock that a
+    save holds too, renamed first and then removed."""
+    with Keep(folder).changing():
+        removed = folder / ".deleted-test"
+        (folder / document.removeprefix("sha256:")).rename(removed)
+        shutil.rmtree(removed)
+
+
+def test_a_save_under_way_while_its_document_is_deleted_makes_nothing_anew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "app"
+    with running(opened=_opened(tmp_path), folder=folder) as app:
+        opened_document(app)
+        # The first save, which would be taken for one into a folder of its own.
+        sent = corrected(app, change("p1-1", "Rent for Mrach", "Rent for March"))
+        document = sent["document"]
+        # A document that the app keeps has its folder before anything is changed.
+        (folder / document.removeprefix("sha256:")).mkdir(parents=True)
+        stands = Corrections.stands
+
+        def deleted_meanwhile(self: Corrections, read: AsRead) -> int | None:
+            stood = stands(self, read)
+            _delete(folder, document)  # As soon as the save is under way.
+            return stood
+
+        monkeypatch.setattr(Corrections, "stands", deleted_meanwhile)
+        status, answer = put(app, sent)
+
+        assert status == 404
+        assert "was deleted" in answer["error"]
+        assert not (folder / document.removeprefix("sha256:")).exists()
+        assert list(folder.iterdir()) == []
+
+
+def test_a_deletion_waits_for_the_save_that_is_writing(tmp_path: Path) -> None:
+    keep = Keep(tmp_path / "app")
+    deleted = threading.Event()
+
+    def delete() -> None:
+        with Keep(keep.folder).changing():
+            deleted.set()
+
+    with keep.changing():
+        other = threading.Thread(target=delete)
+        other.start()
+        assert not deleted.wait(0.2)
+    other.join(5)
+    assert deleted.is_set()
+
+
+def test_a_mark_answered_after_part_of_it_was_changed_is_not_counted_as_left(
+    tmp_path: Path,
+) -> None:
+    cells = [{"row": row, "column": 1, "text": f"{row}.00"} for row in range(2, 6)]
+    table = {"rows": 5, "columns": 1, "header_rows": 1, "cells": cells}
+    element = {
+        "id": "p1-0",
+        "type": "table",
+        "label": "table",
+        "box": [0.1, 0.1, 0.9, 0.9],
+        "status": "succeeded",
+        "blocks": [{"kind": "table", "table": table}],
+    }
+    marks = [
+        finding("both", "doubtful", element="p1-0", block=1, rows=[2, 3]),
+        finding("other", "doubtful", element="p1-0", block=1, rows=[5]),
+    ]
+    samples = recording(tmp_path / "samples", [([element], marks)])
+    with running(samples=samples, folder=tmp_path / "app") as app:
+        entries = [
+            change("p1-0", "2.00", "2.50", row=2, column=1),
+            looked_at("both"),
+            looked_at("other"),
+        ]
+        assert (
+            put(app, corrected(app, *entries, document="written"), "written")[0] == 200
+        )
+        (listed,) = json.loads(app.call("/api/documents").body)["documents"]
+
+    # One was said to be right as it was read, and of the other a part was changed.
+    assert listed["corrected"] == {"changed": 1, "left": 1}

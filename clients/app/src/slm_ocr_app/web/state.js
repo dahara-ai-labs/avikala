@@ -312,8 +312,10 @@ function answered(dealt) {
  * Where a document of the list stands, in a few words.
  *
  * @param {{ state: import("./types.js").DocumentState, findings: Counts,
- *   checks: Check[], corrected?: { changed: number, left: number } }} listed
- *   `corrected` counts what a person has changed and left as read.
+ *   checks: Check[], corrected?: { changed: number, left: number },
+ *   unsaved?: boolean }} listed `corrected` counts what a person has changed and
+ *   left as read, and `unsaved` says that this browser holds changes of the
+ *   document that are not saved, so that nothing is said of its checks.
  */
 export function listedWords(listed) {
   if (listed.state === "failed") return "Not opened";
@@ -323,6 +325,16 @@ export function listedWords(listed) {
   const ended = listed.state === "finished";
   const { changed = 0, left = 0 } = listed.corrected ?? {};
   const marked = `${count} ${count === 1 ? "place" : "places"} marked`;
+  // What the app keeps is behind what a person has done: it can be told only that
+  // something was marked.
+  if (listed.unsaved)
+    return [
+      ended ? "" : UNENDED[/** @type {keyof typeof UNENDED} */ (listed.state)],
+      count ? marked : "",
+      "Changes not saved yet",
+    ]
+      .filter(Boolean)
+      .join(". ");
   // Everything that is left open, so that "No problem found" stands only alone.
   const open = [
     ended ? "" : UNENDED[/** @type {keyof typeof UNENDED} */ (listed.state)],

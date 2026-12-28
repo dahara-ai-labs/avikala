@@ -54,3 +54,26 @@ export function onNotSaved(one) {
   told.add(one);
   return () => told.delete(one);
 }
+
+/**
+ * @typedef {object} Note What became of a clash with another window, which stays
+ *   until the person closes it, also after the document is left and opened again.
+ * @property {boolean} threw Whether the person chose what the other window saved
+ *   in place of their own.
+ * @property {import("./model.js").Clash[]} clashes What was here and is not kept.
+ */
+
+/** @type {Map<string, Note>} By the document's ID. */
+const notes = new Map();
+
+/** @param {string} id */
+export const noteOf = (id) => notes.get(id);
+
+/** @param {string} id @param {Note | undefined} note */
+export function setNote(id, note) {
+  if (note) notes.set(id, note);
+  else notes.delete(id);
+}
+
+/** Whether any note names what is nowhere else. */
+export const anyNote = () => [...notes.values()].some((note) => note.clashes.length);

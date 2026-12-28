@@ -84,6 +84,12 @@ export function openHome({ container, key, send }) {
     </main>`;
   }
 
+  // The documents of which the list, as it was last given, is behind what has
+  // been done here: with changes not saved, or saved since it was asked for.
+  const behind = new Set(notSaved().map(({ id }) => id));
+  // Which request for the list is the latest, so that an older answer is let go.
+  let asked = 0;
+
   /** @param {Listed} listed */
   function entry(listed) {
     const about = [
@@ -96,7 +102,10 @@ export function openHome({ container, key, send }) {
         <span class="what">
           <strong dir="auto">${marked(listed.name)}</strong>
           <span class="quiet">${about.join(", ")}</span>
-          <span class="state">${listedWords(listed)}</span>
+          <span class="state">${listedWords({
+            ...listed,
+            unsaved: behind.has(listed.id),
+          })}</span>
         </span>
       </a>
     </li>`;
@@ -173,18 +182,21 @@ export function openHome({ container, key, send }) {
 
   async function list() {
     clearTimeout(again);
+    asked += 1;
+    const turn = asked;
     const found =
       /** @type {Awaited<ReturnType<typeof ask<{ documents: Listed[] }>>>} */ (
         await ask(key, send, "/api/documents")
       );
-    if (closed || found.kind !== "ok") {
-      if (!closed && found.kind !== "ok") {
-        documents = [];
-        draw();
-      }
+    if (closed || turn !== asked) return;
+    if (found.kind !== "ok") {
+      documents = [];
+      draw();
       return;
     }
     documents = found.value.documents;
+    behind.clear();
+    for (const { id } of notSaved()) behind.add(id);
     draw();
     if (documents.some((one) => one.state === "opening")) {
       again = setTimeout(list, STILL_OPENING);
@@ -193,6 +205,7 @@ export function openHome({ container, key, send }) {
 
   // A save that arrives later changes what the list says.
   const unwatch = onNotSaved(() => {
+    for (const { id } of notSaved()) behind.add(id);
     draw();
     list();
   });

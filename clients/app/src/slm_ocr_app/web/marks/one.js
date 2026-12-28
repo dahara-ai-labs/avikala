@@ -13,11 +13,13 @@ import { content, tableMarks } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
   expectation,
+  FROM_BEFORE,
   fillsPage,
   kindOf,
   linesOf,
   NOT_CHECKED,
   places,
+  REST_AS_READ,
   wordOf,
 } from "./model.js";
 import { headline, notChecked } from "./overview.js";
@@ -279,6 +281,8 @@ function story(told) {
       <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
       ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
       ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+      ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
+      ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
       ${notes.map((note) => html`<p class="note">${note}</p>`)}
       ${unjudgedToo(desk, "narrow-only")}
       ${walk(desk, at, total)}

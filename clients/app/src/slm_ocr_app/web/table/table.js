@@ -21,7 +21,7 @@ import {
   isFigure,
   layout,
   MOST_PLACES,
-  move,
+  stepped,
   windowed,
 } from "./grid.js";
 
@@ -196,7 +196,11 @@ export function tableView(table, choosing, budget) {
   const read = choosing.cell && chosenAdded === undefined ? choosing.cell : null;
   const found = read ? covering(held, read.row, read.column) : undefined;
   const current = found && drawnPlaces(rows).get(`${found.row},${found.column}`);
-  const stop = choosing.stop ? (current ?? rows[0]?.places[0]) : undefined;
+  // The one cell that Tab reaches; an added one, where that is chosen.
+  const onAdded =
+    chosenAdded !== undefined &&
+    (changes?.rows ?? []).some((entry) => entry.row_added.id === chosenAdded);
+  const stop = choosing.stop && !onAdded ? (current ?? rows[0]?.places[0]) : undefined;
   // Where rows stand that were not read: before these rows.
   const befores = (changes?.rows ?? []).map((entry) => entry.row_added.before);
   if (editing?.row) befores.push(editing.row.before);
@@ -272,10 +276,12 @@ export function tableView(table, choosing, budget) {
       ? html`<th class=${classes(place)} dir="auto" scope=${place.scope ?? nothing}
           rowspan=${rowspan} colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
+          data-from=${place.start ?? nothing}
           data-kind=${kind ?? nothing}>${inner}</th>`
       : html`<td class=${classes(place)} dir="auto" rowspan=${rowspan}
           colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
+          data-from=${place.start ?? nothing}
           data-kind=${kind ?? nothing}>${inner}</td>`;
   };
 
@@ -294,7 +300,10 @@ export function tableView(table, choosing, budget) {
   /** @param {Row} row */
   const line = (row) => {
     const named = [
-      (choosing.cell?.via ?? choosing.cell)?.row === row.number ? "current-row" : "",
+      chosenAdded === undefined &&
+      (choosing.cell?.via ?? choosing.cell)?.row === row.number
+        ? "current-row"
+        : "",
       marks.gaps.has(row.number) ? "gap" : "",
       row.closes ? "head-end" : "",
     ].filter(Boolean);
@@ -348,7 +357,8 @@ export function tableView(table, choosing, budget) {
               ? "words"
               : "";
         return html`<td class=${look} dir="auto"
-          tabindex="-1" aria-current=${chosen ? "true" : nothing} data-row=${before}
+          tabindex=${choosing.stop && chosen ? "0" : "-1"}
+          aria-current=${chosen ? "true" : nothing} data-row=${before}
           data-column=${column} data-added=${id}>${
             typing && editing
               ? field(editing, 0, `What the page says, new row, ${heading(column)}`)
@@ -406,6 +416,22 @@ export function tableView(table, choosing, budget) {
     ];
   };
 
+  /** The rows added that are drawn, in order, with the columns of their cells. */
+  const drawnAdded = () => {
+    const last = rows.at(-1)?.number === table.rows ? [table.rows + 1] : [];
+    return [...rows.map((row) => row.number), ...last].flatMap((number) =>
+      (changes?.rows ?? [])
+        .filter((entry) => entry.row_added.before === number)
+        .map((entry) => ({
+          id: entry.row_added.id,
+          before: number,
+          columns: columnsAt(number)
+            .filter((one) => !one.filler)
+            .map((one) => one.column),
+        })),
+    );
+  };
+
   /** The cell that an event is about, if it is one of this table's.
    * @param {Event} event */
   const aimed = (event) => {
@@ -418,12 +444,19 @@ export function tableView(table, choosing, budget) {
     column: Number(node.dataset.column),
     ...(node.dataset.added ? { added: node.dataset.added } : {}),
   });
+  /** The place that pressing a cell asks for. Of a cell that begins above the rows
+   * that are shown, it is in the first of them: that is the row the person is in.
+   * @param {HTMLTableCellElement} node */
+  const askedOf = (node) =>
+    node.dataset.from
+      ? { row: Number(node.dataset.from), column: Number(node.dataset.column) }
+      : startOf(node);
 
   const click = (/** @type {MouseEvent} */ event) => {
     const node = aimed(event);
     if (!node?.dataset.column) return;
     event.stopPropagation();
-    choosing.choose(startOf(node), "click");
+    choosing.choose(askedOf(node), "click");
   };
 
   const keydown = (/** @type {KeyboardEvent} */ event) => {
@@ -434,18 +467,17 @@ export function tableView(table, choosing, budget) {
     const whole = event.ctrlKey || event.metaKey;
     if (whole && event.key !== "Home" && event.key !== "End") return;
     const at = startOf(node);
-    // A row that was added is outside the grid the arrows move in.
-    if (at.added !== undefined && event.key.startsWith("Arrow")) return;
     // Where the arrows are in the grid: the chosen place, if this is its cell, and
     // else where the cell starts.
     const held = choosing.cell;
-    const here =
+    const here = /** @type {Spot} */ (
       held &&
       held.added === at.added &&
       held.row === at.row &&
       held.column === at.column
         ? (held.via ?? held)
-        : at;
+        : askedOf(node)
+    );
     if (event.key === "Escape") choosing.leave();
     else if (event.key === "Enter" || event.key === " ") choosing.choose(here, "key");
     else {
@@ -459,12 +491,12 @@ export function tableView(table, choosing, budget) {
       // Up and down lead out of the cell that stands after a row's last column.
       const down = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
       const next =
-        here.column > table.columns && down
+        here.added === undefined && here.column > table.columns && down
           ? covering(rows, here.row + down, table.columns) && {
               row: here.row + down,
               column: table.columns,
             }
-          : move(rows, here, key, whole);
+          : stepped(rows, drawnAdded(), here, key, whole);
       if (!next) return;
       choosing.choose(next, "key");
     }

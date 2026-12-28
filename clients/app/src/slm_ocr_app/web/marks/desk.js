@@ -48,6 +48,7 @@
  * @property {() => void} addRow
  * @property {() => void} right Right as read.
  * @property {() => void} undo
+ * @property {() => void} redo
  * @property {() => void} takeOut
  * @property {() => void} putBack
  * @property {() => void} save

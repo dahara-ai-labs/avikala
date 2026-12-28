@@ -315,6 +315,8 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 - The file says how things stand, and is no history. A cell corrected twice has one entry. An added row is changed by giving its entry another `now`, and removed by leaving the entry out; it has no `read`, as nothing was read there. Undo and redo are the browser's, and end with the session.
 - The server answers the `PUT` with the new `revision`, and from 14.9 on with the findings of the checks that ran again on the corrected figures. The findings of the result as read are kept as they were.
 - `revision` is the one the browser last saw; the server refuses an older one, so that a second tab cannot overwrite a newer file unseen.
+- `sends`, absent in a file never saved, holds the IDs of the last saves (at most 32), which the browser adds to and the server keeps as it is: where an answer is lost, the browser asks for the file and knows by it whether its save was written, and so what another window saved since.
+- A save of a document that is deleted while it is under way is refused, and nothing is made anew for it.
 - A call about corrections that is refused answers `error`, why in words, and with a 409 `current`, the file as it is kept, where there is one to give. A save that is answered with a refusal left the file as it was.
 
 **The server's state**, `GET /api/state`: `version`; `limits` (`document_bytes`, `pages`, `result_bytes`); `engine` (`state`: `ready`, `not_answering` or `none`; `host`; `on_this_computer`; `command`, what starts one).

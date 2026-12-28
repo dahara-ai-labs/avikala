@@ -10,6 +10,7 @@ import {
   openCounts,
 } from "../../src/slm_ocr_app/web/corrections/dealt.js";
 import {
+  announcement,
   kindOf,
   places,
   wordOf,
@@ -34,10 +35,32 @@ test("a finding that was answered says so, and the others are as they were", () 
     told.map((one) => one.state),
     ["changed", "looked_at", undefined],
   );
-  assert.equal(told[2], found[2]);
+  // Another row of the changed table: open still, and what it says is from
+  // before the change.
+  assert.deepEqual(told[2], { ...found[2], since: true });
+  assert.match(
+    announcement({ ...told[2], reason: "A total." }, "page 1", undefined),
+    /Worked out before your change/,
+  );
+  const elsewhere = { id: "d", kind: "doubtful", element: "y" };
+  assert.equal(dealt([elsewhere], [changed])[0], elsewhere);
   assert.equal(found[0].state, undefined, "what was read is left as it was");
   // Where nothing was done, nothing is made anew.
   assert.equal(dealt(found, []), found);
+});
+
+test("said to be right after part of it was changed, a mark is not left as read", () => {
+  const both = { ...found[0], rows: [2, 3] };
+  const said = { finding: both.id, looked_at: true, at: AT };
+  const [one] = dealt([both], [changed, said]);
+
+  assert.equal(one.state, "changed");
+  assert.equal(one.rest, true);
+  assert.equal(wordOf(one), "Changed by you");
+  assert.match(
+    announcement({ ...one, reason: "A total." }, "page 1", undefined),
+    /said the rest is right as read/,
+  );
 });
 
 test("an answered mark has its own meaning and word, and is stepped through", () => {
