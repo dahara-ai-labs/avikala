@@ -280,7 +280,7 @@
   --knock: var(--field);
   --line: color-mix(in srgb, var(--on-field) 45%, var(--field));
   --line-strong: var(--on-field);
-  --hover: color-mix(in srgb, var(--on-field) 16%, var(--field));
+  --hover: color-mix(in srgb, var(--on-field) 9%, var(--field));
   --kind: var(--on-field);
   /* A filled button under the pointer keeps its words readable. */
   --pressed: 92%;
