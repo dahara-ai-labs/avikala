@@ -719,8 +719,8 @@ and not for commercial use:
 
 The app (clients/app/) ships two typefaces, unmodified, in the latin and
 latin-ext files of the npm packages named here, each with its licence beside it,
-the SIL Open Font License, Version 1.1 (https://openfontlicense.org). Its
-clickable design uses the same files. A test compares each with its package.
+the SIL Open Font License, Version 1.1 (https://openfontlicense.org). A test
+compares each with its package.
 
 Redaction, in its regular cut and the cuts 35, 50 and 70:
 
