@@ -64,6 +64,7 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
 10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
 11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere.
+12. **A figure shows its picture** (asked for by the owner on 2026-12-28). A chart, a photograph, a drawing or a seal stands in the text where it is read, cut from the page's picture by its box, at about its size on the page, so that a logo stays small. Under it the app says what was not read: what it shows, or all but its lettering, which follows as text; and its caption follows as the reading order has it. It keeps its room before the picture is there, and is never inverted.
 
 ## Words
 

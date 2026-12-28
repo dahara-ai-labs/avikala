@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from io import BytesIO
 from pathlib import Path
 from typing import IO, cast
@@ -20,7 +20,9 @@ from markdown_it import MarkdownIt
 from PIL import Image, ImageDraw, ImageFont
 
 from engine_server_support import Answer, Asked, engine_server, reads
+from local_engine_support import file_server, stand_in_installed
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
+from slm_ocr.local.engine import Local
 from slm_ocr.pipeline import cli, figure_files, layout_onnx, recognition
 from slm_ocr.pipeline.documents import Document, UnreadableDocumentError
 from slm_ocr.pipeline.figure_files import (
@@ -741,6 +743,13 @@ async def test_each_figure_of_a_made_page_has_its_file_caption_page_and_box(
 
 
 def figures_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``box_found``, with no setting taken from the environment."""
+    box_found(monkeypatch)
+    for name in cli.VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+
+
+def box_found(monkeypatch: pytest.MonkeyPatch) -> None:
     """Layout detection that finds ``BOX`` as a picture, and words under it."""
     regions = [
         Region(label="image", box=(20, 40, 100, 120), score=0.9, order=0),
@@ -751,8 +760,6 @@ def figures_found(monkeypatch: pytest.MonkeyPatch) -> None:
         return StandInLayout({1: regions})
 
     monkeypatch.setattr(layout_onnx, "OnnxLayoutDetector", stand_in)
-    for name in cli.VARIABLES:
-        monkeypatch.delenv(name, raising=False)
 
 
 def words(number: int, asked: Asked) -> Answer:
@@ -987,8 +994,8 @@ def test_parse_has_written_the_result_and_the_text_before_it_saves_a_picture(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "save_figures", stopped)
-    with engine_server(words) as engine, pytest.raises(KeyboardInterrupt):
-        parse(
+    with engine_server(words) as engine:
+        code = parse(
             engine.base_url,
             "--output",
             tmp_path / "result.json",
@@ -999,6 +1006,7 @@ def test_parse_has_written_the_result_and_the_text_before_it_saves_a_picture(
             document,
         )
 
+    assert code == 130
     result_ = Result.model_validate_json(found["result.json"])
     assert found["result.md"] == result_.markdown
 
@@ -1357,3 +1365,99 @@ def test_parse_can_put_both_the_result_and_the_text_nowhere(
         )
 
     assert code == 0
+
+
+# With the local engine, here a stand-in ``llama-server``
+
+
+@pytest.fixture
+def local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Local]:
+    for name in cli.VARIABLES:
+        if name != "SLM_OCR_MODELS_DIR":
+            monkeypatch.delenv(name, raising=False)
+    cache = tmp_path / "cache"
+    with file_server() as served:
+        yield Local(pins=stand_in_installed(served, cache), cache=cache)
+
+
+def parse_locally(local: Local, *arguments: object) -> int:
+    try:
+        code = cli.main(["parse", *map(str, arguments)], local=local)
+    except SystemExit as stopped:
+        code = stopped.code
+    assert isinstance(code, int)
+    return code
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no local engine for Windows")
+def test_parse_with_the_local_engine_saves_and_links_the_pictures(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    layout_weights: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    box_found(monkeypatch)
+
+    code = parse_locally(
+        local,
+        "--markdown",
+        tmp_path / "result.md",
+        "--figures",
+        tmp_path / "figures",
+        document,
+    )
+
+    assert code == 0, capsys.readouterr().err
+    assert files_of(tmp_path / "figures") == [MANIFEST, "p1-1.png"]
+    assert "](figures/p1-1.png)\n" in (tmp_path / "result.md").read_text("utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no local engine for Windows")
+def test_parse_with_the_local_engine_exits_3_when_a_picture_is_not_saved(
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    layout_weights: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    box_found(monkeypatch)
+    monkeypatch.setattr(figure_files, "MAX_FIGURES_PER_PAGE", 0)
+
+    code = parse_locally(local, "--figures", tmp_path / "figures", document)
+
+    captured = capsys.readouterr()
+    assert code == 3, captured.err
+    assert "the picture of element p1-1 was not saved" in captured.err
+    assert Result.model_validate_json(captured.out).elements
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no local engine for Windows")
+@pytest.mark.parametrize(
+    ("arguments", "code", "said"),
+    [
+        (("--output", "x", "--markdown", "x"), 2, "name the same file"),
+        (("--figures", "out", "--markdown", "out/figures.json"), 2, "--markdown: "),
+        (("--figures", "document.png"), 1, "is not a folder"),
+        (("--figures", "out", "--shape", "single-stage"), 2, "detects no layout"),
+    ],
+)
+def test_parse_with_the_local_engine_checks_the_places_before_it_starts_one(
+    arguments: tuple[str, ...],
+    code: int,
+    said: str,
+    local: Local,
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    assert parse_locally(local, *arguments, document) == code
+
+    err = capsys.readouterr().err
+    assert said in err
+    assert "starting the local engine" not in err
