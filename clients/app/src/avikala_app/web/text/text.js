@@ -193,14 +193,16 @@ function markNames(marks, { open, current }) {
  */
 export function tableMarks(marks, block) {
   /** @type {import("../table/table.js").Marked} */
-  const found = { cells: [], rows: [] };
+  const found = { cells: [], rows: [], columns: [] };
   for (const { finding, target } of marks) {
     if (target.block !== block) continue;
     // Of a mark that was answered by a change, the cells that were changed say so
     // themselves, and no other of its cells was.
     if (kindOf(finding) === "corrected") continue;
-    if (target.level !== "cell" && target.level !== "row") continue;
     const kind = kindOf(finding);
+    if (finding.missing_after !== undefined)
+      found.columns.push({ after: finding.missing_after, kind });
+    if (target.level !== "cell" && target.level !== "row") continue;
     const rows = finding.rows ?? [];
     for (const row of rows.length ? rows : [/** @type {number} */ (target.row)]) {
       if (target.level === "cell") {

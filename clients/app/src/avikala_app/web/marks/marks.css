@@ -254,6 +254,30 @@ kbd {
     border-top: 2px dashed var(--kind);
   }
 
+  /* A column may be missing here: a gap between two columns, ruled as a doubtful
+     place is, and no column that was read is coloured. */
+  [data-gap] {
+    --gap: var(--doubtful);
+  }
+
+  [data-gap="does_not_add_up"] {
+    --gap: var(--sums);
+  }
+
+  [data-gap="settled"] {
+    --gap: var(--ink);
+  }
+
+  .gap-before {
+    border-inline-start: 2px dashed var(--gap);
+    padding-inline-start: 16px;
+  }
+
+  .gap-after {
+    border-inline-end: 2px dashed var(--gap);
+    padding-inline-end: 16px;
+  }
+
   .current[data-kind] {
     box-shadow:
       inset 0 0 0 2px var(--panel),

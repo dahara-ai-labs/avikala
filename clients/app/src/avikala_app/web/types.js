@@ -142,6 +142,8 @@
  * @property {string} [found]
  * @property {string} [expected]
  * @property {true} [missing_above] A row may be missing above the first of `rows`.
+ * @property {number} [missing_after] A column of the table may be missing after this
+ *   one, 0 before the first.
  *
  * @typedef {object} PageShape `GET /api/documents/{id}/pages/{n}`.
  * @property {number} number

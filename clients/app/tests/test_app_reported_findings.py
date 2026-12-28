@@ -1,0 +1,332 @@
+"""Findings and checks that come with a result (``findings`` and ``checks`` of
+``result.v1`` 1.1.0), beside those the app makes: one place reads them, and the
+same finding is shown once, the result's own."""
+
+import json
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from avikala.result import Result
+from avikala_app import findings
+from avikala_app.shapes import Document, Page
+from findings_support import (
+    change,
+    corrected,
+    looked_at,
+    opened_document,
+    opened_page,
+    put,
+)
+from opened_support import element, files, plain_pages
+from webapp_support import Running, running
+
+_LOST = "This table may have lost a column in reading: compare it with the page."
+
+# Three columns as read, and a total that is wrong by one.
+_TABLE = (
+    "<table><tr><td>Item</td><td>Budget</td><td>Actual</td></tr>"
+    "<tr><td>Pens</td><td>10.00</td><td>12.00</td></tr>"
+    "<tr><td>Ink</td><td>5.00</td><td>6.00</td></tr>"
+    "<tr><td>Total</td><td>15.00</td><td>19.00</td></tr></table>"
+)
+
+
+def _elements() -> list[dict[str, Any]]:
+    return [
+        element(1, type="table", id="t1", text=_TABLE, text_format="html"),
+        element(2, id="words", text="Paid in full."),
+    ]
+
+
+def _lost(**more: Any) -> dict[str, Any]:
+    return {
+        "check": "lost_column",
+        "rule": "one_column_more",
+        "kind": "doubtful",
+        "page": 1,
+        "element": "t1",
+        "reason": _LOST,
+        **more,
+    }
+
+
+def _done(identifier: str = "lost_column") -> dict[str, Any]:
+    return {"id": identifier, "state": "done"}
+
+
+def _opened(
+    folder: Path,
+    said: Sequence[Any] = (),
+    checked: Sequence[Any] = (),
+    **running_with: Any,
+) -> tuple[Path, Path]:
+    document, result = files(folder, plain_pages(1), _elements())
+    made = json.loads(result.read_bytes())
+    made |= {"schema_version": "1.1.0", "findings": [*said], "checks": [*checked]}
+    result.write_text(json.dumps(made))
+    return document, result
+
+
+def _shown(
+    folder: Path, said: Sequence[Any] = (), checked: Sequence[Any] = ()
+) -> tuple[Document, Page]:
+    with running(opened=_opened(folder, said, checked)) as app:
+        return opened_document(app), opened_page(app)
+
+
+def _by_check(page: Page, check: str) -> list[dict[str, Any]]:
+    return [
+        found.model_dump(exclude_none=True, exclude={"id", "check"})
+        for found in page.findings
+        if found.check == check
+    ]
+
+
+def _checks(document: Document) -> dict[str, tuple[str, str | None]]:
+    return {one.id: (one.state, one.why) for one in document.checks}
+
+
+def test_the_one_reader_of_a_result_s_lists() -> None:
+    said = {
+        "findings": [_lost(table=1, missing_after=2, rows=[2], columns=[3])],
+        "checks": [_done(), {"id": "other", "state": "could_not_run", "why": "No."}],
+    }
+
+    read = findings.reported(json.dumps({"markdown": "x", **said}).encode())
+
+    (found,) = read.findings
+    assert (found.check, found.rule, found.kind, found.table) == (
+        "lost_column",
+        "one_column_more",
+        "doubtful",
+        1,
+    )
+    assert (found.missing_after, found.rows, found.columns) == (2, (2,), (3,))
+    assert [(one.id, one.state, one.why) for one in read.checks] == [
+        ("lost_column", "done", None),
+        ("other", "could_not_run", "No."),
+    ]
+    assert read.unread == 0
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"schema_version": "1.0.0", "markdown": ""},
+        {"markdown": 'a "findings" of my own', "findings": [], "checks": []},
+    ],
+    ids=["1.0.0", "none found"],
+)
+def test_a_result_without_the_lists_says_nothing(result: dict[str, Any]) -> None:
+    read = findings.reported(json.dumps(result).encode())
+
+    assert (list(read.findings), list(read.checks), read.unread) == ([], [], 0)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {**_lost(), "kind": "sure"},
+        {**_lost(), "page": 0},
+        {**_lost(), "reason": ""},
+        {**_lost(), "rows": [0]},
+        {**_lost(), "missing_after": -1},
+        {**_lost(), "page": True},
+        "a finding",
+    ],
+)
+def test_what_cannot_be_read_is_counted_and_the_rest_is_read(broken: Any) -> None:
+    said = {"findings": [broken, _lost()], "checks": [_done(), {"id": "x"}]}
+
+    read = findings.reported(json.dumps(said).encode())
+
+    assert [found.check for found in read.findings] == ["lost_column"]
+    assert [one.id for one in read.checks] == ["lost_column"]
+    assert read.unread == 2
+
+
+def test_a_lost_column_of_the_result_is_a_mark_on_its_table(tmp_path: Path) -> None:
+    document, page = _shown(tmp_path, [_lost(missing_after=2)], [_done()])
+
+    assert _by_check(page, "lost_column") == [
+        {
+            "kind": "doubtful",
+            "page": 1,
+            "element": "t1",
+            "block": 1,
+            "missing_after": 2,
+            "reason": _LOST,
+        }
+    ]
+    # Beside the app's own: the total is wrong too.
+    assert len(_by_check(page, "tables")) == 1
+    assert document.findings.doubtful == 1
+    assert _checks(document)["lost_column"] == ("done", None)
+    names = {one.id: one.name for one in document.checks}
+    assert names["lost_column"] == "Whether a table may have lost a column"
+
+
+def test_a_check_that_the_result_says_could_not_run_is_shown_so(
+    tmp_path: Path,
+) -> None:
+    why = "It found more than 1000 and lists the first 1000."
+    checked = [{"id": "lost_column", "state": "could_not_run", "why": why}]
+
+    document, _ = _shown(tmp_path, [], checked)
+
+    assert _checks(document)["lost_column"] == ("could_not_run", why)
+
+
+def test_no_check_is_claimed_that_neither_ran_here_nor_is_in_the_result(
+    tmp_path: Path,
+) -> None:
+    document, _ = _shown(tmp_path)
+
+    assert sorted(_checks(document)) == ["reading", "tables"]
+
+
+def test_a_check_the_app_does_not_know_is_shown_with_its_reason(
+    tmp_path: Path,
+) -> None:
+    other = _lost(check="seen_twice", rule="r", element="words", reason="Twice.")
+
+    document, page = _shown(tmp_path, [other], [_done("seen_twice")])
+
+    assert _by_check(page, "seen_twice") == [
+        {"kind": "doubtful", "page": 1, "element": "words", "reason": "Twice."}
+    ]
+    assert {one.id: one.name for one in document.checks}["seen_twice"] == ("Seen twice")
+
+
+@pytest.mark.parametrize(
+    ("said", "placed"),
+    [
+        ({"missing_after": 0}, {"block": 1, "missing_after": 0}),
+        ({"missing_after": 3}, {"block": 1, "missing_after": 3}),
+        ({"missing_after": 4}, {"block": 1}),
+        ({"table": 1}, {"block": 1}),
+        ({"table": 2, "missing_after": 1}, {}),
+        ({"element": "nowhere", "missing_after": 1}, {}),
+    ],
+    ids=["first", "last", "past the end", "table one", "no such table", "no part"],
+)
+def test_a_finding_is_held_to_a_place_that_is_there(
+    tmp_path: Path, said: dict[str, Any], placed: dict[str, Any]
+) -> None:
+    _, page = _shown(tmp_path, [_lost(**said)])
+
+    (found,) = _by_check(page, "lost_column")
+
+    where = {key: found[key] for key in ("block", "missing_after") if key in found}
+    assert where == placed
+
+
+def test_a_finding_of_a_page_the_document_does_not_have_is_said(
+    tmp_path: Path,
+) -> None:
+    document, page = _shown(tmp_path, [_lost(page=7)], [_done()])
+
+    assert _by_check(page, "lost_column") == []
+    state, why = _checks(document)["lost_column"]
+    assert state == "could_not_run"
+    assert why == "It named a page that the document does not have."
+
+
+def test_what_of_the_result_cannot_be_read_is_said(tmp_path: Path) -> None:
+    document, _ = _shown(tmp_path, ["?", _lost()], [_done()])
+
+    assert _checks(document)["result"] == (
+        "could_not_run",
+        "1 entry of what it says was checked could not be read.",
+    )
+
+
+def _twice(subject: findings.Subject) -> findings.Answer:
+    """A check of the app's that says the same as the result does, and one thing
+    that the result does not."""
+    return findings.Answer(
+        [
+            findings.Found(
+                kind="doubtful",
+                rule="one",
+                reason=f"The app's, row {row}.",
+                page=1,
+                element="t1",
+                block=1,
+                rows=(row,),
+            )
+            for row in (2, 3)
+        ]
+    )
+
+
+def test_the_same_finding_is_shown_once_and_as_the_result_says(
+    tmp_path: Path,
+) -> None:
+    checks = findings.Checks()
+    checks.register(_twice, identifier="both", name="Both", here=True)
+    said = _lost(check="both", rule="one", table=1, rows=[2], reason="The result's.")
+    again = {**said, "reason": "Said twice."}
+
+    with running(
+        opened=_opened(tmp_path, [said, again], [_done("both")]), checks=checks
+    ) as app:
+        page = opened_page(app)
+
+    assert [found.reason for found in page.findings] == [
+        "The result's.",
+        "The app's, row 3.",
+    ]
+
+
+def test_it_stays_until_it_is_answered(tmp_path: Path) -> None:
+    opened = _opened(tmp_path, [_lost()], [_done()])
+    with running(opened=opened) as app:
+        (mark,) = [f for f in opened_page(app).findings if f.check == "lost_column"]
+        status, _ = put(app, corrected(app, looked_at(mark.id)))
+        assert status == 200
+        assert _listed(app)["corrected"] == {"changed": 0, "left": 1}
+
+        # A figure changed after it is not a change of the column.
+        entry = change("t1", "5.00", "5.50", row=3, column=2)
+        status, _ = put(app, corrected(app, looked_at(mark.id), entry))
+        assert status == 200
+
+        assert _listed(app)["corrected"] == {"changed": 1, "left": 1}
+        assert mark.id in {f.id for f in opened_page(app).findings}
+
+
+def _listed(app: Running) -> Any:
+    until = time.monotonic() + 30
+    while True:
+        answer = json.loads(app.call("/api/documents").body)
+        for one in answer["documents"]:
+            if one["id"] == "opened":
+                return one
+        assert time.monotonic() < until
+
+
+@pytest.mark.skipif(
+    "findings" not in Result.model_fields,
+    reason="result.v1 has no findings yet: this holds the reader to it when it does",
+)
+def test_the_reader_is_held_to_the_contract() -> None:
+    schema = json.loads(
+        (Path(__file__).parents[3] / "contracts/result.v1.schema.json").read_bytes()
+    )
+    defined = schema["$defs"]
+    finding, check = defined["Finding"], defined["Check"]
+
+    assert set(findings.ReportedFinding.model_fields) == set(finding["properties"])
+    assert set(findings.ReportedCheck.model_fields) == set(check["properties"])
+    every = _lost(
+        table=1, rows=[1], columns=[1], missing_after=0, found="a", expected="b"
+    )
+    said = {"findings": [every], "checks": [_done()]}
+    assert set(every) == set(finding["properties"])
+    read = findings.reported(json.dumps(said).encode())
+    assert (len(read.findings), len(read.checks), read.unread) == (1, 1, 0)

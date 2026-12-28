@@ -67,6 +67,8 @@ import {
  * @property {{ row: number, kind: ShownKind, gap: boolean }[]} rows Those named
  *   by a mark, whether it names their cells or not; `gap` where a row may be
  *   missing above.
+ * @property {{ after: number, kind: ShownKind }[]} columns Where a column may be
+ *   missing: after the one named, 0 before the first.
  */
 
 /** The more pressing of two meanings. @param {ShownKind | undefined} held
@@ -236,6 +238,18 @@ export function tableView(table, choosing, budget) {
         shown.has(before),
     ).length;
 
+  /** On which side of a place a column may be missing, if on either.
+   * @param {Place} place */
+  const gapAt = (place) => {
+    for (const { after, kind } of choosing.marks?.columns ?? []) {
+      if (place.column === after + 1) return { side: "before", kind };
+      const last = place.column + place.columnSpan - 1;
+      if (after >= table.columns && last === table.columns)
+        return { side: "after", kind };
+    }
+    return undefined;
+  };
+
   /** @param {Place} place */
   const classes = (place) =>
     [
@@ -256,6 +270,7 @@ export function tableView(table, choosing, budget) {
       // Such as a date: broken over two lines, it is slow to read.
       place.column === 1 && place.text.length <= SHORT ? "short" : "",
       place === current ? "current" : "",
+      gapAt(place) ? `gap-${gapAt(place)?.side}` : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -276,6 +291,12 @@ export function tableView(table, choosing, budget) {
     const marked = marks.cells.get(place);
     const kind = typing || change ? "corrected" : marked;
     const row = marks.signed.has(place);
+    const gap = gapAt(place);
+    // Said once, at the top of the two columns it stands between.
+    const missing =
+      gap && place.row === rows[0]?.number
+        ? html`<span class="away">A column may be missing ${gap.side} this one. </span>`
+        : nothing;
     const inner =
       typing && editing
         ? field(
@@ -286,6 +307,7 @@ export function tableView(table, choosing, budget) {
         : change
           ? changed(change.read, change.now)
           : [
+              missing,
               marked ? said(marked) : nothing,
               !marked && row
                 ? said(/** @type {ShownKind} */ (marks.lines.get(place.row)))
@@ -300,12 +322,12 @@ export function tableView(table, choosing, budget) {
           abbr=${short}
           rowspan=${rowspan} colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
-          data-from=${place.start ?? nothing}
+          data-from=${place.start ?? nothing} data-gap=${gap?.kind ?? nothing}
           data-kind=${kind ?? nothing}>${inner}</th>`
       : html`<td class=${classes(place)} dir="auto" rowspan=${rowspan}
           colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
-          data-from=${place.start ?? nothing}
+          data-from=${place.start ?? nothing} data-gap=${gap?.kind ?? nothing}
           data-kind=${kind ?? nothing}>${inner}</td>`;
   };
 

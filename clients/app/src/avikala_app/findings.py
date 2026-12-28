@@ -8,6 +8,12 @@ found, and, if it could not run or did not look at all it should, why in words.
 place that is there and counts them, so that a check knows nothing of the
 interface.
 
+**Findings that come with a result** (in lists ``findings`` and ``checks``, which
+``result.v1`` 1.1.0 is to add) are read by ``reported`` and nowhere else, held to their
+places as the app's own are, and listed with them. Where both say the same, the
+result's is shown. Such a finding can have needed the picture, so it is never
+worked out again: it stands until a person answers it.
+
 **Where checks run.** Each in a process of its own, ended once it has answered,
 with a time limit: the same kind of process that opens a document
 (``processes``). ``python -m avikala_app.findings`` reads the result, runs the
@@ -30,9 +36,9 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any, overload
+from typing import Annotated, Any, Literal, overload
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from avikala.pipeline.table_check import (
     Answer as TotalAnswer,
@@ -125,6 +131,9 @@ class Found:
     expected: str | None = None
     missing_above: bool = False
     """A row may be missing above the first of ``rows``."""
+    missing_after: int | None = None
+    """A column may be missing after this one, 0 before the first; ``None``
+    where the place is not known."""
 
 
 @dataclass(frozen=True)
@@ -280,6 +289,213 @@ class Marked:
         for finding in self.findings:
             counts[finding.kind] = counts.get(finding.kind, 0) + 1
         return Counts.model_validate(counts)
+
+
+# --- What a result says was checked ---
+
+_Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$")]
+_Numbers = Annotated[
+    tuple[Annotated[int, Field(ge=1)], ...], Field(strict=False, min_length=1)
+]
+
+
+class _Said(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
+
+
+class ReportedFinding(_Said):
+    """A finding as a result has it."""
+
+    check: _Word
+    rule: _Word
+    kind: FindingKind
+    page: Annotated[int, Field(ge=1)]
+    element: Annotated[str, Field(min_length=1)] | None = None
+    table: Annotated[int, Field(ge=1)] | None = None
+    """Which table of the element, counted from 1."""
+    rows: _Numbers | None = None
+    columns: _Numbers | None = None
+    missing_after: Annotated[int, Field(ge=0)] | None = None
+    found: str | None = None
+    expected: str | None = None
+    reason: Annotated[str, Field(min_length=1)]
+
+
+class ReportedCheck(_Said):
+    """A check that a result says ran, or was to."""
+
+    id: _Word
+    state: Literal["done", "could_not_run"]
+    why: Annotated[str, Field(min_length=1)] | None = None
+
+
+class _Lists(_Said):
+    findings: list[Any] = Field(default_factory=list[Any])
+    checks: list[Any] = Field(default_factory=list[Any])
+
+
+@dataclass(frozen=True)
+class Reported:
+    """What a result says its own checks found."""
+
+    findings: Sequence[ReportedFinding] = ()
+    checks: Sequence[ReportedCheck] = ()
+    unread: int = 0
+    """How many of its entries cannot be read."""
+
+
+def _each[Entry: _Said](kind: type[Entry], entries: Sequence[Any]) -> list[Entry]:
+    read: list[Entry] = []
+    for entry in entries:
+        try:
+            read.append(kind.model_validate(entry))
+        except ValidationError:
+            continue
+    return read
+
+
+def reported(data: bytes) -> Reported:
+    """The findings and checks of the result ``data``; none for one without
+    those lists. The one place they are read. An entry that cannot be read is
+    counted, and the others stand."""
+    # Most results have neither, and are not gone through again.
+    if b'"findings"' not in data and b'"checks"' not in data:
+        return Reported()
+    try:
+        lists = _Lists.model_validate_json(data)
+    except ValidationError:
+        return Reported(unread=1)
+    found = _each(ReportedFinding, lists.findings)
+    checked = _each(ReportedCheck, lists.checks)
+    unread = len(lists.findings) - len(found) + len(lists.checks) - len(checked)
+    return Reported(found, checked, unread)
+
+
+def _reported_in(result: Path, sha256: str, size: int) -> Reported:
+    """``reported`` of the file, where it is still the one that is shown; that it
+    is not is said by the checks that run apart."""
+    try:
+        with result.open("rb") as file:
+            data = file.read(size + 1)
+    except OSError:
+        return Reported()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return Reported()
+    with uncollected():
+        return reported(data)
+
+
+# What a check of a result is called, in words; another is called by its ID.
+_NAMES = {"lost_column": "Whether a table may have lost a column"}
+_UNREAD_ID = "result"
+
+
+def _named(identifier: str) -> str:
+    return (
+        _NAMES.get(identifier)
+        or " ".join(re.split("[_-]+", identifier)).strip(" ").capitalize()
+    )
+
+
+def _block_of(element: Element | None, said: ReportedFinding) -> int | None:
+    """The block, from 1, that a result's finding is on: the table that it names
+    among those the element shows, or the only one."""
+    if element is None:
+        return None
+    tables = [
+        number
+        for number, block in enumerate(element.blocks, 1)
+        if block.kind in ("table", "source")
+    ]
+    if said.table is None:
+        return tables[0] if len(tables) == 1 else None
+    return tables[said.table - 1] if said.table <= len(tables) else None
+
+
+def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
+    """What makes two findings one: the same check, rule and place."""
+    return (
+        check,
+        found.rule,
+        found.page,
+        found.element,
+        found.block,
+        found.rows,
+        found.columns,
+        found.missing_after,
+    )
+
+
+def _of_result(
+    said: Reported, pages: Sequence[Page]
+) -> tuple[list[tuple[str, Found]], set[str]]:
+    """The findings of a result, each with its check and held to a place as the
+    app's own are, one for each thing found; and the checks that named a page
+    the document does not have."""
+    listed = said.findings[:MAX_FINDINGS]
+    named = {one.page for one in listed if one.page <= len(pages)}
+    elements = {
+        (number, element.id): element
+        for number in named
+        for element in pages[number - 1].elements
+    }
+    made: dict[tuple[object, ...], tuple[str, Found]] = {}
+    elsewhere: set[str] = set()
+    for one in listed:
+        element = elements.get((one.page, one.element or ""))
+        found = Found(
+            kind=one.kind,
+            rule=one.rule,
+            reason=one.reason,
+            page=one.page,
+            element=one.element,
+            block=_block_of(element, one),
+            rows=one.rows or (),
+            columns=one.columns or (),
+            found=one.found,
+            expected=one.expected,
+            missing_after=one.missing_after,
+        )
+        placed = _placed(found, len(pages), elements)
+        if placed is None:
+            elsewhere.add(one.check)
+            continue
+        made.setdefault(_at_the_same(one.check, placed), (one.check, placed))
+    return list(made.values()), elsewhere
+
+
+def _with_result(
+    states: dict[str, CheckShape], said: Reported, elsewhere: set[str]
+) -> list[CheckShape]:
+    """The app's checks with those of the result: what either could not look at
+    is not said to have been looked at."""
+
+    def could_not(identifier: str, why: str) -> None:
+        held = states.get(identifier)
+        name = held.name if held else _named(identifier)
+        states[identifier] = CheckShape(
+            id=identifier, name=name, state="could_not_run", why=why
+        )
+
+    for one in said.checks:
+        if one.state == "could_not_run":
+            could_not(one.id, one.why or "The result does not say why.")
+        elif one.id not in states:
+            states[one.id] = CheckShape(id=one.id, name=_named(one.id), state="done")
+    for identifier in sorted(elsewhere):
+        could_not(identifier, "It named a page that the document does not have.")
+    if len(said.findings) > MAX_FINDINGS:
+        could_not(
+            _UNREAD_ID,
+            f"It holds more than {MAX_FINDINGS:,} findings, and only the first "
+            f"{MAX_FINDINGS:,} are listed.",
+        )
+    if said.unread:
+        entries = "1 entry" if said.unread == 1 else f"{said.unread} entries"
+        could_not(
+            _UNREAD_ID, f"{entries} of what it says was checked could not be read."
+        )
+    return list(states.values())
 
 
 # --- The checks ---
@@ -592,6 +808,9 @@ def _identity(check: str, found: Found) -> str:
         found.found,
         found.expected,
     ]
+    # Only where there is one, so that the other findings keep their IDs.
+    if found.missing_after is not None:
+        same.append(found.missing_after)
     digest = hashlib.sha256(json.dumps(same).encode()).hexdigest()
     return f"{check}-{digest[:16]}"
 
@@ -611,6 +830,7 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
         found=found.found,
         expected=found.expected,
         missing_above=True if found.missing_above and found.rows else None,
+        missing_after=found.missing_after,
     )
 
 
@@ -628,6 +848,7 @@ def _placed(
         "columns": (),
         "rows_added": (),
         "missing_above": False,
+        "missing_after": None,
     }
     if element is None:
         return replace(found, element=None, block=None, **nowhere)
@@ -642,6 +863,8 @@ def _placed(
         or any(not 1 <= column <= shown.table.columns for column in found.columns)
     ):
         return replace(found, **nowhere)
+    if found.missing_after is not None and found.missing_after > shown.table.columns:
+        return replace(found, rows_added=(), missing_after=None)
     return replace(found, rows_added=())
 
 
@@ -729,6 +952,7 @@ class Checker:
         are at work, so that a large result is not gone through twice over, one
         after the other."""
         shown = asyncio.ensure_future(pages)
+        said = await asyncio.to_thread(_reported_in, result, sha256, size)
         asked = {"result": str(result), "sha256": sha256, "size": size}
         apart = {
             check.id: await self._apart(check, asked)
@@ -736,36 +960,46 @@ class Checker:
             if not check.here
         }
         here = Subject(await shown)
-        order: dict[int, dict[str, int]] = {}
-        made: list[tuple[tuple[int, ...], str, Found]] = []
-        states: list[CheckShape] = []
+        theirs, elsewhere = _of_result(said, here.pages)
+        given = {_at_the_same(check, found) for check, found in theirs}
+        all_found: list[tuple[int, str, Found]] = []
+        states: dict[str, CheckShape] = {}
         for at, check in enumerate(self._checks):
             answer = await self._here(check, here) if check.here else apart[check.id]
-            for found in answer.findings:
-                if found.page not in order:
-                    order[found.page] = {
-                        element.id: position
-                        for position, element in enumerate(
-                            here.pages[found.page - 1].elements
-                        )
-                    }
-                place = (
-                    found.page,
-                    order[found.page].get(found.element or "", -1),
-                    found.block or 0,
-                    min(found.rows, default=0),
-                    min(found.columns, default=0),
-                    at,
-                )
-                made.append((place, check.id, found))
-            states.append(
-                CheckShape(
-                    id=check.id,
-                    name=check.name,
-                    state="could_not_run" if answer.could_not_run else "done",
-                    why=answer.could_not_run,
-                )
+            all_found += (
+                (at, check.id, found)
+                for found in answer.findings
+                if _at_the_same(check.id, found) not in given
             )
+            states[check.id] = CheckShape(
+                id=check.id,
+                name=check.name,
+                state="could_not_run" if answer.could_not_run else "done",
+                why=answer.could_not_run,
+            )
+        at_of = {identifier: at for at, identifier in enumerate(states)}
+        all_found += (
+            (at_of.get(check, len(at_of)), check, found) for check, found in theirs
+        )
+        order: dict[int, dict[str, int]] = {}
+        made: list[tuple[tuple[int, ...], str, Found]] = []
+        for at, check_id, found in all_found:
+            if found.page not in order:
+                order[found.page] = {
+                    element.id: position
+                    for position, element in enumerate(
+                        here.pages[found.page - 1].elements
+                    )
+                }
+            place = (
+                found.page,
+                order[found.page].get(found.element or "", -1),
+                found.block or 0,
+                min(found.rows, default=0),
+                min(found.columns, default=0),
+                at,
+            )
+            made.append((place, check_id, found))
         findings: list[Finding] = []
         seen: dict[str, int] = {}
         for _, check_id, found in sorted(made, key=lambda one: one[0]):
@@ -774,7 +1008,7 @@ class Checker:
             if seen[identifier] > 1:  # The same thing found twice over.
                 identifier = f"{identifier}-{seen[identifier]}"
             findings.append(_finding(identifier, check_id, found))
-        return Marked(findings, states)
+        return Marked(findings, _with_result(states, said, elsewhere))
 
     async def _here(self, check: Check, subject: Subject) -> Answer:
         try:

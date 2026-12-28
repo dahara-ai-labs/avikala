@@ -364,6 +364,9 @@ class Finding(Shape):
     expected: str | None = None
     missing_above: Literal[True] | None = None
     """A row may be missing above the first of ``rows``."""
+    missing_after: Annotated[int, Field(ge=0)] | None = None
+    """A column of the table may be missing after this one, 0 before the
+    first."""
 
 
 class Page(Shape):
