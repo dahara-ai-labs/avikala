@@ -30,9 +30,11 @@
     unicode-bidi: isolate;
   }
 
-  .math {
+  .math,
+  .tex > .source {
     font: 0.92em var(--mono);
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   pre {
@@ -49,6 +51,21 @@
   pre.whole {
     font: inherit;
     max-width: 68ch;
+  }
+
+  .cut-note {
+    max-width: 62ch;
+    margin-top: 6px;
+    padding-left: 10px;
+    border-left: 3px solid var(--line-strong);
+    font-size: var(--text-s);
+    color: var(--ink-2);
+    white-space: normal;
+  }
+
+  .cut-mark {
+    font-size: var(--text-s);
+    color: var(--ink-2);
   }
 
   .why {
@@ -132,7 +149,13 @@
   cursor: default;
 
   /* The blocks of a part that holds several, such as a page read whole. */
-  & > * + * {
+  & > * + *,
+  & .block > * + * {
+    margin-top: 8px;
+  }
+
+  & > .block + .block,
+  & > .picture + .block {
     margin-top: 12px;
   }
 
@@ -191,6 +214,22 @@
 
   &.chosen[data-kind="failed"]:focus-visible {
     outline: 0;
+  }
+
+  /* A list item with no mark of its own is given one, beside its text. */
+  &.bulleted {
+    padding-left: 30px;
+
+    &::before {
+      content: "•" / "";
+      position: absolute;
+      left: 14px;
+      top: 6px;
+    }
+  }
+
+  &.figure + .part.caption {
+    margin-top: -4px;
   }
 }
 
