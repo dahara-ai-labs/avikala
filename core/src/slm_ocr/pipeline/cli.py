@@ -6,25 +6,29 @@ layout model's weights, and ``app`` opens the app of ``slm-ocr-app`` where that
 is installed (C309).
 
 With ``--figures`` it also saves each figure as a picture (``figure_files``),
-which the Markdown file then links.
+which the Markdown file then links. The result and the Markdown are written
+before the pictures, so that nothing that goes wrong with one costs the parse.
 
 ``parse`` is configured by flags and ``SLM_OCR_*`` variables, a flag winning
 over its variable, and a variable that is empty counting as not set (C30). Its
 exit codes are 0 for a result with no failed element, 3 for one with some, or
-one of which a picture could not be saved, 1 for
-a failed parse or a command that could not run, and 2 for a wrong command line
-or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
+one of which a picture, their list or the links to them could not be saved, 1
+for a failed parse or a command that could not run, and 2 for a wrong command
+line or variable. ``check`` exits with 0 if it found nothing, 3 with findings, 1 if
 it could not be made and 2 for a wrong command line. ``models fetch`` exits with
 0, 1 or 2.
 """
 
 import argparse
 import asyncio
+import contextlib
 import importlib
 import os
 import re
+import shutil
 import stat
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
@@ -34,12 +38,13 @@ from pydantic import ValidationError
 
 from slm_ocr.engine import EngineError, EngineTimeoutError
 from slm_ocr.pipeline import models
-from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES
+from slm_ocr.pipeline.documents import MAX_DOCUMENT_BYTES, DocumentError
 from slm_ocr.pipeline.figure_files import (
     FiguresError,
     FiguresListError,
     check_figures_directory,
     figure_links,
+    is_in_the_way,
     save_figures,
 )
 from slm_ocr.pipeline.markdown import to_markdown
@@ -204,7 +209,8 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         type=Path,
         metavar="DIR",
         help="also save each figure as a picture there, which the Markdown file "
-        "then links; a new folder, or one that holds no figures",
+        "then links; a new folder, or one that holds no figures. The exit status "
+        "is 3 if a picture or their list cannot be saved",
     )
     for setting in SETTINGS:
         parse.add_argument(
@@ -383,6 +389,15 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
                 "--figures: a single-stage pipeline detects no layout, and so no figure"
             )
         # Before the parse, which can take minutes.
+        for flag, path in (
+            ("--output", arguments.output),
+            ("--markdown", arguments.markdown),
+        ):
+            if path is not None and is_in_the_way(path, arguments.figures):
+                arguments.parser.error(
+                    f"{flag}: it is the folder of --figures, or a file that "
+                    "--figures writes"
+                )
         try:
             check_figures_directory(arguments.figures)
         except (FiguresError, OSError) as error:
@@ -419,24 +434,28 @@ def _write(
         _say(f"slm-ocr: {outcome.error.code}: {outcome.error.message}")
     if outcome.result is None:
         return True
-    markdown, complete = outcome.result.markdown, True
-    if arguments.figures is not None and isinstance(document, bytes):
-        links, complete = _save_figures(arguments, options, document, outcome.result)
-        # The result keeps its own Markdown; only the file links the pictures.
-        markdown = to_markdown(outcome.result.elements, links)
-    if arguments.markdown is not None:
-        arguments.markdown.write_bytes(markdown.encode())
-    written = outcome.result.model_dump_json(indent=2).encode() + b"\n"
+    result = outcome.result
+    written = result.model_dump_json(indent=2).encode() + b"\n"
+    if arguments.figures is None or not isinstance(document, bytes):
+        if arguments.markdown is not None:
+            arguments.markdown.write_bytes(result.markdown.encode())
+        _write_json(written, arguments.output)
+        return True
+    # The result and the text first, so that no picture can cost them. The folder
+    # before both, which may be in it; if it cannot be made, saving says why.
+    with contextlib.suppress(OSError):
+        arguments.figures.mkdir(parents=True, exist_ok=True)
     _write_json(written, arguments.output)
-    return complete
+    if arguments.markdown is not None:
+        arguments.markdown.write_bytes(result.markdown.encode())
+    return _save_figures(arguments, options, document, result)
 
 
 def _save_figures(
     arguments: argparse.Namespace, options: Options, document: bytes, result: Result
-) -> tuple[dict[str, str], bool]:
-    """Save the pictures, and give the links the Markdown file takes to them and
-    whether all were saved. What cannot be saved is said, and loses nothing else
-    of the parse."""
+) -> bool:
+    """Save the pictures, and put the links to them into the Markdown file.
+    Whether all of that was done; what was not is said."""
     complete = True
     try:
         figures = save_figures(
@@ -445,20 +464,58 @@ def _save_figures(
     except FiguresListError as error:
         _say(f"slm-ocr: {error}")
         figures, complete = error.figures, False
-    except (FiguresError, OSError) as error:
+    except (FiguresError, DocumentError, OSError) as error:
         _say(f"slm-ocr: the pictures were not saved: {error}")
-        return {}, False
+        return False
+    except (MemoryError, ValueError) as error:
+        # Its message could quote the document.
+        _say(f"slm-ocr: the pictures were not saved: {type(error).__name__}")
+        return False
     for one in figures.not_saved:
         _say(
             f"slm-ocr: the picture of element {one.element_id} was not saved: "
             f"{one.reason}"
         )
-    links = (
-        {}
-        if arguments.markdown is None
-        else figure_links(figures, arguments.figures, arguments.markdown)
+    complete = complete and not figures.not_saved
+    markdown = arguments.markdown
+    if markdown is None or not figures.figures:
+        return complete
+    no_links = "slm-ocr: the Markdown file has no links to the pictures"
+    if not _is_a_file(markdown):
+        _say(f"{no_links}: it is not a file")
+        return complete
+    try:
+        links = figure_links(figures, arguments.figures, markdown)
+        _replace(markdown, to_markdown(result.elements, links).encode())
+    except OSError as error:
+        _say(f"{no_links}: {error.strerror or 'an error'}")
+        return False
+    return complete
+
+
+def _is_a_file(path: Path) -> bool:
+    """Whether ``path`` is a file that can be written again: not a pipe or a
+    device, nor standard output by its name under ``/dev``."""
+    real = os.path.realpath(path)
+    named = (os.path.abspath(path), real)  # noqa: PTH100 - the name itself
+    return os.path.isfile(real) and not any(  # noqa: PTH113 - of the real path
+        name.startswith(("/dev/", "/proc/")) for name in named
     )
-    return links, complete and not figures.not_saved
+
+
+def _replace(path: Path, data: bytes) -> None:
+    """``data`` in the file at ``path``, which keeps what it held if ``data``
+    cannot be written whole."""
+    real = Path(os.path.realpath(path))
+    handle, name = tempfile.mkstemp(dir=real.parent, prefix=".slm-ocr-")
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        shutil.copymode(real, temporary)
+        temporary.replace(real)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _app(arguments: Sequence[str]) -> int:

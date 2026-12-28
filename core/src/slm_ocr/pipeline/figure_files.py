@@ -7,13 +7,15 @@ each file to its element, page, box and caption and says what was not saved.
 ``figure_links`` gives the links that ``to_markdown`` puts on the figures' lines.
 
 A file's name is made of the page's number and the element's position, and of
-nothing in the document. No file that is there is written over.
+nothing in the document. No file that is there is written over, and a file is
+written whole or not at all.
 """
 
 import math
 import os
 import re
 from collections.abc import Sequence
+from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 from urllib.parse import quote
@@ -37,9 +39,17 @@ MAX_FIGURE_PIXELS = 4_000_000
 """A figure with more is scaled down. An A4 page at 200 DPI has fewer."""
 
 MAX_FIGURES_PER_PAGE = 100
-"""So a document gives at most this many files for each page it may have."""
+"""A page's figures past this many have no picture."""
+
+MAX_FIGURES_PER_DOCUMENT = 2_000
+"""Nor do a document's past this many."""
+
+MAX_FIGURE_BYTES_PER_DOCUMENT = 1_000_000_000
+"""The most that the pictures of one document take together."""
 
 _FIGURE_FILE = re.compile(r"p[0-9]+-[0-9]+\.png")
+
+_NO_MEMORY = "there was not the memory for it"
 
 
 class _Model(BaseModel):
@@ -99,7 +109,10 @@ def check_figures_directory(directory: Path) -> None:
     """Raise ``FiguresError`` unless figures can be saved in ``directory``: a
     folder, there or yet to be made, that holds no figures. It writes nothing, so
     that a caller can ask before a long parse."""
-    there = next(path for path in (directory, *directory.parents) if path.exists())
+    # ``lexists``, so that a link that points at nothing is judged, and refused.
+    there = next(
+        path for path in (directory, *directory.parents) if os.path.lexists(path)
+    )
     if not there.is_dir():
         raise FiguresError(f"{there} is not a folder")
     if not os.access(there, os.W_OK):
@@ -112,6 +125,23 @@ def check_figures_directory(directory: Path) -> None:
             f"{directory} already holds figures: give an empty or new folder, or "
             f"remove {MANIFEST} and the p<page>-<position>.png files from it"
         )
+
+
+def is_in_the_way(path: Path, directory: Path) -> bool:
+    """Whether writing a file at ``path`` would write over what saving figures in
+    ``directory`` writes, or stand where the folder goes."""
+    # Letter case is ignored, as some file systems ignore it.
+    folder = os.path.realpath(directory).casefold()
+    real = os.path.realpath(path).casefold()
+    parent, name = os.path.split(real)
+    return (
+        folder == real
+        or folder.startswith(os.path.join(real, ""))  # noqa: PTH118 - a prefix
+        or (
+            parent == folder
+            and (name == MANIFEST or bool(_FIGURE_FILE.fullmatch(name)))
+        )
+    )
 
 
 def save_figures(
@@ -133,12 +163,19 @@ def save_figures(
     document = open_document(data, config or DocumentConfig())
     directory.mkdir(parents=True, exist_ok=True)
     shown = shown_elements(result.elements)
+    places = {element.id: place for place, element in enumerate(shown)}
     figures = sorted(
         (element for element in shown if has_figure_line(element)),
         key=lambda element: (element.page, element.reading_order),
     )
     saved: list[SavedFigure] = []
     unsaved: list[UnsavedFigure] = []
+
+    tried = written_bytes = 0
+    over = (
+        f"the document's pictures would be over {MAX_FIGURE_BYTES_PER_DOCUMENT:,} bytes"
+    )
+    full = False
 
     def not_saved(element: Element, reason: str) -> None:
         unsaved.append(
@@ -152,10 +189,16 @@ def save_figures(
             if not re.fullmatch(rf"p{number}-[0-9]+", element.id):
                 not_saved(element, "its ID is not one the pipeline gives")
             elif len(wanted) == MAX_FIGURES_PER_PAGE:
-                reason = f"the page has more than {MAX_FIGURES_PER_PAGE} figures"
+                reason = f"the page has more than {MAX_FIGURES_PER_PAGE:,} figures"
                 not_saved(element, reason)
+            elif tried == MAX_FIGURES_PER_DOCUMENT:
+                many = f"{MAX_FIGURES_PER_DOCUMENT:,} figures"
+                not_saved(element, f"the document has more than {many}")
+            elif full:
+                not_saved(element, over)
             else:
                 wanted.append(element)
+                tried += 1
         if not wanted:
             continue
         if number > len(document.pages):
@@ -164,19 +207,41 @@ def save_figures(
             continue
         try:
             page = document.render(number).image
-        except DocumentError as error:
+        except (DocumentError, MemoryError) as error:
             for element in wanted:
-                not_saved(element, str(error))
+                not_saved(element, str(error) or _NO_MEMORY)
             continue
         for element in wanted:
-            picture, scaled_down = _cut(page, element)
+            if full:
+                not_saved(element, over)
+                continue
             name = f"{element.id}.png"
+            # Nothing that goes wrong with one picture stops the others.
             try:
-                _write_picture(directory / name, picture)
+                picture, scaled_down = _cut(page, element)
+            except ValueError:
+                not_saved(element, "its box covers no pixel of the page")
+                continue
+            except MemoryError:
+                not_saved(element, _NO_MEMORY)
+                continue
+            try:
+                encoded = BytesIO()
+                picture.save(encoded, format="PNG")
+                data = encoded.getvalue()
+                if written_bytes + len(data) > MAX_FIGURE_BYTES_PER_DOCUMENT:
+                    full = True
+                    not_saved(element, over)
+                    continue
+                _write_new(directory / name, data)
             except (OSError, ValueError) as error:
                 reason = getattr(error, "strerror", None)
                 not_saved(element, reason or "the picture could not be written")
                 continue
+            except MemoryError:
+                not_saved(element, _NO_MEMORY)
+                continue
+            written_bytes += len(data)
             saved.append(
                 SavedFigure(
                     file=name,
@@ -184,7 +249,7 @@ def save_figures(
                     page=element.page,
                     bounding_box=element.bounding_box,
                     kind=figure_kind(element).lower(),
-                    caption_element_id=_caption(element, shown),
+                    caption_element_id=_caption(element, shown, places[element.id]),
                     width=picture.width,
                     height=picture.height,
                     scaled_down=scaled_down,
@@ -200,8 +265,9 @@ def save_figures(
 
 def figure_links(figures: Figures, directory: Path, markdown: Path) -> dict[str, str]:
     """By element ID, the link to each picture saved in ``directory`` from the
-    Markdown file ``markdown``, percent-encoded."""
-    start = os.path.abspath(markdown.parent)  # noqa: PTH100 - links are textual
+    Markdown file ``markdown``, percent-encoded. Symbolic links are followed, to
+    where the files are."""
+    start = os.path.realpath(markdown.parent)
     return {
         figure.element_id: _link(directory / figure.file, start)
         for figure in figures.figures
@@ -209,12 +275,13 @@ def figure_links(figures: Figures, directory: Path, markdown: Path) -> dict[str,
 
 
 def _link(file: Path, start: str) -> str:
-    absolute = Path(os.path.abspath(file))  # noqa: PTH100 - links are textual
+    absolute = Path(os.path.realpath(file))
     try:
         relative = os.path.relpath(absolute, start)
     except ValueError:  # On Windows, a file on another drive.
         return absolute.as_uri()
-    return quote(Path(relative).as_posix())
+    # As bytes, so that a name that is not UTF-8 is linked too.
+    return quote(os.fsencode(Path(relative).as_posix()))
 
 
 def _cut(page: Image.Image, element: Element) -> tuple[Image.Image, bool]:
@@ -230,6 +297,10 @@ def _cut(page: Image.Image, element: Element) -> tuple[Image.Image, bool]:
         round(y1 * height, 3),
     )
     picture = crop_region(page, box)
+    # A grey or CMYK profile is not for this picture, which is RGB.
+    profile = picture.info.get("icc_profile")
+    if profile is not None and profile[16:20] != b"RGB ":
+        del picture.info["icc_profile"]
     area = picture.width * picture.height
     if area <= MAX_FIGURE_PIXELS:
         return picture, False
@@ -239,27 +310,25 @@ def _cut(page: Image.Image, element: Element) -> tuple[Image.Image, bool]:
     return picture, True
 
 
-def _write_picture(path: Path, picture: Image.Image) -> None:
-    """``picture`` at ``path``, which must not be there; nothing is left there if
-    it cannot be written."""
+def _write_new(path: Path, data: bytes) -> None:
+    """``data`` at ``path``, which must not be there; nothing is left there if it
+    cannot be written."""
     stream = path.open("xb")
     try:
         with stream:
-            picture.save(stream, format="PNG")
+            stream.write(data)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
 
 
 def _write_manifest(path: Path, figures: Figures) -> None:
-    with path.open("x", encoding="utf-8", newline="\n") as stream:
-        stream.write(figures.model_dump_json(indent=2) + "\n")
+    _write_new(path, (figures.model_dump_json(indent=2) + "\n").encode())
 
 
-def _caption(figure: Element, shown: Sequence[Element]) -> str | None:
+def _caption(figure: Element, shown: Sequence[Element], place: int) -> str | None:
     """The ID of the caption beside ``figure`` in ``shown``, the elements in the
-    reading order without the page furniture."""
-    place = next(number for number, one in enumerate(shown) if one is figure)
+    reading order without the page furniture, where it stands at ``place``."""
     beside = [
         one
         # The one after first, which is kept if both are as near.

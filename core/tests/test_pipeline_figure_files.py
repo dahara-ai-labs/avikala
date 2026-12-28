@@ -4,10 +4,14 @@ Every document here is made up.
 """
 
 import json
+import os
 import re
-from collections.abc import Sequence
+import sys
+import time
+from collections.abc import Callable, Sequence
 from io import BytesIO
 from pathlib import Path
+from typing import IO, cast
 from urllib.parse import unquote
 
 import pytest
@@ -16,11 +20,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 from engine_server_support import Answer, Asked, engine_server, reads
 from pipeline_support import ScriptedRecogniser, StandInLayout, pipeline_config
-from slm_ocr.pipeline import cli, figure_files, layout_onnx
+from slm_ocr.pipeline import cli, figure_files, layout_onnx, recognition
 from slm_ocr.pipeline.documents import Document, UnreadableDocumentError
 from slm_ocr.pipeline.figure_files import (
     MANIFEST,
     FiguresError,
+    FiguresListError,
     check_figures_directory,
     figure_links,
     save_figures,
@@ -199,6 +204,17 @@ def test_the_pictures_of_headers_and_footers_are_saved_with_the_others(
     ]
 
 
+def test_a_header_picture_s_label_mapped_to_the_body_saves_no_picture(
+    tmp_path: Path,
+) -> None:
+    mapped = element(ElementType.PARAGRAPH, label="header_image", text="Words.")
+
+    saved = save_figures(picture(), result([mapped]), tmp_path / "f")
+
+    assert (saved.figures, saved.not_saved) == ((), ())
+    assert to_markdown([mapped], {"p1-1": "f/p1-1.png"}) == "Words.\n"
+
+
 @pytest.mark.parametrize(
     "identifier", ["../p1-1", "p1-1/../../x", "figure", "p2-1", "p1-1\n"]
 )
@@ -254,6 +270,42 @@ def test_a_folder_that_cannot_be_written_to_is_refused(
         check_figures_directory(tmp_path / "figures")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_a_link_that_points_at_nothing_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "figures").symlink_to(tmp_path / "nowhere")
+
+    for path in (tmp_path / "figures", tmp_path / "figures" / "inner"):
+        with pytest.raises(FiguresError, match="not a folder"):
+            check_figures_directory(path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_a_link_is_to_where_the_pictures_are_through_symbolic_links(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "deep" / "er").mkdir(parents=True)
+    (tmp_path / "lk").symlink_to(tmp_path / "deep" / "er")
+    directory = tmp_path / "lk" / ".." / "pics"
+
+    saved = save_figures(picture(), result([element()]), directory)
+
+    assert (tmp_path / "deep" / "pics" / "p1-1.png").is_file()
+    assert figure_links(saved, directory, tmp_path / "r.md") == {
+        "p1-1": "deep/pics/p1-1.png"
+    }
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs a name that is not UTF-8")
+def test_a_folder_whose_name_is_not_utf_8_is_linked(tmp_path: Path) -> None:
+    directory = tmp_path / os.fsdecode(b"f\xff")
+
+    saved = save_figures(picture(), result([element()]), directory)
+
+    assert figure_links(saved, directory, tmp_path / "r.md") == {
+        "p1-1": "f%FF/p1-1.png"
+    }
+
+
 def test_a_path_that_is_a_file_or_lies_under_one_is_refused(tmp_path: Path) -> None:
     (tmp_path / "a-file").write_text("x")
 
@@ -293,18 +345,36 @@ def test_a_page_has_at_most_so_many_files(
     ]
 
 
+class _Full(BytesIO):
+    """A file on a disk that fills up half way through a write."""
+
+    def __init__(self, opened: IO[bytes]) -> None:
+        super().__init__()
+        self.opened = opened
+
+    def write(self, data: object) -> int:
+        self.opened.write(bytes(cast("bytes", data))[:4])
+        raise OSError(28, "No space left on device")
+
+    def close(self) -> None:
+        self.opened.close()
+        super().close()
+
+
+def disk_full_for(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    opened = cast("Callable[..., IO[bytes]]", Path.open)
+
+    def open_(path: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+        stream = opened(path, mode, *args, **kwargs)
+        return _Full(stream) if path.name == name and "x" in mode else stream
+
+    monkeypatch.setattr(Path, "open", open_)
+
+
 def test_a_figure_that_cannot_be_written_is_told_and_the_others_saved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write = Image.Image.save
-
-    def full(image: Image.Image, file: object, *args: object, **kwargs: object) -> None:
-        if str(getattr(file, "name", "")).endswith("p1-2.png"):
-            getattr(file, "write")(b"half")  # noqa: B009
-            raise OSError(28, "No space left on device")
-        write(image, file, *args, **kwargs)  # pyright: ignore[reportArgumentType]
-
-    monkeypatch.setattr(Image.Image, "save", full)
+    disk_full_for(monkeypatch, "p1-2.png")
     elements = [element(position=place) for place in (1, 2, 3)]
 
     saved = save_figures(picture(), result(elements), tmp_path)
@@ -314,6 +384,149 @@ def test_a_figure_that_cannot_be_written_is_told_and_the_others_saved(
         ("p1-2", "No space left on device")
     ]
     assert not (tmp_path / "p1-2.png").exists()
+
+
+def test_a_list_of_pictures_is_written_whole_or_not_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    disk_full_for(monkeypatch, MANIFEST)
+
+    with pytest.raises(FiguresListError, match="list was not written") as caught:
+        save_figures(picture(), result([element()]), tmp_path)
+
+    assert [one.element_id for one in caught.value.figures.figures] == ["p1-1"]
+    assert [path.name for path in tmp_path.iterdir()] == ["p1-1.png"]
+
+
+@pytest.mark.parametrize(
+    "box",
+    [(0.999999, 0.2, 1.0, 0.6), (0.5, 0.2, 0.5000001, 0.6), (0.1, 0.999999, 0.5, 1.0)],
+)
+def test_a_box_that_covers_no_pixel_loses_only_its_picture(
+    box: tuple[float, float, float, float], tmp_path: Path
+) -> None:
+    elements = [element(box=box), element(position=2)]
+
+    saved = save_figures(picture(), result(elements), tmp_path)
+
+    assert [one.element_id for one in saved.figures] == ["p1-2"]
+    assert [(one.element_id, one.reason) for one in saved.not_saved] == [
+        ("p1-1", "its box covers no pixel of the page")
+    ]
+
+
+def test_a_picture_there_is_no_memory_for_loses_only_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cut = recognition.crop_region
+    calls: list[object] = []
+
+    def once(image: Image.Image, box: tuple[float, float, float, float]) -> Image.Image:
+        calls.append(box)
+        if len(calls) == 1:
+            raise MemoryError
+        return cut(image, box)
+
+    monkeypatch.setattr("slm_ocr.pipeline.figure_files.crop_region", once)
+
+    saved = save_figures(picture(), result([element(), element(position=2)]), tmp_path)
+
+    assert [one.element_id for one in saved.figures] == ["p1-2"]
+    assert [one.element_id for one in saved.not_saved] == ["p1-1"]
+
+
+def test_a_document_has_at_most_so_many_pictures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(figure_files, "MAX_FIGURES_PER_DOCUMENT", 2)
+    elements = [element(), element(position=2), element(position=1, page=2)]
+    elements.append(element(position=3))
+
+    saved = save_figures(picture(), result(elements, pages=2), tmp_path / "f")
+
+    assert [one.element_id for one in saved.figures] == ["p1-1", "p1-2"]
+    assert [(one.element_id, one.reason) for one in saved.not_saved] == [
+        ("p1-3", "the document has more than 2 figures"),
+        ("p2-1", "the document has more than 2 figures"),
+    ]
+
+
+def test_the_pictures_of_a_document_take_at_most_so_many_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save_figures(picture(), result([element()]), tmp_path / "one")
+    size = (tmp_path / "one" / "p1-1.png").stat().st_size
+    monkeypatch.setattr(figure_files, "MAX_FIGURE_BYTES_PER_DOCUMENT", 2 * size)
+    elements = [element(position=place) for place in (1, 2, 3, 4)]
+
+    saved = save_figures(picture(), result(elements), tmp_path / "f")
+
+    assert [one.element_id for one in saved.figures] == ["p1-1", "p1-2"]
+    reason = f"the document's pictures would be over {2 * size:,} bytes"
+    assert [(one.element_id, one.reason) for one in saved.not_saved] == [
+        ("p1-3", reason),
+        ("p1-4", reason),
+    ]
+    assert sorted(path.name for path in (tmp_path / "f").iterdir()) == [
+        MANIFEST,
+        "p1-1.png",
+        "p1-2.png",
+    ]
+
+
+def test_the_limits_are_as_documented() -> None:
+    documented = (Path(__file__).parents[2] / "docs" / "pipeline.md").read_text("utf-8")
+
+    for limit in (
+        figure_files.MAX_FIGURE_PIXELS,
+        figure_files.MAX_FIGURES_PER_PAGE,
+        figure_files.MAX_FIGURES_PER_DOCUMENT,
+        figure_files.MAX_FIGURE_BYTES_PER_DOCUMENT,
+    ):
+        assert f"{limit:,}" in documented
+
+
+def test_the_captions_of_many_figures_are_found_quickly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(figure_files, "MAX_FIGURES_PER_PAGE", 20_000)
+    monkeypatch.setattr(figure_files, "MAX_FIGURES_PER_DOCUMENT", 20_000)
+
+    def a_dot(*args: object) -> tuple[Image.Image, bool]:
+        return Image.new("RGB", (1, 1)), False
+
+    monkeypatch.setattr(figure_files, "_cut", a_dot)
+
+    def nowhere(path: Path, data: bytes) -> None:
+        pass
+
+    monkeypatch.setattr(figure_files, "_write_new", nowhere)
+    elements = [element(position=place) for place in range(1, 20_001)]
+    made = result(elements)
+
+    started = time.perf_counter()
+    saved = save_figures(picture(), made, tmp_path / "f")
+    spent = time.perf_counter() - started
+
+    assert len(saved.figures) == 20_000
+    # A search of all the elements for each takes many times as long.
+    assert spent < 3
+
+
+@pytest.mark.parametrize("mode", ["L", "CMYK", "RGB"])
+def test_a_picture_keeps_only_a_colour_profile_that_is_for_it(
+    mode: str, tmp_path: Path
+) -> None:
+    # Bytes 16 to 20 of a profile say what colours it is for.
+    space = {"L": b"GRAY", "CMYK": b"CMYK", "RGB": b"RGB "}[mode]
+    profile = bytes(16) + space + bytes(108)
+    out = BytesIO()
+    Image.new(mode, (200, 200)).save(out, format="JPEG", icc_profile=profile)
+
+    save_figures(out.getvalue(), result([element()]), tmp_path)
+
+    with Image.open(tmp_path / "p1-1.png") as image:
+        assert image.info.get("icc_profile") == (profile if mode == "RGB" else None)
 
 
 def test_a_figure_on_a_page_the_document_has_not_is_told(tmp_path: Path) -> None:
@@ -757,3 +970,232 @@ def test_a_page_that_cannot_be_rendered_loses_only_its_figures(
     assert [(one.element_id, one.reason) for one in saved.not_saved] == [
         ("p1-1", "a page of the PDF cannot be rendered")
     ]
+
+
+def test_parse_has_written_the_result_and_the_text_before_it_saves_a_picture(
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    figures_found(monkeypatch)
+    found: dict[str, str] = {}
+
+    def stopped(*args: object, **kwargs: object) -> None:
+        for name in ("result.json", "result.md"):
+            found[name] = (tmp_path / name).read_text("utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "save_figures", stopped)
+    with engine_server(words) as engine, pytest.raises(KeyboardInterrupt):
+        parse(
+            engine.base_url,
+            "--output",
+            tmp_path / "result.json",
+            "--markdown",
+            tmp_path / "result.md",
+            "--figures",
+            tmp_path / "figures",
+            document,
+        )
+
+    result_ = Result.model_validate_json(found["result.json"])
+    assert found["result.md"] == result_.markdown
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError(28, "No space left on device"), MemoryError(), ValueError("words")],
+)
+def test_parse_loses_nothing_but_the_pictures_to_what_goes_wrong_with_them(
+    error: BaseException,
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    figures_found(monkeypatch)
+
+    def fails(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cli, "save_figures", fails)
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--markdown",
+            tmp_path / "result.md",
+            "--figures",
+            tmp_path / "figures",
+            document,
+        )
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert "the pictures were not saved" in captured.err
+    found = Result.model_validate_json(captured.out)
+    assert (tmp_path / "result.md").read_text("utf-8") == found.markdown
+
+
+def test_parse_keeps_the_text_when_its_links_cannot_be_written(
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    figures_found(monkeypatch)
+
+    def full(self: Path, target: Path) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "replace", full)
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--markdown",
+            tmp_path / "result.md",
+            "--figures",
+            tmp_path / "figures",
+            document,
+        )
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert "has no links to the pictures: No space left on device" in captured.err
+    found = Result.model_validate_json(captured.out)
+    assert (tmp_path / "result.md").read_text("utf-8") == found.markdown
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "document.png",
+        "figures",
+        "result.md",
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions and links")
+def test_parse_links_a_markdown_file_that_was_there_and_leaves_it_as_it_was(
+    document: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures_found(monkeypatch)
+    (tmp_path / "real.md").write_text("old")
+    (tmp_path / "real.md").chmod(0o640)
+    (tmp_path / "result.md").symlink_to(tmp_path / "real.md")
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--markdown",
+            tmp_path / "result.md",
+            "--figures",
+            tmp_path / "figures",
+            document,
+        )
+
+    assert code == 0
+    assert (tmp_path / "result.md").is_symlink()
+    assert "](figures/p1-1.png)" in (tmp_path / "real.md").read_text("utf-8")
+    assert (tmp_path / "real.md").stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there is no /dev/null")
+def test_parse_links_nothing_from_a_markdown_that_is_no_file(
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    figures_found(monkeypatch)
+    written: list[bytes] = []
+    write = Path.write_bytes
+
+    def kept(path: Path, data: bytes) -> int:
+        written.append(data)
+        return write(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", kept)
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--output",
+            tmp_path / "result.json",
+            "--markdown",
+            "/dev/null",
+            "--figures",
+            tmp_path / "figures",
+            document,
+        )
+
+    assert code == 0
+    assert "has no links to the pictures: it is not a file" in capsys.readouterr().err
+    assert not any(b"p1-1.png" in data for data in written[1:])
+
+
+@pytest.mark.parametrize(
+    ("flag", "path"),
+    [
+        ("--output", "out/figures.json"),
+        ("--output", "out/p1-1.png"),
+        ("--markdown", "out/p12-3.PNG"),
+        ("--markdown", "out/Figures.json"),
+        ("--markdown", "out"),
+        ("--output", "out/../out/p1-1.png"),
+        ("--markdown", "."),
+    ],
+)
+def test_parse_refuses_to_write_the_result_or_the_text_over_a_picture(
+    flag: str,
+    path: str,
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    figures_found(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+
+    with engine_server(words) as engine, pytest.raises(SystemExit) as stopped:
+        parse(engine.base_url, "--figures", "out", flag, path, document)
+
+    assert stopped.value.code == 2
+    assert f"{flag}: " in capsys.readouterr().err
+    assert engine.completions == []
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_parse_refuses_a_link_to_a_picture_as_the_result(
+    document: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures_found(monkeypatch)
+    (tmp_path / "r.json").symlink_to(tmp_path / "out" / "p1-1.png")
+
+    with pytest.raises(SystemExit):
+        parse(
+            "http://engine.test",
+            "--figures",
+            tmp_path / "out",
+            "--output",
+            tmp_path / "r.json",
+            document,
+        )
+
+
+def test_parse_writes_the_result_and_the_text_into_the_folder_of_the_pictures(
+    document: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    figures_found(monkeypatch)
+    out = tmp_path / "out"
+    with engine_server(words) as engine:
+        code = parse(
+            engine.base_url,
+            "--output",
+            out / "result.json",
+            "--markdown",
+            out / "result.md",
+            "--figures",
+            out,
+            document,
+        )
+
+    assert code == 0
+    assert files_of(out) == ["figures.json", "p1-1.png", "result.json", "result.md"]
+    assert "](p1-1.png)\n" in (out / "result.md").read_text("utf-8")
