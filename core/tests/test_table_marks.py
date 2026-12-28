@@ -13,7 +13,7 @@ from slm_ocr.pipeline.numbers import read_number
 from slm_ocr.pipeline.recognition import RecognitionKind
 from slm_ocr.pipeline.table_check import Answer, Reason, Why, check_table
 from slm_ocr.pipeline.table_grid import Cell, read_table
-from slm_ocr.pipeline.table_marks import Part, in_plain_characters
+from slm_ocr.pipeline.table_marks import Part, in_plain_characters, may_hold_a_mark
 from slm_ocr.pipeline.tables import Certainty, column_reading, rows_above_values
 from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 
@@ -1011,6 +1011,8 @@ def test_saying_a_cells_marks_in_plain_characters_loses_nothing() -> None:
         changed += said != cell
 
         assert _letters_and_digits(said) == _letters_and_digits(cell), cell
+        # A cell that the quick test passes over is one that is not changed.
+        assert may_hold_a_mark(cell) or said == cell, cell
 
     assert changed > 5_000
 
