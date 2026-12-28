@@ -133,7 +133,8 @@ def to_markdown(elements: Iterable[Element]) -> str:
     blocks = [
         block
         for element in sorted(elements, key=lambda element: element.reading_order)
-        if not _is_furniture(element) and (block := _block(element))
+        if not is_furniture(element.type, element.layout_label)
+        and (block := _block(element))
     ]
     return "\n\n".join(blocks) + "\n" if blocks else ""
 
@@ -143,12 +144,14 @@ def page_markdown(elements: Iterable[Element], page: int) -> str:
     return to_markdown(element for element in elements if element.page == page)
 
 
-def _is_furniture(element: Element) -> bool:
-    if element.layout_label == "aside_text":
+def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
+    """Whether the Markdown leaves out an element of this type and label: it is
+    of the page's furniture, not of its body."""
+    if layout_label == "aside_text":
         return True
-    if element.type is ElementType.FOOTNOTE:
-        return element.layout_label != "vision_footnote"
-    return element.type in _FURNITURE_TYPES
+    if element_type is ElementType.FOOTNOTE:
+        return layout_label != "vision_footnote"
+    return element_type in _FURNITURE_TYPES
 
 
 def _block(element: Element) -> str:

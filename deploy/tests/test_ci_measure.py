@@ -144,7 +144,7 @@ def test_the_tests_jobs_two_shards_divide_the_tests_on_kind_between_them() -> No
 def test_the_python_job_cannot_skip_the_render_tests() -> None:
     # They skip where kubectl is not installed, unless it is required.
     [step] = [
-        s for s in _jobs()["python"]["steps"] if s.get("run") == "just check-python"
+        s for s in _jobs()["python"]["steps"] if s.get("run") == "just test-python"
     ]
     assert step["env"]["SLM_OCR_REQUIRE_KUBECTL"] == "1"
 

@@ -45,8 +45,8 @@ from slm_ocr.pipeline.table_grid import Cell, Table
 from slm_ocr.pipeline.table_marks import raised_digits
 from slm_ocr.pipeline.tables import (
     decimal_marks,
-    heading_rows,
     is_year,
+    rows_above_values,
     states_amount,
     tables_of,
     unproven,
@@ -503,22 +503,25 @@ class _Reading:
         return found
 
     @cached_property
-    def doubtful_columns(self) -> frozenset[int]:
+    def doubtful_columns(self) -> dict[int, Why]:
         """In a table that marks no header, the columns in which a row taken for
-        the heading holds a number with raised digits: it may be a heading, as a
-        year with a note, or a value, as ``45`` with one."""
+        the heading holds a figure that a mark keeps from being read: it may be a
+        heading, as a year with a note, or a value, as ``45`` with one. Each with
+        why a total of it is then left open."""
         if self.table.header_rows:
-            return frozenset()
-        return frozenset(
-            column
-            for cell in self.table.cells
-            if cell.row < self.first_row_to_add and _raised_amount(cell)
-            for column in range(cell.column, cell.column + cell.column_span)
-        )
+            return {}
+        found: dict[int, Why] = {}
+        for cell in self.table.cells:
+            if cell.row >= self.first_row_to_add or not _marked_figure(cell):
+                continue
+            why = Why.RAISED_DIGITS if raised_digits(cell.parts) else Why.UNREADABLE
+            for column in range(cell.column, cell.column + cell.column_span):
+                found[column] = why
+        return found
 
     @cached_property
     def heading_rows(self) -> int:
-        return heading_rows(self.table)
+        return rows_above_values(self.table)
 
     @cached_property
     def rows_not_to_add(self) -> frozenset[int]:
@@ -1181,6 +1184,12 @@ def _raised_amount(cell: Cell) -> bool:
     return raised_digits(cell.parts) and read_number(base.strip()) is not None
 
 
+def _marked_figure(cell: Cell) -> bool:
+    """Whether a mark keeps a figure of ``cell`` from being read."""
+    plain = (p.text for p in cell.parts if p.position is None and not p.struck)
+    return cell.figure is None and read_number("".join(plain).strip()) is not None
+
+
 def _stated_in_rows(reading: _Reading) -> Iterable[Cell]:
     """The cells that state a number in a total row, after its label."""
     for row in sorted(reading.total_rows):
@@ -1225,15 +1234,16 @@ def _row_totals(reading: _Reading) -> list[TableTotal]:
             judged = _not_judged(readings[0][1], Why.TOO_MANY)
         totals.append(judged.total(Sums.ROWS, cell.row, cell.column))
     # Where a value may be taken for a heading, a sum without it proves nothing.
-    left_open = {
-        "answer": Answer.NOT_JUDGED,
-        "why": Why.RAISED_DIGITS,
-        "why_not": _WHY_NOT[Why.RAISED_DIGITS],
-    }
     return [
-        total.model_copy(update=left_open)
+        total.model_copy(
+            update={
+                "answer": Answer.NOT_JUDGED,
+                "why": why,
+                "why_not": _WHY_NOT[why],
+            }
+        )
         if total.answer is Answer.DOES_NOT_HOLD
-        and total.column - 1 in reading.doubtful_columns
+        and (why := reading.doubtful_columns.get(total.column - 1))
         else total
         for total in _corroborated(totals, reading.total_rows)
     ]

@@ -44,7 +44,7 @@ A total is checked only where the table states one: a row labelled, or a column 
 
 - the values or the total are percentages, in several currencies, marked `CR` or `DR`, or written to different numbers of places;
 - a value cannot be read as a number;
-- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and the row taken for one holds, in that column, a bare number with a raised digit, which may be a value;
+- a cell that would be added has raised or lowered digits, which may be a note's number, a power or pence ([why](pipeline.md#a-tables-marks-and-line-breaks)). A total stated after such a cell is still judged if another total lies between and the values since then add up to it. This is said without `--unjudged`. So is a total that does not add up where the table marks no header and the row taken for one holds, in that column, a bare figure that a mark keeps from being read, as `45` with a raised digit or `c`, which may be a value;
 - a heading or a label says the values are not for adding, or a row is a deduction, a tax, a count, a ratio, a unit price, an average or a memo;
 - a row looks like a subtotal that no label gives away;
 - the total lies among the values, as an average or a rate does, or is one value of the row times another;

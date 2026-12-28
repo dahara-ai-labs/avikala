@@ -1240,3 +1240,12 @@ def test_a_total_that_is_not_read_is_listed_with_its_text() -> None:
 
     assert "not summed because of raised digits" in str(found["Reason"])
     assert found["Found"] == "3.00^1"
+
+
+def test_a_list_that_marks_no_heading_shows_none() -> None:
+    words = [["limit", "forty"]] * 11
+    table = html(["Term", "Meaning"], *words, ["limit", "40"])
+
+    sheet = book(of_tables(table))["Table 1"]
+
+    assert [sheet.cells[place].bold for place in ("A1", "A2", "A12")] == [False] * 3

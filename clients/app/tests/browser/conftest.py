@@ -1,0 +1,121 @@
+"""The browsers of the app's tests (C322). ``SLM_OCR_APP_BROWSERS`` names those
+to drive, all three if unset. A browser that is not installed skips its tests,
+unless ``SLM_OCR_REQUIRE_BROWSERS`` is set, as in CI."""
+
+import os
+import re
+from collections.abc import Callable, Generator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Error,
+    Page,
+    Request,
+    ViewportSize,
+    sync_playwright,
+)
+
+BROWSERS = os.environ.get("SLM_OCR_APP_BROWSERS", "").split() or [
+    "chromium",
+    "webkit",
+    "firefox",
+]
+
+# The screenshots and traces that CI keeps with the run.
+RESULTS = Path(__file__).resolve().parents[2] / "test-results"
+
+_VIOLATIONS = (
+    "window.__violations = [];"
+    "document.addEventListener('securitypolicyviolation', (event) => "
+    "window.__violations.push(`${event.effectiveDirective} ${event.blockedURI}`));"
+)
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    if "browser_name" in metafunc.fixturenames:
+        metafunc.parametrize("browser_name", BROWSERS, scope="module")
+
+
+@pytest.fixture(scope="module")
+def browser(
+    browser_name: str, tmp_path_factory: pytest.TempPathFactory
+) -> Generator[Browser]:
+    # macOS 27 keeps a Firefox that a terminal started out of its folder of
+    # application data, and it then does not start (Mozilla bug 2078511). A
+    # folder of the test's own takes its place, on every system.
+    data = str(tmp_path_factory.mktemp("firefox-data"))
+    environment: dict[str, str | float | bool] = {
+        **os.environ,
+        "MOZ_APP_DATA": data,
+        "MOZ_LOCAL_APP_DATA": data,
+    }
+    with sync_playwright() as playwright:
+        kind = getattr(playwright, browser_name)
+        try:
+            launched: Browser = kind.launch(env=environment)
+        except Error as error:
+            if "Executable doesn't exist" not in error.message:
+                raise
+            message = f"{browser_name} is not installed: just app-browsers"
+            if os.environ.get("SLM_OCR_REQUIRE_BROWSERS"):
+                pytest.fail(message)
+            pytest.skip(message)
+        yield launched
+        launched.close()
+
+
+@dataclass
+class Tab:
+    """A page, and what it asked for and complained of."""
+
+    page: Page
+    context: BrowserContext
+    requests: list[Request] = field(default_factory=list[Request])
+    errors: list[str] = field(default_factory=list[str])
+
+    def violations(self) -> list[str]:
+        return self.page.evaluate("window.__violations")
+
+
+type Open = Callable[..., Tab]
+
+
+@pytest.fixture
+def open_tab(
+    browser: Browser, browser_name: str, request: pytest.FixtureRequest
+) -> Generator[Open]:
+    """Open a tab of a browser profile of its own, traced."""
+    tabs: list[Tab] = []
+
+    def open_(
+        *, width: int = 1440, height: int = 900, color_scheme: str = "light"
+    ) -> Tab:
+        context = browser.new_context(
+            viewport=ViewportSize(width=width, height=height),
+            color_scheme="dark" if color_scheme == "dark" else "light",
+        )
+        context.set_default_timeout(15_000)
+        context.tracing.start(snapshots=True, screenshots=True)
+        context.add_init_script(_VIOLATIONS)
+        tab = Tab(context.new_page(), context)
+        tab.page.on("request", tab.requests.append)
+        tab.page.on("pageerror", lambda error: tab.errors.append(str(error)))
+        tab.page.on(
+            "console",
+            lambda said: tab.errors.append(said.text) if said.type == "error" else None,
+        )
+        tabs.append(tab)
+        return tab
+
+    yield open_
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "-", request.node.name).strip("-")
+    for number, tab in enumerate(tabs):
+        try:
+            tab.context.tracing.stop(path=RESULTS / "traces" / f"{name}-{number}.zip")
+            tab.context.close()
+        except Error:  # The browser is gone, which the test has said.
+            pass

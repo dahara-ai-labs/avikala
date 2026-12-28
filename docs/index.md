@@ -16,4 +16,5 @@ The [repository](https://github.com/daharalabs/slm-ocr-pipeline) holds the code,
 | Develop without a GPU | [The engine simulator](simulator.md) and [the contract suite](contract.md) |
 | Read the benchmarks | [Benchmarks](benchmarks.md) |
 | See what a reader gets wrong without saying so | [The failure set](failure-set.md) |
+| Compare a rule with a small decision model | [Testing typed decisions](decisions.md) |
 | See why it is built this way | [Deviations from the reference](deviations.md) and the decision records |

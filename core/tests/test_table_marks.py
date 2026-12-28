@@ -14,7 +14,7 @@ from slm_ocr.pipeline.recognition import RecognitionKind
 from slm_ocr.pipeline.table_check import Answer, Reason, Why, check_table
 from slm_ocr.pipeline.table_grid import Cell, read_table
 from slm_ocr.pipeline.table_marks import Part
-from slm_ocr.pipeline.tables import Certainty, column_reading, heading_rows
+from slm_ocr.pipeline.tables import Certainty, column_reading, rows_above_values
 from slm_ocr.result import Element, ElementStatus, ElementType, TextFormat
 
 
@@ -302,7 +302,7 @@ def test_a_footnoted_year_still_heads_its_column(year: str) -> None:
     )
 
     assert table is not None
-    assert heading_rows(table) == 1
+    assert rows_above_values(table) == 1
 
 
 @pytest.mark.parametrize(
@@ -578,7 +578,7 @@ def test_a_marked_amount_in_the_first_row_does_not_make_it_a_heading(
     table = read_table(f"<table>{html}</table>", TextFormat.HTML)
 
     assert table is not None
-    assert heading_rows(table) == 0
+    assert rows_above_values(table) == 0
     assert check_table(table).findings == ()
 
 
@@ -742,7 +742,7 @@ def test_a_heading_with_a_raised_digit_stays_a_heading(heading: str) -> None:
     table = read_table(html, TextFormat.HTML)
     assert table is not None
 
-    assert heading_rows(table) == 1
+    assert rows_above_values(table) == 1
     assert [found.reason for found in check_table(table).findings] == [
         Reason.TOTAL_DOES_NOT_ADD_UP
     ]
@@ -927,6 +927,30 @@ def test_a_first_row_that_may_be_a_figure_makes_no_finding(
     html = under(f"{first}<sup>1</sup>", second, third, total)
 
     assert [(answer, why) for _, answer, why in answers(html)] == [found]
+    assert checked(html) == []
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        # A raised c, d or pilcrow is no certain note, and a struck figure
+        # leaves the one beside it in doubt.
+        "45<sup>c</sup>",
+        "45<sup>d</sup>",
+        "45<sup>\u00b6</sup>",
+        "45$^{c}$",
+        "<s>40</s> 45",
+    ],
+)
+@pytest.mark.parametrize("total", ["545", "600"])
+def test_a_first_row_that_is_not_read_for_its_mark_makes_no_finding(
+    first: str, total: str
+) -> None:
+    html = under(first, "200", "300", total)
+
+    assert [(a, why) for _, a, why in answers(html)] == [
+        (Answer.NOT_JUDGED, Why.UNREADABLE)
+    ]
     assert checked(html) == []
 
 
