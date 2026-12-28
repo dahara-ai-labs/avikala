@@ -263,7 +263,10 @@ def test_a_spaced_span_is_math_wherever_text_is_escaped(
 
     markdown = to_markdown([element(element_type, text, text_format=text_format)])
 
-    assert markdown == f"{prefix}{text}\n"
+    # A figure's lettering stands between its two lines, and nothing else does.
+    blocks = markdown.removesuffix("\n").split("\n\n")
+    assert len(blocks) == (3 if element_type is ElementType.FIGURE else 1)
+    assert blocks[len(blocks) // 2] == f"{prefix}{text}"
 
 
 def test_a_span_does_not_run_from_one_element_or_page_to_another() -> None:

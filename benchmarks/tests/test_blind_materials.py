@@ -35,6 +35,31 @@ def test_placeholders_are_made_the_same() -> None:
     )
 
 
+def test_the_lines_of_a_figure_are_left_out_like_a_picture() -> None:
+    text = (
+        "Above.\n\n[Figure p1-2 on page 1: content not read]\n\n"
+        "[Chart p1-3 on page 1: content not read, the text that follows is its "
+        "lettering]\n\nQ1\n\n[Chart p1-3 on page 1: end of its lettering]\n\n"
+        "<!-- element p1-4 failed -->\n"
+        "[Seal p1-4 on page 1: content not read, reading it failed]\n"
+    )
+
+    assert materials.neutral_markdown(text) == ("Above.\n\nQ1\n\n[a part not read]\n")
+
+
+def test_a_page_of_pictures_with_nothing_read_gives_nothing(tmp_path: Path) -> None:
+    pdfs, parsed, run = tmp_path / "pdfs", tmp_path / "parsed", tmp_path / "run"
+    _pdfs(pdfs)
+    (parsed / "made_up").mkdir(parents=True)
+    picture = _element(1, "figure", "")
+    markdown = "[Figure p1-1 on page 1: content not read]\n"
+    (parsed / "made_up/page.0.result.json").write_text(_result([picture], markdown))
+
+    silent = materials.region_materials(_PAGES[:1], parsed, pdfs, run, seed=1)
+
+    assert silent == [{"page": _PAGES[0], "what": "elements and empty Markdown"}]
+
+
 def test_each_page_gets_a_hidden_number_and_its_converters_hidden_letters() -> None:
     key = materials.assign_sides(_PAGES, ["first", "second"], seed=3)
 

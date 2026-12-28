@@ -1,0 +1,165 @@
+"""The lines that say in the Markdown where a figure stands.
+
+A reader of the Markdown alone, a person or a program that passes it to a
+language model, would not know that a picture was there. So each figure has a
+line in its place in the reading order, which says that its content was not read.
+Where lettering was read in it, a line before the lettering says so and a line
+after it ends it. A picture of a page's header or footer has a line too, but its
+lettering stays out of the Markdown, as all of the furniture's words do.
+
+Every word of the lines is here, and the pattern that finds them is made of the
+same words. A line holds nothing of the document: its kind is the layout label's,
+and its ID and page are the element's. ``docs/pipeline.md`` says what each means.
+"""
+
+import html
+import re
+import unicodedata
+from itertools import pairwise
+
+from slm_ocr.pipeline._table_html import MAX_REFERENCE_DIGITS
+from slm_ocr.result import Element
+
+NOT_READ = "content not read"
+LETTERING_FOLLOWS = "content not read, the text that follows is its lettering"
+READING_FAILED = "content not read, reading it failed"
+END_OF_LETTERING = "end of its lettering"
+FURNITURE_NOT_READ = "content not read, in the header or footer"
+FURNITURE_LETTERING_ELSEWHERE = (
+    "content not read, in the header or footer, its lettering is in the result, "
+    "not here"
+)
+FURNITURE_READING_FAILED = (
+    "content not read, in the header or footer, reading it failed"
+)
+
+# What a figure is called by its layout label; any other is a figure.
+_KINDS = {"chart": "Chart", "seal": "Seal"}
+_OTHER_KIND = "Figure"
+_EVERY_KIND = "|".join((_OTHER_KIND, *_KINDS.values()))
+_STATES = "|".join(
+    (
+        NOT_READ,
+        LETTERING_FOLLOWS,
+        READING_FAILED,
+        END_OF_LETTERING,
+        FURNITURE_NOT_READ,
+        FURNITURE_LETTERING_ELSEWHERE,
+        FURNITURE_READING_FAILED,
+    )
+)
+
+# No backreference, which RE2 and the engines like it do not have.
+FIGURE_LINE = (
+    rf"^\[({_EVERY_KIND}) (p[0-9]+-[0-9]+) on page ([0-9]+): ({_STATES})\]"
+    r"(?:\([^()\s]*\))?$"
+)
+"""What finds the lines, with ``re.MULTILINE``: the kind, the element's ID, the
+page and what the line says. The part in parentheses is for a link."""
+
+# How a line opens, as a reader would see it.
+_OPENING = re.compile(rf"\[(?=(?:{_EVERY_KIND}) p[0-9]+-[0-9]+ on page [0-9])")
+
+# The brackets that a reader takes for "[": it, the full-width one and the one
+# for upright text. A character reference can write any of them.
+_MAY_HOLD_ONE = re.compile("[\\[&\ufe47\uff3b]")
+
+# What Markdown source is read as, piece by piece: what writes another character
+# than itself, and each other character.
+_DECODED = rf"""
+    # HTML reads a numbered or an old named reference without its semicolon. A
+    # numbered one of more digits than the limit is text.
+    (?P<reference> & (?:
+        \#[0-9]{{1,{MAX_REFERENCE_DIGITS}}} (?![0-9])
+        | \#[xX][0-9a-fA-F]{{1,{MAX_REFERENCE_DIGITS}}} (?![0-9a-fA-F])
+        | [A-Za-z][A-Za-z0-9]*
+    ) ;? )
+    # But not `\&`: in a table kept as HTML the backslash is shown and the
+    # reference after it is still read.
+    | \\ (?P<escaped> [!-%'-/:-@\[-`{{-~\n] )
+"""
+_CHARACTER = r"(?P<character> . )"
+# Comments and tags, which a renderer of HTML does not show and a code block does.
+# As in HTML, a comment that is not closed runs to the end, which also means that
+# many of them take no longer than other text.
+_MARKUP = r"(?P<markup> <!-- .*? (?: --> | \Z ) | </?[A-Za-z][^<>]*> )"
+
+_AS_WRITTEN = re.compile(f"{_DECODED} | {_CHARACTER}", re.VERBOSE | re.DOTALL)
+_AS_HTML = re.compile(f"{_DECODED} | {_MARKUP} | {_CHARACTER}", re.VERBOSE | re.DOTALL)
+
+# Marks of emphasis, code and struck text, which a reader does not see.
+_MARKS = frozenset("*_`~")
+
+
+def figure_line(element: Element, state: str) -> str:
+    """The line of the figure ``element`` that says ``state``."""
+    kind = _KINDS.get(element.layout_label or "", _OTHER_KIND)
+    return f"[{kind} {element.id} on page {element.page}: {state}]"
+
+
+def defused(markdown: str) -> tuple[str, int]:
+    """``markdown`` of recognised text with a space after the bracket of anything
+    that would be read as a figure line, and how many got one.
+
+    It is judged by what comes out: what a renderer, or a conversion to plain
+    text, shows of it, with tags and comments shown, as in code, and with them
+    gone. What the pattern finds in the source is among the first. The space goes
+    into the source.
+    """
+    if not _MAY_HOLD_ONE.search(markdown):
+        return markdown, 0
+    readings = [_AS_WRITTEN, _AS_HTML] if "<" in markdown else [_AS_WRITTEN]
+    found_at: set[int] = set()
+    for pieces in readings:
+        shown, ends = _as_read(markdown, pieces)
+        found_at.update(ends[found.start()] for found in _OPENING.finditer(shown))
+    places = sorted(found_at)
+    if not places:
+        return markdown, 0
+    cuts = [0, *places, len(markdown)]
+    parts = (markdown[start:end] for start, end in pairwise(cuts))
+    return " ".join(parts), len(places)
+
+
+def _as_read(markdown: str, pieces: re.Pattern[str]) -> tuple[str, list[int]]:
+    """The characters that a reader of ``markdown`` sees, made plain, and for
+    each where what wrote it ends. ``pieces`` is ``_AS_WRITTEN`` or ``_AS_HTML``.
+
+    Character references and backslash escapes are decoded; marks of emphasis and
+    code and characters of no width are gone, and with ``_AS_HTML`` comments and
+    tags; a full-width or other compatibility form is the plain one, a dash is a
+    hyphen, and a run of space is one space. It reads more as seen than any one
+    renderer does, which at worst puts a space where none was needed.
+    """
+    shown: list[str] = []
+    ends: list[int] = []
+    for piece in pieces.finditer(markdown):
+        if piece.lastgroup == "markup":
+            continue
+        if piece["reference"]:
+            written = html.unescape(piece["reference"])
+        else:
+            written = piece["escaped"] or piece["character"]
+        for one in unicodedata.normalize("NFKC", written):
+            if one in _MARKS or _has_no_width(one):
+                continue
+            if one.isspace():
+                if shown and shown[-1] == " ":
+                    continue
+                one = " "
+            elif one == "\u2212" or unicodedata.category(one) == "Pd":
+                one = "-"
+            shown.append(one)
+            ends.append(piece.end())
+    return "".join(shown), ends
+
+
+def _has_no_width(character: str) -> bool:
+    """Whether ``character`` shows as nothing: a format character, a variation
+    selector or the grapheme joiner."""
+    return (
+        unicodedata.category(character) == "Cf"
+        or "\ufe00" <= character <= "\ufe0f"
+        or "\U000e0100" <= character <= "\U000e01ef"
+        or character == "\u034f"
+    )
