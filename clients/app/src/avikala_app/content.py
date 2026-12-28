@@ -35,6 +35,7 @@ from avikala.result import ElementStatus, ElementType, Result, TextFormat
 from avikala_app.shapes import (
     Block,
     Cell,
+    CellPart,
     CodeBlock,
     Element,
     FormulaBlock,
@@ -367,6 +368,15 @@ def _grid(table: Table) -> TableBlock:
                     header=cell.header or cell.row < headings or None,
                     row_span=cell.row_span if cell.row_span > 1 else None,
                     column_span=cell.column_span if cell.column_span > 1 else None,
+                    parts=[
+                        CellPart(
+                            text=part.text,
+                            position=part.position,
+                            struck=part.struck or None,
+                        )
+                        for part in cell.parts
+                    ]
+                    or None,
                 )
                 for cell in table.cells
             ],

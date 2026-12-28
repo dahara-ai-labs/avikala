@@ -15,6 +15,7 @@
  * @property {number} rowSpan
  * @property {number} columnSpan
  * @property {string} text
+ * @property {import("../types.js").CellPart[]} [parts]
  * @property {boolean} header
  * @property {boolean} absent
  * @property {"col" | "colgroup" | "row" | "rowgroup"} [scope] Of a header cell.
@@ -83,6 +84,7 @@ export function layout(table, most = MOST_PLACES) {
       places.push({
         ...place,
         text: cell.text,
+        ...(cell.parts ? { parts: cell.parts } : {}),
         header,
         absent: false,
         ...(header ? { scope: scoped(table, number, place) } : {}),
@@ -120,6 +122,67 @@ const FIGURE =
 /** Whether `text` is a figure, to be set to the right. @param {string} text */
 export const isFigure = (text) => text.length <= 40 && FIGURE.test(text);
 
+/**
+ * What of a cell's text says whether it is a figure: what is printed in its line
+ * and not struck out, so that a note's mark or a struck amount beside a figure does
+ * not move it from the figures. All of it where nothing else is left.
+ *
+ * @param {{ text: string, parts?: import("../types.js").CellPart[] }} cell
+ */
+export function figureText({ text, parts }) {
+  const plain = parts
+    ?.filter((part) => !part.position && !part.struck)
+    .map((part) => part.text)
+    .join("")
+    .trim();
+  return plain || (parts ? parts.map((part) => part.text).join("") : text);
+}
+
+/** @typedef {import("../types.js").CellPart} CellPart */
+
+/**
+ * The pieces of a cell that is printed in part raised, lowered or struck out, cut
+ * after `most` characters, each with what a screen reader is told before and after
+ * it: what is drawn so is not said so.
+ *
+ * @param {CellPart[]} parts
+ * @param {number} most
+ */
+export function spoken(parts, most) {
+  let room = most;
+  let left = 0;
+  const pieces = [];
+  for (const [at, part] of parts.entries()) {
+    const text = part.text.slice(0, room);
+    room -= text.length;
+    left += part.text.length - text.length;
+    if (!text) continue;
+    const struck = part.struck === true;
+    const next = parts[at + 1];
+    const before = [
+      struck && !parts[at - 1]?.struck ? "struck out" : "",
+      part.position ?? "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const after = [
+      // A figure that follows would else be read on as part of the raised one.
+      part.position && next && !next.position && /^\d/.test(next.text) ? "then" : "",
+      struck && next && !next.struck ? "end of struck text" : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    pieces.push({
+      text,
+      position: part.position,
+      struck,
+      before: before ? ` ${before} ` : "",
+      after: after ? ` ${after} ` : "",
+    });
+  }
+  return { pieces, left };
+}
+
 /** The columns most of whose cells are figures. @param {Table} table */
 export function figureColumns(table) {
   /** @type {Map<number, { all: number, figures: number }>} */
@@ -129,7 +192,7 @@ export function figureColumns(table) {
     const column = cell.column + (cell.column_span ?? 1) - 1;
     const seen = counted.get(column) ?? { all: 0, figures: 0 };
     seen.all += 1;
-    if (isFigure(cell.text)) seen.figures += 1;
+    if (isFigure(figureText(cell))) seen.figures += 1;
     counted.set(column, seen);
   }
   return new Set(

@@ -280,6 +280,14 @@ class SourceBlock(Shape):
     why: str
 
 
+class CellPart(Shape):
+    """A piece of a cell's text, and how it is printed."""
+
+    text: Annotated[str, Field(min_length=1)]
+    position: Literal["raised", "lowered"] | None = None
+    struck: Literal[True] | None = None
+
+
 class Cell(Shape):
     row: Count
     column: Count
@@ -287,6 +295,10 @@ class Cell(Shape):
     header: Literal[True] | None = None
     row_span: Annotated[int, Field(ge=2)] | None = None
     column_span: Annotated[int, Field(ge=2)] | None = None
+    parts: Annotated[list[CellPart], Field(min_length=1)] | None = None
+    """Where some of the cell is raised, lowered or struck out, all of it in
+    pieces, as core's ``Cell.parts``: ``text`` says the same with the marks in
+    plain signs, and is what is typed and compared."""
 
 
 class Table(Shape):

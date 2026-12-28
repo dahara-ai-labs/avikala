@@ -84,6 +84,17 @@
     border-bottom: 0;
   }
 
+  /* Raised and lowered text takes no line of its own. */
+  sup,
+  sub {
+    font-size: 0.72em;
+    line-height: 0;
+  }
+
+  s {
+    text-decoration-thickness: 1.5px;
+  }
+
   /* A figure is never broken, and no character of it is changed. */
   .figures {
     text-align: right;

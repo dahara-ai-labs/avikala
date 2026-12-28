@@ -12,16 +12,18 @@ import { changed, field } from "../corrections/editor.js";
 import { KINDS, WORDS } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { LIMITS, told } from "../text/limits.js";
-import { markedUpTo } from "../text/marked.js";
+import { marked, markedUpTo } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
   columnName,
   covering,
   figureColumns,
+  figureText,
   freeColumns,
   isFigure,
   layout,
   MOST_PLACES,
+  spoken,
   stepped,
   windowed,
 } from "./grid.js";
@@ -164,7 +166,25 @@ function within(rows, budget) {
 /** @param {Place} place */
 function words(place) {
   if (place.absent) return html`<span class="away">nothing was read here</span>`;
-  return markedUpTo(place.text, LIMITS.cell);
+  if (!place.parts) return markedUpTo(place.text, LIMITS.cell);
+  const { pieces, left } = spoken(place.parts, LIMITS.cell);
+  const away = (/** @type {string} */ said) =>
+    said ? html`<span class="away">${said}</span>` : nothing;
+  return [
+    pieces.map(({ text, position, struck, before, after }) => {
+      const shown = marked(text);
+      const set =
+        position === "raised"
+          ? html`<sup>${shown}</sup>`
+          : position === "lowered"
+            ? html`<sub>${shown}</sub>`
+            : shown;
+      return html`${away(before)}${struck ? html`<s>${set}</s>` : set}${away(after)}`;
+    }),
+    left
+      ? html`<span class="cut-mark"> … cut: ${told(left)} more characters</span>`
+      : nothing,
+  ];
 }
 
 /**
@@ -220,7 +240,7 @@ export function tableView(table, choosing, budget) {
   const classes = (place) =>
     [
       figures.has(place.column + place.columnSpan - 1) &&
-      (place.header || !place.text || isFigure(place.text))
+      (place.header || !place.text || isFigure(figureText(place)))
         ? "figures"
         : place.text.length > 60
           ? "words long"

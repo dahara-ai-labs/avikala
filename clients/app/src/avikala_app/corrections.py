@@ -717,7 +717,10 @@ def _changed(
         table = block.table
         changes = dict(cells.get(number, {}))
         made = [
-            cell.model_copy(update={"text": changes.pop((cell.row, cell.column))})
+            # What a person typed is plain text, with no parts of what was read.
+            cell.model_copy(
+                update={"text": changes.pop((cell.row, cell.column)), "parts": None}
+            )
             if (cell.row, cell.column) in changes
             else cell
             for cell in table.cells

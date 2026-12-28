@@ -94,6 +94,13 @@
  * @property {true} [header]
  * @property {number} [row_span]
  * @property {number} [column_span]
+ * @property {CellPart[]} [parts] Where some of it is raised, lowered or struck out,
+ *   all of it in pieces; `text` says the same with the marks in plain signs.
+ *
+ * @typedef {object} CellPart
+ * @property {string} text
+ * @property {"raised" | "lowered"} [position]
+ * @property {true} [struck]
  *
  * @typedef {object} Table
  * @property {number} rows
