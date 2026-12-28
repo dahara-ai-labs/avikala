@@ -685,6 +685,7 @@ def test_after_corrections_and_undos_the_result_is_untouched_and_the_file_is_val
         for key in ["u", "u", "Shift+U", "u", "Shift+U", "Shift+U"]:
             page.keyboard.press(key)
         expect(page.locator(".saving")).to_have_text("Saved")
+        entries: list[dict[str, Any]] = []
         for _ in range(100):
             entries = _kept(app, "opened")
             if [entry["now"] for entry in entries] == ["120", "Rent for March"]:
