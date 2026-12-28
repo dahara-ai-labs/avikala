@@ -11,18 +11,20 @@ The server opens no port of its own: it has no HTTP or SSE transport. It reads n
 
 ## Reading on this computer
 
-It needs a Mac with an Apple chip ([which machines](pipeline.md#where-it-runs)), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. No checkout is needed, and no package is on a package index. On another computer, [send to a target](#sending-to-a-target).
+It needs a Mac with an Apple chip ([which machines](pipeline.md#where-it-runs)), [uv](https://docs.astral.sh/uv/getting-started/installation/). No checkout is needed. On another computer, [send to a target](#sending-to-a-target).
 
 ### Set it up
 
 ```sh
-uv tool install --python 3.12 "avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala
+uv tool install --python 3.12 "avikala-mcp[local]" --with-executables-from avikala
 avikala setup
 ```
 
-Install it with this `uv` line, and no other way. It installs `avikala-mcp` and the `avikala` command of the reader it uses. `avikala setup` lists what it will download, with the sizes, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
+With uv, install it with this line. It installs `avikala-mcp` and the `avikala` command of the reader it uses. `avikala setup` lists what it will download, with the sizes, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
 
-If `avikala` is installed already (by [the README's line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands. Run that line again with `--reinstall`, then the first line above without `--with-executables-from avikala`, so that both come from the same commit and `avikala setup` fetches what the tool reads with. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
+If `avikala` is installed already (by [its own line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands: run the first line above without `--with-executables-from avikala`. Keep both at the same version, so that `avikala setup` fetches what the tool reads with; `uv tool upgrade avikala avikala-mcp` upgrades both. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
+
+To try a commit that no release holds, install it from the repository instead, which needs Git: `uv tool install --python 3.12 "avikala-mcp[local] @ git+https://github.com/daharalabs/avikala.git#subdirectory=clients/mcp" --with-executables-from avikala`.
 
 ### Tell the client
 
@@ -85,16 +87,22 @@ A refused file, a document the pipeline or the target refuses, an engine that is
 
 ## Sending to a target
 
-It needs [uv](https://docs.astral.sh/uv/) and, for the commands below, a checkout of the [repository](https://github.com/daharalabs/avikala). No package is published. Either run it from the checkout:
+It needs [uv](https://docs.astral.sh/uv/). Install it on its own, without the pipeline and its models, and run `avikala-mcp`:
+
+```sh
+uv tool install --python 3.12 avikala-mcp
+```
+
+In a checkout of the [repository](https://github.com/daharalabs/avikala), either run it from there:
 
 ```sh
 uv run --directory /path/to/avikala --package avikala-mcp avikala-mcp
 ```
 
-or install it on its own, without the pipeline and its models, and run `avikala-mcp`:
+or install what the checkout holds:
 
 ```sh
-uv tool install /path/to/avikala/clients/mcp
+uv tool install --python 3.12 /path/to/avikala/clients/mcp
 ```
 
 ## Settings

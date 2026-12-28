@@ -37,17 +37,21 @@ A real shortage of memory while the pixels are decoded is not blamed on the docu
 
 ## Read a file of your own
 
-No checkout is needed: [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git install the command from the repository, and uv fetches Python 3.12 itself where there is none.
+No checkout is needed: [uv](https://docs.astral.sh/uv/getting-started/installation/) installs the command from the [package index](https://pypi.org/project/avikala/), and fetches Python 3.12 itself where there is none.
 
 ```sh
-uv tool install --python 3.12 "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+uv tool install --python 3.12 avikala
 avikala setup
 avikala parse my.pdf --markdown my.md --output my.json
 ```
 
-If the shell then does not find `avikala`, run `uv tool update-shell` and open a new one. The install line again with `--reinstall` takes a newer commit, and `uv tool uninstall avikala` removes the command. uv resolves the dependencies when it installs, within the lower bounds of [`core/pyproject.toml`](https://github.com/daharalabs/avikala/blob/main/core/pyproject.toml); it does not use the repository's lock file. CI installs this way from each commit and reads a page, on Linux and macOS.
+If the shell then does not find `avikala`, run `uv tool update-shell` and open a new one. `uv tool upgrade avikala` takes a newer release, and `uv tool uninstall avikala` removes the command. uv resolves the dependencies when it installs, within the bounds of [`core/pyproject.toml`](https://github.com/daharalabs/avikala/blob/main/core/pyproject.toml); it does not use the repository's lock file.
 
-The package is not on a package index, and the project holds no name on one: install it from the repository's address, as above, and not by a name.
+To try a commit that no release holds, install it from the repository instead, which needs Git. The line again with `--reinstall` takes a newer commit. CI installs this way from each commit and reads a page, on Linux and macOS.
+
+```sh
+uv tool install --python 3.12 "git+https://github.com/daharalabs/avikala.git#subdirectory=core"
+```
 
 With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pictures:** images, charts, seals and header and footer pictures are [not sent](#pictures-a-recogniser-is-not-sent) to it; the Markdown [says where each stands](#figures-in-the-markdown) and the report counts them. On a page with many identical lines its answer can repeat until the token limit: that **element** is marked `failed` and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)).
 

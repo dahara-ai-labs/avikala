@@ -37,6 +37,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TextIO
 
@@ -860,8 +861,10 @@ def _app(arguments: Sequence[str]) -> int:
         if error.name != "avikala_app":
             raise
         _say(
-            "avikala: the app is not installed. It is this package's extra `app`; "
-            "from a checkout of the repository, `uv run avikala app` runs it."
+            "avikala: the app is not installed. It is this package's extra `app`: "
+            "`uv tool install --reinstall --python 3.12 "
+            f'"avikala[app]=={version("avikala")}"` installs it. From a checkout of '
+            "the repository, `uv run avikala app` runs it."
         )
         return 1
     return app.main(arguments)

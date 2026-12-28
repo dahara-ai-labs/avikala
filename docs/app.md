@@ -6,15 +6,21 @@
 
 ## Running it
 
-It needs [uv](https://docs.astral.sh/uv/) and does not need Node. No package is published yet. Install it from the [repository](https://github.com/daharalabs/avikala), as the extra `app` of `avikala`, and then run `avikala app`:
+It needs [uv](https://docs.astral.sh/uv/) and does not need Node. Install it from the [package index](https://pypi.org/project/avikala/), as the extra `app` of `avikala`. To read documents it needs the layout model's weights and an engine, which `avikala setup` fetches on a Mac with Apple silicon:
+
+```sh
+uv tool install --python 3.12 "avikala[app]"
+avikala setup      # the layout model, the engine and the recogniser, once
+avikala app        # then drop a document on the page
+```
+
+To try a commit that no release holds, install it from the repository instead, which needs Git:
 
 ```sh
 uv tool install --python 3.12 "avikala[app] @ git+https://github.com/daharalabs/avikala.git#subdirectory=core"
 ```
 
-In a checkout of the repository, run it as `uv run avikala app`, as below.
-
-To read documents it needs the layout model's weights and an engine. On a Mac with Apple silicon:
+In a checkout of the repository, run the commands with `uv run`, as below:
 
 ```sh
 uv run avikala setup             # the layout model, the engine and the recogniser, once

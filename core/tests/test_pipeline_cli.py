@@ -5,6 +5,7 @@ import importlib.util
 import subprocess
 import sys
 from collections.abc import Sequence
+from importlib.metadata import version
 from pathlib import Path
 from typing import NoReturn
 
@@ -132,9 +133,12 @@ def test_app_says_how_to_install_the_app_where_it_is_missing(
     out = capsys.readouterr()
     assert code == 1
     assert out.out == ""
+    # From the package index, at the version that answers and no other.
     assert out.err == (
-        "avikala: the app is not installed. It is this package's extra `app`; "
-        "from a checkout of the repository, `uv run avikala app` runs it.\n"
+        "avikala: the app is not installed. It is this package's extra `app`: "
+        "`uv tool install --reinstall --python 3.12 "
+        f'"avikala[app]=={version("avikala")}"` installs it. From a checkout of '
+        "the repository, `uv run avikala app` runs it.\n"
     )
 
 
