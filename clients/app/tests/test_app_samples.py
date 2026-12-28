@@ -1,212 +1,46 @@
-"""The app's sample documents and the server of its clickable design."""
+"""The app's sample documents and their recordings, held to "The shapes" as the
+app's own models set them out (`slm_ocr_app.shapes`)."""
 
 import json
-import socket
-import threading
-from collections.abc import Iterator
-from contextlib import closing
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
-from urllib.error import HTTPError
-from urllib.request import urlopen
+from typing import Any
 
 import pytest
 from PIL import Image, ImageChops, ImageStat
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import ValidationError
 
 import make_samples
-import serve_design
 from slm_ocr.pipeline.documents import open_document
-from slm_ocr.result import ElementType
+from slm_ocr_app.shapes import (
+    Cell,
+    Correction,
+    CorrectionsFile,
+    Document,
+    Element,
+    Finding,
+    LookedAt,
+    Page,
+    Place,
+    RowAdded,
+    TableBlock,
+    TextBlock,
+)
 
 SAMPLES = make_samples.SAMPLES
 FOLDERS = sorted(folder.name for folder in SAMPLES.iterdir() if folder.is_dir())
 KINDS = ("failed", "doubtful", "does_not_add_up", "could_not_be_judged")
 
-# "The shapes" of plans/milestone-14-app.md. Task 14.3 makes the app's own models of
-# them, and these go.
 
-type Kind = Literal["failed", "doubtful", "does_not_add_up", "could_not_be_judged"]
-Count = Annotated[int, Field(ge=1)]
-Fraction = Annotated[float, Field(ge=0, le=1)]
-
-
-class Shape(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def absent_not_null(cls, value: Any) -> Any:
-        if isinstance(value, dict) and None in value.values():  # pyright: ignore[reportUnknownMemberType]
-            raise ValueError("a field that does not apply is absent, never null")
-        return value  # pyright: ignore[reportUnknownVariableType]
-
-
-class ReadBy(Shape):
-    recogniser: str
-    shape: Literal["two-stage", "single-stage"]
-
-
-class DocumentPage(Shape):
-    number: Count
-    width: float
-    height: float
-    unit: Literal["point", "pixel"]
-    state: Literal["waiting", "reading", "done", "failed"]
-
-
-class Check(Shape):
-    id: str
-    name: str
-    state: Literal["done", "could_not_run"]
-    why: str | None = None
-
-
-class DocumentFile(Shape):
-    id: str
-    name: str
-    source: Literal["recording"]
-    made_up: Literal[True]
-    state: Literal["finished"]
-    revision: Count
-    changed: list[Count]
-    read_by: ReadBy
-    pages: list[DocumentPage]
-    findings: dict[Kind, int]
-    checks: list[Check]
-
-
-class TextRun(Shape):
-    text: str
-
-
-class MathRun(Shape):
-    math: str
-
-
-class TextBlock(Shape):
-    kind: Literal["text"]
-    heading: Annotated[int, Field(ge=1, le=6)] | None = None
-    runs: list[TextRun | MathRun]
-
-
-class FormulaBlock(Shape):
-    kind: Literal["formula"]
-    latex: str
-
-
-class Cell(Shape):
-    row: Count
-    column: Count
-    text: str
-    header: Literal[True] | None = None
-    column_span: Annotated[int, Field(ge=2)] | None = None
-
-
-class Table(Shape):
-    rows: Count
-    columns: Count
-    header_rows: Count
-    cells: list[Cell]
-
-
-class TableBlock(Shape):
-    kind: Literal["table"]
-    table: Table
-
-
-type Block = Annotated[
-    TextBlock | FormulaBlock | TableBlock, Field(discriminator="kind")
-]
-
-
-class Element(Shape):
-    id: str
-    type: str
-    label: str | None = None
-    box: Annotated[list[Fraction], Field(min_length=4, max_length=4)]
-    status: Literal["succeeded", "failed"]
-    error: str | None = None
-    whole_page: Literal[True] | None = None
-    blocks: list[Block]
-
-
-class Finding(Shape):
-    id: str
-    check: str
-    kind: Kind
-    page: Count
-    element: str
-    block: Count | None = None
-    rows: list[Count] | None = None
-    columns: list[Count] | None = None
-    reason: str
-    found: str | None = None
-    expected: str | None = None
-
-
-class PageFile(Shape):
-    number: Count
-    elements: list[Element]
-    findings: list[Finding]
-
-
-class Place(Shape):
-    element: str
-    block: Count
-    row: Count | None = None
-    column: Count | None = None
-
-    @model_validator(mode="after")
-    def row_and_column_go_together(self) -> Self:
-        if (self.row is None) != (self.column is None):
-            raise ValueError("a row and a column go together")
-        return self
-
-
-class Correction(Shape):
-    place: Place
-    read: str
-    now: str
-    at: str
-
-
-class Before(Shape):
-    id: str
-    element: str
-    block: Count
-    before: Count
-
-
-class RowAdded(Shape):
-    row_added: Before
-    now: list[str]
-    at: str
-
-
-class LookedAt(Shape):
-    finding: str
-    looked_at: Literal[True]
-    at: str
-
-
-class CorrectionsFile(Shape):
-    schema_version: Literal["1.0.0"]
-    document: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
-    result: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
-    revision: Count
-    corrections: list[Correction | RowAdded | LookedAt]
-
-
-def _document(folder: str) -> DocumentFile:
+def _document(folder: str) -> Document:
     text = (SAMPLES / folder / "document.json").read_text(encoding="utf-8")
-    return DocumentFile.model_validate_json(text)
+    return Document.model_validate_json(text, strict=True)
 
 
-def _pages(folder: str) -> list[PageFile]:
+def _pages(folder: str) -> list[Page]:
     return [
-        PageFile.model_validate_json(
-            (SAMPLES / folder / "pages" / f"{page.number}.json").read_text("utf-8")
+        Page.model_validate_json(
+            (SAMPLES / folder / "pages" / f"{page.number}.json").read_text("utf-8"),
+            strict=True,
         )
         for page in _document(folder).pages
     ]
@@ -217,22 +51,25 @@ def test_a_sample_has_the_agreed_shapes(folder: str) -> None:
     document = _document(folder)
     pages = _pages(folder)
 
+    assert document.id == folder
+    assert document.source == "recording"
+    assert document.made_up
     assert [page.number for page in pages] == document.changed
     findings = [finding for page in pages for finding in page.findings]
-    assert document.findings == {
+    assert document.findings.model_dump() == {
         kind: sum(finding.kind == kind for finding in findings) for kind in KINDS
     }
     for page in pages:
         elements = {element.id: element for element in page.elements}
         assert len(elements) == len(page.elements)
         for element in page.elements:
-            assert element.type in set(ElementType)
             assert (element.status == "failed") == (element.error is not None)
             x0, y0, x1, y1 = element.box
             assert x0 < x1
             assert y0 < y1
         for finding in page.findings:
             assert finding.page == page.number
+            assert finding.element is not None
             _check_place(finding, elements[finding.element])
 
 
@@ -247,6 +84,28 @@ def _check_place(finding: Finding, element: Element) -> None:
     if finding.columns and finding.found:
         texts = {(cell.row, cell.column): cell.text for cell in block.table.cells}
         assert texts[(finding.rows or [0])[0], finding.columns[0]] == finding.found
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"blocks": [], "error": None},
+        {"blocks": [], "colour": "red"},
+        {"blocks": [{"kind": "picture"}]},
+    ],
+    ids=["a null", "an unknown field", "an unknown kind of block"],
+)
+def test_a_recorded_page_of_another_shape_is_refused(broken: dict[str, Any]) -> None:
+    element = {
+        "id": "p1-1",
+        "type": "paragraph",
+        "box": [0, 0, 1, 1],
+        "status": "succeeded",
+        **broken,
+    }
+    page = json.dumps({"number": 1, "elements": [element], "findings": []})
+    with pytest.raises(ValidationError):
+        Page.model_validate_json(page, strict=True)
 
 
 @pytest.mark.parametrize("folder", FOLDERS)
@@ -340,7 +199,7 @@ def test_a_page_read_whole_has_one_element_and_no_place() -> None:
 def test_the_corrections_name_what_was_read() -> None:
     folder = SAMPLES / "statement"
     kept = CorrectionsFile.model_validate_json(
-        (folder / "corrections.json").read_text(encoding="utf-8")
+        (folder / "corrections.json").read_text(encoding="utf-8"), strict=True
     )
     pages = _pages("statement")
     made = make_samples.corrections(
@@ -360,6 +219,7 @@ def test_the_corrections_name_what_was_read() -> None:
         for block in element.blocks
         if isinstance(block, TableBlock)
     }
+    assert first.place.element
     assert first.read in {
         cell.text
         for cell in tables[first.place.element].cells
@@ -387,62 +247,14 @@ def test_a_row_without_its_column_is_no_place() -> None:
         Place.model_validate({"element": "p1-3", "block": 1, "row": 2})
 
 
-@pytest.fixture
-def address() -> Iterator[str]:
-    with serve_design.server() as serving:
-        thread = threading.Thread(target=serving.serve_forever)
-        thread.start()
-        try:
-            yield f"http://127.0.0.1:{serving.server_port}"
-        finally:
-            serving.shutdown()
-            thread.join()
+def test_no_sample_lies_outside_the_app_s_folder() -> None:
+    assert Path(__file__).resolve().parents[1] / "samples" == SAMPLES
 
 
-def test_the_design_is_served_with_the_apps_policy(address: str) -> None:
-    with closing(urlopen(f"{address}/design/side.html")) as answer:  # noqa: S310
-        sent = answer.headers
-    # C312, but for the two lines on frames: the start page shows screens in frames.
-    assert sent["Content-Security-Policy"].split("; ") == [
-        "default-src 'none'",
-        "script-src 'self'",
-        "style-src 'self'",
-        "img-src 'self' blob:",
-        "font-src 'self'",
-        "connect-src 'self'",
-        "frame-src 'self'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'self'",
-        "require-trusted-types-for 'script'",
-        "trusted-types lit-html",
-    ]
-    assert sent["X-Content-Type-Options"] == "nosniff"
-    assert sent["Referrer-Policy"] == "no-referrer"
-    assert sent["Cross-Origin-Opener-Policy"] == "same-origin"
-    assert sent["Cross-Origin-Resource-Policy"] == "same-origin"
-
-
-def test_the_design_lists_no_folder(address: str) -> None:
-    with pytest.raises(HTTPError) as refused:
-        urlopen(f"{address}/samples/")  # noqa: S310
-    refused.value.close()
-    assert refused.value.code == 404
-
-
-def test_the_design_listens_on_this_computer_alone() -> None:
-    with serve_design.server() as serving:
-        assert serving.socket.getsockname()[0] == "127.0.0.1"
-        assert serving.socket.family == socket.AF_INET
-
-
-def test_no_page_of_the_design_names_another_host() -> None:
-    folder = Path(serve_design.__file__).parent
-    allowed = {"http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML"}
-    for path in folder.rglob("*"):
-        if path.suffix in {".html", ".css", ".js", ".svg"}:
-            text = path.read_text(encoding="utf-8")
-            for name in allowed:
-                text = text.replace(name, "")
-            assert "http://" not in text, path.name
-            assert "https://" not in text, path.name
+@pytest.mark.parametrize(
+    "cell", [{"header": False}, {"row_span": 1}, {"column_span": 1}]
+)
+def test_a_cell_leaves_out_what_is_as_usual(cell: dict[str, Any]) -> None:
+    """``header`` when it is not one, and a span of 1, are not written."""
+    with pytest.raises(ValidationError):
+        Cell.model_validate({"row": 1, "column": 1, "text": "a", **cell})

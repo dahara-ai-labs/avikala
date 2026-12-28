@@ -14,9 +14,11 @@
 # (`just modal-images`, `just test-modal-images`), two put the stack on kind
 # clusters, one for the gateway's tests and one, in two shards, for the rest, and
 # one measures the job store on a kind cluster of its own, when what it measures
-# changed. On a pull request into main, the jobs that run the tests on kind, the
-# MCP tool's on macOS and the app's run only if the change can affect them, which
-# the job `changes` decides (scripts/ci_jobs.py).
+# changed. The Python tests are three jobs side by side, and one that reports
+# their coverage together. On a pull request into main, the jobs that run the
+# tests on kind, the MCP tool's on macOS, the app's, `contract-api` and
+# `parse-limits` run only if the change can affect them, which the job `changes`
+# decides (scripts/ci_jobs.py).
 # `ci-ok` stands for every job in this workflow, so it is the one check from this
 # workflow that branch protection needs.
 #
@@ -45,19 +47,21 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Whether a pull request can affect the jobs on kind, the MCP tool's on macOS
-  # and the app's: whether it changes what they build, deploy or run (scripts/ci_jobs.py
-  # lists it). On main, by hand and on a pull request into another branch they
-  # always run. A job of its own, so that those it skips start no runner.
+  # Whether a pull request can affect the jobs on kind, the MCP tool's on macOS,
+  # the app's, `contract-api` and `parse-limits`: whether it changes what they
+  # build, deploy or run (scripts/ci_jobs.py lists it). On main, by hand and on a
+  # pull request into another branch they all run. It installs nothing: the
+  # script runs on the runner's own Python, with the standard library alone.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      # `false` if the jobs on kind, the MCP tool's on macOS, or the app's, have
-      # nothing to test.
+      # `false` if the jobs that each stands for have nothing to test.
       kind: ${{ steps.decide.outputs.kind }}
       mcp: ${{ steps.decide.outputs.mcp }}
       app: ${{ steps.decide.outputs.app }}
+      api: ${{ steps.decide.outputs.api }}
+      limits: ${{ steps.decide.outputs.limits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,10 +77,39 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: python3 scripts/ci_jobs.py decide
 
+  # The Python half of `just check`, in three jobs side by side, so that a run
+  # waits for the slowest third and not for the whole. `rest` runs what the other
+  # two do not, so a new folder of tests is its without anyone naming it, and
+  # lint and the types with it. A test holds the three to running every test of
+  # the job exactly once (scripts/tests/test_ci_jobs.py). The shares are by
+  # measured time, not by name: move a folder when one shard falls behind.
   python:
+    name: python (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # The tests take 12 to 16 minutes, by the runner's speed.
+    # The three were one job of 19 to 26 minutes; each took 8 when it was split.
     timeout-minutes: 25
+    strategy:
+      # One shard's failure does not hide what the others find.
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core
+            select: >-
+              core/tests --deselect=core/tests/test_parse_simulator.py
+          - shard: benchmarks
+            select: >-
+              benchmarks/tests deploy/tests core/tests/test_parse_simulator.py
+          # The worker's tests are the `worker` job's, the MCP tool's the `mcp`
+          # jobs' and the app's in a browser the `app` job's: deselected, as
+          # `--ignore` does not reach a directory of `testpaths`.
+          - shard: rest
+            select: >-
+              --deselect=core/tests
+              --deselect=benchmarks/tests
+              --deselect=deploy/tests
+              --deselect=services/worker/tests
+              --deselect=clients/mcp/tests
+              --deselect=clients/app/tests/browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,15 +151,19 @@ jobs:
         run: just fetch-models
 
       - name: Save the layout model's weights
-        if: github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
+        if: matrix.shard == 'core' && github.ref == 'refs/heads/main' && steps.weights.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/slm-ocr/models
           key: ${{ steps.weights.outputs.cache-primary-key }}
 
+      - name: just lint-python typecheck
+        if: matrix.shard == 'rest'
+        run: just lint-python typecheck
+
       # The runner has Docker, so the tests start the simulator and Valkey
       # (compose.yaml).
-      - name: just check-python
+      - name: just test-python
         env:
           # Fail, rather than skip, if the simulator cannot be started,
           SLM_OCR_REQUIRE_SIMULATOR: "1"
@@ -137,15 +174,52 @@ jobs:
           # And if kubectl, which renders the deploy/ overlays, is not there.
           SLM_OCR_REQUIRE_KUBECTL: "1"
           # List every test, so the log shows that the simulator tests and the
-          # layout model tests ran. The worker's tests are the `worker` job's,
-          # the MCP tool's the `mcp` jobs' and the app's in a browser the `app`
-          # job's: deselected, as `--ignore` does not reach a directory of
-          # `testpaths`.
-          PYTEST_ADDOPTS: >-
-            --verbose --deselect=services/worker/tests
-            --deselect=clients/mcp/tests
-            --deselect=clients/app/tests/browser
-        run: just check-python
+          # layout model tests ran, and pick this shard's.
+          PYTEST_ADDOPTS: --verbose ${{ matrix.select }}
+          # Kept apart, for `python-coverage` to put together.
+          COVERAGE_FILE: .coverage.${{ matrix.shard }}
+        run: just test-python
+
+      - name: Keep the coverage data
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: .coverage.${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # The three shards' coverage as one report, as the whole suite gives in one
+  # run. It sets no threshold, as that run sets none.
+  python-coverage:
+    needs: python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          # Only main saves, as with the other caches.
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install the locked environment
+        run: uv sync --locked
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Put the shards' data together
+        run: uv run --locked coverage combine
+
+      - name: Report it
+        run: uv run --locked coverage report
 
   # The worker's tests, which run it against a Valkey, wait out its timeouts and
   # its stops, and run its parse process against the simulator. A job of their
@@ -472,6 +546,9 @@ jobs:
   # (docs/worker.md). A job of its own: the 500-page document is minutes of
   # layout detection.
   parse-limits:
+    needs: changes
+    # Skipped only when `changes` says so: after a failed decision it runs.
+    if: ${{ !cancelled() && needs.changes.outputs.limits != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -704,6 +781,9 @@ jobs:
   # The contract suite and Schemathesis over real HTTP, against the Rust API,
   # Valkey and the worker, with the simulator as the worker's engine.
   contract-api:
+    needs: changes
+    # Skipped only when `changes` says so: after a failed decision it runs.
+    if: ${{ !cancelled() && needs.changes.outputs.api != 'false' }}
     runs-on: ubuntu-24.04
     # Three times what the job took on this runner when it was set, 10 minutes,
     # most of it the workers working through Schemathesis's jobs (pull request
@@ -1476,6 +1556,7 @@ jobs:
     needs:
       - changes
       - python
+      - python-coverage
       - worker
       - mcp
       - mcp-macos
@@ -1523,5 +1604,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # The jobs that may be skipped, each when the output of `changes`
           # named for it says it has nothing to test.
-          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp app=app
+          SKIPPABLE: kubernetes=kind kubernetes-gateway=kind mcp-macos=mcp app=app contract-api=api parse-limits=limits
         run: python3 scripts/ci_jobs.py gate
