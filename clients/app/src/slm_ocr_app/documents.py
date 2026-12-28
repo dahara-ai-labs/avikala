@@ -89,6 +89,14 @@ def _changes(library: Library) -> list[Route]:
 
         return call
 
+    deleted = change(library.delete, 204)
+
+    async def delete(request: Request) -> Response:
+        found = library.get(request.path_params["document"])
+        if found is not None and not isinstance(found, Kept) and library.dismiss():
+            return Response(status_code=204)
+        return await deleted(request)
+
     async def delete_all(request: Request) -> Response:
         try:
             await library.delete_all()
@@ -102,7 +110,7 @@ def _changes(library: Library) -> list[Route]:
     return [
         Route("/api/documents", take, methods=["POST"]),
         Route("/api/documents", delete_all, methods=["DELETE"]),
-        Route(one, change(library.delete, 204), methods=["DELETE"]),
+        Route(one, delete, methods=["DELETE"]),
         Route(one + "/stop", change(library.stop, 200), methods=["POST"]),
         Route(one + "/read", change(library.read_again, 202), methods=["POST"]),
     ]

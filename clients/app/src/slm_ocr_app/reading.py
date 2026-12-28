@@ -16,8 +16,12 @@ The server takes nothing on trust: every frame has to be one of the shapes here
 import asyncio
 import contextlib
 import hashlib
+import os
 import sys
-from collections.abc import Sequence
+import threading
+import time
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
@@ -44,6 +48,10 @@ _ANSWERS_WITHIN = 10.0
 _LOADING = 120.0
 # As much of the names an engine gives its models as is told on.
 _NAMES = 200
+# How long one step of the reading's own work on the document may take. The
+# pictures' process has half of this for a request; a step here may be the layout
+# model on a page, on a slow computer.
+STEP_LIMIT = 60.0
 
 
 class _Frame(BaseModel):
@@ -63,6 +71,7 @@ class Asked(_Frame):
     """Whether the person named the engine, or it is the local one's address."""
     local: bool
     """Whether the engine is on this computer."""
+    step_limit: float = STEP_LIMIT
 
 
 def asked(
@@ -73,6 +82,7 @@ def asked(
     wait_ready: float | None,
     named: bool,
     local: bool,
+    step_limit: float = STEP_LIMIT,
 ) -> bytes:
     """The request to read the document at ``path``, whose content has the hash
     ``sha256``, as ``config`` says."""
@@ -88,6 +98,7 @@ def asked(
             wait_ready=wait_ready,
             named=named,
             local=local,
+            step_limit=step_limit,
         )
         .model_dump_json()
         .encode()
@@ -159,6 +170,7 @@ type Why = Literal[
     "engine_wrong_model",
     "layout_model_missing",
     "no_memory",
+    "too_long",
     "fault",
 ]
 
@@ -551,7 +563,60 @@ async def _parsed(
             await asyncio.gather(parse, gone, return_exceptions=True)
 
 
+class _OwnWork(ThreadPoolExecutor):
+    """The threads that the work on the document runs in, so that each piece of
+    it is timed. What waits for the engine does not run in them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.began: dict[int, float] = {}
+        """When each thread that is at work began what it does."""
+
+    def submit[**P, T](
+        self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs
+    ) -> "Future[T]":
+        def timed() -> T:
+            thread = threading.get_ident()
+            self.began[thread] = time.monotonic()
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                del self.began[thread]
+
+        return super().submit(timed)
+
+
+async def _within(limit: float, say: Say) -> None:
+    """Hold the reading's own work to ``limit`` seconds a step, in the threads it
+    runs in and on the event loop: past it the process says so and ends. The
+    waits for the engine are no part of it."""
+    work = _OwnWork()
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(work)
+    turned = time.monotonic()
+    every = min(limit / 4, 1.0)
+
+    def turn() -> None:
+        nonlocal turned
+        turned = time.monotonic()
+        loop.call_later(every, turn)
+
+    def watch() -> None:
+        # Once the loop is closed what is left is to say how the reading ended.
+        while not loop.is_closed():
+            time.sleep(every)
+            since = min([turned + every, *list(work.began.values())])
+            if time.monotonic() - since > limit:
+                say(Failed(why="too_long").model_dump_json().encode())
+                say.flush()
+                os._exit(0)
+
+    turn()
+    threading.Thread(target=watch, daemon=True).start()
+
+
 async def _read(request: Asked, say: Say) -> Finished:
+    await _within(request.step_limit, say)
     config = _config(request)
     data = await asyncio.to_thread(Path(request.path).read_bytes)
     if hashlib.sha256(data).hexdigest() != request.sha256:

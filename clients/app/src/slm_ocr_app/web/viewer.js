@@ -23,6 +23,7 @@ import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").DocumentShape} DocumentShape */
 /** @typedef {import("./types.js").PageShape} PageShape */
+/** @typedef {import("./state.js").Engine} EngineShape */
 
 /**
  * @typedef {object} Frame One page's places on the screen.
@@ -123,6 +124,8 @@ export function openViewer({ container, id, key, send, noKey }) {
   let jumped;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
+  /** @type {EngineShape | undefined} The engine of this start of the app. */
+  let engine;
   let ribbonAsked = false;
   /** @type {IntersectionObserver[]} */
   let watches = [];
@@ -172,11 +175,12 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** Whether no reading of the document is under way. */
   const ended = () => Boolean(shown && !live(shown.state));
 
-  /** A page whose picture is not asked for: it has not been looked at yet.
-   * @param {number} number */
+  /** A page whose picture is not asked for: nothing of it has been looked at,
+   * in this reading or the one before. @param {number} number */
   const waits = (number) =>
     Boolean(shown && live(shown.state)) &&
-    shown?.pages[number - 1]?.state === "waiting";
+    shown?.pages[number - 1]?.state === "waiting" &&
+    !data.get(number)?.elements.length;
 
   /** The document as the app has it now. @param {DocumentShape} next */
   function moved(next) {
@@ -270,6 +274,16 @@ export function openViewer({ container, id, key, send, noKey }) {
       );
       return;
     }
+    // Where pictures go is said before anything can be pressed that sends one.
+    if (!engine) {
+      const state = await ask(key, send, "/api/state");
+      if (leaving.signal.aborted) return;
+      if (state.kind !== "ok") {
+        again = setTimeout(load, LOOK_AGAIN);
+        return;
+      }
+      engine = /** @type {{ engine: EngineShape }} */ (state.value).engine;
+    }
     shown = found.value;
     document.title = `${shown.name}, page beside text`;
     draw();
@@ -288,6 +302,13 @@ export function openViewer({ container, id, key, send, noKey }) {
     (opened.source !== "library" || opened.pages.length === 0);
 
   // --- The frame of the desk ---
+
+  /** Put the keyboard on the panel's headline. @param {Element} [dock] */
+  function toHeadline(dock) {
+    const head = dock?.querySelector("h2");
+    head?.setAttribute("tabindex", "-1");
+    head?.focus({ preventScroll: true });
+  }
 
   function draw() {
     if (!shown) return;
@@ -308,7 +329,12 @@ export function openViewer({ container, id, key, send, noKey }) {
       );
       return;
     }
+    const held = document.activeElement;
     render(desk(shown), container);
+    // A button of the masthead that was pressed may be gone, as Stop is once the
+    // reading has stopped.
+    if (held && held !== document.body && !held.isConnected)
+      toHeadline(container.querySelector(".dock") ?? undefined);
   }
 
   /** @param {DocumentShape} opened */
@@ -324,7 +350,7 @@ export function openViewer({ container, id, key, send, noKey }) {
           <h1 dir="auto">${marked(opened.name)}</h1>
           <span class="quiet">${about.filter(Boolean).join(", ")}</span>
         </div>
-        <div class="place" data-place="remote">${place("remote", opened)}</div>
+        <div class="place" data-place="remote">${place("remote", { document: opened, engine })}</div>
         <div class="place" data-place="views">${place("views", opened)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
         <div class="rest">
@@ -597,12 +623,17 @@ export function openViewer({ container, id, key, send, noKey }) {
   function drawThumb(frame) {
     const read = data.get(frame.number);
     const failed = read?.elements.some((element) => element.status === "failed");
+    // A page the reading did not get to the end of.
+    const page = shown?.pages[frame.number - 1];
+    const unread = page?.state === "failed" || Boolean(page?.in_part);
     render(
       html`<span class="sheet"><img alt="" hidden /></span><span class="signs"
-        aria-hidden="true">${failed ? sign("failed") : nothing}</span><span
-        class="number">${frame.number}</span>`,
+        aria-hidden="true">${failed ? sign("failed") : nothing}${
+          unread ? html`<span class="ended">${icon("minus")}</span>` : nothing
+        }</span><span class="number">${frame.number}</span>`,
       frame.thumb,
     );
+    frame.thumb.toggleAttribute("data-unread", unread);
     frame.thumbFilled = true;
     const sheet = /** @type {HTMLElement} */ (frame.thumb.querySelector(".sheet"));
     sheet.style.setProperty("aspect-ratio", `${frame.width} / ${frame.height}`);
@@ -1237,12 +1268,14 @@ export function openViewer({ container, id, key, send, noKey }) {
     node.classList.toggle("field", failed);
     if (failed) node.dataset.kind = "failed";
     else delete node.dataset.kind;
+    // The bar of a long document is filled as far as it has been read: the page's
+    // policy refuses a style in the markup, and lets one be set from here.
+    const done = /** @type {HTMLElement | null} */ (node.querySelector(".bar .done"));
+    done?.style.setProperty("width", `${Number(done.dataset.share) * 100}%`);
     // A button that was pressed may be gone: the keyboard stays in the panel, on
     // the headline, which says what is so now.
     if (held && !node.contains(document.activeElement)) {
-      const head = node.querySelector("h2");
-      head?.setAttribute("tabindex", "-1");
-      head?.focus({ preventScroll: true });
+      toHeadline(node);
     }
     const images = [...node.querySelectorAll("img")];
     for (const old of before) if (!images.includes(old)) pictures.release(old);

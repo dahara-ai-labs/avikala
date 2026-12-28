@@ -82,6 +82,26 @@ def steps_of(page_number: int) -> tuple[int, int]:
     raise AssertionError(page_number)
 
 
+def can_start_one(monkeypatch: pytest.MonkeyPatch, can: bool) -> None:
+    """Whether the app has a command that starts an engine, which by itself it
+    has only on some computers."""
+
+    def command(address: EngineAddress, profile: str = "") -> str | None:
+        return "just mac-engine paddleocr-vl-1.8" if can else None
+
+    monkeypatch.setattr("slm_ocr_app.engine.command", command)
+
+
+# What has moved, or is about to, is where it is going to stay.
+_AT_REST = """async () => {
+  await document.fonts.ready;
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const moving = document.getAnimations().filter(
+    (one) => one.effect.getComputedTiming().iterations !== Infinity);
+  await Promise.all(moving.map((one) => one.finished.catch(() => null)));
+}"""
+
+
 def home(tab: Tab, app: Running) -> Page:
     page = tab.page
     page.goto(f"{app.origin}/#token={TOKEN}")
@@ -604,29 +624,41 @@ def test_a_file_too_large_is_refused_before_it_is_sent(
 
 
 @pytest.mark.parametrize(
-    ("why", "heading", "command"),
+    ("why", "heading", "starts_one"),
     [
         ("no_engine", "No engine is running", True),
+        ("no_engine", "No engine is running", False),
         ("engine_not_answering", "The engine does not answer", True),
         ("engine_stopped", "The engine stopped", True),
         ("engine_wrong_model", "The engine serves another model", True),
-        ("layout_model_missing", "The layout model is not here", True),
+        ("layout_model_missing", "The layout model is not here", False),
     ],
 )
 def test_a_reading_that_cannot_run_says_what_to_do(
-    open_tab: Open, browser_name: str, why: str, heading: str, command: bool
+    open_tab: Open,
+    browser_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    why: str,
+    heading: str,
+    starts_one: bool,
 ) -> None:
+    can_start_one(monkeypatch, starts_one)
     tab = open_tab()
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("letter.pdf", scripted([{"open": True}, {"fail": why}])))
 
         expect(dock_heading(page)).to_have_text(heading)
-        if (command and sys.platform == "darwin") or why == "layout_model_missing":
+        # The layout model is fetched by a command on every computer.
+        if starts_one or why == "layout_model_missing":
             expect(page.locator(".dock code")).not_to_be_empty()
+        else:
+            expect(page.locator(".dock code")).to_have_count(0)
+            expect(page.locator(".dock")).to_contain_text("No engine is running at")
         expect(page.get_by_role("button", name="Read it again")).to_be_visible()
         expect(page.get_by_role("button", name="Delete")).to_be_visible()
-        shoot(tab, screenshots(browser_name, f"{why}-1440-light"))
+        name = why if starts_one else f"{why}-no-command"
+        shoot(tab, screenshots(browser_name, f"{name}-1440-light"))
     assert tab.errors == []
 
 
@@ -651,7 +683,8 @@ def test_an_engine_elsewhere_is_named_while_a_document_is_read(
             expect(sent).to_be_visible()
             gate.touch()
             expect(dock_heading(page)).to_have_text(READ)
-            expect(sent).to_contain_text("went to")
+            # A part was not read, so there is a button that would send it again.
+            expect(sent).to_have_text(f"Pictures of its parts go to 0.0.0.0:{port}")
 
 
 def test_budgets_hold_while_500_pages_arrive(open_tab: Open, tmp_path: Path) -> None:
@@ -677,6 +710,14 @@ def test_budgets_hold_while_500_pages_arrive(open_tab: Open, tmp_path: Path) -> 
         expect(page.get_by_role("progressbar")).to_have_attribute(
             "aria-valuenow", "250", timeout=60_000
         )
+        filled = page.evaluate(
+            """() => {
+              const bar = document.querySelector('.dock .bar');
+              return bar.querySelector('.done').getBoundingClientRect().width
+                / bar.getBoundingClientRect().width;
+            }"""
+        )
+        assert abs(filled - 0.5) < 0.02
         page.locator(".thumb").nth(200).click()
         expect(page.locator('.page[data-page="201"]')).to_contain_text(
             "Part 1 of page 201.", timeout=60_000
@@ -696,17 +737,17 @@ def test_each_state_is_drawn(
     open_tab: Open,
     browser_name: str,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     width: int,
     theme: str,
 ) -> None:
     """The screenshots that are looked at beside the design's."""
+    can_start_one(monkeypatch, True)
     gate = tmp_path / "go"
     tab = open_tab(width=width, height=900 if width > 1000 else 844, color_scheme=theme)
 
     def shot(name: str) -> None:
-        tab.page.evaluate("document.fonts.ready")
-        # Past the longest of what moves, which is under 200 ms.
-        tab.page.wait_for_timeout(300)
+        tab.page.evaluate(_AT_REST)
         shoot(tab, screenshots(browser_name, f"{name}-{width}-{theme}"))
 
     with app_with() as app:
@@ -756,3 +797,114 @@ def test_each_state_is_drawn(
         expect(page.locator(".dock code")).to_be_visible()
         shot("no-engine")
     assert [one for one in tab.errors if "status of" not in one] == []
+
+
+def test_reading_it_again_keeps_what_was_read_on_the_screen(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    gate.touch()
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        expect(dock_heading(page)).to_have_text(READ)
+        gate.unlink()
+
+        page.get_by_role("button", name="Read it again").click()
+
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator(".thumb img").first).to_be_visible()
+        # Until the new reading has found a page's parts.
+        step(gate, steps_of(1)[0])
+        expect(page.locator('.page[data-page="2"] .part')).to_have_count(0)
+        gate.touch()
+        expect(dock_heading(page)).to_have_text(READ)
+    assert tab.errors == []
+
+
+def test_a_page_that_was_not_read_is_marked_in_the_strip_and_focus_is_kept(
+    open_tab: Open, browser_name: str, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        steps = [{"open": True}, *a_page(1), {"gate": str(gate)}]
+        drop(page, ("two.pdf", scripted(steps, text_pages(2))))
+        first = page.locator('.page[data-page="1"] .part').first
+        expect(first).to_contain_text("Part 1 of page 1.")
+        # With a part chosen the reading is stopped from the masthead.
+        first.click()
+        stop = page.locator("header.masthead").get_by_role("button", name="Stop")
+        stop.focus()
+
+        page.keyboard.press("Enter")
+
+        expect(page.locator(".progress")).to_have_text("Stopped")
+        expect(dock_heading(page)).to_be_focused()
+        outline = "getComputedStyle(document.activeElement).outlineStyle"
+        assert page.evaluate(outline) != "none"
+        unread = page.locator('.thumb[data-page="2"]')
+        expect(unread.locator(".signs .ended")).to_be_visible()
+        expect(page.locator('.thumb[data-page="1"] .signs .ended')).to_have_count(0)
+        shoot(tab, screenshots(browser_name, "stopped-strip-1440-light"))
+    assert tab.errors == []
+
+
+def test_where_pictures_go_is_said_of_this_start_s_engine(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    tab = open_tab()
+    content = scripted([{"open": True}, *a_page(1), {"gate": str(gate)}], text_pages(2))
+    with standin_engine() as engine:
+        port = engine.url.rsplit(":", 1)[1]
+        elsewhere = EngineAddress(f"http://0.0.0.0:{port}", named=True)
+        with app_with(address=elsewhere, folder=folder) as app:
+            page = home(tab, app)
+            drop(page, ("letter.pdf", content))
+            expect(page.locator('.page[data-page="1"]')).to_contain_text("Part 1")
+            document = page.url.rsplit("doc=", 1)[1]
+    tab.errors.clear()  # The browser's own word of the calls that failed.
+
+    def opened(app: Running) -> Locator:
+        again = open_tab()
+        again.page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
+        expect(again.page.get_by_role("button", name="Read it again")).to_be_visible()
+        return again.page.locator(".sent")
+
+    with app_with(folder=folder) as app:
+        went = f"Pictures of its parts went to 0.0.0.0:{port}"
+        expect(opened(app)).to_have_text(went)
+    other = EngineAddress("http://engine.example:9", named=True)
+    with app_with(address=other, folder=folder) as app:
+        expect(opened(app)).to_have_text(
+            "Pictures of its parts go to engine.example:9; "
+            f"before, they went to 0.0.0.0:{port}"
+        )
+
+
+def test_the_list_stays_while_the_app_does_not_answer(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+        page.get_by_role("link", name="Documents").click()
+        kept = page.get_by_role("region", name="Your documents")
+        expect(kept).to_contain_text("statement.pdf")
+
+        page.route(f"{app.origin}/api/documents", lambda route: route.abort())
+        expect(page.get_by_text("The app does not answer.")).to_be_visible()
+        expect(kept).to_contain_text("statement.pdf")
+        page.unroute(f"{app.origin}/api/documents")
+        gate.touch()
+
+        expect(page.get_by_text("The app does not answer.")).to_have_count(0)
+        expect(kept).to_contain_text("1 place needs a look")

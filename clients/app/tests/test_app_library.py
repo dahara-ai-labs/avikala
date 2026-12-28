@@ -486,7 +486,9 @@ def test_the_app_ended_or_killed_mid_way_keeps_what_was_read(
             environment=_as_run(folder),
         ) as app:
             # Page 1's parts, and then some of the rest.
-            while not (folder / id_).glob("journal-*"):
+            stops = time.monotonic() + 60
+            while not any((folder / id_).glob("journal-*")):
+                assert time.monotonic() < stops, "nothing was written of the reading"
                 time.sleep(0.05)
             for _ in range(6):
                 engine.wait_until(lambda asked: asked["held"] == 1)

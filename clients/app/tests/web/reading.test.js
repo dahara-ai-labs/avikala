@@ -7,6 +7,7 @@ import {
   announcement,
   panel,
   progressWords,
+  sentWords,
   tooLarge,
 } from "../../src/slm_ocr_app/web/reading/words.js";
 import { listedWords } from "../../src/slm_ocr_app/web/state.js";
@@ -309,4 +310,30 @@ test("the list says where each document stands", () => {
     listed("stopped", { pages_in_part: 1 }),
     "Stopped, 1 of 3 pages read, 1 in part",
   );
+});
+
+const HERE = { host: "127.0.0.1:8080", on_this_computer: true };
+const THERE = { host: "engine.example:9", on_this_computer: false };
+
+test("where pictures go is said of the engine of this start", () => {
+  const stopped = document("stopped", ["done", "failed"], {
+    source: "library",
+    findings: { failed: 0 },
+  });
+  const sent = { ...stopped, sent_to: "old.example:1" };
+  const sound = { ...sent, state: "finished" };
+  const unsound = { ...sound, findings: { failed: 1 } };
+
+  assert.deepEqual(sentWords(stopped, THERE), { goes: THERE.host, went: null });
+  assert.deepEqual(sentWords(stopped, HERE), { goes: null, went: null });
+  assert.deepEqual(sentWords(sent, HERE), { goes: null, went: "old.example:1" });
+  assert.deepEqual(sentWords(sent, THERE), { goes: THERE.host, went: "old.example:1" });
+  // Read to the end with nothing left to read again: only where it went.
+  assert.deepEqual(sentWords(sound, THERE), { goes: null, went: "old.example:1" });
+  assert.deepEqual(sentWords(unsound, THERE).goes, THERE.host);
+  // A sample is never read.
+  assert.deepEqual(sentWords({ ...stopped, source: "recording" }, THERE), {
+    goes: null,
+    went: null,
+  });
 });

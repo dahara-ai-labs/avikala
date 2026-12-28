@@ -32,6 +32,23 @@ export function progress({ pages }) {
   };
 }
 
+/**
+ * Where pictures of a document's parts go, by the engine of this start of the app,
+ * and where they went, by the reading that sent them.
+ *
+ * @param {DocumentShape} document
+ * @param {{ host: string, on_this_computer: boolean } | undefined} engine
+ */
+export function sentWords(document, engine) {
+  const { state, source, sent_to: stored } = document;
+  // Whether it is being read, or there is a button that would read it.
+  const readable =
+    source === "library" && (state !== "finished" || document.findings.failed > 0);
+  const goes = readable && engine && !engine.on_this_computer ? engine.host : null;
+  const went = stored && stored !== goes && !live(state) ? stored : null;
+  return { goes, went };
+}
+
 /** The few words of the masthead; none once it is read. @param {DocumentShape} document */
 export function progressWords(document) {
   const { total, at } = progress(document);

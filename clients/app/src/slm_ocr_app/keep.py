@@ -22,6 +22,7 @@ import hashlib
 import os
 import re
 import shutil
+import sys
 import tempfile
 from collections.abc import Generator, Mapping
 from pathlib import Path
@@ -41,7 +42,9 @@ _HASHED = re.compile(r"[0-9a-f]{64}")
 _INCOMING = ".incoming"
 _DELETED = ".deleted-"
 
-# What says of a document's folder that the document is there to be listed.
+# The document that was taken in, and what says of its folder that the document
+# is there to be listed.
+DOCUMENT = "document"
 ABOUT = "about.json"
 
 # What is locked while the app reads a document, or means to.
@@ -79,7 +82,8 @@ def _why(error: OSError, folder: Path) -> str:
 
 def _flush(file: int) -> None:
     """To the disk itself: on macOS ``fsync`` stops at the drive's own cache."""
-    if fcntl is not None and hasattr(fcntl, "F_FULLFSYNC"):
+    # The platform is asked, so that a type checker knows where the name is.
+    if sys.platform == "darwin" and fcntl is not None:
         with contextlib.suppress(OSError):
             fcntl.fcntl(file, fcntl.F_FULLFSYNC)
             return
@@ -90,7 +94,7 @@ def _flush_folder(folder: Path) -> None:
     """So that a name put in ``folder`` is there after the computer stops."""
     opened = os.open(folder, os.O_RDONLY)
     try:
-        os.fsync(opened)
+        _flush(opened)
     except OSError as error:
         if error.errno not in _CANNOT_FLUSH:
             raise
@@ -262,16 +266,20 @@ class Keep:
         finally:
             os.close(opened)  # Which lets the lock go.
 
-    def write(self, document: str, result: str, name: str, content: bytes) -> None:
+    def write(
+        self, document: str, result: str, name: str, content: bytes
+    ) -> str | None:
         """Put ``content`` in place of the file, on the disk before this returns;
-        ``NotKeptError``, and then the old file is as it was."""
-        self._replace(self.path(document, result, name), content)
+        ``NotKeptError``, and then the old file is as it was. Where the new file
+        is in place and only its folder cannot be flushed, it returns why in
+        words: the change is made, and may not survive a power cut."""
+        return self._replace(self.path(document, result, name), content)
 
-    def write_file(self, document: str, name: str, content: bytes) -> None:
+    def write_file(self, document: str, name: str, content: bytes) -> str | None:
         """As ``write``, of a file of the document."""
-        self._replace(self.file(document, name), content)
+        return self._replace(self.file(document, name), content)
 
-    def _replace(self, path: Path, content: bytes) -> None:
+    def _replace(self, path: Path, content: bytes) -> str | None:
         try:
             self.make_folder(path.parent)
             made, named = tempfile.mkstemp(  # Its user's alone.
@@ -288,9 +296,13 @@ class Keep:
                 with contextlib.suppress(OSError):
                     temporary.unlink()
                 raise
-            _flush_folder(path.parent)
         except OSError as error:
             raise NotKeptError(_why(error, self.folder)) from None
+        try:
+            _flush_folder(path.parent)
+        except OSError as error:
+            return f"{path.parent} could not be flushed to the disk: {error.strerror}"
+        return None
 
     @contextlib.contextmanager
     def incoming(self) -> Generator[Incoming]:
@@ -372,6 +384,32 @@ class Keep:
             and not entry.is_symlink()
         ]
 
+    def stamp(self, document: str, name: str) -> tuple[int, int, int] | None:
+        """What tells one writing of a file of the document from the next;
+        ``None`` if it is not there."""
+        try:
+            found = self.file(document, name).stat()
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise NotKeptError(
+                f"What is kept in {self.folder} cannot be read: {error.strerror}."
+            ) from None
+        return found.st_ino, found.st_mtime_ns, found.st_size
+
+    def withdraw(self, document: str) -> None:
+        """Remove a document that was not taken in to the end, and its folder
+        where nothing else is kept in it. The caller holds the document."""
+        folder = self.folder / _named(document)
+        with contextlib.suppress(OSError, NotKeptError):
+            (folder / DOCUMENT).unlink(missing_ok=True)
+            # What a write that did not end leaves is nothing kept.
+            if all(
+                entry.name == _READING or entry.name.startswith(f".{ABOUT}.")
+                for entry in folder.iterdir()
+            ):
+                self.remove(document)
+
     def documents(self) -> list[str]:
         """The documents that the app took in."""
         return [one for one in self.hashes() if self.file(one, ABOUT).is_file()]
@@ -395,12 +433,28 @@ class Keep:
     def tidy(self) -> None:
         """Remove what an app that was killed left of a document it was taking in
         or removing."""
+        with contextlib.suppress(NotKeptError):
+            for document in self.hashes():
+                self._tidy_document(document)
         with contextlib.suppress(OSError):
             for left in self.folder.glob(f"{_DELETED}*"):
                 shutil.rmtree(left, ignore_errors=True)
         with contextlib.suppress(OSError):
             for left in (self.folder / _INCOMING).iterdir():
                 self._tidy_incoming(left)
+
+    def _tidy_document(self, document: str) -> None:
+        """A document that is there with nothing said of it cannot be listed."""
+        taken_in = self.file(document, DOCUMENT)
+        if not taken_in.is_file() or self.file(document, ABOUT).is_file():
+            return
+        claim = self.claim(document)
+        if claim is not None:  # No app is taking it in at this moment.
+            try:
+                if not self.file(document, ABOUT).is_file():
+                    self.withdraw(document)
+            finally:
+                claim.release()
 
     def _tidy_incoming(self, path: Path) -> None:
         with contextlib.suppress(OSError):

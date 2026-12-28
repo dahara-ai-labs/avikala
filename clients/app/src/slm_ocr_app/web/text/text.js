@@ -188,7 +188,8 @@ export function pageText(number, total, data, choosing) {
     <span class="quiet">${total > 1 ? `of ${total}${told ? ", " : ""}` : ""}${told}</span>
   </p>`;
   // A page that has not been looked at yet has nothing to show but its number.
-  if (state === "waiting" && data) return folio;
+  // What was read of it before is shown until it is read again.
+  if (state === "waiting" && data && data.elements.length === 0) return folio;
   if (state === "failed" && data && data.elements.length === 0) {
     return html`${folio}
       <p class="nothing">${icon("minus")} This page was not read.</p>`;

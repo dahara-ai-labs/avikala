@@ -102,6 +102,48 @@ def test_a_write_that_fails_is_said_and_loses_nothing(
     assert [path.name for path in kept.iterdir()] == ["result.json"]
 
 
+def test_a_folder_that_cannot_be_flushed_is_said_and_the_change_is_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep = Keep(tmp_path)
+    keep.write(DOCUMENT, RESULT, "result.json", b"the first")
+    real = os.open
+
+    def fails(path: str | Path, flags: int, *args: int) -> int:
+        if Path(path).is_dir():
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return real(path, flags, *args)
+
+    with monkeypatch.context() as broken:
+        broken.setattr("slm_ocr_app.keep.os.open", fails)
+        said = keep.write(DOCUMENT, RESULT, "result.json", b"the second")
+
+    assert said is not None
+    assert "could not be flushed to the disk" in said
+    assert keep.read(DOCUMENT, RESULT, "result.json", 100) == b"the second"
+
+
+def test_what_cannot_be_listed_is_tidied_unless_an_app_is_taking_it_in(
+    tmp_path: Path,
+) -> None:
+    keep = Keep(tmp_path)
+    others = [f"sha256:{letter * 64}" for letter in "cde"]
+    left, corrected, being_taken = others
+    for one in others:
+        keep.write_file(one, "document", b"%PDF-")
+    keep.write(corrected, RESULT, "corrections.json", b"{}")
+    claim = keep.claim(being_taken)
+    assert claim is not None
+
+    keep.tidy()
+    claim.release()
+
+    assert not (tmp_path / left.removeprefix("sha256:")).exists()
+    assert not keep.file(corrected, "document").exists()
+    assert keep.read(corrected, RESULT, "corrections.json", 10) == b"{}"
+    assert keep.file(being_taken, "document").is_file()
+
+
 # --- The documents themselves, as task 14.5 keeps them ---
 
 

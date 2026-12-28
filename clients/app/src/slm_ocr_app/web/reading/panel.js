@@ -6,7 +6,7 @@ import { provide } from "../places.js";
 import { icon } from "../signs.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { live, panel, progress, progressWords } from "./words.js";
+import { live, panel, progress, progressWords, sentWords } from "./words.js";
 
 /** @typedef {import("../types.js").DocumentShape} DocumentShape */
 
@@ -109,10 +109,17 @@ provide("progress", (context) => {
 });
 
 provide("remote", (context) => {
-  const { sent_to: host, state } = /** @type {DocumentShape} */ (context);
-  if (!host) return nothing;
+  const { document, engine } = /** @type {{ document: DocumentShape,
+    engine: { host: string, on_this_computer: boolean } | undefined }} */ (context);
+  const { goes, went } = sentWords(document, engine);
+  const named = (/** @type {string} */ host) =>
+    html`<strong dir="auto">${marked(host)}</strong>`;
   // Said all the time while its regions can be sent.
-  const goes = live(state) || state === "stopped" || state === "failed";
-  return html`<p class="sent">Pictures of its parts ${goes ? "go" : "went"} to
-    <strong dir="auto">${marked(host)}</strong></p>`;
+  if (goes) {
+    const before = went ? html`; before, they went to ${named(went)}` : nothing;
+    return html`<p class="sent">Pictures of its parts go to ${named(goes)}${before}</p>`;
+  }
+  return went
+    ? html`<p class="sent">Pictures of its parts went to ${named(went)}</p>`
+    : nothing;
 });

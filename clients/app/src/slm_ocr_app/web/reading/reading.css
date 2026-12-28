@@ -94,6 +94,11 @@ html[data-over]:has(.cover.takes) .drop {
   font-weight: 600;
 }
 
+/* That the app does not answer, over the lists that stay. */
+.home > .silent {
+  padding: 8px clamp(16px, 4vw, 56px);
+}
+
 .issues .notice {
   margin: 0 0 12px;
 }
@@ -161,7 +166,7 @@ dialog.ask {
   }
 }
 
-.dock .head h2:focus {
+.dock .head h2:focus:not(:focus-visible) {
   outline: 0;
 }
 

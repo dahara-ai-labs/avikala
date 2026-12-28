@@ -57,6 +57,25 @@
     }
   }
 
+  /* Not read to its end: the minus and the dashes of what was never read. */
+  .signs .ended {
+    display: grid;
+    background: var(--panel);
+    border: 1.5px dashed var(--line-strong);
+    border-radius: 50%;
+    padding: 1px;
+
+    svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  &[data-unread] .sheet {
+    outline: 1.5px dashed var(--line-strong);
+    outline-offset: 4px;
+  }
+
   &[aria-current] {
     color: var(--ink);
 

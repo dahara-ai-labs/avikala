@@ -57,6 +57,8 @@ export function openHome({ container, key, send, give, given }) {
   let intake = given;
   let copied = false;
   let closed = false;
+  // Whether the app did not answer when the documents were last asked for.
+  let silent = false;
   /** @type {string | undefined} */
   let notice;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -220,6 +222,12 @@ export function openHome({ container, key, send, give, given }) {
           }
         </header>
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
+        ${
+          silent
+            ? html`<p class="silent notice" role="status">The app does not answer.
+              This page asks again.</p>`
+            : nothing
+        }
         ${shelf("Your documents", own, keptNote(own))}
         ${shelf("Samples", samples, "Our own documents, with what a reader might have read written by hand.")}
       </div>`,
@@ -268,9 +276,16 @@ export function openHome({ container, key, send, give, given }) {
         await ask(key, send, "/api/documents")
       );
     if (closed) return;
-    if (found.kind !== "ok") {
+    if (found.kind === "no_key") {
       documents = [];
       draw();
+      return;
+    }
+    // What was listed stays: that the app does not answer deletes nothing.
+    silent = found.kind !== "ok";
+    if (found.kind !== "ok") {
+      draw();
+      again = setTimeout(list, AGAIN);
       return;
     }
     clearTimeout(again);

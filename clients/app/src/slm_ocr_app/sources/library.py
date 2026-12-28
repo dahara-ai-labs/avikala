@@ -35,7 +35,15 @@ from slm_ocr_app import engine as engines
 from slm_ocr_app import reading
 from slm_ocr_app.content import by_page, page_of
 from slm_ocr_app.engine import EngineAddress, ReadSettings
-from slm_ocr_app.keep import ABOUT, Claim, Incoming, Journal, Keep, NotKeptError
+from slm_ocr_app.keep import (
+    ABOUT,
+    DOCUMENT,
+    Claim,
+    Incoming,
+    Journal,
+    Keep,
+    NotKeptError,
+)
 from slm_ocr_app.pictures import NotOpenedError, Opened, Pictures
 from slm_ocr_app.processes import DocumentProcessError, TellingProcess
 from slm_ocr_app.shapes import (
@@ -58,7 +66,6 @@ from slm_ocr_app.sources.opened import refusal_of, too_large
 _LIVE: tuple[DocumentState, ...] = ("waiting", "reading")
 _RESULT = "result.json"
 _REPORT = "report.json"
-_DOCUMENT = "document"
 # What is read of a file of the app's own; a larger one was not written by it.
 _MAX_ABOUT = 4 * 1024**2
 _MAX_RESULT = 256 * 1024**2
@@ -75,6 +82,10 @@ class Limits:
 
     silence: float = 60.0
     """To say nothing at all, not even that it is there."""
+    own: float = reading.STEP_LIMIT
+    """For one step of its own on the document: opening, rendering, finding the
+    layout, cutting. The process holds itself to it; no wait for the engine is in
+    it."""
     step: float = 600.0
     """To tell the next thing, while nothing is with the engine."""
     margin: float = 300.0
@@ -119,6 +130,14 @@ class _About(BaseModel):
     parts_not_read: int = 0
 
 
+@dataclass(frozen=True)
+class _Before:
+    """What was shown of a document when it was queued to be read again."""
+
+    account: reading.Account | None
+    """What was told of a reading that did not finish; ``None``: the result."""
+
+
 def _name_of(path: Path) -> str:
     return path.name.encode("utf-8", "replace").decode("utf-8")[:MAX_NAME]
 
@@ -148,6 +167,10 @@ class Kept:
         self.claim: Claim | None = None
         self.elsewhere = False
         """Whether another app is reading it."""
+        self.stamp: tuple[int, int, int] | None = None
+        """Which writing of ``about.json`` the app last saw."""
+        self.before: _Before | None = None
+        """What is still shown until a new reading has laid out a page."""
         self.seen = -1
         """Of one that another app is reading: how much of its journal was read."""
         self.why_stopped: StoppedBy = "app"
@@ -185,6 +208,7 @@ class Kept:
     def show(self, account: reading.Account | None) -> None:
         """Show what ``account`` tells, or with ``None`` the finished result."""
         self.account = account
+        self.before = None
         self._result_pages = None
         self.changed_all()
 
@@ -297,8 +321,10 @@ class Kept:
         self._library.refresh(self)
         if not 1 <= number <= len(self.about.pages):
             return None
-        if self.account is not None:
-            return Page(number=number, elements=self._elements(number), findings=[])
+        account = self.account if self.before is None else self.before.account
+        if account is not None:
+            elements = self._elements(account, number)
+            return Page(number=number, elements=elements, findings=[])
         if self._result_pages is None:
             try:
                 self._result_pages = await asyncio.to_thread(
@@ -309,16 +335,15 @@ class Kept:
                 return Page(number=number, elements=[], findings=[])
         return await asyncio.to_thread(page_of, number, self._result_pages[number - 1])
 
-    def _elements(self, number: int) -> list[Element]:
+    def _elements(self, account: reading.Account, number: int) -> list[Element]:
         """What is known of each element of a page that is not finished."""
-        assert self.account is not None  # noqa: S101 - asked only then
-        read = self.account.read.get(number, {})
+        read = account.read.get(number, {})
         whole = (
             self.about.read_by is not None
             and self.about.read_by.shape == "single-stage"
         )
         elements: list[Element] = []
-        for found in self.account.found.get(number, []):
+        for found in account.found.get(number, []):
             done = read.get(found.id)
             if done is not None:
                 elements.extend(page_of(number, [done]).elements)
@@ -347,7 +372,7 @@ class Kept:
     ) -> Picture | None:
         if not 1 <= number <= len(self.about.pages):
             return None
-        path = self._library.keep.file(self.key, _DOCUMENT)
+        path = self._library.keep.file(self.key, DOCUMENT)
         if not path.is_file():
             raise PictureError("gone")
         content = await self._library.pictures.draw(
@@ -535,10 +560,12 @@ class Library:
     def _load(self, key: str) -> Kept | None:
         """The document as the folder has it, added to those the app holds."""
         try:
+            stamp = self.keep.stamp(key, ABOUT)
             about = self._about(key)
             if about is None:
                 return None
             document = Kept(self, key, about)
+            document.stamp = stamp
             self._restore(document)
             self._claimed_elsewhere(document)
         except NotKeptError as error:
@@ -559,7 +586,7 @@ class Library:
             return
         try:
             document.elsewhere = False
-            self._update(
+            self._update_or_say(
                 document, state="stopped", stopped_by="app", **document.tally()
             )
             document.changed_all()
@@ -567,25 +594,53 @@ class Library:
             claim.release()
 
     def refresh(self, document: Kept) -> None:
-        """What another app has read of a document since it was last looked at."""
-        if not document.elsewhere:
+        """What the folder has of a document now, which another app on it may
+        have changed. One that this app holds, only this app changes."""
+        if document.claim is not None:
             return
         try:
+            stamp = self.keep.stamp(document.key, ABOUT)
+            if stamp == document.stamp and not document.elsewhere:
+                return
             about = self._about(document.key)
             if about is None:
                 return
             journal = about.journal
             seen = len(self.keep.lines(document.key, journal)) if journal else 0
-            claim = self.keep.claim(document.key)
-            if claim is not None:
-                claim.release()
-            elif about == document.about and seen == document.seen:
+            held = self._held(document.key)
+            document.stamp = stamp
+            if (
+                about == document.about
+                and held == document.elsewhere
+                and (not held or seen == document.seen)
+            ):
                 return
             document.about, document.seen = about, seen
             self._restore(document)
             self._claimed_elsewhere(document)
         except NotKeptError as error:
             self.say(f"slm-ocr app: {error}")
+
+    def _held(self, key: str) -> bool:
+        """Whether another app holds the document; ``NotKeptError``."""
+        claim = self.keep.claim(key)
+        if claim is None:
+            return True
+        claim.release()
+        return False
+
+    def _ours_to_change(self, document: Kept) -> bool:
+        """Look at a document again before anything of it is changed: ``False``
+        where another app on the folder holds it, and then nothing is written;
+        ``NotKeptError``."""
+        self.refresh(document)
+        return document.claim is not None or not self._held(document.key)
+
+    async def _settled(self, document: Kept) -> None:
+        """A reading that has just ended still holds the document for a moment,
+        until its process is gone."""
+        if document.claim is not None and document.state not in _LIVE:
+            await document.settled.wait()
 
     def _restore(self, document: Kept) -> None:
         """Show what the folder has of the document: its journal where it has one,
@@ -620,19 +675,25 @@ class Library:
         return by_page(result)
 
     def _update(self, document: Kept, **changes: object) -> None:
-        """Change what is kept of the document; ``NotKeptError``."""
-        document.about = document.about.model_copy(update=changes)
-        document.revision = self.revised()
-        self.keep.write_file(
-            document.key,
-            ABOUT,
-            document.about.model_dump_json(exclude_none=True).encode(),
+        """Change what is kept of the document; ``NotKeptError``, and then nothing
+        of it is changed."""
+        about = document.about.model_copy(update=changes)
+        unflushed = self.keep.write_file(
+            document.key, ABOUT, about.model_dump_json(exclude_none=True).encode()
         )
+        if unflushed:
+            self.say(f"slm-ocr app: {unflushed}")
+        document.about = about
+        document.revision = self.revised()
+        document.stamp = self.keep.stamp(document.key, ABOUT)
 
     def _update_or_say(self, document: Kept, **changes: object) -> None:
+        """As ``_update``, for what is so whether or not it can be written."""
         try:
             self._update(document, **changes)
         except NotKeptError as error:
+            document.about = document.about.model_copy(update=changes)
+            document.revision = self.revised()
             self.say(f"slm-ocr app: {error}")
 
     # --- Taking a document in ---
@@ -666,6 +727,9 @@ class Library:
                         422, refusal_of(refused, self._max_bytes, self._max_pages)
                     ) from None
                 async with self._changing:
+                    there = incoming.sha256.removeprefix("sha256:")
+                    if (held := self._documents.get(there)) is not None:
+                        await self._settled(held)
                     return self._keep_it(incoming, name[:MAX_NAME], opened)
         except NotKeptError as error:
             message = f"It could not be kept: {error}"
@@ -685,8 +749,8 @@ class Library:
         id_ = key.removeprefix("sha256:")
         document = self._documents.get(id_) or self._load(key)
         if document is not None and self._there(document):
-            self.refresh(document)
-            if not document.elsewhere:
+            # One that another app holds is opened as it stands.
+            if self._ours_to_change(document):
                 self._update(document, name=name)
                 if document.state != "finished" and document.claim is None:
                     self._enqueue(document)
@@ -695,7 +759,7 @@ class Library:
         if claim is None:
             raise NotKeptError("another copy of the app is taking it in.")
         try:
-            incoming.keep_as(_DOCUMENT)
+            incoming.keep_as(DOCUMENT)
             about = _About(
                 name=name,
                 added=datetime.now(UTC),
@@ -705,6 +769,7 @@ class Library:
             document = Kept(self, key, about)
             self._enqueue(document, claim)
         except BaseException:
+            self.keep.withdraw(key)
             claim.release()
             raise
         self._documents[id_] = document
@@ -741,19 +806,28 @@ class Library:
         if claim is None:
             document.elsewhere = True
             raise ElsewhereError
-        # What is kept of the reading before stays until this one has something
-        # to show in its place.
-        self._update(
-            document,
-            state="waiting",
-            stopped_by=None,
-            error=None,
-            sent_to=self._sent_to(),
-        )
+        # What is kept of the reading before stays, and is shown, until this one
+        # has something to show in its place.
+        about = document.about
+        before = None
+        if about.journal is not None or about.result is not None:
+            before = _Before(None if about.journal is None else document.account)
+        try:
+            self._update(
+                document,
+                state="waiting",
+                stopped_by=None,
+                error=None,
+                sent_to=self._sent_to(),
+            )
+        except NotKeptError:
+            claim.release()
+            raise
         document.claim = claim
         document.elsewhere = False
         document.settled.clear()
         document.show(document.blank_account())
+        document.before = before
         self._queue.append(document)
         self._queued.set()
 
@@ -763,16 +837,16 @@ class Library:
     async def read_again(self, document: Kept) -> None:
         """Read it from the start; ``ElsewhereError``, ``NotKeptError``."""
         async with self._changing:
-            self.refresh(document)
-            if document.elsewhere:
+            if not self._ours_to_change(document):
                 raise ElsewhereError
+            await self._settled(document)
             if document.claim is None:
                 self._enqueue(document)
 
     async def stop(self, document: Kept) -> None:
-        """Stop its reading, or take it out of the queue; ``ElsewhereError``."""
-        self.refresh(document)
-        if document.elsewhere:
+        """Stop its reading, or take it out of the queue; ``ElsewhereError``,
+        ``NotKeptError``."""
+        if not self._ours_to_change(document):
             raise ElsewhereError
         await self._halt(document, "person")
 
@@ -842,12 +916,13 @@ class Library:
             sent_to=self._sent_to(),
         )
         request = reading.asked(
-            self.keep.file(document.key, _DOCUMENT),
+            self.keep.file(document.key, DOCUMENT),
             document.id,
             config,
             wait_ready=self._settings.wait_ready,
             named=self._engine.named,
             local=self._engine.on_this_computer,
+            step_limit=self._limits.own,
         )
         journal: Journal | None = None
         try:
@@ -877,16 +952,19 @@ class Library:
         assert account is not None  # noqa: S101 - made as it was queued
         overall = self._settings.config.engine.overall_timeout
         journal: Journal | None = None
+        # An engine that is waited for is waited for before anything is told.
+        engine_wait = self._settings.wait_ready or 0.0
         try:
             async with TellingProcess(
                 self._command, silence=self._limits.silence
             ) as process:
                 await process.start(request)
                 while True:
-                    within = self._limits.step
+                    within = self._limits.step + engine_wait
                     if account.outstanding:
                         within = max(within, overall + self._limits.margin)
                     frame = await process.next(within)
+                    engine_wait = 0.0
                     if frame is None:
                         raise DocumentProcessError("crashed", "it ended too soon")
                     told = reading.TOLD.validate_json(frame)
@@ -917,6 +995,9 @@ class Library:
     def _begin_journal(self, document: Kept) -> Journal:
         """A journal of this reading, which takes the place of what was shown."""
         before = document.about.journal
+        if document.before is not None:  # What was shown until now gives way.
+            document.before = None
+            document.changed_all()
         name = f"journal-{self.revised()}.jsonl"
         journal = self.keep.journal(document.key, name)
         self._update(
@@ -947,7 +1028,16 @@ class Library:
         data = told.result.model_dump_json().encode()
         hashed = f"sha256:{hashlib.sha256(data).hexdigest()}"
         report = told.report.model_dump_json().encode()
-        await asyncio.to_thread(self._write_result, document.key, hashed, data, report)
+        writing = asyncio.create_task(
+            asyncio.to_thread(self._write_result, document.key, hashed, data, report)
+        )
+        try:
+            await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            # The thread is not stopped by this. What cancels a reading may be
+            # about to remove its folder, so nothing may still be written then.
+            await _to_the_end(writing)
+            raise
         journal = document.about.journal
         account = document.account
         assert account is not None  # noqa: S101
@@ -968,8 +1058,9 @@ class Library:
     def _write_result(
         self, key: str, hashed: str, result: bytes, report: bytes
     ) -> None:
-        self.keep.write(key, hashed, _RESULT, result)
-        self.keep.write(key, hashed, _REPORT, report)
+        for name, content in ((_RESULT, result), (_REPORT, report)):
+            if unflushed := self.keep.write(key, hashed, name, content):
+                self.say(f"slm-ocr app: {unflushed}")
 
     def _failed(
         self,
@@ -1022,6 +1113,12 @@ class Library:
                     "then read the document again."
                 )
                 return "layout_model_missing", said, f"uv run {FETCH_COMMAND}"
+            case "too_long":
+                said = (
+                    "Reading it took longer than the app allows for one step. The "
+                    "app itself is not affected."
+                )
+                return "processing_failed", said, None
             case "no_memory":
                 said = (
                     "Reading it needed more memory than the app allows. The app "
@@ -1037,12 +1134,19 @@ class Library:
 
     # --- Deleting ---
 
+    def dismiss(self) -> bool:
+        """Take the refused document of the command line off the list, of which
+        nothing is kept: ``False`` if there is none."""
+        if self._given is None or self._given.error is None:
+            return False
+        self._given = None
+        return True
+
     async def delete(self, document: Kept) -> None:
         """Remove everything kept of the document, its corrections among it;
         ``ElsewhereError``, ``NotKeptError``."""
         async with self._changing:
-            self.refresh(document)
-            if document.elsewhere:
+            if not self._ours_to_change(document):
                 raise ElsewhereError
             await self._halt(document, "person")
             self._remove(document.key)
@@ -1079,6 +1183,15 @@ class Library:
             self.keep.remove(key)
         finally:
             claim.release()
+
+
+async def _to_the_end(task: asyncio.Task[None]) -> None:
+    """Wait for ``task``, however often the waiting is cancelled."""
+    while not task.done():
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait({task})
+    if not task.cancelled():
+        task.exception()  # It is looked at: the reading is being given up.
 
 
 def _process_words(error: DocumentProcessError) -> str:

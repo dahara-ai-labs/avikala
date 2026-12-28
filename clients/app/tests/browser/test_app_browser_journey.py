@@ -9,6 +9,7 @@ import errno
 import os
 import re
 import socket
+import time
 from pathlib import Path
 
 import pytest
@@ -62,7 +63,11 @@ def test_a_document_is_read_watched_stopped_and_deleted(
 
         page.get_by_role("button", name="Read it again").click()
         expect(dock_heading(page)).to_contain_text("Reading page")
-        assert len(engine.completions()) >= sent
+        # It is read from the start, so the engine is asked again.
+        stops = time.monotonic() + 60
+        while len(engine.completions()) <= sent:
+            assert time.monotonic() < stops, "the engine was not asked again"
+            page.wait_for_timeout(50)
         engine.release()
         expect(page.get_by_role("progressbar")).to_have_count(
             0, timeout=_WHILE_IT_READS
