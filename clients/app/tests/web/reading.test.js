@@ -357,3 +357,38 @@ test("a reading under way says where it goes, whichever app runs it", () => {
   });
   assert.deepEqual(sentWords(read(undefined), THERE), { goes: null, went: null });
 });
+
+test("while the app starts its engine the panel, the masthead and the voice say so", () => {
+  const before = document("waiting", ["waiting", "waiting"]);
+  const starting = document("reading", ["waiting", "waiting"], {
+    engine_starting: true,
+  });
+  const reading = document("reading", ["reading", "waiting"]);
+  const said = "Starting the engine. The first time after a start this takes a moment.";
+
+  assert.equal(progressWords(starting), "Starting the engine");
+  assert.deepEqual(panel(starting), {
+    head: "Starting the engine",
+    text: "The first time after a start this takes a moment.",
+    action: "stop",
+  });
+  assert.equal(announcement(before, starting), said);
+  assert.equal(announcement(starting, starting), null);
+  assert.equal(announcement(starting, reading), "Reading statement.pdf, 2 pages.");
+});
+
+test("an engine that does not start says why, and what to run where there is that", () => {
+  const failed = document("failed", ["failed"], {
+    error: {
+      code: "engine_not_started",
+      message: "The local engine stopped while it started.",
+      command: "slm-ocr setup",
+    },
+  });
+
+  const said = panel(failed);
+
+  assert.equal(said.head, "The engine did not start");
+  assert.equal(said.text, "The local engine stopped while it started.");
+  assert.equal(said.command, "slm-ocr setup");
+});

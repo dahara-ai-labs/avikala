@@ -19,6 +19,7 @@ from slm_ocr.result import ElementStatus
 from slm_ocr_app import reading
 from slm_ocr_app.engine import EngineAddress, read_settings
 from slm_ocr_app.processes import TellingProcess
+from standin_engine import MODEL
 from webapp_support import nothing_listens
 
 
@@ -123,7 +124,7 @@ def test_the_engine_is_sent_its_headers_and_the_profile_s_model(
 
     assert completions
     assert {one["headers"]["key"] for one in completions} == {"s3cret"}
-    assert {one["model"] for one in completions} == {"zai-org/GLM-OCR"}
+    assert {one["model"] for one in completions} == {MODEL}
 
 
 @pytest.mark.usefixtures("layout_weights")
@@ -143,12 +144,12 @@ def test_no_engine_is_said_before_anything_is_read(
 
 @pytest.mark.usefixtures("layout_weights")
 def test_an_engine_that_serves_another_model_is_said(tmp_path: Path) -> None:
-    with standin_engine("--served", "Qwen/Qwen3.5-4B") as engine:
+    with standin_engine("--served", "another/model") as engine:
         told = _read(tmp_path, TEXT_PAGE.read_bytes(), engine.url)
         completions = engine.completions()
 
     assert _failed(told).why == "engine_wrong_model"
-    assert _failed(told).detail == "Qwen/Qwen3.5-4B"
+    assert _failed(told).detail == "another/model"
     assert completions == []
 
 

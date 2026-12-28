@@ -5,9 +5,11 @@ The reading process is a stand-in that tells what each document says it should
 stand-in too, for the app to find ready."""
 
 import base64
+import contextlib
 import hashlib
 import json
 import sys
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -33,10 +35,11 @@ from document_support import (
     scripted,
     text_pages,
 )
-from engine_support import standin_engine
+from engine_support import local_engine_set_up, standin_engine
 from library_support import read, taken
+from slm_ocr.local import engine as local_engine
 from slm_ocr_app.engine import EngineAddress
-from webapp_support import TOKEN, Running, listening, running
+from webapp_support import TOKEN, Running, listening, nothing_listens, running
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 STATEMENT = (SAMPLES / "statement/document.pdf").read_bytes()
@@ -1008,3 +1011,52 @@ def test_the_strip_stays_where_the_person_scrolled_it(
 
         assert before > 0
         assert page.evaluate("document.querySelector('.strip').scrollTop") == before
+
+
+@pytest.mark.parametrize("starts", [True, False], ids=["starts", "does not start"])
+def test_the_view_says_that_the_engine_is_starting(
+    starts: bool,
+    open_tab: Open,
+    browser_name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    go = threading.Event()
+    run = local_engine.running
+
+    @contextlib.contextmanager
+    def held(*args: Any, **kwargs: Any) -> Generator[Any]:
+        go.wait(60)
+        with run(*args, **kwargs) as engine:
+            yield engine
+
+    monkeypatch.setattr(local_engine, "running", held)
+    if not starts:
+        monkeypatch.setenv("STANDIN_MODE", "exit")
+    cache = tmp_path / "engine"
+    cache.mkdir()
+    said = "The first time after a start this takes a moment."
+    tab = open_tab()
+    with local_engine_set_up(cache, layout_files=()) as local:
+        address = EngineAddress(nothing_listens())
+        with running(address, command=_COMMAND, local=local) as app:
+            page = home(tab, app)
+            drop(page, ("letter.pdf", scripted([{"open": True}, *a_page(1)])))
+
+            expect(dock_heading(page)).to_have_text("Starting the engine")
+            expect(page.locator(".dock")).to_contain_text(said)
+            expect(page.locator(".progress")).to_have_text("Starting the engine")
+            expect(page.locator("[aria-live]").filter(has_text=said)).to_have_count(1)
+            shoot(tab, screenshots(browser_name, "engine-starting-1440-light"))
+            go.set()
+
+            if starts:
+                expect(page.locator(".progress")).not_to_have_text(
+                    "Starting the engine"
+                )
+                expect(page.locator(".dock")).not_to_contain_text(said)
+            else:
+                expect(dock_heading(page)).to_have_text("The engine did not start")
+                expect(page.locator(".dock")).to_contain_text("Read the document again")
+                expect(page.get_by_role("button", name="Read it again")).to_be_visible()
+    assert tab.errors == []

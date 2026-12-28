@@ -5,6 +5,7 @@ import pytest
 from pydantic import SecretStr
 
 from slm_ocr.local import engine as local_engine
+from slm_ocr.local import pins
 from slm_ocr.pipeline.config import Shape
 from slm_ocr.pipeline.settings import SettingsError
 from slm_ocr_app.engine import DEFAULT_URL, EngineAddress, read_settings
@@ -17,7 +18,8 @@ def test_nothing_said_reads_with_the_local_engine_and_the_default_profile() -> N
 
     config = settings.config
     assert config.engine.base_url == "http://127.0.0.1:18080"
-    assert config.engine.model == "zai-org/GLM-OCR"
+    recogniser = pins.PINS.recognisers[local_engine.DEFAULT_PROFILE]
+    assert config.engine.model == recogniser.served_as
     assert config.recognition.profile == local_engine.DEFAULT_PROFILE
     assert config.shape is Shape.TWO_STAGE
     # What the local engine takes at once, and time for it to do so.

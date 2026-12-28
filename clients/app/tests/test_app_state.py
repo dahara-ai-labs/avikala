@@ -3,6 +3,7 @@ host the app contacts (C314)."""
 
 import json
 import platform
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -130,7 +131,7 @@ def test_the_engine_is_asked_with_its_headers() -> None:
     assert sent["modal-key"] == "a-secret"
 
 
-@pytest.mark.parametrize("profile", ["glm-ocr", "qwen3.5-4b"])
+@pytest.mark.parametrize("profile", [local_engine.DEFAULT_PROFILE, "qwen3.5-4b"])
 @pytest.mark.usefixtures("mac")
 def test_the_app_follows_the_default_profile(
     profile: str, monkeypatch: pytest.MonkeyPatch
@@ -165,13 +166,12 @@ def test_where_there_is_no_local_engine_none_is_offered(
     why: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     address = EngineAddress(nothing_listens(), named=why == "named")
-    profile = "paddleocr-vl-1.8" if why == "no files" else "glm-ocr"
+    local = Local(pins=replace(PINS, recognisers={})) if why == "no files" else Local()
     if why == "another system":
         monkeypatch.setattr(platform, "system", lambda: "Linux")
-    flags = {"--profile": profile, "--model": "a-model"}
-    settings = engines.read_settings(address, {}, flags)
+    settings = engines.read_settings(address, {}, {"--model": "a-model"}, local)
 
-    offer = engines.LocalEngine(address, settings)
+    offer = engines.LocalEngine(address, settings, local)
 
     assert not offer.offered
     assert offer.command() is None

@@ -102,6 +102,7 @@ type ErrorCode = Literal[
     "engine_not_answering",
     "engine_stopped",
     "engine_wrong_model",
+    "engine_not_started",
     "layout_model_missing",
 ]
 type StoppedBy = Literal["person", "app"]
@@ -165,6 +166,8 @@ class Document(Shape):
     sent_to: str | None = None
     """The host that pictures of its regions go to, or went to, where that is not
     this computer."""
+    engine_starting: Literal[True] | None = None
+    """While it is being read and the app's own engine is not yet there."""
     revision: Count
     changed: list[Count]
     """The pages that changed after the revision asked for."""

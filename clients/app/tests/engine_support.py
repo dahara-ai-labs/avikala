@@ -5,11 +5,16 @@ import sys
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+from local_engine_support import file_server, stand_in_installed
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.engine import Local
+from slm_ocr.local.pins import PINS
 
 _PROGRAM = str(Path(__file__).with_name("standin_engine.py"))
 
@@ -64,3 +69,16 @@ def standin_engine(*arguments: str) -> Generator[StandInEngine]:
         for stream in (process.stdin, process.stdout):
             if stream is not None:
                 stream.close()
+
+
+@contextmanager
+def local_engine_set_up(cache: Path, **given: Any) -> Generator[Local]:
+    """The local engine as ``slm-ocr setup`` leaves it for the default profile,
+    made of core's stand-in for its files, in ``cache``."""
+    profile = local_engine.DEFAULT_PROFILE
+    with file_server() as served:
+        pins = stand_in_installed(served, cache)
+        [stand_in] = pins.recognisers.values()
+        served_as = PINS.recognisers[profile].served_as
+        recognisers = {profile: replace(stand_in, served_as=served_as)}
+        yield Local(pins=replace(pins, recognisers=recognisers), cache=cache, **given)

@@ -271,7 +271,7 @@ def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
     assert "/fonts/atkinson-hyperlegible-next-latin-ext-400-normal.woff2" in files
 
 
-@pytest.mark.parametrize("profile", ["glm-ocr", "qwen3.5-4b"])
+@pytest.mark.parametrize("profile", [local_engine.DEFAULT_PROFILE, "qwen3.5-4b"])
 def test_the_command_to_set_up_an_engine_can_be_copied(
     profile: str,
     open_tab: Open,

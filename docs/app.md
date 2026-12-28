@@ -15,7 +15,7 @@ uv run slm-ocr setup             # the layout model, the engine and the recognis
 uv run slm-ocr app               # then drop a document on the page
 ```
 
-The app starts that engine for the first document it reads, which takes it a while, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. An engine that already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead, and any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
+The app starts that engine for the first document it reads, and says so on the document while it does, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. An engine that already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead, and any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
 
 ```sh
 uv run slm-ocr app statement.pdf                          # read this one

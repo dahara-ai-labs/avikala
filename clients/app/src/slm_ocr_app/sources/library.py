@@ -179,6 +179,8 @@ class Kept:
         self.why_stopped: StoppedBy = "app"
         self.ending = False
         """Whether the reading has told how it ended, and is only being closed."""
+        self.engine_starting = False
+        """Whether its reading waits for the app's own engine to start."""
         self.settled = asyncio.Event()
         """Set while no reading of it runs."""
         self.settled.set()
@@ -307,6 +309,7 @@ class Kept:
             error=self.about.error,
             stopped_by=self.about.stopped_by,
             sent_to=self.about.sent_to,
+            engine_starting=True if self.engine_starting else None,
             revision=self.revision,
             changed=[
                 number
@@ -931,16 +934,16 @@ class Library:
         address, wait_ready = self._engine, self._settings.wait_ready
         try:
             if started_here := await self._own.wanted(address):
-                address = await self._own.started()
+                address = await self._start_engine(document)
                 config = _at(config, address)
                 wait_ready = None  # It answers: there is nothing to wait for.
         except engines.NotSetUpError as error:
             said = f"{_sentence(error)} Set it up again, then read the document again."
-            self._failed(document, "no_engine", said, self._own.setup_command)
+            self._failed(document, "engine_not_started", said, self._own.setup_command)
             return
         except (LocalEngineError, OSError) as error:
-            said = f"The local engine could not be started: {_sentence(error)}"
-            self._failed(document, "engine_not_answering", said)
+            said = f"{_sentence(error)} Read the document again to try once more."
+            self._failed(document, "engine_not_started", said)
             return
         request = reading.asked(
             self.keep.file(document.key, DOCUMENT),
@@ -971,6 +974,19 @@ class Library:
         finally:
             if journal is not None:
                 journal.close()
+
+    async def _start_engine(self, document: Kept) -> EngineAddress:
+        """Where the app's own engine answers, once it does. While it does not,
+        the document says that it is starting."""
+        if self._own.state != "running":
+            document.engine_starting = True
+            document.revision = self.revised()
+        try:
+            return await self._own.started()
+        finally:
+            if document.engine_starting:
+                document.engine_starting = False
+                document.revision = self.revised()
 
     async def _hear(
         self,

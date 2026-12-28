@@ -13,7 +13,7 @@ import { documentActs } from "./reading/acts.js";
 import { announce } from "./reading/announce.js";
 import { follow as followReading } from "./reading/follow.js";
 import { finishedActs, readingPanel } from "./reading/panel.js";
-import { announcement, live } from "./reading/words.js";
+import { announcement, live, startingWords } from "./reading/words.js";
 import { icon, sign } from "./signs.js";
 import { refusal } from "./state.js";
 import { marked } from "./text/marked.js";
@@ -291,6 +291,8 @@ export function openViewer({ container, id, key, send, noKey }) {
     if (shown.state === "opening") again = setTimeout(load, STILL_OPENING);
     else if (!refused(shown)) {
       begin();
+      // Said here too, as nothing has changed that would say it.
+      if (shown.engine_starting) announce(startingWords);
       if (shown.state === "waiting") own.whoIsRead();
       follower.later();
     }

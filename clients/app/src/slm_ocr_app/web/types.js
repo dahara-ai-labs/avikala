@@ -15,7 +15,7 @@
  *   | "unreadable_document" | "too_many_pages" | "processing_failed"
  *   | "result_too_large" | "result_invalid" | "result_mismatch"
  *   | "no_engine" | "engine_not_answering" | "engine_stopped"
- *   | "engine_wrong_model" | "layout_model_missing"} code
+ *   | "engine_wrong_model" | "engine_not_started" | "layout_model_missing"} code
  * @property {string} message
  * @property {string} [command] What to run in a terminal to put it right.
  *
@@ -51,6 +51,8 @@
  * @property {number} revision
  * @property {number[]} changed
  * @property {ReadBy} [read_by]
+ * @property {boolean} [engine_starting] Being read, and the app's own engine is
+ *   not yet there.
  * @property {number} [parts_not_read] Parts found and not read, as the reading
  *   ended.
  * @property {DocumentPage[]} pages

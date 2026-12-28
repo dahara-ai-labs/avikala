@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from slm_ocr.local import engine as local_engine
 from slm_ocr.pipeline.documents import open_document
 from slm_ocr.pipeline.report import ParseReport, StageSeconds
 from slm_ocr.result import Element, Page, Result
@@ -41,7 +42,7 @@ SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 def _report() -> ParseReport:
     return ParseReport(
         package_version="0",
-        profile="glm-ocr",
+        profile=local_engine.DEFAULT_PROFILE,
         layout_model_revision=None,
         configuration={},
         seconds=StageSeconds(

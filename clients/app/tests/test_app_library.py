@@ -32,8 +32,10 @@ from library_support import (
     until,
 )
 from opened_support import plain_pages
+from slm_ocr.local import engine as local_engine
 from slm_ocr.result import Result
 from slm_ocr_app.engine import EngineAddress
+from standin_engine import MODEL
 from webapp_support import BIN, SLM_OCR, Running, nothing_listens, running, started
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
@@ -71,7 +73,7 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     assert found["state"] == "finished"
     assert found["source"] == "library"
     assert found["name"] == "statement.pdf"
-    assert found["read_by"] == {"recogniser": "zai-org/GLM-OCR", "shape": "two-stage"}
+    assert found["read_by"] == {"recogniser": MODEL, "shape": "two-stage"}
     assert page_states(found) == ["done", "done"]
     assert found["findings"]["failed"] == 1  # The stand-in cuts off one answer.
     assert [check["state"] for check in found["checks"]] == ["done"]
@@ -162,8 +164,8 @@ def _parsed(path: Path, url: str, tmp_path: Path) -> dict[str, Any]:
     subprocess.run(  # noqa: S603 - the project's own command
         [
             SLM_OCR, "parse", str(path), "--output", str(output),
-            "--engine-url", url, "--model", "zai-org/GLM-OCR",
-            "--profile", "glm-ocr", "--concurrency", "1",
+            "--engine-url", url, "--model", MODEL,
+            "--profile", local_engine.DEFAULT_PROFILE, "--concurrency", "1",
         ],
         env={
             "PATH": str(BIN),
@@ -599,7 +601,7 @@ def test_another_model_and_missing_weights_are_said(tmp_path: Path) -> None:
 
     assert wrong["error"]["code"] == "engine_wrong_model"
     assert "Qwen/Qwen3.5-4B" in wrong["error"]["message"]
-    assert "zai-org/GLM-OCR" in wrong["error"]["message"]
+    assert MODEL in wrong["error"]["message"]
     assert missing["error"]["code"] == "layout_model_missing"
     assert missing["error"]["command"] == "uv run slm-ocr models fetch"
 

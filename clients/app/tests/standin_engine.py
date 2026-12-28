@@ -23,14 +23,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.pins import PINS
+from slm_ocr.pipeline.profiles import load_profile
+
 SAMPLE = Path(__file__).resolve().parents[1] / "samples/statement/pages/1.json"
 
-MODEL = "zai-org/GLM-OCR"
+# It stands in for the engine of the default profile: it serves that model, is
+# asked in that profile's words and answers a table in its form.
+_DEFAULT = load_profile(local_engine.DEFAULT_PROFILE)
+MODEL = PINS.recognisers[local_engine.DEFAULT_PROFILE].served_as
 SENTENCE = "Read by the stand-in engine of the tests."
 
 
 def statement_table() -> str:
-    """The statement sample's first table, as a recogniser would answer it."""
+    """The statement sample's first table, as the default recogniser would answer
+    it."""
     page = json.loads(SAMPLE.read_text(encoding="utf-8"))
     [table] = [
         block["table"]
@@ -38,6 +46,8 @@ def statement_table() -> str:
         for block in element["blocks"]
         if block["kind"] == "table"
     ]
+    if _DEFAULT.table_format == "otsl":
+        return _otsl(table)
     rows: list[str] = []
     for number in range(1, table["rows"] + 1):
         cells = "".join(
@@ -47,6 +57,20 @@ def statement_table() -> str:
         )
         rows.append(f"<tr>{cells}</tr>")
     return f"<table>{''.join(rows)}</table>"
+
+
+def _otsl(table: dict[str, Any]) -> str:
+    """The table in the cell tokens that ``slm_ocr.pipeline.otsl`` reads."""
+    grid = [["<ecel>"] * table["columns"] for _ in range(table["rows"])]
+    for cell in table["cells"]:
+        row, column = cell["row"] - 1, cell["column"] - 1
+        for down in range(cell.get("row_span", 1)):
+            for right in range(cell.get("column_span", 1)):
+                token = "<xcel>" if down and right else "<ucel>" if down else "<lcel>"
+                grid[row + down][column + right] = token
+        text = cell["text"]
+        grid[row][column] = f"<fcel>{text}" if text else "<ecel>"
+    return "".join("".join(row) + "<nl>" for row in grid)
 
 
 class Engine:
@@ -60,9 +84,9 @@ class Engine:
         self.texts = 0
 
     def answer(self, prompt: str) -> tuple[str, str]:
-        if prompt.startswith("Table"):
+        if prompt == _DEFAULT.prompts.table:
             return statement_table(), "stop"
-        if prompt.startswith("Text"):
+        if prompt == _DEFAULT.prompts.text:
             with self.changed:
                 self.texts += 1
                 first = self.texts == 1

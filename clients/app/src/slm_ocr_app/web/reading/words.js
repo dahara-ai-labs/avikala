@@ -52,6 +52,14 @@ export function sentWords(document, engine) {
   return { goes, went };
 }
 
+// What is said while the app's own engine is not yet there, in the masthead's few
+// words and in the panel's.
+const STARTING = "Starting the engine";
+const A_MOMENT = "The first time after a start this takes a moment.";
+
+/** What is told of it where it is said aloud. */
+export const startingWords = `${STARTING}. ${A_MOMENT}`;
+
 /** The few words of the masthead; none once it is read. @param {DocumentShape} document */
 export function progressWords(document) {
   const { total, at } = progress(document);
@@ -61,6 +69,7 @@ export function progressWords(document) {
     case "waiting":
       return "Waiting";
     case "reading":
+      if (document.engine_starting) return STARTING;
       return total > 1 ? `Reading page ${at} of ${total}` : "Reading";
     case "stopped":
       return "Stopped";
@@ -148,6 +157,7 @@ const FAILED = {
   engine_not_answering: "The engine does not answer",
   engine_stopped: "The engine stopped",
   engine_wrong_model: "The engine serves another model",
+  engine_not_started: "The engine did not start",
   layout_model_missing: "The layout model is not here",
   unreadable_document: "It could not all be read",
 };
@@ -175,6 +185,8 @@ export function panel(document, now) {
         action: "cancel",
       };
     case "reading": {
+      if (document.engine_starting)
+        return { head: STARTING, text: A_MOMENT, action: "stop" };
       const head = total > 1 ? `Reading page ${at} of ${total}` : "Reading it";
       let text = "You can look at each page as soon as it appears.";
       if (total === 1)
@@ -219,7 +231,10 @@ export function panel(document, now) {
  */
 export function announcement(before, after) {
   const { done, total } = progress(after);
-  if (after.state !== before.state) {
+  if (after.engine_starting && !before.engine_starting) return startingWords;
+  // The engine is there: that it reads is said now, as when a reading begins.
+  const began = before.engine_starting && !after.engine_starting;
+  if (after.state !== before.state || (began && after.state === "reading")) {
     if (after.state === "reading")
       return `Reading ${after.name}, ${total} ${total === 1 ? "page" : "pages"}.`;
     if (after.state === "finished") return `Read to the end. ${verdict(after).head}.`;
