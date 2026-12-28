@@ -75,7 +75,7 @@ def _flush_folder(folder: Path) -> None:
     """So that a name put in ``folder`` is there after the computer stops."""
     opened = os.open(folder, os.O_RDONLY)
     try:
-        os.fsync(opened)
+        _flush(opened)
     except OSError as error:
         if error.errno not in _CANNOT_FLUSH:
             raise
@@ -152,9 +152,13 @@ class Keep:
         finally:
             os.close(opened)  # Which lets the lock go.
 
-    def write(self, document: str, result: str, name: str, content: bytes) -> None:
+    def write(
+        self, document: str, result: str, name: str, content: bytes
+    ) -> str | None:
         """Put ``content`` in place of the file, on the disk before this returns;
-        ``NotKeptError``, and then the old file is as it was."""
+        ``NotKeptError``, and then the old file is as it was. Where the new file
+        is in place and only its folder cannot be flushed, it returns why in
+        words: the change is made, and may not survive a power cut."""
         path = self.path(document, result, name)
         try:
             self._made(path.parent)
@@ -172,6 +176,10 @@ class Keep:
                 with contextlib.suppress(OSError):
                     temporary.unlink()
                 raise
-            _flush_folder(path.parent)
         except OSError as error:
             raise NotKeptError(_why(error, self.folder)) from None
+        try:
+            _flush_folder(path.parent)
+        except OSError as error:
+            return f"{path.parent} could not be flushed to the disk: {error.strerror}"
+        return None

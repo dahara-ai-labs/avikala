@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -104,6 +104,7 @@ def running(
     check_time_limit: float = findings.TIME_LIMIT,
     folder: Path | None = None,
     samples: Path | None = None,
+    say: Callable[[str], None] = lambda line: None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
     given. It keeps in ``folder``, or in a folder of its own that is removed
@@ -119,6 +120,7 @@ def running(
         opened=None if opened is None else Files(*opened),
         checks=checks,
         check_time_limit=check_time_limit,
+        say=say,
         folder=folder or Path(own.name),  # pyright: ignore[reportOptionalMemberAccess]
         samples=samples or SAMPLES,
     )

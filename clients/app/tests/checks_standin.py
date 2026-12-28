@@ -120,3 +120,10 @@ def made() -> Callable[[Subject], Answer]:
         return Answer()
 
     return inner
+
+
+def process(subject: Subject) -> Answer:
+    """The process it ran in."""
+    return Answer(
+        [Found(kind="doubtful", rule="process", reason=f"{os.getpid()}", page=1)]
+    )
