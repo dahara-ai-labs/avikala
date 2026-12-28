@@ -1,0 +1,58 @@
+// What can be done with what is chosen (14.8), in the panel below the text and
+// below "One at a time": the buttons for what is offered, the two while something
+// is typed, and after a change the word that it is kept.
+
+import { hint } from "../dock.js";
+import { provide } from "../places.js";
+import { icon } from "../signs.js";
+import { html, nothing } from "../vendor/lit-html/lit-html.js";
+
+/** @typedef {import("../marks/desk.js").Desk} Desk */
+
+/** @param {string} words @param {() => void} run @param {unknown} [mark]
+ * @param {string} [look] */
+const button = (words, run, mark = nothing, look = "button") =>
+  html`<button class=${look} type="button" @click=${run}>${words} ${mark}</button>`;
+
+/** @param {Desk} desk */
+function actions(desk) {
+  const at = desk.correcting;
+  if (!at) return nothing;
+  if (at.editing)
+    return html`${button("Save", at.save, hint(desk, "Enter"), "button main")}
+      ${button("Leave as it was", at.leave, hint(desk, "Esc"))}`;
+  const { change, row, right, undo, takeOut, putBack } = at.offers;
+  const main = at.done ? "button" : "button main";
+  return html`${
+    at.done
+      ? html`<p class="done">The change is kept. It was not checked.</p>
+        ${
+          desk.view === "side" && desk.marked
+            ? button("Next mark", at.next, hint(desk, "J"), "button main next")
+            : nothing
+        }`
+      : nothing
+  }${row?.missing ? button(row.label, at.addRow, hint(desk, "E"), main) : nothing}
+  ${
+    change
+      ? button(
+          change.label,
+          at.change,
+          row?.missing ? nothing : hint(desk, "E"),
+          row?.missing ? "button" : main,
+        )
+      : nothing
+  }
+  ${right ? button(right, at.right, hint(desk, "A")) : nothing}
+  ${row && !row.missing ? button(row.label, at.addRow, nothing, "button plain") : nothing}
+  ${takeOut ? button("Take the row out", at.takeOut, nothing, "button plain") : nothing}
+  ${putBack ? button("Put back what was read", at.putBack, nothing, "button plain") : nothing}
+  ${
+    undo
+      ? html`<button class="button plain" type="button" @click=${at.undo}>
+        ${icon("undo")} Undo ${hint(desk, "U")}</button>`
+      : nothing
+  }`;
+}
+
+provide("actions", (_, desk) => actions(/** @type {Desk} */ (desk)));

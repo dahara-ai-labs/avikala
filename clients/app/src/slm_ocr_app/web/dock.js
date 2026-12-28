@@ -4,7 +4,7 @@
 // correct.
 
 import { sentence } from "./figure/words.js";
-import { expectation, fillsPage, kindOf, WORDS } from "./marks/model.js";
+import { expectation, fillsPage, kindOf, wordOf } from "./marks/model.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { unchecked, verdict } from "./state.js";
@@ -121,7 +121,7 @@ function acts(told) {
       : html`<button class="button plain" type="button" @click=${showLarger}>
           ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
           ${hint(desk, "Z")}</button>`;
-  return html`<div class="acts">${zoom}<div class="place" data-place="actions">${place("actions", chosen, desk)}</div></div>`;
+  return html`<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div>`;
 }
 
 /** What is said where a mark stands less exactly than it names, or where no place on
@@ -168,16 +168,18 @@ function reasonOf(chosen, finding) {
 function ofMark(told, finding) {
   const { desk, chosen, where, at, total, pictured } = told;
   const kind = kindOf(finding);
-  const expected = expectation(finding);
+  const dealt = kind === "corrected" || kind === "settled";
+  const expected = dealt ? "" : expectation(finding);
   return html`<div class="head">
       ${sign(kind)}
-      <h2 class="cut">${WORDS[kind]}</h2>
+      <h2 class="cut">${wordOf(finding)}</h2>
       ${walk(desk, at, total)}
       <span class="quiet where" dir="auto">${marked(where)}</span>
     </div>
     <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
+    ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
     ${chosen && pictured && !chosen.element.whole_page ? peek(chosen.element.box) : nothing}

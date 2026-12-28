@@ -99,7 +99,11 @@ def test_a_cell_is_corrected_with_a_key_typing_and_enter(
     _assert_saved(page, app, "118.60")
     (entry,) = _kept(app)
     assert entry["read"] == "178.60"
-    assert entry["place"] == {"element": "p1-3", "block": 1, "row": 10, "column": 3}
+    page_one = json.loads(
+        (SAMPLES / "statement" / "pages" / "1.json").read_text("utf-8")
+    )
+    (table,) = [one["element"] for one in page_one["findings"]]
+    assert entry["place"] == {"element": table, "block": 1, "row": 10, "column": 3}
     # One more Enter leads to the next mark.
     page.keyboard.press("Enter")
     expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
@@ -161,7 +165,7 @@ def test_the_lost_row_is_added_changed_and_taken_out(
             page.keyboard.press("j")
         page.get_by_role("button", name="Add the missing row").click()
         _fill_row(page, _LOST)
-        row = page.locator("tr.added").first
+        row = page.locator(f"{'.stage' if view else '.texts'} tr.added")
         expect(row).to_contain_text("Paper bags, Wick Packaging")
         _assert_saved(page, app, _LOST)
         assert _kept(app)[0]["row_added"]["before"] == 7
@@ -175,7 +179,7 @@ def test_the_lost_row_is_added_changed_and_taken_out(
         assert _kept(app)[0]["now"][1] == "Paper bags"
 
         page.get_by_role("button", name="Take the row out").click()
-        expect(page.locator("tr.added")).to_have_count(0)
+        expect(row).to_have_count(0)
         expect(page.locator(".saving")).to_have_text("Saved")
         assert _kept(app) == []
     _clean(tab)
@@ -272,6 +276,8 @@ def test_a_second_tab_is_told_and_neither_side_is_lost(
         two.get_by_role("button", name="Keep both").click()
         expect(two.locator(".saving")).to_have_text("Saved")
         assert len(_kept(app)) == 2
+        # Back to the mark on page 1, whose text is drawn again.
+        two.keyboard.press("k")
         expect(_digit(two).locator(".now")).to_have_text("118.60")
 
 

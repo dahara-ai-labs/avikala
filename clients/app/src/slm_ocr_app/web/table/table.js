@@ -3,8 +3,10 @@
 // cell that can be chosen by pointer and by arrow keys.
 //
 // A cell is found by its block and its row and column (`cellNode`, `rowNode`), for
-// the marks and corrections that later tasks put there.
+// the marks and corrections that are put there. A row that a person added stands
+// before the row it names, and the rows that were read keep their numbers.
 
+import { changed, field } from "../corrections/editor.js";
 import { KINDS, WORDS } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { LIMITS, told } from "../text/limits.js";
@@ -25,11 +27,24 @@ import {
 /** @typedef {import("./grid.js").Place} Place */
 /** @typedef {import("./grid.js").Row} Row */
 
-/**
+/** @typedef {At & { added?: string }} Spot A place of the table, or of a row added to it.
+ *
+ * @typedef {object} Changes What a person changed in this table (14.8).
+ * @property {Map<string, import("../types.js").Correction>} cells By "row,column".
+ * @property {import("../types.js").RowAdded[]} rows Added, in the file's order.
+ * @property {import("../types.js").Correction} [caption]
+ *
+ * @typedef {import("../corrections/editor.js").Editing & { cell?: Spot,
+ *   caption?: boolean, row?: { before: number, missing: boolean } }} TableEditing
+ *
  * @typedef {object} Choosing What one table of a part needs to be chosen in.
- * @property {At | null} cell The chosen place of this table, if any.
+ * @property {Spot | null} cell The chosen place of this table, if any.
  * @property {boolean} stop Whether Tab reaches a cell of it.
- * @property {(at: At, from: "click" | "key") => void} choose
+ * @property {(at: Spot, from: "click" | "key") => void} choose
+ * @property {(from: "click" | "key") => void} [chooseCaption]
+ * @property {boolean} [captioned] Whether the caption is what is chosen.
+ * @property {Changes} [changes]
+ * @property {TableEditing} [editing] What is being typed in this table.
  * @property {() => void} leave Back from a cell to its part.
  * @property {Marked} [marks] What a check says of its cells and rows.
  * @property {{ from: number, to: number }} [rows] Only these rows below the
@@ -161,10 +176,22 @@ export function tableView(table, choosing, budget) {
   const figures = figureColumns(table);
   const rtl = runsRight(table);
   const direction = rtl ? "rtl" : "ltr";
-  const current = choosing.cell
-    ? covering(held, choosing.cell.row, choosing.cell.column)
-    : undefined;
+  const { changes, editing } = choosing;
+  const chosenAdded = choosing.cell?.added;
+  const current =
+    choosing.cell && chosenAdded === undefined
+      ? covering(held, choosing.cell.row, choosing.cell.column)
+      : undefined;
   const stop = choosing.stop ? (current ?? rows[0]?.places[0]) : undefined;
+  // Where rows stand that were not read: before these rows.
+  const befores = (changes?.rows ?? []).map((entry) => entry.row_added.before);
+  if (editing?.row) befores.push(editing.row.before);
+  /** The rows added inside a cell that spans rows, which it covers too.
+   * @param {Place} place */
+  const inside = (place) =>
+    befores.filter(
+      (before) => before > place.row && before <= place.row + place.rowSpan - 1,
+    ).length;
 
   /** @param {Place} place */
   const classes = (place) =>
@@ -192,19 +219,32 @@ export function tableView(table, choosing, budget) {
 
   /** @param {Place} place */
   const cell = (place) => {
-    const rowspan = place.rowSpan > 1 ? place.rowSpan : nothing;
+    const spans = place.rowSpan + inside(place);
+    const rowspan = spans > 1 ? spans : nothing;
     const colspan = place.columnSpan > 1 ? place.columnSpan : nothing;
     const tab = place === stop ? "0" : "-1";
     const chosen = place === current ? "true" : nothing;
-    const kind = marks.cells.get(place);
+    const change = changes?.cells.get(`${place.row},${place.column}`);
+    const typing =
+      editing?.cell !== undefined &&
+      editing.cell.added === undefined &&
+      editing.cell.row === place.row &&
+      editing.cell.column === place.column;
+    const marked = marks.cells.get(place);
+    const kind = typing || change ? "corrected" : marked;
     const row = marks.signed.has(place.row) && place.column === 1;
-    const inner = [
-      kind ? said(kind) : nothing,
-      !kind && row
-        ? said(/** @type {ShownKind} */ (marks.lines.get(place.row)))
-        : nothing,
-      words(place),
-    ];
+    const inner =
+      typing && editing
+        ? field(editing, 0, "What the page says")
+        : change
+          ? changed(change.read, change.now)
+          : [
+              marked ? said(marked) : nothing,
+              !marked && row
+                ? said(/** @type {ShownKind} */ (marks.lines.get(place.row)))
+                : nothing,
+              words(place),
+            ];
     // A header cell with no words names nothing, and is read as any cell.
     return place.header && place.text
       ? html`<th class=${classes(place)} dir="auto" scope=${place.scope ?? nothing}
@@ -229,6 +269,84 @@ export function tableView(table, choosing, budget) {
       data-row=${row.number}>${row.places.map(cell)}</tr>`;
   };
 
+  /** What a column is headed. @param {number} column */
+  const heading = (column) =>
+    (table.header_rows ? covering(all, table.header_rows, column)?.text : undefined) ||
+    `column ${column}`;
+
+  /** The columns of a row added before `before`: all but those that a cell which
+   * spans rows runs through. @param {number} before */
+  const columnsAt = (before) =>
+    Array.from({ length: table.columns }, (_, at) => at + 1).filter((column) => {
+      const above = covering(all, before, column);
+      return !above || above.row >= before;
+    });
+
+  /** @param {import("../types.js").RowAdded} entry */
+  const addedLine = (entry) => {
+    const { id, before } = entry.row_added;
+    return html`<tr class="added" data-added=${id} data-kind="corrected">${columnsAt(
+      before,
+    ).map((column, at) => {
+      const typing = editing?.cell?.added === id && editing.cell.column === column;
+      const chosen = chosenAdded === id && choosing.cell?.column === column;
+      const text = entry.now[column - 1] ?? "";
+      return html`<td class=${figures.has(column) ? "figures" : ""} dir="auto"
+        tabindex="-1" aria-current=${chosen ? "true" : nothing} data-row=${before}
+        data-column=${column} data-added=${id}>${
+          typing && editing
+            ? field(editing, 0, "What the page says")
+            : [
+                at === 0
+                  ? html`${sign("corrected")}<span class="away">Added: </span>`
+                  : nothing,
+                markedUpTo(text, LIMITS.cell),
+              ]
+        }</td>`;
+    })}</tr>`;
+  };
+
+  const newLine = () => {
+    const added = editing?.row;
+    if (!editing || !added) return nothing;
+    const what = added.missing ? "Missing row" : "New row";
+    return html`<tr class="added editing" data-kind="corrected">${columnsAt(
+      added.before,
+    ).map(
+      (column) =>
+        html`<td class=${figures.has(column) ? "figures" : ""}>${field(
+          editing,
+          column - 1,
+          `${what}, ${heading(column)}`,
+        )}</td>`,
+    )}</tr>`;
+  };
+
+  /** A row with those added before it. @param {Row} row */
+  const lines = (row) => {
+    if (!befores.length) return line(row);
+    const added = (changes?.rows ?? []).filter(
+      (entry) => entry.row_added.before === row.number,
+    );
+    return [
+      added.map(addedLine),
+      editing?.row?.before === row.number ? newLine() : nothing,
+      line(row),
+    ];
+  };
+
+  /** Those added after the last row. */
+  const after = () => {
+    const last = table.rows + 1;
+    if (!befores.includes(last) || rows.at(-1)?.number !== table.rows) return nothing;
+    return [
+      (changes?.rows ?? [])
+        .filter((entry) => entry.row_added.before === last)
+        .map(addedLine),
+      editing?.row?.before === last ? newLine() : nothing,
+    ];
+  };
+
   /** The cell that an event is about, if it is one of this table's.
    * @param {Event} event */
   const aimed = (event) => {
@@ -239,11 +357,12 @@ export function tableView(table, choosing, budget) {
   const startOf = (node) => ({
     row: Number(node.dataset.row),
     column: Number(node.dataset.column),
+    ...(node.dataset.added ? { added: node.dataset.added } : {}),
   });
 
   const click = (/** @type {MouseEvent} */ event) => {
     const node = aimed(event);
-    if (!node) return;
+    if (!node?.dataset.column) return;
     event.stopPropagation();
     choosing.choose(startOf(node), "click");
   };
@@ -260,6 +379,8 @@ export function tableView(table, choosing, budget) {
     const held =
       choosing.cell && covering(rows, choosing.cell.row, choosing.cell.column);
     const at = startOf(node);
+    // A row that was added is outside the grid the arrows move in.
+    if (at.added !== undefined && event.key.startsWith("Arrow")) return;
     const here =
       held && held.row === at.row && held.column === at.column && choosing.cell
         ? choosing.cell
@@ -283,14 +404,36 @@ export function tableView(table, choosing, budget) {
   };
 
   const { caption } = table;
+  const rewritten = changes?.caption;
+  const captionSaid = () => {
+    if (editing?.caption) return field(editing, 0, "What the page says");
+    if (rewritten) return changed(rewritten.read, rewritten.now);
+    return markedUpTo(/** @type {string} */ (caption), LIMITS.cell);
+  };
+  // A caption can be chosen, to be corrected as a text is.
+  const captionPressed = (/** @type {Event} */ event) => {
+    if (!choosing.chooseCaption) return;
+    const key = /** @type {KeyboardEvent} */ (event).key;
+    if (key !== undefined && key !== "Enter" && key !== " ") return;
+    event.preventDefault();
+    event.stopPropagation();
+    choosing.chooseCaption(key === undefined ? "click" : "key");
+  };
   const head = rows.filter((row) => row.head);
   // The frame runs as its table does, so that it starts at the first column.
   return html`<div class="frame" dir=${direction}>
       <table class="grid" dir=${direction}
         aria-label=${caption ? nothing : "Table"} @click=${click} @keydown=${keydown}>
-        ${caption ? html`<caption dir="auto">${markedUpTo(caption, LIMITS.cell)}</caption>` : nothing}
+        ${
+          caption
+            ? html`<caption dir="auto" tabindex=${choosing.stop ? "0" : "-1"}
+              aria-current=${choosing.captioned ? "true" : nothing}
+              data-kind=${rewritten ? "corrected" : nothing} @click=${captionPressed}
+              @keydown=${captionPressed}>${captionSaid()}</caption>`
+            : nothing
+        }
         ${head.length ? html`<thead>${head.map(line)}</thead>` : nothing}
-        <tbody>${rows.slice(head.length).map(line)}</tbody>
+        <tbody>${rows.slice(head.length).map(lines)}${after()}</tbody>
       </table>
     </div>
     <p class="more" aria-hidden="true">Wider than the text: scroll sideways for the rest.</p>
@@ -315,14 +458,23 @@ const blockIn = (part, block) => part.querySelector(`.block[data-block="${block}
  * The cell of a part's block that covers a row and column, or null.
  *
  * @param {Element} part
- * @param {{ block: number, row: number, column: number }} place
+ * @param {{ block: number, row: number, column: number, added?: string }} place
  * @returns {HTMLTableCellElement | null}
  */
-export function cellNode(part, { block, row, column }) {
+export function cellNode(part, { block, row, column, added }) {
+  if (added !== undefined) {
+    const id = CSS.escape(added);
+    return (
+      blockIn(part, block)?.querySelector(
+        `td[data-added="${id}"][data-column="${column}"]`,
+      ) ?? null
+    );
+  }
   const cells = /** @type {Iterable<HTMLTableCellElement>} */ (
     blockIn(part, block)?.querySelectorAll("td, th") ?? []
   );
   for (const cell of cells) {
+    if (cell.dataset.added !== undefined) continue;
     const [down, across] = [Number(cell.dataset.row), Number(cell.dataset.column)];
     if (down <= row && row < down + cell.rowSpan) {
       if (across <= column && column < across + cell.colSpan) return cell;

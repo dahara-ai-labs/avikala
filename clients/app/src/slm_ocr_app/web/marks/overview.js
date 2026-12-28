@@ -8,7 +8,15 @@ import { places as counted, inWords, unchecked, verdict } from "../state.js";
 import { cutText, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { kindOf, lookFirst, places, READ_KINDS, summary, WORDS } from "./model.js";
+import {
+  kindOf,
+  lookFirst,
+  places,
+  READ_KINDS,
+  summary,
+  WORDS,
+  wordOf,
+} from "./model.js";
 import { what } from "./where.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
@@ -27,7 +35,9 @@ function head(desk) {
   if (!counted(findings)) return verdict(desk.document).head;
   const total = pages.length;
   if (total === 1) return "One page to look at";
-  const marked = new Set(places(desk.findings).map((one) => one.page)).size;
+  // Pages with something that still needs a look.
+  const open = places(desk.findings).filter((one) => !("state" in one));
+  const marked = new Set(open.map((one) => one.page)).size;
   if (!desk.complete) return "Places to look at";
   return `${inWords(marked)} of ${total} pages to look at`;
 }
@@ -70,7 +80,7 @@ function item(desk, finding) {
   const current = desk.current?.id === finding.id;
   return html`<li><button class="found-item" type="button"
     aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
-    ${sign(kind)}<span><strong>${WORDS[kind]}</strong>
+    ${sign(kind)}<span><strong>${wordOf(finding)}</strong>
       <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
       <span class="why" dir="auto">${marked(cutText(finding.reason, 300).text)}</span></span>
   </button></li>`;
@@ -103,7 +113,8 @@ function panel(desk) {
   const filtered = only ? judged.filter((one) => kindOf(one) === only) : judged;
   const shown = filtered.slice(0, desk.listed);
   const rest = filtered.length - shown.length;
-  const first = lookFirst(desk.findings);
+  // What a person has answered no longer needs a look first.
+  const first = lookFirst(desk.findings.filter((one) => !("state" in one)));
   const done = checks.filter((check) => check.state === "done");
   const room = Math.max(0, desk.listed - shown.length);
   const unjudgedShown = unjudged.slice(0, Math.max(room, 20));

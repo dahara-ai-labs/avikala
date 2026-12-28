@@ -31,6 +31,23 @@
  * @property {number} listed How many places the list draws.
  * @property {() => void} more
  * @property {() => void} showKeys
+ * @property {boolean} marked Whether there are marks to step through.
+ * @property {Correcting} [correcting] What can be done with what is chosen (14.8),
+ *   where corrections can be kept.
+ *
+ * @typedef {object} Correcting
+ * @property {import("../corrections/offers.js").Offers} offers
+ * @property {boolean} editing Whether something is being typed.
+ * @property {boolean} done Whether a change was just kept.
+ * @property {() => void} change
+ * @property {() => void} addRow
+ * @property {() => void} right Right as read.
+ * @property {() => void} undo
+ * @property {() => void} takeOut
+ * @property {() => void} putBack
+ * @property {() => void} save
+ * @property {() => void} leave
+ * @property {() => void} next To the next mark.
  */
 
 export {};

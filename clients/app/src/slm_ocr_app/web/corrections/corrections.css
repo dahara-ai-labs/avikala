@@ -1,0 +1,161 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each rule is of another element or state. */
+
+/* Correcting (14.8): what is typed, what was read beside what was put, the rows
+   that were added, and the words that it is kept. The blue pencil's colour is the
+   meaning "corrected"; a tick, "left as read" (tokens.css). */
+
+/* --- Typing --- */
+
+.read {
+  input.edit,
+  textarea.edit {
+    display: block;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    text-align: inherit;
+    outline: 2px solid var(--corrected);
+    outline-offset: -2px;
+    caret-color: var(--ink);
+  }
+
+  textarea.edit {
+    min-height: 6.5em;
+    padding: 10px 12px;
+    font-weight: 400;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  table.grid {
+    input.edit {
+      min-width: 7ch;
+      min-height: 30px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    td:has(> input.edit),
+    th:has(> input.edit) {
+      padding-block: 2px;
+    }
+  }
+
+  /* --- What was read, beside what was put --- */
+
+  .was {
+    font-weight: 400;
+    opacity: 0.85;
+    margin-inline-end: 7px;
+    text-decoration-thickness: 1.5px;
+  }
+
+  .now {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .corrected {
+    position: relative;
+    padding: 2px 0 2px 28px;
+
+    > .sign {
+      position: absolute;
+      left: 0;
+      top: 4px;
+    }
+
+    .sign {
+      color: var(--corrected);
+      --knock: var(--panel);
+    }
+
+    .now {
+      color: var(--corrected);
+      white-space: pre-wrap;
+    }
+  }
+
+  caption[tabindex] {
+    cursor: default;
+  }
+
+  caption[aria-current="true"] {
+    outline: 2px solid var(--selected);
+    outline-offset: 2px;
+  }
+
+  .block[aria-current="true"] {
+    outline: 2px solid var(--selected);
+    outline-offset: 2px;
+  }
+
+  tr.added > td {
+    border-block: 1px solid var(--kind);
+  }
+
+  /* A row that was added, or a caption, takes the field as a cell does. */
+  caption[data-kind="corrected"] .now {
+    color: var(--corrected);
+  }
+}
+
+/* --- The words that it is kept, and what can be done --- */
+
+.done {
+  font-weight: 600;
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Its buttons stand in the row of the panel they are in. */
+[data-place="actions"] {
+  display: contents;
+}
+
+/* --- Saving --- */
+
+.masthead .saving {
+  min-width: 6ch;
+  margin: 0;
+  text-align: end;
+}
+
+.unsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  order: 1;
+  flex-basis: 100%;
+
+  p {
+    margin: 0;
+    flex: 1 1 24ch;
+  }
+}
+
+/* --- On the page --- */
+
+.boxes {
+  g[data-kind="corrected"] .halo {
+    stroke-width: 4;
+  }
+
+  g[data-kind="corrected"] .edge {
+    stroke-width: 1.6;
+  }
+
+  g[data-kind="settled"] .halo {
+    stroke-width: 3;
+  }
+
+  g[data-kind="settled"] .edge {
+    stroke-width: 1;
+  }
+}
