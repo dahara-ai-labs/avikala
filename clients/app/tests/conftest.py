@@ -1,13 +1,29 @@
 """No test of the app opens a browser of this computer, whatever goes wrong in
 it: one that needs a browser starts its own."""
 
+import gc
 import os
+import tracemalloc
 import webbrowser
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
 
 from slm_ocr.pipeline import models
+
+# In CI, the warning of a socket left open says where it was made.
+if os.environ.get("CI"):
+    tracemalloc.start(8)
+
+
+@pytest.fixture(autouse=True)
+def what_is_left_open_is_told_of_its_test() -> Generator[None]:
+    """A socket that is dropped unclosed is warned of when it is collected, which
+    can be many tests later. Collected after each test, the warning is that of the
+    test that left it."""
+    yield
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)
