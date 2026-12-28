@@ -1,8 +1,8 @@
 # The app's design
 
-How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). `just app-design` opens that design. Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
+How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of its screens are in [`design/screens/`](design/screens/), and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
-The values are in [`src/slm_ocr_app/web/tokens.css`](src/slm_ocr_app/web/tokens.css), which the app and the design both use. That file is the record of them, and this one says what they are for.
+The values are in [`src/slm_ocr_app/web/tokens.css`](src/slm_ocr_app/web/tokens.css), which the app uses. That file is the record of them, and this one says what they are for.
 
 ## The idea
 
@@ -46,7 +46,7 @@ Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-lic
 
 A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found.
 
-- **Side by side**, which opens first. The page left, what was read right, and the ribbon across. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
+- **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
 - **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and what was read right below it, with the columns about where the page has them.
 
 On a phone there are three tabs: the text, the page, and one at a time. The picture beside a mark is then in two halves, the row's name above and its figures below.

@@ -1,5 +1,5 @@
-// What the page knows, and what the shell says for it. Nothing here touches the
-// page, so that it can be tested by itself.
+// What the page knows, and what the app says for it. Nothing here touches the page,
+// so that it can be tested by itself.
 
 /**
  * `GET /api/state`, as `slm_ocr_app.shapes.State` writes it. A field that does not
@@ -61,7 +61,7 @@ function noEngine(engine) {
     title,
     lead: `${reading} Start one in a terminal, and this page will notice.`,
     command: engine.command,
-    note: "The first start downloads about 2.3 GB.",
+    note: "The first start downloads about 2.3 GB. The samples need none.",
   };
 }
 
@@ -109,7 +109,8 @@ function withEngine(engine) {
         ["Eng", "ine "],
         ["rea", "dy."],
       ],
-      lead: "This version of the app cannot open a document yet.",
+      lead: "To see a document beside its text, open a sample below, or start the app with a document and its result.",
+      command: "slm-ocr app DOCUMENT --result RESULT.json",
     },
   };
 }
@@ -156,4 +157,102 @@ export function askAgainIn(known) {
   if (known.kind !== "state") return null;
   const { engine } = known.state;
   return engine.on_this_computer && engine.state !== "ready" ? AGAIN : null;
+}
+
+/** @typedef {import("./types.js").Counts} Counts */
+/** @typedef {import("./types.js").Check} Check */
+
+const WORDS = "No One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve".split(
+  " ",
+);
+
+/** A small number as a headline says it. @param {number} count */
+export const inWords = (count) => WORDS[count] ?? String(count);
+
+/** The places a person should look at. What could not be judged claims nothing, and
+ * is not among them. @param {Counts} counts */
+export const places = (counts) =>
+  counts.failed + counts.doubtful + counts.does_not_add_up;
+
+/** @param {string} name */
+const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
+
+/**
+ * What can be said of a document that was read: what needs a look, or else that no
+ * problem was found, and with what was checked; a check that could not run first.
+ * Never that anything is correct.
+ *
+ * @param {{ findings: Counts, checks: Check[] }} document
+ * @returns {{ head: string, text: string, first: boolean }} `first` where there is a
+ *   part to show first.
+ */
+export function verdict({ findings, checks }) {
+  const first = findings.failed > 0;
+  const count = places(findings);
+  if (count > findings.failed) {
+    const head = `${inWords(count)} ${count === 1 ? "place needs" : "places need"} a look`;
+    const text =
+      "This version of the app does not yet draw the marks on sums and doubtful places.";
+    return { head, text, first };
+  }
+  if (count > 0) {
+    const head = `${inWords(count)} ${count === 1 ? "part was" : "parts were"} not read`;
+    const text = `${count === 1 ? "Look at it" : "Look at them"} on the page.`;
+    return { head, text, first };
+  }
+  const done = checks.filter((check) => check.state === "done");
+  const missed = checks.filter((check) => check.state !== "done");
+  const looked = `What was checked: ${done.map((check) => lower(check.name)).join("; ")}.`;
+  if (missed.length) {
+    const not = missed.map(
+      (check) => `Not checked: ${lower(check.name)}. ${check.why ?? ""}`,
+    );
+    return {
+      head: "Not everything was checked",
+      text: `${looked} ${not.join(" ")}`,
+      first,
+    };
+  }
+  return {
+    head: "No problem found",
+    text: `${looked} A mistake that these checks cannot see is still possible.`,
+    first,
+  };
+}
+
+/**
+ * Where a document of the list stands, in a few words.
+ *
+ * @param {{ state: import("./types.js").DocumentState, findings: Counts,
+ *   checks: Check[] }} listed
+ */
+export function listedWords(listed) {
+  if (listed.state === "failed") return "Not opened";
+  if (listed.state !== "finished") return "Opening";
+  const count = places(listed.findings);
+  if (count) return `${count} ${count === 1 ? "place needs" : "places need"} a look`;
+  return listed.checks.some((check) => check.state !== "done")
+    ? "Not everything was checked"
+    : "No problem found";
+}
+
+/** @type {Record<import("./types.js").DocumentError["code"], (name: string) => string>} */
+const REFUSED = {
+  document_too_large: (name) => `${name} is too large`,
+  unsupported_document_type: (name) => `${name} is not a PDF or a picture`,
+  unreadable_document: (name) => `${name} cannot be opened`,
+  too_many_pages: (name) => `${name} has too many pages`,
+  processing_failed: (name) => `${name} could not be opened`,
+  result_too_large: (name) => `The result of ${name} is too large`,
+  result_invalid: (name) => `${name} has no result`,
+  result_mismatch: (name) => `The result is not of ${name}`,
+};
+
+/**
+ * @param {string} name
+ * @param {import("./types.js").DocumentError} error
+ * @returns {{ title: string, lead: string }}
+ */
+export function refusal(name, { code, message }) {
+  return { title: (REFUSED[code] ?? REFUSED.processing_failed)(name), lead: message };
 }

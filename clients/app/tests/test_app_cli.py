@@ -24,6 +24,8 @@ pytest.importorskip(
     "termios", reason="the command is run and stopped here by POSIX means"
 )
 
+
+from opened_support import element, files, pdf, plain_pages, result_of
 from slm_ocr_app import cli
 from webapp_support import (
     BIN,
@@ -424,3 +426,190 @@ def test_a_port_that_is_taken_exits_1(capsys: pytest.CaptureFixture[str]) -> Non
         assert cli.main(["--port", str(other.port)]) == 1
 
     assert "cannot be used" in capsys.readouterr().err
+
+
+# --- A document with its result ---
+
+
+def _waited_for(port: int, token: str) -> dict[str, object]:
+    until = time.monotonic() + 30
+    while True:
+        found = get(port, "/api/documents/opened", token).json()
+        if found["state"] != "opening":
+            return found
+        assert time.monotonic() < until, "still opening"
+        time.sleep(0.05)
+
+
+def _document_processes() -> str:
+    ps = shutil.which("ps")
+    assert ps
+    return subprocess.run(  # noqa: S603 - ps, on fixed arguments
+        [ps, "-A", "-ww", "-o", "args="], capture_output=True, check=True
+    ).stdout.decode(errors="replace")
+
+
+@pytest.mark.parametrize("by", [signal.SIGINT, signal.SIGHUP])
+def test_a_document_and_its_result_open_at_once(tmp_path: Path, by: int) -> None:
+    document, result = files(tmp_path, plain_pages(2), [element(1)])
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        private = private_file(app.said).read_text(encoding="utf-8")
+        token = token_in(private_file(app.said))
+        found = _waited_for(app.port, token)
+        picture = get(app.port, "/api/documents/opened/pages/1/image", token)
+        server = f"--server-pid={app.process.pid}"
+        assert server in _document_processes()
+        status = app.end(by)
+        written = app.rest()
+
+    # The page it opens at is the document's.
+    assert f"#token={token}&amp;doc=opened" in private
+    assert found["state"] == "finished"
+    assert picture.status_code == 200
+    assert status == 0, written
+    assert "Traceback" not in written
+    # The process that drew the page ends with the app.
+    until = time.monotonic() + 10
+    while server in _document_processes():
+        assert time.monotonic() < until, "the document process is still running"
+        time.sleep(0.05)
+
+
+def _ask_for_picture(port: int, token: str, number: int) -> socket.socket:
+    """Ask for a page's picture, and hand back the connection to read it from."""
+    asking = socket.create_connection(("127.0.0.1", port), timeout=30)
+    asking.sendall(
+        f"GET /api/documents/opened/pages/{number}/image HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n"
+        "Connection: close\r\n\r\n".encode()
+    )
+    return asking
+
+
+def _status(asking: socket.socket) -> int | None:
+    """The status of the answer, or ``None`` where there is none."""
+    with asking, contextlib.suppress(OSError):
+        said = b""
+        while chunk := asking.recv(65536):
+            said += chunk
+        if said.startswith(b"HTTP/1.1 "):
+            return int(said[9:12])
+    return None
+
+
+def _large_pages(folder: Path) -> tuple[Path, Path]:
+    """Sixty pages that each take a while to draw."""
+    page = "/MediaBox [0 0 3000 4000]\n%%\n0.6 g 90 90 2000 900 re f"
+    return files(folder, pdf([page] * 60), [])
+
+
+@pytest.mark.parametrize("by", [signal.SIGINT, signal.SIGHUP])
+def test_it_ends_quietly_while_pictures_wait(tmp_path: Path, by: int) -> None:
+    """Asked for many large pages at once, and stopped with most still to draw."""
+    document, result = _large_pages(tmp_path)
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        token = token_in(private_file(app.said))
+        _waited_for(app.port, token)
+        asking = [_ask_for_picture(app.port, token, n) for n in range(1, 61)]
+        time.sleep(0.3)
+        status = app.end(by)
+        written = app.rest()
+        answered = [_status(one) for one in asking]
+
+    assert status == 0, written
+    assert "Traceback" not in written, written[-3000:]
+    assert "Error" not in written, written[-3000:]
+    # What had its turn was drawn; what was waiting was not.
+    assert 200 in answered
+    assert answered.count(200) < 30, answered
+
+
+def test_a_picture_nobody_waits_for_any_more_is_not_drawn(tmp_path: Path) -> None:
+    """Asked for and given up, as a fast scroll does: the page asked for next
+    does not wait behind them."""
+    document, result = _large_pages(tmp_path)
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        token = token_in(private_file(app.said))
+        _waited_for(app.port, token)
+
+        def timed(number: int) -> float:
+            began = time.monotonic()
+            assert _status(_ask_for_picture(app.port, token, number)) == 200
+            return time.monotonic() - began
+
+        one = timed(1)
+        for number in range(2, 59):
+            _ask_for_picture(app.port, token, number).close()
+        took = timed(60)
+        app.end(signal.SIGINT)
+        written = app.rest()
+
+    assert "Traceback" not in written, written[-3000:]
+    # Behind all of them it would take nearly sixty times one.
+    assert took < 8 * one + 0.5, (took, one)
+
+
+def test_why_a_document_is_not_opened_is_said_in_the_terminal(tmp_path: Path) -> None:
+    document, result = files(tmp_path, plain_pages(1), [])
+    result.write_bytes(result_of(plain_pages(2), []))
+    with started(tmp_path, str(document), "--result", str(result), "--no-open") as app:
+        _waited_for(app.port, token_in(private_file(app.said)))
+        app.end()
+        written = app.rest()
+
+    assert "slm-ocr app: not opened: The result describes 2 pages" in written
+
+
+@pytest.mark.parametrize(
+    ("arguments", "said"),
+    [
+        (["document.pdf"], "--result"),
+        (["--result", "result.json"], "DOCUMENT"),
+    ],
+)
+def test_a_document_and_a_result_go_together(
+    tmp_path: Path, arguments: list[str], said: str
+) -> None:
+    ran = _run(tmp_path, *arguments)
+
+    assert ran.returncode == 2
+    assert said in ran.stderr
+
+
+@pytest.mark.parametrize("missing", ["document", "result"])
+def test_a_file_that_is_not_there_stops_it_before_it_starts(
+    tmp_path: Path, missing: str
+) -> None:
+    document, result = files(tmp_path, plain_pages(1), [])
+    {"document": document, "result": result}[missing].unlink()
+
+    ran = _run(tmp_path, str(document), "--result", str(result))
+
+    assert ran.returncode == 1
+    assert ran.stderr.startswith(f"slm-ocr app: the {missing} cannot be opened: ")
+    assert "Traceback" not in ran.stderr
+    assert ran.stdout == ""
+
+
+def test_the_command_takes_a_document_in_this_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document, result = files(tmp_path, plain_pages(1), [])
+    found: list[str] = []
+
+    def open_(address: str) -> bool:
+        file = Path(url2pathname(urlsplit(address).path))
+        text = file.read_text(encoding="utf-8")
+        served = SERVED.search(text)
+        assert served
+        found.append(_waited_for(int(served[1]), served[3])["name"])  # type: ignore[arg-type]
+        os.kill(os.getpid(), signal.SIGINT)
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", open_)
+    monkeypatch.delenv("SLM_OCR_ENGINE_HEADERS", raising=False)
+
+    assert cli.main([str(document), "--result", str(result)]) == 0
+
+    assert found == ["statement.pdf"]
+    assert cli.main([str(tmp_path / "none.pdf"), "--result", str(result)]) == 1

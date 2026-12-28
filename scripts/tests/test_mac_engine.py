@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 
 import mac_engine
+from slm_ocr.local import engine
+from slm_ocr.local.pins import PINS, PinnedFile, Pins, Recogniser
 from slm_ocr.pipeline.profiles import RecogniserProfile, load_profile, profile_names
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -40,10 +42,10 @@ class FileServer:
     redirects: dict[str, str] = field(default_factory=dict[str, str])
     asked: list[str] = field(default_factory=list[str])
 
-    def pin(self, path: str, content: bytes) -> mac_engine.PinnedFile:
+    def pin(self, path: str, content: bytes) -> PinnedFile:
         """``content`` served at ``path``, and pinned as it is now."""
         self.files[path] = content
-        return mac_engine.PinnedFile(
+        return PinnedFile(
             name=path.rsplit("/", 1)[-1],
             url=f"{self.base_url}{path}",
             size=len(content),
@@ -102,12 +104,12 @@ PROJECTOR_PATH = f"/org/model/resolve/{COMMIT}/mmproj.gguf"
 
 
 @pytest.fixture
-def pins(server: FileServer) -> mac_engine.Pins:
-    return mac_engine.Pins(
+def pins(server: FileServer) -> Pins:
+    return Pins(
         engine=server.pin(ENGINE_PATH, archive({SERVER: b"the server"})),
         server=SERVER,
         recognisers={
-            "glm-ocr": mac_engine.Recogniser(
+            "glm-ocr": Recogniser(
                 served_as="zai-org/GLM-OCR",
                 directory="GLM-OCR-GGUF",
                 revision=COMMIT,
@@ -135,7 +137,7 @@ class Started:
         self.command, self.environment = command, environment
 
 
-def run(cache: Path, pins: mac_engine.Pins) -> tuple[int, Started]:
+def run(cache: Path, pins: Pins) -> tuple[int, Started]:
     started = Started()
     code = mac_engine.main(["glm-ocr"], cache=cache, pins=pins, start=started)
     return code, started
@@ -148,7 +150,7 @@ def files_under(directory: Path) -> dict[str, bytes]:
 
 
 def test_every_file_is_downloaded_and_the_engine_is_started(
-    tmp_path: Path, server: FileServer, pins: mac_engine.Pins
+    tmp_path: Path, server: FileServer, pins: Pins
 ) -> None:
     code, started = run(tmp_path, pins)
 
@@ -188,7 +190,7 @@ def long(content: bytes) -> bytes:
 def test_a_download_that_is_not_the_pinned_file_is_refused(
     tmp_path: Path,
     server: FileServer,
-    pins: mac_engine.Pins,
+    pins: Pins,
     capsys: pytest.CaptureFixture[str],
     path: str,
     spoil: Callable[[bytes], bytes],
@@ -208,7 +210,7 @@ def test_a_download_that_is_not_the_pinned_file_is_refused(
 # Release assets on GitHub and files on Hugging Face are both served through a
 # redirect.
 def test_a_redirected_download_is_followed(
-    tmp_path: Path, server: FileServer, pins: mac_engine.Pins
+    tmp_path: Path, server: FileServer, pins: Pins
 ) -> None:
     elsewhere = server.move(WEIGHTS_PATH)
 
@@ -224,7 +226,7 @@ def test_a_redirected_download_is_followed(
 def test_a_redirected_download_that_is_not_the_pinned_file_is_refused(
     tmp_path: Path,
     server: FileServer,
-    pins: mac_engine.Pins,
+    pins: Pins,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     elsewhere = server.move(WEIGHTS_PATH)
@@ -240,7 +242,7 @@ def test_a_redirected_download_that_is_not_the_pinned_file_is_refused(
 
 
 def test_a_file_already_there_and_right_is_not_downloaded_again(
-    tmp_path: Path, server: FileServer, pins: mac_engine.Pins
+    tmp_path: Path, server: FileServer, pins: Pins
 ) -> None:
     run(tmp_path, pins)
     server.asked.clear()
@@ -258,7 +260,7 @@ def test_a_file_already_there_and_right_is_not_downloaded_again(
     ids=["engine", "weights", "projector"],
 )
 def test_a_file_already_there_and_wrong_is_downloaded_again(
-    tmp_path: Path, server: FileServer, pins: mac_engine.Pins, path: str
+    tmp_path: Path, server: FileServer, pins: Pins, path: str
 ) -> None:
     run(tmp_path, pins)
     kept = next(tmp_path.rglob(path.rsplit("/", 1)[-1]))
@@ -273,7 +275,7 @@ def test_a_file_already_there_and_wrong_is_downloaded_again(
 
 
 def test_a_wrong_file_is_removed_even_if_it_cannot_be_replaced(
-    tmp_path: Path, server: FileServer, pins: mac_engine.Pins
+    tmp_path: Path, server: FileServer, pins: Pins
 ) -> None:
     run(tmp_path, pins)
     weights = next(tmp_path.rglob("model.gguf"))
@@ -288,7 +290,7 @@ def test_a_wrong_file_is_removed_even_if_it_cannot_be_replaced(
 
 
 def test_what_a_stopped_download_left_is_removed_before_the_next_one(
-    tmp_path: Path, pins: mac_engine.Pins
+    tmp_path: Path, pins: Pins
 ) -> None:
     # A process that is terminated removes nothing, so a partial file stays, under
     # a name no later run would choose.
@@ -309,7 +311,7 @@ def test_what_a_stopped_download_left_is_removed_before_the_next_one(
 
 
 def test_an_unpacked_file_that_was_changed_is_replaced_on_the_next_run(
-    tmp_path: Path, pins: mac_engine.Pins
+    tmp_path: Path, pins: Pins
 ) -> None:
     _, started = run(tmp_path, pins)
     unpacked = Path(started.command[0])
@@ -329,7 +331,7 @@ def test_an_unpacked_file_that_was_changed_is_replaced_on_the_next_run(
 def test_a_weight_url_that_names_no_commit_is_refused(
     tmp_path: Path,
     server: FileServer,
-    pins: mac_engine.Pins,
+    pins: Pins,
     capsys: pytest.CaptureFixture[str],
     part: str,
     revision: str,
@@ -359,7 +361,7 @@ def test_a_weight_url_that_names_no_commit_is_refused(
 def test_anything_but_an_arm64_mac_is_refused_before_a_download(
     tmp_path: Path,
     server: FileServer,
-    pins: mac_engine.Pins,
+    pins: Pins,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     system: str,
@@ -434,8 +436,8 @@ EXPECTED_SETTINGS = {
 
 
 def command_for(name: str, profile: RecogniserProfile) -> list[str]:
-    return mac_engine.engine_command(
-        name, profile, server=Path("/engine/llama-server"), files=Path("/files")
+    return engine.engine_command(
+        name, profile, server=Path("/engine/llama-server"), directory=Path("/files")
     )
 
 
@@ -446,7 +448,7 @@ NOT_ON_THE_MAC = ["paddleocr-vl-1.8"]
 
 def test_every_shipped_profile_has_pinned_files_and_expected_settings() -> None:
     on_the_mac = [name for name in profile_names() if name not in NOT_ON_THE_MAC]
-    assert sorted(mac_engine.PINS.recognisers) == on_the_mac
+    assert sorted(PINS.recognisers) == on_the_mac
     assert sorted(EXPECTED_SETTINGS) == on_the_mac
 
 
@@ -489,7 +491,7 @@ def test_the_image_tokens_follow_the_profiles_geometry() -> None:
 
 
 def test_no_setting_of_the_engines_reaches_it_from_the_environment(
-    tmp_path: Path, pins: mac_engine.Pins, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, pins: Pins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The engine reads these for any setting, so they could change one that the
     # command line leaves at its default.
@@ -511,7 +513,7 @@ def test_no_setting_of_the_engines_reaches_it_from_the_environment(
 
 
 def test_the_engine_is_started_from_the_unpacked_archive_with_the_fetched_files(
-    tmp_path: Path, pins: mac_engine.Pins
+    tmp_path: Path, pins: Pins
 ) -> None:
     _, started = run(tmp_path, pins)
 
@@ -524,7 +526,7 @@ def test_the_engine_is_started_from_the_unpacked_archive_with_the_fetched_files(
 def test_an_archive_that_would_write_outside_its_directory_is_refused(
     tmp_path: Path,
     server: FileServer,
-    pins: mac_engine.Pins,
+    pins: Pins,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     escaping = archive({SERVER: b"the server", "../escaped": b"escaped"})
@@ -543,7 +545,7 @@ def test_an_archive_that_would_write_outside_its_directory_is_refused(
 def test_an_archive_without_the_server_is_refused(
     tmp_path: Path,
     server: FileServer,
-    pins: mac_engine.Pins,
+    pins: Pins,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     pins = replace(pins, engine=server.pin(ENGINE_PATH, archive({"other": b"x"})))
@@ -556,21 +558,21 @@ def test_an_archive_without_the_server_is_refused(
 
 
 def test_the_cache_is_under_the_home_directory() -> None:
-    assert mac_engine.cache_dir() == Path.home() / ".cache/slm-ocr/mac-engine"
+    assert engine.cache_dir() == Path.home() / ".cache/slm-ocr/mac-engine"
 
 
 def test_the_pinned_urls_name_a_release_tag_and_commits() -> None:
-    assert mac_engine.PINS.engine.url == (
+    assert PINS.engine.url == (
         "https://github.com/ggml-org/llama.cpp/releases/download/"
         "b13681/llama-b13681-bin-macos-arm64.tar.gz"
     )
-    for recogniser in mac_engine.PINS.recognisers.values():
+    for recogniser in PINS.recognisers.values():
         for pinned in (recogniser.weights, recogniser.projector):
             assert pinned.url.startswith("https://huggingface.co/ggml-org/")
             assert f"/resolve/{recogniser.revision}/{pinned.name}" in pinned.url
     # The sizes of the downloads, as C64 gives them.
     sizes = {
         name: recogniser.weights.size + recogniser.projector.size
-        for name, recogniser in mac_engine.PINS.recognisers.items()
+        for name, recogniser in PINS.recognisers.items()
     }
     assert sizes == {"glm-ocr": 2_270_175_296, "qwen3.5-4b": 9_099_962_784}
