@@ -84,6 +84,29 @@ def test_the_text_of_a_cell_is_escaped_and_otherwise_kept() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("1,200<sup>2</sup>", "1,200<sup>2</sup>"),
+        ("H<sub>2</sub>O", "H<sub>2</sub>O"),
+        ("<s>850</s> <del>900</del>", "<s>850</s> <del>900</del>"),
+        ("x<sup><s>1</s></sup>", "x<sup><s>1</s></sup>"),
+        # A tag with no partner, or across another, stays printed characters.
+        ("a<sup>b", "a&lt;sup&gt;b"),
+        ("</s>a<s>", "&lt;/s&gt;a&lt;s&gt;"),
+        ("<s><sup>x</s></sup>", "&lt;s&gt;<sup>x&lt;/s&gt;</sup>"),
+        ("<sup id=1>2</sup>", "&lt;sup id=1&gt;2&lt;/sup&gt;"),
+        ("&lt;sup&gt;2", "&amp;lt;sup&amp;gt;2"),
+    ],
+)
+def test_the_tags_that_raise_lower_or_strike_out_text_are_kept(
+    text: str, written: str
+) -> None:
+    assert otsl_to_html(f"<fcel>{text}<nl>") == (
+        f"<table><tr><td>{written}</td></tr></table>"
+    )
+
+
 def test_space_around_the_answer_is_not_part_of_it() -> None:
     assert otsl_to_html("\n <fcel>a<nl>\n") == "<table><tr><td>a</td></tr></table>"
 
