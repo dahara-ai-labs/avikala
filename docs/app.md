@@ -11,12 +11,11 @@ It needs [uv](https://docs.astral.sh/uv/) and a checkout of the [repository](htt
 To read documents it needs the layout model's weights and an engine. On a Mac with Apple silicon:
 
 ```sh
-uv run slm-ocr models fetch      # the layout model, once
-just mac-engine glm-ocr          # in a terminal of its own: the engine
+uv run slm-ocr setup             # the layout model, the engine and the recogniser, once
 uv run slm-ocr app               # then drop a document on the page
 ```
 
-[Try it on a Mac](pipeline.md#try-it-on-a-mac) says what the engine needs and downloads. Any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
+The app starts that engine for the first document it reads, which takes it a while, and ends it when the app stops; [what setup fetches](pipeline.md#what-setup-fetches) says what it needs and downloads. An engine that already listens at `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens, is used instead, and any other engine that `slm-ocr parse` can use can be named with `--engine-url`. The samples, and a document shown with its result, need neither.
 
 ```sh
 uv run slm-ocr app statement.pdf                          # read this one
@@ -33,11 +32,11 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | `--forget` | | Keep what is taken in only until the app stops, in a temporary folder that it then removes. |
 | `--port N` | | Listen on this port instead of a free one. |
 | `--no-open` | | Open no browser; only say where the app is. |
-| `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens. |
+| `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default one that listens at `http://127.0.0.1:18080`, or else the one `slm-ocr setup` installed, which the app starts. |
 | `--remote-engine` | | Allow an engine on another computer. |
 | | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). No flag takes them, as others on the computer can read a command line. |
 
-What a document is read with are the settings of [`slm-ocr parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `slm-ocr app --help`. The model's name is by default the one `just mac-engine` serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MB.
+What a document is read with are the settings of [`slm-ocr parse`](pipeline.md), by the same flags and variables: `--profile`, `--model`, `--shape`, `--concurrency`, `--max-pages` and the rest, listed by `slm-ocr app --help`. The model's name is by default the one the local engine serves the profile's recogniser under, and an engine on your own computer is asked for two parts at once, with half an hour for a request. A document can be at most 100 MB.
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken or a file it was given is not there, and 2 for a wrong command line or variable.
 
@@ -49,7 +48,7 @@ The pages appear in the strip as soon as the document is opened, as blank sheets
 
 One document is read at a time. Another waits its turn and says which is being read. Closing the tab does not stop a reading; reloading the page shows it where it is. Stopping the app does stop it: the next start shows it as stopped, with what had been read. A reading that was stopped, or that failed, keeps every page and part already read, says that it is not finished, and can be read again from the start. What had been found and was not read stays where it stands, marked as not read because the reading ended, which is not the same as a part that failed. Reading again takes the place of what was read before once it has something to show: until the parts of a first page are found, what was read before stays on the screen.
 
-While an engine loads its model the page says that it is starting, and goes on by itself. A reading that cannot run says why and what to do: no engine is running, the engine does not answer or stopped part-way, it serves another model than the profile names, or the layout model's weights are not there.
+While an engine loads its model the page says that it is starting, and goes on by itself. A reading that cannot run says why and what to do: no engine is running, the local engine could not be started, the engine does not answer or stopped part-way, it serves another model than the profile names, or the layout model's weights are not there.
 
 ## What is kept
 

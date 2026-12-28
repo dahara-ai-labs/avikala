@@ -27,6 +27,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from slm_ocr.local.engine import LocalEngineError
+from slm_ocr.pipeline.config import PipelineConfig
 from slm_ocr.pipeline.models import FETCH_COMMAND
 from slm_ocr.result import Element as ReadElement
 from slm_ocr.result import Page as ResultPage
@@ -445,6 +447,7 @@ class Library:
         pictures: Pictures,
         settings: ReadSettings,
         engine: EngineAddress,
+        own: engines.LocalEngine,
         *,
         say: Callable[[str], None],
         command: Sequence[str] = reading.COMMAND,
@@ -455,6 +458,7 @@ class Library:
         self.say = say
         self._settings = settings
         self._engine = engine
+        self._own = own
         self._command = tuple(command)
         self._limits = limits
         self._max_bytes = settings.config.documents.max_document_bytes
@@ -923,18 +927,32 @@ class Library:
             read_by=ReadBy(recogniser=config.engine.model, shape=config.shape.value),
             sent_to=self._sent_to(),
         )
+        address, wait_ready = self._engine, self._settings.wait_ready
+        try:
+            if started_here := await self._own.wanted(address):
+                address = await self._own.started()
+                config = _at(config, address)
+                wait_ready = None  # It answers: there is nothing to wait for.
+        except engines.NotSetUpError as error:
+            said = f"{_sentence(error)} Set it up again, then read the document again."
+            self._failed(document, "no_engine", said, self._own.setup_command)
+            return
+        except (LocalEngineError, OSError) as error:
+            said = f"The local engine could not be started: {_sentence(error)}"
+            self._failed(document, "engine_not_answering", said)
+            return
         request = reading.asked(
             self.keep.file(document.key, DOCUMENT),
             document.id,
             config,
-            wait_ready=self._settings.wait_ready,
+            wait_ready=wait_ready,
             named=self._engine.named,
-            local=self._engine.on_this_computer,
+            local=address.on_this_computer,
             step_limit=self._limits.own,
         )
         journal: Journal | None = None
         try:
-            journal = await self._hear(document, request)
+            journal = await self._hear(document, request, wait_ready, started_here)
         except DocumentProcessError as error:
             self._failed(document, "processing_failed", _process_words(error))
         except (ValueError, reading.OutOfOrderError):
@@ -953,7 +971,13 @@ class Library:
             if journal is not None:
                 journal.close()
 
-    async def _hear(self, document: Kept, request: bytes) -> Journal | None:
+    async def _hear(
+        self,
+        document: Kept,
+        request: bytes,
+        wait_ready: float | None,
+        started_here: bool,
+    ) -> Journal | None:
         """Keep what the process tells until it ends. The journal it opened is
         the caller's to close."""
         account = document.account
@@ -961,7 +985,7 @@ class Library:
         overall = self._settings.config.engine.overall_timeout
         journal: Journal | None = None
         # An engine that is waited for is waited for before anything is told.
-        engine_wait = self._settings.wait_ready or 0.0
+        engine_wait = wait_ready or 0.0
         try:
             async with TellingProcess(
                 self._command, silence=self._limits.silence
@@ -984,7 +1008,7 @@ class Library:
                             await self._finished(document, told)
                             return journal
                         case reading.Failed():
-                            self._failed(document, *self._why(told))
+                            self._failed(document, *self._why(told, started_here))
                             return journal
                         case reading.Opened():
                             continue
@@ -1073,31 +1097,43 @@ class Library:
         error = Error(code=code, message=message, command=command)
         self._update_or_say(document, state="failed", error=error, **document.tally())
 
-    def _why(self, told: reading.Failed) -> tuple[ErrorCode, str, str | None]:
+    def _why(
+        self, told: reading.Failed, started_here: bool
+    ) -> tuple[ErrorCode, str, str | None]:
         """Why a reading could not be run to its end, in the app's words, and what
-        to run about it."""
+        to run about it. ``started_here``: it was read with the local engine that
+        the app started."""
         host = self._engine.host
         profile = self._settings.config.recognition.profile
-        command = engines.command(self._engine, profile)
+        if started_here and told.why in (
+            "no_engine",
+            "engine_not_answering",
+            "engine_stopped",
+        ):
+            said = (
+                "The local engine stopped. What was read before is kept. Read the "
+                "document again to start it once more."
+            )
+            return "engine_stopped", said, None
         match told.why:
             case "no_engine":
                 said = (
                     f"No engine is running at {host}. Start one, then read the "
                     "document again."
                 )
-                return "no_engine", said, command
+                return "no_engine", said, self._own.command()
             case "engine_not_answering":
                 said = (
                     f"Nothing that can read answers at {host}. Once it does, read the "
                     "document again."
                 )
-                return "engine_not_answering", said, command
+                return "engine_not_answering", said, None
             case "engine_stopped":
                 said = (
                     f"The engine at {host} stopped answering part-way. What was read "
                     "before is kept. Start it again, then read the document again."
                 )
-                return "engine_stopped", said, command
+                return "engine_stopped", said, None
             case "engine_wrong_model":
                 model = self._settings.config.engine.model
                 served = told.detail or "another model"
@@ -1107,7 +1143,7 @@ class Library:
                     "or start the app again with the --profile and --model of the one "
                     "it serves."
                 )
-                return "engine_wrong_model", said, command
+                return "engine_wrong_model", said, None
             case "layout_model_missing":
                 said = (
                     "The layout model's weights are not on this computer. Fetch them, "
@@ -1184,6 +1220,17 @@ class Library:
             self.keep.remove(key)
         finally:
             claim.release()
+
+
+def _at(config: PipelineConfig, address: EngineAddress) -> PipelineConfig:
+    """``config``, with the engine at ``address``."""
+    at = {"base_url": address.url, "headers": dict(address.headers)}
+    return config.model_copy(update={"engine": config.engine.model_copy(update=at)})
+
+
+def _sentence(error: Exception) -> str:
+    said = str(error).rstrip(".")
+    return f"{said[:1].upper()}{said[1:]}."
 
 
 def _process_words(error: DocumentProcessError) -> str:

@@ -321,7 +321,7 @@ What the calls above carry, field by field. 14.1 writes its samples in them, 14.
 - The server answers the `PUT` with the new `revision`, and from 14.9 on with the findings of the checks that ran again on the corrected figures. The findings of the result as read are kept as they were.
 - `revision` is the one the browser last saw; the server refuses an older one, so that a second tab cannot overwrite a newer file unseen.
 
-**The server's state**, `GET /api/state`: `version`; `limits` (`document_bytes`, `pages`, `result_bytes`); `engine` (`state`: `ready`, `starting` (it answers 503, as while it loads its model), `not_answering` or `none`; `host`; `on_this_computer`; `command`, what starts one; `command_download_bytes`, what the first start of that command downloads); `keeps`, how long what is taken in is kept (`until_deleted`, or `until_stopped` with `--forget`).
+**The server's state**, `GET /api/state`: `version`; `limits` (`document_bytes`, `pages`, `result_bytes`); `engine` (`state`: `ready`, `starting` (it answers 503, as while it loads its model), `not_answering` or `none`; `host`; `on_this_computer`; `command`, what sets up the local engine where there is none yet; `command_download_bytes`, what that downloads; `starts_itself`, where no engine listens and the app starts the one that is set up for the first document); `keeps`, how long what is taken in is kept (`until_deleted`, or `until_stopped` with `--forget`).
 
 ## Where each piece lives
 

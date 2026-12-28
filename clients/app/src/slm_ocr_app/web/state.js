@@ -17,8 +17,10 @@
  * @property {"ready" | "starting" | "not_answering" | "none"} state
  * @property {string} host
  * @property {boolean} on_this_computer
- * @property {string} [command] What starts an engine that the app would find.
- * @property {number} [command_download_bytes] What its first start downloads.
+ * @property {string} [command] What sets up an engine that the app can start.
+ * @property {number} [command_download_bytes] What that downloads.
+ * @property {boolean} [starts_itself] No engine listens, and the app starts the one
+ *   set up here for the first document.
  *
  * @typedef {object} ServerState
  * @property {string} version
@@ -88,10 +90,10 @@ function noEngine(engine) {
   }
   return {
     title,
-    lead: `${reading} Start one in a terminal, and this page will notice.`,
+    lead: `${reading} Set one up once in a terminal, and this page will notice.`,
     command: engine.command,
     note: engine.command_download_bytes
-      ? `The first start downloads about ${sized(engine.command_download_bytes)}. The samples need none.`
+      ? `It downloads about ${sized(engine.command_download_bytes)}. The samples need none.`
       : undefined,
   };
 }
@@ -140,6 +142,18 @@ function withEngine({ engine, limits, keeps }) {
   const elsewhere = engine.on_this_computer
     ? null
     : `Pictures of the regions of a document go to ${engine.host}.`;
+  if (engine.state === "none" && engine.starts_itself) {
+    return {
+      status: {
+        sign: "here",
+        words:
+          "Everything is read on this computer. The engine starts with your first document.",
+      },
+      remote: null,
+      cover: dropHere(limits),
+      keeps,
+    };
+  }
   if (engine.state === "none") {
     return {
       status: { sign: "none", words: "No engine is running." },
@@ -218,6 +232,7 @@ export function screen(known) {
 export function askAgainIn(known) {
   if (known.kind !== "state") return null;
   const { engine } = known.state;
+  if (engine.starts_itself) return null; // A document can be given now.
   return engine.on_this_computer && engine.state !== "ready" ? AGAIN : null;
 }
 

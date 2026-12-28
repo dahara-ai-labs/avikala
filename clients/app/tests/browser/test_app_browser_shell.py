@@ -9,6 +9,9 @@ import pytest
 from playwright.sync_api import expect
 
 from browser.conftest import RESULTS, Open, Tab
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.engine import Local
+from slm_ocr.pipeline import models
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import (
     TOKEN,
@@ -268,21 +271,34 @@ def test_the_typefaces_are_the_app_s_own(open_tab: Open) -> None:
     assert "/fonts/atkinson-hyperlegible-next-latin-ext-400-normal.woff2" in files
 
 
-def test_the_command_to_start_an_engine_can_be_copied(
-    open_tab: Open, browser_name: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("profile", ["glm-ocr", "qwen3.5-4b"])
+def test_the_command_to_set_up_an_engine_can_be_copied(
+    profile: str,
+    open_tab: Open,
+    browser_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    """With what it downloads for whichever profile is the default."""
     if browser_name != "chromium":
         pytest.skip("only Chromium lets a test grant the clipboard")
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(local_engine, "physical_memory", lambda: 64 * 2**30)
+    monkeypatch.setattr(local_engine, "DEFAULT_PROFILE", profile)
+    monkeypatch.setenv(models.MODELS_DIR_VARIABLE, str(tmp_path / "models"))
+    local = Local()
+    size = sum(one.size for one, _ in local.installed(profile))
+    size += sum(one.size or 0 for one in local.layout_files)
     tab = open_tab()
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
     with running(EngineAddress(nothing_listens())) as app:
         _open(tab, app)
-        expect(tab.page.get_by_text("just mac-engine glm-ocr")).to_be_visible()
+        expect(tab.page.get_by_text("slm-ocr setup", exact=True)).to_be_visible()
+        expect(tab.page.get_by_text(f"about {size / 1e9:.1f} GB")).to_be_visible()
         tab.page.get_by_role("button", name="Copy").click()
         expect(tab.page.get_by_role("button", name="Copied")).to_be_visible()
 
         copied = tab.page.evaluate("navigator.clipboard.readText()")
 
-    assert copied == "just mac-engine glm-ocr"
+    assert copied == "slm-ocr setup"

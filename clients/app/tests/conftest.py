@@ -19,6 +19,17 @@ def no_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(webbrowser, "open", refuse)
 
 
+@pytest.fixture(autouse=True)
+def no_engine_of_this_computer_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """A test never finds, and so never starts, a local engine that was set up on
+    this computer. What a test starts in a process of its own has a ``HOME`` of
+    its own."""
+    nowhere = tmp_path_factory.getbasetemp() / "no-local-engine"
+    monkeypatch.setattr("slm_ocr.local.engine.cache_dir", lambda: nowhere)
+
+
 @pytest.fixture(scope="session")
 def layout_weights() -> Path:
     """The layout model's weights, without which a document is not read. A test

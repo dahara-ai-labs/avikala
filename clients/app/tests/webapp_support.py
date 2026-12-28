@@ -22,6 +22,7 @@ import httpx
 import uvicorn
 from starlette.types import Message, Receive, Scope, Send
 
+from slm_ocr.local.engine import Local
 from slm_ocr_app import reading, server
 from slm_ocr_app.engine import EngineAddress, read_settings
 from slm_ocr_app.sources.library import Limits
@@ -110,6 +111,7 @@ def running(
     command: Sequence[str] = reading.COMMAND,
     limits: Limits = _LIMITS,
     say: Callable[[str], None] = lambda line: None,
+    local: Local | None = None,
 ) -> Generator[Running]:
     """The app's server, as ``slm-ocr app`` runs it, on a free port unless one is
     given. It keeps what it takes in under ``folder``, or in a folder that is
@@ -126,7 +128,7 @@ def running(
         token=token,
         engine=address,
         folder=folder,
-        settings=read_settings(address, {}, flags),
+        settings=read_settings(address, {}, flags, local),
         given=given,
         forget=forget,
         reading_command=command,
@@ -134,6 +136,7 @@ def running(
         web=web,
         opened=None if opened is None else Files(*opened),
         say=say,
+        local=local,
     )
     answered: list[tuple[str, str, int]] = []
     received: list[tuple[str, str, dict[str, str]]] = []

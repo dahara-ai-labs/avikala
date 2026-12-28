@@ -83,14 +83,14 @@ def steps_of(page_number: int) -> tuple[int, int]:
     raise AssertionError(page_number)
 
 
-def can_start_one(monkeypatch: pytest.MonkeyPatch, can: bool) -> None:
-    """Whether the app has a command that starts an engine, which by itself it
+def can_set_one_up(monkeypatch: pytest.MonkeyPatch, can: bool) -> None:
+    """Whether the app has a command that sets up an engine, which by itself it
     has only on some computers."""
 
-    def command(address: EngineAddress, profile: str = "") -> str | None:
-        return "just mac-engine paddleocr-vl-1.8" if can else None
+    def command(offer: object) -> str | None:
+        return "slm-ocr setup" if can else None
 
-    monkeypatch.setattr("slm_ocr_app.engine.command", command)
+    monkeypatch.setattr("slm_ocr_app.engine.LocalEngine.command", command)
 
 
 # What has moved, or is about to, is where it is going to stay.
@@ -643,18 +643,20 @@ def test_a_reading_that_cannot_run_says_what_to_do(
     heading: str,
     starts_one: bool,
 ) -> None:
-    can_start_one(monkeypatch, starts_one)
+    can_set_one_up(monkeypatch, starts_one)
     tab = open_tab()
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("letter.pdf", scripted([{"open": True}, {"fail": why}])))
 
         expect(dock_heading(page)).to_have_text(heading)
-        # The layout model is fetched by a command on every computer.
-        if starts_one or why == "layout_model_missing":
+        # The layout model is fetched by a command on every computer; an engine
+        # that is not answering is not one to set up.
+        if (starts_one and why == "no_engine") or why == "layout_model_missing":
             expect(page.locator(".dock code")).not_to_be_empty()
         else:
             expect(page.locator(".dock code")).to_have_count(0)
+        if why == "no_engine" and not starts_one:
             expect(page.locator(".dock")).to_contain_text("No engine is running at")
         expect(page.get_by_role("button", name="Read it again")).to_be_visible()
         expect(page.get_by_role("button", name="Delete")).to_be_visible()
@@ -743,7 +745,7 @@ def test_each_state_is_drawn(
     theme: str,
 ) -> None:
     """The screenshots that are looked at beside the design's."""
-    can_start_one(monkeypatch, True)
+    can_set_one_up(monkeypatch, True)
     gate = tmp_path / "go"
     tab = open_tab(width=width, height=900 if width > 1000 else 844, color_scheme=theme)
 

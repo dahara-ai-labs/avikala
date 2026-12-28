@@ -60,9 +60,13 @@ class Engine(Shape):
     host: str
     on_this_computer: bool
     command: str | None = None
-    """What starts an engine that the app would find, where there is one."""
+    """What sets up an engine that the app can start, where there is none yet."""
     command_download_bytes: int | None = None
-    """What the first start of that command downloads."""
+    """What that command downloads."""
+
+    starts_itself: Literal[True] | None = None
+    """No engine listens, and the app starts the one set up here for the first
+    document it reads."""
 
 
 class State(Shape):

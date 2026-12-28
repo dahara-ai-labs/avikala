@@ -71,24 +71,34 @@ test("an engine that is loading its model is said to be starting", () => {
   assert.equal(askAgainIn(known), 2000);
 });
 
-test("with no engine it shows the command that starts one", () => {
+test("with no engine it shows the command that sets one up", () => {
   const known = engine("none", {
-    command: "just mac-engine glm-ocr",
+    command: "slm-ocr setup",
     command_download_bytes: 2_288_081_786,
   });
   const { status, cover } = screen(known);
 
   assert.equal(status.words, "No engine is running.");
-  assert.equal(cover.command, "just mac-engine glm-ocr");
+  assert.equal(cover.command, "slm-ocr setup");
   assert.match(cover.note, /2\.3 GB/);
   assert.match(cover.lead, /this page will notice/);
 });
 
-test("what the first start downloads is the size the app was told", () => {
+test("with an engine set up here a document can be given, and the app starts it", () => {
+  const known = engine("none", { starts_itself: true });
+  const { status, cover } = screen(known);
+
+  assert.match(status.words, /The engine starts with your first document\./);
+  assert.equal(cover.choose, true);
+  assert.equal(cover.command, undefined);
+  assert.equal(askAgainIn(known), null);
+});
+
+test("what the command downloads is the size the app was told", () => {
   const of = (bytes) =>
     screen(
       engine("none", {
-        command: "just mac-engine another",
+        command: "slm-ocr setup --profile another",
         command_download_bytes: bytes,
       }),
     ).cover.note;

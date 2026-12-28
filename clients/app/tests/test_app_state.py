@@ -4,12 +4,15 @@ host the app contacts (C314)."""
 import json
 import platform
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import SecretStr
 
-from slm_ocr.local import pins
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.engine import Local
+from slm_ocr.pipeline import models
 from slm_ocr_app import engine as engines
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import listening, nothing_listens, running
@@ -23,10 +26,22 @@ def _state(address: EngineAddress) -> dict[str, Any]:
     return json.loads(answer.body)
 
 
+def _download(profile: str) -> int:
+    """What ``slm-ocr setup`` downloads where nothing is there yet."""
+    local = Local()
+    files = [pinned for pinned, _ in local.installed(profile)]
+    return sum(one.size for one in files) + sum(
+        one.size or 0 for one in local.layout_files
+    )
+
+
 @pytest.fixture
-def mac(monkeypatch: pytest.MonkeyPatch) -> None:
+def mac(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A Mac there is a local engine for, with nothing set up on it."""
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(local_engine, "physical_memory", lambda: 64 * 2**30)
+    monkeypatch.setenv(models.MODELS_DIR_VARIABLE, str(tmp_path / "models"))
 
 
 @pytest.mark.usefixtures("mac")
@@ -46,8 +61,8 @@ def test_the_state_names_the_version_the_limits_and_a_ready_engine() -> None:
             "state": "ready",
             "host": f"127.0.0.1:{engine.port}",
             "on_this_computer": True,
-            "command": "just mac-engine glm-ocr",
-            "command_download_bytes": 2_288_081_786,
+            "command": "slm-ocr setup",
+            "command_download_bytes": _download(local_engine.DEFAULT_PROFILE),
         },
     }
     assert [path for path, _ in engine.asked] == ["/health"]
@@ -58,7 +73,8 @@ def test_no_engine_named_and_nothing_listening_is_no_engine() -> None:
     found = _state(EngineAddress(nothing_listens()))["engine"]
 
     assert found["state"] == "none"
-    assert found["command"] == "just mac-engine glm-ocr"
+    assert found["command"] == "slm-ocr setup"
+    assert "starts_itself" not in found
 
 
 @pytest.mark.usefixtures("mac")
@@ -113,22 +129,52 @@ def test_the_engine_is_asked_with_its_headers() -> None:
     assert sent["modal-key"] == "a-secret"
 
 
+@pytest.mark.parametrize("profile", ["glm-ocr", "qwen3.5-4b"])
 @pytest.mark.usefixtures("mac")
-def test_the_command_and_what_it_downloads_are_those_of_the_default_profile() -> None:
-    found = _state(EngineAddress(nothing_listens()))["engine"]
-
-    recogniser = pins.PINS.recognisers[pins.DEFAULT_PROFILE]
-    downloaded = (pins.PINS.engine, recogniser.weights, recogniser.projector)
-    assert found["command"] == f"just mac-engine {pins.DEFAULT_PROFILE}"
-    assert found["command_download_bytes"] == sum(one.size for one in downloaded)
-
-
-@pytest.mark.usefixtures("mac")
-def test_a_profile_that_mac_engine_does_not_know_has_no_command() -> None:
+def test_the_app_follows_the_default_profile(
+    profile: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Which recogniser is the default is ``slm_ocr.local``'s to say: the command,
+    what it downloads and the name the engine serves it under follow."""
+    monkeypatch.setattr(local_engine, "DEFAULT_PROFILE", profile)
     address = EngineAddress(nothing_listens())
 
-    assert engines.command(address, "a-profile-with-no-files") is None
-    assert engines.download_bytes(address, "a-profile-with-no-files") is None
+    found = _state(address)["engine"]
+    config = engines.read_settings(address, {}, {}).config
+
+    assert found["command"] == "slm-ocr setup"
+    assert found["command_download_bytes"] == _download(profile)
+    assert config.recognition.profile == profile
+    assert config.engine.model == local_engine.PINS.recognisers[profile].served_as
+
+
+@pytest.mark.usefixtures("mac")
+def test_another_profile_than_the_default_is_named_in_the_command() -> None:
+    address = EngineAddress(nothing_listens())
+    settings = engines.read_settings(address, {}, {"--profile": "qwen3.5-4b"})
+
+    offer = engines.LocalEngine(address, settings)
+
+    assert offer.command() == "slm-ocr setup --profile qwen3.5-4b"
+
+
+@pytest.mark.parametrize("why", ["no files", "another system", "named"])
+@pytest.mark.usefixtures("mac")
+def test_where_there_is_no_local_engine_none_is_offered(
+    why: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = EngineAddress(nothing_listens(), named=why == "named")
+    profile = "paddleocr-vl-1.8" if why == "no files" else "glm-ocr"
+    if why == "another system":
+        monkeypatch.setattr(platform, "system", lambda: "Linux")
+    flags = {"--profile": profile, "--model": "a-model"}
+    settings = engines.read_settings(address, {}, flags)
+
+    offer = engines.LocalEngine(address, settings)
+
+    assert not offer.offered
+    assert offer.command() is None
+    assert offer.download_bytes() is None
 
 
 def test_no_secret_of_the_engine_s_address_is_told() -> None:

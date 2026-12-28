@@ -2,20 +2,29 @@
 document is read with. It is the one host the app contacts (C314).
 
 The address comes from ``--engine-url``, from ``SLM_OCR_ENGINE_URL`` or is that
-of ``just mac-engine`` (``choose_address``). Another source of an engine is
-added there, with its command in ``command`` and its readiness in ``probe``.
+of ``just mac-engine`` (``choose_address``). Where no engine was named and none
+listens there, the local engine that ``slm-ocr setup`` installed is started by
+the app itself (``LocalEngine``). What that engine is, which recogniser is the
+default and what a download holds are ``slm_ocr.local``'s to say, and nothing
+here names a model.
 """
 
+import asyncio
+import concurrent.futures
+import contextlib
 import ipaddress
-import platform
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 import httpx
 from pydantic import SecretStr
 
-from slm_ocr.local import pins
+from slm_ocr.local import engine as local_engine
+from slm_ocr.local.engine import Local, LocalEngineError, RunningEngine
+from slm_ocr.pipeline import models
 from slm_ocr.pipeline.config import PipelineConfig
 from slm_ocr.pipeline.settings import (
     HEADERS_VARIABLE,
@@ -27,10 +36,12 @@ from slm_ocr.pipeline.settings import (
 )
 
 # Where `just mac-engine` listens (docs/pipeline.md, Try it on a Mac).
-DEFAULT_URL = "http://127.0.0.1:18080"
+DEFAULT_URL = f"http://{local_engine.HOST}:{local_engine.PORT}"
 
 # How long the engine may take to say that it is ready.
 _TIMEOUT = 2.0
+# How long the local engine may take to start, as `parse` gives it.
+_START_SECONDS = 600.0
 
 # Of a document that is read here: the contract's 10 MiB is the job store's, and
 # a scanned report is often larger (question 4 of the milestone 14 breakdown).
@@ -39,11 +50,11 @@ MAX_DOCUMENT_BYTES = 100 * 1024**2
 # The pipeline's own settings, so that they mean here what they mean to `parse`.
 ENGINE_URL = next(one for one in SETTINGS if one.flag == "--engine-url")
 
-# What an engine on this computer is read with where nothing is said: `just
-# mac-engine` takes two requests at once, and a third would wait in its queue
-# while its time limits run (docs/pipeline.md, Try it on a Mac).
+# What an engine on this computer is read with where nothing is said: the local
+# engine takes two requests at once, and a third would wait in its queue while
+# its time limits run (docs/pipeline.md, Try it on a Mac).
 _LOCAL_DEFAULTS = {
-    "--concurrency": "2",
+    "--concurrency": str(local_engine.SLOTS),
     "--read-timeout": "1800",
     "--overall-timeout": "1800",
 }
@@ -122,12 +133,13 @@ def read_settings(
     address: EngineAddress,
     environment: Mapping[str, str],
     flags: Mapping[str, str],
+    local: Local | None = None,
 ) -> ReadSettings:
     """The settings of ``slm-ocr parse`` for the engine at ``address``, from its
     flags and variables; ``SettingsError``.
 
     Where they do not say, the recogniser is the default profile's, served under
-    the name `just mac-engine` gives it, and an engine on this computer is asked
+    the name the local engine gives it, and an engine on this computer is asked
     for no more at once than that engine takes.
     """
     flags = dict(flags)
@@ -139,9 +151,10 @@ def read_settings(
 
     profile = said("--profile")
     if profile is None:
-        profile = flags["--profile"] = pins.DEFAULT_PROFILE
-    if said("--model") is None and profile in pins.PINS.recognisers:
-        flags["--model"] = pins.PINS.recognisers[profile].served_as
+        profile = flags["--profile"] = local_engine.DEFAULT_PROFILE
+    recognisers = (local or Local()).pins.recognisers
+    if said("--model") is None and profile in recognisers:
+        flags["--model"] = recognisers[profile].served_as
     if address.on_this_computer:
         for flag, value in _LOCAL_DEFAULTS.items():
             if said(flag) is None:
@@ -162,34 +175,181 @@ def read_settings(
     )
 
 
-def _is_local_engine_s(address: EngineAddress, profile: str) -> bool:
-    """Whether `just mac-engine` starts an engine for ``profile`` that the app
-    would find at ``address``: on a Mac with an Apple chip, where no engine was
-    named."""
-    mac = (platform.system(), platform.machine()) == ("Darwin", "arm64")
-    return mac and not address.named and profile in pins.PINS.recognisers
+class NotSetUpError(LocalEngineError):
+    """The files of the local engine are not as ``slm-ocr setup`` leaves them."""
 
 
-def command(address: EngineAddress, profile: str = pins.DEFAULT_PROFILE) -> str | None:
-    """What starts an engine at ``address``, where the project has such a
-    thing."""
-    if not _is_local_engine_s(address, profile):
-        return None
-    return f"just mac-engine {profile}"
+@dataclass
+class _Run:
+    """One run of the local engine, in a thread that holds it until told to end."""
+
+    thread: threading.Thread
+    ready: "concurrent.futures.Future[RunningEngine]"
+    stop: threading.Event
 
 
-def download_bytes(
-    address: EngineAddress, profile: str = pins.DEFAULT_PROFILE
-) -> int | None:
-    """What the first start of ``command`` downloads."""
-    if not _is_local_engine_s(address, profile):
-        return None
-    return pins.download_size(profile)
+class LocalEngine:
+    """The local engine as the project installs and starts it (``slm_ocr.local``):
+    ``slm-ocr setup`` fetches it, and the app starts it for the first document it
+    reads where no other engine listens, and ends it as the app ends.
+
+    It is offered only where no engine was named, on a computer there is one for,
+    and with a profile there are files for.
+    """
+
+    def __init__(
+        self,
+        address: EngineAddress,
+        settings: ReadSettings,
+        local: Local | None = None,
+    ) -> None:
+        self._local = local or Local()
+        self._profile = settings.config.recognition.profile
+        self._models_dir = settings.config.models_dir
+        self._max_tokens = settings.config.recognition.max_tokens
+        self._timeout = settings.wait_ready or _START_SECONDS
+        self.offered = (
+            not address.named
+            and self._profile in self._local.pins.recognisers
+            and local_engine.unsupported(self._local, self._profile) is None
+        )
+        self._run: _Run | None = None
+
+    # --- What is there, and what to run ---
+
+    def _missing(self) -> int:
+        """The bytes of the files that ``slm-ocr setup`` would download: those of
+        the engine, the recogniser and the layout model that are not there with
+        their sizes."""
+        files: list[tuple[int | None, Path]] = [
+            (pinned.size, path) for pinned, path in self._local.installed(self._profile)
+        ]
+        directory = models.layout_model_dir(self._models_dir)
+        files += [(one.size, directory / one.name) for one in self._local.layout_files]
+        return sum(size or 0 for size, path in files if not _there(path, size))
+
+    @property
+    def installed(self) -> bool:
+        """Whether the app can start it: by the files' sizes. Their SHA-256 is
+        checked as it is started."""
+        return self.offered and not self._missing()
+
+    @property
+    def setup_command(self) -> str:
+        return local_engine.with_options(
+            "slm-ocr setup", self._profile, self._models_dir
+        )
+
+    def command(self) -> str | None:
+        """What to run so that there is an engine, where this is offered and not
+        yet set up."""
+        if not self.offered or self.installed:
+            return None
+        return self.setup_command
+
+    def download_bytes(self) -> int | None:
+        """What ``command`` downloads."""
+        return None if self.command() is None else self._missing()
+
+    # --- Running it ---
+
+    @property
+    def state(self) -> Literal["starting", "running"] | None:
+        run = self._run
+        if run is None:
+            return None
+        if not run.ready.done():
+            return "starting"
+        if run.ready.exception() is not None or run.ready.result().stopped():
+            return None
+        return "running"
+
+    async def wanted(self, address: EngineAddress) -> bool:
+        """Whether a reading is to use it: it runs or is starting, or it is set up
+        and nothing listens at ``address``, where an engine of the person's own
+        would."""
+        if not self.offered:
+            return False
+        if self.state is not None:
+            return True
+        return self.installed and await probe(address) == "none"
+
+    async def started(self) -> EngineAddress:
+        """Where it answers, once it does: it is started if it does not run.
+        ``LocalEngineError`` or ``OSError``."""
+        if self.state is None:
+            await self.close()  # What is left of one that stopped.
+            self._run = self._start()
+        ready = asyncio.wrap_future(self._run.ready)  # pyright: ignore[reportOptionalMemberAccess]
+        # Looked at also where nobody waits for it any more.
+        ready.add_done_callback(lambda done: done.cancelled() or done.exception())
+        # A reading that is stopped leaves it starting, for the next one.
+        return _at(await asyncio.shield(ready))
+
+    def address(self) -> EngineAddress | None:
+        """Where it answers, while it runs."""
+        if self.state != "running":
+            return None
+        return _at(self._run.ready.result())  # pyright: ignore[reportOptionalMemberAccess]
+
+    def _start(self) -> _Run:
+        ready: concurrent.futures.Future[RunningEngine] = concurrent.futures.Future()
+        stop = threading.Event()
+
+        def hold() -> None:
+            try:
+                try:
+                    local_engine.check_installed(self._local, self._profile)
+                except (LocalEngineError, OSError) as error:
+                    raise NotSetUpError(str(error)) from None
+                with local_engine.running(
+                    self._local,
+                    self._profile,
+                    timeout=self._timeout,
+                    max_tokens=self._max_tokens,
+                ) as running:
+                    ready.set_result(running)
+                    stop.wait()
+            except Exception as error:
+                if not ready.done():
+                    ready.set_exception(error)
+
+        # Not a thread of the loop's: one that is still starting it must not hold
+        # up the app's end, and the engine ends with the process anyway.
+        thread = threading.Thread(target=hold, daemon=True)
+        thread.start()
+        return _Run(thread, ready, stop)
+
+    async def close(self) -> None:
+        """End it, if it runs. One that is still starting ends once it has
+        started, or with the app's process, which its supervisor watches."""
+        run, self._run = self._run, None
+        if run is None:
+            return
+        if run.ready.done() and run.ready.exception() is None:
+            running = run.ready.result()
+            if running.stopped():
+                running.failed = True  # So that what it wrote is kept.
+        run.stop.set()
+        if run.ready.done():
+            await asyncio.to_thread(run.thread.join)
 
 
-async def probe(
-    address: EngineAddress,
-) -> Literal["ready", "starting", "not_answering", "none"]:
+def _at(running: RunningEngine) -> EngineAddress:
+    headers = {"Authorization": SecretStr(f"Bearer {running.key}")}
+    return EngineAddress(running.url, headers=headers)
+
+
+def _there(path: Path, size: int | None) -> bool:
+    with contextlib.suppress(OSError):
+        return path.is_file() and (size is None or path.stat().st_size == size)
+    return False
+
+
+type Readiness = Literal["ready", "starting", "not_answering", "none"]
+
+
+async def probe(address: EngineAddress) -> Readiness:
     """Ask the engine's ``/health``. ``starting`` is that it answers 503, as
     llama-server does while it loads its model; ``none``, that no engine was named
     and nothing listens where the local one would.

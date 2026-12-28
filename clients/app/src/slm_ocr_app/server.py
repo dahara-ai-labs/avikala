@@ -7,6 +7,7 @@ import socket
 from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from starlette.applications import Starlette
@@ -15,6 +16,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import ASGIApp
 
+from slm_ocr.local.engine import Local
 from slm_ocr_app import documents, reading
 from slm_ocr_app import engine as engines
 from slm_ocr_app.guards import AnswerHeaders, Guard
@@ -106,6 +108,7 @@ def create_app(
     opened: Files | None = None,
     say: Callable[[str], None] = lambda line: None,
     stopping: Callable[[], bool] = lambda: False,
+    local: Local | None = None,
 ) -> ASGIApp:
     """The server of one start of the app, at ``port``, whose key is ``token``,
     holding the samples, the documents kept under ``folder``, and the document and
@@ -113,20 +116,23 @@ def create_app(
 
     A document that is taken in is read with ``settings``, or else with the
     defaults for ``engine``; ``given`` is one to take in as it starts. ``forget``
-    says that ``folder`` is removed when the app stops. ``say`` is told why a
-    document was not opened. Once ``stopping`` answers true, pictures still
-    waiting to be drawn are not."""
+    says that ``folder`` is removed when the app stops. ``local`` is the local
+    engine that the app may start, the one of ``slm-ocr setup`` by default.
+    ``say`` is told why a document was not opened. Once ``stopping`` answers true,
+    pictures still waiting to be drawn are not."""
     files = page_files(web)
     settings = settings or engines.read_settings(engine, {}, {})
     config = settings.config
     max_bytes = config.documents.max_document_bytes
     max_pages = config.documents.max_pages
     pictures = Pictures(max_bytes=max_bytes, max_pages=max_pages, stopping=stopping)
+    own = engines.LocalEngine(engine, settings, local)
     library = Library(
         Keep(folder),
         pictures,
         settings,
         engine,
+        own,
         say=say,
         command=reading_command,
         limits=limits,
@@ -147,20 +153,30 @@ def create_app(
     page_limits = Limits(
         document_bytes=max_bytes, pages=max_pages, result_bytes=MAX_RESULT_BYTES
     )
-    profile = config.recognition.profile
     app_version = version("slm-ocr-app")
 
+    async def answers() -> tuple[engines.Readiness, Literal[True] | None]:
+        """Whether an engine is there, and whether the app is to start one."""
+        if own.state == "starting":
+            return "starting", None
+        if (running := own.address()) is not None:
+            return await engines.probe(running), None
+        found = await engines.probe(engine)
+        return found, True if found == "none" and own.installed else None
+
     async def state(request: Request) -> Response:
+        engine_state, starts_itself = await answers()
         found = State(
             version=app_version,
             limits=page_limits,
             keeps="until_stopped" if forget else "until_deleted",
             engine=Engine(
-                state=await engines.probe(engine),
+                state=engine_state,
+                starts_itself=starts_itself,
                 host=engine.host,
                 on_this_computer=engine.on_this_computer,
-                command=engines.command(engine, profile),
-                command_download_bytes=engines.download_bytes(engine, profile),
+                command=own.command(),
+                command_download_bytes=own.download_bytes(),
             ),
         )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
@@ -199,6 +215,7 @@ def create_app(
                 with contextlib.suppress(asyncio.CancelledError):
                     await opening
             await library.close()
+            await own.close()
             await pictures.close()
 
     made = Starlette(routes=routes, lifespan=lifespan)

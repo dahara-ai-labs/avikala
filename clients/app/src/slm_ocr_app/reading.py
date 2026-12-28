@@ -396,10 +396,15 @@ async def _served(config: PipelineConfig) -> httpx.Response:
 
 
 def _names(answer: httpx.Response) -> list[str]:
-    """The models an engine names in its list of them; none where the answer is
-    no such list."""
-    with contextlib.suppress(ValueError, KeyError, TypeError):
-        return [str(one["id"]) for one in answer.json()["data"]]
+    """The names an engine gives the models in its list of them, each with its
+    other names, as llama-server gives them; none where the answer is no such
+    list."""
+    with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+        return [
+            str(name)
+            for one in answer.json()["data"]
+            for name in (one["id"], *one.get("aliases", []))
+        ]
     return []
 
 

@@ -40,7 +40,7 @@ from typing import NoReturn, cast
 
 import uvicorn
 
-from slm_ocr.local import pins
+from slm_ocr.local import engine as local_engine
 from slm_ocr.pipeline.settings import (
     HEADERS_VARIABLE,
     SETTINGS,
@@ -64,8 +64,8 @@ from slm_ocr_app.sources.opened import Files
 _READ_WITH = tuple(one for one in SETTINGS if one is not ENGINE_URL)
 _HELP = {
     "--model": "the name the engine serves the recogniser under (default: the one "
-    "`just mac-engine` serves the profile's under)",
-    "--profile": f"the recogniser profile (default: {pins.DEFAULT_PROFILE})",
+    "the local engine serves the profile's under)",
+    "--profile": f"the recogniser profile (default: {local_engine.DEFAULT_PROFILE})",
     "--concurrency": "the most recognition requests in flight (default: 2 for an "
     "engine on this computer, else that of `slm-ocr parse`)",
 }
@@ -122,8 +122,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         ENGINE_URL.flag,
         metavar=ENGINE_URL.metavar,
-        help=f"where the engine is, without /v1 (default: {DEFAULT_URL}, where "
-        f"`just mac-engine` listens) [{ENGINE_URL.variable}]",
+        help=f"where the engine is, without /v1 (default: an engine that listens at "
+        f"{DEFAULT_URL}, or else the one `slm-ocr setup` installed, which the app "
+        f"starts) [{ENGINE_URL.variable}]",
     )
     parser.add_argument(
         "--remote-engine",
