@@ -31,7 +31,8 @@
 
 /**
  * @param {object} options
- * @param {(page: number, width: number, signal: AbortSignal) => Promise<Blob>} options.load
+ * @param {(page: number, width: number, signal: AbortSignal, small: boolean) =>
+ *   Promise<Blob>} options.load `small` says that only thumbnails wait for it.
  * @param {(blob: Blob) => string} [options.make]
  * @param {(url: string) => void} [options.drop]
  * @param {number} [options.limit] The most pictures held or on their way.
@@ -143,7 +144,12 @@ export function pictureStore({
     entry.loading = loading;
     onTheWay += 1;
     try {
-      const blob = await load(entry.page, entry.width, loading.signal);
+      const blob = await load(
+        entry.page,
+        entry.width,
+        loading.signal,
+        thumbOnly(entry),
+      );
       if (entry.loading !== loading) return; // Nothing waits for it any more.
       entry.loading = undefined;
       entry.url = make(blob);

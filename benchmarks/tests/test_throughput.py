@@ -520,16 +520,17 @@ def test_a_modal_engine_s_cost_is_that_of_the_window_at_the_table_s_prices(
     result = the_one_result(results(tmp_path))
     measured = result["throughput"]
     priced = result["engine_cost"]
-    # $0.00029392 and $0.00031168 a second (C54, C122), over the window.
+    # $0.000294128 and $0.000311912 a second (C54, C122, at the table's prices),
+    # over the window.
     per_page = measured["window"]["seconds"] / measured["window"]["pages"] * 1000
     assert priced["usd_per_1000_pages_at_requests"] == pytest.approx(
-        0.00029392 * per_page, rel=1e-9
+        0.000294128 * per_page, rel=1e-9
     )
     assert priced["usd_per_1000_pages_at_limits"] == pytest.approx(
-        0.00031168 * per_page, rel=1e-9
+        0.000311912 * per_page, rel=1e-9
     )
     assert priced["layout_priced"] is False
-    assert priced["prices_checked"] == "2026-12-23"
+    assert priced["prices_checked"] == "2026-12-27"
     assert "session_metered_usd" not in priced
     assert "engine cost $" in ran.says
     assert "layout detection on the client is not priced" in ran.says

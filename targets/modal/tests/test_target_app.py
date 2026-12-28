@@ -297,8 +297,8 @@ def test_a_simulator_s_app_sets_the_image_builder_too(
 
 # The guard (C53): the ceiling of a second of the app, from the app as built.
 CEILINGS = {
-    "vllm-glm-ocr": Decimal("0.000491465"),
-    "simulator": Decimal("0.000195105"),
+    "vllm-glm-ocr": Decimal("0.0004921685"),
+    "simulator": Decimal("0.0001956195"),
 }
 
 

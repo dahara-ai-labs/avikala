@@ -16,9 +16,9 @@ function store(options = {}) {
     limit: 3,
     atOnce: 2,
     ...options,
-    load: (page, width, signal) =>
+    load: (page, width, signal, small) =>
       new Promise((done, fail) => {
-        asked.push({ page, width, signal, done, fail });
+        asked.push({ page, width, signal, small, done, fail });
       }),
     make: () => {
       const url = `blob:${++count}`;
@@ -53,6 +53,24 @@ function holder() {
     on: (url, failed) => Object.assign(shown, { url, failed }),
   };
 }
+
+test("what is loaded is told whether only a thumbnail waits for it", async () => {
+  const pictures = store({ atOnce: 1 });
+  const [other, thumb, page] = [holder(), holder(), holder()];
+  pictures.show(other, { page: 2, width: 800 }, other.on);
+  pictures.show(thumb, { page: 1, width: 200, thumb: true }, thumb.on);
+  pictures.show(page, { page: 1, width: 800 }, page.on);
+  await pictures.arrive();
+
+  assert.deepEqual(
+    pictures.asked.map(({ page, width, small }) => [page, width, small]),
+    [
+      [2, 800, false],
+      [1, 800, false],
+      [1, 200, true],
+    ],
+  );
+});
 
 test("a picture is loaded once, shown, and released with its last holder", async () => {
   const pictures = store();

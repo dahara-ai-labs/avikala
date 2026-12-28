@@ -100,13 +100,24 @@ class Prices:
     gpu: dict[str, Decimal]
 
 
+# The GPU's price is the pricing page's of 2026-12-23. The core's and the
+# gibibyte's are Modal's rates of 2026-12-27 (0.04730 and 0.00800 an hour) taken
+# up to the next figure a second, as the page's were just under them.
 PRICES = Prices(
-    source="https://modal.com/pricing",
-    checked=date(2026, 12, 23),
-    cpu_core=Decimal("0.0000131"),
-    memory_gib=Decimal("0.00000222"),
+    source="https://modal.com/pricing and `modal billing rates`",
+    checked=date(2026, 12, 27),
+    cpu_core=Decimal("0.00001314"),
+    memory_gib=Decimal("0.000002223"),
     gpu={"L4": Decimal("0.000206")},
 )
+
+# The names Modal gives the rates of what the table prices, in dollars an hour.
+CPU_RATE = "cpu_hour_cost"
+MEMORY_RATE = "mem_gib_hour_cost"
+GPU_RATE = "gpu_hour_cost_"
+"""Followed by the GPU's name in lower case."""
+
+_SECONDS_AN_HOUR = 3600
 
 
 @dataclass(frozen=True)
@@ -122,6 +133,47 @@ class FunctionResources:
     max_containers: int | None
     scaledown_window: int = 60
     """In seconds."""
+
+
+def modal_rate_table() -> Mapping[str, Decimal]:
+    """Modal's rates for the workspace of the active Modal profile, by their
+    names. It starts nothing."""
+    return modal.Workspace.from_context().billing.rates()
+
+
+def compare_rates(
+    functions: Sequence[FunctionResources],
+    rates: Mapping[str, Decimal],
+    prices: Prices = PRICES,
+) -> None:
+    """Refuse a session of ``functions`` if Modal's rate for a resource that its
+    ceiling prices is above the table's, or cannot be read (C53). A rate the
+    ceiling does not use is not looked at."""
+    priced = {CPU_RATE: prices.cpu_core, MEMORY_RATE: prices.memory_gib}
+    for function in functions:
+        if function.gpu in prices.gpu:
+            priced[f"{GPU_RATE}{function.gpu.lower()}"] = prices.gpu[function.gpu]
+    for name, price in priced.items():
+        # The client raises for a name it has deprecated, and a mapping for one
+        # it does not have.
+        try:
+            rate = Decimal(rates[name])
+        except Exception as error:
+            raise RefusedError(
+                f"refused: Modal's rate {name} cannot be read "
+                f"({type(error).__name__}), so the table cannot be compared with it"
+            ) from None
+        if not (rate.is_finite() and rate > 0):
+            raise RefusedError(
+                f"refused: Modal's rate {name} is {rate}, which is no price to "
+                "compare the table with"
+            )
+        if rate > price * _SECONDS_AN_HOUR:
+            raise RefusedError(
+                f"refused: Modal's rate {name} is ${rate} an hour, above the "
+                f"${price * _SECONDS_AN_HOUR} of the price table of {prices.checked}; "
+                "a ceiling would not hold. Correct the table in budget.py."
+            )
 
 
 def container_resources(name: str, container: engines.Container) -> FunctionResources:
@@ -464,9 +516,28 @@ class Guard:
 
     clock: Callable[[], datetime] = _now
 
+    rates: Callable[[], Mapping[str, Decimal]] | None = None
+    """Reads Modal's rates, to compare the price table with before a session;
+    ``None`` where the plan offers no billing read."""
+
     overridden: str | None = None
     """Why a session could run in another workspace than the ledger's, for which
     the guard admits nothing; ``None`` where it could not."""
+
+    def check_rates(self, functions: Sequence[FunctionResources]) -> None:
+        """Raise ``RefusedError`` where Modal's rates are above the table's for
+        what ``functions`` use, or cannot be read."""
+        if self.rates is None:
+            return
+        try:
+            rates = self.rates()
+        # The type alone: what a client answers can name the workspace.
+        except Exception as error:
+            raise RefusedError(
+                f"refused: Modal's rates cannot be read ({type(error).__name__}), "
+                "so the price table cannot be compared with them"
+            ) from None
+        compare_rates(functions, rates)
 
     def require_budget(self) -> Budget:
         """The budget. Raises ``RefusedError`` where none is set, or where the
@@ -563,15 +634,19 @@ def guard_from_environment(
     ledger: Path | None = None,
     summary: Callable[[datetime], CostSummary] = modal_summary,
     clock: Callable[[], datetime] = _now,
+    rates: Callable[[], Mapping[str, Decimal]] = modal_rate_table,
 ) -> Guard:
     """The guard as configured: ``SLM_OCR_MODAL_SPEND_READER`` names the reader,
     ``billing`` (the default) or ``ledger``, and ``SLM_OCR_MODAL_BUDGET`` and
     ``SLM_OCR_MODAL_RESERVE`` give the dollars. The budget has no default; the
-    reserve is $5 unless set."""
+    reserve is $5 unless set. With the billing reader, ``rates`` is what the price
+    table is compared with before a session."""
     name = environment.get(READER_VARIABLE) or DEFAULT_READER
     reader: SpendReader
+    compared: Callable[[], Mapping[str, Decimal]] | None = None
     if name == "billing":
         reader = BillingSpendReader(summary)
+        compared = rates
     elif name == "ledger":
         reader = LedgerSpendReader()
     else:
@@ -600,5 +675,6 @@ def guard_from_environment(
         reader,
         limits,
         clock,
-        _overridden(environment),
+        rates=compared,
+        overridden=_overridden(environment),
     )

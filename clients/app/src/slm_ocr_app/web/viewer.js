@@ -129,8 +129,10 @@ export function openViewer({ container, id, key, send, noKey }) {
   /** @type {Set<number>} Pages asked to be drawn once more, until they are. */
   const retrying = new Set();
   const pictures = pictureStore({
-    load: (page, width, signal) =>
-      fetchPicture(key, send, id, page, width, signal, retrying.has(page)),
+    // The page itself is tried again, once: not its small picture, which may have
+    // been waiting since before.
+    load: (page, width, signal, small) =>
+      fetchPicture(key, send, id, page, width, signal, !small && retrying.has(page)),
     rank: (page) => Math.abs(page - front),
   });
 

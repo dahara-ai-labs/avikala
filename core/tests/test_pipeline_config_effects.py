@@ -87,6 +87,7 @@ CASES: dict[str, tuple[object, str]] = {
     "recognition.profile": ("qwen3.5-4b", "requests"),
     "recognition.crop_margin": (5, "requests"),
     "recognition.max_tokens": (99, "requests"),
+    "recognition.read_pictures": (True, "requests"),
     "documents.max_document_bytes": (100, "outcome"),  # TWO_SIZES is larger.
     "documents.max_pages": (1, "outcome"),
     "documents.dpi": (100, "page_sizes"),
@@ -121,14 +122,30 @@ def fields(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
             yield prefix + name
 
 
+# Where the field does nothing with the base: what it is changed from instead,
+# and the regions found then. A picture is left unread only beside a region of
+# the body with ink in it.
+BASES: dict[str, tuple[dict[str, Any], dict[int, list[Region]]]] = {
+    "recognition.read_pictures": (
+        BASE | {"recognition": {"profile": "paddleocr-vl-1.8"}},
+        {
+            1: [
+                region("text", (0, 0, 595, 540), 0),
+                region("image", (0, 545, 595, 842), 1),
+            ]
+        },
+    ),
+}
+
 SINGLE_STAGE_BASE: dict[str, Any] = BASE | {"shape": "single-stage"}
 
 # A single-stage pipeline detects no layout and crops nothing, so it refuses
-# what would configure that.
+# what would configure that, and what says which regions are read.
 REFUSED_BY_SINGLE_STAGE = [
     path
     for path in CASES
-    if path.startswith("layout.") or path in ("models_dir", "recognition.crop_margin")
+    if path.startswith("layout.")
+    or path in ("models_dir", "recognition.crop_margin", "recognition.read_pictures")
 ]
 
 # Every other field, from the single-stage base.
@@ -161,7 +178,9 @@ def image_size(data_url: str) -> tuple[int, int]:
 
 
 async def observed(
-    config: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
+    config: Mapping[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    regions: Mapping[int, list[Region]] = REGIONS,
 ) -> dict[str, object]:
     """What a parse of ``TWO_SIZES`` under ``config`` did."""
     detectors: list[tuple[object, ...]] = []
@@ -172,7 +191,7 @@ async def observed(
             self, models_dir: Path | None = None, *, threads: int | None = None
         ) -> None:
             detectors.append((models_dir, threads))
-            super().__init__(REGIONS)
+            super().__init__(regions)
 
         def detect(self, page_image: PageImage) -> list[Region]:
             time.sleep(0.1)  # So that the next page is rasterised meanwhile.
@@ -244,9 +263,10 @@ async def test_changing_a_field_changes_what_a_parse_does(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     value, part = CASES[path]
+    base, regions = BASES.get(path, (BASE, REGIONS))
 
-    before = await observed(BASE, monkeypatch)
-    after = await observed(changed(path, value), monkeypatch)
+    before = await observed(base, monkeypatch, regions)
+    after = await observed(changed(path, value, base), monkeypatch, regions)
 
     assert before[part] != after[part]
 

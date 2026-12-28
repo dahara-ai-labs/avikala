@@ -105,7 +105,7 @@ _ENGINE_URL = Setting(
     _engine_url,
     ("engine", "base_url"),
     "URL",
-    "where the engine is, without /v1 (required)",
+    "where the engine is, without /v1 (default: the local engine of `setup`)",
 )
 _MODEL = Setting(
     "--model",
@@ -113,7 +113,7 @@ _MODEL = Setting(
     str,
     ("engine", "model"),
     "NAME",
-    "the name the engine serves the recogniser under (required)",
+    "the name the engine serves the recogniser under (with --engine-url)",
 )
 _PROFILE = Setting(
     "--profile",
@@ -121,7 +121,8 @@ _PROFILE = Setting(
     str,
     ("recognition", "profile"),
     "NAME",
-    f"the recogniser profile, one of {', '.join(profile_names())} (required)",
+    f"the recogniser profile, one of {', '.join(profile_names())} "
+    "(required with --engine-url)",
 )
 _MODELS_DIR = Setting(
     "--models-dir",
@@ -188,6 +189,15 @@ SETTINGS = (
         f"refuse a document with more pages (default: {_DOCUMENT_DEFAULTS.max_pages})",
     ),
     _MODELS_DIR,
+    Setting(
+        "--read-pictures",
+        "SLM_OCR_READ_PICTURES",
+        _switch,
+        ("recognition", "read_pictures"),
+        "on|off",
+        "send the pictures the recogniser profile does not: reads the lettering in "
+        "charts (default: off)",
+    ),
     Setting(
         "--max-tokens",
         "SLM_OCR_MAX_TOKENS",

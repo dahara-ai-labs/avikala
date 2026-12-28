@@ -32,6 +32,7 @@ def test_help_lists_every_subcommand(capsys: pytest.CaptureFixture[str]) -> None
         "throughput",
         "cost",
         "charts",
+        "decide",
     ):
         assert name in listed
 
