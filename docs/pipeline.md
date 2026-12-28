@@ -55,7 +55,7 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 ### Languages
 
-With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script and is not marked as wrong, so somebody who cannot read the language would not notice. No accuracy by language has been published yet, for these or any other.
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script and is not marked as wrong, so somebody who cannot read the language would not notice. No accuracy by language has been published yet, for these or any other.
 
 ### What setup fetches
 
