@@ -118,39 +118,33 @@ def heading_rows(table: Table) -> int:
     return next(with_values, 0)
 
 
-# A head has no more rows than this where nothing marks it.
-_MAX_HEADING_ROWS = 3
-
 _YEARS = range(1900, 2100)
 _SCALE_NUMBERS = (1_000, 1_000_000)
 
 
 def number_heading_rows(table: Table) -> int:
     """The rows to take for header rows in a table that marks none, because they
-    head its columns with numbers: the top rows, three at most, that look like
-    headings, up to the last of them that holds a number or names a unit. 0 if
-    the table marks its header rows or no such row holds a number. A row of
-    words below one with a number must name a unit, or it ends the head."""
+    head its columns with numbers: the first row if it looks like a heading and
+    holds a number, and then 2 if the second names only units or scales, else 1.
+    0 if the table marks its header rows or its first row is no such heading."""
     if table.header_rows:
         return 0
-    rows = 0
-    for row in range(min(_MAX_HEADING_ROWS, table.row_count)):
-        cells = [c for c in table.cells if c.row == row and c.column > 0]
-        if not _looks_like_heading(cells):
-            break
-        if any(_number_in(_unmarked(cell)) is not None for cell in cells):
-            rows = row + 1
-        elif rows:
-            written = [c.text for c in cells if not is_blank(c.text)]
-            if any(_is_unit(text) for text in written):
-                rows = row + 1
-            elif written:
-                break
-    return rows
+    first, second = (
+        [c for c in table.cells if c.row == row and c.column > 0] for row in (0, 1)
+    )
+    numbers = any(_number_in(_unmarked(cell)) is not None for cell in first)
+    if not (numbers and _looks_like_heading(first)):
+        return 0
+    written = [c.text for c in second if not is_blank(c.text)]
+    return 2 if written and all(map(_is_unit, written)) else 1
 
 
 def _is_unit(text: str) -> bool:
     """Whether ``text`` states only a currency, a scale or ``%``."""
+    number = read_number(text)
+    if number is not None:  # ``1,000 EUR``.
+        read = number.grouped if isinstance(number, Ambiguous) else number
+        return bool(read.currency) and read.value in _SCALE_NUMBERS
     rest = _MONEY_OR_SCALE.sub("", text.lower())
     return not rest.strip(" .,'\u2019()[]/-")
 
@@ -181,7 +175,7 @@ def _looks_like_heading(cells: list[Cell]) -> bool:
         text = _unmarked(cell)
         number = _number_in(text)
         if number is None:
-            if any(_states_an_amount(word) for word in text.split()):
+            if _SCALED.search(text) or any(map(_states_an_amount, text.split())):
                 return False
             continue
         plain = not (number.percent or number.marker or number.places)

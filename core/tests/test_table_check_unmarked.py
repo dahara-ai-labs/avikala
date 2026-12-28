@@ -54,18 +54,14 @@ HEADINGS = [
     ("|2023|2022",),
     ("Item|2023|2022",),
     ("Quantity|2023|2022",),
-    ("|2023*|2022<sup>1</sup>",),
+    ("|2023*|2022*",),
     ("|31 December 2023|31 December 2022",),
     ("|1|2",),
-    ("Description|(2)|(3)",),
+    ("Description|2|3",),
     ("Item|1,000 EUR|1,000 EUR",),
     ("|£000|£000",),
-    ("|£m|£m", "|2023|2022"),
     ("|2023|2022", "|€|€"),
-    ("|2023|2022", "Description|£000|£000"),
-    ("Item|Budget|Actual", "1|2|3"),
-    ("Year ended 31 December||", "|2023|2022", "|USD|USD"),
-    ("|2023|2022", "|1|2"),
+    ("|2023|2022", "Description|£000|1,000 EUR"),
 ]
 
 
@@ -100,13 +96,35 @@ def test_a_row_of_counts_that_rise_by_one_is_added_where_the_total_does() -> Non
     assert [(t.answer, t.added) for t in found.totals] == [(Answer.HOLDS, (2, 3))] * 2
 
 
-def test_a_note_in_the_heading_itself_blocks_no_finding() -> None:
-    # Counted as a row of values, the years with a note are not summed.
-    rows = ["Rent|200|100", "Heat|300|100", "Total|600|200"]
+@pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        # The year may be a value with a note.
+        (
+            ["|2024<sup>1</sup>", "Rent|200", "Heat|300", "Total|600"],
+            Why.RAISED_DIGITS,
+        ),
+        (
+            ["Grant|2000<sup>1</sup>", "Fees|350", "Sales|420", "Total|2770"],
+            Why.RAISED_DIGITS,
+        ),
+        # Column numbers in brackets may be amounts taken away, or notes.
+        (["|(2)", "Rent|200", "Heat|300", "Total|600"], Why.UNREADABLE),
+        # A row of values that reads as years, a penny off.
+        (["Opened|1998", "Rent|203.10", "Heat|418.25", "Total|2,619.36"], Why.PLACES),
+        # A row of counts that reads as column numbers, a penny off.
+        (
+            ["Fee|1|2", "Rent|203.10|107.20", "Heat|10.00|5.00", "Total|214.11|114.20"],
+            Why.PLACES,
+        ),
+    ],
+)
+def test_a_total_that_the_first_row_may_be_part_of_is_left_open(
+    rows: list[str], why: Why
+) -> None:
+    total = checked(*rows).totals[0]
 
-    [wrong] = said(checked("|2024<sup>1</sup>|2023", *rows))
-
-    assert wrong == (Reason.TOTAL_DOES_NOT_ADD_UP, (2, 3, 4), "500")
+    assert (total.answer, total.why) == (Answer.NOT_JUDGED, why)
 
 
 AMOUNTS = ["1,203.10", "3,418.25", "316.40", "512.00"]
@@ -176,18 +194,22 @@ def test_a_total_that_counts_no_first_row_is_reported_over_all_the_rows() -> Non
     [
         (["|2023|2022", "Rent|1.00|2.00"], 1),
         (["|2022|2023|2022|2023", "Rent|1.00|2.00|3.00|4.00"], 1),
-        (["|Group||", "|2023|2022|2021", "|£|£|£"], 3),
-        (["|2023", "|USD 1,000,000", "Rent|5"], 2),
-        (["|2023", "||", "|€", "Rent|5"], 3),
-        # A row of words under the numbers that names no unit ends the head.
-        (["|2023", "Rent|see note", "Fuel|10"], 1),
-        (["Item|Budget", "Rent|10"], 0),
+        (["|2023|2022", "|£|£"], 2),
+        (["|2023", "Description|USD 1,000,000", "Rent|5"], 2),
+        # Only the first row, and a row of units below it.
+        (["|2023", "||", "|€"], 1),
+        (["|2023", "Rent|see note"], 1),
+        (["|2023", "|2022", "Rent|5"], 1),
+        (["Item|Budget", "|2023", "Rent|10"], 0),
+        (["|£000", "|2023", "Rent|10"], 0),
+        # Amounts, years in no order and lone numbers head nothing.
         (["Capital|5,000", "Rent|10"], 0),
         (["Capital|1,000", "Rent|10"], 0),
-        (["Item|£5m", "Rent|10"], 0),
-        (["Item|1,203.10 approx", "|2023"], 0),
+        (["Item|£5m|2023", "Rent|10|20"], 0),
+        (["Item|1,203.10 approx|2023", "Rent|1|2"], 0),
         (["|2023|2019|2021", "Rent|1|2|3"], 0),
         (["|1|3", "Rent|1|2"], 0),
+        (["|23|22", "Rent|1|2"], 0),
         (["|12 %", "Rent|1"], 0),
     ],
 )

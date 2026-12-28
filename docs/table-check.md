@@ -58,11 +58,11 @@ The words are a list in a few languages and cannot be complete, which is why the
 
 ### Tables that mark no heading
 
-Some recognisers mark no header rows; PaddleOCR-VL is one. In such a table, a top row that holds numbers is read as a header row where it **looks like a heading**: every cell after the first column is words, a date, a year (with or without a note), a column number rising by one (`1`, `2`, `3`, also in brackets), or a scale such as `1,000 EUR`, with years that run one way. A row with any other amount never does. Up to three such rows are taken; below one with a number, a row of words must name a unit (`€`, `000`, `%`). The first column may hold anything.
+Some recognisers mark no header rows; PaddleOCR-VL is one. In such a table the **first row** is read as a header row where it holds a number and **looks like a heading**: every cell after the first column is words, a date, a year, a column number rising by one (`1`, `2`, `3`, also in brackets), or a scale such as `1,000 EUR`, with years that run one way. A row with any other amount never does. The second row is taken with it only if it names nothing but units or scales (`£000`, `€`, `%`). The first column may hold anything.
 
-The table is then checked as if those rows were marked, with one guard: a total also **holds** if it does with those rows counted, and one that does not add up is not reported where, counted, it differs only by rounding.
+The table is then checked as if those rows were marked, with one guard: the total is also read with them counted. It **holds** if it does that way, and it is not reported if, that way, it differs only by rounding or cannot be judged for raised digits or a value that is not read.
 
-**What it misses.** A heading of other numbers, such as class limits (`100`, `500`, `1,000`), is read as values, and so is a single column number. A column number or a year that happens to equal the fault makes a wrong total hold. **And the other way:** a first row of values that all look like years or column numbers is read as a heading, and a wrong total below it is reported with a sum that leaves that row out.
+**What it misses**, and reads as before, with the rows counted: short years (`23 | 22`), store or account numbers, class limits (`100`, `500`, `1,000`), a single column number, and a heading of numbers that does not stand in the first row, as under a title or a row of names. Nor is a total reported under **years with a note** (`2023` and a raised `1`), since the figure may be a value with a note, or under column numbers in brackets (`(2)`), which may be amounts taken away. A column number or a year equal to the fault makes a wrong total hold. **And the other way:** a first row of values that all look like years or column numbers is read as a heading, and a wrong total below it is reported with a sum that leaves that row out.
 
 ### Numbers
 

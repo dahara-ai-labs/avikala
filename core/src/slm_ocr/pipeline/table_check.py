@@ -319,7 +319,9 @@ def check_table(table: Table) -> TableChecked:
     rows = number_heading_rows(table)
     reading, totals = _judged_table(_with_header_rows(table, rows) if rows else table)
     if rows:
-        totals = _unless_counted(totals, _judged_table(table)[1])
+        # A row of units below the first holds no value either way.
+        counted = _with_empty_row(table, 1) if rows > 1 else table
+        totals = _unless_counted(totals, _judged_table(counted)[1])
     findings = [*_shape(reading), *_two_numbers(reading)]
     findings += (
         _does_not_add_up(total)
@@ -342,13 +344,18 @@ def _with_header_rows(table: Table, rows: int) -> Table:
     return replace(table, cells=tuple(cells), header_rows=rows)
 
 
+def _with_empty_row(table: Table, row: int) -> Table:
+    cells = (replace(c, text="", parts=()) if c.row == row else c for c in table.cells)
+    return replace(table, cells=tuple(cells))
+
+
 def _unless_counted(
     totals: list[TableTotal], counted: list[TableTotal]
 ) -> list[TableTotal]:
     """``totals``, judged with the top rows taken for headings, but where the rows
     may hold values after all: a total that holds with them counted holds, and
-    one that does not add up is not said to where, counted, it differs only by
-    rounding."""
+    one that does not add up is not said to where, counted, it cannot be judged
+    for rounding, raised digits or a value that is not read."""
     others = {(t.sums, t.row, t.column): t for t in counted}
 
     def judged(total: TableTotal) -> TableTotal:
@@ -358,19 +365,31 @@ def _unless_counted(
         if other.answer is Answer.HOLDS:
             return other
         finding = total.answer is Answer.DOES_NOT_HOLD
-        return other if finding and _nearly_adds(other) else total
+        doubt = other.why in _MAY_BE_A_VALUE or _nearly_adds(other)
+        return other if finding and doubt else total
 
     return [judged(total) for total in totals]
+
+
+# What, said of a total with the top rows counted, leaves it open.
+_MAY_BE_A_VALUE = frozenset({Why.RAISED_DIGITS, Why.UNREADABLE})
 
 
 def _nearly_adds(total: TableTotal) -> bool:
     """Whether what was added is the total, or differs from it only as figures do
     that are each rounded to the places it is printed to."""
-    if total.sum is None or total.stated is None:
-        return False
-    stated = Decimal(total.stated)
+    return (
+        total.sum is not None
+        and total.stated is not None
+        and _but_for_rounding(
+            Decimal(total.sum), Decimal(total.stated), len(total.added)
+        )
+    )
+
+
+def _but_for_rounding(total: Decimal, stated: Decimal, added: int) -> bool:
     unit = Decimal(1).scaleb(int(stated.as_tuple().exponent))
-    return abs(Decimal(total.sum) - stated) <= len(total.added) * unit / 2
+    return abs(total - stated) <= added * unit / 2
 
 
 def _does_not_add_up(total: TableTotal) -> TableFinding:
