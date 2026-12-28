@@ -1,24 +1,86 @@
 # The MCP tool
 
-An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can parse a file from the developer's machine with one tool, `parse_document`. It runs as a local server over **stdio**, sends a file from a workspace folder to a **target**, and answers with the **document**'s Markdown. It is in [`clients/mcp/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/mcp/) (`slm_ocr_mcp`) and was built in [milestone 12](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
+An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can parse a file from the developer's machine with one tool, `parse_document`. It runs as a local server over **stdio**, takes a file from a workspace folder and answers with the **document**'s Markdown. It reads the file in one of two ways:
 
-The server opens no port: it has no HTTP or SSE transport. It holds the credential of one target, and reads nothing outside its workspace.
+- **On this computer** (the local mode): with the local **engine** that [`slm-ocr setup`](pipeline.md#what-setup-fetches) installs. There is no server to set up, and no document is sent anywhere. For an Apple-silicon Mac.
+- **With a target**: it sends the file to a **target** you run, and answers with what the target read. For Linux, Windows and macOS.
+
+It is in [`clients/mcp/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/mcp/) (`slm_ocr_mcp`) and was built in [milestone 12](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-12-gateway.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Here the workspace is the one folder on the developer's machine that the tool reads from.
+
+The server opens no port of its own: it has no HTTP or SSE transport. It reads nothing outside its workspace.
+
+## Reading on this computer
+
+It needs an Apple-silicon Mac ([which machines](pipeline.md#where-it-runs)), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. No checkout is needed, and no package is on a package index.
+
+### Set it up
+
+```sh
+uv tool install "slm-ocr-mcp[local] @ git+https://github.com/daharalabs/slm-ocr-pipeline.git#subdirectory=clients/mcp" --with-executables-from slm-ocr
+slm-ocr setup
+```
+
+The first line installs `slm-ocr-mcp` and the `slm-ocr` command of the reader it uses. The second lists what it will download, about 2.4 GB, asks, and downloads it. If the shell then does not find the commands, run `uv tool update-shell` and open a new one.
+
+If `slm-ocr` is installed already (by [the README's line](pipeline.md#read-a-file-of-your-own)), uv refuses to write over its commands. Run that line again with `--reinstall`, then the first line above without `--with-executables-from slm-ocr`, so that both come from the same commit and `slm-ocr setup` fetches what the tool reads with. Without the `local` extra the tool has no reader, and answers each call with the command that installs it.
+
+### Tell the client
+
+For a client that reads an `mcpServers` map, such as Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "slm-ocr": {
+      "command": "/Users/you/.local/bin/slm-ocr-mcp",
+      "env": {
+        "SLM_OCR_MCP_WORKSPACE": "/Users/you/Documents/to-read"
+      }
+    }
+  }
+}
+```
+
+Give the command's full path, as `which slm-ocr-mcp` prints it: a client started from the desktop does not have your shell's `PATH`. Restart the client, put a PDF, PNG or JPEG in the workspace folder, and ask the agent to read it by its name. Without `SLM_OCR_MCP_URL`, or with it set to `local`, the tool reads here.
+
+### What happens
+
+- The first call starts the engine, which takes a while, and later calls use it. It is stopped when the server ends, and after 10 minutes without a call (`SLM_OCR_MCP_IDLE_TIMEOUT`, in seconds). Calls take their turns.
+- The recogniser is the default of `slm-ocr parse`, and the file is read as `parse` reads it. A client that asks for progress is told of each page.
+- A cancelled call stops the reading, as does the deadline of `SLM_OCR_MCP_TIMEOUT` (900 s from when the call has its turn); a long document may need a higher one. A page that is being rendered or laid out at that moment is finished first. An agent with a time limit of its own on a tool call has to allow as long, or reset its limit on progress.
+- Each server process has an engine of its own, so two clients at once load the model twice.
+
+### What stays on this computer
+
+The document and what is read in it go nowhere but between the server and its engine, which listens on `127.0.0.1` only, on a free port, and takes requests with a key made for it. The tool downloads nothing: where `slm-ocr setup` has not run, the answer gives that command. **The answer goes to your client**, and from there to whatever model the client uses: this tool has no say in that.
+
+### No engine left behind
+
+The engine ends with the server, however the server ends, being killed included: a small process beside the engine watches for that. On macOS, if the server and that process are both killed outright at the same moment, the engine stays, and its `llama-server` process has to be ended by hand. There is no local engine for Windows or Linux, so nothing can be left there. A server that is killed, or an engine that fails, leaves what the engine wrote in `~/.cache/slm-ocr/mac-engine/engine-*.log`.
 
 ## What the tool does
 
-`parse_document(file_path, include_elements=false)` checks the file, submits it, reads the **job** until it has finished, then reads its result, as the [contract](contract.md) describes.
+`parse_document(file_path, include_elements=false)` checks the file, then reads it here, or submits it, reads the **job** until it has finished and then reads its result, as the [contract](contract.md) describes.
 
-| The job | The answer |
+| The outcome | The answer |
 | --- | --- |
-| `succeeded` | A summary (the job ID, the status, and the number of **pages** and of **elements**), then the Markdown. With `include_elements`, then the elements as JSON. |
+| `succeeded` | A summary (with a target the job ID, then the status, and the number of **pages** and of **elements**), then the Markdown. With `include_elements`, then the elements as JSON. |
 | `partial` | The same, with the page and ID of each element that failed. It is not an error. |
-| `failed` | An error result with the job's reason. |
+| `failed` | An error result with the reason. |
 
-A refused file, a document the target refuses and a refusal by the target's perimeter are error results too, each saying why.
+The summary also says, above the Markdown, what is **not** in it, as far as the result holds it: how many elements failed and on which pages, and how many elements have no text, such as pictures that were not read. For example:
 
-## Installing it
+```text
+Not read: 1 element failed (page 3); 2 elements have no text, such as pictures (pages 1 and 2). The Markdown is without them.
+```
 
-It needs [uv](https://docs.astral.sh/uv/) and a checkout of the [repository](https://github.com/daharalabs/slm-ocr-pipeline). No package is published. Either run it from the checkout:
+A summary without that line does not say that the reading is complete or correct: a result does not record text that was missed or misread.
+
+A refused file, a document the pipeline or the target refuses, an engine that is not set up and a refusal by the target's perimeter are error results too, each saying why.
+
+## Sending to a target
+
+It needs [uv](https://docs.astral.sh/uv/) and, for the commands below, a checkout of the [repository](https://github.com/daharalabs/slm-ocr-pipeline). No package is published. Either run it from the checkout:
 
 ```sh
 uv run --directory /path/to/slm-ocr-pipeline --package slm-ocr-mcp slm-ocr-mcp
@@ -30,23 +92,24 @@ or install it on its own, without the pipeline and its models, and run `slm-ocr-
 uv tool install /path/to/slm-ocr-pipeline/clients/mcp
 ```
 
-## Configuring it
+## Settings
 
 The server reads its settings from its environment, and stops at start, with a message that names the variable, when one is missing or wrong.
 
 | Variable | What it is |
 | --- | --- |
 | `SLM_OCR_MCP_WORKSPACE` | Required. The folder documents are read from, as an absolute path. A relative one is refused: there is no default. |
-| `SLM_OCR_MCP_URL` | Required. The target's base URL. `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `[::1]`). It holds no user name, password, query or fragment. |
-| `SLM_OCR_MCP_AUTH` | Required. `gateway`, `modal` or `none`, which is only for a URL on this machine. |
+| `SLM_OCR_MCP_URL` | The target's base URL; unset, or `local`, to read on this computer. `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `[::1]`). It holds no user name, password, query or fragment. |
+| `SLM_OCR_MCP_AUTH` | Required with a target's URL: `gateway`, `modal` or `none`, which is only for a URL on this machine. Without a URL, `gateway` and `modal` are refused, as the URL was then forgotten. |
 | `SLM_OCR_MCP_API_KEY` or `SLM_OCR_MCP_API_KEY_FILE` | The key of the `gateway` mode, sent as `Authorization: Bearer`. |
 | `SLM_OCR_MCP_MODAL_KEY` or `SLM_OCR_MCP_MODAL_KEY_FILE` | The token ID of the `modal` mode, sent as `Modal-Key`. |
 | `SLM_OCR_MCP_MODAL_SECRET` or `SLM_OCR_MCP_MODAL_SECRET_FILE` | The token secret of the `modal` mode, sent as `Modal-Secret`. |
 | `SLM_OCR_MCP_CA_FILE` | The certificate of a private certificate authority, in PEM. When it is set, only that authority is trusted. |
 | `SLM_OCR_MCP_TIMEOUT` | The deadline of one call, in seconds. 900 by default. |
+| `SLM_OCR_MCP_IDLE_TIMEOUT` | Reading on this computer: how long the engine may be idle before it is stopped, in seconds. 600 by default. |
 | `SLM_OCR_MCP_MAX_CHARS` | The most characters of Markdown and elements in one answer. 100000 by default. |
 
-Each server has one target. An agent that uses two is given two entries.
+Each server reads here or with one target. An agent that uses two is given two entries.
 
 An entry for an agent that reads an `mcpServers` map, for the Kubernetes target:
 
@@ -137,12 +200,12 @@ Keep a key file and the configuration outside the workspace: an agent that can r
 | --- | --- |
 | Size of a file | At most 10 MiB (10,485,760 bytes), the contract's limit, checked before anything is sent. |
 | Type | A PDF, a PNG or a JPEG, judged by the file's first bytes and never by its name. |
-| Pages and pixels | The target's to judge; its refusal is passed on. |
+| Pages and pixels | The target's to judge, or the pipeline's here; the refusal is passed on. |
 | Length of an answer | `SLM_OCR_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. |
 
 ## Waiting, retries and repeated calls
 
-A target that scales to zero takes minutes to start, so a call waits up to its deadline, 900 seconds by default. It reads the job after one second, then at pauses that grow by half each time to at most ten seconds, and sends a progress notification with the job's status each time, when the agent asked for progress. An agent with a time limit of its own on a tool call has to allow at least the deadline, or reset its limit on progress.
+This section is about a target. A target that scales to zero takes minutes to start, so a call waits up to its deadline, 900 seconds by default. It reads the job after one second, then at pauses that grow by half each time to at most ten seconds, and sends a progress notification with the job's status each time, when the agent asked for progress. An agent with a time limit of its own on a tool call has to allow at least the deadline, or reset its limit on progress.
 
 Each request has its own time limits: 10 s to connect and for a connection from the pool, 30 s between bytes written, and, to read the answer, 75 s for a submission and 30 s for a read. A submission as a whole, from its first byte to the last of its answer, is given 180 s.
 
@@ -158,11 +221,13 @@ When the deadline passes, the answer is an error that gives the job ID. The job 
 
 ## Credentials
 
-A credential is sent only to the target in `SLM_OCR_MCP_URL`: over `https`, or over `http` to this machine, for which no proxy of the environment is used. Redirects are not followed. It is kept out of every answer, progress message and log line, even when a target or a document repeats it: such text is redacted before it is cut or written as JSON. The match is exact, so an echo that encodes the credential, or splits it across lines, is not caught. The server writes its logs to standard error, and nothing but the protocol to standard output.
+Reading on this computer takes no credential. With a target, a credential is sent only to the target in `SLM_OCR_MCP_URL`: over `https`, or over `http` to this machine, for which no proxy of the environment is used. Redirects are not followed. It is kept out of every answer, progress message and log line, even when a target or a document repeats it: such text is redacted before it is cut or written as JSON. The match is exact, so an echo that encodes the credential, or splits it across lines, is not caught. The server writes its logs to standard error, and nothing but the protocol to standard output.
 
 ## How it is tested
 
 The tool's tests run in CI on Linux, macOS and Windows (the jobs `mcp` and `mcp (macos-15)`, or `just test-mcp`). On a pull request into `main` the macOS job runs only if the change can affect the tool, as [`scripts/ci_jobs.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/scripts/ci_jobs.py) lists; on every commit on `main` it runs. An MCP client from the official SDK starts `slm-ocr-mcp` over stdio and calls the tool against the in-memory implementation and against a stand-in for each target's perimeter.
+
+The local mode is tested with a stand-in engine, started and supervised as the real one is, and a stand-in for the layout model, on Linux and macOS; what needs no engine is tested on Windows too. No recogniser is loaded in CI.
 
 Against the Kubernetes target, CI's `kubernetes` job runs it [on kind](kubernetes.md#in-ci), through the gateway, over TLS and with an API key ([`test_kind_mcp.py`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/deploy/tests/test_kind_mcp.py)). The client starts the tool as above and parses a two-page document from an idle cluster, which starts a worker and an engine and goes back to none; a path that leads outside the workspace is refused with nothing sent; and a client over its rate limit is told so, and waits or gives up. A key that the gateway does not take is reported as the key's. The engine is the simulator, so this shows that the path works, not how well a document is recognised.
 

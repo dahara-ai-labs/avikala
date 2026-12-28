@@ -1,4 +1,4 @@
-"""A stand-in for a reading session of the local mode, which needs no engine and
+"""A stand-in for a reader of the local mode, which needs no engine and
 runs on every system, and the settings that point the tool at this computer."""
 
 from collections.abc import Mapping
@@ -37,38 +37,38 @@ def result(*elements: dict[str, object], pages: int = 1) -> dict[str, object]:
 
 
 @dataclass
-class Sessions:
-    """Opens stand-in sessions, and keeps what became of each."""
+class Readers:
+    """Opens stand-in readers, and keeps what became of each."""
 
     # What a read gives, after ``delay`` seconds; an exception is raised.
     answer: "dict[str, object] | NotReadError" = field(default_factory=result)
     delay: float = 0.0
-    # Why no session can be opened.
+    # Why no reader can be opened.
     refused: str | None = None
     # Whether the engine ends during the next read.
     ends_in_a_read: bool = False
 
-    opened: list["Session"] = field(default_factory=list["Session"])
+    opened: list["Reader"] = field(default_factory=list["Reader"])
     # The most reads that ran at once.
     most_at_once: int = 0
     reading: int = 0
     cancelled: int = 0
 
-    def __call__(self) -> "Session":
+    def __call__(self) -> "Reader":
         if self.refused is not None:
             raise NotReadError(self.refused)
-        session = Session(self)
-        self.opened.append(session)
-        return session
+        reader = Reader(self)
+        self.opened.append(reader)
+        return reader
 
     @property
     def open(self) -> int:
-        return sum(not session.closed for session in self.opened)
+        return sum(not reader.closed for reader in self.opened)
 
 
 @dataclass
-class Session:
-    sessions: Sessions
+class Reader:
+    readers: Readers
     ended: bool = False
     closed: bool = False
 
@@ -77,25 +77,25 @@ class Session:
 
     async def read(self, data: bytes, report: Report) -> dict[str, object]:
         assert not self.closed
-        sessions = self.sessions
-        sessions.reading += 1
-        sessions.most_at_once = max(sessions.most_at_once, sessions.reading)
+        readers = self.readers
+        readers.reading += 1
+        readers.most_at_once = max(readers.most_at_once, readers.reading)
         try:
-            await anyio.sleep(sessions.delay)
+            await anyio.sleep(readers.delay)
             await report(1, 2, "1 of 2 pages read")
             await report(2, 2, "2 of 2 pages read")
         except anyio.get_cancelled_exc_class():
-            sessions.cancelled += 1
+            readers.cancelled += 1
             raise
         finally:
-            sessions.reading -= 1
-        if sessions.ends_in_a_read:
-            sessions.ends_in_a_read = False
+            readers.reading -= 1
+        if readers.ends_in_a_read:
+            readers.ends_in_a_read = False
             self.ended = True
             raise NotReadError("the engine stopped")
-        if isinstance(sessions.answer, NotReadError):
-            raise sessions.answer
-        return sessions.answer
+        if isinstance(readers.answer, NotReadError):
+            raise readers.answer
+        return readers.answer
 
     async def close(self) -> None:
         self.closed = True

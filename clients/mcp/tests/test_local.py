@@ -1,5 +1,5 @@
 """The local mode (issue #338) as far as it needs no engine: when it is chosen,
-one session for all the calls of a server, their turns, the idle timeout, the
+one reader for all the calls of a server, their turns, the idle timeout, the
 deadline, cancelling, progress and what the answer says."""
 
 import subprocess
@@ -14,8 +14,8 @@ from mcp import Client
 from mcp_types import CallToolResult
 
 from mcp_calls import DOCUMENTS, call, texts
-from mcp_sessions import Sessions, element, local_environment, result
-from slm_ocr_mcp.local import NotReadError, open_session
+from mcp_readers import Readers, element, local_environment, result
+from slm_ocr_mcp.local import NotReadError, open_reader
 from slm_ocr_mcp.server import build_server
 from slm_ocr_mcp.settings import SettingsError, load_settings
 
@@ -30,7 +30,7 @@ def workspace(tmp_path: Path) -> Path:
 
 def serve(
     workspace: Path,
-    sessions: Sessions,
+    readers: Readers,
     run: Callable[[Client], Awaitable[None]],
     **changed: str,
 ) -> None:
@@ -38,17 +38,17 @@ def serve(
     settings = load_settings(local_environment(str(workspace), **changed))
 
     async def served() -> None:
-        async with Client(build_server(settings, open_session=sessions)) as client:
+        async with Client(build_server(settings, open_reader=readers)) as client:
             await run(client)
 
     anyio.run(served)
 
 
 def parsed(
-    workspace: Path, sessions: Sessions, times: int = 1, **changed: str
+    workspace: Path, readers: Readers, times: int = 1, **changed: str
 ) -> list[CallToolResult]:
     env = local_environment(str(workspace), **changed)
-    return call(env, *[ARGUMENTS] * times, open_session=sessions).results
+    return call(env, *[ARGUMENTS] * times, open_reader=readers).results
 
 
 @pytest.mark.parametrize("url", ["", "local"])
@@ -80,7 +80,7 @@ def test_a_wrong_idle_timeout_stops_the_server(workspace: Path, value: str) -> N
 
 
 def test_an_answer_has_the_form_of_a_targets_without_a_job(workspace: Path) -> None:
-    [answer] = parsed(workspace, Sessions())
+    [answer] = parsed(workspace, Readers())
 
     assert not answer.is_error
     assert texts(answer) == [
@@ -98,7 +98,7 @@ def test_what_was_not_read_is_said_above_the_markdown(workspace: Path) -> None:
         element(5, 3, type="figure", text=None),
         element(6, 5, type="figure", text=""),
     ]
-    [answer] = parsed(workspace, Sessions(answer=result(*elements, pages=5)))
+    [answer] = parsed(workspace, Readers(answer=result(*elements, pages=5)))
 
     header = texts(answer)[0]
     assert "Status: partial" in header
@@ -115,7 +115,7 @@ def test_one_of_each_not_read_is_said_in_the_singular(workspace: Path) -> None:
         element(1, 1, status="failed", text=None),
         element(2, 1, type="figure", text=""),
     ]
-    [answer] = parsed(workspace, Sessions(answer=result(*elements)))
+    [answer] = parsed(workspace, Readers(answer=result(*elements)))
 
     assert (
         "Not read: 1 element failed (page 1); 1 element has no text, such as a "
@@ -125,120 +125,120 @@ def test_one_of_each_not_read_is_said_in_the_singular(workspace: Path) -> None:
 
 def test_a_page_number_that_is_no_number_is_left_out(workspace: Path) -> None:
     elements = [element(1, "one", type="figure", text="")]
-    [answer] = parsed(workspace, Sessions(answer=result(*elements)))
+    [answer] = parsed(workspace, Readers(answer=result(*elements)))
 
     assert "Not read: 1 element has no text, such as a picture." in texts(answer)[0]
 
 
-def test_one_session_reads_for_every_call(workspace: Path) -> None:
-    sessions = Sessions()
+def test_one_reader_reads_for_every_call(workspace: Path) -> None:
+    readers = Readers()
 
-    answers = parsed(workspace, sessions, times=3)
+    answers = parsed(workspace, readers, times=3)
 
     assert [answer.is_error for answer in answers] == [False] * 3
-    assert len(sessions.opened) == 1
+    assert len(readers.opened) == 1
 
 
-def test_the_session_is_closed_when_the_server_ends(workspace: Path) -> None:
-    sessions = Sessions()
+def test_the_reader_is_closed_when_the_server_ends(workspace: Path) -> None:
+    readers = Readers()
 
-    parsed(workspace, sessions)
+    parsed(workspace, readers)
 
-    assert sessions.open == 0
+    assert readers.open == 0
 
 
 def test_calls_wait_their_turn(workspace: Path) -> None:
-    sessions = Sessions(delay=0.1)
+    readers = Readers(delay=0.1)
 
     async def both(client: Client) -> None:
         async with anyio.create_task_group() as calls:
             for _ in range(3):
                 calls.start_soon(client.call_tool, "parse_document", ARGUMENTS)
 
-    serve(workspace, sessions, both)
+    serve(workspace, readers, both)
 
-    assert sessions.most_at_once == 1
-    assert len(sessions.opened) == 1
+    assert readers.most_at_once == 1
+    assert len(readers.opened) == 1
 
 
-def test_an_idle_session_is_closed_and_the_next_call_opens_one(
+def test_an_idle_reader_is_closed_and_the_next_call_opens_one(
     workspace: Path,
 ) -> None:
-    sessions = Sessions()
+    readers = Readers()
 
     async def rest(client: Client) -> None:
         await client.call_tool("parse_document", ARGUMENTS)
-        assert sessions.open == 1
+        assert readers.open == 1
         with anyio.fail_after(10):
-            while sessions.open:
+            while readers.open:
                 await anyio.sleep(0.01)
         await client.call_tool("parse_document", ARGUMENTS)
 
-    serve(workspace, sessions, rest, IDLE_TIMEOUT="0.05")
+    serve(workspace, readers, rest, IDLE_TIMEOUT="0.05")
 
-    assert len(sessions.opened) == 2
+    assert len(readers.opened) == 2
 
 
-def test_a_session_is_not_idle_while_a_call_reads(workspace: Path) -> None:
-    sessions = Sessions(delay=0.3)
+def test_a_reader_is_not_idle_while_a_call_reads(workspace: Path) -> None:
+    readers = Readers(delay=0.3)
 
     async def twice(client: Client) -> None:
         for _ in range(2):
             answer = await client.call_tool("parse_document", ARGUMENTS)
             assert not answer.is_error
 
-    serve(workspace, sessions, twice, IDLE_TIMEOUT="0.2")
+    serve(workspace, readers, twice, IDLE_TIMEOUT="0.2")
 
-    assert len(sessions.opened) == 1
+    assert len(readers.opened) == 1
 
 
-def test_a_session_whose_engine_ended_while_idle_is_replaced(workspace: Path) -> None:
-    sessions = Sessions()
+def test_a_reader_whose_engine_ended_while_idle_is_replaced(workspace: Path) -> None:
+    readers = Readers()
 
     async def ended(client: Client) -> None:
         await client.call_tool("parse_document", ARGUMENTS)
-        sessions.opened[0].ended = True
+        readers.opened[0].ended = True
         answer = await client.call_tool("parse_document", ARGUMENTS)
         assert not answer.is_error
-        assert sessions.opened[0].closed
+        assert readers.opened[0].closed
 
-    serve(workspace, sessions, ended)
+    serve(workspace, readers, ended)
 
-    assert len(sessions.opened) == 2
+    assert len(readers.opened) == 2
 
 
-def test_a_session_whose_engine_ended_in_a_read_is_closed_at_once(
+def test_a_reader_whose_engine_ended_in_a_read_is_closed_at_once(
     workspace: Path,
 ) -> None:
-    sessions = Sessions(ends_in_a_read=True)
+    readers = Readers(ends_in_a_read=True)
 
     async def both(client: Client) -> None:
         first = await client.call_tool("parse_document", ARGUMENTS)
         assert first.is_error
         assert texts(first) == ["the engine stopped"]
-        assert sessions.open == 0
+        assert readers.open == 0
         second = await client.call_tool("parse_document", ARGUMENTS)
         assert not second.is_error
 
-    serve(workspace, sessions, both)
+    serve(workspace, readers, both)
 
 
 @pytest.mark.parametrize("refused", ["refused", "answer"])
 def test_what_stops_a_reading_is_the_answer(workspace: Path, refused: str) -> None:
-    sessions = Sessions()
+    readers = Readers()
     if refused == "refused":
-        sessions.refused = "why not"
+        readers.refused = "why not"
     else:
-        sessions.answer = NotReadError("why not")
+        readers.answer = NotReadError("why not")
 
-    [answer] = parsed(workspace, sessions)
+    [answer] = parsed(workspace, readers)
 
     assert answer.is_error
     assert texts(answer) == ["why not"]
 
 
 def test_progress_is_notified_to_a_client_that_asks(workspace: Path) -> None:
-    called = call(local_environment(str(workspace)), ARGUMENTS, open_session=Sessions())
+    called = call(local_environment(str(workspace)), ARGUMENTS, open_reader=Readers())
 
     assert called.progress == [
         (0, "starting the local engine"),
@@ -248,34 +248,34 @@ def test_progress_is_notified_to_a_client_that_asks(workspace: Path) -> None:
 
 
 def test_a_cancelled_call_stops_the_reading(workspace: Path) -> None:
-    sessions = Sessions(delay=30)
+    readers = Readers(delay=30)
 
     async def give_up(client: Client) -> None:
         with anyio.move_on_after(0.5):
             await client.call_tool("parse_document", ARGUMENTS)
         with anyio.fail_after(10):
-            while not sessions.cancelled:
+            while not readers.cancelled:
                 await anyio.sleep(0.01)
         # The turn was given back.
-        sessions.delay = 0
+        readers.delay = 0
         with anyio.fail_after(10):
             answer = await client.call_tool("parse_document", ARGUMENTS)
         assert not answer.is_error
 
-    serve(workspace, sessions, give_up)
+    serve(workspace, readers, give_up)
 
 
 def test_a_reading_past_the_deadline_is_stopped(workspace: Path) -> None:
-    sessions = Sessions(delay=30)
+    readers = Readers(delay=30)
 
-    [answer] = parsed(workspace, sessions, TIMEOUT="0.2")
+    [answer] = parsed(workspace, readers, TIMEOUT="0.2")
 
     assert answer.is_error
     assert texts(answer) == [
         "The document had not been read after 0.2 s, and the reading was stopped. "
         "Set SLM_OCR_MCP_TIMEOUT higher for a long document."
     ]
-    assert sessions.cancelled == 1
+    assert readers.cancelled == 1
 
 
 def test_without_the_reader_the_answer_is_the_install_command(
@@ -283,7 +283,7 @@ def test_without_the_reader_the_answer_is_the_install_command(
 ) -> None:
     monkeypatch.setitem(sys.modules, "slm_ocr", None)
 
-    [answer] = parsed(workspace, open_session)  # type: ignore[arg-type]
+    [answer] = parsed(workspace, open_reader)  # type: ignore[arg-type]
 
     assert answer.is_error
     [text] = texts(answer)
@@ -297,7 +297,7 @@ def test_without_the_reader_the_answer_is_the_install_command(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="what Windows is answered")
 def test_on_windows_there_is_no_local_engine(workspace: Path) -> None:
-    [answer] = parsed(workspace, open_session)  # type: ignore[arg-type]
+    [answer] = parsed(workspace, open_reader)  # type: ignore[arg-type]
 
     assert answer.is_error
     assert "Apple-silicon Mac only" in texts(answer)[0]
@@ -330,4 +330,4 @@ def test_the_tools_description_says_it_reads_here(workspace: Path) -> None:
         assert "on this computer" in described
         assert "job" not in described
 
-    serve(workspace, Sessions(), described)
+    serve(workspace, Readers(), described)

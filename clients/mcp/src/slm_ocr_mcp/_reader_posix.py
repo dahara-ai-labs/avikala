@@ -1,4 +1,4 @@
-"""A reading session: the engine that ``slm-ocr setup`` installed, started and
+"""The local mode's reader: the engine that ``slm-ocr setup`` installed, started and
 supervised by ``slm_ocr.local``, and the pipeline that reads with it, as
 ``slm-ocr parse`` does.
 
@@ -25,7 +25,7 @@ _SETUP = "slm-ocr setup"
 _log = logging.getLogger("slm_ocr_mcp")
 
 
-class Reading:
+class EngineReader:
     """An engine that answers, and the pipeline that reads with it."""
 
     def __init__(
@@ -90,9 +90,9 @@ class Reading:
             await anyio.to_thread.run_sync(self._context.__exit__, None, None, None)
 
 
-def open_reading(
+def open_engine_reader(
     local: Local | None = None, layout: LayoutDetector | None = None
-) -> Reading:
+) -> EngineReader:
     """Start the engine for the default recogniser. ``local`` takes the place of
     the installed engine and ``layout`` of the layout model, in tests.
 
@@ -131,4 +131,4 @@ def open_reading(
             raise
     except (LocalEngineError, models.ModelError, OSError) as error:
         raise NotReadError(f"The local engine could not be started: {error}") from None
-    return Reading(context, running, pipeline)
+    return EngineReader(context, running, pipeline)

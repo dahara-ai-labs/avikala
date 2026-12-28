@@ -1,10 +1,10 @@
 """The **local mode**: the document is read on this computer, with the local
 engine that ``slm-ocr setup`` installed, and sent nowhere (C138).
 
-One server holds at most one reading session, which is the engine and the
-pipeline that reads with it. The first call opens it, calls take their turns at
-it, and it is closed when the server ends or after it has been idle. What opens
-and reads is ``_reading_posix``, which needs the reader, the ``local`` extra.
+One server holds at most one **reader**, which is the engine and the pipeline
+that reads with it. The first call opens it, calls take their turns at it, and
+it is closed when the server ends or after it has been idle. What opens
+and reads is ``_reader_posix``, which needs ``slm-ocr``, the ``local`` extra.
 """
 
 import importlib.util
@@ -26,7 +26,9 @@ INSTALL = (
     '"slm-ocr-mcp[local] @ git+https://github.com/daharalabs/slm-ocr-pipeline.git'
     '#subdirectory=clients/mcp" --with-executables-from slm-ocr\n'
     "  slm-ocr setup\n"
-    "then start this server again. Or set SLM_OCR_MCP_URL to a target."
+    "then start this server again. If the slm-ocr command is installed already, "
+    "leave out --with-executables-from slm-ocr. Or set SLM_OCR_MCP_URL to a "
+    "target."
 )
 _NOT_ON_WINDOWS = (
     "There is a local engine for an Apple-silicon Mac only. Set SLM_OCR_MCP_URL "
@@ -39,7 +41,7 @@ class NotReadError(Exception):
     """Why a call has no result. Its message is the tool's answer."""
 
 
-class Session(Protocol):
+class Reader(Protocol):
     """An engine that answers, and what reads with it."""
 
     def stopped(self) -> bool:
@@ -55,26 +57,26 @@ class Session(Protocol):
         ...
 
 
-def open_session() -> Session:
-    """A session with the engine that ``slm-ocr setup`` installed. It blocks
+def open_reader() -> Reader:
+    """A reader with the engine that ``slm-ocr setup`` installed. It blocks
     until the engine is ready. Raises ``NotReadError``."""
     if importlib.util.find_spec("slm_ocr") is None:
         raise NotReadError(INSTALL)
     # The engine is supervised with what POSIX has. Each system's part is in a
     # block of its own: neither is measured, as the other's runs cannot cover it.
     if sys.platform != "win32":  # pragma: no cover
-        from slm_ocr_mcp._reading_posix import open_reading
+        from slm_ocr_mcp._reader_posix import open_engine_reader
 
-        return open_reading()
+        return open_engine_reader()
     raise NotReadError(_NOT_ON_WINDOWS)  # pragma: no cover
 
 
-class LocalReading:
-    """The one session of a server."""
+class LocalMode:
+    """The one reader of a server."""
 
     def __init__(
         self,
-        opener: Callable[[], Session],
+        opener: Callable[[], Reader],
         *,
         idle_timeout: float,
         timeout: float,
@@ -82,17 +84,17 @@ class LocalReading:
         self._opener = opener
         self._idle_timeout = idle_timeout
         self._timeout = timeout
-        self._session: Session | None = None
-        # The calls take their turns, and so does the end of an idle session.
+        self._reader: Reader | None = None
+        # The calls take their turns, and so does the end of an idle reader.
         self._turn = anyio.Lock()
         self._calls = 0
-        # What waits to close the session, while no call wants it.
+        # What waits to close the reader, while no call wants it.
         self._idle: anyio.CancelScope | None = None
         self._tasks: TaskGroup | None = None
 
     @asynccontextmanager
     async def serving(self) -> AsyncGenerator[None]:
-        """Around the life of the server: the session is closed at its end."""
+        """Around the life of the server: the reader is closed at its end."""
         async with anyio.create_task_group() as tasks:
             self._tasks = tasks
             try:
@@ -125,21 +127,21 @@ class LocalReading:
                 self._tasks.start_soon(self._close_when_idle, self._idle)
 
     async def _read(self, data: bytes, report: Report) -> dict[str, object]:
-        if self._session is not None and self._session.stopped():
+        if self._reader is not None and self._reader.stopped():
             await self._close()
-        if self._session is None:
+        if self._reader is None:
             await report(0, None, "starting the local engine")
 
             def start() -> None:
                 # Kept here, so that a call cancelled meanwhile loses no engine.
-                self._session = self._opener()
+                self._reader = self._opener()
 
             await anyio.to_thread.run_sync(start)
-        assert self._session is not None  # noqa: S101 - just opened
+        assert self._reader is not None  # noqa: S101 - just opened
         try:
-            return await self._session.read(data, report)
+            return await self._reader.read(data, report)
         finally:
-            if self._session.stopped():
+            if self._reader.stopped():
                 with anyio.CancelScope(shield=True):
                     await self._close()
 
@@ -152,6 +154,6 @@ class LocalReading:
                     await self._close()
 
     async def _close(self) -> None:
-        session, self._session = self._session, None
-        if session is not None:
-            await session.close()
+        reader, self._reader = self._reader, None
+        if reader is not None:
+            await reader.close()

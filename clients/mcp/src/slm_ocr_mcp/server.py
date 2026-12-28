@@ -20,7 +20,7 @@ import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult, TextContent
 
-from slm_ocr_mcp.local import LocalReading, NotReadError, Session, open_session
+from slm_ocr_mcp.local import LocalMode, NotReadError, Reader, open_reader
 from slm_ocr_mcp.redaction import redact
 from slm_ocr_mcp.refusal import RefusedError
 from slm_ocr_mcp.rendering import render
@@ -147,15 +147,15 @@ def build_server(
     limits: Limits | None = None,
     pacing: Pacing | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-    open_session: Callable[[], Session] = open_session,
+    open_reader: Callable[[], Reader] = open_reader,
 ) -> MCPServer:
     """The server for ``settings``. ``limits``, ``pacing``, ``transport`` and
-    ``open_session`` are for the tests: the defaults are what the server runs
+    ``open_reader`` are for the tests: the defaults are what the server runs
     with."""
     url = settings.url
-    reading = (
-        LocalReading(
-            open_session,
+    local_mode = (
+        LocalMode(
+            open_reader,
             idle_timeout=settings.idle_timeout,
             timeout=settings.timeout,
         )
@@ -165,10 +165,10 @@ def build_server(
 
     @asynccontextmanager
     async def lifespan(_: MCPServer) -> AsyncGenerator[None]:
-        if reading is None:
+        if local_mode is None:
             yield
         else:
-            async with reading.serving():
+            async with local_mode.serving():
                 yield
 
     server = MCPServer(
@@ -195,7 +195,7 @@ def build_server(
         )
 
     async def read_here(
-        reading: LocalReading,
+        local_mode: LocalMode,
         document: bytes,
         include_elements: bool,
         context: Context[Any, Any],
@@ -206,7 +206,7 @@ def build_server(
         return render(
             None,  # No job: its status is what the result's elements make it.
             None,
-            await reading.read(document, report),
+            await local_mode.read(document, report),
             include_elements=include_elements,
             max_chars=settings.max_chars,
             secrets=settings.secrets,
@@ -229,9 +229,9 @@ def build_server(
             document = await anyio.to_thread.run_sync(
                 partial(settings.workspace.read, file_path, secrets=settings.secrets)
             )
-            if reading is not None:
+            if local_mode is not None:
                 return answer(
-                    await read_here(reading, document, include_elements, context)
+                    await read_here(local_mode, document, include_elements, context)
                 )
             assert parser is not None  # noqa: S101 - one of the two
             return answer(await parser.parse(document, include_elements, report))

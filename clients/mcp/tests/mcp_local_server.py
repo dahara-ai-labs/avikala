@@ -36,8 +36,8 @@ def stand_in_layout(kind: str) -> LayoutDetector:
 
 
 if __name__ == "__main__":
-    from slm_ocr_mcp._reading_posix import open_reading
+    from slm_ocr_mcp._reader_posix import open_engine_reader
 
     local = load(os.environ[LOCAL_VARIABLE])
     layout = stand_in_layout(os.environ.get(LAYOUT_VARIABLE, ""))
-    main(open_session=partial(open_reading, local, layout))
+    main(open_reader=partial(open_engine_reader, local, layout))

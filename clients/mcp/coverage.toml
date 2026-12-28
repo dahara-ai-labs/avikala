@@ -5,11 +5,11 @@
 [tool.coverage.run]
 branch = true
 source = ["slm_ocr_mcp"]
-# The local mode's reading session is POSIX's: there is no local engine for
+# The local mode's reader is POSIX's: there is no local engine for
 # Windows.
 omit = [
   "*/slm_ocr_mcp/_open_${SLM_OCR_MCP_OTHER_SYSTEM-windows}.py",
-  "*/slm_ocr_mcp/_reading_${SLM_OCR_MCP_OTHER_SYSTEM-windows}.py",
+  "*/slm_ocr_mcp/_reader_${SLM_OCR_MCP_OTHER_SYSTEM-windows}.py",
 ]
 
 [tool.coverage.report]

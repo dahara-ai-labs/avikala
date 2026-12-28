@@ -28,7 +28,7 @@ from local_engine_support import (
 )
 from mcp_calls import Called, call, texts
 from mcp_local_server import LAYOUT_VARIABLE, LOCAL_VARIABLE, stand_in_layout
-from mcp_sessions import local_environment
+from mcp_readers import local_environment
 from pipeline_support import small_pdf
 from slm_ocr.local.engine import DEFAULT_PROFILE, Local
 from slm_ocr.pipeline import models
@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 if sys.platform != "win32":  # pragma: no branch
-    from slm_ocr_mcp._reading_posix import open_reading
+    from slm_ocr_mcp._reader_posix import open_engine_reader
 
 SERVER = Path(__file__).parent / "mcp_local_server.py"
 ARGUMENTS = {"file_path": "document.pdf"}
@@ -105,8 +105,8 @@ def parsed(
     workspace: Path, local: Local, times: int = 1, layout: str = "", **changed: str
 ) -> Called:
     env = local_environment(str(workspace), **changed)
-    opener = partial(open_reading, local, stand_in_layout(layout))
-    return call(env, *[ARGUMENTS] * times, open_session=opener)
+    opener = partial(open_engine_reader, local, stand_in_layout(layout))
+    return call(env, *[ARGUMENTS] * times, open_reader=opener)
 
 
 def test_a_document_is_read_a_page_at_a_time_and_the_engine_is_ended(
@@ -136,8 +136,8 @@ def test_one_engine_reads_for_every_call(
 
     async def run() -> None:
         settings = load_settings(local_environment(str(workspace)))
-        opener = partial(open_reading, local, stand_in_layout(""))
-        async with Client(build_server(settings, open_session=opener)) as client:
+        opener = partial(open_engine_reader, local, stand_in_layout(""))
+        async with Client(build_server(settings, open_reader=opener)) as client:
             for _ in range(2):
                 result = await client.call_tool("parse_document", ARGUMENTS)
                 assert not result.is_error, texts(result)
@@ -152,10 +152,10 @@ def test_one_engine_reads_for_every_call(
 
 def test_elements_are_returned_when_asked_for(workspace: Path, local: Local) -> None:
     env = local_environment(str(workspace))
-    opener = partial(open_reading, local, stand_in_layout(""))
+    opener = partial(open_engine_reader, local, stand_in_layout(""))
 
     [result] = call(
-        env, {**ARGUMENTS, "include_elements": True}, open_session=opener
+        env, {**ARGUMENTS, "include_elements": True}, open_reader=opener
     ).results
 
     elements = json.loads(texts(result)[2])
@@ -173,7 +173,7 @@ def test_what_is_not_set_up_is_answered_with_setup_and_nothing_is_downloaded(
     pid_file: Path,
     missing: str,
 ) -> None:
-    opener = partial(open_reading, local, stand_in_layout(""))
+    opener = partial(open_engine_reader, local, stand_in_layout(""))
     if missing == "engine":
         (local.directory / local.pins.engine.name).unlink()
     elif missing == "weights":
@@ -181,10 +181,10 @@ def test_what_is_not_set_up_is_answered_with_setup_and_nothing_is_downloaded(
     else:
         monkeypatch.setenv("SLM_OCR_MODELS_DIR", str(tmp_path / "no-models"))
         local = replace(local, layout_files=models.LAYOUT_FILES)
-        opener = partial(open_reading, local, None)
+        opener = partial(open_engine_reader, local, None)
 
     [result] = call(
-        local_environment(str(workspace)), ARGUMENTS, open_session=opener
+        local_environment(str(workspace)), ARGUMENTS, open_reader=opener
     ).results
 
     assert result.is_error
@@ -255,7 +255,7 @@ def test_a_pipeline_that_cannot_be_made_leaves_no_engine(
     [result] = call(
         local_environment(str(workspace)),
         ARGUMENTS,
-        open_session=partial(open_reading, local, None),
+        open_reader=partial(open_engine_reader, local, None),
     ).results
 
     assert result.is_error
@@ -274,8 +274,8 @@ def test_an_engine_that_dies_is_reported_and_the_next_call_starts_another(
 
     async def run() -> None:
         settings = load_settings(local_environment(str(workspace)))
-        opener = partial(open_reading, local, stand_in_layout(""))
-        async with Client(build_server(settings, open_session=opener)) as client:
+        opener = partial(open_engine_reader, local, stand_in_layout(""))
+        async with Client(build_server(settings, open_reader=opener)) as client:
             first = await client.call_tool("parse_document", ARGUMENTS)
             assert first.is_error
             assert "The local engine stopped while it read" in texts(first)[0]
@@ -297,8 +297,8 @@ def test_an_idle_engine_is_stopped(
 ) -> None:
     async def run() -> None:
         settings = load_settings(local_environment(str(workspace), IDLE_TIMEOUT="0.1"))
-        opener = partial(open_reading, local, stand_in_layout(""))
-        async with Client(build_server(settings, open_session=opener)) as client:
+        opener = partial(open_engine_reader, local, stand_in_layout(""))
+        async with Client(build_server(settings, open_reader=opener)) as client:
             await client.call_tool("parse_document", ARGUMENTS)
             engine = int(pid_file.read_text())
             with anyio.fail_after(20):
