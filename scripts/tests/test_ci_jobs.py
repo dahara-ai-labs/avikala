@@ -1,6 +1,6 @@
 """When CI's jobs on kind, its MCP and install jobs on macOS, the app's job,
-`contract-api` and `parse-limits` run, what `ci-ok` accepts, and how the Python
-tests are shared out: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
+`contract-api`, `parse-limits` and `packages` run, what `ci-ok` accepts, and how
+the Python tests are shared out: ``scripts/ci_jobs.py`` and how ``ci.yml`` uses it."""
 
 import ast
 import importlib.util
@@ -299,6 +299,51 @@ def test_a_path_that_can_affect_the_install_job_on_macos(path: str) -> None:
 )
 def test_a_path_that_cannot_affect_the_install_job_on_macos(path: str) -> None:
     assert ci_jobs.affecting([path], "install") == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/publish.yml",
+        "scripts/packages.py",
+        "scripts/install_smoke.py",
+        "core/pyproject.toml",
+        "core/README.md",
+        "core/LICENSE",
+        "clients/app/NOTICE",
+        "clients/mcp/README.md",
+        "LICENSE",
+        "NOTICE",
+        "pyproject.toml",
+        "uv.lock",
+    ],
+)
+def test_a_path_that_can_affect_the_packages_job(path: str) -> None:
+    assert ci_jobs.affecting([path], "packages") == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # The check of every file of the packages runs with the Python tests.
+        "core/src/slm_ocr/engine.py",
+        "clients/app/src/slm_ocr_app/web/viewer.js",
+        "docs/publishing.md",
+        "README.md",
+        "services/api/src/lib.rs",
+        "deploy/kubernetes/base/valkey.conf",
+    ],
+)
+def test_a_path_that_cannot_affect_the_packages_job(path: str) -> None:
+    assert ci_jobs.affecting([path], "packages") == []
+
+
+def test_the_publishing_workflow_alone_runs_the_packages_job_alone() -> None:
+    path = ".github/workflows/publish.yml"
+
+    assert [job for job in ci_jobs.LISTS if ci_jobs.affecting([path], job)] == [
+        "packages"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -730,7 +775,7 @@ def _jobs_of(*names: str) -> frozenset[str]:
         ("pull_request", ["clients/app/a.js"], _jobs_of("app")),
         ("pull_request", ["services/api/a.rs"], _jobs_of("kind", "api")),
         # Of the contract, the install reads the example documents alone.
-        ("pull_request", ["contracts/a.json"], EVERY - {"install"}),
+        ("pull_request", ["contracts/a.json"], EVERY - {"install", "packages"}),
         ("pull_request", ["uv.lock"], EVERY),
         ("pull_request", ["new-file"], EVERY),
         # A name that git would quote.
@@ -924,6 +969,7 @@ def test_the_workflow_takes_the_decision_from_the_script() -> None:
         "app": "${{ steps.decide.outputs.app }}",
         "api": "${{ steps.decide.outputs.api }}",
         "limits": "${{ steps.decide.outputs.limits }}",
+        "packages": "${{ steps.decide.outputs.packages }}",
     }
     checkout, decide = job["steps"]
     # The merge commit and its parents, which the decision compares.
@@ -1146,7 +1192,8 @@ def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "output"), [("contract-api", "api"), ("parse-limits", "limits")]
+    ("name", "output"),
+    [("contract-api", "api"), ("parse-limits", "limits"), ("packages", "packages")],
 )
 def test_the_job_waits_for_its_decision(name: str, output: str) -> None:
     job = _jobs()[name]

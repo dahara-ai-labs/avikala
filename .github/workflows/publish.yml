@@ -1,0 +1,196 @@
+# Publishes slm-ocr, slm-ocr-app and slm-ocr-mcp to PyPI. docs/publishing.md
+# says how, and what is set up once.
+#
+# A person starts it by hand on a release tag; no push, pull request or fork
+# does. It builds once, checks every file (scripts/packages.py), installs and runs
+# the wheels on Linux and macOS, and then waits: each package is uploaded from a
+# GitHub environment of its own, which has a required reviewer. The upload is of
+# the files that were tested, held to their SHA-256, with PyPI's Trusted
+# Publishing, so no token is stored, and with attestations.
+#
+# Three environments, because PyPI takes one pending publisher for each
+# repository, workflow and environment. All three wait at once, so one approval
+# covers them. A package that needs another of ours waits until that one is on
+# PyPI before it uploads.
+#
+# Third-party actions are pinned to a commit SHA, with the release tag in a
+# comment. Bump the SHA and the comment together.
+
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'daharalabs/slm-ocr-pipeline' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # the environments
+      contents: read
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to see that the tag is on main
+          persist-credentials: false
+
+      # As release.yml checks it: annotated, on main, and every versioned file
+      # holds its version.
+      - name: Check the tag and the package versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$TAG does not point at a commit on main."; exit 1; }
+          python3 scripts/release_check.py "$TAG"
+
+      # GitHub makes an environment that a run names and that is not there, with
+      # no reviewer, and its upload would not wait.
+      - name: Require that every upload waits for a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for name in slm-ocr slm-ocr-app slm-ocr-mcp; do
+            rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi-$name" --jq '[.protection_rules[].type]') || rules=
+            case $rules in
+              *required_reviewers*) ;;
+              *)
+                echo "::error::The environment pypi-$name has no required reviewer (docs/publishing.md)."
+                exit 1
+                ;;
+            esac
+          done
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Build the packages and check every file in them
+        run: python3 scripts/packages.py build dist
+
+      - name: Name each file by its SHA-256
+        id: hash
+        run: |
+          {
+            echo "sha256<<END"
+            (cd dist && sha256sum -- *.whl *.tar.gz)
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  check:
+    name: check (${{ matrix.os }})
+    needs: build
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+
+      - name: Check, install and run what was built
+        env:
+          ORT_DISABLE_TELEMETRY: "1"
+        run: |
+          python3 scripts/packages.py check dist
+          python3 scripts/packages.py install dist
+
+      # What the upload would refuse: metadata or a readme that PyPI cannot show.
+      - name: Check the metadata as the index reads it
+        run: uv tool run --from twine==7.0.0 twine check --strict dist/*
+
+  publish:
+    name: publish ${{ matrix.project }}
+    needs: [build, check]
+    strategy:
+      # A failed upload does not stop one that is under way.
+      fail-fast: false
+      matrix:
+        # `needs` names the packages of ours that must be on PyPI first.
+        include:
+          - project: slm-ocr
+            needs: ""
+          - project: slm-ocr-app
+            needs: slm-ocr
+          - project: slm-ocr-mcp
+            needs: slm-ocr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: pypi-${{ matrix.project }}
+      url: https://pypi.org/project/${{ matrix.project }}/
+    permissions:
+      id-token: write # PyPI's Trusted Publishing, and the attestations
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+
+      - name: Take this package's files, as they were built
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          PROJECT: ${{ matrix.project }}
+        run: |
+          (cd dist && echo "$SHA256" | sha256sum --check --strict)
+          name=${PROJECT//-/_}
+          mkdir upload
+          cp "dist/$name"-[0-9]*.whl "dist/$name"-[0-9]*.tar.gz upload/
+          ls -l upload
+
+      - name: Wait until the packages this one needs are on PyPI
+        env:
+          NEEDS: ${{ matrix.needs }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          for need in $NEEDS; do
+            found=
+            for _ in $(seq 60); do
+              if curl --silent --fail --output /dev/null "https://pypi.org/pypi/$need/$version/json"; then
+                found=1
+                break
+              fi
+              sleep 15
+            done
+            [ -n "$found" ] || { echo "::error::$need $version is not on PyPI, so this package is not uploaded."; exit 1; }
+          done
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: upload
+          attestations: true

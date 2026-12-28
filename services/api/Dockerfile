@@ -43,6 +43,8 @@ COPY core/pyproject.toml core/
 COPY services/worker/pyproject.toml services/worker/
 COPY targets/modal/pyproject.toml targets/modal/
 RUN uv sync --locked --no-dev --package slm-ocr --no-install-workspace
+# The pipeline's build reads the files its metadata names, too.
+COPY core/README.md core/LICENSE core/NOTICE core/
 COPY core/src core/src
 RUN uv sync --locked --no-dev --package slm-ocr --no-editable
 

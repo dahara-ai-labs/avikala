@@ -248,7 +248,7 @@ def test_a_row_without_its_column_is_no_place() -> None:
 
 
 def test_no_sample_lies_outside_the_app_s_folder() -> None:
-    assert Path(__file__).resolve().parents[1] / "samples" == SAMPLES
+    assert Path(__file__).resolve().parents[1] / "src/slm_ocr_app/samples" == SAMPLES
 
 
 @pytest.mark.parametrize(

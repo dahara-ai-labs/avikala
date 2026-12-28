@@ -6,22 +6,53 @@
 [project]
 name = "slm-ocr-app"
 version = "0.6.0"
-description = "A web app over the pipeline, for documents on this computer."
-license = "Apache-2.0"
+description = "The web app of slm-ocr: a document beside what was read on it, served to your own computer alone."
+readme = "README.md"
+license = "Apache-2.0 AND BSD-3-Clause AND OFL-1.1"
+# Copies of the repository's, which `just licences` renews, as a build takes
+# no file from outside this folder.
+license-files = [
+    "LICENSE",
+    "NOTICE",
+    "src/slm_ocr_app/web/fonts/LICENSE*",
+    "src/slm_ocr_app/web/vendor/*/LICENSE*",
+]
+authors = [{ name = "Sourav Dhar" }]
+keywords = ["ocr", "pdf", "document-parsing", "web-app", "review"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Typing :: Typed",
+]
 requires-python = "==3.12.*"
 dependencies = [
     # The engine's address and whether it answers.
-    "httpx>=0.29.0",
+    "httpx>=0.29.0,<1",
+    # The pictures of the pages.
+    "pillow>=13.0.0,<14",
     # The shapes of the interface between the browser and the server.
-    "pydantic>=2.14.4",
-    "slm-ocr",
+    "pydantic>=2.14.4,<3",
+    # The pipeline, at the version this app is released with.
+    "slm-ocr==0.6.0",
     # The server the browser talks to (C309).
-    "starlette>=1.11.2",
-    "uvicorn>=0.58.0",
+    "starlette>=1.11.2,<2",
+    "uvicorn>=0.58.0,<1",
 ]
-classifiers = [
-  "Private :: Do Not Upload",
-]
+
+[project.urls]
+Homepage = "https://github.com/daharalabs/slm-ocr-pipeline"
+Repository = "https://github.com/daharalabs/slm-ocr-pipeline"
+Documentation = "https://github.com/daharalabs/slm-ocr-pipeline/tree/main/docs"
+Issues = "https://github.com/daharalabs/slm-ocr-pipeline/issues"
+Changelog = "https://github.com/daharalabs/slm-ocr-pipeline/releases"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

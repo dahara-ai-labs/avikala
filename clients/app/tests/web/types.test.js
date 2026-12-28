@@ -17,7 +17,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const SAMPLES = join(APP, "samples");
+const SAMPLES = join(APP, "src/slm_ocr_app/samples");
 const TSC = join(APP, "node_modules/typescript/bin/tsc");
 
 /** @returns {[string, string][]} Each file of the samples and the type it is. */

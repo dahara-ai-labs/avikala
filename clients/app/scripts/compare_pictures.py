@@ -21,7 +21,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from slm_ocr.pipeline.documents import open_document
 
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/slm_ocr_app/samples"
 
 # Each case: a sample, and the part of its first page to look at, as fractions.
 CASES = {

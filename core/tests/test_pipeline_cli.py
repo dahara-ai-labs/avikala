@@ -132,8 +132,8 @@ def test_app_says_how_to_install_the_app_where_it_is_missing(
     assert code == 1
     assert out.out == ""
     assert out.err == (
-        "slm-ocr: the app is not installed. It runs from a checkout of the "
-        "repository: there, run `uv run slm-ocr app`.\n"
+        "slm-ocr: the app is not installed. It is this package's extra `app`; "
+        "from a checkout of the repository, `uv run slm-ocr app` runs it.\n"
     )
 
 

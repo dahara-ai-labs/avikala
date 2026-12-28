@@ -742,7 +742,10 @@ def _states(folder: Path) -> dict[str, tuple[bytes, list[dict[str, Any]], bytes]
         "failed-element": (two, [element(0), element(1, status="failed")], b""),
         "blank-page": (two, [element(0)], b""),
         "turned-page": (
-            (Path(__file__).resolve().parents[1] / "../samples/delivery/document.pdf")
+            (
+                Path(__file__).resolve().parents[1]
+                / "../src/slm_ocr_app/samples/delivery/document.pdf"
+            )
             .resolve()
             .read_bytes(),
             [element(0, bounding_box=[0.08, 0.11, 0.35, 0.16])],

@@ -31,7 +31,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from slm_ocr.pipeline.documents import open_document
 
-SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "src/slm_ocr_app/samples"
 
 type Json = dict[str, Any]
 type Colour = tuple[float, float, float]

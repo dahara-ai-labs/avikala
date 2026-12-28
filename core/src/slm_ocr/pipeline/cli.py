@@ -598,8 +598,8 @@ def _app(arguments: Sequence[str]) -> int:
         if error.name != "slm_ocr_app":
             raise
         _say(
-            "slm-ocr: the app is not installed. It runs from a checkout of the "
-            "repository: there, run `uv run slm-ocr app`."
+            "slm-ocr: the app is not installed. It is this package's extra `app`; "
+            "from a checkout of the repository, `uv run slm-ocr app` runs it."
         )
         return 1
     return app.main(arguments)

@@ -6,22 +6,49 @@
 [project]
 name = "slm-ocr-mcp"
 version = "0.5.0"
-description = "An MCP tool that parses a document in a workspace with a target."
+description = "An MCP tool that parses a document in a workspace folder with a running slm-ocr target."
+readme = "README.md"
 license = "Apache-2.0"
+# Copies of the repository's, which `just licences` renews, as a build takes
+# no file from outside this folder.
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Sourav Dhar" }]
+keywords = ["mcp", "model-context-protocol", "ocr", "pdf", "markdown", "document-parsing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Typing :: Typed",
+]
 requires-python = "==3.12.*"
 dependencies = [
+    # The server's own threads and timeouts, and the protocol's types.
+    "anyio>=4.16.0,<5",
     # The client of the target's HTTP interface.
-    "httpx>=0.29.0",
+    "httpx>=0.29.0,<1",
     # The official Python SDK of the Model Context Protocol, held to the one
     # minor line the tool was built against (C138).
     "mcp>=2.4.1,<2.5",
-]
-classifiers = [
-  "Private :: Do Not Upload",
+    "mcp-types>=2.4.1,<2.5",
 ]
 
 [project.scripts]
 slm-ocr-mcp = "slm_ocr_mcp.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/daharalabs/slm-ocr-pipeline"
+Repository = "https://github.com/daharalabs/slm-ocr-pipeline"
+Documentation = "https://github.com/daharalabs/slm-ocr-pipeline/tree/main/docs"
+Issues = "https://github.com/daharalabs/slm-ocr-pipeline/issues"
+Changelog = "https://github.com/daharalabs/slm-ocr-pipeline/releases"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

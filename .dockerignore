@@ -1,5 +1,5 @@
 # What the two images are built from (services/*/Dockerfile), and nothing else:
-# the manifests, the lock files and the sources.
+# the manifests, the lock files, the sources and the files core's metadata names.
 *
 !Cargo.lock
 !Cargo.toml
@@ -10,6 +10,10 @@
 !clients/mcp/pyproject.toml
 !contract-suite/pyproject.toml
 !core/pyproject.toml
+# What core's metadata names, which its build reads.
+!core/LICENSE
+!core/NOTICE
+!core/README.md
 !core/src
 !services/api/Cargo.toml
 !services/api/src

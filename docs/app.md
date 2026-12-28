@@ -43,7 +43,7 @@ Nothing of either file is copied or kept: the app reads them where they are. A d
 
 If the app is stopped, the page it opened says so, keeps what it shows and how far you had come, and says how to go on: start the app again and open the address it prints, which has a new key.
 
-Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They need no engine and no model. An installed package has none; they are in the checkout.
+Without any files the app lists the **samples**: five documents of our own, with invented names, and what a reader might have read from them written by hand, planted mistakes among it. They come with the package and need no engine and no model.
 
 ## The pictures of the pages
 
