@@ -4,12 +4,15 @@ Excel and CSV files."""
 import csv
 import io
 
+import pytest
+
 from export_support import of_tables
 from slm_ocr.pipeline.export_csv import to_csv
 from slm_ocr.pipeline.export_xlsx import to_xlsx
 from slm_ocr.pipeline.normalisation import normalise
 from slm_ocr.pipeline.otsl import otsl_to_html
 from slm_ocr.pipeline.recognition import RecognitionKind
+from slm_ocr.pipeline.table_grid import read_table
 from slm_ocr.result import ElementType, TextFormat
 from xlsx_reader import read_xlsx
 
@@ -100,3 +103,28 @@ def test_a_raised_or_struck_figure_of_a_converted_table_is_no_number() -> None:
     ]
     said = [str(cell.value) for cell in sheets["Findings"].cells.values()]
     assert any("raised digits" in value for value in said)
+
+
+@pytest.mark.parametrize(
+    ("written", "text"),
+    [
+        ("10<sup>6</sup>", "10^6"),
+        ("<s>850.00</s> 900.00", "~~850.00~~ 900.00"),
+        ("1,200<sup>2</sup>", "1,200^2"),
+    ],
+)
+def test_the_marked_cells_of_the_issue_keep_their_meaning_from_otsl(
+    written: str, text: str
+) -> None:
+    element, _ = normalise(
+        otsl_to_html(f"<fcel>Value<nl><fcel>{written}<nl>"),
+        element_type=ElementType.TABLE,
+        kind=RecognitionKind.TABLE,
+        table_format=TextFormat.HTML,
+    )
+    table = read_table(element, TextFormat.HTML)
+    assert table is not None
+    cell = table.cells[-1]
+
+    assert f"<td>{written}</td>" in element
+    assert (cell.text, cell.figure) == (text, None)
