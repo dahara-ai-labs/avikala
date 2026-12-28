@@ -19,6 +19,7 @@ from slm_ocr.pipeline.table_marks import (
     Part,
     Position,
     figure_of,
+    may_hold_a_mark,
     parts_of,
     unfootnoted,
     written,
@@ -174,7 +175,11 @@ def _one_space(gap: re.Match[str]) -> str:
 def _read(pieces: Sequence[Part]) -> tuple[str, tuple[Part, ...]]:
     """The text of the ``pieces`` of a cell or a caption, and its parts if
     anything in it is marked."""
-    parts = parts_of(pieces)
+    # Most cells hold nothing that could mark them, and are not looked through.
+    marked = any(piece.position or piece.struck for piece in pieces) or (
+        may_hold_a_mark("".join(piece.text for piece in pieces))
+    )
+    parts = parts_of(pieces) if marked else ()
     if not parts:
         joined = "".join(piece.text for piece in pieces).strip(" \t\n\f\r")
         return _SPACE.sub(_one_space, joined), ()
@@ -185,6 +190,7 @@ def _read(pieces: Sequence[Part]) -> tuple[str, tuple[Part, ...]]:
     return written(kept), kept
 
 
+_MARK_NAMES = frozenset({"sup", "sub", "s", "del", "strike"})
 # A mark's tag, as the reduced table and a Markdown table have it.
 _MARK_TAG = re.compile(r"<(/?)(sup|sub|s|del|strike)(?:\s[^<>]*)?>", re.IGNORECASE)
 _STRUCK = frozenset({"s", "del", "strike"})
@@ -208,6 +214,8 @@ class _Marks:
             self._last = name
 
     def piece(self, text: str) -> Part:
+        if not self._open:  # No mark has been opened.
+            return Part(text)
         raised, lowered = self._open["sup"], self._open["sub"]
         position: Position | None = None
         if raised and (not lowered or self._last == "sup"):
@@ -275,7 +283,7 @@ class _Rows(HTMLParser):
         self._pieces: list[Part] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if _MARK_TAG.fullmatch(f"<{tag}>"):
+        if tag in _MARK_NAMES:
             self._marks.tag(tag, closing=False)
             return
         self._line_open = False
@@ -307,7 +315,7 @@ class _Rows(HTMLParser):
             )
 
     def handle_endtag(self, tag: str) -> None:
-        if _MARK_TAG.fullmatch(f"<{tag}>"):
+        if tag in _MARK_NAMES:
             self._marks.tag(tag, closing=True)
             return
         self._line_open = False

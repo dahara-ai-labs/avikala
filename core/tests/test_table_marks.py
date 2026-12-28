@@ -1126,3 +1126,18 @@ def test_a_tag_runs_no_raised_character_into_a_figure_and_loses_nothing() -> Non
 
             assert _letters_and_digits(said) == _letters_and_digits(text), tagged
             assert not re.search("[01]2", said), tagged
+
+
+@pytest.mark.parametrize("text_format", [TextFormat.HTML, TextFormat.MARKDOWN])
+def test_a_cell_with_nothing_to_mark_is_not_looked_through(
+    text_format: TextFormat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Most tables mark nothing, and reading them costs what it did.
+    def looked_through(pieces: object) -> tuple[Part, ...]:
+        raise AssertionError(pieces)
+
+    monkeypatch.setattr("slm_ocr.pipeline.table_grid.parts_of", looked_through)
+
+    read = cell("1,265.30 (net) <br> 12 500 [a] * 5%", text_format)
+
+    assert read.parts == ()
