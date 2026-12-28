@@ -25,7 +25,7 @@ exclude_docs: |
   !/assets/accuracy-cost-*.svg
   /assets/README.md
   /assets/logos/
-  /assets/tapes/
+  /assets/recordings/
   /assets/terminal/
   /assets/tests/
 

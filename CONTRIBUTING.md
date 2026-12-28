@@ -82,7 +82,7 @@ actionlint also checks the shell in workflow `run:` steps with shellcheck, but o
 
 | Recipe | What it does |
 | --- | --- |
-| `just fmt` | Sorts imports and formats Python with ruff, and formats Rust with `cargo fmt`. Besides it, `hooks`, `readme-figures`, `readme-gifs` and `readme-assets` rewrite files in the repository. |
+| `just fmt` | Sorts imports and formats Python with ruff, and formats Rust with `cargo fmt`. Besides it, `hooks`, `readme-figures` and `readme-recordings` rewrite files in the repository. |
 | `just lint` | Runs the ruff linter and checks formatting in both languages, then runs clippy with every warning treated as an error. Fixes nothing. |
 | `just typecheck` | Runs pyright in strict mode over `benchmarks/`, `core/`, `contract-suite/`, `services/worker/`, `scripts/`, `targets/modal/`, `clients/mcp/`, `clients/app/` and `docs/assets/`. Rust is type-checked as part of `lint` and `test`. |
 | `just test` | Runs pytest with a coverage report of the lines and branches not covered, then `cargo test`, through `uv run` so that the API's tests find the checker. |
@@ -132,9 +132,8 @@ actionlint also checks the shell in workflow `run:` steps with shellcheck, but o
 | `just docs-build` | Builds the [docs site](docs/site.md) into `site/`, and fails on a broken link, a page its navigation leaves out, or a built page that loads anything from another host. |
 | `just docs-serve` | Serves the docs site on `127.0.0.1:8000`, rebuilt as its sources change. |
 | `just readme-figures` | Rewrites the README's figures (SVG), and the alt text, counts and status the README repeats from them, from their sources. [`docs/assets/README.md`](docs/assets/README.md) says what each figure is drawn from. |
-| `just readme-gifs` | Records the README's terminal GIFs from their `vhs` tapes and shrinks them. Needs `vhs`, `gifsicle` and Docker. |
-| `just readme-assets` | Both of the above: rebuilds every README asset. |
-| `just readme-check` | Changes nothing; fails if a README figure or its generated text differs from its sources, a vendored logo has changed, a tape has no GIF, or a link in the README, this page or a page of the docs site does not resolve. |
+| `just readme-recordings <bin>` | Records the README's terminals with the release installed in `<bin>`. Needs `vhs` and `gifsicle`. |
+| `just readme-check` | Changes nothing; fails if a README figure or its generated text differs from its sources, a vendored logo has changed, or a link in the README, this page or a page of the docs site does not resolve. |
 
 [Running the contract suite](docs/contract.md) says how to run it against any target, with the headers its perimeter asks for, its options and what each run needs from the target, and how Schemathesis is set up.
 

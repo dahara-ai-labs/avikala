@@ -231,7 +231,7 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         if source.exists():
             (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, tmp_path / name, follow_symlinks=False)
-    for constant in ("ASSETS", "LOGOS", "TAPES", "EXAMPLE", "NAMED"):
+    for constant in ("ASSETS", "LOGOS", "EXAMPLE", "NAMED"):
         inside = getattr(readme_assets, constant).relative_to(root)
         monkeypatch.setattr(readme_assets, constant, tmp_path / inside)
     monkeypatch.setattr(readme_assets, "ROOT", tmp_path)
@@ -730,6 +730,11 @@ def figure_1_lines(sources: readme_assets.Sources) -> dict[str, str]:
     return {element.id: line for element, line in readme_assets.named_lines(sources)}
 
 
+def test_an_alt_text_stands_on_one_line() -> None:
+    # A blank line inside it would end the README's block of HTML.
+    assert "\n" not in readme_assets.alt_attribute("a mark\n\n[and a line]")
+
+
 def test_figure_1_names_a_failed_part(sources: readme_assets.Sources) -> None:
     assert figure_1_lines(sources)["p1-3"] == "<!-- element p1-3 failed -->"
 
@@ -740,7 +745,6 @@ def test_figure_1_names_the_picture(sources: readme_assets.Sources) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="waits #343: passed-over print has a line")
 def test_figure_1_names_the_print_passed_over(
     sources: readme_assets.Sources,
 ) -> None:

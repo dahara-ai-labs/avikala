@@ -286,9 +286,10 @@ def stand_in_local(cache: Path) -> Generator[Local]:
     """A local engine of stand-in files, for every profile the real one reads."""
     with file_server() as served:
         pins = standin_pins(served)
-        [recogniser] = pins.recognisers.values()
+        # A stand-in for every profile, whichever a command takes.
+        every = dict.fromkeys(PINS.recognisers, next(iter(pins.recognisers.values())))
         yield Local(
-            pins=replace(pins, recognisers=dict.fromkeys(PINS.recognisers, recogniser)),
+            pins=replace(pins, recognisers=every | dict(pins.recognisers)),
             cache=cache,
         )
 

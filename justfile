@@ -328,20 +328,13 @@ check-release tag:
 release-notes:
     uv run --locked git-cliff --unreleased --strip all
 
-# Rebuild every README asset: the figures, then the terminal GIFs (needs vhs and Docker)
-readme-assets: readme-figures readme-gifs
-
 # Rebuild the README's figures and generated text from their sources; see docs/assets/README.md
 readme-figures:
     uv run --locked python docs/assets/readme_assets.py
 
-# Record the README's terminal GIFs from their vhs tapes, then shrink them (needs vhs, gifsicle and Docker)
-readme-gifs:
-    vhs docs/assets/tapes/check.tape
-    vhs docs/assets/tapes/simulator.tape
-    vhs docs/assets/tapes/contract.tape
-    vhs docs/assets/tapes/parse.tape
-    gifsicle --batch -O3 --lossy=50 --colors 64 docs/assets/terminal/check.gif docs/assets/terminal/simulator.gif docs/assets/terminal/contract.gif docs/assets/terminal/parse.gif
+# Record the README's terminals with the release installed in `bin` (needs vhs and gifsicle)
+readme-recordings bin:
+    uv run --locked python docs/assets/recordings/terminal.py setup parse mcp --bin "{{bin}}"
 
 # Write the failure set's pages and their answers into a folder
 # (docs/failure-set.md)

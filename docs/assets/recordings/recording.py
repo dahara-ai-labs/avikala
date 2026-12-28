@@ -33,7 +33,13 @@ def product() -> dict[str, str]:
 
 
 # What the recordings write beside the document.
-WRITTEN = ("invoice.json", "invoice.md", "invoice.xlsx", "mcp_client.py")
+WRITTEN = (
+    "invoice.json",
+    "invoice.md",
+    "invoice.xlsx",
+    "check.json",
+    "mcp_client.py",
+)
 
 
 def made_up_home(home: Path) -> Path:

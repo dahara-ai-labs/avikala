@@ -58,7 +58,6 @@ from avikala_bench import charts
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs" / "assets"
 LOGOS = ASSETS / "logos"
-TAPES = ASSETS / "tapes"
 EXAMPLE = ROOT / "contracts" / "examples" / "valid" / "two-stage-pdf.json"
 # The made-up result that figure 1 is drawn from.
 NAMED = ASSETS / "named.json"
@@ -3220,8 +3219,10 @@ BLOCKS: dict[str, Callable[[Sources], str]] = {
 
 
 def alt_attribute(text_: str) -> str:
+    # One line: a blank one would end the README's block of HTML.
     return (
-        text_.replace("&", "&amp;")
+        " ".join(text_.split())
+        .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace('"', "&quot;")
@@ -3291,20 +3292,6 @@ def check_logos() -> list[str]:
             problems.append(
                 f"logos/{slug}.svg differs from the Simple Icons file recorded"
             )
-    return problems
-
-
-def check_tapes() -> list[str]:
-    problems: list[str] = []
-    for tape in sorted(TAPES.glob("*.tape")):
-        outputs = re.findall(
-            r"^Output\s+(\S+)$", tape.read_text(encoding="utf-8"), re.MULTILINE
-        )
-        if not outputs:
-            problems.append(f"tapes/{tape.name} has no Output line")
-        for output_path in outputs:
-            if not (ROOT / output_path).exists():
-                problems.append(f"tapes/{tape.name}: {output_path} is not committed")
     return problems
 
 
@@ -3408,14 +3395,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     problems += [
         f"{path.relative_to(ROOT)} is no longer generated; delete it" for path in stale
     ]
-    problems += check_logos() + check_tapes() + check_links()
+    problems += check_logos() + check_links()
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     if problems:
         return 1
     print(
         f"ok: {figures} figures and the generated text match their sources; logos, "
-        "tapes and links check out"
+        "links check out"
     )
     return 0
 

@@ -1,14 +1,14 @@
 # `parse` of the made-up invoice with every file it can write and what it says of
-# them, the Markdown's first lines up to the picture that was not read, and
-# `check`, which says that the invoice's total does not add up. The command shown
-# cuts the table after its first row and wraps at words. Rendered and run by
-# terminal.py, which puts in the names.
+# them, the first lines of the Markdown, with the picture that was not read, and
+# `check`, which says that the invoice's total does not add up. Long lines of the
+# Markdown are cut at the edge, and the terminal is wide enough that no figure is
+# broken. Rendered and run by terminal.py, which puts in the names.
 
 Output parse.gif
 
 Set Shell "bash"
 Set FontSize 15
-Set Width 1100
+Set Width 1180
 Set Padding 22
 Set Theme "GitHub Dark"
 Set WindowBar Colorful
@@ -16,7 +16,7 @@ Set BorderRadius 10
 Set Framerate 10
 Set TypingSpeed 32ms
 Set PlaybackSpeed @speed@
-Set Height 520
+Set Height 640
 
 Hide
 Type `@prepare@`
@@ -29,10 +29,10 @@ Sleep 600ms
 Enter
 Wait+Line@900s /^\$\s*$/
 Sleep 1s
-Type "grep . invoice.md | sed 's|</tr>.*|</tr> ...|; /content not read/q' | fold -s -w 100"
+Type "cut -c1-95 invoice.md | head -20"
 Enter
 Sleep 4s
-Type "@command@ check invoice.json > /dev/null"
+Type "@command@ check invoice.json --output check.json"
 Enter
 Wait+Line@60s /^\$\s*$/
 Sleep 3s

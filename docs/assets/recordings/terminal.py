@@ -133,8 +133,9 @@ def _dry_setup(shims: Path, home: Path) -> Generator[Dry]:
 
     with file_server() as served:
         pins = standin_pins(served)
-        [recogniser] = pins.recognisers.values()
-        every = dict.fromkeys(PINS.recognisers, recogniser)
+        # A stand-in for every profile, whichever the command takes.
+        every = dict.fromkeys(PINS.recognisers, next(iter(pins.recognisers.values())))
+        every |= pins.recognisers
         local = Local(
             pins=replace(pins, recognisers=every),
             cache=home / ".cache" / "stand-in",
