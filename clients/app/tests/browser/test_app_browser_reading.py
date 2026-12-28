@@ -836,8 +836,10 @@ def test_a_page_that_was_not_read_is_marked_in_the_strip_and_focus_is_kept(
         drop(page, ("two.pdf", scripted(steps, text_pages(2))))
         first = page.locator('.page[data-page="1"] .part').first
         expect(first).to_contain_text("Part 1 of page 1.")
-        # With a part chosen the reading is stopped from the masthead.
-        first.click()
+        # By the keyboard alone. With a part chosen the reading is stopped from the
+        # masthead.
+        first.focus()
+        page.keyboard.press("Enter")
         stop = page.locator("header.masthead").get_by_role("button", name="Stop")
         stop.focus()
 
