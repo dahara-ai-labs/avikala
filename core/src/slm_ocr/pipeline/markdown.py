@@ -165,7 +165,9 @@ def write_markdown(elements: Iterable[Element]) -> Written:
     blocks: list[str] = []
     lookalikes = 0
     for element in sorted(elements, key=lambda element: element.reading_order):
-        if element.layout_label in _FURNITURE_PICTURE_LABELS:
+        if element.layout_label in _FURNITURE_PICTURE_LABELS and is_furniture(
+            element.type, element.layout_label
+        ):
             block = _furniture_picture(element)
         elif is_furniture(element.type, element.layout_label):
             continue
