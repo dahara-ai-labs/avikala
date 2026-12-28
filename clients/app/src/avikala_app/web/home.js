@@ -209,6 +209,7 @@ export function openHome({ container, key, send, give, given }) {
     render(
       html`<div class="home">
         <header class="masthead">
+          <span class="logo" role="img" aria-label="Avikala"></span>
           <p class="engine" role="status">
             ${status ? html`${icon(status.sign)}<span>${status.words}</span>` : nothing}
           </p>

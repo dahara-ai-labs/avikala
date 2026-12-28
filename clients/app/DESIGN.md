@@ -29,6 +29,8 @@ The greys have no tint and the paper is white, so that a page keeps its own colo
 - A document with marks of several kinds has a neutral sign for their count.
 - On the page's picture the colours are those of the light theme in both themes, as a page is never dark.
 
+The app's name stands in the masthead of the start page, in both scripts and in the colours of the logo: ink and gold on white, ivory and gold on dark. The colours are the logo's alone. Beside a document they would read as a mark, since yellow is for what is doubtful, so the logo does not stand there. The files are copies of those in `docs/assets/logo/`, and a test holds them the same.
+
 ## Type
 
 | Face | For | Never for |

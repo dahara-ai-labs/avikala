@@ -179,6 +179,15 @@ svg.icon {
   padding: 0 16px 0 clamp(16px, 4vw, 56px);
   border-bottom: 2px solid var(--ink);
 
+  /* The names in colour, here alone: beside a document a colour is a mark. */
+  .logo {
+    flex: none;
+    width: 230px;
+    margin-right: 22px;
+    aspect-ratio: 1695.46 / 206;
+    background: var(--logo) center / contain no-repeat;
+  }
+
   /* A row of its own height, also with no words in it. */
   .rest {
     display: flex;
@@ -380,7 +389,16 @@ svg.icon {
     min-height: 56px;
     padding-inline: 16px 8px;
 
+    .logo {
+      width: 180px;
+      margin-right: auto;
+    }
+
+    /* Under the names, where it has the whole width. */
     .engine {
+      flex-basis: 100%;
+      order: 8;
+      padding-bottom: 12px;
       font-size: var(--text-s);
     }
   }

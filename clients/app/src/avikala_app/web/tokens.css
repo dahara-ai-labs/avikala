@@ -115,6 +115,7 @@
 
 :root {
   color-scheme: light;
+  --logo: url("logo/logo-on-white.svg");
 
   --ground: #dcdcdc;
   --panel: #ffffff;
@@ -177,6 +178,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --logo: url("logo/logo-on-midnight.svg");
     --ground: #0e0e0e;
     --panel: #1b1b1b;
     --raised: #262626;
@@ -203,6 +205,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --logo: url("logo/logo-on-midnight.svg");
   --ground: #0e0e0e;
   --panel: #1b1b1b;
   --raised: #262626;

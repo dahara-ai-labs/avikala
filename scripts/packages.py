@@ -103,6 +103,8 @@ DATA = {
             "web/formula/rules.js",
             "web/home.js",
             "web/index.html",
+            "web/logo/logo-on-midnight.svg",
+            "web/logo/logo-on-white.svg",
             "web/marks/desk.js",
             "web/marks/keys.js",
             "web/marks/marks.css",

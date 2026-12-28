@@ -227,6 +227,35 @@ def test_the_page_goes_on_when_an_engine_has_loaded(open_tab: Open) -> None:
             expect(heading).to_have_accessible_name("Drop a document here.")
 
 
+def test_the_start_page_names_the_app_in_the_colours_of_the_theme(
+    open_tab: Open,
+) -> None:
+    tab = open_tab(color_scheme="dark")
+    with listening(200) as engine, running(EngineAddress(engine.url)) as app:
+        _open(tab, app)
+        page = tab.page
+        logo = page.get_by_role("img", name="Avikala")
+        expect(logo).to_be_visible()
+        ground = "node => getComputedStyle(node).backgroundImage"
+        origin = f"{app.origin}/logo"
+        assert logo.evaluate(ground) == f'url("{origin}/logo-on-midnight.svg")'
+
+        page.get_by_role("button", name="Light").click()
+        assert logo.evaluate(ground) == f'url("{origin}/logo-on-white.svg")'
+
+        # Whatever the width, it is whole and beside the switch.
+        page.set_viewport_size({"width": 320, "height": 640})
+        box = logo.bounding_box()
+        switch = page.get_by_role("button", name="Dark").bounding_box()
+        assert box
+        assert switch
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= switch["x"]
+        assert switch["x"] + switch["width"] <= 320
+    assert ("GET", "/logo/logo-on-white.svg", 200) in app.answered
+    assert tab.errors == []
+
+
 def test_the_theme_follows_the_system_until_it_is_switched(
     open_tab: Open, browser_name: str
 ) -> None:
