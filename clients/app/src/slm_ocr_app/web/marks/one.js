@@ -44,12 +44,15 @@ const AROUND = 3;
  */
 
 /** @param {Desk} desk @param {Finding} finding @param {boolean} same Whether the
- * one before it is of the same page. */
-function entry(desk, finding, same) {
+ * one before it is of the same page. @param {number} at In the list. */
+function entry(desk, finding, same, at) {
   const kind = kindOf(finding);
   const now = desk.current?.id === finding.id;
+  const key = `c:${finding.id}`;
+  if (!now && !desk.drawn(key, at))
+    return html`<li class="undrawn" data-key=${key}></li>`;
   const name = what(finding, desk.read(finding.page));
-  return html`<li><button type="button" class=${now ? "field" : ""}
+  return html`<li data-key=${key}><button type="button" class=${now ? "field" : ""}
     aria-current=${now ? "step" : nothing} data-kind=${now ? kind : nothing}
     @click=${() => desk.go(finding)}>
     <span class="folio"><span class="away">Page </span><span
@@ -75,7 +78,7 @@ function contents(desk, list) {
   return html`<nav class="contents" data-digits=${digits} aria-label="Places to look at">
     ${start ? jump(list[start - 1], `${number(start)} places before`) : nothing}
     <ol>${shown.map((finding, at) =>
-      entry(desk, finding, at > 0 && shown[at - 1].page === finding.page),
+      entry(desk, finding, at > 0 && shown[at - 1].page === finding.page, at),
     )}</ol>
     ${after > 0 ? jump(list[start + LISTED], `${number(after)} places after`) : nothing}
     ${

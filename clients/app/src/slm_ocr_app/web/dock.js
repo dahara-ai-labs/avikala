@@ -223,6 +223,9 @@ function saidOf({ desk, marksHere }, { element, cell }) {
   }
   if (element.type === "figure") return sentence(element);
   if (element.blocks.length === 0) return "Nothing was read here.";
+  // Of a document that is still being read, or was stopped, more may come.
+  if (desk.document.state !== "finished")
+    return "Not marked. The document has not been read to its end.";
   return unchecked(desk.document.checks).length
     ? "Not marked. Not everything was checked."
     : "No problem found here.";

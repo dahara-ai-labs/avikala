@@ -62,6 +62,7 @@ def recording(
     pages: Sequence[tuple[list[dict[str, Any]], list[dict[str, Any]]]],
     checks: Sequence[dict[str, Any]] = (),
     size: tuple[int, int] = (595, 842),
+    state: str = "finished",
 ) -> Path:
     """A folder of samples that holds one recording, ``written``, whose pages hold
     these elements and findings."""
@@ -73,7 +74,7 @@ def recording(
         "name": "written.pdf",
         "source": "recording",
         "made_up": True,
-        "state": "finished",
+        "state": state,
         "revision": 1,
         "changed": list(range(1, len(pages) + 1)),
         "pages": [

@@ -772,20 +772,36 @@ def test_thousands_of_marks_stay_quick_and_say_what_is_not_listed(
         assert median(times) <= _SOON * 2.5
         page.keyboard.press("o")
         panel = page.get_by_role("region", name="What was found")
-        expect(panel.locator(".listed .found-item")).to_have_count(100)
+        expect(panel.locator(".listed li")).to_have_count(100)
         expect(panel).to_contain_text("1 to 100 of 3,000.")
         # The budget of the page's nodes, of every kind (C321).
         assert page.evaluate(NODES) <= 8000
         # The next ones take the place of these.
         panel.get_by_role("button", name="Show the next 100").click()
         expect(panel).to_contain_text("101 to 200 of 3,000.")
-        expect(panel.locator(".listed .found-item")).to_have_count(100)
+        expect(panel.locator(".listed li")).to_have_count(100)
         assert page.evaluate(NODES) <= 8000
         page.keyboard.press("Escape")
         page.keyboard.press("v")
         expect(page.locator(".contents li")).to_have_count(100)
         expect(page.locator(".contents")).to_contain_text("2,900 places before")
         assert page.evaluate(NODES) <= 8000
+        # One at a time, the list of what was found opens beside its contents: both
+        # draw what is near their sight, and no more.
+        page.locator(".masthead .status").click()
+        for width, height in [(1440, 900), (390, 844)]:
+            page.set_viewport_size({"width": width, "height": height})
+            for name, listed in [
+                (".found-panel", ".listed li"),
+                (".contents", "li"),
+            ]:
+                pane = page.locator(name)
+                if not pane.is_visible():
+                    continue
+                last = pane.locator(listed).last
+                last.scroll_into_view_if_needed()
+                expect(last.get_by_role("button")).to_be_visible()
+                assert page.evaluate(NODES) <= 8000, (width, name)
     _clean(tab)
 
 

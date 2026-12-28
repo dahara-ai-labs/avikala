@@ -226,12 +226,13 @@ def test_more_of_what_could_not_be_judged_is_shown_when_asked(
         panel = page.get_by_role("region", name="What was found")
         unjudged = panel.locator(".unjudged")
         judged = panel.locator(".listed .found-item")
-        expect(unjudged.locator(".found-item")).to_have_count(20)
+        expect(unjudged.locator("li")).to_have_count(20)
         expect(unjudged).to_contain_text("The reason of f300.")
         first = judged.first.inner_text()
         unjudged.get_by_role("button", name="Show the next 10").click()
+        expect(unjudged.locator("li")).to_have_count(10)
+        unjudged.locator("li").last.scroll_into_view_if_needed()
         expect(unjudged).to_contain_text("The reason of f329.")
-        expect(unjudged.locator(".found-item")).to_have_count(10)
         assert judged.first.inner_text() == first
         unjudged.get_by_role("button", name="Show the 20 before").click()
         expect(unjudged).to_contain_text("The reason of f300.")
@@ -540,4 +541,123 @@ def test_on_a_phone_both_halves_of_a_wide_table_show_the_marked_row(
             && crops[0].width > halves[0].getBoundingClientRect().width * 1.5;
         }""",
         )
+    _clean(tab)
+
+
+# Whether what has the focus is an entry of the list, in sight, that holds ``words``.
+_AT = """(words) => {
+  const held = document.activeElement;
+  const panel = document.querySelector(".found-panel").getBoundingClientRect();
+  const box = held.getBoundingClientRect();
+  return held.classList.contains("found-item") && held.textContent.includes(words)
+    && box.top >= panel.top - 1 && box.bottom <= panel.bottom + 1;
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_next_places_of_the_list_are_read_from_their_start(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    height = 900 if width == 1440 else 844
+    tab = open_tab(width=width, height=height)
+    with running(samples=_many(tmp_path, 240, 0)) as app:
+        page = _open(tab, app)
+        expect(page.locator(".part").first).to_be_attached()
+        page.locator(".masthead .status").click()
+        panel = page.get_by_role("region", name="What was found")
+        expect(panel.locator(".listed li")).to_have_count(100)
+        for name, first in [
+            ("Show the next 100", "of f100."),
+            ("Show the next 40", "of f200."),
+            ("Show the 100 before", "of f100."),
+            ("Show the 100 before", "of f0."),
+        ]:
+            panel.evaluate("(node) => { node.scrollTop = node.scrollHeight }")
+            panel.get_by_role("button", name=name).click()
+            _until(page, _AT, first)
+    _clean(tab)
+
+
+def test_choosing_a_part_is_written_into_the_address(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(samples=_many(tmp_path, 5, 0)) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 5")
+        # The mark stepped to is written before the part is chosen.
+        page.wait_for_url("**&at=1.1")
+        page.locator(".part[data-at='3']").click()
+        expect(page.locator(".dock .walk .at")).to_have_text("4 of 5")
+        page.wait_for_url("**&at=1.4")
+        page.reload()
+        expect(page.locator(".dock .walk .at")).to_have_text("4 of 5")
+    _clean(tab)
+
+
+# Whether the entry at hand is in sight in the list of contents.
+_LISTED_IN_SIGHT = """() => {
+  const list = document.querySelector(".contents")?.getBoundingClientRect();
+  const entry = document.querySelector(".contents [aria-current='step']")
+    ?.getBoundingClientRect();
+  return Boolean(list && entry && entry.top >= list.top - 1
+    && entry.bottom <= list.bottom + 1);
+}"""
+
+
+def test_the_entry_at_hand_is_in_sight_after_switching_views_and_loading_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(samples=_many(tmp_path, 80, 0)) as app:
+        page = _open(tab, app, "&view=one&at=2.20")
+        walk = page.locator(".stage .walk .at")
+        expect(walk).to_have_text("40 of 80")
+        _until(page, _LISTED_IN_SIGHT)
+        page.keyboard.press("v")
+        expect(page.locator(".dock .walk .at")).to_have_text("40 of 80")
+        page.keyboard.press("v")
+        expect(walk).to_have_text("40 of 80")
+        _until(page, _LISTED_IN_SIGHT)
+        page.reload()
+        expect(walk).to_have_text("40 of 80")
+        expect(page.locator(".contents li")).to_have_count(80)
+        _until(page, _LISTED_IN_SIGHT)
+    _clean(tab)
+
+
+@pytest.mark.parametrize("state", ["reading", "stopped"])
+def test_a_part_of_a_document_not_read_to_its_end_is_not_said_to_be_without_a_problem(
+    open_tab: Open, tmp_path: Path, state: str
+) -> None:
+    samples = recording(tmp_path, [([paragraph("p1-0", 0)], [])], state=state)
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.click()
+        expect(page.locator(".dock h2")).to_have_text("Paragraph")
+        expect(page.locator(".dock")).to_contain_text(
+            "The document has not been read to its end."
+        )
+        assert "No problem found" not in page.locator("body").inner_text()
+    _clean(tab)
+
+
+@pytest.mark.parametrize(("key", "row"), [("ArrowUp", "2"), ("ArrowDown", "4")])
+def test_up_and_down_lead_out_of_the_cell_after_a_covered_row(
+    open_tab: Open, tmp_path: Path, key: str, row: str
+) -> None:
+    element, marked, _, _ = _SHAPES["a row that spans cover"]
+    place = {"element": "p1-0", "block": 1, "rows": [marked]}
+    samples = recording(tmp_path, [([element], [finding("f0", "doubtful", **place)])])
+    tab = open_tab()
+    with running(samples=samples) as app:
+        page = _open(tab, app)
+        page.locator(".part").first.wait_for()
+        page.keyboard.press("j")
+        _until(page, f"() => {_FOCUSED_ROW} === '{marked}'")
+        page.keyboard.press(key)
+        _until(page, f"() => {_FOCUSED_ROW} === '{row}'")
     _clean(tab)

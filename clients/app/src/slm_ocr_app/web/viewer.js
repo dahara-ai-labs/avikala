@@ -24,6 +24,7 @@ import {
 } from "./marks/model.js";
 import { arrangeOne, oneView } from "./marks/one.js";
 import "./marks/masthead.js";
+import { nearList } from "./marks/near.js";
 import "./marks/overview.js";
 import { where } from "./marks/where.js";
 import { boxes, pins, placePins } from "./page/boxes.js";
@@ -148,6 +149,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let letters = lettersOn();
   let unjudged = false;
   let listing = false;
+  // Which entries of the long lists are drawn.
+  const lists = nearList();
   // Where the parts of the list that are drawn start.
   let listed = { judged: 0, unjudged: 0 };
   /** @type {FindingKind | null} */
@@ -353,6 +356,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         listed = { ...listed, [which]: from };
         refresh();
       },
+      drawn: lists.drawn,
+      look: () => draw(),
       showKeys: () => {
         const dialog = /** @type {HTMLDialogElement} */ (one("dialog.keys"));
         if (!dialog.open) dialog.showModal();
@@ -375,9 +380,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let addressing;
 
+  /** The mark that the address was last written for. */
+  let addressed = "";
+
   /** Write the mark at hand into the address, so that loading the page again stays
    * with it. Not at every step: a browser allows only so many writes. */
-  function noteAddress() {
+  function keepAddress() {
+    if ((current?.id ?? "") === addressed) return;
+    addressed = current?.id ?? "";
     clearTimeout(addressing);
     addressing = setTimeout(() => {
       if (!leaving.signal.aborted) history.replaceState(history.state, "", href(view));
@@ -457,6 +467,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
     render(desk(shown), container);
     drawOne();
+    // The long lists draw what is near their sight: once drawn, they are looked at.
+    if (lists.look(container)) {
+      render(desk(shown), container);
+      drawOne();
+    }
+    keepAddress();
   }
 
   /** Everything that says something of the marks, drawn anew. */
@@ -618,16 +634,23 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     markScrollers(root);
   }
 
-  // The place that the list of "One at a time" was last scrolled to.
-  let listedFor = "";
+  // What the list of "One at a time" was last scrolled for: the list itself, the
+  // place, and where it stands among the entries, which pages that arrive change.
+  /** @type {{ list: Element | null, place: string }} */
+  let listedFor = { list: null, place: "" };
 
-  /** Bring the place at hand into sight in the list, once each time it changes.
-   * @param {HTMLElement} root */
+  /** Bring the place at hand into sight in the list, once each time it or the list
+   * is new. @param {HTMLElement} root */
   function showListed(root) {
     const list = root.querySelector(".contents");
     const entry = list?.querySelector('[aria-current="step"]');
-    if (!list || !entry || listedFor === current?.id) return;
-    listedFor = current?.id ?? "";
+    if (!list || !entry) return;
+    const at = [...list.querySelectorAll("li")].indexOf(
+      /** @type {HTMLLIElement} */ (entry.parentElement),
+    );
+    const place = `${current?.id} ${at}`;
+    if (listedFor.list === list && listedFor.place === place) return;
+    listedFor = { list, place };
     const [box, over] = [entry.getBoundingClientRect(), list.getBoundingClientRect()];
     if (box.top < over.top) list.scrollTop -= over.top - box.top;
     else if (box.bottom > over.bottom) list.scrollTop += box.bottom - over.bottom;
@@ -794,6 +817,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
     document.addEventListener("focusin", uncover, listen);
+    container.addEventListener("scroll", listScrolled, {
+      ...listen,
+      capture: true,
+      passive: true,
+    });
     darkSystem.addEventListener("change", draw, listen);
     drawDock();
     markShown();
@@ -1354,7 +1382,6 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const target = targetOf(finding, read, LIMITS);
     const cell = cellOf(target, read);
     current = finding;
-    noteAddress();
     whole = false;
     listing = false;
     chosen =
@@ -1426,6 +1453,20 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return stepFrom(1, 1);
   }
 
+  let scrolled = false;
+
+  /** A long list was scrolled: what has come into sight is drawn.
+   * @param {Event} event */
+  function listScrolled(event) {
+    const pane = /** @type {Element} */ (event.target);
+    if (scrolled || !pane.matches?.(".contents, .found-panel")) return;
+    scrolled = true;
+    requestAnimationFrame(() => {
+      scrolled = false;
+      if (!leaving.signal.aborted && lists.look(container)) draw();
+    });
+  }
+
   /** The list is put away once the focus goes to something that it covers: the
    * focus is never under it. @param {FocusEvent} event */
   function uncover(event) {
@@ -1460,7 +1501,6 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const left = chosen?.page ?? current?.page;
     chosen = null;
     current = null;
-    noteAddress();
     if (left) settle(frames[left - 1]);
     redraw();
     draw();

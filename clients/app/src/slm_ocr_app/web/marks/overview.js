@@ -66,12 +66,16 @@ export function notChecked(checks) {
   </div>`;
 }
 
-/** A place in the list. @param {Desk} desk @param {Finding} finding */
-function item(desk, finding) {
+/** A place in the list. @param {Desk} desk @param {Finding} finding
+ * @param {number} at In its list. */
+function item(desk, finding, at) {
+  const key = `p:${finding.id}`;
+  const current = desk.current?.id === finding.id;
+  if (!current && !desk.drawn(key, at))
+    return html`<li class="undrawn" data-key=${key}></li>`;
   const kind = kindOf(finding);
   const name = what(finding, desk.read(finding.page));
-  const current = desk.current?.id === finding.id;
-  return html`<li><button class="found-item" type="button"
+  return html`<li data-key=${key}><button class="found-item" type="button"
     aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
     ${sign(kind)}<span><strong>${WORDS[kind]}</strong>
       <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
@@ -88,9 +92,10 @@ function byPage(desk, shown) {
     if (of) of.push(one);
     else pages.set(one.page, [one]);
   }
+  let at = 0;
   return [...pages].map(
     ([number, of]) => html`<section><h3>Page ${number}</h3>
-      <ul>${of.map((finding) => item(desk, finding))}</ul></section>`,
+      <ul>${of.map((finding) => item(desk, finding, at++))}</ul></section>`,
   );
 }
 
@@ -107,11 +112,18 @@ function part(desk, which, list, size) {
   const from = desk.listed[which] < list.length ? desk.listed[which] : 0;
   const shown = list.slice(from, from + size);
   const after = list.length - from - shown.length;
+  // One goes on where one was: at the start of the new part, with the focus there.
   const button = (/** @type {string} */ words, /** @type {number} */ to) =>
     html`<button class="button" type="button" @click=${(/** @type {Event} */ event) => {
-      const panel = /** @type {Element} */ (event.target).closest("section");
+      const panel = /** @type {Element} */ (event.target).closest(".found-panel");
       desk.show(which, to);
-      panel?.scrollIntoView({ block: "start" });
+      const list = which === "judged" ? ".listed" : ".unjudged";
+      const first = panel?.querySelector(`${list} li`);
+      (which === "judged" ? first?.closest("section") : first)?.scrollIntoView({
+        block: "start",
+      });
+      desk.look();
+      first?.querySelector("button")?.focus({ preventScroll: true });
     }}>${words}</button>`;
   const ways =
     list.length > size
@@ -198,7 +210,7 @@ function panel(desk) {
                 /** @type {HTMLInputElement} */ (event.currentTarget).checked,
               )} />
             Step through these too</label>
-          <ul>${unjudgedPart.shown.map((finding) => item(desk, finding))}</ul>
+          <ul>${unjudgedPart.shown.map((finding, at) => item(desk, finding, at))}</ul>
           ${unjudgedPart.ways}</section>`
         : nothing
     }
