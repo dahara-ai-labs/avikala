@@ -1,17 +1,17 @@
 """Which of CI's jobs a change has to run, and whether the run passed.
 
-    python3 scripts/ci_jobs.py decide   writes `kind`, `mcp`, `app`, `api` and `limits`
+    python3 scripts/ci_jobs.py decide   writes a line for each decision
     python3 scripts/ci_jobs.py gate     fails unless every job ended as it should
 
 ``decide`` is the ``changes`` job of ``ci.yml``. It says, with ``true`` or
 ``false``, whether the jobs on kind (``kind``), the MCP tool's job on macOS
-(``mcp``), the app's job in a browser (``app``), ``contract-api`` (``api``) and
-``parse-limits`` (``limits``) have anything to test. On ``main``, by hand, on
-anything but a pull request and on a pull request into another branch than
-``main`` (``BASE``) they do. On a pull request into ``main`` each does unless
-every path it changes is known to be unrelated to it, so a path its lists do not
-name runs it, as does a comparison that fails. A path of ``EVERY_JOB`` runs them
-all.
+(``mcp``), the job that installs ``slm-ocr`` on macOS (``install``), the app's
+job in a browser (``app``), ``contract-api`` (``api``) and ``parse-limits``
+(``limits``) have anything to test. On ``main``, by hand, on anything but a pull
+request and on a pull request into another branch than ``main`` (``BASE``) they
+do. On a pull request into ``main`` each does unless every path it changes is
+known to be unrelated to it, so a path its lists do not name runs it, as does a
+comparison that fails. A path of ``EVERY_JOB`` runs them all.
 
 ``gate`` is ``ci-ok``: it reads ``NEEDS``, the workflow's ``toJSON(needs)``, and
 passes if every job succeeded. ``SKIPPABLE`` holds ``job=output`` pairs: such a
@@ -126,6 +126,7 @@ EVERY_JOB = (
     "core/tests/pipeline_support.py",
     "core/tests/simulator_support.py",
     "core/tests/valkey_support.py",
+    "core/tests/local_engine_support.py",
     "benchmarks/tests/hub_support.py",
     "clients/mcp/tests/mcp_calls.py",
 )
@@ -187,6 +188,46 @@ MCP_UNRELATED = (
     "docker-bake.hcl",
     ".dockerignore",
     "deploy/",
+)
+
+# What the job that installs `slm-ocr` on macOS reads or runs: `uv tool install`
+# of core/ from the commit, then scripts/install_smoke.py.
+INSTALL_DEPENDENCIES = (
+    # The job itself, and this decision.
+    ".github/workflows/ci.yml",
+    "scripts/ci_jobs.py",
+    # The package, and the stand-in engine of its tests, which the script uses.
+    "core/",
+    "scripts/install_smoke.py",
+    "contracts/examples/documents/",
+    # uv reads the workspace to build a package of it: each member's manifest.
+    "pyproject.toml",
+    "benchmarks/pyproject.toml",
+    "clients/app/pyproject.toml",
+    "clients/mcp/pyproject.toml",
+    "contract-suite/pyproject.toml",
+    "services/worker/pyproject.toml",
+    "targets/modal/pyproject.toml",
+)
+
+# What that job cannot depend on. A path in neither list runs it.
+INSTALL_UNRELATED = (
+    *_DOCUMENTS,
+    *_OTHER_SETTINGS,
+    "benchmarks/",
+    "clients/",
+    "contract-suite/",
+    "contracts/",
+    "services/",
+    "targets/",
+    "scripts/",
+    "deploy/",
+    "docker-bake.hcl",
+    ".dockerignore",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    "justfile",
+    ".python-version",
 )
 
 # What the app's job reads or runs: `uv sync --locked`, `just check-app` and
@@ -317,6 +358,7 @@ LIMITS_UNRELATED = (
 LISTS = {
     "kind": (KIND_DEPENDENCIES, KIND_UNRELATED),
     "mcp": (MCP_DEPENDENCIES, MCP_UNRELATED),
+    "install": (INSTALL_DEPENDENCIES, INSTALL_UNRELATED),
     "app": (APP_DEPENDENCIES, APP_UNRELATED),
     "api": (API_DEPENDENCIES, API_UNRELATED),
     "limits": (LIMITS_DEPENDENCIES, LIMITS_UNRELATED),
