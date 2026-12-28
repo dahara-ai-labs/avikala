@@ -683,8 +683,10 @@ class Library:
         document.try_again = math.inf
         try:
             checked = await self._checked(document)
-        except NotKeptError as error:
-            self.say(f"slm-ocr app: not checked: {error}")
+        except Exception as error:
+            # A full disk, say. Only what the app itself wrote is quoted.
+            why = error if isinstance(error, NotKeptError) else type(error).__name__
+            self.say(f"slm-ocr app: not checked: {why}")
             document.try_again = time.monotonic() + _TRY_AGAIN
             return None
         if checked is not None and document.marking is task:
@@ -772,12 +774,12 @@ class Library:
         # Of one deleted while it was checked, or held by another, nothing is
         # written, and nothing of a result that is not kept.
         path = self.keep.path(document.key, checked.result, _RESULT)
-        if document.elsewhere or not path.is_file():
-            return
         try:
+            if document.elsewhere or not path.is_file():
+                return
             data = checked.unkept.encode()
             self.keep.write(document.key, checked.result, _MARKS, data)
-        except NotKeptError as error:
+        except (NotKeptError, OSError) as error:
             self.say(f"slm-ocr app: what the checks found is not kept: {error}")
             checked.again = time.monotonic() + _TRY_AGAIN
         else:

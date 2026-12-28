@@ -29,6 +29,7 @@ from library_support import (
 )
 from slm_ocr_app import content, findings
 from slm_ocr_app.engine import EngineAddress
+from slm_ocr_app.keep import NotKeptError
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
@@ -37,6 +38,7 @@ pytestmark = pytest.mark.usefixtures("layout_weights")
 _IN_TURN = {"--concurrency": "1"}
 # What makes a page from a result, as the library uses it.
 _PAGE_OF = "slm_ocr_app.sources.library.page_of"
+_WRITE = "slm_ocr_app.keep.Keep.write"
 # A reading process that does what a document asks, step by step.
 _COMMAND = (sys.executable, STANDIN_READING)
 
@@ -451,3 +453,43 @@ def test_a_document_deleted_on_its_way_to_be_checked_is_answered(
 
     assert answers in ([200], [404])
     assert left == []
+
+
+def _not_kept(*_: object) -> None:
+    raise NotKeptError("The disk is full.")
+
+
+def test_checks_that_fail_in_any_way_leave_the_list_and_the_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "kept"
+    asked = scripted(
+        [
+            {"open": True},
+            {"lay": 1, "parts": 2},
+            {"read": 1, "part": 1, "failed": True},
+            {"gate": str(tmp_path / "never")},
+        ]
+    )
+    with (
+        standin_engine() as engine,
+        running(_engine(engine), command=_COMMAND, folder=folder) as app,
+    ):
+        id_ = taken(app, asked)
+        until(app, id_, lambda found: found["findings"]["failed"] == 1)
+
+        # A full disk: what was read cannot be kept, nor held to be checked.
+        def full(*_: object, **__: object) -> Any:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(_WRITE, _not_kept)
+        monkeypatch.setattr("tempfile.NamedTemporaryFile", full)
+        post(app, f"/api/documents/{id_}/stop")
+        found = document(app, id_)
+        [entry] = listed(app)
+        shown = app.call(f"/api/documents/{id_}/pages/1").status
+
+    assert shown == 200
+    assert found["state"] == entry["state"] == "stopped"
+    assert {one["state"] for one in found["checks"]} == {"could_not_run"}
+    assert entry["checks"] == found["checks"]
