@@ -758,6 +758,18 @@ clients/app/src/slm_ocr_app/web/vendor/lit-html/:
 
 ---
 
+Temml 0.14.1, by Ron Kok, MIT License, in the app: the file dist/temml.mjs of the
+npm package temml, byte for byte, with its licence beside it, in
+clients/app/src/slm_ocr_app/web/vendor/temml/:
+
+    https://github.com/ronkok/Temml
+
+clients/app/src/slm_ocr_app/web/formula/formula.css is adapted from the package's
+dist/Temml-Local.css. The package's font file dist/Temml.woff2 is left out: its
+name table says that it may not be used commercially.
+
+---
+
 The docs site (mkdocs.yml and docs/, built by `just docs-build`) uses MkDocs,
 BSD 2-Clause License, and Material for MkDocs, MIT License, copyright Martin
 Donath. Neither is included in this repository. A built site carries the theme's

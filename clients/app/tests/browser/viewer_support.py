@@ -1,6 +1,7 @@
 """What the browser tests of the document view share: opening a document, and
 looking at what is chosen and what is held."""
 
+import io
 import os
 import statistics
 from collections.abc import Sequence
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image, ImageChops
 from playwright.sync_api import Page, expect
 
 from browser.conftest import RESULTS, Tab
@@ -122,3 +124,10 @@ def assert_no_finding_of_axe(tab: Tab) -> None:
 
 def median(times: Sequence[float]) -> float:
     return statistics.median(times)
+
+
+def differ(one: bytes, other: bytes) -> bool:
+    """Whether two pictures differ by more than the smoothing of an edge."""
+    first, second = (Image.open(io.BytesIO(data)).convert("L") for data in (one, other))
+    changed = ImageChops.difference(first, second).histogram()
+    return first.size != second.size or sum(changed[97:]) > 4
