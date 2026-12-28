@@ -2,7 +2,7 @@
 
 `slm-ocr app` opens a web app over the **pipeline**, served to your own computer alone. It is in [`clients/app/`](https://github.com/daharalabs/slm-ocr-pipeline/tree/main/clients/app/) (`slm_ocr_app`) and is being built in [milestone 14](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/plans/milestone-14-app.md). Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/GLOSSARY.md). Why it has a server of its own is in [ADR 0012](adr/0012-the-app-has-a-local-server-of-its-own.md).
 
-**What it does today:** it shows a **document** beside what was read on it, tables, formulas and pictures among it: one you give it with its result, or a sample. It does not read a document itself yet, and it does not yet mark sums and doubtful places, correct or download anything; those follow, task by task.
+**What it does today:** it shows a **document** beside what was read on it, tables, formulas and pictures among it: one you give it with its result, or a sample. It checks an opened result, draws each **finding** on the page and in the text, and takes you through them. Its server also keeps corrections, which the page cannot yet make. The app does not read a document itself yet, and does not yet download anything. Those follow, task by task.
 
 ## Running it
 
@@ -22,6 +22,7 @@ It listens on a free port of `127.0.0.1`, opens your browser and prints the addr
 | `--no-open` | | Open no browser; only say where the app is. |
 | `--engine-url URL` | `SLM_OCR_ENGINE_URL` | Where the engine is, without `/v1`. By default `http://127.0.0.1:18080`, where [`just mac-engine`](pipeline.md#try-it-on-a-mac) listens. |
 | `--remote-engine` | | Allow an engine on another computer. |
+| | `SLM_OCR_APP_DIR` | Where [corrections](#corrections) are kept: `~/.local/share/slm-ocr/app` if not set. |
 | | `SLM_OCR_ENGINE_HEADERS` | Headers sent to an engine that you named with `--engine-url` or `SLM_OCR_ENGINE_URL`, one `Name: value` a line, as for [`slm-ocr parse`](pipeline.md). |
 
 It exits with 0 once stopped, 1 if it could not start, such as when the port is taken or a file it was given is not there, and 2 for a wrong command line or variable.
@@ -39,7 +40,7 @@ The browser opens at the document. The page is on the left and what was read on 
 
 What was read is shown as text, never as markup: [How it is shown](#how-what-was-read-is-shown), below.
 
-Nothing of either file is copied or kept: the app reads them where they are. A document or result is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
+Nothing of either file is copied or kept: the app reads them where they are, and writes to neither. A document or result is refused, with the reason on the screen and in the terminal, when the document cannot be opened, is over 100 MiB or has more than 500 pages, or when the result is over 64 MiB (judged before it is read), is not a `result.v1`, or has other pages or page sizes than the document. If the document is moved or changed while the app runs, its pages are no longer shown, and the app says so.
 
 If the app is stopped, the page it opened says so, keeps what it shows and how far you had come, and says how to go on: start the app again and open the address it prints, which has a new key.
 
@@ -57,6 +58,56 @@ Every string of a document and of its result is shown as text. None becomes mark
 - **A page read whole** by a single-stage recogniser is shown as its headings, paragraphs, tables, code and formulas. Nothing says where on the page each stands.
 
 What is very large is cut for its size, so that the page keeps answering, and says so: at most 500 parts of a page and 50,000 characters of one text, 200,000 of a page, 5,000 places of its tables and 200 formulas. The result file is never changed and holds all of it.
+
+## Going through the marks
+
+A finding is drawn as a **mark**: on the page an outline and a sign around its part, in the text a sign and a word on the cell, row or part it is about, and on the small page in the strip a sign. Each of the four kinds has a colour, a sign and an outline of its own, so that they are told apart without colour. A box stands only where a place is known: a table has one as a whole, and not its rows. A finding about a page as a whole, or about a part that is not on it, stands under the page's number.
+
+**Side by side**, choosing a mark brings its page, part and row into view, ties the row to the part of the page with a ribbon, and shows below the text its kind, the row by its own words, the reason, what was read and expected, and that part of the page enlarged. The enlarged picture is scrolled near the row by the row's share of the table's height, as where a row stands on the page is not known. **One at a time** lists the places that need a look and shows one at a time: the kind as a headline, the page's picture, and what was read below it. The switch in the masthead, or V, changes between the two and keeps the place.
+
+The button in the masthead counts the places and opens the list of all that was found: by page and kind, with a filter by kind, the pages to look at first, what could not be judged, and what was and was not checked. What could not be judged is stepped through only if you ask for it, there or beside the mark at hand. Where a check could not run, or did not look at all it should, both views say so first. "No problem found" is said only of a document that was read to its end.
+
+| Key | What it does |
+| --- | --- |
+| J, K | The next mark, the mark before |
+| ], [ | Side by side: the next page, the page before |
+| Z | Show larger on the page, or the whole page |
+| O | Everything that was found |
+| V | Side by side, or one at a time |
+| ? | The list of the keys |
+| Arrows | From part to part, and in a table from cell to cell |
+| Enter, Escape | Choose; close or let go |
+
+The keys of a single letter or sign can be turned off, in the list of the keys, for both views; the arrows, Enter and Escape work either way. A screen reader is told each mark once as it is reached: its kind, its place, its reason and what was expected.
+
+What a page draws is bounded, as above: at most five names of marks on one part are written out, the list draws 100 places at a time, and 20 of those that could not be judged, with the way to the ones before and after, and a mark on a part or row that is not drawn is still counted, listed and explained.
+
+The browser knows the four kinds and nothing of any check, so a new check is added on the server alone. A finding that says a row may be missing above its first row has a dashed line drawn there.
+
+## What is checked
+
+What a check says about one place that you should look at is a **finding**. Its kind is one of four: a part that *failed*, something *doubtful*, a figure that *does not add up*, or something that *could not be judged*, which claims nothing and is only counted and listed. Two checks run over an opened result. A sample shows findings written by hand.
+
+| Check | What it gives |
+| --- | --- |
+| Every part found was read | A finding for each element of the result that failed, with the reason the result holds. Print for which layout detection found no part is not in the result, and no check sees it. |
+| Shape and stated totals of tables | The [table checks](table-check.md): a row, a row of headings or an end of a table that looks wrong is doubtful; a stated total that is not the sum of its figures does not add up, at the cell where it is stated; a total that cannot be judged says why. A table that states no total is checked for its shape alone. A finding names its cell where the table is drawn as a grid, and the table as a whole where it is shown as it was read. |
+
+Every table that is shown is checked, in a part of any type, but for those of a page read whole. The app never says that something is correct. A check that did not look at all it should have says so: a page read whole, a page that was not read, a table that cannot be read as rows and columns or has raised, lowered or struck text, and lines that look like a table's rows but stand outside one (after a blank line, say) are named, and the check counts as not run, so that the app does not say "No problem found". No finding means only that these checks found nothing: they [find a part of the faults](table-check.md#what-it-catches).
+
+Raised, lowered and struck text is caught only where a result still holds its tags. This project's own pipeline drops them before it stores a table, so in its results 10 to the sixth is already stored as 106, and is judged as that number ([issue #319](https://github.com/daharalabs/slm-ocr-pipeline/issues/319)).
+
+Each check but the first runs in a process of its own, like the ones that [open documents](#documents-are-opened-apart), which is ended once it has answered, with a limit of 30 seconds. One that raises, takes too long, crashes, needs too much memory or gives back too much counts as not run, with the reason, and the document and the other checks are not affected. The first check only reads which parts failed, so it runs in the server, and what it marks cannot be lost with a process. An opened document is shown once its checks have run or have run out of time.
+
+## Corrections
+
+What you put in place of something that was read is a **correction**: a text, a formula, a cell of a table, a table's caption (which holds the text written ahead of the table, and can hold figures), a row that was lost, or a finding you looked at and left as read. They are kept apart from the result, in `corrections.json`, which is described by [its JSON Schema](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/src/slm_ocr_app/corrections.schema.json) and [an example](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/clients/app/src/slm_ocr_app/corrections.example.json). Each names its place and what was read there before. A place is a part, one of its blocks and, in a table, a row and a column, as the app shows them; a table's block with no row or column is its caption, corrected as a whole. A text with math in it is corrected in its source form. Boxes, the order and the types of parts cannot be corrected, and a caption that was not read cannot be added. The result file is never changed.
+
+They are kept in `SLM_OCR_APP_DIR`, or `~/.local/share/slm-ocr/app`, readable by you alone, in a folder for each document and, inside it, for each result, both named by the hash of their content. So a document that is read again has a new, empty file, and the old corrections stay beside the old result. A sample's corrections are kept there too, never in the sample's folder.
+
+A save replaces the whole file, and is on the disk before the app answers, so ending the app loses nothing that was answered as saved. If the disk takes the new file and then cannot confirm its folder, the change is in the file and is answered as saved, and the terminal says that it may not survive a power cut. Two windows on one document cannot overwrite each other: a save from one that did not see the latest is refused, with what is kept. A full disk, or a folder that cannot be written, is said, and the file stays as it was. A file that cannot be read is left alone, and nothing is saved over it.
+
+The checks do not yet run again on corrected figures.
 
 ## The pictures of the pages
 

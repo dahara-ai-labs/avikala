@@ -74,6 +74,7 @@
 .desk {
   --share: 50;
   grid-row: -2 / -1;
+  grid-column: 1;
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -223,10 +224,6 @@
   }
 }
 
-.overview {
-  display: contents;
-}
-
 .dock {
   grid-area: 2 / 4 / 3 / 5;
   position: relative;
@@ -309,8 +306,23 @@
     background: #fff;
   }
 
+  .half {
+    max-height: 116px;
+    overflow: hidden;
+  }
+
   .half.right {
     display: none;
+  }
+
+  /* A part that was not read: all of it, as large as it goes. */
+  .peek.whole,
+  .peek.whole .half {
+    max-height: 30dvh;
+  }
+
+  .peek-cut {
+    margin-top: 6px;
   }
 }
 
@@ -327,9 +339,13 @@
   }
 }
 
-@media (max-height: 699px) and (min-width: 900px) {
-  .dock .peek {
-    display: none;
+/* The text needs the room, in a low window and a page at 200 %; "Show larger" has
+   the picture there. */
+@media (max-height: 699px) {
+  .dock .peek,
+  .dock .peek-cut {
+    /* biome-ignore lint/complexity/noImportantStyles: over the phone's two halves. */
+    display: none !important;
   }
 }
 
@@ -367,6 +383,13 @@
 
   .app .masthead .name h1 {
     font-size: 1.5rem;
+  }
+
+  /* The headline takes the focus where the text cannot, and does nothing when
+   pressed, so no ring is drawn round it. */
+  .dock h2:focus,
+  .dock h2:focus-visible {
+    outline: 0;
   }
 
   .dock .head h2 {
@@ -426,6 +449,11 @@
     visibility: hidden;
   }
 
+  /* The boxes take presses even when unseen (pointer-events: all). */
+  .app[data-view="text"] .pagepane .boxes .hit {
+    pointer-events: none;
+  }
+
   .dock {
     grid-area: 2 / 1 / 3 / 2;
     max-height: 46dvh;
@@ -473,6 +501,19 @@
       width: 190%;
     }
 
+    /* Where both do not fit, the half with the named cell stands first. */
+    .peek.broad.right-first {
+      display: flex;
+      flex-direction: column;
+
+      .half.right {
+        order: -1;
+        border-top: 0;
+        border-bottom: 1px solid #111111;
+      }
+    }
+
+    /* biome-ignore lint/style/noDescendingSpecificity: another order of them. */
     .peek.broad .half.right {
       display: block;
       border-top: 1px solid #111111;

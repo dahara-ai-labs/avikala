@@ -19,13 +19,23 @@ import { nothing } from "./vendor/lit-html/lit-html.js";
  * - `actions`, what can be done with what is chosen (14.7, 14.8)
  */
 
-/** @type {Map<Place, (context: unknown) => unknown>} */
+/** @typedef {(context: unknown, desk?: unknown) => unknown} Draw */
+
+/** @type {Map<Place, Draw>} */
 const provided = new Map();
 
-/** @param {Place} name @param {(context: unknown) => unknown} draw */
+/** @param {Place} name @param {Draw} draw */
 export function provide(name, draw) {
   provided.set(name, draw);
 }
 
-/** What stands in a place. @param {Place} name @param {unknown} [context] */
-export const place = (name, context) => provided.get(name)?.(context) ?? nothing;
+/**
+ * What stands in a place, drawn from what it is about and, in the document view,
+ * from what that view holds (`marks/desk.js`).
+ *
+ * @param {Place} name
+ * @param {unknown} [context]
+ * @param {unknown} [desk]
+ */
+export const place = (name, context, desk) =>
+  provided.get(name)?.(context, desk) ?? nothing;
