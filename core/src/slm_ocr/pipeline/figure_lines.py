@@ -17,6 +17,7 @@ import re
 import unicodedata
 from itertools import pairwise
 
+from slm_ocr.pipeline._table_html import MAX_REFERENCE_DIGITS
 from slm_ocr.result import Element
 
 NOT_READ = "content not read"
@@ -68,12 +69,17 @@ _MAY_HOLD_ONE = re.compile("[\\[&\ufe47\uff3b]")
 
 # What Markdown source is read as, piece by piece: what writes another character
 # than itself, and each other character.
-_DECODED = r"""
-    # HTML reads a numbered or an old named reference without its semicolon.
-    (?P<reference> & (?: \#[0-9]+ | \#[xX][0-9a-fA-F]+ | [A-Za-z][A-Za-z0-9]* ) ;? )
+_DECODED = rf"""
+    # HTML reads a numbered or an old named reference without its semicolon. A
+    # numbered one of more digits than the limit is text.
+    (?P<reference> & (?:
+        \#[0-9]{{1,{MAX_REFERENCE_DIGITS}}} (?![0-9])
+        | \#[xX][0-9a-fA-F]{{1,{MAX_REFERENCE_DIGITS}}} (?![0-9a-fA-F])
+        | [A-Za-z][A-Za-z0-9]*
+    ) ;? )
     # But not `\&`: in a table kept as HTML the backslash is shown and the
     # reference after it is still read.
-    | \\ (?P<escaped> [!-%'-/:-@\[-`{-~\n] )
+    | \\ (?P<escaped> [!-%'-/:-@\[-`{{-~\n] )
 """
 _CHARACTER = r"(?P<character> . )"
 # Comments and tags, which a renderer of HTML does not show and a code block does.

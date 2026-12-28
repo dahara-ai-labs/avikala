@@ -453,7 +453,7 @@ It is **not** safe against:
 - a bare URL that your renderer turns into a link by itself;
 - the commands with which a math renderer makes links.
 
-The module's [docstring](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/markdown.py) lists what is shown as text rather than as recognised.
+A numbered character reference has a limit of 640 digits; a longer one is kept as text. The module's [docstring](https://github.com/daharalabs/slm-ocr-pipeline/blob/main/core/src/slm_ocr/pipeline/markdown.py) lists what is shown as text rather than as recognised.
 
 ### Which text is math
 
