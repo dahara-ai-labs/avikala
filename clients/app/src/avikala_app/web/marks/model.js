@@ -62,6 +62,36 @@ export const FROM_BEFORE = "Worked out before your change, and not again since."
 export const REST_AS_READ =
   "You changed part of what it names, and said the rest is right as read.";
 
+// Of a finding that the check of tables no longer finds on the corrected
+// figures, by its kind: its word, and what is said of it.
+const HOLDS = {
+  does_not_add_up: [
+    "Adds up now",
+    "Checked again: with your change, the figures add up.",
+  ],
+  doubtful: [
+    "No longer found",
+    "Checked again: with your change, this is no longer found.",
+  ],
+};
+
+/** @param {Finding} finding */
+const held = (finding) =>
+  finding.kind === "does_not_add_up" ? HOLDS.does_not_add_up : HOLDS.doubtful;
+
+/**
+ * What is said of a finding since its part was changed, or nothing.
+ *
+ * @param {Finding & { state?: string, again?: boolean }} finding
+ */
+export function sinceWords(finding) {
+  if (finding.state === "holds") return held(finding)[1];
+  if (finding.state === "changed") return NOT_CHECKED;
+  return finding.again && finding.state !== "looked_at"
+    ? "Checked again since you changed the figures."
+    : "";
+}
+
 /**
  * What a finding is drawn and told as: its kind, one of ours whatever the string,
  * or what a person has answered it with.
@@ -70,16 +100,18 @@ export const REST_AS_READ =
  * @returns {ShownKind}
  */
 export function kindOf(finding) {
-  if (finding.state === "changed") return "corrected";
+  if (finding.state === "changed" || finding.state === "holds") return "corrected";
   if (finding.state === "looked_at") return "settled";
   return Object.hasOwn(WORDS, finding.kind) ? finding.kind : "could_not_be_judged";
 }
 
 /** The word for it. @param {Finding & { state?: string }} finding */
-export const wordOf = (finding) =>
-  finding.state === "looked_at" && finding.kind === "failed"
+export const wordOf = (finding) => {
+  if (finding.state === "holds") return held(finding)[0];
+  return finding.state === "looked_at" && finding.kind === "failed"
     ? "Left unread"
     : WORDS[kindOf(finding)];
+};
 
 /** The most pressing kind of these, or none. @param {Finding[]} found */
 export const worst = (found) =>
@@ -202,6 +234,8 @@ function placed(finding, at, element, limits) {
   const row = finding.rows?.[0];
   const column = finding.columns?.[0];
   if (row === undefined && column === undefined) return whole;
+  // A row that a person added is drawn by no number of the reading.
+  if (row === undefined && finding.rows_added?.length) return whole;
   const table = block.kind === "table" ? block.table : undefined;
   if (!table || (row ?? 1) > table.rows) return { ...whole, why: "no_row" };
   if (column === undefined) return { ...whole, level: "row", row };
@@ -432,7 +466,7 @@ export function announcement(finding, where, at) {
   const reason = cutText(finding.reason, 1000).text;
   return [
     `${head.join(", ")}.`,
-    kind === "corrected" ? NOT_CHECKED : "",
+    sinceWords(finding),
     "rest" in finding && finding.rest ? REST_AS_READ : "",
     "since" in finding && finding.since ? FROM_BEFORE : "",
     reason,

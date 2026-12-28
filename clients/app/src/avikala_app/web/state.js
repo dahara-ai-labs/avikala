@@ -282,14 +282,21 @@ const UNENDED = {
 };
 
 /**
- * The checks once something was changed: none has run again on what was changed,
- * which is listed as not checked, with those that ran on what was read.
+ * The checks once something was changed: what has not run again on what was
+ * changed is listed as not checked, with those that ran on what was read. Where
+ * every change is of a table that was checked again, the check of tables has run,
+ * and no part that was read can have become unread by it.
  *
  * @param {Check[]} checks
+ * @param {boolean} [again] Whether every change was checked again.
  * @returns {Check[]}
  */
-export function sinceChanged(checks) {
-  const ran = checks.filter((check) => check.state === "done");
+export function sinceChanged(checks, again = false) {
+  const ran = checks.filter(
+    (check) =>
+      check.state === "done" && !(again && ["tables", "reading"].includes(check.id)),
+  );
+  if (again && !ran.length) return checks;
   const why = ran.length
     ? `Not run again since you changed it: ${ran.map((check) => lower(check.name)).join("; ")}.`
     : "No check has run on it.";
@@ -444,7 +451,7 @@ export function listedWords(listed) {
       ? `${unjudged} ${unjudged === 1 ? "place" : "places"} could not be judged`
       : "",
     left ? `${left} left as read` : "",
-    changed ? "Changed by you, not checked since" : "",
+    changed ? "Changed by you" : "",
     before,
   ].filter(Boolean);
   return open.join(". ") || "No problem found";

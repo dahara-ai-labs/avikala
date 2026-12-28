@@ -8,7 +8,9 @@ import { sinceChanged } from "../state.js";
 import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { changedAny, changesOf, dealt, openCounts } from "./dealt.js";
+import { DONE } from "./actions.js";
+import { rechecks } from "./checked.js";
+import { allChecked, changedAny, changesOf, dealt, openCounts } from "./dealt.js";
 import { earlier } from "./earlier.js";
 import { forget, hold, noteOf, notSaved, setNote, take } from "./held.js";
 import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
@@ -74,8 +76,13 @@ export function correcting({ send, key, id, host }) {
   // After a change, while the person is still at its place.
   let done = false;
   let announced = false;
-  /** @type {WeakMap<PageShape, { entries: Entry[], page: PageShape }>} */
+  /** @type {{ element: string, block: number, table: boolean } | undefined} The
+   *   part that was changed last, and whether it was a cell or a row. */
+  let last;
+  /** @type {WeakMap<PageShape, { entries: Entry[],
+   *   again: import("../types.js").Checked | undefined, page: PageShape }>} */
   const told = new WeakMap();
+  const again = rechecks({ send, key: () => key, id, changed: () => changed() });
 
   const now = () => new Date().toISOString();
   const entries = () => kept?.entries ?? [];
@@ -106,9 +113,33 @@ export function correcting({ send, key, id, host }) {
     return (status === "saved" || status === "idle") && !kept?.state.unsaved;
   };
 
-  /** How far the change just made has got. @returns {"kept" | "saving" | "unsaved"} */
+  /** What the check of tables says of what is kept, once that is saved. */
+  const checkedNow = () => {
+    const stamp = saved() ? kept?.stamp() : undefined;
+    return stamp ? again.of(stamp, entries()) : undefined;
+  };
+
+  /** What became of the change just made, once it is kept.
+   * @returns {keyof typeof DONE} */
+  function outcome() {
+    const stamp = kept?.stamp();
+    if (!last?.table || !stamp) return "kept";
+    const found = checkedNow();
+    if (!found) return again.awaited(stamp) ? "checking" : "kept";
+    const here = (/** @type {{ element: string, block: number } | undefined} */ at) =>
+      at?.element === last?.element && at?.block === last?.block;
+    if (!found.tables.some(here)) return "kept";
+    const of = found.findings.filter((one) => here(one.table));
+    if (of.some((one) => one.finding && one.finding.kind !== "could_not_be_judged"))
+      return "fails";
+    return of.some((one) => one.was === "does_not_add_up" && !one.finding)
+      ? "holds"
+      : "checked";
+  }
+
+  /** How far the change just made has got. @returns {keyof typeof DONE} */
   const progress = () =>
-    saved() ? "kept" : kept?.state.status === "saving" ? "saving" : "unsaved";
+    saved() ? outcome() : kept?.state.status === "saving" ? "saving" : "unsaved";
 
   /** After a change of what is kept, or of its saving. */
   function changed() {
@@ -119,10 +150,13 @@ export function correcting({ send, key, id, host }) {
     fetching = loading;
     // Where the app did not answer, it is looked for, and what failed tried again.
     if (kept?.state.silent) host.lost();
+    // Of what is saved, the tables that were changed are checked again.
+    const stamp = saved() ? kept?.stamp() : undefined;
+    if (stamp) again.follow(stamp, entries());
     // Said when it is true, and once.
-    if (done && saved() && !announced) {
+    if (done && saved() && !announced && outcome() !== "checking") {
       announced = true;
-      host.say("The change is kept. It was not checked.");
+      host.say(DONE[outcome()]);
     }
     host.redraw();
   }
@@ -199,6 +233,7 @@ export function correcting({ send, key, id, host }) {
     editing = null;
     const { element, block, cell, row, values, was } = made;
     let made_ = false;
+    last = { element, block, table: Boolean(row || cell) };
     if (row) {
       const texts = values.map((value) => value.trim());
       if (texts.some(Boolean)) {
@@ -283,6 +318,7 @@ export function correcting({ send, key, id, host }) {
     if (!ready() || !spot || added === undefined) return;
     done = false;
     make(removeRow(entries(), added));
+    last = undefined;
     host.redraw();
     host.focus("place");
   }
@@ -421,6 +457,7 @@ export function correcting({ send, key, id, host }) {
   /** The document is read anew: what was changed is of the reading that goes,
    * and nothing is carried over to the new one. What is not saved is noted. */
   function reset() {
+    again.forget();
     const gone = pending();
     if (gone.length) note({ gone });
     editing = null;
@@ -588,16 +625,17 @@ export function correcting({ send, key, id, host }) {
     page(read) {
       if (!read) return undefined;
       const all = entries();
+      const checked = checkedNow();
       let found = told.get(read);
-      if (!found || found.entries !== all) {
+      if (!found || found.entries !== all || found.again !== checked) {
         /** @type {import("./model.js").TableAt} */
         const tableAt = (element, block) => {
           const of = read.elements.find((one) => one.id === element)?.blocks[block - 1];
           return of?.kind === "table" ? of.table : undefined;
         };
-        const findings = dealt(read.findings, all, tableAt);
+        const findings = dealt(read.findings, all, tableAt, checked, read.number);
         const page = findings === read.findings ? read : { ...read, findings };
-        found = { entries: all, page };
+        found = { entries: all, again: checked, page };
         told.set(read, found);
       }
       return found.page;
@@ -606,15 +644,19 @@ export function correcting({ send, key, id, host }) {
      * check has run on.
      * @param {DocumentShape} document @param {Finding[]} findings */
     document(document, findings) {
-      const open = openCounts(document.findings, findings);
+      const checked = checkedNow();
+      const open = openCounts(document.findings, findings, checked);
       const since = changedAny(entries());
-      if (!open.changed && !open.left && !since) return document;
+      const counted = JSON.stringify(open.counts) !== JSON.stringify(document.findings);
+      if (!open.changed && !open.left && !since && !counted) return document;
       const { counts, changed, left } = open;
-      const checks = since ? sinceChanged(document.checks) : document.checks;
+      const checks = since
+        ? sinceChanged(document.checks, allChecked(entries(), checked))
+        : document.checks;
       return { ...document, findings: counts, checks, dealt: { changed, left } };
     },
     /** @param {Element} element */
-    changes: (element) => changesOf(entries(), element.id),
+    changes: (element) => changesOf(entries(), element.id, checkedNow()),
     /** @param {Element} element */
     editing: (element) => (editing?.element === element.id ? editing : undefined),
     /** Whether something is being typed. */

@@ -484,7 +484,7 @@ test("nothing is said to be without a problem, or dealt with, after a change", (
             assert.match(all, /what you changed/i, what);
             assert.doesNotMatch(short, /No problem found|look/, what);
             if (!["failed", "opening", "waiting"].includes(state))
-              assert.match(short, /Changed by you, not checked since/, what);
+              assert.match(short, /Changed by you/, what);
           }
         }
       }

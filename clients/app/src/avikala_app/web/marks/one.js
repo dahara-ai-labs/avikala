@@ -17,9 +17,9 @@ import {
   fillsPage,
   kindOf,
   linesOf,
-  NOT_CHECKED,
   places,
   REST_AS_READ,
+  sinceWords,
   wordOf,
 } from "./model.js";
 import { headline, notChecked } from "./overview.js";
@@ -86,7 +86,7 @@ function entry(desk, finding, same, at) {
     <span class="folio"><span class="away">Page </span><span
       class=${same ? "away" : ""}>${finding.page}</span></span>
     <span class="what"><strong>${wordOf(finding)}</strong>
-      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
+      ${sinceWords(finding) ? html`<span class="since">${sinceWords(finding)}</span>` : nothing}
       <span class="short" dir="auto">${name ? marked(name) : ""}</span></span>
     ${sign(kind)}
   </button></li>`;
@@ -198,6 +198,7 @@ function tableOf({ marks, correcting }, block) {
             cells: changes.cells.get(block) ?? new Map(),
             rows: changes.rows.get(block) ?? [],
             caption: changes.blocks.get(block),
+            checked: changes.checked.has(block),
           },
         }
       : {}),
@@ -301,7 +302,7 @@ function story(told) {
       <p class="where" dir="auto">${marked(where(finding, desk.read(finding.page)))}</p>
       <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
       ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
-      ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+      ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
       ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
       ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
       ${notes.map((note) => html`<p class="note">${note}</p>`)}

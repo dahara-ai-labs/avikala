@@ -190,4 +190,29 @@
  * @property {CorrectionsFile} [current] The file as it is kept, with a 409.
  */
 
+/**
+ * @typedef {object} CheckedFinding
+ * @property {string} [replaces] The ID of a finding of what was read.
+ * @property {FindingKind} [was] Its kind.
+ * @property {{ element: string, block: number }} [table] The table it is of.
+ * @property {Finding} [finding] Absent where it is no longer found.
+ *
+ * @typedef {object} Checked The tables checked again on the corrected figures.
+ * @property {number} revision Of the corrections that were checked.
+ * @property {{ element: string, block: number }[]} tables
+ * @property {CheckedFinding[]} findings
+ *
+ * @typedef {object} Line One thing a file says of itself.
+ * @property {"failed" | "doubtful" | "does_not_add_up" | "could_not_be_judged"
+ *   | "corrected" | "none"} kind
+ * @property {string} text
+ *
+ * @typedef {object} Offer What there is to take away of a document.
+ * @property {number} changes
+ * @property {number} left
+ * @property {Line[]} changed
+ * @property {Line[]} read
+ * @property {number} tables
+ */
+
 export {};

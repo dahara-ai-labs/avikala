@@ -529,6 +529,10 @@ class CheckedTable(Shape):
 class CheckedFinding(Shape):
     replaces: str | None = None
     """The ID of a finding of what was read; absent for one newly found."""
+    was: FindingKind | None = None
+    """The kind of the one it replaces."""
+    table: CheckedTable | None = None
+    """The table that it, or the one it replaces, is of."""
     finding: Finding | None = None
     """Absent where it is no longer found."""
 

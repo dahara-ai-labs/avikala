@@ -7,6 +7,7 @@
 import { appCommand, ask, documentPath, fetchPicture } from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
+import { elementChecked } from "./corrections/dealt.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { figures } from "./figure/figure.js";
@@ -2427,7 +2428,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
                 ).length
               : 0,
             larger: zoom > 1,
-            touched: Boolean(element && touched(element)),
+            touched: element ? touched(element) : false,
             pictured: chosen ? !unpictured(frames[chosen.page - 1]) : !problem,
             showLarger: larger,
             start,
@@ -2495,15 +2496,24 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     }
   }
 
-  /** Whether a person changed what is chosen of this part, or added it.
-   * @param {import("./types.js").Element} element */
+  /** Whether a person changed what is chosen of this part, or added it, and
+   * whether its table was checked again with it.
+   * @param {import("./types.js").Element} element
+   * @returns {false | "checked" | "unchecked"} */
   function touched(element) {
     const changes = fixes.changes(element);
     if (!changes) return false;
     const cell = chosen?.cell;
-    if (!cell) return chosen?.block === undefined || changes.blocks.has(chosen.block);
-    if (cell.added !== undefined) return true;
-    return Boolean(changes.cells.get(cell.block)?.has(`${cell.row},${cell.column}`));
+    const table = (/** @type {number} */ block) =>
+      changes.checked.has(block) ? "checked" : "unchecked";
+    if (!cell) {
+      const block = chosen?.block;
+      if (block !== undefined && !changes.blocks.has(block)) return false;
+      return elementChecked(changes) ? "checked" : "unchecked";
+    }
+    if (cell.added !== undefined) return table(cell.block);
+    const here = changes.cells.get(cell.block)?.has(`${cell.row},${cell.column}`);
+    return here ? table(cell.block) : false;
   }
 
   /** The column of the chosen cell, where a person changed or added it.

@@ -12,9 +12,9 @@ import {
   FROM_BEFORE,
   kindOf,
   lookFirst,
-  NOT_CHECKED,
   places,
   READ_KINDS,
+  sinceWords,
   summary,
   WORDS,
   wordOf,
@@ -90,7 +90,7 @@ function item(desk, finding, at) {
   return html`<li data-key=${key}><button class="found-item" type="button"
     aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
     ${sign(kind)}<span><strong>${wordOf(finding)}</strong>
-      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
+      ${sinceWords(finding) ? html`<span class="since">${sinceWords(finding)}</span>` : nothing}
       ${"since" in finding && finding.since ? html`<span class="since">${FROM_BEFORE}</span>` : nothing}
       <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
       <span class="why" dir="auto">${marked(cutText(finding.reason, 300).text)}</span></span>

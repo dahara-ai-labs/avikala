@@ -1,6 +1,7 @@
 // What a person has done, as the parts of the screen are told of it (14.8): each
 // finding with where it was left, the counts of what still needs a look, and what
-// each part is drawn with.
+// each part is drawn with. What the check of tables says on the corrected figures
+// (14.9) stands in place of what it said of them before.
 
 import { changedOn, stateOf, touches } from "./model.js";
 
@@ -10,62 +11,158 @@ import { changedOn, stateOf, touches } from "./model.js";
 /** @typedef {import("./model.js").Entry} Entry */
 /** @typedef {import("./model.js").TableAt} TableAt */
 /** @typedef {import("../state.js").Counts} Counts */
+/** @typedef {import("../types.js").Checked} Checked */
 
 /**
  * @typedef {object} Changes What one part was changed in, by block.
  * @property {Map<number, Correction>} blocks A block's text, formula or caption.
  * @property {Map<number, Map<string, Correction>>} cells By "row,column".
  * @property {Map<number, RowAdded[]>} rows Added rows, in the file's order.
+ * @property {Set<number>} checked The blocks whose table was checked again with
+ *   these changes in it.
  */
 
+/** Whether a block's table was checked again. @param {Checked | undefined} again
+ * @param {string} element @param {number} block */
+const lookedAgain = (again, element, block) =>
+  Boolean(again?.tables.some((one) => one.element === element && one.block === block));
+
 /**
- * The findings with `state` on those a person has changed or left as read; the
- * same list where there are none.
+ * Whether every change is of a cell or a row of a table that was checked again,
+ * so that nothing was changed that no check has looked at since.
+ *
+ * @param {Entry[]} entries @param {Checked | undefined} again
+ */
+export const allChecked = (entries, again) =>
+  entries.every((entry) => {
+    if ("finding" in entry) return true;
+    if ("row_added" in entry)
+      return lookedAgain(again, entry.row_added.element, entry.row_added.block);
+    const { element, block, row } = entry.place;
+    return row !== undefined && lookedAgain(again, element, block);
+  });
+
+/** The findings newly found on a page, each after the last of its part's.
+ * @param {Told[]} told @param {Told[]} added */
+function withNew(told, added) {
+  for (const one of added) {
+    let at = told.length;
+    for (let number = told.length - 1; number >= 0; number -= 1) {
+      if (told[number].element === one.element) {
+        at = number + 1;
+        break;
+      }
+    }
+    told.splice(at, 0, one);
+  }
+  return told;
+}
+
+/**
+ * The findings with `state` on those a person has changed or left as read, and
+ * with what was found again on the corrected figures; the same list where there
+ * is neither.
  *
  * @param {Finding[]} findings @param {Entry[]} entries
  * @param {TableAt} [tableAt] The tables of the findings' parts.
+ * @param {Checked} [again] What the check of tables found again.
+ * @param {number} [page] Whose findings these are, for those found anew.
+ * @returns {Told[]}
  */
-export function dealt(findings, entries, tableAt) {
+export function dealt(findings, entries, tableAt, again, page) {
   if (!entries.length) return findings;
-  let any = false;
-  const told = findings.map((finding) => {
+  const replaced = new Map();
+  /** @type {Finding[]} */
+  const found = [];
+  for (const one of again?.findings ?? []) {
+    if (one.replaces) replaced.set(one.replaces, one);
+    else if (one.finding && one.finding.page === page) found.push(one.finding);
+  }
+  const left = new Set(
+    entries.flatMap((entry) => ("finding" in entry ? [entry.finding] : [])),
+  );
+  /** @param {Finding} finding */
+  const answeredAs = (finding) =>
+    left.has(finding.id) && finding.kind !== "could_not_be_judged"
+      ? { state: /** @type {const} */ ("looked_at") }
+      : {};
+  let any = found.length > 0;
+  /** @type {Told[]} */
+  const told = [];
+  for (const finding of findings) {
+    const anew = replaced.get(finding.id);
+    if (anew) {
+      any = true;
+      const now = anew.finding;
+      if (now) told.push({ ...now, ...answeredAs(now), again: true });
+      // Of what could not be judged nothing was claimed: it is just gone.
+      else if (finding.kind !== "could_not_be_judged")
+        told.push({ ...finding, state: "holds" });
+      continue;
+    }
     const state = stateOf(finding, entries, tableAt);
     // Said to be right after part of it was changed: it is changed, and the rest
     // of it is what the person said was right.
     const rest = state === "looked_at" && touches(finding, entries, tableAt);
     // What an open mark says was worked out before anything was changed.
     const since = state !== "changed" && !rest && changedOn(finding, entries);
-    if (state === "open" && !since) return finding;
+    if (state === "open" && !since) {
+      told.push(finding);
+      continue;
+    }
     any = true;
-    if (rest) return { ...finding, state: /** @type {const} */ ("changed"), rest };
-    return {
-      ...finding,
-      ...(state === "open" ? {} : { state }),
-      ...(since ? { since } : {}),
-    };
-  });
-  return any ? told : findings;
+    if (rest) told.push({ ...finding, state: "changed", rest });
+    else
+      told.push({
+        ...finding,
+        ...(state === "open" ? {} : { state }),
+        ...(since ? { since } : {}),
+      });
+  }
+  if (!any) return findings;
+  return withNew(
+    told,
+    found.map((one) => ({ ...one, ...answeredAs(one), again: true, added: true })),
+  );
 }
 
 /** Whether anything that was read was changed, or a row added: what was checked
  * was checked without it. @param {Entry[]} entries */
 export const changedAny = (entries) => entries.some((entry) => !("finding" in entry));
 
-/** @typedef {Finding & { state?: "changed" | "looked_at" | "open" }} Told */
+/**
+ * @typedef {Finding & { state?: "changed" | "looked_at" | "open" | "holds",
+ *   rest?: boolean, since?: boolean, again?: boolean, added?: boolean }} Told
+ */
 
 /**
  * The counts without what a person has answered, and how many were changed and
- * how many left as read.
+ * how many left as read. What the check found again is counted from its answer,
+ * so that it counts before its page is here.
  *
  * @param {Counts} counts Of the result as read.
  * @param {Told[]} told Those that have arrived, as `dealt` gives them.
+ * @param {Checked} [again] What the check of tables found again.
  */
-export function openCounts(counts, told) {
+export function openCounts(counts, told, again) {
   const open = { ...counts };
   const done = { changed: 0, left: 0 };
+  const add = (/** @type {keyof Counts} */ kind, /** @type {number} */ by) => {
+    if (Object.hasOwn(open, kind)) open[kind] = Math.max(0, open[kind] + by);
+  };
+  for (const { replaces, was, finding } of again?.findings ?? []) {
+    if (!replaces && finding) add(finding.kind, 1);
+    else if (was && !finding) {
+      add(was, -1);
+      if (was !== "could_not_be_judged") done.changed += 1;
+    } else if (was && finding && was !== finding.kind) {
+      add(was, -1);
+      add(finding.kind, 1);
+    }
+  }
   for (const { kind, state } of told) {
-    if (!state || kind === "could_not_be_judged") continue;
-    if (Object.hasOwn(open, kind)) open[kind] = Math.max(0, open[kind] - 1);
+    if (!state || state === "holds" || kind === "could_not_be_judged") continue;
+    add(kind, -1);
     done[state === "changed" ? "changed" : "left"] += 1;
   }
   return { counts: open, ...done };
@@ -82,15 +179,30 @@ function at(map, block, made) {
   return found;
 }
 
+/** Whether all that was changed of a part is in tables that were checked again.
+ * @param {Changes} changes */
+export const elementChecked = ({ blocks, cells, rows, checked }) =>
+  !blocks.size && [...cells.keys(), ...rows.keys()].every((one) => checked.has(one));
+
 /**
  * What the part `element` is drawn with, or nothing where it was not changed.
  *
  * @param {Entry[]} entries @param {string} element
+ * @param {Checked} [again] What was checked again.
  * @returns {Changes | undefined}
  */
-export function changesOf(entries, element) {
+export function changesOf(entries, element, again) {
   /** @type {Changes} */
-  const found = { blocks: new Map(), cells: new Map(), rows: new Map() };
+  const found = {
+    blocks: new Map(),
+    cells: new Map(),
+    rows: new Map(),
+    checked: new Set(
+      (again?.tables ?? []).flatMap((one) =>
+        one.element === element ? [one.block] : [],
+      ),
+    ),
+  };
   let any = false;
   for (const entry of entries) {
     if ("row_added" in entry) {

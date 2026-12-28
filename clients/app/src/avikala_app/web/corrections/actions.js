@@ -15,8 +15,13 @@ const button = (words, run, mark = nothing, look = "button") =>
   html`<button class=${look} type="button" @click=${run}>${words} ${mark}</button>`;
 
 // What is said of a change just made: that it is kept only once it is.
-const DONE = {
+export const DONE = {
   kept: "The change is kept. It was not checked.",
+  checking: "The change is kept. Its table is being checked again…",
+  holds: "The change is kept. Checked again: the figures add up.",
+  fails:
+    "The change is kept. Checked again: something in its table still needs a look.",
+  checked: "The change is kept. Its table's shape and totals were checked again.",
   saving: "Saving the change…",
   unsaved: "The change is not saved yet.",
 };

@@ -828,15 +828,28 @@ def file_of(taken: Taken, kind: DownloadKind, *, as_read: bool) -> bytes:
 
 def checked_again(taken: Taken) -> dict[str, object]:
     checked = taken.checked
+    read = {finding.id: finding for finding in taken.asked.findings}
+
+    def made(one: corrected.Again) -> CheckedFinding:
+        was = read.get(one.replaces or "")
+        of = was or one.finding
+        assert of is not None  # noqa: S101 - one of them is there
+        assert of.element is not None  # noqa: S101 - and it is a table's
+        table = CheckedTable(element=of.element, block=of.block or 1)
+        return CheckedFinding(
+            replaces=one.replaces,
+            was=was.kind if was else None,
+            table=table,
+            finding=one.finding,
+        )
+
     return {
         "tables": [
             CheckedTable(element=element, block=block).model_dump()
             for element, block in checked.tables
         ],
         "findings": [
-            CheckedFinding(replaces=one.replaces, finding=one.finding).model_dump(
-                mode="json", exclude_none=True
-            )
+            made(one).model_dump(mode="json", exclude_none=True)
             for one in checked.findings
         ],
     }

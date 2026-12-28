@@ -42,8 +42,8 @@
  * @typedef {object} Correcting
  * @property {import("../corrections/offers.js").Offers} offers
  * @property {boolean} editing Whether something is being typed.
- * @property {false | "kept" | "saving" | "unsaved"} done After a change, while the
- *   person is at its place: how far it has got.
+ * @property {false | keyof typeof import("../corrections/actions.js").DONE} done
+ *   After a change, while the person is at its place: how far it has got.
  * @property {() => void} change
  * @property {() => void} addRow
  * @property {() => void} right Right as read.

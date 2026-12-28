@@ -245,6 +245,9 @@ export function saver({ send, key, id, changed }) {
     use(key) {
       token = key;
     },
+    /** Which file of which reading is kept, as far as is known: the result's
+     * hash and the revision. */
+    stamp: () => file && { result: file.result, revision: file.revision },
     /** Send nothing more, as these are let go of. */
     drop() {
       dropped = true;

@@ -38,6 +38,7 @@ import {
  * @property {Map<string, import("../types.js").Correction>} cells By "row,column".
  * @property {import("../types.js").RowAdded[]} rows Added, in the file's order.
  * @property {import("../types.js").Correction} [caption]
+ * @property {boolean} checked Whether its cells and rows were checked again.
  *
  * @typedef {import("../corrections/editor.js").Editing & { cell?: Spot,
  *   caption?: boolean, row?: { before: number, missing: boolean } }} TableEditing
@@ -263,7 +264,7 @@ export function tableView(table, choosing, budget) {
             `What the page says, row ${place.row}, ${heading(place.column)}`,
           )
         : change
-          ? changed(change.read, change.now)
+          ? changed(change.read, change.now, changes?.checked)
           : [
               marked ? said(marked) : nothing,
               !marked && row
@@ -364,8 +365,11 @@ export function tableView(table, choosing, budget) {
               ? field(editing, 0, `What the page says, new row, ${heading(column)}`)
               : [
                   column === first
-                    ? html`${sign("corrected")}<span class="away">Added by you. Not
-                        checked since you changed it. </span>`
+                    ? html`${sign("corrected")}<span class="away">${
+                        changes?.checked
+                          ? "Added by you. Checked again with its table. "
+                          : "Added by you. Not checked since you changed it. "
+                      }</span>`
                     : nothing,
                   markedUpTo(text, LIMITS.cell),
                 ]

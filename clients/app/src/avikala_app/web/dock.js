@@ -11,6 +11,7 @@ import {
   kindOf,
   NOT_CHECKED,
   REST_AS_READ,
+  sinceWords,
   wordOf,
 } from "./marks/model.js";
 import { place } from "./places.js";
@@ -38,7 +39,8 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {number} total How many places are stepped through.
  * @property {number} marksHere How many marks stand on the part chosen.
  * @property {boolean} larger Whether the page is shown larger than it fits.
- * @property {boolean} touched Whether what is chosen was changed by a person.
+ * @property {false | "checked" | "unchecked"} touched Whether what is chosen was
+ *   changed by a person, and whether its table was checked again with it.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
  * @property {() => void} start To the first place of all.
@@ -227,7 +229,7 @@ function ofMark(told, finding) {
     ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
     ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
-    ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+    ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
     ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
@@ -239,6 +241,7 @@ function ofMark(told, finding) {
 /** What is said of a part that is chosen and has no mark at hand.
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
 function saidOf({ desk, marksHere, touched }, { element, cell }) {
+  if (touched === "checked") return "Changed by you. Its table was checked again.";
   if (touched) return `Changed by you. ${NOT_CHECKED}`;
   if (element.status === "waiting")
     return live(desk.document.state)

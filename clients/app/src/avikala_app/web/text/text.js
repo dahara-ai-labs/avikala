@@ -1,12 +1,13 @@
 // What was read, as elements of our own (C310): every string is text, set apart by
 // its direction. What is very large is cut for its size, and says so (C321).
 
+import { elementChecked } from "../corrections/dealt.js";
 import { area, changed } from "../corrections/editor.js";
 import { figureView } from "../figure/figure.js";
 import { kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
-import { kindOf, NOT_CHECKED, places, wordOf, worst } from "../marks/model.js";
+import { kindOf, places, sinceWords, wordOf, worst } from "../marks/model.js";
 import { icon, sign } from "../signs.js";
 import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -175,7 +176,9 @@ function markNames(marks, { open, current }) {
         event.stopPropagation();
         open(finding);
       }}>${sign(kind)}<strong>${wordOf(finding)}</strong>${
-        kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing
+        sinceWords(finding)
+          ? html`<span class="since">${sinceWords(finding)}</span>`
+          : nothing
       }</p>`;
   })}${
     marks.length > shown.length
@@ -456,7 +459,11 @@ function part(page, at, element, choosing, spent) {
   if (failed && !words.includes("not read")) words.unshift("not read");
   if (changes || words.includes("changed by you")) {
     if (!words.includes("changed by you")) words.push("changed by you");
-    words.push("not checked since you changed it");
+    words.push(
+      changes && elementChecked(changes)
+        ? "checked again since"
+        : "not checked since you changed it",
+    );
   }
   const chosen = choosing.chosen(at);
   const several = element.blocks.length > 1;
@@ -503,6 +510,7 @@ function part(page, at, element, choosing, spent) {
               cells: changes.cells.get(block) ?? new Map(),
               rows: changes.rows.get(block) ?? [],
               caption: changes.blocks.get(block),
+              checked: changes.checked.has(block),
             },
           }
         : {}),
