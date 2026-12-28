@@ -341,6 +341,8 @@ function bulleted(element) {
  * @property {boolean} [live] Whether the document is still being read.
  * @property {boolean} [inPart] Whether some of a page not read to its end was.
  * @property {(at: number) => boolean} [fresh] Whether a part was read just now.
+ * @property {boolean} [stale] Whether what is held of the page is of before it
+ *   changed, and the newer is on its way.
  */
 
 /**
@@ -494,7 +496,10 @@ export function pageText(number, total, data, choosing) {
     return html`${folio}
       <p class="nothing">${icon("minus")} This page was not read.</p>`;
   }
-  if (!data) {
+  // Nothing is said to be missing from a page that is being read, or of which what
+  // is held is of before it changed.
+  const early = data?.elements.length === 0 && (state !== "done" || choosing.stale);
+  if (!data || early) {
     return html`${folio}
       ${
         choosing.away

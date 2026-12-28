@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
@@ -302,6 +302,8 @@ def test_a_page_loaded_again_in_the_middle_shows_the_same(
         laid_out, read = steps_of(1)
         step(gate, *range(laid_out, read + 1), steps_of(2)[0])
         expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        # What was read of page 1 is fetched by itself, and may still be coming.
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
         before = page.locator('.page[data-page="1"]').inner_text()
         page.evaluate("document.fonts.ready")
 
@@ -1177,4 +1179,42 @@ def test_marks_arrive_without_moving_what_is_looked_at(
 
         assert after[:2] == before[:2]
         assert abs(after[2] - before[2]) <= 2, (before, after)
+    assert tab.errors == []
+
+
+def test_a_page_whose_text_is_on_its_way_is_not_said_to_be_empty(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    held: list[Route] = []
+    holding = False
+
+    def answer(route: Route) -> None:
+        if holding:
+            held.append(route)
+        else:
+            route.continue_()
+
+    with app_with() as app:
+        page = home(tab, app)
+        page.route("**/pages/1", answer)
+        drop(page, ("statement.pdf", replayed(gate)))
+        first = page.locator('.page[data-page="1"]')
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+        expect(first).to_be_visible()
+        holding = True
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+
+        # What is held of page 1 is of before anything was found on it.
+        expect(first.get_by_role("img", name="Not here yet")).to_be_visible()
+        expect(first).not_to_contain_text("Nothing was found")
+
+        holding = False
+        while held:
+            held.pop().continue_()
+        expect(first).to_contain_text("Quillhaven")
+        gate.touch()
     assert tab.errors == []

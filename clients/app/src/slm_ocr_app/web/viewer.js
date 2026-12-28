@@ -1447,6 +1447,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           live: Boolean(shown && live(shown.state)),
           inPart: shown?.pages[number - 1]?.in_part,
           fresh: (at) => fresh.has(`${number}:${at}`),
+          stale: stale.has(number) || loading.has(number),
           cell: (at) => (same(chosen, { page: number, at }) && chosen?.cell) || null,
           chooseCell: (at, cell, from) =>
             choose(number, at, from === "key" ? "key" : "text", cell),
