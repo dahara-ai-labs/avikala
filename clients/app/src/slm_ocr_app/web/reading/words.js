@@ -20,6 +20,9 @@ import { inWords, limitWords, verdict } from "../state.js";
 export const live = (state) =>
   state === "opening" || state === "waiting" || state === "reading";
 
+/** What the server says of a check of the list that is still at work. */
+export const NOT_YET = "Not checked yet.";
+
 /** How many pages are done, how many there are, and which is being read.
  * @param {DocumentShape} document */
 export function progress({ pages }) {

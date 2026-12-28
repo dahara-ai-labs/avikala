@@ -4,7 +4,7 @@
 import { act, ask, documentPath, fetchPicture } from "./api.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
-import { live } from "./reading/words.js";
+import { live, NOT_YET } from "./reading/words.js";
 import { icon } from "./signs.js";
 import { BREAK, headline, listedWords, refusal } from "./state.js";
 import { marked } from "./text/marked.js";
@@ -296,7 +296,12 @@ export function openHome({ container, key, send, give, given }) {
       stores.delete(id);
     }
     draw();
-    if (documents.some((one) => live(one.state))) again = setTimeout(list, AGAIN);
+    // The list does not wait for checks that are still at work: it is asked for
+    // again until they have said what they found.
+    const unsettled = documents.some(
+      (one) => live(one.state) || one.checks.some((check) => check.why === NOT_YET),
+    );
+    if (unsettled) again = setTimeout(list, AGAIN);
   }
 
   list();

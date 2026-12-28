@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
@@ -26,6 +26,7 @@ from browser.viewer_support import (
     COUNT_PICTURES,
     NODES,
     assert_no_finding_of_axe,
+    open_document,
     screenshots,
     shoot,
 )
@@ -38,6 +39,7 @@ from document_support import (
 )
 from engine_support import local_engine_set_up, standin_engine
 from library_support import read, taken
+from opened_support import element, files, plain_pages
 from slm_ocr.local import engine as local_engine
 from slm_ocr_app.engine import EngineAddress
 from webapp_support import TOKEN, Running, listening, nothing_listens, running
@@ -302,6 +304,8 @@ def test_a_page_loaded_again_in_the_middle_shows_the_same(
         laid_out, read = steps_of(1)
         step(gate, *range(laid_out, read + 1), steps_of(2)[0])
         expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+        # What was read of page 1 is fetched by itself, and may still be coming.
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
         before = page.locator('.page[data-page="1"]').inner_text()
         page.evaluate("document.fonts.ready")
 
@@ -1139,12 +1143,26 @@ def test_both_views_follow_a_reading_and_the_marks_come_at_its_end(
         expect(one.get_by_role("heading")).to_have_text("Reading page 1 of 3")
         gate.touch()
         expect(found).to_be_visible()
+        one.get_by_role("button", name="Start with the first").click()
         expect(one.locator(".why")).to_contain_text("could not be read")
         expect(one).not_to_contain_text("You can look at each page")
         shoot(tab, screenshots(browser_name, "one-read-1440-light"))
         page.keyboard.press("v")
         expect(page.locator(".one-view .why")).to_be_hidden()
     assert tab.errors == []
+
+
+_SCROLL_AT_REST = """() => new Promise((done) => {
+  const pane = document.querySelector('.texts');
+  let last = -1;
+  let same = 0;
+  const look = () => {
+    same = pane.scrollTop === last ? same + 1 : 0;
+    last = pane.scrollTop;
+    if (same > 20) done(); else requestAnimationFrame(look);
+  };
+  look();
+})"""
 
 
 def test_marks_arrive_without_moving_what_is_looked_at(
@@ -1160,6 +1178,8 @@ def test_marks_arrive_without_moving_what_is_looked_at(
         page.mouse.move(1000, 200)
         page.mouse.wheel(0, 500)
         page.wait_for_function("() => document.querySelector('.texts').scrollTop > 300")
+        # A wheel is followed by scrolling that is still under way.
+        page.evaluate(_SCROLL_AT_REST)
         top = """() => {
           const pane = document.querySelector('.texts').getBoundingClientRect().top;
           const found = [...document.querySelectorAll('.texts .part, .texts .folio')]
@@ -1177,4 +1197,164 @@ def test_marks_arrive_without_moving_what_is_looked_at(
 
         assert after[:2] == before[:2]
         assert abs(after[2] - before[2]) <= 2, (before, after)
+    assert tab.errors == []
+
+
+def test_a_page_whose_text_is_on_its_way_is_not_said_to_be_empty(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    held: list[Route] = []
+    holding = False
+
+    def answer(route: Route) -> None:
+        if holding:
+            held.append(route)
+        else:
+            route.continue_()
+
+    with app_with() as app:
+        page = home(tab, app)
+        page.route("**/pages/1", answer)
+        drop(page, ("statement.pdf", replayed(gate)))
+        first = page.locator('.page[data-page="1"]')
+        expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
+        expect(first).to_be_visible()
+        holding = True
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_have_text("Reading page 2 of 3")
+
+        # What is held of page 1 is of before anything was found on it.
+        expect(first.get_by_role("img", name="Not here yet")).to_be_visible()
+        expect(first).not_to_contain_text("Nothing was found")
+
+        holding = False
+        while held:
+            held.pop().continue_()
+        expect(first).to_contain_text("Quillhaven")
+        gate.touch()
+    assert tab.errors == []
+
+
+def _a_part_fails_first(gate: Path) -> bytes:
+    """A page of three parts of which the first fails, and the others are read
+    once there is the file."""
+    return scripted(
+        [
+            {"open": True},
+            {"lay": 1, "parts": 3},
+            {"read": 1, "part": 1, "failed": True},
+            {"gate": str(gate)},
+            {"read": 1, "part": 2},
+            {"read": 1, "part": 3},
+            {"done": 1},
+            {"finish": True},
+        ]
+    )
+
+
+def test_a_part_that_failed_is_no_mark_while_the_rest_is_read(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", _a_part_fails_first(tmp_path / "go")))
+        read = page.locator('.page[data-page="1"]')
+        expect(read).to_contain_text("could not be read")
+        # Nothing to step to or to list, as nothing has been checked.
+        expect(page.locator(".dock").get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="See them all")).to_have_count(0)
+        page.keyboard.press("o")
+        expect(page.get_by_role("region", name="What was found")).to_have_count(0)
+
+        page.keyboard.press("v")
+        one = page.locator(".one-view")
+        expect(one.get_by_role("heading", name="Reading it")).to_be_visible()
+        expect(one.get_by_role("button", name="Stop")).to_be_visible()
+        page.locator(".masthead").get_by_role("button", name="Stop").click()
+
+        # Stopped in this view: how it stands, what can be done, the way to marks.
+        stopped = one.get_by_role("heading", name="You stopped the reading")
+        expect(stopped).to_be_visible()
+        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+        expect(one.get_by_role("button", name="Delete")).to_be_visible()
+        expect(page.locator(".announcer")).to_have_text("")
+        one.get_by_role("button", name="Start with the first").click()
+        expect(one.locator(".why")).to_contain_text("could not be read")
+        # At a mark too.
+        expect(stopped).to_be_visible()
+        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+        expect(one.get_by_role("button", name="Delete")).to_be_visible()
+    assert tab.errors == []
+
+
+def test_a_reading_that_ends_in_one_at_a_time_offers_its_marks(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", _a_part_fails_first(gate)))
+        expect(page.locator('.page[data-page="1"]')).to_contain_text("could not")
+        page.keyboard.press("v")
+        one = page.locator(".one-view")
+        expect(one.get_by_role("heading", name="Reading it")).to_be_visible()
+        gate.touch()
+
+        head = one.get_by_role("heading", name="One place was not read")
+        expect(head).to_be_visible()
+        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+        expect(one.get_by_role("button", name="Delete")).to_be_visible()
+        # One thing is said of the end, not two at once.
+        expect(page.locator(".announcer")).to_have_text("")
+        page.keyboard.press("j")
+        expect(one.locator(".why")).to_contain_text("could not be read")
+        expect(one.get_by_role("button", name="Read it again")).to_be_visible()
+    assert tab.errors == []
+
+
+def test_print_that_no_part_was_found_for_is_named_as_print(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    around = "print {}is in no region that layout detection found: not read"
+    elements = [
+        element(
+            number,
+            type="other",
+            status="failed",
+            error={"message": around.format(where)},
+        )
+        for number, where in enumerate(("here ", "in several places of this page "), 1)
+    ]
+    opened = files(tmp_path, plain_pages(1), elements)
+    one_place = "Print here was not read."
+    several = "Print in several places here was not read."
+    tab = open_tab()
+    with running(opened=opened) as app:
+        page = open_document(tab, app, "opened")
+        read = page.locator('.page[data-page="1"]')
+        expect(read.get_by_role("group", name="Print, page 1, not read")).to_have_count(
+            2
+        )
+        expect(read).to_contain_text(f"{one_place} Look at it on the page.")
+        expect(read).to_contain_text(f"{several} Look at it on the page.")
+
+        page.keyboard.press("o")
+        listed_places = page.get_by_role("region", name="What was found")
+        expect(listed_places.locator(".found-item")).to_have_count(2)
+        expect(listed_places.locator(".found-item").first).to_contain_text("Print")
+        page.keyboard.press("o")
+
+        page.keyboard.press("j")
+        expect(page.locator(".dock .reason")).to_have_text(one_place)
+        page.keyboard.press("v")
+        why = page.locator(".one-view .why")
+        expect(why).to_have_text(one_place)
+        page.keyboard.press("j")
+        expect(why).to_have_text(several)
+        expect(page.locator("body")).not_to_contain_text("layout detection")
     assert tab.errors == []

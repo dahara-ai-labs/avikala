@@ -311,7 +311,7 @@ reading.main()
 
 @pytest.mark.usefixtures("layout_weights")
 @pytest.mark.parametrize(
-    "name", ["open_document", "assemble"], ids=["in a thread", "on the loop"]
+    "name", ["open_document", "assembled"], ids=["in a thread", "on the loop"]
 )
 def test_a_step_of_its_own_that_does_not_end_stops_the_reading(
     name: str, tmp_path: Path

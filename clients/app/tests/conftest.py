@@ -12,8 +12,9 @@ import pytest
 
 from slm_ocr.pipeline import models
 
-# In CI, the warning of a socket left open says where it was made.
-if os.environ.get("CI"):
+# Set to have the warning of a socket left open say where it was made. It slows
+# everything down, so that the tests that hold a time fail with it.
+if os.environ.get("SLM_OCR_TEST_TRACEMALLOC"):
     tracemalloc.start(8)
 
 

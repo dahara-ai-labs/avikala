@@ -16,6 +16,7 @@ from playwright.sync_api import (
     Page,
     Request,
     ViewportSize,
+    expect,
     sync_playwright,
 )
 
@@ -41,6 +42,9 @@ _VIOLATIONS = (
 #
 #     SLM_OCR_APP_LATE_PAGES_MS=400 just test-app-browsers
 _LATE_MS = int(os.environ.get("SLM_OCR_APP_LATE_PAGES_MS", "0"))
+# A document of many pages is then long in coming.
+if _LATE_MS:
+    expect.set_options(timeout=60_000)
 _LATE = """((most) => {
   const real = window.fetch.bind(window);
   let seed = 1;
