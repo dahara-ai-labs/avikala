@@ -235,7 +235,7 @@ From the [sessions](modal-session.md) of 2026-12-27 (UTC): `vllm/vllm-openai:v0.
 
 That Markdown is what came back, not checked against the pages: the session looks at the exit status and at the result's schema. Of the 12 identical lines of the scanned page 9 came back, in both shapes, and single-stage left out the title of the text fixture.
 
-**The public paper.** arXiv:1706.03762v7, the file with SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697`, in two-stage: 15 pages, 192 regions, 81.6 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3.
+**The public paper.** arXiv:1706.03762v7, the file with SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697`, in two-stage, one run: 15 pages, 192 regions, 81.6 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3.
 
 **Without credentials** a request was answered 401 and no container started. With the app still served, no container ran 108 s after the last request.
 
@@ -284,7 +284,7 @@ A request that starts a cold engine waits 4 to 5 minutes, close to the client's 
 
 **The square page at the cap**, 3,500 px, was recognised in single-stage. The engine counted 11,924 prompt tokens, and 28 for the text prompt alone, so 11,896 for the image, within 0.2 % of the 11,881 expected (C59). With `max_tokens` 8,192 that is 20,116, inside the context of 20,480, so vLLM did not lower it.
 
-**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 328 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 13, so `parse` exited 3. That is one cut-off in 192 regions, none in the fixtures or the square page; the profile is unchanged.
+**The public paper**, the same file, in two-stage, one run: 15 pages, 192 regions, 328 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 13, so `parse` exited 3. That is one cut-off in 192 regions, none in the fixtures or the square page; the profile is unchanged.
 
 No answer of the session began with a thinking block. A request without credentials was answered 401 and started no container, and none ran 75 s after the last request, with the app still served. Each token came with its log probability when asked, and the answer was the same.
 
@@ -319,7 +319,7 @@ From one [session](modal-session.md) on 2026-12-27 (UTC): `lmsysorg/sglang:v1.0.
 
 **The processor's pixel limit** counts two frames here too: 6,096 prompt tokens for the 3,024 × 3,024 image, and 10 for the text alone.
 
-**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 79.8 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3. A request without credentials was answered 401 and started no container. Each token came with its log probability when asked, and the answer was the same.
+**The public paper**, the same file, in two-stage, one run: 15 pages, 192 regions, 79.8 s in all, no request retried, and one region cut off at 8,192 tokens, a figure on page 14, so `parse` exited 3. A request without credentials was answered 401 and started no container. Each token came with its log probability when asked, and the answer was the same.
 
 **A stop under load.** As above:
 
@@ -350,7 +350,7 @@ The session's check of its cold starts failed for one thing: no file has the GPU
 
 **The square page at the cap** was recognised in single-stage. The engine counted 1,238 prompt tokens, and 10 for the text prompt alone, so 1,228 for the image, within 0.25 % of the 1,225 expected. With `max_tokens` 4,096 that is 5,334, inside the context of 8,192.
 
-**The public paper**, the same file, in two-stage: 15 pages, 192 regions, 187 requests (five pictures are [not sent](pipeline.md#pictures-a-recogniser-is-not-sent)), 20.2 s in all, no request retried, nothing cut off, exit 0.
+**The public paper**, the same file, in two-stage, one run: 15 pages, 192 regions, 187 requests (five pictures are [not sent](pipeline.md#pictures-a-recogniser-is-not-sent)), 20.2 s in all, no request retried, nothing cut off, exit 0.
 
 A request without credentials was answered 401 and started no container, and none ran 100 s after the last request, with the app still served. Each token came with its log probability when asked, and the answer was the same.
 
