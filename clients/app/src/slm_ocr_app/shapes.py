@@ -10,6 +10,7 @@ Pages, blocks, rows and columns are counted from 1. A box is ``(x0, y0, x1, y1)`
 in fractions of the page, as in ``result.v1``.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -224,6 +225,19 @@ class TextBlock(Shape):
     kind: Literal["text"]
     heading: Annotated[int, Field(ge=1, le=6)] | None = None
     runs: list[TextRun | MathRun]
+    source: str | None = None
+    """The text as read, where the runs with ``$`` around their math are not it."""
+
+    def written(self) -> str:
+        """The block in its source form, in which it is corrected."""
+        return written(self.runs) if self.source is None else self.source
+
+
+def written(runs: Iterable[TextRun | MathRun]) -> str:
+    """The runs as one text, with ``$`` around their math."""
+    return "".join(
+        f"${run.math}$" if isinstance(run, MathRun) else run.text for run in runs
+    )
 
 
 class CodeBlock(Shape):

@@ -27,7 +27,10 @@ _MAX_WIDTH = 10_000
 
 
 def _answer(shape: Shape) -> Response:
-    return JSONResponse(shape.model_dump(mode="json", exclude_none=True))
+    # Written as JSON at once: a page of a large result is many megabytes.
+    return Response(
+        shape.model_dump_json(exclude_none=True), media_type="application/json"
+    )
 
 
 def _missing() -> Response:

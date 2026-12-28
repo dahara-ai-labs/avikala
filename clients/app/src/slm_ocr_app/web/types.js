@@ -76,7 +76,7 @@
  *
  * @typedef {{ text: string } | { math: string }} Run
  *
- * @typedef {{ kind: "text", heading?: number, runs: Run[] }} TextBlock
+ * @typedef {{ kind: "text", heading?: number, runs: Run[], source?: string }} TextBlock
  * @typedef {{ kind: "code", text: string }} CodeBlock
  * @typedef {{ kind: "formula", latex: string }} FormulaBlock
  * @typedef {{ kind: "source", text: string, why: string }} SourceBlock

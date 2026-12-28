@@ -78,9 +78,8 @@ def test_its_pages_hold_what_its_result_holds(tmp_path: Path) -> None:
         second = Page.model_validate(_json(app, "/api/documents/opened/pages/2"))
         missing = app.call("/api/documents/opened/pages/3")
 
-    assert first.elements[0].blocks[0].model_dump() == {
+    assert first.elements[0].blocks[0].model_dump(exclude_none=True) == {
         "kind": "text",
-        "heading": None,
         "runs": [{"text": "Rent for "}, {"math": "x"}],
     }
     assert second.elements[0].status == "failed"

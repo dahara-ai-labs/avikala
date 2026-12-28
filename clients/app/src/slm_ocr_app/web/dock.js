@@ -2,17 +2,19 @@
 // nothing chosen, what can be said of the document. It never says that anything is
 // correct.
 
+import { sentence } from "./figure/words.js";
 import { place } from "./places.js";
 import { icon, sign } from "./signs.js";
 import { verdict } from "./state.js";
-import { marked } from "./text/marked.js";
-import { kindOfType, TYPES } from "./text/text.js";
+import { marked, markedUpTo } from "./text/marked.js";
+import { nameOf } from "./text/text.js";
 import { html, nothing } from "./vendor/lit-html/lit-html.js";
 
 /**
  * @typedef {object} Told
  * @property {import("./types.js").DocumentShape} document
- * @property {{ page: number, at: number, element: import("./types.js").Element } | null} chosen
+ * @property {{ page: number, at: number, cell?: { row: number, column: number },
+ *   element: import("./types.js").Element } | null} chosen
  * @property {boolean} marked Whether a check has a finding about what is chosen.
  * @property {boolean} larger Whether the page is shown larger than it fits.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
@@ -65,7 +67,7 @@ function peek([x0, , x1]) {
 
 /** @param {Told & { chosen: NonNullable<Told["chosen"]> }} told */
 function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live }) {
-  const { element, page } = chosen;
+  const { element, page, cell } = chosen;
   const whole = element.whole_page === true;
   const zoom =
     whole || !pictured
@@ -80,7 +82,7 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live
         <h2 class="cut">Not read</h2>
         <span class="quiet">page ${page}</span>
       </div>
-      <p class="reason" dir="auto">This part could not be read: ${marked(element.error ?? "")}</p>
+      <p class="reason" dir="auto">This part could not be read: ${markedUpTo(element.error ?? "", 500)}</p>
       ${pictured && !whole ? peek(element.box) : nothing}
       ${acts}`;
   }
@@ -93,15 +95,18 @@ function ofElement({ chosen, marked: checked, larger, pictured, showLarger, live
         ? "This page was read in one go, so where this stands on it is not known."
         : checked
           ? "A check has something to say about this part. Its marks are not drawn in this version."
-          : element.blocks.length === 0
-            ? "Nothing was read here."
-            : "No problem found here.";
+          : element.type === "figure"
+            ? sentence(element)
+            : element.blocks.length === 0
+              ? "Nothing was read here."
+              : "No problem found here.";
   // What a part is, is known once it is read.
-  const kind = element.status === "waiting" ? "Part" : TYPES[kindOfType(element)];
+  const kind = element.status === "waiting" ? "Part" : nameOf(element);
   const unread = element.status === "waiting" && !live;
+  const where = cell ? `, row ${cell.row}, column ${cell.column}` : "";
   return html`<div class="head">
       <h2>${whole ? "Page" : kind}</h2>
-      <span class="quiet">page ${page}</span>
+      <span class="quiet">page ${page}${where}</span>
     </div>
     <p class="quiet">${said}</p>
     ${unread && pictured && !whole ? peek(element.box) : nothing}
