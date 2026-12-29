@@ -866,8 +866,11 @@ def test_a_proxy_that_refuses_the_credentials_ends_the_call(
     workspace: Path, gateway: Perimeter, method: str, says: str
 ) -> None:
     transport = _RefusingProxy(method)
+    # A short deadline: a refusal that were repeated would else be repeated for
+    # a quarter of an hour.
+    env = settings(workspace, gateway.url, TIMEOUT="10")
 
-    [result] = parse(workspace, gateway, transport=transport).results
+    [result] = parse(workspace, gateway, env=env, transport=transport).results
 
     assert result.is_error
     [said] = texts(result)

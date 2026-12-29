@@ -20,6 +20,7 @@ import pytest
 import yaml
 
 import ci_jobs
+import packages
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci_jobs.py"
@@ -341,6 +342,14 @@ def test_a_path_that_can_affect_the_packages_job(path: str) -> None:
 )
 def test_a_path_that_cannot_affect_the_packages_job(path: str) -> None:
     assert ci_jobs.affecting([path], "packages") == []
+
+
+@pytest.mark.parametrize("folder", packages.PUBLISHED.values())
+@pytest.mark.parametrize("name", ["pyproject.toml", "README.md", "LICENSE", "NOTICE"])
+def test_what_a_published_package_says_of_itself_runs_the_packages_job(
+    folder: str, name: str
+) -> None:
+    assert f"{folder}/{name}" in ci_jobs.PACKAGES_DEPENDENCIES
 
 
 def test_the_publishing_workflow_alone_runs_the_packages_job_alone() -> None:
