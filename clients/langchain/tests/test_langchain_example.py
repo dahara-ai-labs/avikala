@@ -55,7 +55,7 @@ def read(monkeypatch: pytest.MonkeyPatch) -> Callable[[Result], None]:
     result, and starts no engine."""
 
     def reads(result: Result) -> None:
-        async def answer(self: _ways.Here, data: bytes) -> Result:
+        async def answer(self: _ways.Here, *given: object) -> Result:
             return result
 
         async def ready(self: _ways.Here) -> None:

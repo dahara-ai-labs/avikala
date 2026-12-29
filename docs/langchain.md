@@ -150,10 +150,10 @@ A document of which some parts were not read is always given, with those parts m
 | `service_unavailable` | The server kept answering 429 or 503. No job was made. |
 | `outcome_unknown` | The answer to the submission, or to a read of its job, was lost or was an error: a job may exist. |
 | `job_gone` | The server no longer has the job. |
-| `answer_not_understood` | The server's answer is not one that this package reads: the server may be newer than the package. |
+| `answer_not_understood` | The server's answer is not one that this package reads: the server may be newer than the package, or `server` may not be the address of its API. |
 | `missing_document`, `multiple_documents` | The server refused the request with these codes of [the contract](contract.md). |
 
-`LoaderSetupError` is raised whatever `on_error` is, for what would fail every document: a computer the local engine does not run on, no engine set up (run `avikala setup`) or one that does not start; with a server, a setting or a credential variable that is wrong, credentials it refuses, a certificate that cannot be verified, an address where its API is not, or a server that could not be reached at all.
+`LoaderSetupError` is raised whatever `on_error` is, for what would fail every document: a computer the local engine does not run on, no engine set up (run `avikala setup`) or one that does not start; with a server, a setting or a credential variable that is wrong, credentials that it or a proxy refuses, a certificate that cannot be verified, a proxy of the environment that cannot be used, an address where its API is not, or a server that could not be reached at all.
 
 ## Read through a server
 
