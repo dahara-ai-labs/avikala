@@ -206,7 +206,7 @@ class Taken:
     result: Result
     """With what was not read standing in it as failed."""
     content: bytes
-    """The JSON of it: the file as it was read, byte for byte."""
+    """The file of it as it was read."""
 
     @cached_property
     def pages(self) -> list[Page]:
@@ -1199,13 +1199,24 @@ def csv_zip(taken: Taken, *, as_read: bool) -> bytes:
     return held.getvalue()
 
 
+def result_file(taken: Taken) -> bytes:
+    """The result as read: the file as it is, byte for byte. Of a reading that did
+    not reach the end, what was not read stands in it as failed elements, as the
+    pipeline writes a part it could not read, so that a program sees it."""
+    if not (taken.asked.gaps.parts or taken.asked.gaps.pages):
+        return taken.content
+    result = taken.result
+    text = to_markdown(result.elements, findings=result.findings, checks=result.checks)
+    return result.model_copy(update={"markdown": text}).model_dump_json().encode()
+
+
 def corrections_file(taken: Taken) -> bytes:
     """The corrections, which name the JSON they go with by its hash."""
     asked = taken.asked
     made = CorrectionsFile(
         schema_version=corrections.SCHEMA_VERSION,
         document=asked.document,
-        result=f"sha256:{hashlib.sha256(taken.content).hexdigest()}",
+        result=f"sha256:{hashlib.sha256(result_file(taken)).hexdigest()}",
         revision=asked.revision,
         corrections=asked.entries,
     )
@@ -1215,7 +1226,7 @@ def corrections_file(taken: Taken) -> bytes:
 def file_of(taken: Taken, kind: DownloadKind, *, as_read: bool) -> bytes:
     match kind:
         case "json":
-            return taken.content
+            return result_file(taken)
         case "corrections":
             return corrections_file(taken)
         case "markdown":
