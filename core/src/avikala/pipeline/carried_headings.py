@@ -333,16 +333,20 @@ def _alike(one: str, other: str) -> float:
     return difflib.SequenceMatcher(None, one, other, autojunk=False).ratio()
 
 
-def _is_headings(texts: Sequence[str], headings: Headings) -> bool:
+def _is_headings(
+    texts: Sequence[str], headings: Headings, under: Sequence[str]
+) -> bool:
     """Whether ``texts``, the cells of a first row, are ``headings`` read again:
-    none of them another column's, and at most one of them badly."""
+    none of them another column's, and at most one of them badly. ``under``
+    holds the cells of the row below, of which the one under a badly read
+    heading has to hold something."""
     if any(map(_is_figure, texts)):  # A line of the table was taken into it.
         return False
     read = [_words(t) for t in texts]
     if _alike("".join(read), "".join(headings.cells)) < _ROW_ALIKE:
         return False
     badly = 0
-    for one, own in zip(read, headings.cells, strict=True):
+    for one, own, below in zip(read, headings.cells, under, strict=True):
         if not (one and own):
             if one != own:
                 return False
@@ -355,7 +359,13 @@ def _is_headings(texts: Sequence[str], headings: Headings) -> bool:
             and any(_alike(one, other) >= _SAME_HEADING for other in headings.cells)
         ):
             return False
-        badly += like < _CELL_ALIKE
+        if like < _CELL_ALIKE:
+            # A digit that the heading has not, or nothing under it: what was
+            # read may be of the first line of the table, drawn up into the row
+            # that is dropped.
+            if any(c.isdigit() and c not in own for c in one) or not below.strip():
+                return False
+            badly += 1
     return badly == 0 or (badly == 1 and len(read) >= _LEAST_FOR_A_BAD_ONE)
 
 
@@ -375,11 +385,12 @@ def without_headings(
     ):
         return None
     texts = _first_row(table)
-    if texts is None or not _is_headings(texts, headings):
+    under = ["" if cell is None else cell.text for cell in table.grid()[1]]
+    if texts is None or not _is_headings(texts, headings, under):
         return None
     # A line of the page under the headings, set above with them, would come
     # twice in the document.
-    then = "".join(cell.text for cell in table.grid()[1] if cell is not None)
+    then = "".join(under)
     if headings.under and _alike(_words(then), headings.under) >= _SAME_LINE:
         return None
     rest = _EMPTY_HEAD.sub("", _FIRST_ROW.sub("", text, count=1))

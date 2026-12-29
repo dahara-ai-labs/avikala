@@ -867,13 +867,19 @@ def test_a_line_of_the_first_page_set_above_with_the_headings_is_refused() -> No
     assert without_headings(again, TextFormat.HTML, HEADS) is None
 
 
-def _under(headings: Sequence[str], read_as: Sequence[str]) -> str | None:
+def _under(
+    headings: Sequence[str], read_as: Sequence[str], empty: int | None = None
+) -> str | None:
     """What is left of an answer whose added row reads ``read_as`` where the
-    headings are ``headings``."""
+    headings are ``headings``, its first line of data with nothing in the column
+    ``empty``."""
     body = [str(number + 1) for number in range(len(headings))]
     heads = headings_of(html([list(headings), body]), TextFormat.HTML)
     assert heads is not None
-    later = [str(number + 7_000) for number in range(len(headings))]
+    later = [
+        "" if number == empty else str(number + 7_000)
+        for number in range(len(headings))
+    ]
     return without_headings(html([list(read_as), later]), TextFormat.HTML, heads)
 
 
@@ -884,6 +890,14 @@ def test_one_heading_read_badly_is_taken() -> None:
     read_as = ("Taxation", *STATEMENT_HEADS[1:])
 
     assert _under(STATEMENT_HEADS, read_as) is not None
+
+
+def test_a_badly_read_heading_over_an_empty_cell_is_refused() -> None:
+    """What stood there may have been taken up into the added row."""
+    read_as = ("Taxation", *STATEMENT_HEADS[1:])
+
+    assert _under(STATEMENT_HEADS, read_as, empty=0) is None
+    assert _under(STATEMENT_HEADS, read_as, empty=2) is not None
 
 
 def test_two_headings_read_badly_are_refused() -> None:
@@ -1033,12 +1047,22 @@ def test_a_row_of_headings_read_a_little_wrong_is_still_theirs() -> None:
     "answer",
     [
         ANSWER.replace("<th>Date</th>", "<th>01-09-2026</th>"),
+        ANSWER.replace("<th>Date</th>", "<th>1 Sep</th>"),
+        ANSWER.replace("<th>Date</th>", "<th>१ Sep</th>"),
         ANSWER.replace("<th>Out</th>", "<th></th>"),
         ANSWER.replace("<th>In</th>", "<th>Out</th>"),
         "<table><tr><td>Date</td><td>Particulars</td><td>Out</td></tr></table>",
         ANSWER.replace("<table>", "<table><caption>Out and in</caption>"),
     ],
-    ids=["a figure", "a heading gone", "another's heading", "fewer", "a caption"],
+    ids=[
+        "a figure",
+        "a value of the line",
+        "with a Devanagari digit",
+        "a heading gone",
+        "another's heading",
+        "fewer",
+        "a caption",
+    ],
 )
 def test_an_answer_that_is_not_the_table_under_its_headings(answer: str) -> None:
     assert without_headings(answer, TextFormat.HTML, HEADS) is None
