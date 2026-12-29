@@ -196,6 +196,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {WeakMap<PageShape, ReturnType<typeof marksOf>>} */
   const marksKept = new WeakMap();
   let zoom = 1;
+  // Where the line of the chosen row stands in a picture of the panel, in the
+  // picture's own height.
+  /** @type {WeakMap<Element, { top: number, height: number }>} */
+  const pictureLines = new WeakMap();
+  // What the panel is about, and the room it had when it was last placed.
+  let panelOn = "";
+  let placedIn = "";
   let share = 50;
   // The number of the last choice asked for, so that an older one is let go.
   let turn = 0;
@@ -340,10 +347,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       (view === "one" ? root : one(".dock"))?.querySelector(".next")
     );
     if (to === "next" && next) {
-      next.focus();
+      // Where the browser would scroll to is not the same in each: the panel is
+      // placed here.
+      next.focus({ preventScroll: view === "side" });
       // What was changed stays in sight beside the way on.
       const changed = view === "side" ? textNode() : null;
       changed?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      placePanel();
       return;
     }
     const node =
@@ -354,6 +364,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           )
         : textNode();
     node?.focus({ preventScroll: true });
+    placePanel();
   }
 
   /** Scroll what is typed in out from under the buttons that stay at the foot of
@@ -2448,6 +2459,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     // policy refuses a style in the markup, and lets one be set from here.
     const done = /** @type {HTMLElement | null} */ (node.querySelector(".bar .done"));
     done?.style.setProperty("width", `${Number(done.dataset.share) * 100}%`);
+    // Another mark, or another place, is shown from the top.
+    const on = current?.id ?? (chosen ? JSON.stringify(chosen) : "");
+    if (on !== panelOn) node.scrollTop = 0;
+    panelOn = on;
     // A button that was pressed may be gone: the keyboard stays in the panel, on
     // the headline, which says what is so now.
     if (held && !node.contains(document.activeElement)) {
@@ -2477,8 +2492,12 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       // A table's picture is cut to whole rows, by its box as it is.
       const tabled = element.blocks.some((one) => one.kind === "table");
       const box = tabled ? element.box : padded(element.box, frame);
+      // The pictures are measured without their heights, and the panel, which is
+      // shorter meanwhile, would be left scrolled less far.
+      const at = node.scrollTop;
       for (const image of images) {
         const holder = /** @type {HTMLElement} */ (image.parentElement?.parentElement);
+        pictureLines.delete(holder);
         holder.style.removeProperty("height");
         holder.style.removeProperty("max-height");
         holder.scrollTop = 0;
@@ -2490,9 +2509,55 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         if (line) nearRow(image, line.row, line.rows);
       }
       fitPeek(node);
+      node.scrollTop = at;
       if (block?.kind === "table" && current)
         namedFirst(node, block.table, changedColumn(element) ?? current.columns?.[0]);
     }
+    // The way on stays in sight where the person is at it, also as a save that
+    // arrives later adds to what is said.
+    const way = node.querySelector(".next");
+    if (way && document.activeElement === way && roomOf(node) !== placedIn)
+      placePanel();
+  }
+
+  /** @param {Element} panel */
+  const roomOf = (panel) => `${panel.clientHeight} ${panel.scrollHeight}`;
+
+  /**
+   * Scroll the panel, no further than needed, so that the changed line is in its
+   * picture and in sight, and with it the way on where there is one. Where the
+   * window has no room for both, the way on is kept.
+   */
+  function placePanel() {
+    const panel = /** @type {HTMLElement | null} */ (container.querySelector(".dock"));
+    if (!panel || view !== "side") return;
+    const from = panel.getBoundingClientRect().top + panel.clientTop - panel.scrollTop;
+    const within = (/** @type {Element} */ node) => {
+      const box = node.getBoundingClientRect();
+      return { top: box.top - from, bottom: box.bottom - from };
+    };
+    // Of each picture the line of the row, or, where no row is named, its top.
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const holder of panel.querySelectorAll(".peek .half")) {
+      const crop = holder.firstElementChild;
+      if (!crop || !holder.getBoundingClientRect().height) continue;
+      const line = pictureLines.get(holder);
+      const at = line ? within(crop).top + line.top : within(holder).top;
+      top = Math.min(top, at);
+      bottom = Math.max(bottom, at + (line?.height ?? 0));
+    }
+    const way = panel.querySelector(".next");
+    if (way) bottom = Math.max(bottom, within(way).bottom);
+    if (bottom !== -Infinity) {
+      const lowest = bottom - panel.clientHeight;
+      // Some space at both ends, as far as there is room for it.
+      const space = Math.max(0, Math.min(8, (top - lowest) / 2));
+      const least = Math.ceil(lowest + space);
+      const most = Math.max(least, Math.floor(top - space));
+      panel.scrollTop = Math.max(least, Math.min(panel.scrollTop, most));
+    }
+    placedIn = roomOf(panel);
   }
 
   /** Whether a person changed what is chosen of this part, or added it.
@@ -2597,6 +2662,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const height = Math.min(most, Math.ceil(shown * line));
     holder.style.setProperty("height", `${height}px`);
     holder.scrollTop = Math.max(0, (row - 0.5) * line - height / 2);
+    pictureLines.set(holder, { top: (row - 1) * line, height: line });
   }
 
   // --- Keys ---
