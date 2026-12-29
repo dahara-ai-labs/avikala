@@ -176,3 +176,37 @@ def test_reordering_characters_in_a_place_s_reason_are_shown_as_marks(
         assert "\u202e" not in dock.inner_text()
     assert tab.errors == []
     assert tab.violations() == []
+
+
+def test_a_place_on_a_part_that_is_not_drawn_says_why(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """Of a very large page only so much is drawn (C321): the way to a part past
+    that says so, and does not end without a word."""
+    elements = [element(number, text="Line.") for number in range(1, 506)]
+    elements.append(
+        element(506, type="table", id="last", text=_TABLE, text_format="html")
+    )
+    document, result = files(tmp_path, plain_pages(1), elements)
+    made = json.loads(result.read_bytes())
+    made |= {
+        "schema_version": "1.1.0",
+        "findings": [_finding(1, "last", "sideways", _WHY + "it lies on its side.")],
+        "checks": [{"id": "lost_column", "state": "done"}],
+    }
+    result.write_text(json.dumps(made))
+    tab = open_tab()
+    with running(opened=(document, result)) as app:
+        page = open_document(tab, app, "opened")
+        page.locator("button.status").click()
+        panel = page.get_by_role("region", name="What was found")
+        panel.locator(".gathered li button").click()
+
+        # The list stays, and says why at that place.
+        said = panel.locator(".gathered li [role=status]")
+        expect(said).to_have_text(
+            "It is not drawn here, as the page is very large. The result holds it."
+        )
+        expect(panel.locator(".gathered li")).to_contain_text("it lies on its side.")
+    assert tab.errors == []
+    assert tab.violations() == []

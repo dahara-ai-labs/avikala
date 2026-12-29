@@ -184,7 +184,14 @@ function unseen(desk, check) {
     html`<ul>${places.slice(0, SAID).map(
       (place) => html`<li><button class="button plain" type="button"
           @click=${() => desk.goToPart(place.page, place.element)}>${where(place)}</button>
-        ${why ? html`<span class="quiet" dir="auto">${marked(cutText(place.reason, 300).text)}</span>` : nothing}</li>`,
+        ${why ? html`<span class="quiet" dir="auto">${marked(cutText(place.reason, 300).text)}</span>` : nothing}
+        ${
+          desk.unreached?.page === place.page &&
+          desk.unreached.element === place.element
+            ? html`<span class="quiet" role="status">It is not drawn here, as the page
+              is very large. The result holds it.</span>`
+            : nothing
+        }</li>`,
     )}</ul>
     ${
       places.length > SAID
