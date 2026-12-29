@@ -404,15 +404,16 @@ _OF_THE_DOCUMENT = frozenset({("language_script", "latin_only")})
 
 def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
-    app's own are, one for each thing found."""
+    app's own are. One said twice over is shown once: they are told apart as the
+    result has them, since placing can take away what differs."""
     named = {one.page for one in said.findings if one.page <= len(pages)}
     elements = {
         (number, element.id): element
         for number in named
         for element in pages[number - 1].elements
     }
-    made: dict[tuple[object, ...], tuple[str, Found]] = {}
-    for one in said.findings:
+    made: list[tuple[str, Found]] = []
+    for one in dict.fromkeys(said.findings):
         element = elements.get((one.page, one.element or ""))
         found = Found(
             kind=one.kind.value,
@@ -430,8 +431,8 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             and (one.check, one.rule) in _OF_THE_DOCUMENT,
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
-            made.setdefault(_at_the_same(one.check, placed), (one.check, placed))
-    return list(made.values())
+            made.append((one.check, placed))
+    return made
 
 
 def _with_result(

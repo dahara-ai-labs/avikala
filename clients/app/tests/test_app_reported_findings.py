@@ -291,10 +291,9 @@ def test_the_same_finding_is_shown_once_and_as_the_result_says(
     checks = findings.Checks()
     checks.register(_twice, identifier="both", name="Both", here=True)
     said = _lost(check="both", rule="one", table=1, rows=[2], reason="The result's.")
-    again = {**said, "reason": "Said twice."}
 
     with running(
-        opened=_opened(tmp_path, [said, again], [_done("both")]), checks=checks
+        opened=_opened(tmp_path, [said, said], [_done("both")]), checks=checks
     ) as app:
         page = opened_page(app)
 
@@ -477,3 +476,28 @@ def test_a_finding_about_the_whole_document_is_said_to_be(
 
     (shown,) = [one for one in page.findings if one.check == said["check"]]
     assert (shown.element, shown.whole_document) == (None, of_the_document)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"rows": [10]},
+        {"rows": [9], "found": "90"},
+        {"rows": [9], "expected": "95"},
+        {"rows": [9], "reason": "Another thing."},
+        {"rows": [9], "table": 3},
+    ],
+    ids=["rows with no place", "found", "expected", "reason", "table with no place"],
+)
+def test_two_findings_of_a_result_are_two_however_they_are_placed(
+    tmp_path: Path, other: dict[str, Any]
+) -> None:
+    """Placing can take away what told them apart."""
+    first = _lost(rows=[9])
+    second = {**first, **other}
+
+    _, page = _shown(tmp_path, [first, second, first], [_done()])
+
+    shown = [one for one in page.findings if one.check == "lost_column"]
+    assert len(shown) == 2
+    assert len({one.id for one in shown}) == 2
