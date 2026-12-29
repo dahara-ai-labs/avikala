@@ -24,7 +24,7 @@ says of it.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -287,7 +287,35 @@ def _table_again(
             made.append(Again("gone", finding.id))
         else:
             made.append(Again("kept", finding.id, finding))
+    _said_already(theirs, pairs, was, now)
     return made, now
+
+
+def _said_already(
+    theirs: Sequence[Finding],
+    pairs: Mapping[str, checking.Found],
+    was: Sequence[checking.Found],
+    now: list[checking.Found],
+) -> None:
+    """Take out of ``now`` what the check also gave of the table as read at the
+    place of a finding that has no pair: that is the doubt, in the check's own
+    words, and it is not said a second time as newly found."""
+    claimed = {id(each) for each in pairs.values()}
+    spare = [
+        (made, each)
+        for made, each in zip(
+            checking.identified([(TABLES, each) for each in was]), was, strict=True
+        )
+        if id(each) not in claimed
+    ]
+    for finding in theirs:
+        if finding.id in pairs:
+            continue
+        for at, (made, each) in enumerate(spare):
+            if _same_place(made, finding):
+                _taken(now, each)
+                del spare[at]
+                break
 
 
 def _paired(

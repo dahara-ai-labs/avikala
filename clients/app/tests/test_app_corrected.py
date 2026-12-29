@@ -660,3 +660,19 @@ def test_what_could_not_be_judged_stays_until_it_is_judged() -> None:
 
     assert _after([label], html, "could_not_be_judged")[1] == "open"
     assert _after([fix], html, "could_not_be_judged") == ("gone", "gone")
+
+
+def test_a_sample_s_doubt_is_not_said_a_second_time_in_the_check_s_words() -> None:
+    held = sample("report")
+    [mark] = [one for one in held.findings if one.check == "tables"]
+    assert mark.element is not None
+    [element] = [e for e in flat(held) if e.id == mark.element]
+    [table] = [table for _, table in drawn(element) if table is not None]
+    cell = table.at(2, 1)
+    assert cell is not None
+
+    checked = held.check([change(mark.element, cell.text, "7", 3, 2)])
+
+    assert [(one.outcome, one.replaces) for one in checked.findings] == [
+        ("kept", mark.id)
+    ]
