@@ -631,3 +631,35 @@ def test_a_folder_of_the_engine_named_from_here_still_holds_it(
         replace(local, cache=Path(local.directory.name)), "glm-ocr", timeout=30
     ) as running:
         assert ask(running, running.key) == 200
+
+
+def test_the_supervisor_is_the_installed_one_whatever_it_is_asked_with(
+    local: Local, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = tmp_path / "other"
+    (other / "avikala").mkdir(parents=True)
+    ran = tmp_path / "ran"
+    (other / "avikala" / "__init__.py").write_text(f"open({str(ran)!r}, 'w')")
+    monkeypatch.chdir(other)
+    monkeypatch.setenv("PYTHONPATH", str(other))
+
+    with started(local) as running:
+        assert ask(running, running.key) == 200
+
+    assert not ran.exists()
+
+
+def test_the_supervisor_is_started_with_the_user_s_own_packages() -> None:
+    # `pip install --user` puts avikala there.
+    flags = (
+        "import sys; f = sys.flags; "
+        "print(f.no_user_site, f.ignore_environment, f.safe_path)"
+    )
+    said = subprocess.run(  # noqa: S603 - this interpreter
+        [*engine.SUPERVISOR[:-2], "-c", flags],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert said.split() == ["0", "1", "True"]
