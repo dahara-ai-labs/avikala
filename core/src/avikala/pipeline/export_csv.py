@@ -245,7 +245,7 @@ def _findings(prepared: Prepared) -> list[list[str]]:
         rows.append(
             [
                 str(placed.table.number) if placed.table else "",
-                str(finding.page),
+                str(finding.page or ""),
                 finding.element_id,
                 ", ".join(map(str, finding.rows)),
                 ", ".join(map(str, finding.columns)),

@@ -633,11 +633,12 @@ class Pipeline:
             return findings, checks
         doubted, language_check = check_language(elements, tally.language)
         order = {element.id: element.reading_order for element in elements}
-        # In reading order, one about a page before those of its elements.
+        # In reading order: the whole document first, and one about a page before
+        # those of its elements.
         findings = tuple(
             sorted(
                 (*findings, *doubted),
-                key=lambda found: (found.page, order.get(found.element or "", -1)),
+                key=lambda found: (found.page or 0, order.get(found.element or "", -1)),
             )
         )
         return findings, (*checks, language_check)

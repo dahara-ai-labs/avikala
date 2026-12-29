@@ -229,9 +229,11 @@ class Finding(_Model):
     rule: Word
     """Which of the check's rules it is."""
     kind: FindingKind = Field(strict=False)
-    page: Integer = Field(ge=1)
+    page: Integer | None = Field(default=None, ge=1, exclude_if=_is_none)
+    """Absent for a finding about the whole document, which names no element and
+    no place in one."""
     element: str | None = Field(default=None, min_length=1, exclude_if=_is_none)
-    """Absent for a finding about the page."""
+    """Absent for a finding about a page, or about the whole document."""
     table: Integer | None = Field(default=None, ge=1, exclude_if=_is_none)
     """Which table of an element that holds several, counted from 1."""
     rows: Numbers | None = Field(default=None, exclude_if=_is_none)
@@ -252,7 +254,9 @@ class Finding(_Model):
         return value
 
     @model_validator(mode="after")
-    def _a_place_in_a_table_is_in_an_element(self) -> Self:
+    def _a_place_is_in_what_holds_it(self) -> Self:
+        if self.page is None and self.element is not None:
+            raise ValueError("an element needs the page it is on")
         inside = (self.table, self.rows, self.columns, self.missing_after)
         if self.element is None and any(part is not None for part in inside):
             raise ValueError(
@@ -338,6 +342,8 @@ class Result(_Model):
         ]
         on_page = {(element.page, element.id) for element in self.elements}
         for finding in self.findings:
+            if finding.page is None:
+                continue  # Of the whole document: it names no element either.
             if finding.page not in numbers:
                 broken.append(
                     f"a finding is on page {finding.page}, which is not in the document"

@@ -67,15 +67,15 @@ A **finding** in `findings` is what a check says of one place:
 
 - `check` and `rule`, required: the check, and which of its rules. Open words of `a-z`, `0-9`, `_` and `-`. **A consumer that does not know a `check` or a `rule` shows the finding's `reason`.**
 - `kind`, required: `doubtful`, `does_not_add_up` or `could_not_be_judged`. An open list, as the element types are: **a consumer that does not know a kind reads it as `doubtful`** and shows the reason. The last claims nothing: the check looked at the place and could not judge it.
-- `page`, required: the page's number.
-- `element`: the ID of an element on that page; absent for a finding about the page.
+- `page`: the page's number. **Absent for a finding about the whole document**, which then names no element and no place in one. Such findings are listed first.
+- `element`: the ID of an element on that page; absent for a finding about a page or about the whole document. With a `page` and no `element`, a finding is about that page.
 - `table`: which table of an element that holds several, from 1.
 - `rows` and `columns`: of that table's grid, after its spans are laid out, from 1.
 - `missing_after`: for a lost column, the column it stood after, 0 for before the first. Absent where that is not known; `columns` never names a neighbour in its place.
 - `found` and `expected`: as they stand, or would stand, in the document.
 - `reason`, required: in words. It may be worded anew at any time, so it is no part of a finding's identity.
 
-`table`, `rows`, `columns` and `missing_after` are places inside an element, so a finding that has one has `element`.
+`table`, `rows`, `columns` and `missing_after` are places inside an element, so a finding that has one has `element`, and one that has `element` has `page`.
 
 A part that was not read is **no finding**: it is a `failed` element, which says so by its `status` and `error`, and a second place could only disagree. A finding changes no element, no status of a job and no exit code of a parse; `avikala check`, which checks a finished result, lists its doubts beside its own findings and counts them for its exit code.
 
@@ -109,7 +109,7 @@ The checks there are now:
   | `rule` | |
   |---|---|
   | `other_script` | The element is mostly in a script that is neither the language's nor Latin. |
-  | `latin_only` | Nearly all of a document of a language not written in Latin letters is in Latin letters. The finding is about the whole document: it is on page 1 and names no element. |
+  | `latin_only` | Nearly all of a document of a language not written in Latin letters is in Latin letters. The finding is about the whole document: it names no page and no element. |
 
   `done` means that every part that was read with 20 letters or more was looked at. A shorter part is not judged, and no finding says so; nor are formulas and pictures looked at, and a part with no more than half of its letters in such a script has no finding. It is `incomplete` past 1,000 findings.
 

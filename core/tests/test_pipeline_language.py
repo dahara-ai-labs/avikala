@@ -153,7 +153,7 @@ def test_a_document_in_latin_letters_is_said_to_be_above_everything() -> None:
 
     assert parsed.result is not None
     [finding] = parsed.findings
-    assert (finding.rule, finding.page, finding.element) == ("latin_only", 1, None)
+    assert (finding.rule, finding.page, finding.element) == ("latin_only", None, None)
     assert parsed.result.markdown == f"{LATIN_LINE}\n\n{ENGLISH}\n\n{ENGLISH}\n"
 
 
@@ -302,3 +302,19 @@ def test_the_checks_are_named_in_one_order(shape: Shape) -> None:
     assert [check.id for check in plain.checks] == ["lost_column"]
     assert parsed.result is not None
     assert parsed.result.checks == parsed.checks
+
+
+# The finding about the whole document (result.v1: no page).
+
+
+def test_the_finding_about_the_document_names_no_page_and_has_one_line() -> None:
+    parsed = parse(ENGLISH, ENGLISH, ENGLISH)
+
+    [found] = parsed.findings
+    assert (found.rule, found.page, found.element) == ("latin_only", None, None)
+    assert parsed.result is not None
+    written = json.loads(parsed.result.model_dump_json())
+    assert "page" not in written["findings"][0]
+    _validator(json.loads(SCHEMA.read_text("utf-8"))).validate(written)
+    twice = to_markdown(parsed.result.elements, findings=[found, found])
+    assert twice.count(LATIN_LINE) == 1
