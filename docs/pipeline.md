@@ -435,6 +435,36 @@ A page read as one picture is an element of type `other` once text comes back fo
 
 The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `avikala.pipeline.markdown.to_markdown`.
 
+## Footnotes and side text in the Markdown
+
+Running headers, footers and page numbers are left out of the Markdown. **Footnotes** (the layout label `footnote`) and **side text** (`aside_text`, text beside the body, such as a stamp down the margin) are not: they stand after the body of their page, in reading order, each with a marker before it that says what it is.
+
+```text
+A page is read by first finding its regions.
+
+[Side text p1-4 on page 1] Preprint, not reviewed
+
+[Footnote p1-6 on page 1] 1. Measured on one machine.
+```
+
+- **The marker** is `Footnote` or `Side text`, the element's `id` in the JSON and its page. It is all that is added: what follows was read of the page. The note under a table or figure (`vision_footnote`) stays where it stands in the body, with no marker.
+- **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID and the page:
+
+```text
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)\](?: |$)
+```
+
+- **A note is one paragraph,** so that where it ends can be seen: blank lines in it are closed up. A note that is a table, a formula, code, a list item or a heading stands under its marker instead, and so does the comment of a note that [was not read](#outcomes-and-exit-codes):
+
+```text
+[Footnote p2-5 on page 2]
+<!-- element p2-5 failed -->
+```
+
+- **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. The Markdown of one page (`page_markdown`) has that page's notes at its end.
+- **They are not Markdown footnotes** (`[^1]`): the mark in the body and the note are not matched.
+- Recognised text is never a marker, as it is [never a figure's line](#figures-in-the-markdown).
+
 ## Saving the pictures
 
 The pictures are saved only when asked for, one PNG for each figure that has a line:
@@ -584,7 +614,7 @@ The same tables and findings are written to a spreadsheet by [`avikala tables`](
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers and page numbers are left out; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
 
 It is **not** safe against:
 

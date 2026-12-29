@@ -150,16 +150,19 @@ def test_the_failed_region_case() -> None:
     ]
 
 
-def test_page_furniture_is_elements_and_not_markdown() -> None:
+def test_page_furniture_is_elements_and_only_its_notes_are_written() -> None:
     result = expected("page-furniture")
     texts = {element.layout_label: element.text for element in result.elements}
 
-    furniture = ["header", "footer", "number", "footnote", "aside_text"]
+    furniture = ["header", "footer", "number"]
+    notes = ["aside_text", "footnote"]
     pictures = ["header_image", "footer_image"]
-    assert set(texts) == {*furniture, *pictures, "vision_footnote", "text"}
+    assert set(texts) == {*furniture, *notes, *pictures, "vision_footnote", "text"}
     for label in furniture:
         assert texts[label]
         assert str(texts[label]) not in result.markdown
+    for label in notes:
+        assert result.markdown.count(f"] {texts[label]}\n") == 1
     assert str(texts["vision_footnote"]) in result.markdown
     # A picture of the header or footer keeps its place; its lettering is in
     # the result and not in the Markdown.

@@ -1,4 +1,4 @@
-"""The lines that say in the Markdown where a figure stands.
+"""The lines and markers that say in the Markdown what stands where.
 
 A reader of the Markdown alone, a person or a program that passes it to a
 language model, would not know that a picture was there. So each figure has a
@@ -8,7 +8,8 @@ after it ends it. A picture of a page's header or footer has a line too, but its
 lettering stays out of the Markdown, as all of the furniture's words do.
 
 Print that was not read, and a table that may have lost a column, have lines of
-the same form.
+the same form. A footnote and side text have a marker of that form before what was
+read of them.
 
 Every word of the lines is here, and the pattern that finds them is made of the
 same words. A line holds nothing of the document: its kind is the layout label's,
@@ -63,6 +64,11 @@ COLUMN_REASON = (
 _TABLE_KIND = "Table"
 _COLUMN_STATE = "may have lost a column"
 
+# A footnote and side text, which stand after the body of their page (#347).
+FOOTNOTE = "Footnote"
+SIDE_TEXT = "Side text"
+_NOTE_KINDS = f"{FOOTNOTE}|{SIDE_TEXT}"
+
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
 _OTHER_KIND = "Figure"
@@ -101,9 +107,13 @@ TABLE_LINE = rf"^\[{_TABLE_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): {_COLUMN_STA
 """What finds the lines that say a table may have lost a column, with
 ``re.MULTILINE``: the table's ID and page."""
 
-# How a line opens, as a reader would see it.
+NOTE_MARKER = rf"^\[({_NOTE_KINDS}) (p[0-9]+-[0-9]+) on page ([0-9]+)\](?: |$)"
+"""What finds the markers of footnotes and side text, with ``re.MULTILINE``: the
+kind, the element's ID and the page. What follows a marker was read of the page."""
+
+# How a line or a marker opens, as a reader would see it.
 _OPENING = re.compile(
-    rf"\[(?=(?:{_EVERY_KIND}|{_PRINT_KIND}|{_TABLE_KIND})"
+    rf"\[(?=(?:{_EVERY_KIND}|{_PRINT_KIND}|{_TABLE_KIND}|{_NOTE_KINDS})"
     r" p[0-9]+-[0-9]+ on page [0-9])"
 )
 
@@ -161,6 +171,11 @@ def print_line(element: Element) -> str | None:
     if not state:
         return None
     return f"[{_PRINT_KIND} {element.id} on page {element.page}: {state}]"
+
+
+def note_marker(note: Element, kind: str) -> str:
+    """The marker of ``note``, ``kind`` being ``FOOTNOTE`` or ``SIDE_TEXT``."""
+    return f"[{kind} {note.id} on page {note.page}]"
 
 
 def column_line(table: Element) -> str:

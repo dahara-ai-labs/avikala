@@ -1,8 +1,11 @@
 r"""Markdown from elements (C27).
 
-The Markdown is a pure function of the elements. A figure has a line of its own
-that says its content was not read (``figure_lines``), and recognised text cannot
-be taken for one. Recognised text cannot add raw HTML or a link to it:
+The Markdown is a pure function of the elements. Running headers, footers and
+page numbers are left out of it. The footnotes and side text of a page stand
+after its body, each with a marker before it (``shown_elements``). A figure has a
+line of its own that says its content was not read (``figure_lines``), and
+recognised text cannot be taken for a line or a marker. Recognised text cannot add
+raw HTML or a link to it:
 
 - outside math, ``<`` and ``]`` are escaped: no link, image or reference
   definition can do without a ``]``. ``[`` is left as it is, because ``\[`` opens
@@ -43,21 +46,24 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import accumulate
+from itertools import accumulate, groupby
 
 from avikala.pipeline._table_html import reduce_table_html
 from avikala.pipeline.figure_lines import (
     COLUMN_CHECK,
     END_OF_LETTERING,
+    FOOTNOTE,
     FURNITURE_LETTERING_ELSEWHERE,
     FURNITURE_NOT_READ,
     FURNITURE_READING_FAILED,
     LETTERING_FOLLOWS,
     NOT_READ,
     READING_FAILED,
+    SIDE_TEXT,
     column_line,
     defused,
     figure_line,
+    note_marker,
     print_line,
 )
 from avikala.pipeline.normalisation import (
@@ -83,6 +89,44 @@ _FURNITURE_TYPES = frozenset(
 # Pictures of a page's header or footer: a logo, but also a seal or a signature at
 # a page's foot. Each has a line, and its lettering stays in the result (#308).
 FURNITURE_PICTURE_LABELS = frozenset({"header_image", "footer_image"})
+
+# What can stand between the two halves of a sentence that runs on over a page:
+# what floats in the body, and the pictures of headers and footers.
+_BETWEEN_HALVES = frozenset(
+    {
+        ElementType.FIGURE,
+        ElementType.CAPTION,
+        ElementType.TABLE,
+        ElementType.FORMULA,
+        ElementType.FOOTNOTE,
+    }
+    | _FURNITURE_TYPES
+)
+
+# How a sentence ends, or what announces something that stands by itself: the
+# Latin marks, the ellipsis, and the full stops and questions of Chinese and
+# Japanese, of Devanagari and the scripts that share its dandas, and of Arabic,
+# Urdu, Armenian, Ethiopic and Burmese.
+_SENTENCE_ENDS = frozenset(
+    ".!?:\u2026\u3002\uff01\uff1f\u0964\u0965\u06d4\u061f\u0589\u1362\u104b"
+)
+
+# What may follow the end of a sentence: closing marks, and a note's number.
+_AFTER_THE_END = re.compile(
+    r"""
+    (?: [\s"')\]}*†‡§⁰¹²³⁴⁵⁶⁷⁸⁹\u2019\u201d\u00bb\u300d\u300f\uff09\u3011]
+      | <sup> [^<>]{0,8} </sup>
+      | \$ \s* \^ [^$]{0,8} \$
+      | \\\( \s* \^ [^()]{0,8} \\\)
+      | \[ [0-9]{1,3} \]
+      | (?<= [^\W\d_] [.!?] ) [0-9]{1,3}  # A mark that lost its raising.
+    )+ \Z
+    """,
+    re.VERBOSE,
+)
+
+# How much of a paragraph's end is looked at, so that no text takes long.
+_END_LOOKED_AT = 80
 
 # What matters in text, in the order it has to be read in: a backslash escape
 # hides what follows it, so `\\[` is an escaped backslash and then a bracket.
@@ -182,14 +226,57 @@ def to_markdown(
 
 
 def shown_elements(elements: Iterable[Element]) -> list[Element]:
-    """``elements`` in reading order, without the page furniture: those that the
-    Markdown can show."""
-    return [
-        element
-        for element in sorted(elements, key=lambda element: element.reading_order)
-        if _is_furniture_picture(element)
-        or not is_furniture(element.type, element.layout_label)
-    ]
+    """The elements that the Markdown can show, in the order it shows them.
+
+    That is the reading order, without running headers, footers and page numbers,
+    and with the footnotes and side text of each page after its body, before the
+    pictures of its footer. Where the last paragraph of a page runs on, they
+    wait until after the paragraph that ends it, so that they do not cut the
+    sentence.
+    """
+    ordered = sorted(elements, key=lambda element: element.reading_order)
+    pages: list[tuple[list[Element], list[Element]]] = []  # The body and notes.
+    for _, found in groupby(ordered, key=lambda element: element.page):
+        body: list[Element] = []
+        notes: list[Element] = []
+        for element in found:
+            if _is_note(element):
+                notes.append(element)
+            elif _is_furniture_picture(element) or not is_furniture(
+                element.type, element.layout_label
+            ):
+                body.append(element)
+        pages.append((body, notes))
+
+    shown: list[Element] = []
+    held: list[Element] = []  # Notes that wait for their page's last sentence.
+    for number, (body, notes) in enumerate(pages):
+        runs_on = number + 1 < len(pages) and _runs_on(body, pages[number + 1][0])
+        if held:
+            # The page before ran on, so this one has a paragraph to end it.
+            end = next(
+                place
+                for place, element in enumerate(body)
+                if element.type not in _BETWEEN_HALVES
+            )
+            rest = body[end + 1 :]
+            if runs_on and all(element.type in _BETWEEN_HALVES for element in rest):
+                shown += body
+                held += notes
+                continue
+            shown += [*body[: end + 1], *held]
+            body, held = rest, []
+        if runs_on:
+            shown += body
+            held = notes
+        else:
+            end = len(body)
+            while end and body[end - 1].layout_label == "footer_image":
+                if not _is_furniture_picture(body[end - 1]):
+                    break
+                end -= 1
+            shown += [*body[:end], *notes, *body[end:]]
+    return shown
 
 
 def write_markdown(
@@ -212,6 +299,8 @@ def write_markdown(
         else:
             block, changed = defused(_block(element))
             lookalikes += changed
+            if block and _is_note(element):
+                block = _note(element, block)
             if element.type is ElementType.FIGURE:
                 block = _figure(element, block, link)
             # A comment is not seen where the Markdown is rendered, and where no
@@ -250,13 +339,69 @@ def _is_furniture_picture(element: Element) -> bool:
 
 def is_furniture(element_type: ElementType, layout_label: str | None) -> bool:
     """Whether an element of this type and label is of the page's furniture, not
-    of its body. The Markdown leaves it out; of the picture of a header or footer
-    it keeps a line, without its words."""
+    of its body. The Markdown writes a footnote and side text after the body, and
+    of the picture of a header or footer a line, without its words; the rest it
+    leaves out."""
     if layout_label == "aside_text":
         return True
     if element_type is ElementType.FOOTNOTE:
         return layout_label != "vision_footnote"
     return element_type in _FURNITURE_TYPES
+
+
+def _is_note(element: Element) -> bool:
+    """Whether ``element`` is a footnote or side text, which the Markdown writes
+    after the body of its page. Side text that is a figure is not."""
+    return element.type is not ElementType.FIGURE and (
+        element.layout_label == "aside_text"
+        or (
+            element.type is ElementType.FOOTNOTE
+            and element.layout_label != "vision_footnote"
+        )
+    )
+
+
+def _note(note: Element, block: str) -> str:
+    """The footnote or side text ``note`` in Markdown, ``block`` being what was
+    read of it as ``_block`` writes it: one paragraph after its marker, or under
+    the marker where it is a block of its own."""
+    kind = SIDE_TEXT if note.layout_label == "aside_text" else FOOTNOTE
+    marker = note_marker(note, kind)
+    if (
+        note.status is ElementStatus.FAILED
+        or note.text_format is not None
+        or note.type
+        in (
+            ElementType.CODE,
+            ElementType.FORMULA,
+            ElementType.LIST_ITEM,
+            ElementType.TITLE,
+            ElementType.SECTION_HEADING,
+        )
+    ):
+        return f"{marker}\n{block}"
+    # A blank line would leave what follows it without a marker.
+    return f"{marker} {_BLANK_LINES.sub(chr(10), block)}"
+
+
+def _runs_on(body: list[Element], following: list[Element]) -> bool:
+    """Whether the last sentence of a page's ``body`` goes on in a paragraph of
+    the ``following`` page's. It is a guess from how the paragraph ends."""
+    last = next(
+        (one for one in reversed(body) if one.type not in _BETWEEN_HALVES), None
+    )
+    first = next((one for one in following if one.type not in _BETWEEN_HALVES), None)
+    if (
+        last is None
+        or first is None
+        or last.type not in (ElementType.PARAGRAPH, ElementType.LIST_ITEM)
+        or first.type is not ElementType.PARAGRAPH
+        or first.status is ElementStatus.FAILED
+    ):
+        return False
+    end = (last.text or "").rstrip()[-_END_LOOKED_AT:]
+    end = _AFTER_THE_END.sub("", end)
+    return bool(end) and end[-1] not in _SENTENCE_ENDS
 
 
 def _figure(element: Element, block: str, link: str | None) -> str:

@@ -88,9 +88,9 @@
 <text x="710" y="220" class="mono ofade148" font-size="13.5" fill="#E6E2DA" xml:space="preserve">- North: up 4%</text>
 <text x="710" y="246" class="mono ofade164" font-size="13.5" fill="#E6E2DA" xml:space="preserve">&lt;table&gt;&lt;tr&gt;&lt;th&gt;Region&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;North&lt;/td&gt;&lt;/t…</text>
 <text x="710" y="272" class="mono ofade180" font-size="13.5" fill="#E6E2DA" xml:space="preserve">Table 1: output by region</text>
-<text x="710" y="298" class="mono ofade196" font-size="13.5" fill="#9BA3AE" xml:space="preserve">$$</text>
-<text x="710" y="316" class="mono ofade204" font-size="13.5" fill="#E6E2DA" xml:space="preserve">r = \frac{a - b}{b}</text>
-<text x="710" y="334" class="mono ofade212" font-size="13.5" fill="#9BA3AE" xml:space="preserve">$$</text>
+<text x="710" y="298" class="mono ofade196" font-size="13.5" fill="#E6E2DA" xml:space="preserve">[Footnote p1-8 on page 1] Unaudited.</text>
+<text x="710" y="324" class="mono ofade212" font-size="13.5" fill="#9BA3AE" xml:space="preserve">$$</text>
+<text x="710" y="342" class="mono ofade220" font-size="13.5" fill="#E6E2DA" xml:space="preserve">r = \frac{a - b}{b}</text>
 <rect x="690" y="368" width="470" height="233" rx="12" fill="#1E2228" stroke="#E3DDD2"/>
 <text x="710" y="398" class="sans" font-size="12.5" font-weight="700" letter-spacing="1.6" fill="#9BA3AE">ONE ELEMENT · p1-2</text>
 <text x="710" y="424" class="mono" font-size="13" fill="#E6E2DA">{</text>

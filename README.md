@@ -352,7 +352,7 @@ A result is a list of **elements**, pieces of the document in reading order. The
 
 - **Every element has a place**: its page and a box, as fractions of the page, so it does not depend on the resolution.
 - **Every element has a status.** A failed one carries an error and no text, so a failure cannot pass for empty content.
-- **Headers, footers and page numbers** are kept as elements and left out of the Markdown, so you decide.
+- **Headers, footers and page numbers** are kept as elements and left out of the Markdown, so you decide. **Footnotes and side text** stand in the Markdown [after their page's body](docs/pipeline.md#footnotes-and-side-text-in-the-markdown), each marked as what it is.
 - **The format has a version** and a [JSON Schema](contracts/result.v1.schema.json). A field that does not apply is absent, never null.
 - **Text from a document is treated as untrusted**: in the Markdown it cannot add HTML or links, and in Excel it cannot become a formula.
 

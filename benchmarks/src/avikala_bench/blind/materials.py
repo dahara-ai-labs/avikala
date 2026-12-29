@@ -14,7 +14,12 @@ from typing import TypedDict
 from PIL import Image, ImageDraw, ImageFont
 
 from avikala.pipeline.documents import DocumentConfig, open_document
-from avikala.pipeline.figure_lines import FIGURE_LINE, PRINT_LINE, TABLE_LINE
+from avikala.pipeline.figure_lines import (
+    FIGURE_LINE,
+    NOTE_MARKER,
+    PRINT_LINE,
+    TABLE_LINE,
+)
 from avikala.result import Element, ElementStatus, ElementType, Result
 from avikala_bench.blind.convert import output_base, suffixed
 
@@ -30,6 +35,7 @@ def neutral_markdown(text: str) -> str:
     text = re.sub(r"<!-- image -->\s*", "", text)
     added = rf"(?:{FIGURE_LINE}|{PRINT_LINE}|{TABLE_LINE})\n*"
     text = re.sub(added, "", text, flags=re.MULTILINE)
+    text = re.sub(NOTE_MARKER, "", text, flags=re.MULTILINE)
     text = text.replace("<!-- formula-not-decoded -->", "[formula not read]")
     text = re.sub(r"<!-- element \S+ failed -->", "[a part not read]", text)
     text = html.unescape(text).replace("\\_", "_")
