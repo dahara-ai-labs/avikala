@@ -258,6 +258,95 @@ def test_a_reading_is_stopped_and_read_again(
     assert tab.errors == []
 
 
+@pytest.mark.parametrize("view", ["&view=one", ""])
+def test_what_was_asked_for_and_not_done_is_said_in_each_view(
+    open_tab: Open, tmp_path: Path, view: str
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+
+    def refuse(route: Route) -> None:
+        if route.request.method == "GET":
+            route.continue_()
+        else:
+            last = route.request.url.rsplit("/", 1)[1]
+            asked = "delete" if route.request.method == "DELETE" else last
+            route.fulfill(status=507, json={"error": f"Refused: {asked}."})
+
+    acts = re.compile(r".*/api/documents/[0-9a-f]{64}(/stop|/read)?$")
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_contain_text("Reading page 2 of 3")
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+
+        def said(asked: str) -> Locator:
+            words = f"It could not be done: Refused: {asked}."
+            return page.get_by_role("alert").filter(has_text=words)
+
+        stop = page.get_by_role("button", name="Stop").first
+        page.route(acts, refuse)
+        stop.click()
+        expect(said("stop")).to_be_visible()
+        page.unroute(acts)
+        stop.click()
+        again = page.get_by_role("button", name="Read it again").first
+        expect(again).to_be_visible()
+        expect(said("stop")).to_have_count(0)
+
+        page.route(acts, refuse)
+        again.click()
+        expect(said("read")).to_be_visible()
+        page.get_by_role("button", name="Delete").first.click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Delete", exact=True).click()
+        expect(said("delete")).to_be_visible()
+    assert all("status of 507" in one for one in tab.errors)
+    assert tab.violations() == []
+
+
+@pytest.mark.parametrize("where", ["list", "list, all", "&view=one", ""])
+def test_a_delete_is_said_to_be_under_way_until_it_is_answered(
+    open_tab: Open, tmp_path: Path, where: str
+) -> None:
+    tab = open_tab()
+    held: list[Route] = []
+
+    def late(route: Route) -> None:
+        if route.request.method == "DELETE":
+            held.append(route)
+        else:
+            route.continue_()
+
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed()))
+        expect(dock_heading(page)).to_have_text(READ)
+        document = page.url.rsplit("doc=", 1)[1]
+        page.route(re.compile(r".*/api/documents(/[0-9a-f]{64})?$"), late)
+        if where.startswith("list"):
+            page.get_by_role("link", name="Documents").click()
+            name = "Delete all" if where == "list, all" else "Delete statement.pdf"
+        else:
+            page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{where}")
+            name = "Delete"
+        page.get_by_role("button", name=name, exact=True).first.click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name=re.compile("^Delete")).click()
+        said = page.get_by_role("status").filter(has_text="Deleting…")
+        expect(said).to_be_visible()
+        held[0].continue_()
+        expect(
+            page.get_by_role("heading", name="Drop a document here.")
+        ).to_be_visible()
+        expect(said).to_have_count(0)
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
 def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
     open_tab: Open, browser_name: str, tmp_path: Path
 ) -> None:

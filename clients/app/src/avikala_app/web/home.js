@@ -3,7 +3,16 @@
 
 import { act, ask, documentPath, fetchPicture } from "./api.js";
 import { wentNotes } from "./corrections/gone.js";
-import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
+import {
+  answered,
+  forget,
+  forgetDeleted,
+  notSaved,
+  onNotSaved,
+  ordering,
+  stillThere,
+  unanswered,
+} from "./corrections/held.js";
 import { failureNotes, onFailure } from "./downloads/failed.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
@@ -65,8 +74,11 @@ export function openHome({ container, key, send, give, given }) {
   let closed = false;
   // Whether the app did not answer when the documents were last asked for.
   let silent = false;
-  /** @type {string | undefined} */
-  let notice;
+  // Also what came while another page was shown.
+  let notice = given.notice;
+  if (notice) given.seen = true;
+  // The deletes that are not answered yet.
+  let deleting = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   /** @type {Map<string, ReturnType<typeof pictureStore>>} */
@@ -153,20 +165,44 @@ export function openHome({ container, key, send, give, given }) {
   /** @param {Listed} listed */
   async function remove(listed) {
     if (!(await confirmDelete(listed.name))) return;
+    ordering([listed.id]);
+    deleting += 1;
+    draw();
     const found = await act(key, send, "DELETE", documentPath(listed.id));
+    deleting -= 1;
     // Deleted on the person's word: what was not saved of it goes unsaid.
     if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
+    if (found.kind === "gone") unanswered([listed.id]);
+    else answered([listed.id]);
     notice = whyNot(found);
     list();
   }
 
   async function removeAll() {
     if (!(await confirmDeleteAll())) return;
+    const all = documents.map((one) => one.id);
+    ordering(all);
+    deleting += 1;
+    draw();
     const found = await act(key, send, "DELETE", "/api/documents");
-    // Where another app holds one, the others are gone: the list says which.
-    if (found.kind === "ok") for (const one of documents) forget(one.id);
+    deleting -= 1;
+    if (found.kind === "gone") unanswered(all);
+    else {
+      // Where another app holds one, the others are gone: the list says which.
+      const left = found.kind === "ok" ? [] : await stillListed();
+      if (left) for (const id of all) if (!left.includes(id)) forget(id);
+      answered(all);
+    }
     notice = whyNot(found);
     list();
+  }
+
+  /** The IDs of the documents that the app has now; `null` where it does not say. */
+  async function stillListed() {
+    const found = /** @type {Awaited<ReturnType<typeof ask<Documents>>>} */ (
+      await ask(key, send, "/api/documents")
+    );
+    return found.kind === "ok" ? found.value.documents.map((one) => one.id) : null;
   }
 
   /** @param {Listed} listed */
@@ -205,6 +241,7 @@ export function openHome({ container, key, send, give, given }) {
         ${note ? html`<p class="quiet">${note}</p>` : nothing}
       </div>
       ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+      ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
       <ul>${listed.map(entry)}</ul>
     </section>`;
   }
@@ -334,6 +371,7 @@ export function openHome({ container, key, send, give, given }) {
     }
     documents = found.value.documents;
     known = true;
+    stillThere(documents.map((one) => one.id));
     // What was held of a document that was deleted goes with it.
     forgetDeleted(found.value.deleted ?? []);
     behind.clear();
@@ -371,7 +409,10 @@ export function openHome({ container, key, send, give, given }) {
     /** @param {Taking} next */
     taking(next) {
       intake = next;
-      if (next.notice) notice = next.notice;
+      if (next.notice) {
+        notice = next.notice;
+        next.seen = true;
+      }
       draw();
       // One of several may have been taken in while another was refused.
       if (next.name === null && (next.refused.length || next.notice)) list();

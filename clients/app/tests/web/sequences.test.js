@@ -15,6 +15,10 @@
 // can stay open from one step to the next, and everything a person can do is done
 // also while what is kept is being fetched, which takes as long as any answer.
 //
+// A letter key is pressed at any of these moments, and while the window is still
+// on its way to a place: it does its act, at once or later, or a word is said.
+// Nothing is left waiting when all has come to rest.
+//
 // The record is kept apart from the app: what each window should hold follows
 // from what its person did, worked out here and nowhere else. It is compared with
 // the window after every step, with the file wherever a window says that nothing
@@ -364,6 +368,13 @@ function takenBack([key, value]) {
   return `${where}: you had put back what was read`;
 }
 
+/** The move under way is left for another. */
+function overtaken(window) {
+  const { move } = window;
+  window.move = null;
+  move?.end(false);
+}
+
 const addedOf = (window) =>
   window.fixes
     .entries()
@@ -402,6 +413,18 @@ function opened(app, key) {
     how: "",
     /** Whether something was thrown away for what another saved, still unread. */
     threw: false,
+    /** Whether it was told of another reading than the one it shows. */
+    another: false,
+    /** As it draws, where it was told of another. */
+    takesUp: () => {},
+    /** A letter key that has not come to anything yet. */
+    pressed: null,
+    /** How often the window has said something. */
+    words: 0,
+    /** The move that the window is on, to a place that is not in yet. */
+    move: null,
+    /** What the record makes of words that a key's act says. */
+    heard: (_words) => {},
     /** @type {ReturnType<typeof correcting>} */
     fixes: undefined,
   };
@@ -419,10 +442,20 @@ function opened(app, key) {
         ? window.fixes.page(PAGE).findings.find((one) => one.id === window.current)
         : null,
     step() {},
-    redraw() {},
-    say() {},
-    announceNext() {},
-    focus() {},
+    redraw() {
+      if (window.another) window.takesUp();
+    },
+    say(words) {
+      window.words += 1;
+      window.heard(words);
+    },
+    announceNext(words) {
+      window.words += 1;
+      window.heard(words);
+    },
+    focus(to) {
+      if (to === "field" && window.pressed) window.pressed.opened = true;
+    },
     showText() {},
     name: () => "d.pdf",
     find: (element) => ({
@@ -430,7 +463,8 @@ function opened(app, key) {
       element: ELEMENTS.find((one) => one.id === element),
     }),
     lost() {},
-    stay() {},
+    stay: () => overtaken(window),
+    going: () => window.move?.promise ?? null,
   };
   // A tab of its own: what one holds of the document, the other does not. Each
   // request says under which record it was sent.
@@ -531,6 +565,7 @@ async function run(seed) {
   };
   /** Nothing is held of the reading that was. */
   const empty = (window) => {
+    window.another = false;
     window.epoch += 1;
     window.loading = true;
     window.view = new Map();
@@ -562,15 +597,11 @@ async function run(seed) {
       window.base = window.view;
       window.undo = [];
       window.redo = [];
-    } else if (
-      file.result !== window.hash &&
-      equal(window.view, window.base) &&
-      // A change that was taken back before it was sent is not saved either,
-      // and keeps the changes of the reading that is gone on the screen.
-      (window.field || !window.fixes.unsaved())
-    ) {
-      // Another reading, and nothing unsaved of this one: it is taken up.
-      empty(window);
+    } else if (file.result !== window.hash && equal(window.view, window.base)) {
+      // Another reading, and nothing unsaved of this one by the record: the
+      // window takes it up, or keeps what it shows where it cannot tell that
+      // all is saved. Which, shows when it asks for what is kept.
+      window.another = true;
     }
   };
   let number = 0;
@@ -591,11 +622,49 @@ async function run(seed) {
   };
 
   for (const window of windows) {
+    // It draws before it asks: without a desk and without its way out of an
+    // old reading, it has taken the other one up.
+    window.takesUp = () => {
+      if (window.fixes.forDesk()) return;
+      if (read(window.fixes.trouble()).buttons.has("Load again")) return;
+      empty(window);
+    };
+    window.heard = (words) => {
+      const key = window.pressed?.key;
+      if (key === "a" && /as it was read|as read/i.test(words)) {
+        typed.add(`look ${window.current}`);
+        act(window, new Map(window.view).set(`look ${window.current}`, true));
+      } else if (key === "u" && words === "Taken back.") {
+        const back = window.undo.pop();
+        throwAway(window.view, back);
+        window.redo.push(window.view);
+        window.view = back;
+      } else if (key === "U" && words === "Made again.") {
+        const forth = window.redo.pop();
+        throwAway(window.view, forth);
+        window.undo.push(window.view);
+        window.view = forth;
+      }
+    };
     window.fixes.load();
     app.step();
     await settle();
   }
   app.faults.on = true;
+
+  /** Before the person does something else at the same place: what was asked
+   * for is taken back, as by Escape. */
+  function takeBack(window) {
+    if (!window.fixes.waiting()) return;
+    window.fixes.leave();
+    window.pressed = null;
+  }
+  /** Before the person chooses a place: what was asked for elsewhere may go
+   * without a word. */
+  function choosing(window) {
+    if (window.pressed) window.pressed.taken = true;
+    overtaken(window);
+  }
 
   const offers = (window) => window.fixes.forDesk()?.offers;
   const rowsIn = (window) => [...window.view].filter(([key]) => key.startsWith("row "));
@@ -766,6 +835,7 @@ async function run(seed) {
     },
     async readAgain(window) {
       if (app.document.live || window.sawLive || window.parked || next() < 0.5) return;
+      takeBack(window);
       // As the page does: keep what is typed, wait, and ask about the rest.
       const asked = window.fixes.settled();
       settled(window);
@@ -808,6 +878,8 @@ async function run(seed) {
     },
     async remove(window) {
       if (next() < 0.75) return;
+      takeBack(window);
+      overtaken(window);
       await drain();
       if (app.document.deleted) return;
       app.document.deleted = true;
@@ -835,6 +907,7 @@ async function run(seed) {
         gone.add(one);
       }
       forget(window.id);
+      choosing(window);
       window.again(false);
       empty(window);
       window.how = "";
@@ -844,6 +917,7 @@ async function run(seed) {
       else window.fixes.load();
     },
     cell(window) {
+      choosing(window);
       window.current = null;
       const { own } = chooseCell(window);
       if (!offers(window)?.change) return;
@@ -859,6 +933,7 @@ async function run(seed) {
       );
     },
     text(window) {
+      choosing(window);
       window.current = null;
       window.chosen = { page: 1, at: 1 };
       if (!offers(window)?.change) return;
@@ -869,6 +944,7 @@ async function run(seed) {
       );
     },
     row(window) {
+      choosing(window);
       // Where the mark says a row is missing, that is where it goes.
       const missing = next() < 0.3 && stands(window.view).f3 === "open";
       window.current = missing ? "f3" : null;
@@ -896,6 +972,7 @@ async function run(seed) {
     rowCell(window) {
       const rows = rowsIn(window);
       if (!rows.length) return;
+      choosing(window);
       window.current = null;
       const [key, [before, ...texts]] = rows[between(next, 0, rows.length - 1)];
       const column = before === 3 ? between(next, 2, 3) : between(next, 1, 3);
@@ -914,6 +991,8 @@ async function run(seed) {
       });
     },
     takeOut(window) {
+      takeBack(window);
+      choosing(window);
       const rows = rowsIn(window);
       if (!rows.length) return;
       window.current = null;
@@ -929,6 +1008,8 @@ async function run(seed) {
       act(window, without(window.view, key));
     },
     putBack(window) {
+      takeBack(window);
+      choosing(window);
       const places = [...window.view.keys()].filter((key) => key.startsWith("cell"));
       if (!places.length) return;
       window.current = null;
@@ -940,6 +1021,8 @@ async function run(seed) {
       act(window, without(window.view, key));
     },
     right(window) {
+      takeBack(window);
+      choosing(window);
       window.chosen = { page: 1, at: 0 };
       window.current = `f${between(next, 1, 5)}`;
       if (!offers(window)?.right) return;
@@ -950,26 +1033,83 @@ async function run(seed) {
     undo(window) {
       // While something is typed, undoing does nothing.
       if (window.field) return window.fixes.undo();
+      takeBack(window);
       const desk = offers(window);
       if (!desk) return;
       assert.equal(desk.undo, window.undo.length > 0, told("Undo is offered"));
       if (!desk.undo) return;
-      window.fixes.undo();
+      // The button, which acts at once; the key is pressed in "press".
+      window.fixes.forDesk().undo();
       const back = window.undo.pop();
       throwAway(window.view, back);
       window.redo.push(window.view);
       window.view = back;
     },
     redo(window) {
+      takeBack(window);
       const desk = offers(window);
       if (!desk) return;
       assert.equal(desk.redo, window.redo.length > 0, told("Redo is offered"));
       if (!desk.redo) return;
-      window.fixes.redo();
+      // The button, which acts at once; the key is pressed in "press".
+      window.fixes.forDesk().redo();
       const forth = window.redo.pop();
       throwAway(window.view, forth);
       window.undo.push(window.view);
       window.view = forth;
+    },
+    /** E, A, U or ⇧U, wherever the window has got to. */
+    press(window) {
+      // While one waits, other letters do nothing; in a field they are typed.
+      if (window.fixes.waiting() || window.field) return;
+      const key = ["e", "a", "u", "U"][between(next, 0, 3)];
+      const where = next();
+      if (!window.move && where < 0.35) {
+        window.current = null;
+        chooseCell(window);
+      } else if (!window.move && where < 0.7) {
+        window.chosen = { page: 1, at: 0 };
+        window.current = `f${between(next, 1, 5)}`;
+      }
+      window.pressed = { key, words: window.words, opened: false, taken: false };
+      if (key === "e") window.fixes.edit();
+      else if (key === "a") window.fixes.right();
+      else if (key === "u") window.fixes.undo();
+      else window.fixes.redo();
+    },
+    /** To a place whose page is not in yet, by a click or a key. */
+    goes(window) {
+      if (window.move) return;
+      if (window.pressed) window.pressed.taken = true;
+      // As the view opens, or turns to another, nothing is shown yet.
+      if (next() < 0.5) {
+        window.chosen = null;
+        window.current = null;
+      }
+      let end;
+      const promise = new Promise((done) => {
+        end = done;
+      });
+      window.move = { promise, end };
+    },
+    /** The page is in, or could not be had. */
+    arrives(window) {
+      const { move } = window;
+      if (!move) return;
+      const there = next() < 0.9;
+      // Arriving chooses another place than the one that was acted on.
+      if (window.pressed && (window.chosen || window.current))
+        window.pressed.taken = true;
+      if (there) {
+        window.chosen = { page: 1, at: 0 };
+        window.current = next() < 0.5 ? `f${between(next, 1, 5)}` : null;
+      }
+      window.move = null;
+      move.end(there);
+    },
+    /** The app answers again. */
+    back(window) {
+      window.fixes.retry();
     },
     close(window) {
       const { buttons } = read(window.fixes.trouble());
@@ -985,6 +1125,8 @@ async function run(seed) {
       buttons.get("Ask again")?.();
     },
     leave(window) {
+      // What was asked for is left with the view.
+      choosing(window);
       // Held where not all is saved, and taken up again; else loaded anew. What
       // was held already is still held by a view that never took it up.
       window.fixes.settle();
@@ -1004,6 +1146,7 @@ async function run(seed) {
     resolve(window) {
       const { buttons } = read(window.fixes.trouble());
       if (!buttons.has("Keep both")) return;
+      takeBack(window);
       const { theirs } = window;
       if (next() < 0.75) {
         const { made, clashed } = together(window.base, window.view, theirs);
@@ -1034,19 +1177,23 @@ async function run(seed) {
     },
   };
   const DEALT = [
-    ["cell", 0.2],
-    ["text", 0.26],
-    ["row", 0.34],
-    ["rowCell", 0.42],
-    ["takeOut", 0.47],
-    ["putBack", 0.53],
-    ["right", 0.61],
-    ["undo", 0.72],
-    ["redo", 0.8],
-    ["again", 0.84],
-    ["close", 0.86],
-    ["leave", 0.89],
-    ["readAgain", 0.92],
+    ["cell", 0.16],
+    ["text", 0.2],
+    ["row", 0.26],
+    ["rowCell", 0.32],
+    ["takeOut", 0.36],
+    ["putBack", 0.4],
+    ["right", 0.46],
+    ["undo", 0.54],
+    ["redo", 0.6],
+    ["press", 0.74],
+    ["goes", 0.77],
+    ["arrives", 0.81],
+    ["back", 0.83],
+    ["again", 0.86],
+    ["close", 0.87],
+    ["leave", 0.9],
+    ["readAgain", 0.925],
     ["loadAgain", 0.94],
     ["closeList", 0.955],
     ["remove", 0.965],
@@ -1068,6 +1215,17 @@ async function run(seed) {
   /** Compare one window with the record, and with the file. */
   function check(window) {
     if (window.closed) return;
+    const { pressed } = window;
+    if (pressed && !window.fixes.waiting()) {
+      window.pressed = null;
+      // The field that a key opened is left as it was.
+      if (pressed.opened && window.fixes.typing() && !window.field)
+        window.fixes.leave();
+      assert.ok(
+        pressed.opened || pressed.taken || window.words > pressed.words,
+        told(`${window.key}: ${pressed.key} did nothing, and nothing was said`),
+      );
+    }
     assert.doesNotMatch(saidBy(window), /no such/, told("what became of it"));
     // A field that the app closed itself.
     if (window.field && !window.fixes.typing()) settled(window);
@@ -1194,6 +1352,9 @@ async function run(seed) {
   // to its end.
   app.faults.on = false;
   for (const window of windows) if (!window.closed) acts.elsewhere(window);
+  // Each window gets where it was going.
+  for (const window of windows) if (!window.closed) acts.arrives(window);
+  await settle();
   if (app.document.live) app.readEnds(true);
   for (const window of windows) {
     await follow(window);
@@ -1235,6 +1396,13 @@ async function run(seed) {
     await settle();
     for (const one of windows) check(one);
     if (!open && !app.waiting) break;
+  }
+
+  // Nothing that a key asked for waits.
+  for (const window of windows) {
+    if (window.closed) continue;
+    assert.equal(window.fixes.waiting(), false, told(`${window.key} still waits`));
+    assert.doesNotMatch(said(window.fixes.saving()), /Waiting|Opening/, told("waits"));
   }
 
   // Every change of an earlier reading whose list was not closed is shown, and

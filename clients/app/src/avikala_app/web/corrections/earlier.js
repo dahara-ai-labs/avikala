@@ -72,6 +72,8 @@ export function earlier({ send, key, id, changed }) {
   let found;
   // Whether it could not be had, or closed.
   let failed = false;
+  // Whether the latest asking brought no list, as while the document is read.
+  let missed = false;
   let unclosed = false;
   // Folded to the line that says how many, which closes nothing.
   let folded = false;
@@ -107,6 +109,7 @@ export function earlier({ send, key, id, changed }) {
       not = true;
     }
     if (mine !== turn) return;
+    missed = next === undefined;
     failed = not;
     // What was shown stays where it cannot be asked for.
     if (!not) found = next;
@@ -151,6 +154,10 @@ export function earlier({ send, key, id, changed }) {
 
   return {
     load,
+    /** Ask once more where the latest asking brought no list. */
+    lookAgain() {
+      if (missed) void load();
+    },
     /** Nothing is shown of what another reading had. */
     clear() {
       turn += 1;

@@ -875,6 +875,141 @@ def test_where_they_cannot_be_had_a_key_is_answered_so(
     assert tab.violations() == []
 
 
+@pytest.mark.parametrize("by", ["the app", "Try again"])
+def test_e_pressed_while_they_are_fetched_once_more_opens_the_field_then(
+    open_tab: Open, tmp_path: Path, by: str
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    held: list[Route] = []
+    asked: list[int] = []
+
+    def fail_then_hold(route: Route) -> None:
+        if route.request.method != "GET" or held:
+            route.continue_()
+            return
+        asked.append(1)
+        if len(asked) > 1:
+            held.append(route)
+        elif by == "the app":
+            route.abort()
+        else:
+            route.fulfill(status=503, body="{}")
+
+    with running(folder=tmp_path) as app:
+        page.route("**/corrections", fail_then_hold)
+        _open(tab, app, "statement", "&at=1.1")
+        expect(page.locator(".dock .where")).to_contain_text("page 1")
+        if by == "Try again":
+            page.get_by_role("button", name="Try again").click()
+        for _ in range(500):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("e")
+        expect(page.locator(".masthead .saving")).to_have_text("Opening the field…")
+        held[0].continue_()
+        expect(_field(page)).to_have_value("178.60")
+        expect(page.locator(".masthead .saving")).to_have_text("")
+        page.keyboard.press("Escape")
+        # The letters are the window's again.
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+    assert tab.violations() == []
+
+
+@pytest.mark.parametrize("where", ["&at=1.1", "&view=one"])
+def test_e_pressed_before_the_page_is_there_opens_the_field_at_the_mark(
+    open_tab: Open, tmp_path: Path, where: str
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    with running(folder=tmp_path) as app:
+        kept = _holding(page, "**/corrections")
+        read = _holding(page, "**/api/documents/statement/pages/1*")
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement{where}")
+        expect(page.locator(".app .masthead")).to_be_visible()
+        for _ in range(500):
+            if kept and read:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("e")
+        saving = page.locator(".masthead .saving")
+        expect(saving).to_have_text("Opening the field…")
+        kept[0].continue_()
+        # Which place it is is not known yet, so nothing is said of it.
+        page.wait_for_timeout(300)
+        expect(saving).to_have_text("Opening the field…")
+        expect(page.locator(".announcer")).not_to_contain_text("nothing")
+        read[0].continue_()
+        expect(
+            page.get_by_role("textbox", name="What the page says").first
+        ).to_have_value("178.60")
+    _clean(tab)
+
+
+def test_a_pressed_before_the_mark_is_shown_answers_nothing_and_says_so(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    with running(folder=tmp_path) as app:
+        read = _holding(page, "**/api/documents/statement/pages/1*")
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=1.1")
+        expect(page.locator(".app .masthead")).to_be_visible()
+        for _ in range(500):
+            if read:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("a")
+        expect(page.locator(".announcer")).to_contain_text("not shown yet")
+        expect(page.locator(".masthead .why")).to_contain_text("not shown yet")
+        read[0].continue_()
+        _at_the_first_mark(page)
+        assert _kept(app) == []
+    _clean(tab)
+
+
+_AROUND = """() => [...document.querySelectorAll(
+  ".masthead h1, .masthead a, .masthead button, .switch, .desk, .one-view")]
+  .map((one) => { const box = one.getBoundingClientRect();
+    return [box.x, box.y, box.width, box.height].map(Math.round); })"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("view", ["", "&view=one"])
+def test_why_nothing_was_done_is_seen_for_a_while_where_the_waiting_is(
+    open_tab: Open, tmp_path: Path, view: str, width: int
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    page.set_viewport_size({"width": width, "height": 800})
+    with running(folder=tmp_path) as app:
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=1.1{view}")
+        expect(page.get_by_role("textbox")).to_have_count(0)
+        expect(page.locator(".masthead h1")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        before = page.evaluate(_AROUND)
+        page.keyboard.press("u")
+        why = page.locator(".masthead .why")
+        expect(why).to_have_text("Nothing to take back.")
+        expect(why).to_be_visible()
+        assert page.evaluate(_AROUND) == before, "nothing around it moves"
+        box = why.bounding_box()
+        assert box is not None
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= width
+        assert box["y"] < 130, "by the masthead"
+        # Said once, by the line that is for it, and not by what is seen.
+        expect(page.locator(".announcer")).to_have_text("Nothing to take back.")
+        expect(why).to_have_attribute("aria-hidden", "true")
+        expect(page.locator(".masthead [role=status]")).not_to_contain_text(["Nothing"])
+        assert_no_finding_of_axe(tab)
+        expect(why).to_have_count(0, timeout=10_000)
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
 def test_j_pressed_before_a_page_s_marks_are_fetched_goes_to_the_first(
     open_tab: Open, tmp_path: Path
 ) -> None:
