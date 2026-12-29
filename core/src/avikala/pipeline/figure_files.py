@@ -328,7 +328,7 @@ def _write_manifest(path: Path, figures: Figures) -> None:
 
 def _caption(figure: Element, shown: Sequence[Element], place: int) -> str | None:
     """The ID of the caption beside ``figure`` in ``shown``, the elements in the
-    reading order without the page furniture, where it stands at ``place``."""
+    order the Markdown shows them, where it stands at ``place``."""
     beside = [
         one
         # The one after first, which is kept if both are as near.

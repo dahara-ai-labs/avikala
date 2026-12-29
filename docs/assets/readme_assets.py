@@ -1593,7 +1593,7 @@ def output(sources: Sources, p: Palette) -> Figure:
     # The Markdown and one element.
     cx, cw = 690.0, 470.0
     md_lines = sources.example_markdown.rstrip("\n").split("\n")
-    shown = md_lines[:16]
+    shown = md_lines[:17]  # As far as the end of the formula.
     # Blank lines take half a line, so more of the Markdown fits.
     offsets: list[float] = []
     offset = 0.0

@@ -42,8 +42,10 @@ class EngineReader:
     def stopped(self) -> bool:
         return self._running.stopped()
 
-    async def read(self, data: bytes, report: Report) -> dict[str, object]:
-        outcome = await self._parse(data, report)
+    async def read(
+        self, data: bytes, report: Report, language: str | None
+    ) -> dict[str, object]:
+        outcome = await self._parse(data, report, language)
         if outcome.report.failures:
             self._running.failed = True  # Keep what the engine wrote.
         if self.stopped():
@@ -64,7 +66,9 @@ class EngineReader:
             )
         return json.loads(outcome.result.model_dump_json())
 
-    async def _parse(self, data: bytes, report: Report) -> ParseOutcome:
+    async def _parse(
+        self, data: bytes, report: Report, language: str | None
+    ) -> ParseOutcome:
         """The parse of ``data``, with each page that is read told to ``report``."""
         pages = done = 0
         outcome: ParseOutcome | None = None
@@ -83,7 +87,9 @@ class EngineReader:
                     # In the order they are started in.
                     told.start_soon(tell, done, pages)
 
-            outcome = await self._pipeline.parse(data, observer=observe)
+            outcome = await self._pipeline.parse(
+                data, observer=observe, language=language
+            )
         assert outcome is not None  # noqa: S101 - or the parse raised
         return outcome
 

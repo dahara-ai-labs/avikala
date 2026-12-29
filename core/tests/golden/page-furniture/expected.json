@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "pages": [
     {
       "number": 1,
@@ -8,7 +8,7 @@
       "unit": "point"
     }
   ],
-  "markdown": "[Figure p1-2 on page 1: content not read, in the header or footer, its lettering is in the result, not here]\n\nA page is read by first finding its regions.\n\nNote: seconds are wall-clock time.\n\n[Figure p1-8 on page 1: content not read, in the header or footer, its lettering is in the result, not here]\n",
+  "markdown": "[Figure p1-2 on page 1: content not read, in the header or footer, its lettering is in the result, not here]\n\nA page is read by first finding its regions.\n\nNote: seconds are wall-clock time.\n\n[Side text p1-4 on page 1] Preprint, not reviewed\n\n[Footnote p1-6 on page 1] 1. Measured on one machine.\n\n[Figure p1-8 on page 1: content not read, in the header or footer, its lettering is in the result, not here]\n",
   "elements": [
     {
       "id": "p1-1",
@@ -144,6 +144,12 @@
       "reading_order": 8,
       "status": "succeeded",
       "text": "Page 1"
+    }
+  ],
+  "checks": [
+    {
+      "id": "lost_column",
+      "state": "done"
     }
   ]
 }

@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.1.0",
+  "pages": [
+    {
+      "number": 1,
+      "width": 612,
+      "height": 792,
+      "unit": "point"
+    }
+  ],
+  "markdown": "<table><tr><td>Item</td><td>Price</td></tr><tr><td>Sand</td><td>40</td></tr><tr><td>Lime</td><td>55</td></tr></table>\n\n[Table p1-1 on page 1: may have lost a column]\n",
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "table",
+      "layout_label": "table",
+      "page": 1,
+      "bounding_box": [
+        0.1,
+        0.1,
+        0.9,
+        0.3
+      ],
+      "reading_order": 0,
+      "status": "succeeded",
+      "text": "<table><tr><td>Item</td><td>Price</td></tr><tr><td>Sand</td><td>40</td></tr><tr><td>Lime</td><td>55</td></tr></table>",
+      "text_format": "html"
+    }
+  ],
+  "findings": [
+    {
+      "check": "lost_column",
+      "rule": "one_column_more",
+      "kind": "doubtful",
+      "page": 1,
+      "element": "p1-1",
+      "reason": "This table may have lost a column in reading: compare it with the page.",
+      "rows": [
+        0
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "lost_column",
+      "state": "done"
+    }
+  ]
+}

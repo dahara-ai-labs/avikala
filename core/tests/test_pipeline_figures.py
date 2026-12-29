@@ -14,6 +14,7 @@ from collections.abc import Iterable, Sequence
 from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -257,9 +258,9 @@ async def test_a_parse_writes_the_markdown_once(
 ) -> None:
     written: list[int] = []
 
-    def counted(elements: Iterable[Element]) -> Written:
+    def counted(elements: Iterable[Element], **said: Any) -> Written:
         written.append(1)
-        return write_markdown(elements)
+        return write_markdown(elements, **said)
 
     monkeypatch.setattr("avikala.pipeline.assembly.write_markdown", counted)
     pipeline = Pipeline(

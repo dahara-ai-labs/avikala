@@ -137,11 +137,6 @@ def test_a_failed_element_is_a_comment() -> None:
         (ElementType.PAGE_HEADER, None),
         (ElementType.PAGE_FOOTER, "footer"),
         (ElementType.PAGE_NUMBER, "number"),
-        (ElementType.FOOTNOTE, "footnote"),
-        (ElementType.FOOTNOTE, None),
-        (ElementType.OTHER, "aside_text"),
-        # By its label, whatever the configuration made of it.
-        (ElementType.PARAGRAPH, "aside_text"),
     ],
 )
 def test_page_furniture_is_left_out(

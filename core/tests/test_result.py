@@ -13,8 +13,12 @@ from pydantic import ValidationError
 
 from avikala.result import (
     SCHEMA_VERSION,
+    Check,
+    CheckState,
     ElementStatus,
     ElementType,
+    Finding,
+    FindingKind,
     PageUnit,
     Result,
     TextFormat,
@@ -89,6 +93,41 @@ BREAKS_THE_SCHEMA = {
         "$.elements[0].text_format",
         "not",
     ),
+    "finding-of-unknown-kind": SchemaRule(
+        "a producer writes only the kinds of its version", "$.findings[0].kind", "enum"
+    ),
+    "finding-of-a-part-not-read": SchemaRule(
+        "a part that was not read says so by its element alone",
+        "$.findings[0].kind",
+        "enum",
+    ),
+    "finding-rows-without-element": SchemaRule(
+        "rows are of an element's table", "$.findings[0]", "dependentRequired"
+    ),
+    "finding-reason-too-long": SchemaRule(
+        "a reason has at most 1000 characters", "$.findings[0].reason", "maxLength"
+    ),
+    "finding-rule-too-long": SchemaRule(
+        "a rule's name has at most 40 characters", "$.findings[0].rule", "maxLength"
+    ),
+    "finding-check-not-a-word": SchemaRule(
+        "a check's name is a word", "$.findings[0].check", "pattern"
+    ),
+    "finding-without-reason": SchemaRule(
+        "a finding says why in words", "$.findings[0]", "required"
+    ),
+    "finding-row-zero": SchemaRule(
+        "rows are counted from 1", "$.findings[0].rows[0]", "minimum"
+    ),
+    "check-could-not-run-without-why": SchemaRule(
+        "a check that could not run says why", "$.checks[0]", "required"
+    ),
+    "check-incomplete-without-why": SchemaRule(
+        "a check that did not reach its end says why", "$.checks[0]", "required"
+    ),
+    "check-done-with-why": SchemaRule(
+        "a check that is done gives no why", "$.checks[0].why", "not"
+    ),
 }
 
 # Invalid examples that satisfy the schema, because JSON Schema cannot express
@@ -111,6 +150,14 @@ BREAKS_A_SEMANTIC_RULE = {
     ),
     "bounding-box-x0-not-below-x1": "element 'e1': a bounding box needs x0 < x1",
     "bounding-box-y0-not-below-y1": "element 'e1': a bounding box needs y0 < y1",
+    "finding-on-missing-element": (
+        "a finding names element 'p1-9', which is not on page 1"
+    ),
+    "finding-on-missing-page": ("a finding is on page 2, which is not in the document"),
+    "check-named-twice": "a check is listed once: 'lost_column'",
+    "finding-of-a-check-that-could-not-run": (
+        "a check that could not run has no finding: 'lost_column'"
+    ),
 }
 
 
@@ -225,7 +272,12 @@ def test_the_types_read_version_1_only(version: str) -> None:
 
 
 # Rules only the producer's schema holds: a consumer reads past them (C9).
-CONSUMERS_READ = {"unknown-element-type", "unknown-field"}
+CONSUMERS_READ = {
+    "unknown-element-type",
+    "unknown-field",
+    "finding-of-unknown-kind",
+    "finding-of-a-part-not-read",
+}
 
 
 @pytest.mark.parametrize("name", BREAKS_THE_SCHEMA)
@@ -514,3 +566,122 @@ def test_the_readme_describes_every_element_type() -> None:
     described = re.findall(r"^\| `([a-z_]+)` \|", readme, flags=re.MULTILINE)
 
     assert described == list(ElementType)
+
+
+# The examples that were there before 1.1.0.
+FROM_1_0_0 = [
+    "blank-page",
+    "partial-with-failed-elements",
+    "single-stage-image",
+    "two-stage-pdf",
+]
+
+
+@pytest.mark.parametrize("name", FROM_1_0_0)
+def test_a_result_of_1_0_0_stays_valid_and_gains_nothing(name: str) -> None:
+    path = CONTRACTS / "examples" / "valid" / f"{name}.json"
+    original = load(path)
+
+    schema_validator().validate(original)
+    result = parse(original)
+
+    assert original["schema_version"] == "1.0.0"
+    assert (result.findings, result.checks) == ((), ())
+    assert not {"findings", "checks"} & result.model_dump(mode="json").keys()
+
+
+def test_the_types_write_the_newest_version_the_schema_lists() -> None:
+    versions = load(SCHEMA_PATH)["properties"]["schema_version"]["enum"]
+
+    assert versions == ["1.0.0", "1.1.0"]
+    assert versions[-1] == SCHEMA_VERSION
+
+
+def test_the_types_hold_the_kinds_and_states_of_the_schema() -> None:
+    definitions = load(SCHEMA_PATH)["$defs"]
+
+    kinds = definitions["finding"]["properties"]["kind"]["enum"]
+    states = definitions["check"]["properties"]["state"]["enum"]
+
+    assert kinds == [kind.value for kind in FindingKind]
+    assert states == [state.value for state in CheckState]
+
+
+def test_the_types_hold_every_field_of_a_finding_and_of_a_check() -> None:
+    definitions = load(SCHEMA_PATH)["$defs"]
+
+    assert list(definitions["finding"]["properties"]) == list(Finding.model_fields)
+    assert list(definitions["check"]["properties"]) == list(Check.model_fields)
+
+
+def test_a_consumer_takes_a_check_and_a_rule_it_does_not_know() -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    body["findings"][0] |= {"check": "newer", "rule": "newer_rule", "score": 0.5}
+    body["checks"].append({"id": "newer", "state": "done"})
+
+    result = parse(body)
+
+    assert result.findings[0].check == "newer"
+    assert "score" not in result.model_dump(mode="json")["findings"][0]
+
+
+def test_a_consumer_reads_an_unknown_kind_of_finding_as_doubtful() -> None:
+    result = parse(load(INVALID / "finding-of-unknown-kind.json"))
+
+    assert result.findings[0].kind is FindingKind.DOUBTFUL
+    assert result.findings[0].reason
+
+
+def test_the_schema_bounds_the_lists_and_every_text_of_them() -> None:
+    schema = load(SCHEMA_PATH)
+    definitions = schema["$defs"]
+    finding = definitions["finding"]["properties"]
+
+    assert schema["properties"]["findings"]["maxItems"] == 5000
+    assert schema["properties"]["checks"]["maxItems"] == 100
+    assert definitions["word"]["maxLength"] == 40
+    assert definitions["numbers"]["maxItems"] == 1000
+    for name in ("found", "expected", "reason"):
+        assert finding[name]["maxLength"] == 1000
+    assert definitions["check"]["properties"]["why"]["maxLength"] == 1000
+
+
+@pytest.mark.parametrize(
+    ("where", "value"),
+    [
+        ("reason", "a" * 1001),
+        ("found", "a" * 1001),
+        ("expected", "a" * 1001),
+        ("check", "a" * 41),
+        ("rows", [1] * 1001),
+    ],
+)
+def test_the_types_hold_the_bounds_of_a_finding(where: str, value: object) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    body["findings"][1][where] = value
+
+    assert list(schema_validator().iter_errors(body))
+    with pytest.raises(ValidationError, match=where):
+        parse(body)
+
+
+@pytest.mark.parametrize(("where", "least"), [("findings", 5001), ("checks", 101)])
+def test_the_types_hold_the_bounds_of_the_lists(where: str, least: int) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    one = body[where][0]
+    body[where] = [
+        one | ({"id": f"c{n}"} if where == "checks" else {}) for n in range(least)
+    ]
+
+    with pytest.raises(ValidationError, match=where):
+        parse(body)
+
+
+@pytest.mark.parametrize("field", ["table", "rows", "columns", "missing_after"])
+def test_a_place_inside_a_table_needs_the_element(field: str) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    body["findings"][2][field] = [1] if field in ("rows", "columns") else 1
+
+    assert list(schema_validator().iter_errors(body))
+    with pytest.raises(ValidationError, match="element"):
+        parse(body)

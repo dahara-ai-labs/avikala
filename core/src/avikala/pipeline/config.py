@@ -53,6 +53,10 @@ class PipelineConfig(ConfigModel):
 
     shape: Shape = Field(default=Shape.TWO_STAGE, strict=False)
 
+    carry_headings: bool = True
+    """Whether a table that goes on from the page before is read with the
+    headings of the page where they stand above it (``carried_headings``)."""
+
     concurrency: int = Field(default=32, ge=1)
     """Recognition requests in flight, over all the parses of one pipeline."""
 
@@ -80,6 +84,8 @@ class PipelineConfig(ConfigModel):
             ignored.append("recognition.read_pictures")
         if self.models_dir is not None:
             ignored.append("models_dir")
+        if not self.carry_headings:
+            ignored.append("carry_headings")
         if ignored:
             raise ValueError(
                 "a single-stage pipeline detects no layout and crops nothing, so "
