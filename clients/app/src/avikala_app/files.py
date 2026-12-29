@@ -22,7 +22,7 @@ import io
 import json
 import unicodedata
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -454,6 +454,13 @@ def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
     if as_read or not taken.values:
         return made
     covered = set(taken.checked.tables)
+    changed = {
+        (one.row_added.element, one.row_added.block)
+        if isinstance(one, RowAdded)
+        else (one.place.element, one.place.block)
+        for one in taken.values
+        if isinstance(one, RowAdded) or one.place.row is not None
+    }
     others = sum(
         1
         for one in taken.values
@@ -468,10 +475,14 @@ def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
         if isinstance(one, RowAdded)
         and (one.row_added.element, one.row_added.block) not in covered
     )
-    if covered:
-        made.append(
-            Line(kind="corrected", text="Each table you changed was checked again.")
-        )
+    if again := len(changed & covered):
+        if again == len(changed):
+            said = "Each table you changed was checked again."
+        else:
+            were = "was" if again == 1 else "were"
+            said = f"{again:,} of the {len(changed):,} tables you changed {were} "
+            said += "checked again."
+        made.append(Line(kind="corrected", text=said))
     if others:
         what = _count(others, "change of yours was", "changes of yours were")
         made.append(Line(kind="corrected", text=f"{what} not checked."))
@@ -510,6 +521,19 @@ def _answered(taken: Taken, *, as_read: bool) -> list[Line]:
     return made
 
 
+def _settled(taken: Taken, *, as_read: bool) -> list[Line]:
+    """How many findings are open and how many settled, in the words the export
+    says it in, so that no doubt goes without a word."""
+    standing = taken.standing(as_read=as_read)
+    settled = sum(one.state != "open" for one in standing)
+    if not settled:
+        return []
+    opened = len(standing) - settled
+    opened += sum(len(check.unjudged or []) for check in taken.asked.checks)
+    said = f"{opened:,}" if opened else "none"
+    return [Line(kind="corrected", text=f"Findings: {said} open, {settled:,} settled.")]
+
+
 def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     """What a file of this version says of itself, the most pressing first."""
     asked = taken.asked
@@ -535,6 +559,7 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     made += _not_read(taken, as_read=as_read)
     made += _marked(taken, as_read=as_read)
     made += _answered(taken, as_read=as_read)
+    made += _settled(taken, as_read=as_read)
     made += _unchecked(taken, as_read=as_read)
     if not as_read and taken.applied.not_applied:
         count = len(taken.applied.not_applied)
@@ -592,9 +617,56 @@ def _written(elements: Sequence[Element], result: Result) -> str:
     return to_markdown(elements, findings=result.findings, checks=result.checks)
 
 
-def _at(finding: Finding) -> str:
+_KIND_WORDS = {
+    "does_not_add_up": "Does not add up",
+    "doubtful": "Doubtful",
+    "could_not_be_judged": "Could not be judged",
+    "failed": "Not read",
+}
+
+
+def _numbered(what: str, numbers: Sequence[int]) -> str:
+    if len(numbers) == 1:
+        return f"{what} {numbers[0]}"
+    named = ", ".join(map(str, numbers[:-1]))
+    return f"{what}s {named} and {numbers[-1]}"
+
+
+def _at(finding: Finding, elements: Mapping[str, Element]) -> str:
     """The place of one finding, as it is named before what it says."""
-    return "whole document" if finding.whole_document else f"page {finding.page}"
+    if finding.whole_document:
+        return "the whole document"
+    said = [f"page {finding.page}"]
+    if element := elements.get(finding.element or ""):
+        what = "table" if element.type is ElementType.TABLE else "part"
+        said.append(f"{what} {element.id}")
+    if finding.rows:
+        said.append(_numbered("row", finding.rows))
+    if finding.rows_added:
+        said.append("an added row")
+    if finding.columns:
+        said.append(_numbered("column", finding.columns))
+    return ", ".join(said)
+
+
+def _listed(
+    found: Sequence[corrected.Standing], elements: Mapping[str, Element], more: str
+) -> list[str]:
+    """One line for each of ``found`` with its place and reason, up to a number,
+    and the rest counted."""
+    made: list[str] = []
+    for one in found[:_ANSWERS_WRITTEN]:
+        if one.state == "open":
+            said = _KIND_WORDS[one.finding.kind]
+            if one.new:
+                said = f"Found after your changes. {said}"
+        else:
+            said = _ANSWERED[one.state]
+        place = _at(one.finding, elements)
+        made.append(_paragraph(_shown(f"{said}, {place}: {one.finding.reason}")))
+    if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
+        made.append(f"And {rest:,} more {more}.")
+    return made
 
 
 def _line_of(finding: Finding, elements: dict[str, Element]) -> str | None:
@@ -635,22 +707,22 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
         if alone and "\n[" not in alone:
             body = body.replace(alone, f"{alone}\n\n*{_said_of(element)}*", 1)
     by_id = {one.id: one for one in ordered}
+    standing = taken.standing(as_read=as_read)
+    # The most pressing first.
+    still = sorted(
+        (one for one in standing if one.state == "open"),
+        key=lambda one: list(_KIND_WORDS).index(one.finding.kind),
+    )
     done = _answers(taken, as_read=as_read)
     for one in done:
         line = _line_of(one.finding, by_id)
         if line:
             said = f"{line}\n\n*{_ANSWERED[one.state]}.*"
             body = body.replace(line, said, 1)
-    head = [f"> {_paragraph(line)}" for line in _notes(taken, as_read=as_read)]
-    head += [
-        "> "
-        + _paragraph(
-            _shown(f"{_ANSWERED[one.state]}, {_at(one.finding)}: {one.finding.reason}")
-        )
-        for one in done[:_ANSWERS_WRITTEN]
-    ]
-    if (more := len(done) - _ANSWERS_WRITTEN) > 0:
-        head.append(f"> And {more:,} more places that you answered.")
+    said = [_paragraph(line) for line in _notes(taken, as_read=as_read)]
+    said += _listed(still, by_id, "places still marked")
+    said += _listed(done, by_id, "places that you answered")
+    head = [f"> {line}" for line in said]
     text = "\n>\n".join(head) + "\n\n" + body + "\n"
     return text.encode("utf-8", errors="replace")
 
@@ -916,8 +988,20 @@ _STATUS = {
     "open": "",
     "looked_at": "Left as read by you",
     "changed": "You changed what it names",
-    "holds": "Not found on your figures",
 }
+
+
+def _status(one: corrected.Standing) -> str:
+    """Where a finding stands, as its row in a table says it."""
+    if one.state != "holds":
+        said = _STATUS[one.state]
+    elif one.finding.kind == "does_not_add_up":
+        said = "Adds up with your change"
+    else:
+        said = "No longer found with your change"
+    if one.new:
+        return "; ".join(filter(None, ("Found after your changes", said)))
+    return said
 
 
 def _sheet_findings(
@@ -946,9 +1030,6 @@ def _sheet_findings(
         named: list[int | str] = [*(finding.rows or []), *(finding.rows_added or [])]
         if names := rows.get(key):
             named = [names.index(row) + 1 for row in named if row in names]
-        status = _STATUS[one.state]
-        if one.new:
-            status = "; ".join(filter(None, ("Found after your changes", status)))
         made.append(
             ExportFinding(
                 kind=Kind(finding.kind),
@@ -962,7 +1043,8 @@ def _sheet_findings(
                 reason=_shown(finding.reason),
                 found=_shown(finding.found or ""),
                 expected=_shown(finding.expected or ""),
-                status=status,
+                status=_status(one),
+                settled=one.state != "open",
             )
         )
     # The places said under their check, and not marked, are findings too.
@@ -1000,13 +1082,16 @@ def _checks_sheet(taken: Taken) -> ExtraSheet:
 def _tables_of(taken: Taken, *, as_read: bool) -> dict[str, Any]:
     """What both exports are given."""
     sheets = _sheets(taken, as_read=as_read)
-    changes = _sheet_changes(taken, sheets)
+    # As read, nothing a person typed is in any sheet or file.
+    changes = [] if as_read else _sheet_changes(taken, sheets)
+    # The export says how many are settled itself.
+    settled = {line.text for line in _settled(taken, as_read=as_read)}
     return {
         "source": sheets,
         "findings": _sheet_findings(taken, sheets, as_read=as_read),
         "corrections": changes or None,
         "apply_corrections": not as_read,
-        "notes": _notes(taken, as_read=as_read),
+        "notes": [one for one in _notes(taken, as_read=as_read) if one not in settled],
         "extra_sheets": [_checks_sheet(taken)],
     }
 

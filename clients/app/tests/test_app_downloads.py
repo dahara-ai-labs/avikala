@@ -567,8 +567,8 @@ def test_what_a_person_answered_of_a_finding_is_said_and_not_dropped(
     assert "<td>5</td>" in markdown
     assert "> 1 marked place that you left as read, on page 1.\n" in markdown
     assert (
-        "> Left as read by you, page 1: This table may have lost a column in "
-        "reading.\n" in markdown
+        "> Left as read by you, page 1, table p1-1: This table may have lost a "
+        "column in reading.\n" in markdown
     )
     assert any("Left as read by you" in row for row in workbook["Findings"].rows())
 
@@ -675,7 +675,7 @@ def test_a_finding_about_the_whole_document_names_no_page(tmp_path: Path) -> Non
     assert status == 200, said
     assert "on page 1 and on the whole document" in open_
     reason = "The text came back in Latin letters."
-    assert f"> Left as read by you, whole document: {reason}" in markdown
+    assert f"> Left as read by you, the whole document: {reason}" in markdown
     assert "1 marked place that you left as read, on the whole document." in markdown
     line = "[Text of the whole document: in Latin letters, may be misread]"
     assert f"{line}\n\n*Left as read by you.*" in markdown
@@ -700,3 +700,145 @@ def test_two_findings_that_differ_only_in_what_was_found_stay_two(
         rows = read_xlsx(download(app, "opened", "xlsx").body)["Findings"].rows()
 
     assert len([row for row in rows if lost["reason"] in row]) == 2
+
+
+def _three_sums(tmp_path: Path) -> tuple[Path, Path]:
+    """Two tables with a wrong total each, and a third that may have lost a
+    column."""
+    wrong = (
+        "<table><tr><th>Item</th><th>Amount</th></tr><tr><td>a</td><td>10.00</td>"
+        "</tr><tr><td>b</td><td>20.00</td></tr><tr><td>Total</td><td>35.00</td></tr>"
+        "</table>"
+    )
+    elements = [
+        element(n, type="table", text=wrong, text_format="html") for n in (1, 2, 3)
+    ]
+    document, result = files(tmp_path, plain_pages(1), elements)
+    made = json.loads(result.read_bytes()) | {
+        "schema_version": "1.1.0",
+        "findings": [
+            {
+                "check": "lost_column",
+                "rule": "ruled_column",
+                "kind": "doubtful",
+                "page": 1,
+                "element": "p1-3",
+                "reason": "This table may have lost a column in reading.",
+            }
+        ],
+        "checks": [{"id": "lost_column", "state": "done"}],
+    }
+    result.write_bytes(json.dumps(made).encode())
+    return document, result
+
+
+def _cell(element_: str, row: int, read: str, now: str) -> dict[str, Any]:
+    place = {"element": element_, "block": 1, "row": row, "column": 2}
+    return {"place": place, "read": read, "now": now, "at": _AT}
+
+
+def test_a_sum_put_right_marks_nothing_in_the_workbook_and_the_csv_files(
+    tmp_path: Path,
+) -> None:
+    with running(opened=_three_sums(tmp_path)) as app:
+        opened_document(app)
+        fix = _cell("p1-1", 4, "35.00", "30.00")
+        status, said = put(app, corrected(app, fix))
+        written = download(app, "opened", "xlsx").body
+        zipped = download(app, "opened", "csv").body
+        screen = [line["text"] for line in offered(app, "opened")["changed"]]
+
+    assert status == 200, said
+    sheets = read_xlsx(written)
+    settled = [line for line in screen if line.startswith("Findings: ")]
+    assert settled == ["Findings: 3 open, 1 settled."]
+    top = [str(row[0]) for row in sheets["Tables"].rows() if row and row[0]]
+    assert settled[0] in top
+    assert "3 findings to look at:" in top
+    first = sheets["Table 1"]
+    assert not any("Does not add up" in note for note in first.comments.values())
+    assert any(
+        "Status: read. Findings: none open, 1 settled." in str(row[0])
+        for row in first.rows()
+        if row
+    )
+    rows = [
+        row for row in sheets["Findings"].rows() if "Adds up with your change" in row
+    ]
+    assert len(rows) == 1
+    with zipfile.ZipFile(io.BytesIO(zipped)) as held:
+        tables = list(
+            csv.reader(held.read("tables.csv").decode("utf-8-sig").splitlines())
+        )
+    column = tables[0].index("Findings")
+    assert tables[1][column] == "none open, 1 settled"
+
+
+def test_only_the_tables_that_were_checked_again_are_said_to_be(tmp_path: Path) -> None:
+    with running(opened=_three_sums(tmp_path)) as app:
+        opened_document(app)
+        both = [
+            _cell("p1-1", 4, "35.00", "30.00"),
+            _cell("p1-3", 4, "35.00", "30.00"),
+        ]
+        status, said = put(app, corrected(app, *both))
+        screen = [line["text"] for line in offered(app, "opened")["changed"]]
+
+    assert status == 200, said
+    # The third table may have lost a column, and nothing has looked at that again.
+    assert "1 of the 2 tables you changed was checked again." in screen
+    assert "Each table you changed was checked again." not in screen
+    assert "1 change of yours was not checked." in screen
+
+
+def test_every_open_finding_is_in_the_markdown_with_its_place_and_reason(
+    tmp_path: Path,
+) -> None:
+    with running(opened=_three_sums(tmp_path)) as app:
+        opened_document(app)
+        made = download(app, "opened", "markdown").body.decode()
+
+    for name in ("p1-1", "p1-2", "p1-3"):
+        assert f"> Does not add up, page 1, table {name}, row 4, column 2: " in made
+    assert (
+        "> Doubtful, page 1, table p1-3: This table may have lost a column in "
+        "reading." in made
+    )
+    # The most pressing first.
+    assert made.index("> Does not add up,") < made.index("> Doubtful,")
+
+
+def test_as_read_holds_nothing_that_was_typed(tmp_path: Path) -> None:
+    typed = "MY-PRIVATE-NOTE"
+    with running(opened=_three_sums(tmp_path)) as app:
+        opened_document(app)
+        entries = [
+            _cell("p1-1", 2, "10.00", typed),
+            {
+                "row_added": {"id": "n", "element": "p1-2", "block": 1, "before": 4},
+                "now": [typed, typed],
+                "at": _AT,
+            },
+        ]
+        status, said = put(app, corrected(app, *entries))
+        made = {
+            kind: download(app, "opened", kind, "?as_read=1").body
+            for kind in ("markdown", "xlsx", "csv")
+        }
+        screen = [line["text"] for line in offered(app, "opened")["read"]]
+
+    assert status == 200, said
+    assert "As read: your 2 changes are not in it." in screen
+    assert typed not in made["markdown"].decode()
+    cells = [
+        str(value)
+        for sheet in read_xlsx(made["xlsx"]).values()
+        for row in sheet.rows()
+        for value in row
+    ]
+    assert not any(typed in value for value in cells)
+    with zipfile.ZipFile(io.BytesIO(made["csv"])) as held:
+        names = held.namelist()
+        assert "corrections.csv" not in names
+        for name in names:
+            assert typed not in held.read(name).decode("utf-8-sig"), name
