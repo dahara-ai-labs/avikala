@@ -8,7 +8,7 @@ The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON
 2. **Page triage**, page by page. Today every page goes on to be recognised. The signals a later version will decide on go into the parse report.
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
 4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it. Where what gave way to a picture sticks out of it, the picture's crop, and its element's box with it, is widened to the smallest rectangle that holds both, before the margin is added. The added part runs along the whole side of the picture. Whenever anything that is read on its own lies in it, even a page number or a caption at the far end, the crop is not widened and the region that sticks out is read on its own as well: its text, or its table, then comes twice, in the picture's text and in an element of its own. This is so with every recogniser, whether it is sent its pictures or reads one as the page. A box that lies 80 % inside a box that sticks out, and sticks out further still, gives way to that box, and its farthest part is in no crop ([#337](https://github.com/daharalabs/avikala/issues/337)).
-5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says.
+5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says. A table that [goes on from the page before](#a-table-that-goes-on-over-the-page) gets the headings above it.
 6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
 
@@ -357,6 +357,30 @@ Each group of marks that stand together is a `failed` element of the type `other
 
 It is no detector of text the other way either: three or more irregular marks in a row can count as a line, and a stain or a speck in a region dropped for its score as a letter. On an old scan, a fleck, a crease, a torn edge or a shadow at the sheet's edge can be marked in this way. A clean page can be marked too where a box dropped for its score lies badly, over a ticked box, a filled radio button, the corners of a rounded frame or a short thick bar.
 
+## A table that goes on over the page
+
+Each page is read alone, so a later part of a long table that has no headings has only its own lines to say which column is which, and two that are seldom filled together, as money out and money in, can come back as one. So a table that **goes on** from the page before is sent with the headings of the page where they stand set above it, and that picture is read in place of the other ([#252](https://github.com/daharalabs/avikala/issues/252)). Its element is still the page's own table, in its own box, and the added row is taken out of its text again. The Markdown and the exports give each page's table as before: the parts are not joined into one.
+
+**Whether it goes on is told from boxes and pictures**, without a model and before the later table is read, and in doubt it does not:
+
+- on its page nothing but page headers, page numbers and side text stands before it, and after the table on the page before nothing but page footers, page numbers and side text: no title, caption or paragraph, and no [print that no region covers](#print-that-no-region-covers);
+- the two tables' left edges are within 2 % of the page's width of one another, and their widths within 3 %;
+- the columns that writing covers are as many, and at the same places;
+- none of its first three lines is the headings again;
+- the headings, set above, do not shrink what the recogniser is shown by more than 5 %, by the pixels its profile allows.
+
+A page that is upside down is not looked for as such: where its columns lie has refused each one tried.
+
+The headings are carried from the page where they stand, over any number of pages.
+
+**The answer is taken only if** it is one table whose first row is those headings, with no amount or date among them, whose columns are as many as the first table's, whose next row is not the first table's own first line, and of which nothing but the added row goes when it is taken out. A table that repeats its headings in another layout, so that it is joined all the same, keeps them. Else the table is read by itself, as it would have been, and that page is sent twice. Headings are carried only from a first row that holds no amount or date and has a figure in the row under it, so not from two rows of headings.
+
+**What it costs.** Where no table ends one page and another starts the next, nothing: no picture is looked at. Where they do, the two pictures are looked at, and the later one is sent at once: its answer waits for the first table's, so the two are read side by side as before. Once the first table has been read with no headings to carry, a later one is sent by itself.
+
+**What it misses.** A later page whose columns are counted otherwise than the first table's, as where one of them has nothing, or nearly nothing, in it, ruled or not; a last page with only the totals; a table after which, or before which, a stamp or a note stands. And a table of the same shape without headings, right after another that is not the same table, is taken to go on from it: its text is still that of its own lines, as the added row is taken out.
+
+The [parse report](#the-parse-report) lists, in `headings_carried`, each table sent with the headings of another, the element and page they stand on, and whether that answer is the one in the result (`used`). `result.v1` says nothing of it. It is on by default; a program that uses the library turns it off with `PipelineConfig(carry_headings=False)`, and the command has no flag for it. A single-stage pipeline cuts no table out and refuses the setting.
+
 ## A table that may have lost a column
 
 A recogniser can leave a whole column out of a wide table and answer with a table of a regular shape. Nothing in the text shows it, and [the checks of a table](table-check.md) see it only where a total no longer adds up. So each table's picture is asked how many columns it shows, without a model: by its ruled lines, by the columns that writing covers, and by the pieces of writing in a line against the filled cells in a row. Where most of these see exactly one column more than the text has, and the ruled lines, if there are any, do not say otherwise, the table **may have lost a column**.
@@ -471,7 +495,7 @@ Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, [what the checks found and which of them ran](#a-table-that-may-have-lost-a-column) (`findings`, `checks`), the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, [the tables sent with the headings of an earlier page](#a-table-that-goes-on-over-the-page) (`headings_carried`), [what the checks found and which of them ran](#a-table-that-may-have-lost-a-column) (`findings`, `checks`), the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Watching a parse
 

@@ -27,6 +27,7 @@ from avikala.pipeline.documents import Document, PageImage
 from avikala.pipeline.layout import Region
 from avikala.pipeline.parsing import Pipeline
 from pipeline_support import StandInLayout, completion
+from statement_pictures import html, pdf, statement
 
 pytestmark = pytest.mark.anyio
 
@@ -108,6 +109,7 @@ CASES: dict[str, tuple[object, str]] = {
     "layout.max_image_area_portrait": (0.3, "result"),
     "layout.threads": (3, "detector"),
     "shape": ("single-stage", "requests"),
+    "carry_headings": (False, "requests"),
     "concurrency": (2, "peak"),
     "page_images": (1, "page_images"),
     "models_dir": (Path("/elsewhere"), "detector"),
@@ -136,7 +138,18 @@ _LOW = {
     ]
 }
 
+# A table that goes on from a page to the next, and the document it is on.
+_STATEMENT = statement(pages=2)
+DOCUMENTS = {"carry_headings": pdf([page.image for page in _STATEMENT])}
+# What its engine answers: a table with headings to carry, so that the later
+# page's is sent with them however soon the first one's is read.
+ANSWERS = {"carry_headings": html([["Date", "Balance"], ["1", "2"]])}
+
 BASES: dict[str, tuple[dict[str, Any], dict[int, list[Region]]]] = {
+    "carry_headings": (
+        BASE | {"documents": {"dpi": 200}},
+        {number: page.regions for number, page in enumerate(_STATEMENT, start=1)},
+    ),
     "layout.rescue": (BASE, _LOW),
     "layout.rescue_score": (BASE, _LOW),
     "recognition.read_pictures": (
@@ -158,7 +171,13 @@ REFUSED_BY_SINGLE_STAGE = [
     path
     for path in CASES
     if path.startswith("layout.")
-    or path in ("models_dir", "recognition.crop_margin", "recognition.read_pictures")
+    or path
+    in (
+        "carry_headings",
+        "models_dir",
+        "recognition.crop_margin",
+        "recognition.read_pictures",
+    )
 ]
 
 # Every other field, from the single-stage base.
@@ -194,8 +213,10 @@ async def observed(
     config: Mapping[str, Any],
     monkeypatch: pytest.MonkeyPatch,
     regions: Mapping[int, list[Region]] = REGIONS,
+    data: bytes = TWO_SIZES,
+    answer: str = "read",
 ) -> dict[str, object]:
-    """What a parse of ``TWO_SIZES`` under ``config`` did."""
+    """What a parse of ``data`` under ``config`` did."""
     detectors: list[tuple[object, ...]] = []
     page_sizes: dict[int, tuple[int, int]] = {}
 
@@ -249,12 +270,12 @@ async def observed(
         peak = max(peak, in_flight)
         await asyncio.sleep(0.1)
         in_flight -= 1
-        return httpx.Response(200, json=completion("read"))
+        return httpx.Response(200, json=completion(answer))
 
     async with Pipeline(
         PipelineConfig.model_validate(config), transport=httpx.MockTransport(engine)
     ) as pipeline:
-        parse = await pipeline.parse(TWO_SIZES)
+        parse = await pipeline.parse(data)
 
     return {
         "detector": detectors,
@@ -277,9 +298,13 @@ async def test_changing_a_field_changes_what_a_parse_does(
 ) -> None:
     value, part = CASES[path]
     base, regions = BASES.get(path, (BASE, REGIONS))
+    data = DOCUMENTS.get(path, TWO_SIZES)
+    answer = ANSWERS.get(path, "read")
 
-    before = await observed(base, monkeypatch, regions)
-    after = await observed(changed(path, value, base), monkeypatch, regions)
+    before = await observed(base, monkeypatch, regions, data, answer)
+    after = await observed(
+        changed(path, value, base), monkeypatch, regions, data, answer
+    )
 
     assert before[part] != after[part]
 

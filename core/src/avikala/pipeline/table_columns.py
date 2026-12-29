@@ -137,6 +137,32 @@ _SIDEWAYS = 0.5
 _ASKED_AT_MOST = 500
 
 
+@dataclass(frozen=True, eq=False)
+class Writing:
+    """The lines of writing in a table's picture, and the pieces along them."""
+
+    width: int
+    """Of the picture."""
+
+    letter: float
+    """The height of its pieces of writing, the median."""
+
+    lines: list[tuple[int, int]]
+    """Where each line of writing starts and ends, from the top."""
+
+    pieces: list[list[tuple[int, int]]]
+    """For each of ``lines``, where each of its pieces starts and ends."""
+
+    marks: NDArray[np.int_]
+    """The left, top, right and bottom of each mark of writing."""
+
+    ruled_across: list[float]
+    """The height of each ruled line across."""
+
+    between: int
+    """How many ruled lines part two columns."""
+
+
 @dataclass(frozen=True)
 class SeenColumns:
     """What a table's picture shows, whatever its text says."""
@@ -161,6 +187,25 @@ class SeenColumns:
 def columns_seen(image: Image.Image) -> SeenColumns | NotSeen:
     """What the picture of a table shows of its columns, or why it says nothing
     of them."""
+    writing = writing_of(image)
+    if isinstance(writing, NotSeen):
+        return writing
+
+    def columns(share: float) -> int:
+        return len(covered_columns(writing, share))
+
+    counts = np.array([len(line) for line in writing.pieces if line])
+    return SeenColumns(
+        ruled=writing.between + 1 if writing.between else 0,
+        covered=columns(_COVERED),
+        barely_covered=columns(_BARELY_COVERED),
+        pieces=_percentile(counts, 60),
+        most_pieces=_percentile(counts, 90),
+    )
+
+
+def writing_of(image: Image.Image) -> Writing | NotSeen:
+    """The writing in the picture of a table, or why it cannot be told."""
     ink = _ink(image)
     if len(runs(ink)[0]) > _MOST_RUNS:
         return NotSeen.GRAINY
@@ -186,38 +231,52 @@ def columns_seen(image: Image.Image) -> SeenColumns | NotSeen:
     letter = float(np.median(sized)) if sized.size else 8.0
     if _on_its_side(pieces[of_writing]):
         return NotSeen.SIDEWAYS
-    between = _between_columns(at, pieces[of_writing], width)
 
     kept = np.zeros(int(labels.max()) + 1, dtype=np.bool_)
     kept[pieces[of_writing, 5]] = True
     writing = kept[labels]
     rows = _closed(writing.any(axis=1), max(1, int(letter * _WITHIN_A_LINE)))
     space = max(3, int(_SPACE * letter))
-    chunks = [
-        _chunks(writing[top:bottom].any(axis=0), at, space, _LEAST_CHUNK * letter)
+    found_lines = [
+        (top, bottom)
         for top, bottom in _spans(rows)
         if bottom - top >= _LEAST_LINE * letter
     ]
-    several = [line for line in chunks if len(line) >= 2]
-    cover = np.zeros(width)
+    return Writing(
+        width=width,
+        letter=letter,
+        lines=found_lines,
+        pieces=[
+            _chunks(writing[top:bottom].any(axis=0), at, space, _LEAST_CHUNK * letter)
+            for top, bottom in found_lines
+        ],
+        marks=pieces[of_writing, :4],
+        ruled_across=[
+            (start + end) / 2
+            for start, end in _spans(across.sum(axis=1) / width > _BETWEEN)
+        ],
+        between=_between_columns(at, pieces[of_writing], width),
+    )
+
+
+def covered_columns(
+    writing: Writing, share: float = 0.03, *, skip: int = 0
+) -> list[tuple[int, int]]:
+    """Where the columns that writing covers start and end: what more than
+    ``share`` of the lines of two pieces or more have writing in, the first
+    ``skip`` lines of the picture left out."""
+    several = [line for line in writing.pieces[skip:] if len(line) >= 2]
+    if not several:
+        return []
+    cover = np.zeros(writing.width)
     for line in several:
         for start, end in line:
             cover[start:end] += 1
-
-    def columns(share: float) -> int:
-        return sum(
-            end - start >= _LEAST_WIDTH * letter
-            for start, end in _spans(cover > share * len(several))
-        )
-
-    counts = np.array([len(line) for line in chunks if line])
-    return SeenColumns(
-        ruled=between + 1 if between else 0,
-        covered=columns(_COVERED) if several else 0,
-        barely_covered=columns(_BARELY_COVERED) if several else 0,
-        pieces=_percentile(counts, 60),
-        most_pieces=_percentile(counts, 90),
-    )
+    return [
+        (start, end)
+        for start, end in _spans(cover > share * len(several))
+        if end - start >= _LEAST_WIDTH * writing.letter
+    ]
 
 
 def _between_columns(
