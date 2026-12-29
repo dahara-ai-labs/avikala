@@ -311,8 +311,9 @@ def running(
     passed, started on a free port and ready within ``timeout`` seconds.
 
     Raises ``LocalEngineError``. The engine is ended when the block is left, and
-    as soon as its supervisor is gone, however that happens. Setting
-    ``cancelled``, from another thread, ends the wait for the engine with
+    as soon as its supervisor is gone, however that happens. A fork of this
+    process that leaves the block leaves the engine alone. Setting ``cancelled``,
+    from another thread, ends the wait for the engine with
     ``StartCancelledError``.
     """
     profile = load_profile(name)
@@ -357,6 +358,7 @@ def running(
         "LLAMA_API_KEY": key,
         "LLAMA_ARG_ALIAS": f"{recogniser.served_as},{own_name}",
     }
+    owner = os.getpid()
     # In a session of its own, so that Ctrl-C reaches this process alone, which
     # then ends the engine.
     process = subprocess.Popen(  # noqa: S603 - this interpreter and a checked file
@@ -377,12 +379,19 @@ def running(
         ended_well = True  # Nothing went wrong, so there is no log to keep.
         raise
     finally:
-        _stop(process)
-        watcher.join()
-        # The supervisor removes it, unless it was killed.
-        shutil.rmtree(unpacked, ignore_errors=True)
-        if ended_well:
-            log.unlink(missing_ok=True)
+        if os.getpid() != owner:
+            # A fork: the engine, its folder and its log are its parent's. It
+            # closes its own copy of the supervisor's input, which would else
+            # keep the engine from ending when the parent closes its own.
+            assert process.stdin is not None  # noqa: S101 - it was asked for
+            process.stdin.close()
+        else:
+            _stop(process)
+            watcher.join(_STOP_SECONDS)
+            # The supervisor removes it, unless it was killed.
+            shutil.rmtree(unpacked, ignore_errors=True)
+            if ended_well:
+                log.unlink(missing_ok=True)
 
 
 def _answers(client: httpx.Client, url: str) -> bool:
@@ -472,18 +481,10 @@ def _wait_at_shutdown(process: "subprocess.Popen[bytes]") -> None:
     if process.returncode is not None:  # That thread saw it end, and did the rest.
         return
     deadline = time.monotonic() + _STOP_SECONDS
-    try:
-        while os.waitpid(process.pid, os.WNOHANG) == (0, 0):
-            if time.monotonic() > deadline:
-                break
+    with suppress(ChildProcessError):  # That thread's wait has taken its end.
+        while (
+            os.waitpid(process.pid, os.WNOHANG) == (0, 0)
+            and time.monotonic() <= deadline
+        ):
             time.sleep(0.05)
-    except ChildProcessError:  # That thread's wait has taken its end.
-        try:
-            # If its number still names a process, the group is not ours to end:
-            # this is a fork of the process that started it, or the number is
-            # another's now.
-            os.getpgid(process.pid)
-        except ProcessLookupError:
-            _kill_group(process.pid)
-        return
     _kill_group(process.pid)
