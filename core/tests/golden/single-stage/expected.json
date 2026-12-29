@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "pages": [
     {
       "number": 1,
@@ -45,6 +45,13 @@
       "status": "succeeded",
       "text": "## Terms\n\n- Received in good order.\n- See [the terms](https://example.com/terms).\n",
       "text_format": "markdown"
+    }
+  ],
+  "checks": [
+    {
+      "id": "lost_column",
+      "state": "could_not_run",
+      "why": "Each page was read whole, so no table's picture was looked at."
     }
   ]
 }

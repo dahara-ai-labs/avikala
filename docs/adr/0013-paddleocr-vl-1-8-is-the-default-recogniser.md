@@ -32,3 +32,9 @@ The model's card declares Apache License, Version 2.0, and links to a licence fi
 - **The Modal target** offers both real engines, which amends choice C172 of the [milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md).
 - **It takes the place of PaddleOCR-VL-1.6** in the first tier of recognisers and as the second one served with SGLang (D12 and D14, deviations V8 and V9).
 - **The GPU runs of milestone 5** are planned again; which recogniser they measure is decided then.
+
+## Amended on 29 December 2026: the language can be named
+
+The owner agreed that a person may name the language of a document (`--language`, the library's `parse` and the MCP tool's local mode), and that a part of 20 letters or more which then comes back mostly in another script, neither the language's nor Latin, is marked: a finding of the check `language_script`, and a line in the Markdown ([the pipeline](../pipeline.md#naming-the-language-of-a-document)). [Issue #265](https://github.com/daharalabs/avikala/issues/265) asks, among other things: "Name a script that no recogniser here reads well, in place of a poor reading." This is a first step and less than that: the reading stays, and is marked.
+
+**The name chooses no recogniser.** A recogniser chosen by script stays rejected, as above, until figures show where it would help. No element, outcome or exit code changes, and a parse with no language named is as it was. The language is not guessed from the page: the person says it.

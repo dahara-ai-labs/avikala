@@ -56,6 +56,8 @@ class Readers:
     ends_as_a_read_begins: bool = False
 
     opened: list["Reader"] = field(default_factory=list["Reader"])
+    # The language each read was told of.
+    languages: list[str | None] = field(default_factory=list[str | None])
     # The most reads that ran at once.
     most_at_once: int = 0
     reading: int = 0
@@ -91,9 +93,12 @@ class Reader:
     def stopped(self) -> bool:
         return self.ended
 
-    async def read(self, data: bytes, report: Report) -> dict[str, object]:
+    async def read(
+        self, data: bytes, report: Report, language: str | None
+    ) -> dict[str, object]:
         assert not self.closed
         readers = self.readers
+        readers.languages.append(language)
         readers.reading += 1
         readers.most_at_once = max(readers.most_at_once, readers.reading)
         self.ended = self.ended or readers.ends_as_a_read_begins
