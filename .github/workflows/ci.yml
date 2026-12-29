@@ -531,8 +531,9 @@ jobs:
     # Skipped only when `changes` says so: after a failed decision it runs.
     if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
-    # As one job the three browsers took over 30 minutes.
-    timeout-minutes: 25
+    # As one job the three browsers took over 30 minutes; Firefox alone takes 21
+    # to 25.
+    timeout-minutes: 35
     strategy:
       # One part's failure does not hide what the others find.
       fail-fast: false
