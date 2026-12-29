@@ -14,7 +14,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,7 +23,7 @@ pytest.importorskip(
     "termios", reason="document processes are started and ended by POSIX means"
 )
 
-from avikala_app import processes
+from avikala_app import files, findings, pictures, processes, reading
 from avikala_app.processes import DocumentProcess, DocumentProcessError, serve
 
 _STANDIN = [sys.executable, str(Path(__file__).with_name("standin_process.py"))]
@@ -504,3 +504,32 @@ def test_on_linux_the_kernel_is_asked_to_end_the_process_with_its_server(
     # PR_SET_PDEATHSIG of <linux/prctl.h>.
     assert asked == [(1, signal.SIGKILL)]
     assert watching == ([True] if parent_is_the_server else [])
+
+
+@pytest.mark.parametrize("of", [pictures, findings, reading, files])
+def test_a_process_takes_its_modules_from_where_the_app_has_them(
+    of: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current, taken = tmp_path / "current", tmp_path / "taken"
+    current.mkdir()
+    taken.mkdir()
+
+    def ended() -> int | None:
+        async def run() -> int | None:
+            process = await processes._spawned(  # pyright: ignore[reportPrivateUsage]
+                of.COMMAND, 20
+            )
+            await asyncio.wait_for(process.communicate(b""), 60)
+            return process.returncode
+
+        return asyncio.run(run())
+
+    monkeypatch.chdir(current)
+    as_always = ended()
+    for name in ("json", "logging", "pydantic", "numpy", "avikala", "avikala_app"):
+        (current / f"{name}.py").write_text(
+            f"open({str(taken / name)!r}, 'w').close()\n"
+        )
+
+    assert ended() == as_always
+    assert [file.name for file in taken.iterdir()] == []

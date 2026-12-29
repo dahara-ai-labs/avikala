@@ -20,7 +20,6 @@ of its own (C305).
 import hashlib
 import io
 import json
-import sys
 import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -63,7 +62,7 @@ from avikala_app.content import (
     page_of,
     uncollected,
 )
-from avikala_app.processes import serve
+from avikala_app.processes import command_of, serve
 from avikala_app.shapes import (
     Block,
     Check,
@@ -90,7 +89,7 @@ from avikala_app.shapes import Element as Shown
 from avikala_app.sources import AsRead
 from avikala_app.split import split
 
-COMMAND = (sys.executable, "-m", "avikala_app.files")
+COMMAND = command_of("avikala_app.files")
 
 _NOT_READ_PART = "not read: the reading ended before this part was read"
 _NOT_READ_PAGE = "not read: the reading ended before this page was read"
