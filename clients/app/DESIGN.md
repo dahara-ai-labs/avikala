@@ -62,7 +62,7 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 4. **What was read stays in sight:** struck through beside the new figure.
 5. **A row that was lost can be added**, above the row where the sums show that it is missing. An added row is reached and changed as any other row is.
 6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
-7. **Where a check could not run, or ran on only part of the document, that is said first**, in both views, which of the two it was, and never "No problem found" or "Every mark is dealt with". A part that was left unread, or a sum that was kept as read, still says so when it is chosen. After a change, each check that ran is listed as not run on what was changed.
+7. **Where a check could not run, or ran on only part of the document, that is said first**, in both views, and never "No problem found" or "Every mark is dealt with". A part that was left unread, or a sum that was kept as read, still says so when it is chosen. After a change, each check that ran is listed as not run on what was changed.
 8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.
 9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
 10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
