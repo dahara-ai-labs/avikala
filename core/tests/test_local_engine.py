@@ -606,3 +606,28 @@ def test_the_engine_that_runs_is_not_writable_by_others_under_a_loose_umask(
             assert writable_by_others(run) == []
     finally:
         os.umask(before)
+
+
+def test_the_engine_runs_in_its_own_folder_whatever_folder_it_is_asked_from(
+    local: Local, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked_from = tmp_path / "asked-from"
+    asked_from.mkdir()
+    monkeypatch.chdir(asked_from)
+    told = tmp_path / "folder"
+    monkeypatch.setenv("STANDIN_FOLDER", str(told))
+
+    with started(local):
+        (run,) = local.directory.glob("run-*")
+        assert Path(told.read_text()) == (run / SERVER).parent.resolve()
+
+
+def test_a_folder_of_the_engine_named_from_here_still_holds_it(
+    local: Local, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(local.directory.parent)
+
+    with engine.running(
+        replace(local, cache=Path(local.directory.name)), "glm-ocr", timeout=30
+    ) as running:
+        assert ask(running, running.key) == 200

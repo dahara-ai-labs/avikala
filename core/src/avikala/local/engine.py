@@ -62,7 +62,7 @@ _CONTEXT_STEP = 4096
 
 # The engine reads a setting from a variable of these prefixes when the command
 # line does not give it.
-_ENGINE_VARIABLES = ("LLAMA_", "MTMD_")
+_ENGINE_VARIABLES = ("LLAMA_", "MTMD_", "GGML_")
 
 # How long the supervisor has to end the engine before it is killed itself.
 _STOP_SECONDS = 30.0
@@ -318,7 +318,8 @@ def running(
     # A name that only this engine is given, so that what answers can be told
     # from any other server that has taken the port.
     own_name = f"avikala-{secrets.token_hex(16)}"
-    directory = local.directory
+    # Whole, as the engine runs in a folder of its own.
+    directory = local.directory.absolute()
     unpacked = Path(tempfile.mkdtemp(dir=directory, prefix="run-"))
     try:
         files.unpack(directory / local.pins.engine.name, unpacked)
@@ -340,7 +341,7 @@ def running(
         name,
         profile,
         server=server,
-        directory=local.weights_directory(recogniser),
+        directory=local.weights_directory(recogniser).absolute(),
         pins=local.pins,
         port=port,
     )
