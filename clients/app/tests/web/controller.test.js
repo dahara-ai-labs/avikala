@@ -43,6 +43,8 @@ function said(template) {
 /** A view with one part that is chosen, over a server of one reading at a time. */
 async function opened(id) {
   const server = { reading: 1 };
+  /** What the window has said. */
+  const window = { words: [] };
   /** @type {Promise<void> | undefined} */
   let held;
   const send = async (url) => {
@@ -57,7 +59,7 @@ async function opened(id) {
     current: () => null,
     step() {},
     redraw() {},
-    say() {},
+    say: (words) => window.words.push(words),
     announceNext() {},
     focus() {},
     showText() {},
@@ -81,7 +83,7 @@ async function opened(id) {
     });
     return release;
   };
-  return { fixes, server, hold };
+  return { fixes, server, hold, window };
 }
 
 test("what is being typed when another reading is found is said, not carried over", async () => {
@@ -134,6 +136,25 @@ test("a look that finds the same reading leaves the field as it is", async () =>
 
   assert.equal(fixes.typing(), true);
   assert.doesNotMatch(said(fixes.trouble()), /Still being typed/);
+});
+
+test("what a key waits for is let go of with a word when the document is read anew", async () => {
+  const { fixes, hold, window, server } = await opened("seven");
+  server.reading = 2;
+  const release = hold();
+  fixes.check();
+  await settle();
+  fixes.change();
+  assert.equal(fixes.waiting(), true);
+
+  fixes.reset();
+
+  assert.equal(fixes.waiting(), false);
+  assert.match(window.words.join(" "), /while the document is read/);
+  release();
+  await settle();
+  await settle();
+  assert.equal(fixes.typing(), false, "no field is opened later");
 });
 
 /** A view over a server that answers each save as `saves` says. */

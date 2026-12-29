@@ -79,9 +79,11 @@ export function correcting({ send, key, id, host }) {
   // What of a note was copied last.
   /** @type {Lost | undefined} */
   let copied;
-  // An act that a key asked for while what is kept was still on its way, with
-  // what was chosen then: done once it is here, where that is still chosen.
-  /** @type {{ run: () => void, on: string, field: boolean } | null} */
+  // An act that a key asked for while what is kept was fetched, with what was
+  // chosen then. It is of that one fetching: when it is through, well or badly, it
+  // is done or let go of.
+  /** @typedef {{ run: () => void, field: boolean, on: string }} Wish */
+  /** @type {Wish | null} */
   let wished = null;
   // After a change, while the person is still at its place.
   let done = false;
@@ -118,28 +120,41 @@ export function correcting({ send, key, id, host }) {
       : "Nothing can be changed while the document is read.";
   }
 
+  /** Do it: an act that opens a field says where there is none to open.
+   * @param {() => void} run @param {boolean} field */
+  function act(run, field) {
+    run();
+    if (field && !editing) host.say("There is nothing here to change.");
+  }
+
   /**
    * Do it now, or once what is kept is here; where it cannot be done, that is said.
    *
    * @param {() => void} run @param {boolean} [field] Whether it opens a field.
    */
   function once(run, field = false) {
-    if (ready()) return run();
-    if (kept?.state.status !== "loading") return host.say(refused());
-    wished = { run, on: chosenNow(), field };
+    // The fetching that is under way, whoever began it.
+    const loading = kept?.state.status === "loading" ? kept.load() : null;
+    if (!loading) return ready() ? act(run, field) : host.say(refused());
+    wished = { run, field, on: chosenNow() };
     host.redraw();
+    void hear(wished, loading);
   }
 
-  /** What is kept is here, or will not be: what was asked for meanwhile. */
-  function grant() {
-    if (!wished || kept?.state.status === "loading") return;
-    const wish = asked();
+  /**
+   * Every wish comes through here, whatever began the fetching it waits for:
+   * the first one, another reading, or another try after one that failed.
+   *
+   * @param {Wish} wish @param {Promise<void>} loading
+   */
+  async function hear(wish, loading) {
+    await loading.catch(() => {});
+    // Taken back, or another place chosen, which is told as it is chosen.
+    if (asked() !== wish) return;
     wished = null;
     host.redraw();
-    if (!wish) return;
     if (!ready()) return host.say(refused());
-    wish.run();
-    if (wish.field && !editing) host.say("There is nothing here to change.");
+    act(wish.run, wish.field);
   }
 
   /** The place that is chosen, with its element. */
@@ -243,6 +258,8 @@ export function correcting({ send, key, id, host }) {
   /** Begin to type. @param {Pick<Typing, "block" | "cell" | "caption" | "row">} what
    * @param {string[]} values @param {string} [read] */
   function type(what, values, read = "") {
+    // A field opened by hand: what a key still waits for is not wanted.
+    wished = null;
     // One place is typed at a time, and another begun on keeps the first.
     commit(true);
     const spot = host.chosen();
@@ -572,9 +589,7 @@ export function correcting({ send, key, id, host }) {
 
   /** See that what is loaded is of the reading that is shown. */
   async function look() {
-    if (!(await kept?.check())) return;
-    host.redraw();
-    grant();
+    if (await kept?.check()) host.redraw();
   }
 
   /** The document is read anew: what was changed is of the reading that goes,
@@ -582,7 +597,10 @@ export function correcting({ send, key, id, host }) {
   function reset() {
     again.forget();
     takeOver();
-    wished = null;
+    if (wished) {
+      wished = null;
+      host.say("Nothing can be changed while the document is read.");
+    }
     kept?.drop();
     kept = undefined;
     take(id)?.drop();
@@ -695,7 +713,7 @@ export function correcting({ send, key, id, host }) {
       if (!unsaved) {
         fetching = true;
         kept = session({ send, key, id, changed });
-        void kept.load().then(grant);
+        void kept.load();
         return;
       }
       fetching = false;

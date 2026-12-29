@@ -875,6 +875,49 @@ def test_where_they_cannot_be_had_a_key_is_answered_so(
     assert tab.violations() == []
 
 
+@pytest.mark.parametrize("by", ["the app", "Try again"])
+def test_e_pressed_while_they_are_fetched_once_more_opens_the_field_then(
+    open_tab: Open, tmp_path: Path, by: str
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    held: list[Route] = []
+    asked: list[int] = []
+
+    def fail_then_hold(route: Route) -> None:
+        if route.request.method != "GET" or held:
+            route.continue_()
+            return
+        asked.append(1)
+        if len(asked) > 1:
+            held.append(route)
+        elif by == "the app":
+            route.abort()
+        else:
+            route.fulfill(status=503, body="{}")
+
+    with running(folder=tmp_path) as app:
+        page.route("**/corrections", fail_then_hold)
+        _open(tab, app, "statement", "&at=1.1")
+        expect(page.locator(".dock .where")).to_contain_text("page 1")
+        if by == "Try again":
+            page.get_by_role("button", name="Try again").click()
+        for _ in range(500):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("e")
+        expect(page.locator(".masthead .saving")).to_have_text("Opening the field…")
+        held[0].continue_()
+        expect(_field(page)).to_have_value("178.60")
+        expect(page.locator(".masthead .saving")).to_have_text("")
+        page.keyboard.press("Escape")
+        # The letters are the window's again.
+        page.keyboard.press("j")
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+    assert tab.violations() == []
+
+
 def test_j_pressed_before_a_page_s_marks_are_fetched_goes_to_the_first(
     open_tab: Open, tmp_path: Path
 ) -> None:
