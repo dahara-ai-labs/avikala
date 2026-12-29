@@ -110,6 +110,10 @@ class Table:
     text of HTML outside its cells. The lines of a run are parted by line
     breaks."""
 
+    tables: int = 1
+    """How many tables of HTML were read as this one: the rows of tables that
+    stand one after another are read into one grid."""
+
     @cached_property
     def _places(self) -> dict[tuple[int, int], Cell]:
         return {
@@ -275,6 +279,9 @@ class _Rows(HTMLParser):
         self._line_open = False
         self._marks = _Marks()
         self._tables = 0
+        # The outermost tables so far, and those of them that hold a cell.
+        self._outermost = 0
+        self.holding: set[int] = set()
         self._in_head = False
         self._in_caption = False
         self._row_open = False
@@ -291,6 +298,8 @@ class _Rows(HTMLParser):
             self._run_open = False
         if tag == "table":
             self._tables += 1
+            if self._tables == 1:
+                self._outermost += 1
         if self._tables > 1:
             # A table inside a cell: its cells stay apart.
             self._pieces.append(Part("\n"))
@@ -304,6 +313,7 @@ class _Rows(HTMLParser):
             self._row_open = True
         elif tag in ("td", "th"):
             self._end_cell()
+            self.holding.add(self._outermost)
             if not self._row_open:
                 self.rows.append([])
                 self._row_open = True
@@ -366,6 +376,7 @@ def _from_html(html: str) -> Table | None:
     parser.close()
     return _placed(
         parser.rows,
+        tables=max(len(parser.holding), 1),
         caption=_SPACE.sub(" ", _read(parser.caption)[0]).strip(),
         left_out=tuple(
             "\n".join(_SPACE.sub(" ", _read(line)[0]).strip() for line in run)
@@ -422,7 +433,11 @@ def _from_markdown(markdown: str) -> Table | None:
 
 
 def _placed(
-    rows: Sequence[Sequence[_Written]], *, caption: str, left_out: tuple[str, ...]
+    rows: Sequence[Sequence[_Written]],
+    *,
+    caption: str,
+    left_out: tuple[str, ...],
+    tables: int = 1,
 ) -> Table | None:
     """The table of ``rows``, each cell in the first place of its row that no
     cell from above covers."""
@@ -485,4 +500,5 @@ def _placed(
         overhanging=tuple(overhanging),
         clipped=tuple(clipped),
         left_out=left_out,
+        tables=tables,
     )

@@ -55,8 +55,11 @@ class Reader(Protocol):
         """Whether the engine has ended by itself."""
         ...
 
-    async def read(self, data: bytes, report: Report) -> dict[str, object]:
-        """The result of the document in ``data``, or ``NotReadError``."""
+    async def read(
+        self, data: bytes, report: Report, language: str | None
+    ) -> dict[str, object]:
+        """The result of the document in ``data``, which is in ``language`` if
+        one was named, or ``NotReadError``."""
         ...
 
     async def close(self) -> None:
@@ -66,6 +69,24 @@ class Reader(Protocol):
 
 # Opens a reader, and gives up if the event is set while it does.
 OpenReader = Callable[[threading.Event], Reader]
+
+
+def named_language(given: str | None) -> tuple[str | None, str | None]:
+    """The language that ``given`` names, and what to tell of it where documents
+    in it are not usable yet; ``NotReadError`` for a name that is not known.
+
+    Where the reader is not installed, ``given`` is left as it is, for the
+    opener to say how to install it.
+    """
+    if given is None or importlib.util.find_spec("avikala") is None:
+        return given, None
+    from avikala.pipeline.languages import language_of, not_usable_note
+
+    try:
+        language = language_of(given)
+    except ValueError as error:
+        raise NotReadError(f"language: {error}") from None
+    return language.name, not_usable_note(language)
 
 
 def open_reader(cancelled: threading.Event) -> Reader:
@@ -155,7 +176,9 @@ class LocalMode:
             with anyio.CancelScope(shield=True):
                 await self._close()
 
-    async def read(self, data: bytes, report: Report) -> dict[str, object]:
+    async def read(
+        self, data: bytes, report: Report, language: str | None = None
+    ) -> dict[str, object]:
         """The result of the document in ``data``, within the deadline, which
         starts when the call arrives and covers the wait for its turn and the
         start of an engine."""
@@ -167,7 +190,7 @@ class LocalMode:
         try:
             with anyio.move_on_after(self._timeout):
                 async with self._turn:
-                    return await self._read(data, report)
+                    return await self._read(data, report, language)
             raise self._out_of_time(waited=waits)
         except NotReadError:
             raise
@@ -199,7 +222,9 @@ class LocalMode:
             "document."
         )
 
-    async def _read(self, data: bytes, report: Report) -> dict[str, object]:
+    async def _read(
+        self, data: bytes, report: Report, language: str | None
+    ) -> dict[str, object]:
         if self._reader is not None and self._reader.stopped():
             await self._close()
         if self._reader is None:
@@ -214,7 +239,7 @@ class LocalMode:
                 raise start.error
         assert self._reader is not None  # noqa: S101 - it was started
         try:
-            return await self._reader.read(data, report)
+            return await self._reader.read(data, report, language)
         finally:
             if self._reader.stopped():
                 with anyio.CancelScope(shield=True):

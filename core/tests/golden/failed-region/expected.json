@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "pages": [
     {
       "number": 1,
@@ -88,6 +88,12 @@
       "reading_order": 4,
       "status": "succeeded",
       "text": "Here the times of n pages are compared with their mean."
+    }
+  ],
+  "checks": [
+    {
+      "id": "lost_column",
+      "state": "done"
     }
   ]
 }

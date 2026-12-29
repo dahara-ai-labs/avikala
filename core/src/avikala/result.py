@@ -1,14 +1,17 @@
 """The result of one job, as ``contracts/result.v1.schema.json`` describes it.
 
-The schema holds producers to one version's closed list of element types and
-fields. These types read as a consumer: an element type they do not know is
-``other``, and a field they do not know is ignored, so that a result from a newer
+The schema holds producers to one version's lists of element types and kinds of
+finding, and to its fields. These types read as a consumer: an element type they
+do not know is ``other``, such a kind is ``doubtful``, and a field they do not
+know is ignored, so that a result from a newer
 minor version still parses (``contracts/README.md``).
 
 Parsing also runs the semantic check, the rules JSON Schema cannot express:
 pages are numbered 1 to n in order, element IDs and reading-order positions are
-unique, every element is on a page of the document, and ``x0 < x1`` and
-``y0 < y1``.
+unique, every element is on a page of the document, ``x0 < x1`` and
+``y0 < y1``, a finding is on a page of the document and names an element of that
+page, if it names one, a check is listed once, and one that could not run has no
+finding.
 """
 
 from collections import Counter
@@ -25,7 +28,7 @@ from pydantic import (
     model_validator,
 )
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 """The version a producer built on these types writes."""
 
 # Any version 1: a newer minor version must still parse.
@@ -79,6 +82,10 @@ _TEXT_FORMATS = {
 
 def _is_none(value: object) -> bool:
     return value is None
+
+
+def _is_empty(value: object) -> bool:
+    return value == ()
 
 
 def _whole_float_as_int(value: object) -> object:
@@ -175,6 +182,101 @@ class Element(_Model):
         return self
 
 
+class FindingKind(StrEnum):
+    """A part that was not read is no finding: its element says so."""
+
+    DOUBTFUL = "doubtful"
+    DOES_NOT_ADD_UP = "does_not_add_up"
+    COULD_NOT_BE_JUDGED = "could_not_be_judged"
+
+
+class CheckState(StrEnum):
+    DONE = "done"
+    INCOMPLETE = "incomplete"
+    COULD_NOT_RUN = "could_not_run"
+
+
+# The bounds of the two lists and of every text of theirs, which the schema holds
+# too. To tighten one later is a new major version.
+MAX_FINDINGS = 5_000
+MAX_CHECKS = 100
+MAX_NAME = 40
+MAX_TEXT = 1_000
+MAX_NUMBERS = 1_000
+
+# A check's or a rule's name: an open word, so that a consumer shows the reason of
+# one it does not know.
+Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$", max_length=MAX_NAME)]
+
+Words = Annotated[str, Field(min_length=1, max_length=MAX_TEXT)]
+"""What a check says in words."""
+
+Quoted = Annotated[str, Field(max_length=MAX_TEXT)]
+"""What stands, or would stand, in a document."""
+
+Numbers = Annotated[
+    tuple[Annotated[Integer, Field(ge=1)], ...],
+    Field(strict=False, min_length=1, max_length=MAX_NUMBERS),
+]
+"""Rows or columns of a table's grid, after spans are laid out, counted from 1."""
+
+
+class Finding(_Model):
+    """What a check says of one place. It changes no element: a part that was not
+    read is a failed element, and is not said again in a finding."""
+
+    check: Word
+    rule: Word
+    """Which of the check's rules it is."""
+    kind: FindingKind = Field(strict=False)
+    page: Integer = Field(ge=1)
+    element: str | None = Field(default=None, min_length=1, exclude_if=_is_none)
+    """Absent for a finding about the page."""
+    table: Integer | None = Field(default=None, ge=1, exclude_if=_is_none)
+    """Which table of an element that holds several, counted from 1."""
+    rows: Numbers | None = Field(default=None, exclude_if=_is_none)
+    columns: Numbers | None = Field(default=None, exclude_if=_is_none)
+    missing_after: Integer | None = Field(default=None, ge=0, exclude_if=_is_none)
+    """For a lost column, the column it stood after, 0 before the first; absent
+    where that is not known."""
+    found: Quoted | None = Field(default=None, exclude_if=_is_none)
+    expected: Quoted | None = Field(default=None, exclude_if=_is_none)
+    reason: Words
+    """In words. It may be worded anew, so nothing is told apart by it."""
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _read_an_unknown_kind_as_doubtful(cls, value: object) -> object:
+        if isinstance(value, str) and value not in FindingKind:
+            return FindingKind.DOUBTFUL
+        return value
+
+    @model_validator(mode="after")
+    def _a_place_in_a_table_is_in_an_element(self) -> Self:
+        inside = (self.table, self.rows, self.columns, self.missing_after)
+        if self.element is None and any(part is not None for part in inside):
+            raise ValueError(
+                "a table, rows, columns or missing_after need the element they are of"
+            )
+        return self
+
+
+class Check(_Model):
+    """A check that ran, or was to."""
+
+    id: Word
+    state: CheckState = Field(strict=False)
+    why: Words | None = Field(default=None, exclude_if=_is_none)
+    """Why it is ``incomplete`` or ``could_not_run``; absent where it is
+    ``done``."""
+
+    @model_validator(mode="after")
+    def _state_decides_why(self) -> Self:
+        if (self.why is None) != (self.state is CheckState.DONE):
+            raise ValueError("a check says why, only where it is not done")
+        return self
+
+
 def _repeated[T](values: Iterable[T]) -> list[T]:
     return [value for value, count in Counter(values).items() if count > 1]
 
@@ -188,6 +290,16 @@ class Result(_Model):
     pages: tuple[Page, ...] = Field(strict=False)
     markdown: str
     elements: tuple[Element, ...] = Field(strict=False)
+    # Absent where there is none, so that a result of 1.0.0 is written as it was.
+    findings: tuple[Finding, ...] = Field(
+        default=(), strict=False, max_length=MAX_FINDINGS, exclude_if=_is_empty
+    )
+    """What checks say of places in the document as read, in reading order."""
+    checks: tuple[Check, ...] = Field(
+        default=(), strict=False, max_length=MAX_CHECKS, exclude_if=_is_empty
+    )
+    """The checks that ran, or were to; without one, nobody is known to have
+    looked."""
 
     # Not Field(min_length=1): on a tuple, pydantic also reports "not 0 items" when
     # the only page is invalid.
@@ -224,6 +336,27 @@ class Result(_Model):
                 )
             ),
         ]
+        on_page = {(element.page, element.id) for element in self.elements}
+        for finding in self.findings:
+            if finding.page not in numbers:
+                broken.append(
+                    f"a finding is on page {finding.page}, which is not in the document"
+                )
+            elif finding.element and (finding.page, finding.element) not in on_page:
+                broken.append(
+                    f"a finding names element {finding.element!r}, which is not on "
+                    f"page {finding.page}"
+                )
+        broken.extend(
+            f"a check is listed once: {name!r}"
+            for name in _repeated(check.id for check in self.checks)
+        )
+        found_by = {finding.check for finding in self.findings}
+        broken.extend(
+            f"a check that could not run has no finding: {check.id!r}"
+            for check in self.checks
+            if check.state is CheckState.COULD_NOT_RUN and check.id in found_by
+        )
         for element in self.elements:
             name = f"element {element.id!r}"
             if element.page not in numbers:

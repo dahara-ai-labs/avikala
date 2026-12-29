@@ -560,3 +560,22 @@ def test_a_client_that_leaves_while_a_page_is_read_leaves_no_engine(
     anyio.run(run)
 
     assert_ended(pid_file)
+
+
+def test_the_named_language_reaches_the_pipeline(workspace: Path, local: Local) -> None:
+    document = (workspace / "document.pdf").read_bytes()
+
+    async def report(done: float, total: float | None, message: str) -> None:
+        pass
+
+    async def read() -> None:
+        layout = stand_in_layout("")
+        reader = await anyio.to_thread.run_sync(open_engine_reader, local, layout)
+        try:
+            answer = await reader.read(document, report, "Tamil")
+        finally:
+            await reader.close()
+        checks = [check["id"] for check in answer["checks"]]  # type: ignore[index]
+        assert checks == ["lost_column", "language_script"]
+
+    anyio.run(read)
