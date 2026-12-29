@@ -1174,3 +1174,16 @@ async def test_what_both_checks_find_stands_under_its_table_in_one_order() -> No
         "[Table p2-1 on page 2: in another script, may be misread]\n\n"
     ) in outcome.result.markdown
     assert outcome.result.markdown.count("may be misread]") == 2
+
+
+async def test_the_finding_about_the_document_comes_before_those_of_page_1() -> None:
+    pages = statement(pages=2)
+    first = [HEADINGS[:-1], *(row[:-1] for row in table_of(pages[0]).body)]
+    stand = Stand(pages, alone={1: read(html(first))})
+
+    outcome, _ = await parse(pages, stand, language="hindi")
+
+    assert [(found.page, found.rule) for found in outcome.findings[:2]] == [
+        (None, "latin_only"),
+        (1, "one_column_more"),
+    ]

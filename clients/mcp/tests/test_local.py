@@ -758,6 +758,17 @@ def test_the_summary_names_what_a_check_doubts(workspace: Path) -> None:
     )
 
 
+def test_the_summary_names_a_doubt_about_the_whole_document(workspace: Path) -> None:
+    whole = doubtful(reason="Said of the document.")
+    del whole["page"], whole["element"]
+    answer = result(element(1, 1)) | {"findings": [whole]}
+    [given] = parsed(workspace, Readers(answer=answer))
+
+    assert texts(given)[0].endswith(
+        "To check against the document: 1\n  the whole document: Said of the document."
+    )
+
+
 @pytest.mark.parametrize(
     ("state", "said"),
     [("incomplete", "was not finished"), ("could_not_run", "could not run")],

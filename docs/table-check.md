@@ -7,7 +7,7 @@ avikala parse document.pdf --output result.json
 avikala check result.json --output findings.json
 ```
 
-Each finding is written to standard error as a sentence with its page and element, and the JSON goes to standard output unless `--output` names a file. No sentence quotes the document's words, only its numbers. [The pipeline](pipeline.md#tables-as-a-grid-and-their-checks) describes the fields, for programs.
+Each finding is written to standard error as a sentence with its page and element, or for one of the result's about the whole document with the words `the whole document`, and the JSON goes to standard output unless `--output` names a file. No sentence quotes the document's words, only its numbers. [The pipeline](pipeline.md#tables-as-a-grid-and-their-checks) describes the fields, for programs.
 
 | Exit code | Meaning |
 |---|---|
