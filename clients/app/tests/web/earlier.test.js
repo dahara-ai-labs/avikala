@@ -178,3 +178,25 @@ test("an answer about the whole document is not said to be of a page", async () 
   assert.match(words, /The whole document.*a mark you left as read/s);
   assert.doesNotMatch(words, /Page |page that is not known/);
 });
+
+test("a list that had no answer is asked for once more when looked at", async () => {
+  // While the document is read there is none to give.
+  let status = 404;
+  let asked = 0;
+  const send = async () => {
+    asked += 1;
+    return { status, json: async () => (status === 200 ? LISTED : {}) };
+  };
+  const list = earlier({ send, key: "k", id: "d", changed() {} });
+  await list.load();
+  assert.equal(read(list.view()).words.join(""), "");
+
+  status = 200;
+  list.lookAgain();
+  await settle();
+  assert.match(read(list.view()).words.join(" "), /a mark you left as read/);
+
+  list.lookAgain();
+  await settle();
+  assert.equal(asked, 2, "one that was had is not asked for again");
+});

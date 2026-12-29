@@ -619,7 +619,10 @@ export function correcting({ send, key, id, host }) {
 
   /** See that what is loaded is of the reading that is shown. */
   async function look() {
-    if (await kept?.check()) host.redraw();
+    // Of another reading: the list of earlier ones is asked for with its loading.
+    if (await kept?.check()) return host.redraw();
+    // Asked for while it was read by another window, it had no answer.
+    before.lookAgain();
   }
 
   /** The document is read anew: what was changed is of the reading that goes,
