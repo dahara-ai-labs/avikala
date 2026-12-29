@@ -415,7 +415,7 @@ Avikala began as an independent re-implementation, from scratch, of the system t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/defects-dark.svg">
-  <img alt="Figure 5, the reference's defect register: 32 defects in 5 categories, reliability (R1 to R10), autoscaling (A1 to A5), performance (P1 to P6), security (S1 to S6) and process (Q1 to Q5), each tile showing the milestones that fix it. As of 2026-12-28: 24 fixed, 2 partly fixed, 3 in a current milestone, 1 planned, 2 not scheduled. 30 of 32 are assigned to a milestone; P6 and Q4 have none yet. Marked inferred in the register: R9, A1, A2, A4, P4 and P5." src="docs/assets/defects-light.svg" width="100%">
+  <img alt="Figure 5, the reference's defect register: 32 defects in 5 categories, reliability (R1 to R10), autoscaling (A1 to A5), performance (P1 to P6), security (S1 to S6) and process (Q1 to Q5), each tile showing the milestones that fix it. As of 2026-12-29: 24 fixed, 2 partly fixed, 3 in a current milestone, 1 planned, 2 not scheduled. 30 of 32 are assigned to a milestone; P6 and Q4 have none yet. Marked inferred in the register: R9, A1, A2, A4, P4 and P5." src="docs/assets/defects-light.svg" width="100%">
 </picture>
 
 <!-- gen:defects -->
@@ -469,12 +469,12 @@ The aim is the lowest measured cost per accurately read page among open self-hos
 ## 09 · Status
 
 > <!-- gen:status -->
-> **Where it stands, 2026-12-28.** Milestones 1 to 4 and 7 to 9 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), and milestone 15, Decisions (track A), are current.
+> **Where it stands, 2026-12-29.** Milestones 1 to 4 and 7 to 9 are released (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.6.0`, `v0.7.0`); milestone 5, Evaluation harness (track B), milestone 6, Modal target (track B), milestone 12, Gateway and MCP tool (track A), milestone 14, App (track A), milestone 15, Decisions (track A), and milestone 16, LangChain integration (track A), are current.
 > <!-- /gen:status -->
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/milestones-dark.svg">
-  <img alt="Figure 7, status by milestone as of 2026-12-28: 7 of 15 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
+  <img alt="Figure 7, status by milestone as of 2026-12-29: 7 of 16 milestones shipped. After milestone 3 the plan splits into two tracks, Track A (no GPU): 7 then 8 then 9 then 12 then 14 then 15 then 16; Track B (on Modal): 4 then 5 then 6 then 10 then 11, and both lead to milestone 13. 1 Foundation: done (v0.1.0); 2 Contracts: done (v0.2.0); 3 Pipeline: done (v0.3.0); 4 Inference on Modal: done (v0.7.0); 5 Evaluation harness: current; 6 Modal target: current; 7 Rust API: done (v0.4.0); 8 Worker: done (v0.5.0); 9 Kubernetes target and autoscaling: done (v0.6.0); 10 Benchmark campaign: planned; 11 Efficiency and accuracy experiments: planned; 12 Gateway and MCP tool: current; 13 Showcase: planned; 14 App: current; 15 Decisions: current; 16 LangChain integration: current. Milestones 4, 5, 6, 10 and 11 run real GPUs." src="docs/assets/milestones-light.svg" width="100%">
 </picture>
 
 The app is next in line for correcting what was read and for downloads. Beside it, the first accuracy figures and the service on Modal are being worked on. Each milestone starts with its task breakdown and ends with a tagged release: [the plan](plans/02-milestones.md) gives the scope and the evidence that ends each one, and [GitHub's milestones](https://github.com/daharalabs/avikala/milestones) are the live record.
