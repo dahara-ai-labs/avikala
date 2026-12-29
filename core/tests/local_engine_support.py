@@ -93,6 +93,7 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "die":
             os._exit(9)
         if mode == "slow":
+            print("asked", flush=True)
             time.sleep(60)
         read = "what the stand-in engine read"
         if mode == "table":
