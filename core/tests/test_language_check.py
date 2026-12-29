@@ -236,7 +236,6 @@ def test_a_document_nearly_all_in_latin_letters_has_one_finding() -> None:
         check="language_script",
         rule="latin_only",
         kind=FindingKind.DOUBTFUL,
-        page=1,
         reason="Nearly all of this document is in Latin letters, though it was said "
         "to be in Gujarati: it may have been misread, compare it with the document.",
     )

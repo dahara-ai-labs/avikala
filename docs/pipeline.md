@@ -74,7 +74,7 @@ It changes nothing of the reading: no other recogniser is chosen, and no element
 | What is found | The bound | How it is said |
 |---|---|---|
 | A part is in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
-| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* on page 1, with no element, and a line above everything |
+| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* about the whole document, with no page and no element, and a line above everything |
 
 The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. A [footnote or side text](#footnotes-and-side-text-in-the-markdown) has no such line: its marker says it. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
 

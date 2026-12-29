@@ -206,6 +206,23 @@ def test_a_doubt_the_result_holds_is_said_with_its_own_and_exits_3(
     assert lines[-1].endswith("could not be judged: 0; said by the result: 1")
 
 
+def test_a_doubt_about_the_whole_document_names_no_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = with_findings(tmp_path, DOUBT)
+    result = json.loads(path.read_text())
+    del result["findings"][0]["page"], result["findings"][0]["element"]
+    path.write_text(json.dumps(result))
+
+    code = cli.main(["check", str(path)])
+
+    out = capsys.readouterr()
+    assert code == 3
+    [found] = json.loads(out.out)["result_findings"]
+    assert "page" not in found
+    assert out.err.splitlines()[0] == f"the whole document: {DOUBT}"
+
+
 def test_what_the_result_could_not_judge_is_listed_only_on_request(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

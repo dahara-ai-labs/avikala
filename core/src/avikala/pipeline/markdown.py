@@ -300,14 +300,10 @@ def write_markdown(
         if found.check == COLUMN_CHECK and found.kind is FindingKind.DOUBTFUL
     }
     language_named = any(check.id == LANGUAGE_CHECK for check in checks)
-    other_script: set[str] = set()
-    for found in findings:
-        if found.check != LANGUAGE_CHECK:
-            continue
-        if found.rule == LATIN_ONLY:  # Of the whole document, so above it all.
-            blocks.append(LATIN_LINE)
-        elif found.element:
-            other_script.add(found.element)
+    of_language = [found for found in findings if found.check == LANGUAGE_CHECK]
+    other_script = {found.element for found in of_language if found.element}
+    if any(found.rule == LATIN_ONLY for found in of_language):
+        blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
         if _is_furniture_picture(element):

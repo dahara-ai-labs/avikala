@@ -150,7 +150,10 @@ def render(
     if doubts:
         summary.append(f"To check against the document: {len(doubts)}")
         for index, finding in enumerate(doubts):
-            places = [f"page {_said(finding.get('page'), secrets)}"]
+            page = finding.get("page")
+            places = [
+                "the whole document" if page is None else f"page {_said(page, secrets)}"
+            ]
             if finding.get("element") is not None:
                 places.append(_said(finding.get("element"), secrets))
             places.append(_said(finding.get("reason"), secrets))

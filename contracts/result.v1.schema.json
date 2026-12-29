@@ -187,7 +187,7 @@
       "description": "What a check says of one place.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["check", "rule", "kind", "page", "reason"],
+      "required": ["check", "rule", "kind", "reason"],
       "properties": {
         "check": { "$ref": "#/$defs/word" },
         "rule": { "description": "Which of the check's rules it is.", "$ref": "#/$defs/word" },
@@ -195,8 +195,8 @@
           "description": "An open list, as element types are: a consumer that does not know a kind reads it as doubtful and shows the reason. could_not_be_judged is a check's answer about one place it looked at and could not judge; it claims nothing about it. A part that was not read is no finding: it is a failed element.",
           "enum": ["doubtful", "does_not_add_up", "could_not_be_judged"]
         },
-        "page": { "type": "integer", "minimum": 1 },
-        "element": { "description": "The ID of the element on the page. Absent for a finding about the page.", "type": "string", "minLength": 1 },
+        "page": { "description": "The number of the page. Absent for a finding about the whole document, which names no element, table, rows or columns.", "type": "integer", "minimum": 1 },
+        "element": { "description": "The ID of the element on the page. Absent for a finding about a page or about the whole document.", "type": "string", "minLength": 1 },
         "table": { "description": "Which table of an element that holds several, counted from 1.", "type": "integer", "minimum": 1 },
         "rows": { "$ref": "#/$defs/numbers" },
         "columns": { "$ref": "#/$defs/numbers" },
@@ -215,6 +215,7 @@
         }
       },
       "dependentRequired": {
+        "element": ["page"],
         "table": ["element"],
         "rows": ["element"],
         "columns": ["element"],
