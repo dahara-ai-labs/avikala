@@ -56,7 +56,7 @@ def test_a_sample_has_the_agreed_shapes(folder: str) -> None:
     assert document.made_up
     assert [page.number for page in pages] == document.changed
     findings = [finding for page in pages for finding in page.findings]
-    assert document.findings.model_dump() == {
+    assert document.findings.model_dump(exclude_none=True) == {
         kind: sum(finding.kind == kind for finding in findings) for kind in KINDS
     }
     for page in pages:
