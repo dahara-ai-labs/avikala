@@ -8,6 +8,7 @@ import logging
 import os
 import socket
 import stat
+import threading
 import time
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
-from avikala_app.corrections import Corrected, apply
+from avikala_app.corrections import Corrected, Corrections, apply
 from avikala_app.keep import Keep, folder_of
 from avikala_app.shapes import (
     Block,
@@ -39,6 +40,7 @@ from findings_support import (
     opened_page,
     put,
 )
+from marks_support import finding, recording
 from opened_support import element, files, plain_pages
 from webapp_support import (
     TOKEN,
@@ -618,7 +620,9 @@ def test_what_is_kept_can_be_read_by_its_user_alone(tmp_path: Path) -> None:
         os.umask(before)
 
     made = [folder, *folder.rglob("*")]
-    assert len(made) == 5  # The folder, the document's, the result's and two files.
+    # The folder, the document's, the result's and three files: the corrections,
+    # where each is, and the lock.
+    assert len(made) == 6
     for path in made:
         expected = 0o700 if path.is_dir() else 0o600
         assert stat.S_IMODE(path.stat().st_mode) == expected, path
@@ -666,6 +670,7 @@ def test_a_save_that_fails_is_said_and_loses_nothing(
         assert sorted(path.name for path in file.parent.iterdir()) == [
             ".lock",
             "corrections.json",
+            "places.json",
         ]
         # Once it is put right, the same change goes in.
         assert put(app, corrected(app))[0] == 200
@@ -1059,3 +1064,122 @@ def test_a_table_s_caption_is_corrected_as_a_whole(
     assert isinstance(block, TableBlock)
     assert block.table.caption == now
     assert "7" in _texts(block).values()
+
+
+def _listed(app: Running, document: str) -> Any:
+    found = json.loads(app.call("/api/documents").body)["documents"]
+    return next(one for one in found if one["id"] == document)
+
+
+def test_the_list_of_documents_says_what_a_person_changed_and_answered(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "app"
+    with running(folder=folder) as app:
+        assert "corrected" not in _listed(app, "statement")
+        row = added("a1", "p2-2", 7, *_LOST)
+        first = json.loads(app.call("/api/documents/statement/pages/1").body)
+        left = {
+            "finding": first["findings"][0]["id"],
+            "looked_at": True,
+            "at": "2027-01-05T10:12:00Z",
+        }
+        assert _saved_over(app, row, left)[0] == 200
+
+        assert _listed(app, "statement")["corrected"] == {"changed": 1, "left": 1}
+        assert "corrected" not in _listed(app, "invoice")
+
+        # A file that cannot be read says that the list cannot tell.
+        (file,) = folder.rglob("corrections.json")
+        file.write_bytes(b"{")
+        listed = _listed(app, "statement")
+
+    assert listed["checks"][-1] == {
+        "id": "corrections",
+        "name": "What you changed",
+        "state": "could_not_run",
+        "why": "The file of your changes cannot be read.",
+    }
+
+
+def _delete(folder: Path, document: str) -> None:
+    """Remove what is kept of a document, as a deletion does."""
+    Keep(folder).remove(document)
+
+
+def test_a_save_under_way_while_its_document_is_deleted_makes_nothing_anew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "app"
+    with running(opened=_opened(tmp_path), folder=folder) as app:
+        opened_document(app)
+        # The first save, which would be taken for one into a folder of its own.
+        sent = corrected(app, change("p1-1", "Rent for Mrach", "Rent for March"))
+        document = sent["document"]
+        # A document that the app keeps has its folder before anything is changed.
+        (folder / document.removeprefix("sha256:")).mkdir(parents=True)
+        stands = Corrections.stands
+
+        def deleted_meanwhile(self: Corrections, read: AsRead) -> int | None:
+            stood = stands(self, read)
+            _delete(folder, document)  # As soon as the save is under way.
+            return stood
+
+        monkeypatch.setattr(Corrections, "stands", deleted_meanwhile)
+        status, answer = put(app, sent)
+
+        assert status == 410
+        assert "was deleted" in answer["error"]
+        assert not (folder / document.removeprefix("sha256:")).exists()
+        assert list(folder.iterdir()) == []
+
+
+def test_a_deletion_waits_for_the_save_that_is_writing(tmp_path: Path) -> None:
+    keep = Keep(tmp_path / "app")
+    document = f"sha256:{'1' * 64}"
+    folder = keep.folder / ("1" * 64)
+    folder.mkdir(parents=True)
+
+    with keep.changing():
+        # Another writer's hold, as another app's process has its own.
+        other = threading.Thread(target=Keep(keep.folder).remove, args=[document])
+        other.start()
+        other.join(0.2)
+        assert other.is_alive(), "it did not wait"
+        assert folder.is_dir()
+    other.join(5)
+    assert not other.is_alive()
+    assert not folder.exists()
+
+
+def test_a_mark_answered_after_part_of_it_was_changed_is_not_counted_as_left(
+    tmp_path: Path,
+) -> None:
+    cells = [{"row": row, "column": 1, "text": f"{row}.00"} for row in range(2, 6)]
+    table = {"rows": 5, "columns": 1, "header_rows": 1, "cells": cells}
+    element = {
+        "id": "p1-0",
+        "type": "table",
+        "label": "table",
+        "box": [0.1, 0.1, 0.9, 0.9],
+        "status": "succeeded",
+        "blocks": [{"kind": "table", "table": table}],
+    }
+    marks = [
+        finding("both", "doubtful", element="p1-0", block=1, rows=[2, 3]),
+        finding("other", "doubtful", element="p1-0", block=1, rows=[5]),
+    ]
+    samples = recording(tmp_path / "samples", [([element], marks)])
+    with running(samples=samples, folder=tmp_path / "app") as app:
+        entries = [
+            change("p1-0", "2.00", "2.50", row=2, column=1),
+            looked_at("both"),
+            looked_at("other"),
+        ]
+        assert (
+            put(app, corrected(app, *entries, document="written"), "written")[0] == 200
+        )
+        (listed,) = json.loads(app.call("/api/documents").body)["documents"]
+
+    # One was said to be right as it was read, and of the other a part was changed.
+    assert listed["corrected"] == {"changed": 1, "left": 1}

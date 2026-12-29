@@ -16,6 +16,9 @@ export const keepLetters = (on) => sessionStorage.setItem(LETTERS, on ? "on" : "
 const LIST = [
   ["Next mark, mark before", ["J", "K"]],
   ["Next page, page before, side by side", ["]", "["]],
+  ["Change it, or add the missing row", ["E"]],
+  ["Right as read", ["A"]],
+  ["Undo, redo", ["U", "⇧U"]],
   ["Show larger, or the whole page", ["Z"]],
   ["Everything that was found", ["O"]],
   ["Side by side, one at a time", ["V"]],

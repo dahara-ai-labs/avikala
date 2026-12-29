@@ -4,7 +4,15 @@
 // correct.
 
 import { sentence } from "./figure/words.js";
-import { expectation, fillsPage, kindOf, WORDS } from "./marks/model.js";
+import {
+  expectation,
+  FROM_BEFORE,
+  fillsPage,
+  kindOf,
+  NOT_CHECKED,
+  REST_AS_READ,
+  wordOf,
+} from "./marks/model.js";
 import { place } from "./places.js";
 import { live } from "./reading/words.js";
 import { icon, sign } from "./signs.js";
@@ -30,6 +38,7 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {number} total How many places are stepped through.
  * @property {number} marksHere How many marks stand on the part chosen.
  * @property {boolean} larger Whether the page is shown larger than it fits.
+ * @property {boolean} touched Whether what is chosen was changed by a person.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
  * @property {() => void} start To the first place of all.
@@ -139,7 +148,7 @@ function acts(told) {
       : html`<button class="button plain" type="button" @click=${showLarger}>
           ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
           ${hint(desk, "Z")}</button>`;
-  return html`<div class="acts">${zoom}<div class="place" data-place="actions">${place("actions", chosen, desk)}</div></div>`;
+  return html`${place("way", chosen, desk)}<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div>`;
 }
 
 /** What is said where a mark stands less exactly than it names, or where no place on
@@ -205,16 +214,21 @@ function reasonOf(chosen, finding) {
 function ofMark(told, finding) {
   const { desk, chosen, where, at, total, pictured } = told;
   const kind = kindOf(finding);
-  const expected = expectation(finding);
+  const dealt = kind === "corrected" || kind === "settled";
+  const expected = dealt ? "" : expectation(finding);
   return html`<div class="head">
       ${sign(kind)}
-      <h2 class="cut">${WORDS[kind]}</h2>
+      <h2 class="cut">${wordOf(finding)}</h2>
       ${walk(desk, at, total)}
       <span class="quiet where" dir="auto">${marked(where)}</span>
     </div>
     <p class="reason" dir="auto">${reasonOf(chosen, finding)}</p>
     ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
+    ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
+    ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
+    ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+    ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
     ${unjudgedToo(desk, "note")}
@@ -224,7 +238,8 @@ function ofMark(told, finding) {
 
 /** What is said of a part that is chosen and has no mark at hand.
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
-function saidOf({ desk, marksHere }, { element, cell }) {
+function saidOf({ desk, marksHere, touched }, { element, cell }) {
+  if (touched) return `Changed by you. ${NOT_CHECKED}`;
   if (element.status === "waiting")
     return live(desk.document.state)
       ? "Not read yet."
@@ -256,8 +271,9 @@ function ofElement(told, chosen) {
   const waiting = element.status === "waiting";
   const kind = waiting ? "Part" : nameOf(element);
   // Of one that failed and has no mark, as while its document is read, the reason
-  // is said here; of one the reading ended before, where it stands is shown.
-  const failed = element.status === "failed";
+  // is said here; of one the reading ended before, where it stands is shown. What
+  // a person typed stands in the place of what was not read.
+  const failed = element.status === "failed" && !told.touched;
   const unread = waiting && !live(desk.document.state);
   return html`<div class="head">
       ${failed ? sign("failed") : nothing}

@@ -35,6 +35,25 @@
  *   is drawn in full, near what is in sight, or keeps its place empty.
  * @property {() => void} look Draw the entries that are in sight now.
  * @property {() => void} showKeys
+ * @property {boolean} marked Whether there are marks to step through.
+ * @property {Correcting} [correcting] What can be done with what is chosen (14.8),
+ *   where corrections can be kept.
+ *
+ * @typedef {object} Correcting
+ * @property {import("../corrections/offers.js").Offers} offers
+ * @property {boolean} editing Whether something is being typed.
+ * @property {false | "kept" | "saving" | "unsaved"} done After a change, while the
+ *   person is at its place: how far it has got.
+ * @property {() => void} change
+ * @property {() => void} addRow
+ * @property {() => void} right Right as read.
+ * @property {() => void} undo
+ * @property {() => void} redo
+ * @property {() => void} takeOut
+ * @property {() => void} putBack
+ * @property {() => void} save
+ * @property {() => void} leave
+ * @property {() => void} next To the next mark.
  */
 
 export {};

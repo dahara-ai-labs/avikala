@@ -17,18 +17,24 @@ it; an entry that is kept already is not judged again, so that a later version
 of the app, which may show a page otherwise, cannot lock a person out of their
 corrections.
 
+A document that is read again has another result, and nothing is carried over.
+What was changed of an earlier reading is listed by ``GET .../earlier``, each
+with its page, until the list is closed (``POST .../earlier/close``); nothing is
+deleted by that.
+
 ``apply`` gives the document with its corrections in it, for what is made from
 it (downloads, and the checks on corrected figures, task 14.9).
 """
 
 import asyncio
+import contextlib
 import re
 from bisect import bisect_right
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -37,13 +43,22 @@ from avikala_app.content import text_block
 from avikala_app.keep import Keep, NotKeptError
 from avikala_app.shapes import (
     AddedRow,
+    Answered,
     Block,
     Cell,
+    Check,
+    ClosedReading,
+    CloseEarlier,
     CodeBlock,
     Correction,
     CorrectionsFile,
+    EarlierChange,
+    EarlierReading,
+    EarlierReadings,
     Element,
     FormulaBlock,
+    HeldBack,
+    Listed,
     LookedAt,
     NotSaved,
     Page,
@@ -55,11 +70,18 @@ from avikala_app.shapes import (
     Table,
     TableBlock,
     TextBlock,
+    UnreadReading,
 )
 from avikala_app.sources import AsRead, Source
+from avikala_app.sources.library import Kept
 
 NAME = "corrections.json"
 SCHEMA_VERSION = "1.0.0"
+
+# Beside a reading's corrections: where each is, and at what revision their list
+# was closed.
+_PLACES = "places.json"
+_CLOSED = "closed.json"
 
 MAX_BYTES = 16 * 1024**2
 """Of the file, and of what a ``PUT`` sends."""
@@ -160,6 +182,25 @@ class _Document:
         if _covering(table, row, column):
             raise ValueError("That place is part of a merged cell.")
         return ""
+
+    def covers(self, place: Place) -> tuple[range, range]:
+        """The rows and columns of the cell that starts at a place of a table."""
+        row, column = place.row or 1, place.column or 1
+        element = self.elements.get(place.element)
+        cell = None
+        if element and place.block <= len(element.blocks):
+            block = element.blocks[place.block - 1]
+            if isinstance(block, TableBlock):
+                cells = self._cells.get((place.element, place.block))
+                if cells is None:
+                    cells = self._cells[place.element, place.block] = {
+                        (one.row, one.column): one for one in block.table.cells
+                    }
+                cell = cells.get((row, column))
+        return (
+            range(row, row + ((cell and cell.row_span) or 1)),
+            range(column, column + ((cell and cell.column_span) or 1)),
+        )
 
     def merged(self, element: str, block: int, table: Table) -> list[Cell]:
         """The cells of a table that span rows, looked for once: most have
@@ -312,6 +353,56 @@ def check(sent: Sequence[Entry], read: AsRead, kept: Sequence[Entry]) -> None:
             raise RefusedError(422, f"Correction {number}: {error}") from None
 
 
+# --- Where each change is ---
+
+
+class _Part(Shape):
+    page: int
+    type: str
+
+
+class _Places(Shape):
+    """``places.json``: the page of each element and finding that the
+    corrections name, so that they can be listed once the reading is another."""
+
+    elements: dict[str, _Part] = Field(default_factory=dict[str, _Part])
+    findings: dict[str, int] = Field(default_factory=dict[str, int])
+
+
+def _element_of(entry: Entry) -> str | None:
+    match entry:
+        case Correction():
+            return entry.place.element
+        case RowAdded():
+            return entry.row_added.element
+        case LookedAt():
+            return None
+
+
+def _places(read: AsRead, entries: Sequence[Entry]) -> _Places:
+    elements = {name for one in entries if (name := _element_of(one)) is not None}
+    findings = {one.finding for one in entries if isinstance(one, LookedAt)}
+    places = _Places()
+    for page in read.pages:
+        for element in page.elements:
+            if element.id in elements:
+                part = _Part(page=page.number, type=element.type)
+                places.elements[element.id] = part
+        for finding in page.findings:
+            if finding.id in findings:
+                places.findings[finding.id] = page.number
+    return places
+
+
+def _placed(entry: Entry, places: _Places) -> EarlierChange:
+    if isinstance(entry, LookedAt):
+        return EarlierChange(change=entry, page=places.findings.get(entry.finding))
+    part = places.elements.get(_element_of(entry) or "")
+    if part is None:
+        return EarlierChange(change=entry)
+    return EarlierChange(change=entry, page=part.page, part=part.type)
+
+
 # --- The file ---
 
 
@@ -334,20 +425,29 @@ class Corrections:
     def kept(self, read: AsRead) -> CorrectionsFile:
         """The file of this reading, an empty one where there is none;
         ``RefusedError`` for one that cannot be read, which is left as it is."""
+        return self._file(read.document, read.result) or empty(read)
+
+    def shown(self, read: AsRead) -> CorrectionsFile:
+        """As ``kept``, where the reading is the one shown: what its changes are
+        listed for once it is left again was not closed by an earlier closing."""
+        self._keep.remove_result_file(read.document, read.result, _CLOSED)
+        return self.kept(read)
+
+    def _file(self, document: str, result: str) -> CorrectionsFile | None:
         try:
-            data = self._keep.read(read.document, read.result, NAME, MAX_BYTES)
+            data = self._keep.read(document, result, NAME, MAX_BYTES)
         except NotKeptError as error:
             raise RefusedError(500, str(error)) from None
         if data is None:
-            return empty(read)
+            return None
         try:
             if len(data) > MAX_BYTES:
                 raise ValueError
             found = CorrectionsFile.model_validate_json(data, strict=True)
-            if (found.document, found.result) != (read.document, read.result):
+            if (found.document, found.result) != (document, result):
                 raise ValueError
         except ValueError:
-            path = self._keep.path(read.document, read.result, NAME)
+            path = self._keep.path(document, result, NAME)
             raise RefusedError(
                 500,
                 f"The corrections kept in {path} cannot be read. The file is left "
@@ -355,15 +455,123 @@ class Corrections:
             ) from None
         return found
 
+    # --- Of earlier readings ---
+
+    def _left(
+        self, document: str, shown: str | None
+    ) -> Generator[tuple[str, CorrectionsFile | None]]:
+        """The readings, other than the one ``shown``, with changes whose list
+        has not been closed, each with its file, ``None`` where that cannot be
+        read."""
+        try:
+            results = self._keep.results(document, NAME)
+        except NotKeptError as error:
+            raise RefusedError(500, str(error)) from None
+        for result in results:
+            if result == shown:
+                continue
+            try:
+                found = self._file(document, result)
+            except RefusedError:
+                found = None
+            else:
+                if found is None or not found.corrections:
+                    continue
+            if self._closed_at(document, result) != (
+                0 if found is None else found.revision
+            ):
+                yield result, found
+
+    def _places_kept(self, document: str, result: str) -> _Places:
+        """Where the changes of a reading are, as far as that is kept."""
+        try:
+            data = self._keep.read(document, result, _PLACES, MAX_BYTES)
+            return _Places() if data is None else _Places.model_validate_json(data)
+        except (NotKeptError, ValueError):
+            return _Places()
+
+    def _closed_at(self, document: str, result: str) -> int | None:
+        try:
+            data = self._keep.read(document, result, _CLOSED, 1024)
+            return (
+                None
+                if data is None
+                else ClosedReading.model_validate_json(data).revision
+            )
+        except (NotKeptError, ValueError):
+            return None  # Not known to be closed: it is listed.
+
+    def behind(self, document: str, shown: str | None) -> bool:
+        """Whether changes of an earlier reading are still to be listed, where
+        the reading with the result ``shown`` is, or one with no result."""
+        try:
+            return next(self._left(document, shown), None) is not None
+        except RefusedError:
+            return True
+
+    def earlier(self, document: str, shown: str | None) -> EarlierReadings:
+        """The changes of earlier readings that are still to be listed;
+        ``RefusedError``."""
+        readings: list[EarlierReading] = []
+        unread: list[UnreadReading] = []
+        for result, found in self._left(document, shown):
+            if found is None:
+                path = str(self._keep.path(document, result, NAME))
+                unread.append(UnreadReading(result=result, path=path))
+                continue
+            places = self._places_kept(document, result)
+            items = [_placed(one, places) for one in found.corrections]
+            readings.append(
+                EarlierReading(result=result, revision=found.revision, items=items)
+            )
+        return EarlierReadings(readings=readings, unread=unread)
+
+    def close(self, document: str, shown: str | None, closed: CloseEarlier) -> None:
+        """Note that the list of these readings was closed, at the revision that
+        was listed; ``RefusedError``. Nothing is deleted."""
+        try:
+            with self._keep.changing():
+                kept = self._keep.results(document, NAME)
+                for one in closed.readings:
+                    if one.result in kept and one.result != shown:
+                        content = one.model_dump_json().encode()
+                        self._keep.write(document, one.result, _CLOSED, content)
+        except NotKeptError as error:
+            raise RefusedError(507, f"It could not be closed: {error}") from None
+
+    def any_of(self, document: str) -> bool:
+        """Whether anything was changed in any reading of the document."""
+        return self._keep.holds(document, NAME)
+
+    def stands(self, read: AsRead) -> int | None:
+        """Which folder of the document's there is as a save is asked for."""
+        return self._keep.stands(read.document)
+
+    @contextlib.contextmanager
+    def _still(self, read: AsRead, stood: int | None) -> Generator[None]:
+        """The result's files held for writing, where the document is still the one
+        that was there when the save was asked for."""
+        if stood is not None and self._keep.stands(read.document) != stood:
+            raise RefusedError(
+                410,
+                "The document was deleted while this was being saved, so nothing "
+                "was saved.",
+            )
+        with self._keep.locked(read.document, read.result):
+            yield
+
     def save(
         self,
         sent: CorrectionsFile,
         read: AsRead,
         say: Callable[[str], None] = lambda line: None,
+        stood: int | None = None,
     ) -> CorrectionsFile:
         """Keep ``sent`` in place of the file, and give the file as it is now;
         ``RefusedError``, and then the file is as it was. ``say`` is told of a
-        change that is saved and may not survive a power cut."""
+        change that is saved and may not survive a power cut. ``stood`` is what
+        `stands` answered when the save was asked for: if the document's folder
+        has gone since, nothing is made anew for it."""
         if (sent.document, sent.result) != (read.document, read.result):
             raise RefusedError(
                 409,
@@ -372,7 +580,7 @@ class Corrections:
                 self.kept(read),
             )
         try:
-            with self._keep.locked(read.document, read.result):
+            with self._keep.changing(), self._still(read, stood):
                 current = self.kept(read)
                 if sent.revision != current.revision:
                     raise RefusedError(
@@ -382,6 +590,14 @@ class Corrections:
                         current,
                     )
                 check(sent.corrections, read, current.corrections)
+                # Before the corrections, so that none is kept without its place;
+                # added to what is there, as these may yet not be written.
+                places = self._places_kept(read.document, read.result)
+                now = _places(read, sent.corrections)
+                places.elements.update(now.elements)
+                places.findings.update(now.findings)
+                content = places.model_dump_json().encode()
+                self._keep.write(read.document, read.result, _PLACES, content)
                 stored = sent.model_copy(update={"revision": current.revision + 1})
                 content = stored.model_dump_json(exclude_none=True, indent=1) + "\n"
                 data = content.encode()
@@ -567,6 +783,92 @@ def apply(read: AsRead, entries: Sequence[Entry]) -> Corrected:
     return Corrected(pages, rows, not_applied)
 
 
+# --- For the list of documents ---
+
+
+def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
+    """The findings on a part of which something that they name was changed."""
+    texts = [entry for entry in entries if isinstance(entry, Correction)]
+    if not texts:
+        return set()
+    document = _Document(read)
+    # For each element, what was changed of it: the block, and for a cell the rows
+    # and columns that it covers.
+    changed: dict[str, list[tuple[int, range | None, range | None]]] = {}
+    for entry in texts:
+        place = entry.place
+        rows = columns = None
+        if place.row is not None and place.column is not None:
+            rows, columns = document.covers(place)
+        changed.setdefault(place.element, []).append((place.block, rows, columns))
+    found: set[str] = set()
+    for page in read.pages:
+        for mark in page.findings:
+            for block, rows, columns in changed.get(mark.element or "", []):
+                if mark.block not in (None, block):
+                    continue
+                if rows is None or columns is None:  # A text, or a caption.
+                    named = not mark.rows and not mark.columns
+                else:
+                    named = (not mark.rows or any(at in rows for at in mark.rows)) and (
+                        bool(mark.missing_above)
+                        or not mark.columns
+                        or any(at in columns for at in mark.columns)
+                    )
+                if named:
+                    found.add(mark.id)
+    return found
+
+
+def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Listed:
+    """``listed`` with what a person has changed and answered, where anything;
+    where the file cannot be read, a check that says so."""
+    if corrections.behind(read.document, read.result):
+        listed = listed.model_copy(update={"earlier": True})
+    try:
+        entries = corrections.shown(read).corrections
+    except RefusedError:
+        unread = Check(
+            id="corrections",
+            name="What you changed",
+            state="could_not_run",
+            why="The file of your changes cannot be read.",
+        )
+        return listed.model_copy(update={"checks": [*listed.checks, unread]})
+    if not entries:
+        return listed
+    looked = [entry.finding for entry in entries if isinstance(entry, LookedAt)]
+    # A mark that was answered after a part of what it names was changed is not one
+    # that was left as read.
+    in_part = _changed_in_part(read, entries)
+    left = sum(finding not in in_part for finding in looked)
+    answered = Answered(changed=len(entries) - len(looked), left=left)
+    return listed.model_copy(update={"corrected": answered})
+
+
+async def held_back(document: Kept, corrections: Corrections) -> HeldBack | None:
+    """What a new reading of the document would start without; ``None`` where
+    that is nothing."""
+    if not corrections.any_of(document.key):
+        return None
+    read = await document.as_read()
+    if read is None:
+        # Of a reading with no result nothing can have been changed; where its
+        # checks cannot be had, what is changed cannot be told.
+        if document.nothing_read():
+            return None
+        return HeldBack(changed=0, left=0, unknown=True)
+    try:
+        entries = corrections.kept(read).corrections
+    except RefusedError:
+        return HeldBack(changed=0, left=0, unknown=True)
+    if not entries:
+        return None
+    listed = listed_with(await document.listed(), read, corrections)
+    assert listed.corrected is not None  # noqa: S101 - there are entries
+    return HeldBack(changed=listed.corrected.changed, left=listed.corrected.left)
+
+
 # --- The calls ---
 
 
@@ -610,32 +912,67 @@ def routes(
     sources: Mapping[str, Source],
     corrections: Corrections,
     *,
+    deleted: Callable[[str], bool] = lambda id_: False,
     say: Callable[[str], None] = lambda line: None,
 ) -> list[Route]:
     one_at_a_time = asyncio.Lock()
 
-    async def as_read(request: Request) -> AsRead | None:
-        source = sources.get(request.path_params["document"])
-        return None if source is None else await source.as_read()
+    async def as_read(request: Request, asking: bool = False) -> AsRead | Response:
+        """What corrections of the document are of now, or why there is none."""
+        name = request.path_params["document"]
+        source = sources.get(name)
+        if source is None:
+            if deleted(name):
+                said = "This document was deleted, so nothing was saved."
+                return JSONResponse({"error": said}, 410)
+            return JSONResponse({"error": "there is no such thing here"}, 404)
+        read = await source.as_read()
+        if read is not None:
+            return read
+        listed = await source.listed()
+        if listed.state in ("opening", "waiting", "reading"):
+            # One who asks for what is kept is told that there is none yet, below.
+            if not asking:
+                said = "This document is being read, so nothing was saved."
+                return JSONResponse({"error": said}, 409)
+        # Where something was changed, that nothing can be had is not said to be
+        # that there is nothing.
+        elif isinstance(source, Kept) and source.nothing_read():
+            # There is no result to correct; what was changed of an earlier one
+            # is listed.
+            if asking:
+                return Response(status_code=204)
+            said = "Nothing was read, so nothing was saved."
+            return JSONResponse({"error": said}, 409)
+        elif listed.state == "finished" or (
+            isinstance(source, Kept) and corrections.any_of(source.key)
+        ):
+            said = "What was read cannot be had just now, so nothing was saved."
+            return JSONResponse({"error": said}, 503)
+        elif asking and listed.pages:  # One that ended with nothing read.
+            return Response(status_code=204)
+        return JSONResponse({"error": "there is no such thing here"}, 404)
 
     async def found(request: Request) -> Response:
-        read = await as_read(request)
-        if read is None:
-            return JSONResponse({"error": "there is no such thing here"}, 404)
+        read = await as_read(request, asking=True)
+        if isinstance(read, Response):
+            return read
         try:
-            return _answer(await asyncio.to_thread(corrections.kept, read))
+            return _answer(await asyncio.to_thread(corrections.shown, read))
         except RefusedError as refused:
             return _refusal(refused)
 
     async def save(request: Request) -> Response:
         read = await as_read(request)
-        if read is None:
-            return JSONResponse({"error": "there is no such thing here"}, 404)
+        if isinstance(read, Response):
+            return read
+        # Before anything is waited for: the document may be deleted meanwhile.
+        stood = corrections.stands(read)
         try:
             data = await _body(request)
             async with one_at_a_time:
                 stored = await asyncio.to_thread(
-                    lambda: corrections.save(_sent(data), read, say)
+                    lambda: corrections.save(_sent(data), read, say, stood)
                 )
         except RefusedError as refused:
             if refused.status >= 500:
@@ -645,5 +982,47 @@ def routes(
             return Response(status_code=400)
         return _answer(Saved(revision=stored.revision))
 
+    async def shown(request: Request) -> tuple[str, str | None] | Response:
+        """The document and the result that it shows, ``None`` where it shows a
+        reading that has none; or why that cannot be told."""
+        source = sources.get(request.path_params["document"])
+        if isinstance(source, Kept):
+            await source.listed()  # Looked at again, as another app may have.
+            if source.nothing_read():
+                return source.key, None
+        read = await as_read(request, asking=True)
+        if isinstance(read, Response):
+            return read
+        return read.document, read.result
+
+    async def earlier(request: Request) -> Response:
+        found_ = await shown(request)
+        if isinstance(found_, Response):
+            return found_
+        try:
+            return _answer(await asyncio.to_thread(corrections.earlier, *found_))
+        except RefusedError as refused:
+            return _refusal(refused)
+
+    async def close(request: Request) -> Response:
+        found_ = await shown(request)
+        if isinstance(found_, Response):
+            return found_
+        try:
+            closed = CloseEarlier.model_validate_json(await _body(request))
+            await asyncio.to_thread(corrections.close, *found_, closed)
+        except ValidationError:
+            return JSONResponse({"error": "what was sent is not a list to close"}, 422)
+        except RefusedError as refused:
+            return _refusal(refused)
+        except ClientDisconnect:
+            return Response(status_code=400)
+        return JSONResponse({})
+
     path = "/api/documents/{document}/corrections"
-    return [Route(path, found), Route(path, save, methods=["PUT"])]
+    return [
+        Route(path, found),
+        Route(path, save, methods=["PUT"]),
+        Route(path + "/earlier", earlier),
+        Route(path + "/earlier/close", close, methods=["POST"]),
+    ]

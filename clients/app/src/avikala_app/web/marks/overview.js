@@ -8,7 +8,17 @@ import { places as counted, inWords, unchecked, verdict } from "../state.js";
 import { cutText, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { KINDS, kindOf, lookFirst, places, summary, WORDS } from "./model.js";
+import {
+  FROM_BEFORE,
+  kindOf,
+  lookFirst,
+  NOT_CHECKED,
+  places,
+  READ_KINDS,
+  summary,
+  WORDS,
+  wordOf,
+} from "./model.js";
 import { what } from "./where.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
@@ -30,7 +40,9 @@ function head(desk) {
   if (!counted(findings)) return verdict(desk.document).head;
   const total = pages.length;
   if (total === 1) return "One page to look at";
-  const marked = new Set(places(desk.findings).map((one) => one.page)).size;
+  // Pages with something that still needs a look.
+  const open = places(desk.findings).filter((one) => !("state" in one));
+  const marked = new Set(open.map((one) => one.page)).size;
   if (!desk.complete) return "Places to look at";
   return `${inWords(marked)} of ${total} pages to look at`;
 }
@@ -77,7 +89,9 @@ function item(desk, finding, at) {
   const name = what(finding, desk.read(finding.page));
   return html`<li data-key=${key}><button class="found-item" type="button"
     aria-current=${current ? "true" : nothing} @click=${() => desk.go(finding)}>
-    ${sign(kind)}<span><strong>${WORDS[kind]}</strong>
+    ${sign(kind)}<span><strong>${wordOf(finding)}</strong>
+      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
+      ${"since" in finding && finding.since ? html`<span class="since">${FROM_BEFORE}</span>` : nothing}
       <span class="quiet" dir="auto">${name ? marked(name) : ""}</span><br />
       <span class="why" dir="auto">${marked(cutText(finding.reason, 300).text)}</span></span>
   </button></li>`;
@@ -140,14 +154,15 @@ function panel(desk) {
   const { checks, findings } = desk.document;
   const judged = places(desk.findings);
   const unjudged = desk.findings.filter((one) => kindOf(one) === "could_not_be_judged");
-  const kinds = KINDS.filter(
+  const kinds = READ_KINDS.filter(
     (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
   );
   const only = desk.only && kinds.includes(desk.only) ? desk.only : null;
   const filtered = only ? judged.filter((one) => kindOf(one) === only) : judged;
   const judgedPart = part(desk, "judged", filtered, JUDGED);
   const unjudgedPart = part(desk, "unjudged", unjudged, UNJUDGED);
-  const first = lookFirst(desk.findings);
+  // What a person has answered no longer needs a look first.
+  const first = lookFirst(desk.findings.filter((one) => !("state" in one)));
   const done = checks.filter((check) => check.state === "done");
   return html`<section class="found-panel" aria-label="What was found">
     <div class="overhead">

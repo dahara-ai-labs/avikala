@@ -210,10 +210,11 @@ def test_the_places_of_later_tasks_are_there_and_hold_nothing(
         expect(place).to_have_count(1)
         expect(place.locator("*")).to_have_count(0)
     page.locator(part(page, 1, 0)).click()
+    # What can be done with it is there (14.8), and no mark is at hand to answer.
     expect(page.locator('[data-place="actions"]')).to_have_count(1)
-    expect(page.locator('[data-place="actions"] *')).to_have_count(0)
+    expect(page.get_by_role("button", name="Change it")).to_have_count(1)
     # So nothing is offered that does nothing.
-    for name in ("Download", "Find", "Change it", "Right as read"):
+    for name in ("Download", "Find", "Right as read"):
         expect(page.get_by_role("button", name=name)).to_have_count(0)
 
 
