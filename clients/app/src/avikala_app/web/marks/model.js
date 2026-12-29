@@ -370,6 +370,8 @@ export function lookFirst(found) {
   /** @type {Map<number, Finding[]>} */
   const pages = new Map();
   for (const one of places(found)) {
+    // One about the whole document is on no page to look at.
+    if (one.whole_document) continue;
     const of = pages.get(one.page);
     if (of) of.push(one);
     else pages.set(one.page, [one]);

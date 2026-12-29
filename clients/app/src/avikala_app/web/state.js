@@ -321,12 +321,17 @@ const UNENDED = {
  */
 export function unjudgedWords({ unjudged = [] }) {
   if (!unjudged.length) return "";
+  // One part may be named under more than one rule.
+  const parts = new Set(unjudged.map((place) => `${place.page} ${place.element}`)).size;
+  const count = parts.toLocaleString("en-US");
+  // Of a part that holds several tables, how many were not looked at is not known.
+  if (unjudged.some((place) => place.several)) {
+    const many = parts === 1 ? "part" : "parts";
+    return `Tables in ${count} ${many} were not checked for a lost column.`;
+  }
   const small = unjudged.every((place) => place.rule === "small_table") ? "small " : "";
-  // One table may be named under more than one rule.
-  const tables = new Set(unjudged.map((place) => `${place.page} ${place.element}`))
-    .size;
-  const were = tables === 1 ? "table was" : "tables were";
-  return `${tables.toLocaleString("en-US")} ${small}${were} not checked for a lost column.`;
+  const were = parts === 1 ? "table was" : "tables were";
+  return `${count} ${small}${were} not checked for a lost column.`;
 }
 
 /**
@@ -403,13 +408,13 @@ export function verdict({ state, findings, checks, dealt }) {
   const looked = ran.length
     ? `What was checked: ${ran.map((check) => lower(check.name)).join("; ")}.`
     : "";
-  // A check that did not run, on the changes above all, is said first.
+  // A check that did not run, on the changes above all, is said first; and then not
+  // every mark is said to be dealt with, as there may be more to mark.
   if (missed.length) {
     const not = missed.map(missedWords);
-    const all = done && state === "finished" ? "Every mark is dealt with." : "";
     return {
       head: "Not everything was checked",
-      text: join(short, ...not, all, done, judged, looked, unseen),
+      text: join(short, ...not, done, judged, looked, unseen),
       first: false,
     };
   }

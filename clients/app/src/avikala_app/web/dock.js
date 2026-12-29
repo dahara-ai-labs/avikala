@@ -298,7 +298,7 @@ function ofElement(told, chosen) {
     ${
       failed && element.error && !isPrint(element)
         ? html`<p class="reason" dir="auto">This part could not be read: ${markedUpTo(element.error, 500)}</p>`
-        : html`<p class="quiet">${saidOf(told, chosen)}</p>`
+        : html`<p class="quiet" dir="auto">${marked(saidOf(told, chosen))}</p>`
     }
     ${(failed || unread) && pictured && !element.whole_page ? peek(element.box, failed) : nothing}
     ${acts(told)}`;

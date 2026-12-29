@@ -611,7 +611,9 @@ function pageNames({ pageMarks, current, open }) {
 export function pageText(number, total, data, choosing) {
   const state = choosing.state ?? "done";
   const notRead = readOf(state, data, choosing.inPart ?? false);
-  const count = places(data?.findings ?? []).length;
+  const count = places(data?.findings ?? []).filter(
+    (one) => !one.whole_document,
+  ).length;
   const look = count ? `${told(count)} to look at` : "";
   // Of a page that was read to its end, what was marked says all of it.
   const said =

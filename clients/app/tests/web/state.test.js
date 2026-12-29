@@ -492,19 +492,20 @@ test("nothing is said to be without a problem, or dealt with, after a change", (
   }
 });
 
-test("a check that did not run is said ahead of every mark dealt with", () => {
-  const said = verdict({
-    state: "finished",
-    findings: NONE,
-    checks: [READ, NOT_RUN],
-    dealt: { changed: 0, left: 1 },
-  });
+test("where a check did not run, not every mark is said to be dealt with", () => {
+  for (const state of ["could_not_run", "incomplete"]) {
+    const said = verdict({
+      state: "finished",
+      findings: NONE,
+      checks: [READ, { ...NOT_RUN, state }],
+      dealt: { changed: 0, left: 1 },
+    });
 
-  assert.equal(said.head, "Not everything was checked");
-  assert.match(
-    said.text,
-    /^Not checked: .*Every mark is dealt with\. 1 left as read\./,
-  );
+    assert.equal(said.head, "Not everything was checked");
+    assert.doesNotMatch(said.text, /Every mark is dealt with/);
+    // What was answered is still counted, after what was not checked.
+    assert.match(said.text, /^(Not checked|Not every table).* 1 left as read\./);
+  }
 });
 
 test("the list says what was marked, not what needs a look, once any is answered", () => {
@@ -681,4 +682,15 @@ test("the line counts tables, however many rules name one", () => {
     verdict(read({ gathered: 3 }, [twice])).text,
     /\. 2 tables were not checked for a lost column\. /,
   );
+});
+
+test("a part that holds several tables is not called one table", () => {
+  const said = (unjudged) =>
+    verdict(read({ gathered: unjudged.length }, [gathered(unjudged)])).text;
+  const several = { page: 1, element: "a", rule: "further_table", several: true };
+  const small = { page: 1, element: "b", rule: "small_table" };
+
+  assert.match(said([several]), /\. Tables in 1 part were not checked for a lost/);
+  assert.match(said([several, small]), /\. Tables in 2 parts were not checked for a/);
+  assert.match(said([small]), /\. 1 small table was not checked for a lost column\./);
 });

@@ -1,6 +1,8 @@
 """Raised, lowered and struck-out text in a drawn cell, and in the field that a
 cell is typed in: the same characters, drawn in one and said in the other."""
 
+import json
+import re
 from collections.abc import Generator
 from pathlib import Path
 
@@ -95,3 +97,37 @@ def test_what_is_typed_is_what_is_drawn_said_plainly(page: Page) -> None:
     page.keyboard.press("u")
     expect(cell.locator("sup")).to_have_text("6")
     expect(cell).to_have_text("10 raised 6")
+
+
+def test_with_a_row_added_above_it_the_mark_is_on_the_row_that_was_read(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """An added row's cell answers to the same row and column, and stands before
+    the one that was read: it is not taken for it."""
+    table = element(0, type="table", text=_TABLE, text_format="html", id="t1")
+    document, result = files(tmp_path, plain_pages(1), [table])
+    made = json.loads(result.read_bytes())
+    finding = {"check": "made_up", "rule": "r", "kind": "doubtful", "page": 1}
+    finding |= {"element": "t1", "rows": [3], "columns": [2], "reason": "Fees."}
+    made |= {"schema_version": "1.1.0", "findings": [finding]}
+    result.write_text(json.dumps(made))
+    tab = open_tab()
+    with running(opened=(document, result), folder=tmp_path / "kept") as app:
+        page = open_document(tab, app, "opened")
+        page.keyboard.press("j")
+        page.get_by_role("button", name="Add a row above").click()
+        page.get_by_role("textbox", name="New row, Term").fill("Bank charge")
+        page.keyboard.press("Enter")
+        added = page.locator(".texts tr.added")
+        expect(added).to_contain_text("Bank charge")
+        expect(page.locator(".saving")).to_have_text("Saved")
+
+        # To the mark again, by key: the focus is put on its cell.
+        page.keyboard.press("Escape")
+        page.keyboard.press("k")
+        page.keyboard.press("j")
+
+        focused = page.locator(".texts td:focus")
+        expect(focused).to_have_text("Doubtful: 1,200 raised 2")
+        expect(focused).not_to_have_attribute("data-added", re.compile(""))
+    assert tab.errors == []

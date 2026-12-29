@@ -50,6 +50,7 @@
  * @property {string} [element]
  * @property {number} [block]
  * @property {number} [table] Which of the page's tables, from 1.
+ * @property {true} [several] The element holds more than one table.
  * @property {string} rule
  * @property {true} [named] Named by its place without being asked for.
  * @property {string} reason

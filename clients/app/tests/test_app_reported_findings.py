@@ -291,10 +291,9 @@ def test_the_same_finding_is_shown_once_and_as_the_result_says(
     checks = findings.Checks()
     checks.register(_twice, identifier="both", name="Both", here=True)
     said = _lost(check="both", rule="one", table=1, rows=[2], reason="The result's.")
-    again = {**said, "reason": "Said twice."}
 
     with running(
-        opened=_opened(tmp_path, [said, again], [_done("both")]), checks=checks
+        opened=_opened(tmp_path, [said, said], [_done("both")]), checks=checks
     ) as app:
         page = opened_page(app)
 
@@ -392,8 +391,9 @@ def _unseen(rule: str, element_id: str = "t1", **more: Any) -> dict[str, Any]:
     return _lost(**said, reason=f"Not looked at: {rule}.", **more)
 
 
-_RULES = ["small_table", "little_writing", "grainy", "no_grid", "further_table"]
-_NAMED = ["sideways", "no_picture", "a_rule_not_known"]
+_RULES = ["small_table", "little_writing", "no_grid", "further_table"]
+# A grainy scan can hide a large table.
+_NAMED = ["sideways", "grainy", "no_picture", "a_rule_not_known"]
 
 
 @pytest.mark.parametrize("state", ["done", "incomplete"])
@@ -456,24 +456,110 @@ def test_the_list_of_documents_counts_the_places_and_does_not_hold_them(
 
 
 @pytest.mark.parametrize(
-    ("said", "of_the_document"),
-    [
-        ({"check": "language_script", "rule": "latin_only"}, True),
-        # About a page alone, as a check may say of one.
-        ({"check": "language_script", "rule": "other_script"}, None),
-        ({"check": "other", "rule": "latin_only"}, None),
-    ],
-    ids=["the document", "another rule", "another check"],
+    ("page", "of_the_document"),
+    [(1, True), (2, None)],
+    ids=["on the first page", "on a later one"],
 )
 def test_a_finding_about_the_whole_document_is_said_to_be(
-    tmp_path: Path, said: dict[str, str], of_the_document: bool | None
+    tmp_path: Path, page: int, of_the_document: bool | None
 ) -> None:
-    """A result has no field for it: a finding is on a page, and only its rule
-    says that it is about every one."""
-    found = _lost(**said, reason="Latin letters.")
+    """A result has no field for it: it names no element, and is on page 1
+    (``contracts/README.md``). Whatever its check and rule are called."""
+    found = _lost(check="other", rule="any", page=page, reason="Latin letters.")
     del found["element"]
+    document, result = files(tmp_path, plain_pages(2), _elements())
+    made = json.loads(result.read_bytes())
+    made |= {"schema_version": "1.1.0", "findings": [found], "checks": []}
+    result.write_text(json.dumps(made))
 
-    _, page = _shown(tmp_path, [found], [_done(said["check"])])
+    with running(opened=(document, result)) as app:
+        opened_document(app)
+        shown = opened_page(app, page)
 
-    (shown,) = [one for one in page.findings if one.check == said["check"]]
-    assert (shown.element, shown.whole_document) == (None, of_the_document)
+    (only,) = [one for one in shown.findings if one.check == "other"]
+    assert (only.element, only.whole_document) == (None, of_the_document)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"rows": [10]},
+        {"rows": [9], "found": "90"},
+        {"rows": [9], "expected": "95"},
+        {"rows": [9], "reason": "Another thing."},
+        {"rows": [9], "table": 3},
+    ],
+    ids=["rows with no place", "found", "expected", "reason", "table with no place"],
+)
+def test_two_findings_of_a_result_are_two_however_they_are_placed(
+    tmp_path: Path, other: dict[str, Any]
+) -> None:
+    """Placing can take away what told them apart."""
+    first = _lost(rows=[9])
+    second = {**first, **other}
+
+    _, page = _shown(tmp_path, [first, second, first], [_done()])
+
+    shown = [one for one in page.findings if one.check == "lost_column"]
+    assert len(shown) == 2
+    assert len({one.id for one in shown}) == 2
+
+
+def test_the_lists_are_read_however_their_names_are_written() -> None:
+    said = json.dumps({"findings": [_lost()], "checks": [_done()]})
+    written = said.replace('"findings"', '"\\u0066indings"')
+    written = written.replace('"checks"', '"\\u0063hecks"')
+    assert written != said
+    assert json.loads(written) == json.loads(said)
+
+    read = findings.reported(written.encode())
+
+    assert read is not None
+    assert (len(read.findings), len(read.checks)) == (1, 1)
+
+
+@pytest.mark.parametrize("rule", ["no_picture", "further_table"])
+def test_a_place_that_holds_several_tables_says_so(tmp_path: Path, rule: str) -> None:
+    two = _TABLE + "<p>and</p>" + _TABLE
+    tables = [
+        element(1, type="table", id="t1", text=two, text_format="html"),
+        element(2, type="table", id="t2", text=_TABLE, text_format="html"),
+    ]
+    document, result = files(tmp_path, plain_pages(1), tables)
+    made = json.loads(result.read_bytes())
+    said = [_unseen(rule), _unseen("small_table", element_id="t2")]
+    made |= {"schema_version": "1.1.0", "findings": said, "checks": [_done()]}
+    result.write_text(json.dumps(made))
+
+    with running(opened=(document, result)) as app:
+        shown = opened_document(app)
+
+    (check,) = [one for one in shown.checks if one.id == "lost_column"]
+    assert check.unjudged is not None
+    assert [(one.element, one.several) for one in check.unjudged] == [
+        ("t1", True),
+        ("t2", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("incomplete", "incomplete"),
+        ("could_not_run", "could_not_run"),
+        ("done", "done"),
+    ],
+)
+def test_of_one_check_the_app_and_the_result_name_the_worse_state_is_shown(
+    tmp_path: Path, said: str, shown: str
+) -> None:
+    """A result may name a check as the app does its own: here ``tables``,
+    which the app ran on all of this document."""
+    checked = {"id": "tables", "state": said}
+    checked |= {} if said == "done" else {"why": "One was not."}
+
+    document, _ = _shown(tmp_path, [], [checked])
+
+    states = _checks(document)
+    assert states["tables"][0] == shown
+    assert sorted(states) == ["reading", "tables"]

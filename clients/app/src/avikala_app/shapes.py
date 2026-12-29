@@ -167,6 +167,8 @@ class Unjudged(Shape):
     block: int | None = None
     table: int | None = None
     """Which of the page's tables the element is, from 1."""
+    several: Literal[True] | None = None
+    """There where the element holds more than one table."""
     rule: str
     named: Literal[True] | None = None
     """There where the place is one that a person would expect to have been

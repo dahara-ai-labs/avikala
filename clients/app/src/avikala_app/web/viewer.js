@@ -180,6 +180,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   let told = "";
   let letters = lettersOn();
   let unjudged = false;
+  /** @type {{ page: number, element: string | undefined } | null} */
+  let unreached = null;
   let listing = false;
   // Which entries of the long lists are drawn.
   const lists = nearList();
@@ -482,7 +484,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const state = shown?.pages[frame.number - 1]?.state ?? "done";
     // What was answered needs no look.
     const found = places(findingsOf(frame.number) ?? []).filter(
-      (one) => !("state" in one),
+      (one) => !("state" in one) && !one.whole_document,
     );
     const failed = data.get(frame.number)?.elements.some(isUnreadPart);
     let words = state === "done" && failed ? ", not all read" : PAGE_WORDS[state];
@@ -667,6 +669,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       step,
       goToPage,
       goToPart,
+      unreached,
       letters,
       setLetters: (on) => {
         letters = on;
@@ -1980,8 +1983,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     if (number < 1 || number > frames.length) return;
     const read = await ensure(number);
     if (!read || leaving.signal.aborted) return;
-    listing = false;
     const at = read.elements.findIndex((one) => one.id === element);
+    // Of a very large page not all is drawn: the list stays, and says so there.
+    unreached = at >= LIMITS.parts ? { page: number, element } : null;
+    if (unreached) {
+      refresh();
+      return;
+    }
+    listing = false;
     if (at >= 0) await choose(number, at, "key");
     else {
       refresh();

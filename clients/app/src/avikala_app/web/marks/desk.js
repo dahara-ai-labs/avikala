@@ -22,6 +22,8 @@
  * @property {(number: number) => void} goToPage
  * @property {(number: number, element: string | undefined) => void} goToPart To a
  *   part that need not be marked, as one that a check could not judge.
+ * @property {{ page: number, element: string | undefined } | null} unreached The
+ *   part last asked for that is not drawn.
  * @property {boolean} letters Whether single letters are keys (WCAG 2.1.4).
  * @property {(on: boolean) => void} setLetters
  * @property {boolean} unjudged Whether what could not be judged is stepped through.
