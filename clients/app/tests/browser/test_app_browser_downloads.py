@@ -177,8 +177,10 @@ def test_a_document_with_no_table_offers_no_excel_file(
         _clean(tab, app)
 
 
-def test_by_keyboard_alone(open_tab: Open) -> None:
+def test_by_keyboard_alone(open_tab: Open, browser_name: str) -> None:
     tab = open_tab()
+    # WebKit on a Mac reaches buttons with Option held.
+    next_one = "Alt+Tab" if browser_name == "webkit" else "Tab"
     with running() as app:
         page = _open(tab, app, "delivery")
         button = page.get_by_role("button", name="Download", exact=True)
@@ -192,7 +194,7 @@ def test_by_keyboard_alone(open_tab: Open) -> None:
                 "document.activeElement.closest('li')?.dataset.format === 'xlsx'"
             ):
                 break
-            page.keyboard.press("Tab")
+            page.keyboard.press(next_one)
         with page.expect_download() as got:
             page.keyboard.press("Enter")
         assert got.value.suggested_filename == "delivery-note-4471.xlsx"
