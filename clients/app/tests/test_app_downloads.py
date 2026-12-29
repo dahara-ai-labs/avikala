@@ -413,3 +413,25 @@ def test_a_document_with_no_result_has_nothing_to_check_and_nothing_to_take(
         ]
 
     assert statuses == [204, 404]
+
+
+def test_a_name_that_reads_as_a_formula_or_as_markup_stays_text(
+    tmp_path: Path,
+) -> None:
+    name = "=HYPERLINK(1)<img src=x>[a](b)\x07.pdf"
+    with running(opened=_opened(tmp_path, name)) as app:
+        opened_document(app)
+        made = {kind: download(app, "opened", kind) for kind in _KINDS}
+
+    assert {kind: one.status for kind, one in made.items()} == dict.fromkeys(
+        _KINDS, 200
+    )
+    markdown = made["markdown"].body.decode()
+    # Escaped, so that it is shown as it is and neither a tag nor a link.
+    assert "\\<img src=x>[a\\](b)" in markdown
+    assert markdown.count("<img") == markdown.count("\\<img")
+    assert formulas(made["xlsx"].body) == []
+    assert external_targets(made["xlsx"].body) == []
+    with zipfile.ZipFile(io.BytesIO(made["csv"].body)) as held:
+        notes = held.read("notes.csv").decode("utf-8-sig")
+    assert not any(line.startswith("=") for line in notes.splitlines())
