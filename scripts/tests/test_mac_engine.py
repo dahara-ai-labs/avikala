@@ -149,6 +149,24 @@ def files_under(directory: Path) -> dict[str, bytes]:
     }
 
 
+def test_the_server_runs_in_its_own_folder_whatever_folder_it_is_asked_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran_in: list[Path] = []
+    monkeypatch.chdir(tmp_path)
+
+    def executed(*_: object) -> None:
+        ran_in.append(Path.cwd())
+
+    monkeypatch.setattr("os.execve", executed)
+    server = tmp_path / "unpacked" / "llama-server"
+    server.parent.mkdir()
+
+    mac_engine._replace_process([str(server)], {})  # pyright: ignore[reportPrivateUsage]
+
+    assert ran_in == [server.parent.resolve()]
+
+
 def test_every_file_is_downloaded_and_the_engine_is_started(
     tmp_path: Path, server: FileServer, pins: Pins
 ) -> None:
@@ -508,6 +526,7 @@ def test_no_setting_of_the_engines_reaches_it_from_the_environment(
     monkeypatch.setenv("LLAMA_ARG_SPEC_TYPE", "draft-mtp")
     monkeypatch.setenv("LLAMA_API_KEY", "secret")
     monkeypatch.setenv("MTMD_BACKEND_DEVICE", "none")
+    monkeypatch.setenv("GGML_BACKEND_PATH", "somewhere")
     monkeypatch.setenv("KEPT", "value")
 
     _, started = run(tmp_path, pins)
@@ -516,7 +535,7 @@ def test_no_setting_of_the_engines_reaches_it_from_the_environment(
     assert not [
         name
         for name in started.environment
-        if name.startswith(("LLAMA_ARG_", "LLAMA_API", "MTMD_"))
+        if name.startswith(("LLAMA_ARG_", "LLAMA_API", "MTMD_", "GGML_"))
     ]
     # What the engine keeps for itself goes in the cache too.
     assert started.environment["LLAMA_CACHE"] == str(tmp_path / "llama-cache")

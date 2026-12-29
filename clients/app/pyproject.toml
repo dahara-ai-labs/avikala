@@ -5,7 +5,7 @@
 
 [project]
 name = "avikala-app"
-version = "0.7.0"
+version = "0.7.1"
 description = "The web app of avikala: a document beside what was read on it, served to your own computer alone."
 readme = "README.md"
 license = "Apache-2.0 AND BSD-3-Clause AND MIT AND OFL-1.1"
@@ -41,7 +41,7 @@ dependencies = [
     # The shapes of the interface between the browser and the server.
     "pydantic>=2.14.4,<3",
     # The pipeline, at the version this app is released with.
-    "avikala==0.7.0",
+    "avikala==0.7.1",
     # The server the browser talks to (C309).
     "starlette>=1.11.2,<2",
     "uvicorn>=0.58.0,<1",
