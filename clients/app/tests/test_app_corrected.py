@@ -390,7 +390,7 @@ def test_a_sum_that_can_no_longer_be_judged_is_not_said_to_add_up(
     checked = check_again(elements, entries, found)
     [standing] = [
         one
-        for one in stands(found, entries, checked, lambda *_: None)
+        for one in stands(found, entries, checked, table_of(()))
         if one.finding.id == finding.id
     ]
 
@@ -406,9 +406,7 @@ def test_a_sum_put_right_adds_up() -> None:
     elements, found = _one_table(_THREE)
     fix = change("p1-1", "35.00", "30.00", row=4, column=2)
 
-    [standing] = stands(
-        found, [fix], check_again(elements, [fix], found), lambda *_: None
-    )
+    [standing] = stands(found, [fix], check_again(elements, [fix], found), table_of(()))
 
     assert standing.state == "holds"
 
