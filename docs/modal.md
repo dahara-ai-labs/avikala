@@ -486,27 +486,31 @@ What only Modal can show was left to tasks 6.7 and 6.8. [Their sessions](#what-t
 
 ### What the Modal target did on Modal
 
-Two sessions on 2026-12-29 (UTC), from an Apple M6 with macOS 27.3.1. In what follows, `<base-url>` is the URL the session printed, and the headers were in [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). An attempt before them failed while Modal built an image, which [#350](https://github.com/daharalabs/avikala/pull/350) repaired; it cost under $0.01.
+Four sessions on 2026-12-29 (UTC), from an Apple M6 with macOS 27.3.1. In what follows, `<base-url>` is the URL the session printed, and the headers were in [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). An attempt before them failed while Modal built an image, which [#350](https://github.com/daharalabs/avikala/pull/350) repaired; it cost under $0.01.
 
-| | With the simulator | With a real engine |
-|---|---|---|
-| Command | `just modal-target simulator --limit 30` | `just modal-target vllm-paddleocr-vl-1.8 --deploy --limit 60` |
-| Commit | `6e21a38`, a commit of [#350](https://github.com/daharalabs/avikala/pull/350) | `94806b4`, on `main` |
-| Ceiling | $0.36 | $1.78 |
-| Cost, by `modal billing report -r h` | $0.07 | $0.63 |
+| | Simulator, `succeeded` | Simulator, `partial` | Simulator, `failed` | Real engine, `succeeded` |
+|---|---|---|---|---|
+| Command, `just modal-target …` | `simulator --limit 30` | `simulator --limit 30 --max-tokens 2500` | `simulator --limit 30 --engine-header 'X-Return-Error: 500'` | `vllm-paddleocr-vl-1.8 --deploy --limit 60` |
+| Commit | `6e21a38`, a commit of [#350](https://github.com/daharalabs/avikala/pull/350) | `2ca61f1`, on `main` | `2ca61f1`, on `main` | `94806b4`, on `main` |
+| Ceiling | $0.36 | $0.36 | $0.36 | $1.78 |
+| Cost, by `modal billing report -r h` | $0.07 | $0.06 | $0.06 | $0.63 |
+| Contract suite | 58 passed | 58 passed | 58 passed | 58 passed |
+| No container listed, after the last job | 72 s | 3 s | 115 s | 121 s, over the 120 allowed |
 
-The guard allowed both. The costs were read the same day; billing may still settle. The [breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md#what-it-costs) planned $0.33 for three sessions with the simulator (ceiling $1.06) and $0.85 for two with a real engine (ceiling $3.54), and [milestone 12](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md) $0.16 (ceiling $0.89) for the MCP tool, which ran inside the second session here.
+The guard allowed all four. The costs were read within a day; billing may still settle. The [breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md#what-it-costs) planned $0.33 for three sessions with the simulator (ceiling $1.06) and $0.85 for two with a real engine (ceiling $3.54), and [milestone 12](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md) $0.16 (ceiling $0.89) for the MCP tool, which ran inside the session with a real engine.
 
-**The contract suite** passed with the outcome `succeeded` on both, run as:
+**The contract suite** passed with each [outcome](contract.md#what-each-run-needs-from-a-target) on the simulator, and with `succeeded` on the real engine, run as:
 
 ```console
 $ pytest contract-suite/src/avikala_contract/suite --no-cov -p no:cacheprovider \
-    --base-url <base-url> --expect-outcome succeeded --poll-timeout 1200 --page-limit 500
-58 passed, 2 deselected in 117.27s    # the simulator
-58 passed, 2 deselected in 103.80s    # vLLM with PaddleOCR-VL-1.8
+    --base-url <base-url> --expect-outcome <outcome> --poll-timeout 1200 --page-limit 500
+58 passed, 2 deselected in 117.27s    # the simulator, succeeded
+58 passed, 2 deselected in 105.35s    # the simulator, partial
+58 passed, 2 deselected in 132.41s    # the simulator, failed
+58 passed, 2 deselected in 103.80s    # vLLM with PaddleOCR-VL-1.8, succeeded
 ```
 
-The outcomes `partial` and `failed` were not run on Modal; CI runs them against [the application locally](contract.md#the-modal-targets-application-locally). **Schemathesis** ran against the simulator's session:
+The sessions of `partial` and `failed` set the target up as CI sets up [the application locally](contract.md#the-modal-targets-application-locally): `--max-tokens` gives `parse` a limit that cuts off some of the simulator's answers, and `--engine-header` has it answer every recognition request with 500. **Schemathesis** ran in the simulator's session of `succeeded`:
 
 ```console
 $ schemathesis --config-file contract-suite/schemathesis.toml run contracts/openapi.yaml \
@@ -515,9 +519,9 @@ $ schemathesis --config-file contract-suite/schemathesis.toml run contracts/open
 No issues found in 136.09s
 ```
 
-**Without credentials**, in both sessions, `api` and the engine each answered 401, and no container was running before or after. Neither session's logs (694 and 10,603 lines) held the name or the value of a proxy header.
+**Without credentials**, in all four sessions, `api` and the engine each answered 401, and no container was running before or after. No session's logs (694, 361, 285 and 10,603 lines) held the name or the value of a proxy header.
 
-**After the last job.** With the simulator, no container was running 72 s after it. With the real engine one was still listed 115 s after it, and none 121 s after it, at the next reading: C177 allows 120 s, so this was **not met**.
+**After the last job.** C177 allows 120 s from the end of the last job until no container is listed; the list was read about every 6 s. With the simulator this held in each session. The last job of the `partial` and the `failed` session was the suite's PDF of 500 blank pages, which `parse` was still working on after the suite had ended: it finished about 7 and 5 minutes after the last request the session's script made of the target. From its end, no container was listed at 3 s with `partial`, where the reading 4 s before the end still listed one; why that one left before its 60 s window had passed is not in the logs. With `failed` one was still listed at 109 s, and none at 115 s. With the real engine one was still listed 115 s after the last job, and none 121 s after it, so this was **not met** there.
 
 **The deadline.** In the deployed session, `sweep` was called by hand once, past the deadline. It stopped the app. The command that made the call ended, in `RemoteError`, about 28 s after it was started, and `modal app list` showed `avikala-target` as `stopped` 7 s after that. At the session's end the app had no task and no container was running.
 
@@ -531,11 +535,11 @@ No issues found in 136.09s
 | `66d2fb7e` | 6.1 | 65.7 | 112.2 | 144.9 | 145.3 | 151.5 | 152.4 |
 | `07f63f5d` | 6.9 | 16.3 | 56.1 | 80.0 | 79.8 | 85.0 | 87.0 |
 
-A time to the container's start holds any wait for a free `L4`: Modal's log said twice in this session that the engine was waiting to be scheduled on a `GPU_L4` worker. In two rows `job_started` stands 0.2 to 0.3 s before `engine_ready`: the two are read on two clocks, which [may differ by up to a second](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files), and the engine's container asks its `/health` only every 0.5 s.
+A time to the container's start holds any wait for a free `L4`: Modal's log said twice in the deployed session that the engine was waiting to be scheduled on a `GPU_L4` worker. In two rows `job_started` stands 0.2 to 0.3 s before `engine_ready`: the two are read on two clocks, which [may differ by up to a second](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files), and the engine's container asks its `/health` only every 0.5 s.
 
-The session's script had set `ee9b821e` aside and made that start again, because the name it had passed as `--gpu` differed from what it took for the reading. The reading was the printed error, so the file is no worse than the others: it has every point of a start from no container, and is published with them.
+The deployed session's script had set `ee9b821e` aside and made that start again, because the name it had passed as `--gpu` differed from what it took for the reading. The reading was the printed error, so the file is no worse than the others: it has every point of a start from no container, and is published with them.
 
-**The GPU** was not read in a container in this session: the command that read it asked a container without one, and took the printed error for a name. Each file's `gpu` was rewritten by hand to say so; its `command` is the one that ran, whose `--gpu` is therefore not a reading. `modal billing report -r h --show-resources` lists the resource `L4` for the app in the session's hours.
+**The GPU** was not read in a container in the deployed session: the command that read it asked a container without one, and took the printed error for a name. Each file's `gpu` was rewritten by hand to say so; its `command` is the one that ran, whose `--gpu` is therefore not a reading. `modal billing report -r h --show-resources` lists the resource `L4` for the app in that session's hours.
 
 **One start wrote no file.** Four starts were made; the files above are of the first, the second and the fourth. The third was refused, `job_started` (99.9 s) being before `engine_ready` (192.0 s). `parse` starts a job only once the engine has answered ready, and the logs show what happened: an engine's container answered one request of the job, a second engine container started 9 s later, and the other requests waited about 90 s for it. The second one's points had replaced the first's in the Dict. The logs do not say why the first container went.
 
@@ -552,7 +556,7 @@ The call with the token, in seconds from when it was made:
 
 `AVIKALA_MCP_TIMEOUT` stays at its default of 900 s: this call, and the cold starts above, of 87 to 226 s, are well inside it.
 
-The session also ran a step that submitted more documents, whose figures are not given here.
+The deployed session also ran a step that submitted more documents, whose figures are not given here.
 
 **The engine's `--shutdown-timeout` is not set on Modal.** With vLLM's default, [task 4.5 saw](#what-vllm-with-glm-ocr-did-on-modal) Modal answer the requests in flight with a 500 of its own when it stopped a container; the repair belongs in the client ([#314](https://github.com/daharalabs/avikala/issues/314)). Whether a longer shutdown would change that answer has not been tried.
 
