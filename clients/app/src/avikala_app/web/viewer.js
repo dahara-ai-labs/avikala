@@ -431,7 +431,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     removed: () => {
       location.hash = "";
     },
-    draw: () => drawDock(),
+    draw: () => {
+      drawDock();
+      drawOne();
+    },
     settled: () => fixes.settled(),
     anew: () => fixes.reset(),
     forget: () => fixes.forget(),

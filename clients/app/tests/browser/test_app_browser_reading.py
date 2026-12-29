@@ -258,6 +258,56 @@ def test_a_reading_is_stopped_and_read_again(
     assert tab.errors == []
 
 
+@pytest.mark.parametrize("view", ["&view=one", ""])
+def test_what_was_asked_for_and_not_done_is_said_in_each_view(
+    open_tab: Open, tmp_path: Path, view: str
+) -> None:
+    gate = tmp_path / "go"
+    tab = open_tab()
+
+    def refuse(route: Route) -> None:
+        if route.request.method == "GET":
+            route.continue_()
+        else:
+            last = route.request.url.rsplit("/", 1)[1]
+            asked = "delete" if route.request.method == "DELETE" else last
+            route.fulfill(status=507, json={"error": f"Refused: {asked}."})
+
+    acts = re.compile(r".*/api/documents/[0-9a-f]{64}(/stop|/read)?$")
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("statement.pdf", replayed(gate)))
+        laid_out, read = steps_of(1)
+        step(gate, *range(laid_out, read + 1), steps_of(2)[0])
+        expect(dock_heading(page)).to_contain_text("Reading page 2 of 3")
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+
+        def said(asked: str) -> Locator:
+            words = f"It could not be done: Refused: {asked}."
+            return page.get_by_role("alert").filter(has_text=words)
+
+        stop = page.get_by_role("button", name="Stop").first
+        page.route(acts, refuse)
+        stop.click()
+        expect(said("stop")).to_be_visible()
+        page.unroute(acts)
+        stop.click()
+        again = page.get_by_role("button", name="Read it again").first
+        expect(again).to_be_visible()
+        expect(said("stop")).to_have_count(0)
+
+        page.route(acts, refuse)
+        again.click()
+        expect(said("read")).to_be_visible()
+        page.get_by_role("button", name="Delete").first.click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Delete", exact=True).click()
+        expect(said("delete")).to_be_visible()
+    assert all("status of 507" in one for one in tab.errors)
+    assert tab.violations() == []
+
+
 def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
     open_tab: Open, browser_name: str, tmp_path: Path
 ) -> None:
