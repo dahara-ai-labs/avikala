@@ -327,8 +327,9 @@ class _Lists(BaseModel):
 def reported(data: bytes) -> _Lists | None:
     """The findings and checks of the result ``data``: the one place they are
     read. ``None`` where they cannot be, which the app says."""
-    # Most results have neither, and are not gone through again.
-    if b'"findings"' not in data and b'"checks"' not in data:
+    # Most results have neither, and are not gone through again. A name can be
+    # written with escapes, so bytes that hold any are read.
+    if not any(sign in data for sign in (b'"findings"', b'"checks"', b"\\u")):
         return _Lists()
     try:
         return _Lists.model_validate_json(data)

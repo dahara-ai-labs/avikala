@@ -501,3 +501,16 @@ def test_two_findings_of_a_result_are_two_however_they_are_placed(
     shown = [one for one in page.findings if one.check == "lost_column"]
     assert len(shown) == 2
     assert len({one.id for one in shown}) == 2
+
+
+def test_the_lists_are_read_however_their_names_are_written() -> None:
+    said = json.dumps({"findings": [_lost()], "checks": [_done()]})
+    written = said.replace('"findings"', '"\\u0066indings"')
+    written = written.replace('"checks"', '"\\u0063hecks"')
+    assert written != said
+    assert json.loads(written) == json.loads(said)
+
+    read = findings.reported(written.encode())
+
+    assert read is not None
+    assert (len(read.findings), len(read.checks)) == (1, 1)
