@@ -282,14 +282,35 @@ function evidence(told) {
     ${crop("half left", "This part of the page")} ${broad ? crop("half right", "") : nothing}`;
 }
 
+/** The page above what was read, with what turns it to the whole page. One about
+ * the whole document has no page to show.
+ * @param {Told & { desk: Desk & { current: Finding } }} told */
+function pageHalf(told) {
+  const { desk, element, whole, toggleWhole } = told;
+  const table = markedTable(told);
+  return html`<section class="half-page">
+      <div class="label">
+        <h3>On the page</h3>
+        ${
+          element && !fillsPage(element)
+            ? html`<button class="button plain" type="button" @click=${toggleWhole}>
+              ${icon(whole ? "smaller" : "larger")} ${whole ? "This part" : "Whole page"}
+              ${hint(desk, "Z")}</button>`
+            : nothing
+        }
+      </div>
+      <div class=${`evidence${table && !whole ? " tabled" : ""}${table && element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
+        tabindex="0" role="region" aria-label="The page, scroll for more">${evidence(told)}</div>
+    </section>`;
+}
+
 /** @param {Told & { desk: Desk & { current: Finding } }} told */
 function story(told) {
-  const { desk, at, total, element, target, whole, toggleWhole } = told;
+  const { desk, at, total, element, target } = told;
   const finding = desk.current;
   const kind = kindOf(finding);
   const dealt = kind === "corrected" || kind === "settled";
   const expected = dealt ? "" : expectation(finding);
-  const table = markedTable(told);
   const notes = [
     target?.why === "no_part"
       ? "The part that this names is not among those of the page."
@@ -320,20 +341,7 @@ function story(told) {
       ${unjudgedToo(desk, "narrow-only")}
       ${walk(desk, at, total)}
     </header>
-    <section class="half-page">
-      <div class="label">
-        <h3>On the page</h3>
-        ${
-          element && !fillsPage(element)
-            ? html`<button class="button plain" type="button" @click=${toggleWhole}>
-              ${icon(whole ? "smaller" : "larger")} ${whole ? "This part" : "Whole page"}
-              ${hint(desk, "Z")}</button>`
-            : nothing
-        }
-      </div>
-      <div class=${`evidence${table && !whole ? " tabled" : ""}${table && element && element.box[2] - element.box[0] > 0.6 ? " broad" : ""}`}
-        tabindex="0" role="region" aria-label="The page, scroll for more">${evidence(told)}</div>
-    </section>
+    ${finding.whole_document ? nothing : pageHalf(told)}
     <section class="half-text">
       <div class="label"><h3>As it was read</h3></div>
       <div class="reading read">${reading(told)}</div>

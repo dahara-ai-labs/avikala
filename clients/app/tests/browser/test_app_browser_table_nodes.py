@@ -37,7 +37,9 @@ def test_four_tables_a_page_of_five_hundred_pages(
     ]
     tab = open_tab()
     with running(opened=files(tmp_path, plain_pages(500), elements)) as app:
-        page = open_document(tab, app, "opened")
+        # Two thousand tables take a slower machine long to open; what is held
+        # to a bound here is the nodes of the page.
+        page = open_document(tab, app, "opened", timeout=60_000)
         found: list[int] = []
         for number in (1, 250, 400):
             page.locator(f'.thumb[data-page="{number}"]').dispatch_event("click")

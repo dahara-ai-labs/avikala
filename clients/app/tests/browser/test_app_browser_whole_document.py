@@ -3,6 +3,7 @@ it came back in Latin letters): said of the document, not of the page it is
 listed on."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,13 @@ def test_it_is_said_of_the_document_in_both_views(
         page = open_document(tab, app, "opened")
         page.keyboard.press("j")
         dock = page.locator(".dock")
+        # Where it stands in the text, under page 1's number, it says of what it
+        # is, and so does its name, before it is chosen.
+        named = page.locator(".page-marks .mark-name")
+        expect(named).to_contain_text("The whole document")
+        expect(named).to_have_accessible_name(
+            re.compile("The whole document.*Latin letters")
+        )
         expect(dock.locator(".reason")).to_have_text(_REASON)
         expect(dock.locator(".where")).to_have_text("the whole document")
         expect(dock).to_contain_text("This is about the document as a whole.")
@@ -53,6 +61,9 @@ def test_it_is_said_of_the_document_in_both_views(
 
         page.keyboard.press("v")
         expect(page.locator(".stage .where")).to_have_text("the whole document")
+        # No one page is shown as the place of it.
+        expect(page.locator(".stage")).not_to_contain_text("On the page")
+        expect(page.locator(".stage img")).to_have_count(0)
         expect(page.locator(".stage")).to_contain_text(
             "This is about the document as a whole."
         )

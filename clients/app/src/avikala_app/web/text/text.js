@@ -589,7 +589,10 @@ function pageNames({ pageMarks, current, open }) {
       return html`<button class="mark-name" type="button" data-kind=${kind}
         aria-current=${finding.id === current ? "true" : nothing}
         @click=${() => open(finding)}>${sign(kind)}<strong>${wordOf(finding)}</strong>
-        <span dir="auto">${marked(cutText(finding.reason, 120).text)}</span></button>`;
+        <span>${
+          // It stands on the first page, and is not about that page.
+          finding.whole_document ? "The whole document: " : nothing
+        }<span dir="auto">${marked(cutText(finding.reason, 120).text)}</span></span></button>`;
     })}
     ${
       more

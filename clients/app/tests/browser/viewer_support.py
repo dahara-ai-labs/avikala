@@ -46,10 +46,13 @@ NODES = """(() => {
 })()"""
 
 
-def open_document(tab: Tab, app: Running, document: str) -> Page:
+def open_document(
+    tab: Tab, app: Running, document: str, timeout: float | None = None
+) -> Page:
+    """``timeout`` in milliseconds, for a document that takes long to open."""
     page = tab.page
     page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
-    expect(page.locator(".desk")).to_be_visible()
+    expect(page.locator(".desk")).to_be_visible(timeout=timeout)
     return page
 
 
