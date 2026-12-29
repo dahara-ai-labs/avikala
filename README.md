@@ -99,6 +99,7 @@ It cannot notice everything. A word read wrongly looks like a word read rightly,
 | Turn files into Markdown, JSON, Excel | [**(b)** the command](#b--the-command) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
 | Let an AI assistant read your files | [**(c)** the MCP tool](#c--an-ai-assistant-by-mcp) | The same, and a client that speaks MCP | the same files |
 | Read documents from your own code | [**(d)** Python](#d--python) | Python 3.12 | the same files |
+| Use your documents in a LangChain application | [the LangChain loader](docs/langchain.md) | Python 3.12 | the same files |
 | Run it for a team | [**(e)** your own server](#e--your-own-server) | Docker; for real reading, a GPU | see there |
 
 ### First, once: install and set up
@@ -544,6 +545,7 @@ The engine here is the [simulator](docs/simulator.md), a stand-in that loads no 
 | Use the command, its options and exit codes | [The pipeline](docs/pipeline.md) |
 | Take tables to Excel or CSV, and check their sums | [Tables to Excel and CSV](docs/export.md), [checking tables](docs/table-check.md) |
 | Connect an assistant | [The MCP tool](docs/mcp.md) |
+| Use it from LangChain | [The LangChain loader](docs/langchain.md) |
 | Run the service | [Kubernetes](docs/kubernetes.md), [API](docs/api.md), [worker](docs/worker.md), [job store](docs/job-store.md), [Modal](docs/modal.md) |
 | Build against the interface | [Contracts](contracts/), [contract suite](docs/contract.md) |
 
