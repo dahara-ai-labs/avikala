@@ -326,7 +326,7 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 | | |
 |---|---|
 | **A reader of its own beyond the Mac** | The local reader runs on Apple-silicon Macs only. Elsewhere you name an engine. |
-| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script and is *not* marked as wrong. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
+| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` such a part is marked unless it is short, and without it nothing is. A wrong reading in the right script is not marked either way. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
 | **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/daharalabs/avikala/issues/247)). |
 | **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table ([#252](https://github.com/daharalabs/avikala/issues/252)). |
 | **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/daharalabs/avikala/issues/246)). |
@@ -381,11 +381,11 @@ Three models have a profile: PaddleOCR-VL-1.8, the default, GLM-OCR and Qwen 3.5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/numbers-dark.svg">
-  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 37 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
+  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 38 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
 </picture>
 
 <!-- gen:sources -->
-<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 37 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
+<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 38 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
 <!-- /gen:sources -->
 
 ---

@@ -67,6 +67,8 @@ The engine ends with the server, however the server ends: at the end of its inpu
 
 `parse_document(file_path, include_elements=false)` checks the file, then reads it here, or submits it, reads the **job** until it has finished and then reads its result, as the [contract](contract.md) describes.
 
+**On this computer** it takes a third argument, `language`: the [language of the document](pipeline.md#naming-the-language-of-a-document), by its English name, own name or ISO 639 code. What comes back in another script is then marked in the Markdown, and the summary names each such place, as it does any other doubt. A language that is not usable yet is read all the same, and the summary says that it is not. A name that is not known is refused before the engine starts. With a target the tool has no such argument, as the [contract](contract.md) takes no language yet.
+
 | The outcome | The answer |
 | --- | --- |
 | `succeeded` | A summary (with a target the job ID, then the status, and the number of **pages** and of **elements**), then the Markdown. With `include_elements`, then the elements as JSON. |

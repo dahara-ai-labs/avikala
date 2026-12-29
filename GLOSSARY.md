@@ -104,6 +104,10 @@ _Avoid_: end-to-end, page-level
 A model that performs recognition.
 _Avoid_: VLM, SLM, the model, OCR model
 
+**Named language**:
+The language a person says a **document** is in. What comes back in another script is then marked. It chooses no **recogniser**, and is never guessed from the page.
+_Avoid_: document language (which could be a detected one), locale
+
 **Recogniser profile**:
 What depends on which recogniser is used: its prompts, sampling fields, crop geometry, image encoding, table format and token limit. Nothing tuned for one recogniser is applied to another.
 _Avoid_: preset, model config, settings

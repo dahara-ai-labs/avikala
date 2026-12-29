@@ -1214,3 +1214,88 @@ def test_without_the_proxy_headers_modals_proxy_refuses_at_once(
     assert said in ran.err
     assert "401" in ran.err
     assert len(engine.asked) == 1
+
+
+# --- A named language (#265) ---
+
+HINDI = "हमारे गाँव के बाज़ार में हर सोमवार को ताज़ी सब्ज़ियाँ बिकती हैं।"
+
+
+def reads_hindi(number: int, asked: Asked) -> Answer:
+    return reads(HINDI)
+
+
+@pytest.mark.parametrize("named", ["tamil", "தமிழ்", "ta"])
+def test_a_named_language_marks_an_answer_in_another_script(
+    document: Path, capsys: pytest.CaptureFixture[str], named: str
+) -> None:
+    with engine_server(reads_hindi) as engine:
+        ran = run(
+            capsys,
+            [*single_stage(engine.base_url), "--language", named, str(document)],
+        )
+
+    assert (ran.code, ran.err) == (0, "")
+    result = Result.model_validate_json(ran.out)
+    [finding] = result.findings
+    assert (finding.check, finding.rule) == ("language_script", "other_script")
+    assert "in another script, probably misread]" in result.markdown
+
+
+def test_a_language_that_is_not_usable_yet_is_said_so_before_the_document_is_read(
+    document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said: list[str] = []
+
+    def read_after_the_note(number: int, asked: Asked) -> Answer:
+        said.append(capsys.readouterr().err)
+        return reads(HINDI)
+
+    with engine_server(read_after_the_note) as engine:
+        ran = run(
+            capsys,
+            [*single_stage(engine.base_url), "--language", "gujarati", str(document)],
+        )
+
+    assert ran.code == 0
+    assert said == [
+        "avikala: documents in Gujarati are not usable yet with the default "
+        "recogniser: the text can be wrong, and not all of that is marked "
+        "(docs/pipeline.md, Languages)\n"
+    ]
+    assert Result.model_validate_json(ran.out).findings
+
+
+def test_no_variable_names_a_language(
+    document: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AVIKALA_LANGUAGE", "gujarati")
+
+    with engine_server(reads_hindi) as engine:
+        ran = run(capsys, [*single_stage(engine.base_url), str(document)])
+
+    assert (ran.code, ran.err) == (0, "")
+    assert Result.model_validate_json(ran.out).findings == ()
+
+
+def test_a_language_that_is_not_known_is_a_usage_error_that_quotes_nothing(
+    document: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ran = run(capsys, ["--language", "zebra-7f3a9c", str(document)])
+
+    assert ran.code == 2
+    assert "--language: not a language that can be named" in ran.err
+    assert "Gujarati" in ran.err
+    assert MARKER not in ran.err
+    assert ran.out == ""
+
+
+def test_the_help_lists_the_languages(capsys: pytest.CaptureFixture[str]) -> None:
+    ran = run(capsys, ["--help"])
+
+    written = " ".join(ran.out.split())
+    assert "--language NAME" in written
+    assert "Assamese, Bengali, Bodo" in written
+    assert "Telugu, Urdu" in written

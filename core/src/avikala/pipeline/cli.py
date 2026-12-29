@@ -61,6 +61,12 @@ from avikala.pipeline.figure_files import (
     is_in_the_way,
     save_figures,
 )
+from avikala.pipeline.languages import (
+    Language,
+    language_of,
+    names_of_languages,
+    not_usable_note,
+)
 from avikala.pipeline.markdown import to_markdown
 from avikala.pipeline.profiles import load_profile
 from avikala.pipeline.settings import (
@@ -256,6 +262,14 @@ def _add_setup_arguments(command: argparse.ArgumentParser, local: Local) -> None
     )
 
 
+def _language(value: str) -> Language:
+    """``--language``, checked. The message quotes nothing typed."""
+    try:
+        return language_of(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
 def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
     parse.add_argument("file", type=Path, help="the document")
     parse.add_argument(
@@ -279,6 +293,15 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         "is 3 if a picture or their list cannot be saved",
     )
     export_command.add_arguments(parse)
+    # Of the document, as the files are: no variable stands for it.
+    parse.add_argument(
+        "--language",
+        type=_language,
+        metavar="NAME",
+        help="the language of the document, by its English name, own name or ISO "
+        "639 code: a part that comes back in another script is then marked. One "
+        f"of {names_of_languages()}",
+    )
     for setting in SETTINGS:
         parse.add_argument(
             setting.flag,
@@ -534,7 +557,10 @@ def _document(path: Path) -> bytes | int:
 
 
 async def _parsed(
-    pipeline_type: "type[Pipeline]", options: Options, document: bytes | int
+    pipeline_type: "type[Pipeline]",
+    options: Options,
+    document: bytes | int,
+    language: Language | None,
 ) -> "ParseOutcome":
     async with pipeline_type(options.config) as pipeline:
         if options.wait_ready is not None:
@@ -546,7 +572,8 @@ async def _parsed(
                 raise _CannotParseError(f"the engine was not ready: {error}") from error
         if isinstance(document, int):
             return pipeline.refuse_size(document)
-        return await pipeline.parse(document)
+        named = None if language is None else language.name
+        return await pipeline.parse(document, language=named)
 
 
 def _name_one_file(first: Path, second: Path) -> bool:
@@ -570,6 +597,9 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     if why := export_command.cannot_write(arguments, arguments.parser):
         _say(f"avikala: {why}")
         return 1
+    language: Language | None = arguments.language
+    if language is not None and (note := not_usable_note(language)):
+        _say(f"avikala: {note}")
     try:
         if given:
             return _parse_with(arguments, _options(arguments))
@@ -775,7 +805,7 @@ def _with_local_engine(
         config = engine.connected(options.config, running)
         # It is ready, so there is nothing to wait for.
         options = replace(options, config=config, wait_ready=None)
-        outcome = asyncio.run(_parsed(pipeline, options, document))
+        outcome = asyncio.run(_parsed(pipeline, options, document, arguments.language))
         if running.stopped():
             raise LocalEngineError(
                 "the local engine stopped during the parse, for want of memory or "
@@ -795,7 +825,7 @@ def _finish(
     pipeline: "type[Pipeline]",
     document: bytes | int,
 ) -> int:
-    outcome = asyncio.run(_parsed(pipeline, options, document))
+    outcome = asyncio.run(_parsed(pipeline, options, document, arguments.language))
     complete = _write(arguments, options, document, outcome)
     return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
@@ -872,7 +902,7 @@ def _save_figures(
         return complete
     try:
         links = figure_links(figures, arguments.figures, markdown)
-        written = to_markdown(result.elements, links, result.findings)
+        written = to_markdown(result.elements, links, result.findings, result.checks)
         _replace(markdown, written.encode())
     except OSError as error:
         _say(f"{no_links}: {error.strerror or 'an error'}")

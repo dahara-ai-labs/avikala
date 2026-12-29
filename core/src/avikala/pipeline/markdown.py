@@ -52,6 +52,9 @@ from avikala.pipeline.figure_lines import (
     FURNITURE_LETTERING_ELSEWHERE,
     FURNITURE_NOT_READ,
     FURNITURE_READING_FAILED,
+    LANGUAGE_CHECK,
+    LATIN_LINE,
+    LATIN_ONLY,
     LETTERING_FOLLOWS,
     NOT_READ,
     READING_FAILED,
@@ -59,6 +62,7 @@ from avikala.pipeline.figure_lines import (
     defused,
     figure_line,
     print_line,
+    script_line,
 )
 from avikala.pipeline.normalisation import (
     SPACED_SPAN,
@@ -66,6 +70,7 @@ from avikala.pipeline.normalisation import (
     without_math_delimiters,
 )
 from avikala.result import (
+    Check,
     Element,
     ElementStatus,
     ElementType,
@@ -170,15 +175,17 @@ def to_markdown(
     elements: Iterable[Element],
     links: Mapping[str, str] | None = None,
     findings: Iterable[Finding] = (),
+    checks: Iterable[Check] = (),
 ) -> str:
     """The Markdown of ``elements``, in reading order.
 
     ``links``, by element ID and percent-encoded, makes a figure's line a link,
     as to its saved picture (``figure_files``). A result's Markdown has none.
-    ``findings`` are those of the parse: a table that may have lost a column has
-    a line under it that says so.
+    ``findings`` and ``checks`` are those of the parse: a table that may have
+    lost a column, and a part that came back in another script than the named
+    language's, have a line under them that says so.
     """
-    return write_markdown(elements, links, findings).markdown
+    return write_markdown(elements, links, findings, checks).markdown
 
 
 def shown_elements(elements: Iterable[Element]) -> list[Element]:
@@ -196,21 +203,32 @@ def write_markdown(
     elements: Iterable[Element],
     links: Mapping[str, str] | None = None,
     findings: Iterable[Finding] = (),
+    checks: Iterable[Check] = (),
 ) -> Written:
     """``to_markdown`` of ``elements``, with what it did."""
     blocks: list[str] = []
     lookalikes = 0
+    findings = tuple(findings)
     short = {
         found.element
         for found in findings
         if found.check == COLUMN_CHECK and found.kind is FindingKind.DOUBTFUL
     }
+    language_named = any(check.id == LANGUAGE_CHECK for check in checks)
+    other_script: set[str] = set()
+    for found in findings:
+        if found.check != LANGUAGE_CHECK:
+            continue
+        if found.rule == LATIN_ONLY:  # Of the whole document, so above it all.
+            blocks.append(LATIN_LINE)
+        elif found.element:
+            other_script.add(found.element)
     for element in shown_elements(elements):
         link = (links or {}).get(element.id)
         if _is_furniture_picture(element):
             block = _furniture_picture(element, link)
         else:
-            block, changed = defused(_block(element))
+            block, changed = defused(_block(element), language_named=language_named)
             lookalikes += changed
             if element.type is ElementType.FIGURE:
                 block = _figure(element, block, link)
@@ -222,6 +240,8 @@ def write_markdown(
             blocks.append(block)
         if element.id in short:
             blocks.append(column_line(element))
+        if element.id in other_script:
+            blocks.append(script_line(element))
     markdown = "\n\n".join(blocks) + "\n" if blocks else ""
     return Written(markdown=markdown, figure_line_lookalikes=lookalikes)
 

@@ -31,7 +31,7 @@ avikala parse my.pdf --markdown my.md --output my.json
 - It does not read pictures: images, charts, seals and header and footer pictures are [not sent](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#pictures-a-recogniser-is-not-sent) to the default recogniser. The Markdown says where each stands.
 - Some print can be missed with no mark, such as very pale print or a short word on its own ([which print](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#print-that-no-region-covers)).
 - On a page with many identical lines an element can fail: it is marked and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)).
-- It is [not usable yet for documents in Gujarati, Punjabi, Kannada, Odia, Santali or Manipuri](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#languages).
+- It is [not usable yet for documents in Gujarati, Punjabi, Kannada, Odia, Santali or Manipuri](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#languages). With [`--language`](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#naming-the-language-of-a-document), what comes back in another script is marked.
 
 ## The app and the spreadsheet
 

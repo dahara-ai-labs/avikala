@@ -86,6 +86,7 @@ def render(
     max_chars: int,
     secrets: Sequence[str],
     notice: str = "",
+    note: str | None = None,
 ) -> list[str]:
     """The summary, the Markdown and, with ``include_elements``, the elements as
     a JSON array. Without a job there is no ``job_id``, and without a ``status``
@@ -94,7 +95,8 @@ def render(
     ``max_chars`` characters, and the summary says what was cut; with no room for
     an empty array, there is none.
     None of ``secrets`` is in any of them, whole or cut. A ``notice`` is written
-    above the Markdown and above the elements, and is not counted."""
+    above the Markdown and above the elements, and is not counted. A ``note`` is
+    said in the summary."""
     markdown = result.get("markdown")
     if not isinstance(markdown, str):
         raise TargetError("The target's result is not one the tool can read.")
@@ -113,6 +115,8 @@ def render(
     ]
     if (line := _not_read(elements)) is not None:
         summary.append(line)
+    if note is not None:
+        summary.append(f"Note: {note}")
     markdown = redact(markdown, secrets)
     room = max_chars
     shown = markdown[:room]
