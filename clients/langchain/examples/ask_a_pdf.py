@@ -51,7 +51,9 @@ def quoted(text: str) -> str:
 
 
 def words(text: str) -> set[str]:
-    found = re.findall(WORD, text.lower())
+    # Without joiners and Arabic vowel marks, which one writes and another leaves out.
+    text = re.sub(r"[\u064b-\u065f\u0670\u200c\u200d]", "", text.lower())
+    found = re.findall(WORD, text)
     common = set(COMMON.split())
     return {w for w in found if (len(w) > 2 or w.isdigit()) and w not in common}
 

@@ -407,9 +407,6 @@ PACKAGES_DEPENDENCIES = (
     "clients/mcp/LICENSE",
     "clients/mcp/NOTICE",
     "clients/mcp/README.md",
-    "clients/langchain/LICENSE",
-    "clients/langchain/NOTICE",
-    "clients/langchain/README.md",
     # uv reads the workspace to build a package of it: each member's manifest.
     "pyproject.toml",
     "benchmarks/pyproject.toml",

@@ -68,7 +68,7 @@ and `metadata` is flat, so that a vector store takes all of it:
 ## What sets it apart
 
 - **It marks what it knows it did not read.** A part whose reading failed is marked, a picture that was not read is counted and named, and a document that cannot be read stops the load with its reason, unless you ask for a marked piece in its place. It cannot notice everything: [some print is missed without a mark](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#print-that-no-region-covers).
-- **It says what it doubts.** A table that may have lost a column is named, and `checks` says whether the checks ran, so that no finding is not taken for all being well. They look for a few faults only: a wrong word or digit is not marked.
+- **It says what it doubts.** A table that may have lost a column is named, and `checks` says whether the checks ran, so that having no finding is not read as all being well. They look for a few faults only: a wrong word or digit is not marked.
 - **Page, place and type.** Split by `"document"`, `"page"` (the default) or `"element"`: a paragraph, table or figure with its box on the page and the heading it stands under.
 - **On your computer, or through your server.** Reading on your computer sends nothing. What your program does with the text, such as giving it to a model, an embedding service or LangSmith, is up to your program.
 

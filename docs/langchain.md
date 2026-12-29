@@ -11,7 +11,7 @@ It reads in one of two ways:
 - **On this computer** (the local mode), with the local **engine** that [`avikala setup`](pipeline.md#what-setup-fetches) installs. For a Mac with an Apple chip. The loader sends nothing.
 - **Through a server** that you run, a **target**. For Linux, and for a Mac too.
 
-The package installs on a Mac with an Apple chip and macOS 14 or later, on Linux with glibc, and on Windows, which is not tested. **It does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine**, as [ONNX Runtime has no build for them](pipeline.md#where-it-runs), so a server does not help there.
+The package installs on a Mac with an Apple chip and macOS 14 or later, on Linux on x86_64 or arm64 with glibc 2.28 or later, and on Windows, which is not tested. **It does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine**, as [ONNX Runtime has no build for them](pipeline.md#where-it-runs), so a server does not help there.
 
 ## Try it
 

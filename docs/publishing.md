@@ -66,7 +66,7 @@ These are the repository owner's steps.
 
 ### Publish a release
 
-1. [Release as usual](https://github.com/daharalabs/avikala/blob/main/CONTRIBUTING.md#releases): the pull request that sets the version in every versioned file, the pins between the four packages and both lock files; then the annotated tag, pushed.
+1. [Release as usual](https://github.com/daharalabs/avikala/blob/main/CONTRIBUTING.md#releases): the pull request that sets the version in every versioned file, the pins between the four packages and both lock files; then the annotated tag, pushed. For 0.8.0, also take out "Not released yet" in `docs/langchain.md` and "No release holds it yet" in `docs/deviations.md`.
 2. In *Actions* → *Publish to PyPI* → *Run workflow*, set *Use workflow from* to the **tag**, and run it. Or: `gh workflow run publish.yml --ref vX.Y.Z`.
 3. Wait for `build` and both `check` jobs. The four `publish` jobs then wait for approval, which cannot be taken back. Before approving, see that the run is of the tag you made and of the commit you tagged, that both `check` jobs are green and, for a first release, what the files of the run's `packages` artifact hold. Then choose *Review deployments*, tick all four environments and *Approve and deploy*. Approve all four or none.
 4. `avikala` uploads first; the other three wait until it is on PyPI. Then look at the four project pages, and in a clean place install `avikala[app]==X.Y.Z` as a uv tool with `--python 3.12`, and run `avikala --help`. Then, in a new environment of Python 3.12 (`uv venv --python 3.12`), `uv pip install langchain-avikala==X.Y.Z` and run `python -c "from langchain_avikala import AvikalaLoader"` there.

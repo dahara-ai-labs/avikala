@@ -320,6 +320,22 @@ def test_it_finds_the_words_of_hindi_and_bengali(
     assert words(question) <= set(question.replace("?", "").split())
 
 
+@pytest.mark.parametrize(
+    ("written", "otherwise"),
+    [
+        ("\u09b0\u200d\u09cd\u09af\u09be\u09ac", "\u09b0\u09cd\u09af\u09be\u09ac"),
+        ("\u0639\u064e\u0642\u0652\u062f", "\u0639\u0642\u062f"),
+    ],
+    ids=["a Bengali joiner", "Arabic vowel marks"],
+)
+def test_a_word_is_the_same_with_and_without_marks_that_some_leave_out(
+    written: str, otherwise: str
+) -> None:
+    words = runpy.run_path(str(EXAMPLE))["words"]
+
+    assert words(written) == words(otherwise) == {otherwise}
+
+
 def test_a_document_cannot_pass_for_the_program_or_steer_the_terminal(
     read: Callable[[Result], None],
     document: str,
