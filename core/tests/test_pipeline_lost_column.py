@@ -34,6 +34,10 @@ from avikala.pipeline.table_columns import NotSeen
 from avikala.result import (
     Check,
     CheckState,
+    Element,
+    ElementError,
+    ElementStatus,
+    ElementType,
     Finding,
     FindingKind,
     Result,
@@ -222,9 +226,9 @@ def done(parsed: ParseOutcome) -> None:
     assert parsed.checks == (Check(id="lost_column", state=CheckState.DONE),)
 
 
-def why_not_run(parsed: ParseOutcome) -> str:
+def why_not_done(parsed: ParseOutcome, state: CheckState) -> str:
     [check] = parsed.checks
-    assert (check.id, check.state) == ("lost_column", CheckState.COULD_NOT_RUN)
+    assert (check.id, check.state) == ("lost_column", state)
     assert check.why is not None
     return check.why
 
@@ -343,30 +347,55 @@ def test_a_table_read_of_a_part_that_is_no_table_is_said_to_be() -> None:
     done(parsed)
 
 
-def test_only_the_first_of_two_tables_of_a_part_is_looked_at() -> None:
-    two = (
-        "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nMore:\n\n"
-        "| c | d |\n|---|---|\n| 5 | 6 |"
-    )
-    answer = RecognisedText(text=two, text_format=TextFormat.MARKDOWN, attempts=1)
+SEVERAL = "its part holds more than one table, and their picture cannot show each."
+MARKDOWN_PAIR = (
+    "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nMore:\n\n"
+    "| c | d |\n|---|---|\n| 5 | 6 |"
+)
 
-    parsed = parse(DRAWN, answer)
 
-    assert [finding.rule for finding in parsed.findings] == ["further_table"]
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(
+            RecognisedText(
+                text=MARKDOWN_PAIR, text_format=TextFormat.MARKDOWN, attempts=1
+            ),
+            id="Markdown",
+        ),
+        # A column short of the picture in the first, not in the second.
+        pytest.param(SHORT + DRAWN.html(), id="HTML, the narrower first"),
+        pytest.param(DRAWN.html() + SHORT, id="HTML, the narrower last"),
+        pytest.param(SHORT + SHORT, id="HTML, both narrower"),
+        pytest.param(f"{SHORT}<p>More:</p>{SHORT}", id="HTML, text between"),
+    ],
+)
+def test_no_table_of_a_part_that_holds_several_passes_unsaid(
+    answer: str | RecognisedText,
+) -> None:
+    not_judged(parse(DRAWN, answer), "further_table", SEVERAL)
+
+
+def test_a_table_inside_a_cell_is_no_further_table() -> None:
+    nested = DRAWN.html().replace("<td>", "<td><table><tr><td>in</td></tr></table>", 1)
+
+    parsed = parse(DRAWN, nested)
+
+    assert parsed.findings == ()
     done(parsed)
 
 
-def test_a_page_of_which_nothing_was_read_is_not_passed_as_looked_at() -> None:
+def test_a_doubt_beside_a_page_of_which_nothing_was_read_is_not_done() -> None:
     parsed = parse(DRAWN, SHORT, pages=3)
 
     assert parsed.outcome.value == "partial"
     assert [finding.element for finding in parsed.findings] == ["p1-1"]
-    assert why_not_run(parsed) == (
+    assert why_not_done(parsed, CheckState.INCOMPLETE) == (
         "Nothing was read of pages 2 and 3, so no table on them was looked at."
     )
 
 
-def test_past_the_bound_the_check_could_not_run(
+def test_past_the_bound_the_check_is_incomplete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(table_columns, "MAX_FINDINGS", 1)
@@ -374,14 +403,38 @@ def test_past_the_bound_the_check_could_not_run(
     parsed = parse(DRAWN, SHORT, SHORT)
 
     assert [finding.element for finding in parsed.findings] == ["p1-1"]
-    assert why_not_run(parsed) == "It found more than 1 and lists the first 1."
+    assert why_not_done(parsed, CheckState.INCOMPLETE) == (
+        "It found more than 1 and lists the first 1."
+    )
+
+
+def test_where_nothing_at_all_was_read_the_check_could_not_run() -> None:
+    error = ElementError(message="the engine did not answer")
+    failed = Element(
+        id="p1-1",
+        type=ElementType.TABLE,
+        page=1,
+        bounding_box=(0.1, 0.1, 0.9, 0.2),
+        reading_order=0,
+        status=ElementStatus.FAILED,
+        error=error,
+    )
+
+    findings, check = table_columns.check_columns([failed], {})
+
+    assert findings == ()
+    assert check == Check(
+        id="lost_column",
+        state=CheckState.COULD_NOT_RUN,
+        why="Nothing was read of page 1, so no table on it was looked at.",
+    )
 
 
 def test_pages_read_whole_are_not_looked_at() -> None:
     parsed = parse(DRAWN, shape=Shape.SINGLE_STAGE)
 
     assert parsed.findings == ()
-    assert why_not_run(parsed) == (
+    assert why_not_done(parsed, CheckState.COULD_NOT_RUN) == (
         "Each page was read whole, so no table's picture was looked at."
     )
 

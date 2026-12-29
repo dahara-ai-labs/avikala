@@ -57,8 +57,9 @@ _NOT_LOOKED_AT = {
     "small_table": "it was read with fewer than three rows or two columns.",
     "no_grid": "it was not read as rows and columns.",
     "no_picture": "no picture of it was looked at, as it was not found as a table.",
+    "further_table": "its part holds more than one table, and their picture cannot "
+    "show each.",
 }
-_FURTHER_TABLE = "Only the first table of this part was looked at for a lost column."
 
 # More pages than this are counted and not named.
 _MOST_PAGES_NAMED = 10
@@ -274,8 +275,9 @@ def check_columns(
     picture of each element cut out as a table showed.
 
     Every element that is or holds a table and was read has been looked at, or
-    has a finding that says why not: then the check is ``done``. A page of which
-    nothing was read makes it ``could_not_run``, as does a bound passed. A part
+    has a finding that says why it could not be judged: then the check is
+    ``done``. A page of which nothing was read makes it ``incomplete``, as does a
+    bound passed, and ``could_not_run`` where nothing at all was read. A part
     that failed is a failed element, and no finding says it again.
     """
     findings = [
@@ -296,8 +298,9 @@ def check_columns(
         )
     if not reasons:
         return tuple(findings), Check(id=COLUMN_CHECK, state=CheckState.DONE)
-    why = " ".join(reasons)
-    check = Check(id=COLUMN_CHECK, state=CheckState.COULD_NOT_RUN, why=why)
+    read_any = any(e.status is ElementStatus.SUCCEEDED for e in elements)
+    state = CheckState.INCOMPLETE if read_any else CheckState.COULD_NOT_RUN
+    check = Check(id=COLUMN_CHECK, state=state, why=" ".join(reasons))
     return tuple(findings[:MAX_FINDINGS]), check
 
 
@@ -315,14 +318,14 @@ def _of_table(
         yield _not_looked_at(element, seen.value)
     elif table is None:
         yield _not_looked_at(element, "no_grid")
+    elif table.tables > 1 or _holds_a_further_table(table):
+        # The picture shows them together, and what it shows of its columns is
+        # of none of them.
+        yield _not_looked_at(element, "further_table")
     elif _too_small(table):
         yield _not_looked_at(element, "small_table")
-    else:
-        if may_have_lost_a_column(seen, table):
-            yield _finding(element, _RULE, FindingKind.DOUBTFUL, COLUMN_REASON)
-        if _holds_a_further_table(table):
-            could_not = FindingKind.COULD_NOT_BE_JUDGED
-            yield _finding(element, "further_table", could_not, _FURTHER_TABLE)
+    elif may_have_lost_a_column(seen, table):
+        yield _finding(element, _RULE, FindingKind.DOUBTFUL, COLUMN_REASON)
 
 
 def _finding(element: Element, rule: str, kind: FindingKind, reason: str) -> Finding:

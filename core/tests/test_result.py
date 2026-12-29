@@ -94,7 +94,21 @@ BREAKS_THE_SCHEMA = {
         "not",
     ),
     "finding-of-unknown-kind": SchemaRule(
-        "the kinds of a finding are a closed list", "$.findings[0].kind", "enum"
+        "a producer writes only the kinds of its version", "$.findings[0].kind", "enum"
+    ),
+    "finding-of-a-part-not-read": SchemaRule(
+        "a part that was not read says so by its element alone",
+        "$.findings[0].kind",
+        "enum",
+    ),
+    "finding-rows-without-element": SchemaRule(
+        "rows are of an element's table", "$.findings[0]", "dependentRequired"
+    ),
+    "finding-reason-too-long": SchemaRule(
+        "a reason has at most 1000 characters", "$.findings[0].reason", "maxLength"
+    ),
+    "finding-rule-too-long": SchemaRule(
+        "a rule's name has at most 40 characters", "$.findings[0].rule", "maxLength"
     ),
     "finding-check-not-a-word": SchemaRule(
         "a check's name is a word", "$.findings[0].check", "pattern"
@@ -107,6 +121,9 @@ BREAKS_THE_SCHEMA = {
     ),
     "check-could-not-run-without-why": SchemaRule(
         "a check that could not run says why", "$.checks[0]", "required"
+    ),
+    "check-incomplete-without-why": SchemaRule(
+        "a check that did not reach its end says why", "$.checks[0]", "required"
     ),
     "check-done-with-why": SchemaRule(
         "a check that is done gives no why", "$.checks[0].why", "not"
@@ -138,6 +155,9 @@ BREAKS_A_SEMANTIC_RULE = {
     ),
     "finding-on-missing-page": ("a finding is on page 2, which is not in the document"),
     "check-named-twice": "a check is listed once: 'lost_column'",
+    "finding-of-a-check-that-could-not-run": (
+        "a check that could not run has no finding: 'lost_column'"
+    ),
 }
 
 
@@ -252,7 +272,12 @@ def test_the_types_read_version_1_only(version: str) -> None:
 
 
 # Rules only the producer's schema holds: a consumer reads past them (C9).
-CONSUMERS_READ = {"unknown-element-type", "unknown-field"}
+CONSUMERS_READ = {
+    "unknown-element-type",
+    "unknown-field",
+    "finding-of-unknown-kind",
+    "finding-of-a-part-not-read",
+}
 
 
 @pytest.mark.parametrize("name", BREAKS_THE_SCHEMA)
@@ -598,3 +623,65 @@ def test_a_consumer_takes_a_check_and_a_rule_it_does_not_know() -> None:
 
     assert result.findings[0].check == "newer"
     assert "score" not in result.model_dump(mode="json")["findings"][0]
+
+
+def test_a_consumer_reads_an_unknown_kind_of_finding_as_doubtful() -> None:
+    result = parse(load(INVALID / "finding-of-unknown-kind.json"))
+
+    assert result.findings[0].kind is FindingKind.DOUBTFUL
+    assert result.findings[0].reason
+
+
+def test_the_schema_bounds_the_lists_and_every_text_of_them() -> None:
+    schema = load(SCHEMA_PATH)
+    definitions = schema["$defs"]
+    finding = definitions["finding"]["properties"]
+
+    assert schema["properties"]["findings"]["maxItems"] == 5000
+    assert schema["properties"]["checks"]["maxItems"] == 100
+    assert definitions["word"]["maxLength"] == 40
+    assert definitions["numbers"]["maxItems"] == 1000
+    for name in ("found", "expected", "reason"):
+        assert finding[name]["maxLength"] == 1000
+    assert definitions["check"]["properties"]["why"]["maxLength"] == 1000
+
+
+@pytest.mark.parametrize(
+    ("where", "value"),
+    [
+        ("reason", "a" * 1001),
+        ("found", "a" * 1001),
+        ("expected", "a" * 1001),
+        ("check", "a" * 41),
+        ("rows", [1] * 1001),
+    ],
+)
+def test_the_types_hold_the_bounds_of_a_finding(where: str, value: object) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    body["findings"][1][where] = value
+
+    assert list(schema_validator().iter_errors(body))
+    with pytest.raises(ValidationError, match=where):
+        parse(body)
+
+
+@pytest.mark.parametrize(("where", "least"), [("findings", 5001), ("checks", 101)])
+def test_the_types_hold_the_bounds_of_the_lists(where: str, least: int) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    one = body[where][0]
+    body[where] = [
+        one | ({"id": f"c{n}"} if where == "checks" else {}) for n in range(least)
+    ]
+
+    with pytest.raises(ValidationError, match=where):
+        parse(body)
+
+
+@pytest.mark.parametrize("field", ["table", "rows", "columns", "missing_after"])
+def test_a_place_inside_a_table_needs_the_element(field: str) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    body["findings"][2][field] = [1] if field in ("rows", "columns") else 1
+
+    assert list(schema_validator().iter_errors(body))
+    with pytest.raises(ValidationError, match="element"):
+        parse(body)

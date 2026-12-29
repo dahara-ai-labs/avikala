@@ -27,11 +27,13 @@
     "findings": {
       "description": "Since 1.1.0. What checks say of places in the document as read, in reading order. A finding changes no element: a part that was not read is a failed element and is not said again here. Absent where there is none, which says something only beside `checks`.",
       "type": "array",
+      "maxItems": 5000,
       "items": { "$ref": "#/$defs/finding" }
     },
     "checks": {
       "description": "Since 1.1.0. The checks that ran, or were to, so that no finding can be told from nobody having looked. Absent where none is known to have run.",
       "type": "array",
+      "maxItems": 100,
       "items": { "$ref": "#/$defs/check" }
     }
   },
@@ -171,12 +173,14 @@
     "word": {
       "description": "The name of a check or of one of its rules. An open set: a consumer that does not know a name shows the finding's reason.",
       "type": "string",
-      "pattern": "^[a-z0-9_-]+$"
+      "pattern": "^[a-z0-9_-]+$",
+      "maxLength": 40
     },
     "numbers": {
       "description": "Rows or columns of a table's grid, after its spans are laid out, counted from 1.",
       "type": "array",
       "minItems": 1,
+      "maxItems": 1000,
       "items": { "type": "integer", "minimum": 1 }
     },
     "finding": {
@@ -188,8 +192,8 @@
         "check": { "$ref": "#/$defs/word" },
         "rule": { "description": "Which of the check's rules it is.", "$ref": "#/$defs/word" },
         "kind": {
-          "description": "A closed list. could_not_be_judged is a check's answer about one place it looked at and could not judge; it claims nothing about it.",
-          "enum": ["failed", "doubtful", "does_not_add_up", "could_not_be_judged"]
+          "description": "An open list, as element types are: a consumer that does not know a kind reads it as doubtful and shows the reason. could_not_be_judged is a check's answer about one place it looked at and could not judge; it claims nothing about it. A part that was not read is no finding: it is a failed element.",
+          "enum": ["doubtful", "does_not_add_up", "could_not_be_judged"]
         },
         "page": { "type": "integer", "minimum": 1 },
         "element": { "description": "The ID of the element on the page. Absent for a finding about the page.", "type": "string", "minLength": 1 },
@@ -201,13 +205,20 @@
           "type": "integer",
           "minimum": 0
         },
-        "found": { "description": "What was found, as it stands in the document.", "type": "string" },
-        "expected": { "description": "What was expected, as it would stand in the document.", "type": "string" },
+        "found": { "description": "What was found, as it stands in the document.", "type": "string", "maxLength": 1000 },
+        "expected": { "description": "What was expected, as it would stand in the document.", "type": "string", "maxLength": 1000 },
         "reason": {
           "description": "In words, for a person. It may be worded anew in any version, so nothing is told apart by it.",
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 1000
         }
+      },
+      "dependentRequired": {
+        "table": ["element"],
+        "rows": ["element"],
+        "columns": ["element"],
+        "missing_after": ["element"]
       }
     },
     "check": {
@@ -218,12 +229,12 @@
       "properties": {
         "id": { "description": "The `check` of its findings.", "$ref": "#/$defs/word" },
         "state": {
-          "description": "done: the check looked at all that it is for in this result, or named in a finding of the kind could_not_be_judged what it could not judge. could_not_run: it did not look at all of it, or does not list all it found, and why says so. A part that failed was not read: it is a failed element, and no check looks at it. For lost_column, done means that every table that was read was looked at or is named by such a finding, and a result without a table is done.",
-          "enum": ["done", "could_not_run"]
+          "description": "done: the check looked at everything in this result that it is for; a place it looked at and could not judge is named in a finding of the kind could_not_be_judged. incomplete: it ran, but did not look at all of it, or does not list all it found. could_not_run: it looked at nothing, and has no finding. A part that failed was not read: it is a failed element, and no check looks at it. For lost_column, done means that every table that was read was compared with its picture or is named by such a finding, and a result without a table is done.",
+          "enum": ["done", "incomplete", "could_not_run"]
         },
-        "why": { "description": "Why it could not run, or not to its end.", "type": "string", "minLength": 1 }
+        "why": { "description": "Why it is incomplete or could not run.", "type": "string", "minLength": 1, "maxLength": 1000 }
       },
-      "if": { "required": ["state"], "properties": { "state": { "const": "could_not_run" } } },
+      "if": { "required": ["state"], "properties": { "state": { "enum": ["incomplete", "could_not_run"] } } },
       "then": { "required": ["why"] },
       "else": { "properties": { "why": { "not": {} } } }
     }

@@ -1,15 +1,17 @@
 """The result of one job, as ``contracts/result.v1.schema.json`` describes it.
 
-The schema holds producers to one version's closed list of element types and
-fields. These types read as a consumer: an element type they do not know is
-``other``, and a field they do not know is ignored, so that a result from a newer
+The schema holds producers to one version's lists of element types and kinds of
+finding, and to its fields. These types read as a consumer: an element type they
+do not know is ``other``, such a kind is ``doubtful``, and a field they do not
+know is ignored, so that a result from a newer
 minor version still parses (``contracts/README.md``).
 
 Parsing also runs the semantic check, the rules JSON Schema cannot express:
 pages are numbered 1 to n in order, element IDs and reading-order positions are
 unique, every element is on a page of the document, ``x0 < x1`` and
 ``y0 < y1``, a finding is on a page of the document and names an element of that
-page, if it names one, and a check is listed once.
+page, if it names one, a check is listed once, and one that could not run has no
+finding.
 """
 
 from collections import Counter
@@ -181,7 +183,8 @@ class Element(_Model):
 
 
 class FindingKind(StrEnum):
-    FAILED = "failed"
+    """A part that was not read is no finding: its element says so."""
+
     DOUBTFUL = "doubtful"
     DOES_NOT_ADD_UP = "does_not_add_up"
     COULD_NOT_BE_JUDGED = "could_not_be_judged"
@@ -189,15 +192,31 @@ class FindingKind(StrEnum):
 
 class CheckState(StrEnum):
     DONE = "done"
+    INCOMPLETE = "incomplete"
     COULD_NOT_RUN = "could_not_run"
 
 
+# The bounds of the two lists and of every text of theirs, which the schema holds
+# too. To tighten one later is a new major version.
+MAX_FINDINGS = 5_000
+MAX_CHECKS = 100
+MAX_NAME = 40
+MAX_TEXT = 1_000
+MAX_NUMBERS = 1_000
+
 # A check's or a rule's name: an open word, so that a consumer shows the reason of
 # one it does not know.
-Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$")]
+Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$", max_length=MAX_NAME)]
+
+Words = Annotated[str, Field(min_length=1, max_length=MAX_TEXT)]
+"""What a check says in words."""
+
+Quoted = Annotated[str, Field(max_length=MAX_TEXT)]
+"""What stands, or would stand, in a document."""
 
 Numbers = Annotated[
-    tuple[Annotated[Integer, Field(ge=1)], ...], Field(strict=False, min_length=1)
+    tuple[Annotated[Integer, Field(ge=1)], ...],
+    Field(strict=False, min_length=1, max_length=MAX_NUMBERS),
 ]
 """Rows or columns of a table's grid, after spans are laid out, counted from 1."""
 
@@ -220,10 +239,26 @@ class Finding(_Model):
     missing_after: Integer | None = Field(default=None, ge=0, exclude_if=_is_none)
     """For a lost column, the column it stood after, 0 before the first; absent
     where that is not known."""
-    found: str | None = Field(default=None, exclude_if=_is_none)
-    expected: str | None = Field(default=None, exclude_if=_is_none)
-    reason: str = Field(min_length=1)
+    found: Quoted | None = Field(default=None, exclude_if=_is_none)
+    expected: Quoted | None = Field(default=None, exclude_if=_is_none)
+    reason: Words
     """In words. It may be worded anew, so nothing is told apart by it."""
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _read_an_unknown_kind_as_doubtful(cls, value: object) -> object:
+        if isinstance(value, str) and value not in FindingKind:
+            return FindingKind.DOUBTFUL
+        return value
+
+    @model_validator(mode="after")
+    def _a_place_in_a_table_is_in_an_element(self) -> Self:
+        inside = (self.table, self.rows, self.columns, self.missing_after)
+        if self.element is None and any(part is not None for part in inside):
+            raise ValueError(
+                "a table, rows, columns or missing_after need the element they are of"
+            )
+        return self
 
 
 class Check(_Model):
@@ -231,13 +266,14 @@ class Check(_Model):
 
     id: Word
     state: CheckState = Field(strict=False)
-    why: str | None = Field(default=None, min_length=1, exclude_if=_is_none)
-    """Why it ``could_not_run``; absent where it is ``done``."""
+    why: Words | None = Field(default=None, exclude_if=_is_none)
+    """Why it is ``incomplete`` or ``could_not_run``; absent where it is
+    ``done``."""
 
     @model_validator(mode="after")
     def _state_decides_why(self) -> Self:
-        if (self.why is None) == (self.state is CheckState.COULD_NOT_RUN):
-            raise ValueError("a check says why, only where it could not run")
+        if (self.why is None) != (self.state is CheckState.DONE):
+            raise ValueError("a check says why, only where it is not done")
         return self
 
 
@@ -256,10 +292,12 @@ class Result(_Model):
     elements: tuple[Element, ...] = Field(strict=False)
     # Absent where there is none, so that a result of 1.0.0 is written as it was.
     findings: tuple[Finding, ...] = Field(
-        default=(), strict=False, exclude_if=_is_empty
+        default=(), strict=False, max_length=MAX_FINDINGS, exclude_if=_is_empty
     )
     """What checks say of places in the document as read, in reading order."""
-    checks: tuple[Check, ...] = Field(default=(), strict=False, exclude_if=_is_empty)
+    checks: tuple[Check, ...] = Field(
+        default=(), strict=False, max_length=MAX_CHECKS, exclude_if=_is_empty
+    )
     """The checks that ran, or were to; without one, nobody is known to have
     looked."""
 
@@ -312,6 +350,12 @@ class Result(_Model):
         broken.extend(
             f"a check is listed once: {name!r}"
             for name in _repeated(check.id for check in self.checks)
+        )
+        found_by = {finding.check for finding in self.findings}
+        broken.extend(
+            f"a check that could not run has no finding: {check.id!r}"
+            for check in self.checks
+            if check.state is CheckState.COULD_NOT_RUN and check.id in found_by
         )
         for element in self.elements:
             name = f"element {element.id!r}"

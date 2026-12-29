@@ -41,8 +41,12 @@ One unit of parsed output: a typed piece of content with its page, bounding box 
 _Avoid_: chunk, segment, result item
 
 **Finding**:
-What a check says about one place in a result that a person should look at: which check, where, and why. It says that something failed, is doubtful, does not add up or could not be judged, never that the rest is correct.
+What a check says about one place in a result that a person should look at: which check, where, and why. In a result it says that something is doubtful, does not add up or could not be judged, never that the rest is correct. The app shows the parts that failed as findings too.
 _Avoid_: error, warning, issue, flag, alert
+
+**Check**:
+A rule or a set of rules that looks at what was read and says what a person should look at, without changing it. A result names each that ran, and whether it looked at all it is for.
+_Avoid_: validation, verification, test
 
 **Correction**:
 What a person puts in place of something that was read. It is kept apart from the result, with what was read before.

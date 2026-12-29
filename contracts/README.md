@@ -66,7 +66,7 @@ Since 1.1.0 a result may hold two more lists, beside the elements ([why](../docs
 A **finding** in `findings` is what a check says of one place:
 
 - `check` and `rule`, required: the check, and which of its rules. Open words of `a-z`, `0-9`, `_` and `-`. **A consumer that does not know a `check` or a `rule` shows the finding's `reason`.**
-- `kind`, required: `failed`, `doubtful`, `does_not_add_up` or `could_not_be_judged`. A closed list. The last claims nothing: the check looked at the place and could not judge it.
+- `kind`, required: `doubtful`, `does_not_add_up` or `could_not_be_judged`. An open list, as the element types are: **a consumer that does not know a kind reads it as `doubtful`** and shows the reason. The last claims nothing: the check looked at the place and could not judge it.
 - `page`, required: the page's number.
 - `element`: the ID of an element on that page; absent for a finding about the page.
 - `table`: which table of an element that holds several, from 1.
@@ -75,14 +75,19 @@ A **finding** in `findings` is what a check says of one place:
 - `found` and `expected`: as they stand, or would stand, in the document.
 - `reason`, required: in words. It may be worded anew at any time, so it is no part of a finding's identity.
 
-A part that was not read is a `failed` element, and is **not** said again in a finding. A finding changes no element, no status of a job and no exit code.
+`table`, `rows`, `columns` and `missing_after` are places inside an element, so a finding that has one has `element`.
 
-`checks` lists the checks that ran, or were to, each with its `id`, which is the `check` of its findings, and its `state`:
+A part that was not read is **no finding**: it is a `failed` element, which says so by its `status` and `error`, and a second place could only disagree. A finding changes no element, no status of a job and no exit code of a parse; `avikala check`, which checks a finished result, lists its doubts beside its own findings and counts them for its exit code.
 
-- `done`: the check looked at all that it is for in this result, or **named what it could not judge in a finding** of the kind `could_not_be_judged`.
-- `could_not_run`, with `why`: it did not look at all of it, or does not list all it found. A check that stops at a bound on its findings is one, and lists what it had; `why` is the only account of what was left out.
+`checks` lists the checks that ran, or were to, each with its `id`, which is the `check` of its findings, and its `state`, one of a closed list:
 
-A part that failed was not read: it is a `failed` element, and no check looks at it or says it again. **So no finding beside a check that is `done` means that it found nothing; a result with neither list says nothing either way.** No finding is ever proof that a part is right.
+- `done`: the check looked at everything in the result that it is for. A place it looked at and could not judge is **named in a finding** of the kind `could_not_be_judged`.
+- `incomplete`, with `why`: it ran, but did not look at all of it, or does not list all it found. A check that stops at a bound on its findings is one, and lists what it had; `why` is the only account of what was left out.
+- `could_not_run`, with `why`: it looked at nothing, and has no finding.
+
+A part that failed was not read: it is a `failed` element, and no check looks at it. **So no finding beside a check that is `done` means that it found nothing; a result with neither list says nothing either way.** No finding is ever proof that a part is right.
+
+**Bounds**, which the schema holds, and a producer cuts or counts rather than pass: at most 5,000 findings and 100 checks; `check`, `rule` and `id` at most 40 characters; `reason`, `why`, `found` and `expected` at most 1,000; `rows` and `columns` at most 1,000 numbers each. To tighten one later is a new major version.
 
 The one check there is now:
 
@@ -95,23 +100,23 @@ The one check there is now:
   | `small_table` | `could_not_be_judged` | It was read with fewer than three rows or two columns. |
   | `no_grid` | `could_not_be_judged` | It was not read as rows and columns. |
   | `no_picture` | `could_not_be_judged` | The part was not found as a table, such as a table of contents or the text of a page read as a picture. |
-  | `further_table` | `could_not_be_judged` | The element holds more than one table, and only the first was looked at. |
+  | `further_table` | `could_not_be_judged` | The element holds more than one table. Its picture shows them together, so none of them was compared with it. |
 
-  It `could_not_run` where nothing was read of a page, where each page is read whole (a single-stage recogniser), and past 1,000 findings.
+  It is `incomplete` where nothing was read of a page, and past 1,000 findings. It `could_not_run` where nothing at all was read, and where each page is read whole (a single-stage recogniser).
 
 ## Versioning
 
 `schema_version` is a semantic version, `MAJOR.MINOR.PATCH`. Each major version has its own file, `result.v<MAJOR>.schema.json`. Producers write the schema file's version as `MAJOR.MINOR.0`, and consumers accept any patch.
 
 - A patch changes only descriptions and documentation, never what a result may hold.
-- A **new element type** or a **new optional field** is a minor version. It is made in the same file, and the new version is added to the `schema_version` list there, so earlier results stay valid.
-- **Any other change to what a result may hold** is a new major version in a new file: removing or renaming something, requiring what was optional, changing what a value means, or adding a value to another closed list (`status`, `unit`, `text_format`). Old files stay.
+- A **new element type**, a **new kind of finding** or a **new optional field** is a minor version. It is made in the same file, and the new version is added to the `schema_version` list there, so earlier results stay valid.
+- **Any other change to what a result may hold** is a new major version in a new file: removing or renaming something, requiring what was optional, changing what a value means, or adding a value to a closed list (`status`, `unit`, `text_format`, the `state` of a check). Old files stay.
 
 Version 1.1.0 added `findings` and `checks`. A result of 1.0.0 is valid under this schema as it is.
 
-**Producers are strict.** The schema of a version closes the list of element types with an `enum` and sets `additionalProperties: false` on every object, so a producer cannot send what its version does not define.
+**Producers are strict.** The schema of a version closes the lists of element types and of kinds of finding with an `enum` and sets `additionalProperties: false` on every object, so a producer cannot send what its version does not define.
 
-**Consumers are lenient.** A consumer reads an element type it does not know as `other` and ignores a field it does not know, so that a newer minor version does not break it. The Python types do both, for any version 1. The schema file is the producer's rule: validating a newer result against an older copy of it rejects the new parts. **So a reader that validates against its own copy of the 1.0.0 schema refuses every 1.1.0 result**, with or without findings, for its `schema_version`: it takes the new schema, or it reads by the consumer's rule.
+**Consumers are lenient.** A consumer reads an element type it does not know as `other`, a kind of finding it does not know as `doubtful`, and ignores a field it does not know, so that a newer minor version does not break it. The Python types do both, for any version 1. The schema file is the producer's rule: validating a newer result against an older copy of it rejects the new parts. **So a reader that validates against its own copy of the 1.0.0 schema refuses every 1.1.0 result**, with or without findings, for its `schema_version`: it takes the new schema, or it reads by the consumer's rule.
 
 ### The HTTP interface
 

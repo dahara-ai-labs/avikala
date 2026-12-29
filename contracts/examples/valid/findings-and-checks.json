@@ -70,7 +70,7 @@
     },
     {
       "id": "made_up",
-      "state": "could_not_run",
+      "state": "incomplete",
       "why": "It is made up, to show a check that did not reach its end."
     }
   ]
