@@ -571,3 +571,44 @@ def test_what_a_person_answered_of_a_finding_is_said_and_not_dropped(
         "reading.\n" in markdown
     )
     assert any("Left as read by you" in row for row in workbook["Findings"].rows())
+
+
+def test_text_of_a_result_is_only_text_and_its_reordering_marks_are_shown(
+    tmp_path: Path,
+) -> None:
+    document, result = _with_findings(tmp_path)
+    made = json.loads(result.read_bytes())
+    said = "=1+2 <b>bold</b> [x](y) \u202egnp.exe\x1b[31m"
+    made["findings"][1]["reason"] = said
+    made["findings"][1]["found"] = "\u202eabc"
+    made["checks"][1]["why"] = said
+    result.write_bytes(json.dumps(made).encode())
+    with running(opened=(document, result)) as app:
+        opened_document(app)
+        lost = _finding_of(app, "lost_column")
+        put(app, corrected(app, looked_at(lost)))
+        files_ = {kind: download(app, "opened", kind) for kind in _KINDS}
+
+    markdown = files_["markdown"].body.decode()
+    assert "\u202e" not in markdown
+    assert "\x1b" not in markdown
+    assert "[RLO\\]gnp.exe[U+001B\\]" in markdown
+    assert markdown.count("<b>") == markdown.count("\\<b>")
+    workbook = files_["xlsx"].body
+    assert formulas(workbook) == []
+    assert external_targets(workbook) == []
+    cells = [
+        str(cell)
+        for sheet in read_xlsx(workbook).values()
+        for row in sheet.rows()
+        for cell in row
+    ]
+    assert any("[RLO]gnp.exe[U+001B]" in cell for cell in cells)
+    assert not any("\u202e" in cell or "\x1b" in cell for cell in cells)
+    with zipfile.ZipFile(io.BytesIO(files_["csv"].body)) as held:
+        for name in held.namelist():
+            text = held.read(name).decode("utf-8-sig")
+            assert "\u202e" not in text, name
+            assert not any(line.startswith("=") for line in text.splitlines()), name
+    # The result itself is as it was read.
+    assert files_["json"].body == result.read_bytes()

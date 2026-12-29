@@ -20,6 +20,7 @@ of its own (C305).
 import hashlib
 import io
 import json
+import unicodedata
 import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -276,6 +277,30 @@ def _pages_said(numbers: Iterable[int]) -> str:
     return f"pages {', '.join(named[:-1])} and {named[-1]}"
 
 
+# The characters that reorder the text around them, by the names that the screen
+# shows them under (C310).
+_REORDERING = dict(
+    zip(
+        "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+        ("LRE", "RLE", "PDF", "LRO", "RLO", "LRI", "RLI", "FSI", "PDI"),
+        strict=True,
+    )
+)
+
+
+def _shown(text: str) -> str:
+    """``text`` with the characters that would be acted on written out, so that a
+    file shows them: those that reorder text, and control characters."""
+    return "".join(
+        f"[{_REORDERING[one]}]"
+        if one in _REORDERING
+        else f"[U+{ord(one):04X}]"
+        if unicodedata.category(one) == "Cc" and one not in "\t\n"
+        else one
+        for one in text
+    )
+
+
 def _count(number: int, one: str, more: str) -> str:
     return f"{number:,} {one if number == 1 else more}"
 
@@ -507,10 +532,11 @@ def offer(taken: Taken) -> Offer:
 
 
 def _notes(taken: Taken, *, as_read: bool) -> list[str]:
-    return [
+    said = [
         f"From {taken.asked.name}, read by Avikala.",
         *(line.text for line in lines(taken, as_read=as_read)),
     ]
+    return [_shown(one) for one in said]
 
 
 # --- Markdown ---
@@ -582,7 +608,9 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
     head += [
         "> "
         + _paragraph(
-            f"{_ANSWERED[one.state]}, page {one.finding.page}: {one.finding.reason}"
+            _shown(
+                f"{_ANSWERED[one.state]}, page {one.finding.page}: {one.finding.reason}"
+            )
         )
         for one in done[:_ANSWERS_WRITTEN]
     ]
@@ -889,9 +917,9 @@ def _sheet_findings(
                 columns=tuple(finding.columns or ()),
                 # As the workbook calls it, which counts what it judged of.
                 check="table" if finding.check == "tables" else finding.check,
-                reason=finding.reason,
-                found=finding.found or "",
-                expected=finding.expected or "",
+                reason=_shown(finding.reason),
+                found=_shown(finding.found or ""),
+                expected=_shown(finding.expected or ""),
                 status=status,
             )
         )
@@ -903,7 +931,7 @@ def _sheet_findings(
             element_id=place.element or "",
             block=place.block if (place.element, place.block) in grids else None,
             check=check.id,
-            reason=place.reason,
+            reason=_shown(place.reason),
         )
         for check in taken.asked.checks
         for place in check.unjudged or []
@@ -917,7 +945,11 @@ _STATES = {"done": "Done", "incomplete": "In part", "could_not_run": "Could not 
 def _checks_sheet(taken: Taken) -> ExtraSheet:
     """What was checked of the document as it was read, and how far."""
     rows = [
-        (check.name, _STATES[check.state], check.why or _gathered(check))
+        (
+            _shown(check.name),
+            _STATES[check.state],
+            _shown(check.why or _gathered(check)),
+        )
         for check in taken.asked.checks
     ]
     return ExtraSheet("Checks", [("Check", "State", "Why"), *rows])
