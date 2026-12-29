@@ -452,8 +452,38 @@ def _stop(process: "subprocess.Popen[bytes]") -> None:
         # The supervisor may have ended already.
         with suppress(BrokenPipeError):
             process.stdin.close()
+    if sys.is_finalizing():
+        _wait_at_shutdown(process)
+        return
     try:
         process.wait(timeout=_STOP_SECONDS)
     except subprocess.TimeoutExpired:
         _kill_group(process.pid)
-        process.wait()
+        # Gone at once, unless the system cannot end it, and then no wait would.
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=_STOP_SECONDS)
+
+
+def _wait_at_shutdown(process: "subprocess.Popen[bytes]") -> None:
+    """The rest of ``_stop`` while the interpreter shuts down, as when a generator
+    that was left inside ``running`` is finalised. The thread of
+    ``_end_group_after`` is frozen by then, and may hold the lock that
+    ``process.wait`` needs, so the system is asked."""
+    if process.returncode is not None:  # That thread saw it end, and did the rest.
+        return
+    deadline = time.monotonic() + _STOP_SECONDS
+    try:
+        while os.waitpid(process.pid, os.WNOHANG) == (0, 0):
+            if time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+    except ChildProcessError:  # That thread's wait has taken its end.
+        try:
+            # If its number still names a process, the group is not ours to end:
+            # this is a fork of the process that started it, or the number is
+            # another's now.
+            os.getpgid(process.pid)
+        except ProcessLookupError:
+            _kill_group(process.pid)
+        return
+    _kill_group(process.pid)
