@@ -391,8 +391,9 @@ def _unseen(rule: str, element_id: str = "t1", **more: Any) -> dict[str, Any]:
     return _lost(**said, reason=f"Not looked at: {rule}.", **more)
 
 
-_RULES = ["small_table", "little_writing", "grainy", "no_grid", "further_table"]
-_NAMED = ["sideways", "no_picture", "a_rule_not_known"]
+_RULES = ["small_table", "little_writing", "no_grid", "further_table"]
+# A grainy scan can hide a large table.
+_NAMED = ["sideways", "grainy", "no_picture", "a_rule_not_known"]
 
 
 @pytest.mark.parametrize("state", ["done", "incomplete"])

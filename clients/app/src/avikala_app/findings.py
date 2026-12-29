@@ -163,6 +163,9 @@ class Answer:
     findings: Sequence[Found] = ()
     could_not_run: str | None = None
     """Why the check did not look at all it should have, in words."""
+    partly: bool = False
+    """It looked at some of what it should have: ``could_not_run`` says at what
+    not."""
 
 
 @dataclass(frozen=True)
@@ -470,10 +473,9 @@ def _with_result(
 # ``checks`` instead, only this goes.
 _GATHERED = "lost_column"
 # The rules whose places are only counted until they are asked for. A table that
-# lies on its side or has no picture, and a rule that is not known, are named.
-_COUNTED = frozenset(
-    {"small_table", "little_writing", "grainy", "no_grid", "further_table"}
-)
+# lies on its side, is too grainy or has no picture, and a rule that is not known,
+# are named: a large table can be among them.
+_COUNTED = frozenset({"small_table", "little_writing", "no_grid", "further_table"})
 
 
 def _tables_of(page: Page) -> dict[str, int]:
@@ -815,7 +817,7 @@ def table_shapes_and_totals(subject: Subject) -> Answer:
         *_pages_not_looked_at(subject),
         *_tables_not_looked_at(unread, len(with_rows), read),
     ]
-    return Answer(found, " ".join(not_looked_at) or None)
+    return Answer(found, " ".join(not_looked_at) or None, partly=read > 0)
 
 
 def checks() -> Checks:
@@ -951,7 +953,10 @@ def _answered(check: Check, subject: Subject) -> Answer:
             f"It gave more than {MAX_FINDINGS:,} findings, and only the first "
             f"{MAX_FINDINGS:,} are listed."
         )
-    return Answer(findings, " ".join(one for one in why if one) or None)
+    # Findings that are not listed leave a check that ran in part, as one that
+    # says so itself.
+    partly = answer.partly or answer.could_not_run is None
+    return Answer(findings, " ".join(one for one in why if one) or None, partly=partly)
 
 
 def _reference(check: Check) -> dict[str, object]:
@@ -1019,10 +1024,11 @@ class Checker:
                 for found in answer.findings
                 if _at_the_same(check.id, found) not in given
             )
+            short: CheckState = "incomplete" if answer.partly else "could_not_run"
             states[check.id] = CheckShape(
                 id=check.id,
                 name=check.name,
-                state="could_not_run" if answer.could_not_run else "done",
+                state=short if answer.could_not_run else "done",
                 why=answer.could_not_run,
             )
         at_of = {identifier: at for at, identifier in enumerate(states)}
@@ -1091,6 +1097,7 @@ class Checker:
         return Answer(
             [_FOUND.validate_python(one) for one in said.data["findings"]],
             said.data["could_not_run"],
+            partly=said.data["partly"],
         )
 
     def _not_run(self, check: Check, happened: str, why: str) -> Answer:
@@ -1137,6 +1144,7 @@ def _handle(request: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     return {
         "findings": [asdict(found) for found in answer.findings],
         "could_not_run": answer.could_not_run,
+        "partly": answer.partly,
     }, b""
 
 
