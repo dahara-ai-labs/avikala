@@ -839,3 +839,38 @@ def test_a_credential_in_a_path_is_not_returned_when_the_path_is_shown_escaped(
     # Windows says why it takes no file by such a name; POSIX, that none is there.
     assert error(result).startswith(r"'[redacted]\n.pdf'")
     assert "canary" not in error(result)
+
+
+class _RefusingProxy(httpx.AsyncHTTPTransport):
+    """Fails each request of ``method`` as a proxy that refuses the credentials
+    does, before anything is sent."""
+
+    def __init__(self, method: str) -> None:
+        super().__init__(trust_env=False)
+        self.method = method
+        self.refused = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.method == self.method:
+            self.refused += 1
+            raise httpx.ProxyError("407 Proxy Authentication Required")
+        return await super().handle_async_request(request)
+
+
+@pytest.mark.parametrize(
+    ("method", "says"),
+    [("POST", "No job was made."), ("GET", "was made.")],
+    ids=["a submission", "a read"],
+)
+def test_a_proxy_that_refuses_the_credentials_ends_the_call(
+    workspace: Path, gateway: Perimeter, method: str, says: str
+) -> None:
+    transport = _RefusingProxy(method)
+
+    [result] = parse(workspace, gateway, transport=transport).results
+
+    assert result.is_error
+    [said] = texts(result)
+    assert "refused the credentials (407)" in said
+    assert said.endswith(says)
+    assert transport.refused == 1

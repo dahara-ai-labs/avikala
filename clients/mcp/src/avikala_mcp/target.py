@@ -76,8 +76,14 @@ class JobOverError(TargetError):
     document again."""
 
 
-# Nothing was sent: no connection was made.
-_NOT_CONNECTED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Nothing was sent: no connection was made. A `ProxyError` is raised only while
+# the way through a proxy is being made, before the request is written.
+_NOT_CONNECTED = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+)
 # A read answered so may succeed later.
 _PASSING = (429, 502, 503, 504)
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -114,6 +120,16 @@ def _refuse_certificate(error: BaseException) -> None:
                 "certificate authority, set AVIKALA_MCP_CA_FILE."
             ) from None
         cause = cause.__cause__ or cause.__context__
+
+
+def _refuse_proxy_credentials(error: BaseException, of_the_job: str) -> None:
+    """Give up at once on a proxy that refuses the credentials: a later attempt
+    sends the same ones. ``of_the_job`` says whether one was made."""
+    if isinstance(error, httpx.ProxyError) and str(error).startswith("407"):
+        raise TargetError(
+            "The proxy that the environment names refused the credentials (407). "
+            f"Check HTTPS_PROXY and ALL_PROXY. {of_the_job}"
+        ) from None
 
 
 def _json_object(response: httpx.Response) -> dict[str, object]:
@@ -236,6 +252,7 @@ class Call:
                     )
             except _NOT_CONNECTED as error:
                 _refuse_certificate(error)
+                _refuse_proxy_credentials(error, "No job was made.")
                 problem, asked = "the target could not be reached", None
             except Exception as error:
                 # Whatever fails once sending may have begun, also what HTTPX
@@ -360,6 +377,7 @@ class Call:
                 problem = "a read of it had no answer"
             except httpx.TransportError as error:
                 _refuse_certificate(error)
+                _refuse_proxy_credentials(error, f"Job {job_id} was made.")
                 problem = "the target could not be reached"
             except Exception as error:
                 _note_where_raised(error)
