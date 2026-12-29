@@ -76,10 +76,17 @@ _TILTS = tuple(step / 8 for step in range(-8, 9))
 _DARK = 140
 
 # The words of the headings have to be at least this much like those of the
-# first row of the answer, and each cell's at least this much. A first line of
-# the answer's table this much like the first line under the headings is that
-# line again.
-_ROW_ALIKE, _CELL_ALIKE, _SAME_LINE = 0.8, 0.6, 0.9
+# first row of the answer, and each cell's at least this much, but for one that
+# was read badly in a row of this many or more. A cell this much like the heading
+# of another column, and not its own, is that heading; and a first line of the
+# answer's table this much like the first line under the headings is that line
+# again.
+_ROW_ALIKE, _CELL_ALIKE, _SAME_LINE, _SAME_HEADING = 0.8, 0.6, 0.9, 0.9
+_LEAST_FOR_A_BAD_ONE = 3
+
+# A column holds figures where this share of its filled cells, and this many of
+# them at the least, hold a digit.
+_OF_FIGURES, _LEAST_FIGURES = 0.9, 5
 
 
 class NotJoined(StrEnum):
@@ -330,16 +337,56 @@ def _alike(one: str, other: str) -> float:
     return difflib.SequenceMatcher(None, one, other, autojunk=False).ratio()
 
 
-def _is_headings(texts: Sequence[str], headings: Headings) -> bool:
+def _may_be_a_value(word: str, column: Sequence[str]) -> bool:
+    """Whether ``word`` may be a value of the column of the cells ``column``:
+    all but one with a digit cannot be one of a column of figures."""
+    filled = [cell for cell in column if cell.strip()]
+    figures = sum(any(c.isdigit() for c in cell) for cell in filled)
+    return (
+        any(c.isdigit() for c in word)
+        or figures < _LEAST_FIGURES
+        or figures < _OF_FIGURES * len(filled)
+    )
+
+
+def _is_headings(
+    texts: Sequence[str], headings: Headings, lines: Sequence[Sequence[str]]
+) -> bool:
+    """Whether ``texts``, the cells of a first row, are ``headings`` read again:
+    none of them another column's, and at most one of them badly. ``lines`` are
+    the cells of the rows below."""
     if any(map(_is_figure, texts)):  # A line of the table was taken into it.
         return False
     read = [_words(t) for t in texts]
     if _alike("".join(read), "".join(headings.cells)) < _ROW_ALIKE:
         return False
-    return all(
-        _alike(one, other) >= _CELL_ALIKE if one and other else one == other
-        for one, other in zip(read, headings.cells, strict=True)
-    )
+    badly = 0
+    for one, own, column in zip(
+        read, headings.cells, zip(*lines, strict=True), strict=True
+    ):
+        if not (one and own):
+            if one != own:
+                return False
+            continue
+        like = _alike(one, own)
+        # Changed places would put amounts under the wrong heading. A heading
+        # read as another's word for word is that one however alike they are.
+        if (one != own and one in headings.cells) or (
+            like < _SAME_HEADING
+            and any(_alike(one, other) >= _SAME_HEADING for other in headings.cells)
+        ):
+            return False
+        if like < _CELL_ALIKE:
+            # A digit that the heading has not, or nothing under it: what was
+            # read may be of the first line of the table, drawn up into the row
+            # that is dropped.
+            if any(c.isdigit() and c not in own for c in one):
+                return False
+            # Nothing under it: it may be the value that stood there, drawn up.
+            if not column[0].strip() and _may_be_a_value(one, column):
+                return False
+            badly += 1
+    return badly == 0 or (badly == 1 and len(read) >= _LEAST_FOR_A_BAD_ONE)
 
 
 def without_headings(
@@ -358,11 +405,14 @@ def without_headings(
     ):
         return None
     texts = _first_row(table)
-    if texts is None or not _is_headings(texts, headings):
+    lines = [
+        ["" if cell is None else cell.text for cell in row] for row in table.grid()[1:]
+    ]
+    if texts is None or not _is_headings(texts, headings, lines):
         return None
     # A line of the page under the headings, set above with them, would come
     # twice in the document.
-    then = "".join(cell.text for cell in table.grid()[1] if cell is not None)
+    then = "".join(lines[0])
     if headings.under and _alike(_words(then), headings.under) >= _SAME_LINE:
         return None
     rest = _EMPTY_HEAD.sub("", _FIRST_ROW.sub("", text, count=1))

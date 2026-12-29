@@ -2591,32 +2591,51 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /**
    * Scroll the panel, no further than needed, so that the changed line is in its
-   * picture and in sight, and with it the way on where there is one. Where the
-   * window has no room for both, the way on is kept.
+   * picture and in sight above what stays at the panel's foot. Where there is not
+   * room for the line in both pictures of it, they get lower and keep it.
    */
   function placePanel() {
     const panel = /** @type {HTMLElement | null} */ (container.querySelector(".dock"));
     if (!panel || view !== "side") return;
-    const from = panel.getBoundingClientRect().top + panel.clientTop - panel.scrollTop;
-    const within = (/** @type {Element} */ node) => {
-      const box = node.getBoundingClientRect();
-      return { top: box.top - from, bottom: box.bottom - from };
-    };
+    const halves = /** @type {HTMLElement[]} */ (
+      [...panel.querySelectorAll(".peek .half")].filter(
+        (one) => one.getBoundingClientRect().height,
+      )
+    );
+    const way = panel.querySelector(".way")?.getBoundingClientRect().height ?? 0;
+    // Whatever else is gone to stays clear of the foot too.
+    panel.style.setProperty("scroll-padding-bottom", `${way}px`);
+    const room = panel.clientHeight - way;
     // Of each picture the line of the row, or, where no row is named, its top.
-    let top = Infinity;
-    let bottom = -Infinity;
-    for (const holder of panel.querySelectorAll(".peek .half")) {
-      const crop = holder.firstElementChild;
-      if (!crop || !holder.getBoundingClientRect().height) continue;
-      const line = pictureLines.get(holder);
-      const at = line ? within(crop).top + line.top : within(holder).top;
-      top = Math.min(top, at);
-      bottom = Math.max(bottom, at + (line?.height ?? 0));
+    const lines = () => {
+      const from =
+        panel.getBoundingClientRect().top + panel.clientTop - panel.scrollTop;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const holder of halves) {
+        const crop = holder.firstElementChild;
+        if (!crop) continue;
+        const line = pictureLines.get(holder);
+        const at = line
+          ? crop.getBoundingClientRect().top + line.top
+          : holder.getBoundingClientRect().top;
+        top = Math.min(top, at - from);
+        bottom = Math.max(bottom, at - from + (line?.height ?? 0));
+      }
+      return { top, bottom };
+    };
+    let { top, bottom } = lines();
+    if (bottom - top > room) {
+      for (const holder of halves) {
+        const line = pictureLines.get(holder);
+        if (!line) continue;
+        holder.style.setProperty("height", `${Math.ceil(line.height)}px`);
+        holder.scrollTop = line.top;
+      }
+      ({ top, bottom } = lines());
     }
-    const way = panel.querySelector(".next");
-    if (way) bottom = Math.max(bottom, within(way).bottom);
     if (bottom !== -Infinity) {
-      const lowest = bottom - panel.clientHeight;
+      const lowest = bottom - room;
       // Some space at both ends, as far as there is room for it.
       const space = Math.max(0, Math.min(8, (top - lowest) / 2));
       const least = Math.ceil(lowest + space);

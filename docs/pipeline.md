@@ -91,7 +91,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
 - **Short parts** of fewer than 20 letters are not judged.
 - **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
-- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked.
+- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
 - **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show them, so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
 - **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali, Odia or Devanagari letters, is marked.
@@ -556,7 +556,7 @@ A page is read by first finding its regions.
 
 - **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. **They wait no longer than that:** a page's notes always come before the next page's, so a sentence that runs over a whole page is cut after it. The Markdown of one page (`page_markdown`) has that page's notes at its end.
 - **They are not Markdown footnotes** (`[^1]`): the mark in the body and the note are not matched.
-- Recognised text is never a marker, as it is [never a figure's line](#figures-in-the-markdown).
+- Recognised text is never a marker: text of the page that imitates one gets a space after its bracket, as with [a figure's line](#figures-in-the-markdown), so that no page can forge it.
 
 ## Saving the pictures
 

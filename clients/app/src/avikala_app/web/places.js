@@ -6,7 +6,7 @@ import { nothing } from "./vendor/lit-html/lit-html.js";
 
 /**
  * @typedef {"views" | "remote" | "found" | "search" | "downloads" | "keys"
- *   | "overview" | "progress" | "actions"} Place
+ *   | "overview" | "progress" | "actions" | "way"} Place
  *
  * - `views`, the switch between the two views (14.7)
  * - `remote`, that pictures go to an engine elsewhere (14.5)
