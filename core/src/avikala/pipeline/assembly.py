@@ -144,7 +144,7 @@ def assembled(
                 )
             )
     findings, checks = check(elements) if check else ((), ())
-    written = write_markdown(elements, findings=findings)
+    written = write_markdown(elements, findings=findings, checks=checks)
     result = Result(
         schema_version=SCHEMA_VERSION,
         pages=tuple(

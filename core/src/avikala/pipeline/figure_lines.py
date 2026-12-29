@@ -7,9 +7,10 @@ Where lettering was read in it, a line before the lettering says so and a line
 after it ends it. A picture of a page's header or footer has a line too, but its
 lettering stays out of the Markdown, as all of the furniture's words do.
 
-Print that was not read, and a table that may have lost a column, have lines of
-the same form. A footnote and side text have a marker of that form before what was
-read of them.
+Print that was not read, a table that may have lost a column, and a part that
+came back in another script than the named language's, have lines of the same
+form. A footnote and side text have a marker of that form before what was read
+of them.
 
 Every word of the lines is here, and the pattern that finds them is made of the
 same words. A line holds nothing of the document: its kind is the layout label's,
@@ -22,7 +23,7 @@ import unicodedata
 from itertools import pairwise
 
 from avikala.pipeline._table_html import MAX_REFERENCE_DIGITS
-from avikala.result import Element
+from avikala.result import Element, ElementType
 
 NOT_READ = "content not read"
 LETTERING_FOLLOWS = "content not read, the text that follows is its lettering"
@@ -70,6 +71,15 @@ SIDE_TEXT = "Side text"
 _NOTE_KINDS = f"{FOOTNOTE}|{SIDE_TEXT}"
 NOTE_NOT_READ = "not read"
 
+# A part that came back in another script than the named language's (#265) has a
+# line as print or as a table does, which recognised text cannot write already.
+# The line about the whole document is of its own form.
+LANGUAGE_CHECK = "language_script"
+OTHER_SCRIPT = "other_script"
+LATIN_ONLY = "latin_only"
+SCRIPT_STATE = "in another script, may be misread"
+LATIN_LINE = "[Text of the whole document: in Latin letters, may be misread]"
+
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
 _OTHER_KIND = "Figure"
@@ -110,11 +120,23 @@ TABLE_LINE = rf"^\[{_TABLE_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): {_COLUMN_STA
 
 NOTE_MARKER = (
     rf"^\[({_NOTE_KINDS}) (p[0-9]+-[0-9]+) on page ([0-9]+)"
-    rf"(?:: ({NOTE_NOT_READ}))?\](?: |$)"
+    rf"(?:: ({NOTE_NOT_READ}|{SCRIPT_STATE}))?\](?: |$)"
 )
 """What finds the markers of footnotes and side text, with ``re.MULTILINE``: the
-kind, the element's ID, the page and, of one that was not read, what says so.
-What follows a marker was read of the page."""
+kind, the element's ID, the page and, of one that was not read or came back in
+another script, what says so. What follows a marker was read of the page."""
+
+SCRIPT_LINE = (
+    rf"^\[(?:{_TABLE_KIND}|{_PRINT_KIND}) (p[0-9]+-[0-9]+) on page ([0-9]+):"
+    rf" {SCRIPT_STATE}\]$"
+)
+"""What finds the lines that say a part came back in another script, with
+``re.MULTILINE``: the element's ID and page."""
+
+# The line about the whole document, looked for only where a language was named,
+# as only there can it be written.
+_OPENING_OF_DOCUMENT = re.compile(rf"\[(?={re.escape(LATIN_LINE[1:])})")
+
 
 # How a line or a marker opens, as a reader would see it.
 _OPENING = re.compile(
@@ -190,14 +212,21 @@ def column_line(table: Element) -> str:
     return f"[{_TABLE_KIND} {table.id} on page {table.page}: {_COLUMN_STATE}]"
 
 
-def defused(markdown: str) -> tuple[str, int]:
+def script_line(element: Element) -> str:
+    """The line that says ``element`` came back in another script."""
+    kind = _TABLE_KIND if element.type is ElementType.TABLE else _PRINT_KIND
+    return f"[{kind} {element.id} on page {element.page}: {SCRIPT_STATE}]"
+
+
+def defused(markdown: str, *, language_named: bool = False) -> tuple[str, int]:
     """``markdown`` of recognised text with a space after the bracket of anything
     that would be read as a figure line, and how many got one.
 
     It is judged by what comes out: what a renderer, or a conversion to plain
     text, shows of it, with tags and comments shown, as in code, and with them
     gone. What the pattern finds in the source is among the first. The space goes
-    into the source.
+    into the source. ``language_named`` is whether the line about a whole
+    document, which only a parse with a language can write, counts as one.
     """
     if not _MAY_HOLD_ONE.search(markdown):
         return markdown, 0
@@ -206,6 +235,9 @@ def defused(markdown: str) -> tuple[str, int]:
     for pieces in readings:
         shown, ends = _as_read(markdown, pieces)
         found_at.update(ends[found.start()] for found in _OPENING.finditer(shown))
+        if language_named:
+            found = _OPENING_OF_DOCUMENT.finditer(shown)
+            found_at.update(ends[each.start()] for each in found)
     places = sorted(found_at)
     if not places:
         return markdown, 0

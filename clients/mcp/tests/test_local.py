@@ -395,6 +395,96 @@ def test_the_tools_description_says_what_leaves_the_computer(workspace: Path) ->
     serve(workspace, Readers(), described)
 
 
+# --- The language of the document (#265) ---
+
+
+def with_language(
+    workspace: Path, readers: Readers, language: str, **changed: str
+) -> CallToolResult:
+    env = local_environment(str(workspace), **changed)
+    arguments = {**ARGUMENTS, "language": language}
+    [answer] = call(env, arguments, open_reader=readers).results
+    return answer
+
+
+@pytest.mark.parametrize("named", ["tamil", "தமிழ்", "ta"])
+def test_the_reader_is_told_the_language_of_the_document(
+    workspace: Path, named: str
+) -> None:
+    readers = Readers()
+
+    answer = with_language(workspace, readers, named)
+
+    assert not answer.is_error
+    assert readers.languages == ["Tamil"]
+    assert texts(answer)[0] == "Status: succeeded\nPages: 1\nElements: 1"
+
+
+def test_with_no_language_the_reader_is_told_none(workspace: Path) -> None:
+    readers = Readers()
+
+    parsed(workspace, readers)
+
+    assert readers.languages == [None]
+
+
+def test_a_language_that_is_not_usable_yet_is_said_in_the_summary(
+    workspace: Path,
+) -> None:
+    answer = with_language(workspace, Readers(), "gujarati")
+
+    assert texts(answer)[0].splitlines()[-1] == (
+        "Note: documents in Gujarati are not usable yet with the default "
+        "recogniser: the text can be wrong, and not all of that is marked "
+        "(docs/pipeline.md, Languages)"
+    )
+
+
+def test_a_language_that_is_not_known_is_refused_and_no_reader_is_opened(
+    workspace: Path,
+) -> None:
+    readers = Readers()
+
+    answer = with_language(workspace, readers, "zebra-7f3a9c")
+
+    assert answer.is_error
+    [text] = texts(answer)
+    assert text.startswith("language: not a language that can be named.")
+    assert "Gujarati" in text
+    assert "zebra" not in text
+    assert readers.started == 0
+
+
+def test_without_the_reader_a_named_language_gets_the_install_command(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a_mac_with_an_apple_chip(monkeypatch)
+    monkeypatch.setitem(sys.modules, "avikala", None)
+
+    answer = with_language(workspace, open_reader, "gujarati")  # type: ignore[arg-type]
+
+    assert answer.is_error
+    assert "avikala setup" in texts(answer)[0]
+
+
+def test_only_the_local_mode_takes_a_language(workspace: Path) -> None:
+    async def takes(client: Client) -> None:
+        [tool] = (await client.list_tools()).tools
+        assert "language" in tool.input_schema["properties"]
+        assert tool.input_schema["required"] == ["file_path"]
+        assert "language" in " ".join((tool.description or "").split())
+
+    async def does_not(client: Client) -> None:
+        [tool] = (await client.list_tools()).tools
+        assert set(tool.input_schema["properties"]) == {
+            "file_path",
+            "include_elements",
+        }
+
+    serve(workspace, Readers(), takes)
+    serve(workspace, Readers(), does_not, URL="http://127.0.0.1:9", AUTH="none")
+
+
 # --- The text of the document ---
 
 

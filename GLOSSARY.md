@@ -48,6 +48,22 @@ _Avoid_: error, warning, issue, flag, alert
 A rule or a set of rules that looks at what was read and says what a person should look at, without changing it. A result names each that ran, and whether it looked at all it is for.
 _Avoid_: validation, verification, test
 
+**Note**:
+A footnote or side text. It is not of the page's body; the Markdown writes it after the body of its page, behind a **marker** that says what it is.
+_Avoid_: annotation, comment
+
+**Marker**:
+The words in square brackets that the Markdown puts before a **note**. They are not words of the document.
+_Avoid_: mark (a **mark** is a part that was not read), tag, label
+
+**Table that goes on**:
+A table that continues on a later page with no headings there. It is read with the headings of the page where they stand, its **carried headings**.
+_Avoid_: continued table, spanning table
+
+**Named language**:
+The language a person says a document is in. It changes nothing of the reading; a part that comes back in another script is then a **finding**.
+_Avoid_: detected language
+
 **Correction**:
 What a person puts in place of something that was read. It is kept apart from the result, with what was read before.
 _Avoid_: edit, fix, override, annotation
@@ -103,6 +119,10 @@ _Avoid_: end-to-end, page-level
 **Recogniser**:
 A model that performs recognition.
 _Avoid_: VLM, SLM, the model, OCR model
+
+**Named language**:
+The language a person says a **document** is in. A part that comes back mostly in another script is then marked. It chooses no **recogniser**, and is never guessed from the page.
+_Avoid_: document language (which could be a detected one), locale
 
 **Recogniser profile**:
 What depends on which recogniser is used: its prompts, sampling fields, crop geometry, image encoding, table format and token limit. Nothing tuned for one recogniser is applied to another.

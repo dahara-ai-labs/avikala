@@ -93,6 +93,8 @@ from avikala.pipeline.figure_lines import (
     TOO_LITTLE_READ,
 )
 from avikala.pipeline.ink import PageInk
+from avikala.pipeline.language_check import check_language
+from avikala.pipeline.languages import Language, language_of
 from avikala.pipeline.layout import (
     LABEL_TABLE,
     Box,
@@ -353,6 +355,9 @@ class _Tally:
     """What a parse has done so far, for its report."""
 
     started: float = field(default_factory=time.perf_counter)
+    language: Language | None = None
+    """That the caller named, of the document."""
+
     seconds: dict[str, float] = field(default_factory=dict[str, float])
     pages: int = 0
     regions: int = 0
@@ -545,7 +550,11 @@ class Pipeline:
         await self.aclose()
 
     async def parse(
-        self, data: bytes, *, observer: Observer | None = None
+        self,
+        data: bytes,
+        *,
+        observer: Observer | None = None,
+        language: str | None = None,
     ) -> ParseOutcome:
         """The result of the document in ``data``, the outcome and a report.
 
@@ -559,9 +568,15 @@ class Pipeline:
         nothing of the parse. Whatever it raises ends the parse, and comes out of
         it as it was raised.
 
+        ``language`` names the language of the document, as
+        ``languages.language_of`` takes it: a part of 20 letters or more that
+        comes back mostly in another script is then said to be doubtful
+        (``language_check``, which says what passes). Nothing else changes. A
+        name that is not known raises ``ValueError``.
+
         Cancelling it cancels its requests.
         """
-        tally = _Tally()
+        tally = _Tally(language=None if language is None else language_of(language))
         teller = Teller(observer, self._config.layout.label_mappings)
         try:
             pages = await self._read_watched(data, tally, teller)
@@ -608,10 +623,24 @@ class Pipeline:
         self, elements: Sequence[Element], tally: _Tally
     ) -> tuple[tuple[Finding, ...], tuple[Check, ...]]:
         """What the checks of a parse say of ``elements``."""
+        findings: tuple[Finding, ...] = ()
         if self._layout is None:
-            return (), (NO_PICTURES,)
-        findings, check = check_columns(elements, tally.pictures)
-        return findings, (check,)
+            checks = (NO_PICTURES,)
+        else:
+            findings, column_check = check_columns(elements, tally.pictures)
+            checks = (column_check,)
+        if tally.language is None:
+            return findings, checks
+        doubted, language_check = check_language(elements, tally.language)
+        order = {element.id: element.reading_order for element in elements}
+        # In reading order, one about a page before those of its elements.
+        findings = tuple(
+            sorted(
+                (*findings, *doubted),
+                key=lambda found: (found.page, order.get(found.element or "", -1)),
+            )
+        )
+        return findings, (*checks, language_check)
 
     def refuse_size(self, size: int) -> ParseOutcome:
         """What ``parse`` gives for a document of ``size`` bytes, which has to

@@ -89,7 +89,7 @@ A part that failed was not read: it is a `failed` element, and no check looks at
 
 **Bounds**, which the schema holds, and a producer cuts or counts rather than pass: at most 5,000 findings and 100 checks; `check`, `rule` and `id` at most 40 characters; `reason`, `why`, `found` and `expected` at most 1,000; `rows` and `columns` at most 1,000 numbers each. To tighten one later is a new major version.
 
-The one check there is now:
+The checks there are now:
 
 - `lost_column`: whether [a table may have lost a column](../docs/pipeline.md#a-table-that-may-have-lost-a-column) in reading. None of its findings has `columns` or `missing_after`, as it cannot tell which column is missing. It is about every element that is or holds a table and was read, and `done` means that each of those was looked at or has a finding that says why not:
 
@@ -103,6 +103,15 @@ The one check there is now:
   | `further_table` | `could_not_be_judged` | The element holds more than one table. Its picture shows them together, so none of them was compared with it. |
 
   It is `incomplete` where nothing was read of a page, and past 1,000 findings. It `could_not_run` where nothing at all was read, and where each page is read whole (a single-stage recogniser).
+
+- `language_script`: whether what was read is in a script of [the language that was named](../docs/pipeline.md#naming-the-language-of-a-document) for the document. It runs, and is listed in `checks`, only where a language was named. Its findings are all `doubtful`:
+
+  | `rule` | |
+  |---|---|
+  | `other_script` | The element is mostly in a script that is neither the language's nor Latin. |
+  | `latin_only` | Nearly all of a document of a language not written in Latin letters is in Latin letters. The finding is about the whole document: it is on page 1 and names no element. |
+
+  `done` means that every part that was read with 20 letters or more was looked at. A shorter part is not judged, and no finding says so; nor are formulas and pictures looked at, and a part with no more than half of its letters in such a script has no finding. It is `incomplete` past 1,000 findings.
 
 ## Versioning
 

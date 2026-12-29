@@ -29,6 +29,7 @@ from avikala.pipeline.carried_headings import (
 from avikala.pipeline.config import PipelineConfig
 from avikala.pipeline.documents import PageImage, open_document
 from avikala.pipeline.events import ElementDone, ParseEvent
+from avikala.pipeline.figure_lines import LATIN_LINE
 from avikala.pipeline.layout import Region
 from avikala.pipeline.parsing import Outcome, ParseOutcome, Pipeline
 from avikala.pipeline.profiles import CropGeometry, load_profile
@@ -44,6 +45,7 @@ from avikala.pipeline.recognition import (
 from avikala.pipeline.report import CarriedHeadings
 from avikala.pipeline.table_check import check_result
 from avikala.result import CheckState, Element, ElementType, TextFormat
+from language_samples import SENTENCES
 from pipeline_support import ENGINE, StandInLayout, completion
 from statement_pictures import (
     HEADINGS,
@@ -149,6 +151,7 @@ async def parse(
     stand: Stand | None = None,
     *,
     events: list[ParseEvent] | None = None,
+    language: str | None = None,
     **settings: object,
 ) -> tuple[ParseOutcome, Stand]:
     stand = stand or Stand(pages)
@@ -167,7 +170,11 @@ async def parse(
     observer = events.append if events is not None else None
     async with pipeline:
         outcome = await asyncio.wait_for(
-            pipeline.parse(pdf([page.image for page in pages]), observer=observer),
+            pipeline.parse(
+                pdf([page.image for page in pages]),
+                observer=observer,
+                language=language,
+            ),
             60,
         )
     return outcome, stand
@@ -940,3 +947,63 @@ def test_a_row_of_headings_read_a_little_wrong_is_still_theirs() -> None:
 )
 def test_an_answer_that_is_not_the_table_under_its_headings(answer: str) -> None:
     assert without_headings(answer, TextFormat.HTML, HEADS) is None
+
+
+# With a language named (#265), and with what the checks find.
+
+
+async def test_a_named_language_changes_nothing_of_how_a_table_goes_on() -> None:
+    pages = statement(pages=2)
+
+    plain, without_it = await parse(pages)
+    named, with_it = await parse(pages, language="english")
+    other, with_another = await parse(pages, language="hindi")
+
+    assert with_it.sent == with_another.sent == without_it.sent
+    assert tables(named) == tables(other) == tables(plain)
+    assert named.findings == ()
+    assert [found.rule for found in other.findings] == ["latin_only"]
+    assert other.result is not None
+    assert plain.result is not None
+    assert other.result.markdown == f"{LATIN_LINE}\n\n{plain.result.markdown}"
+    assert [check.id for check in plain.checks] == ["lost_column"]
+    assert [check.id for check in other.checks] == ["lost_column", "language_script"]
+
+
+def _in_gujarati(body: Sequence[Sequence[str]]) -> list[list[str]]:
+    """``body`` with what each line says of itself in another script."""
+    return [[row[0], SENTENCES["Gujarati"], *row[2:]] for row in body]
+
+
+async def test_what_both_checks_find_stands_under_its_table_in_one_order() -> None:
+    pages = statement(pages=3)
+    second, third = table_of(pages[1]), table_of(pages[2])
+    narrower = [row[:-1] for row in _in_gujarati(second.body)]
+    stand = Stand(
+        pages,
+        # The answer under the headings is refused on page 2, and there the table
+        # is read by itself, a column short.
+        under={
+            2: read("<table><tr><td>x</td></tr></table>"),
+            3: read(html([HEADINGS, *_in_gujarati(third.body)])),
+        },
+        alone={2: read(html(narrower))},
+    )
+
+    outcome, _ = await parse(pages, stand, language="hindi")
+
+    assert [(entry.page, entry.used) for entry in outcome.report.headings_carried] == [
+        (2, False),
+        (3, True),
+    ]
+    assert [(found.element, found.check) for found in outcome.findings] == [
+        ("p2-1", "lost_column"),
+        ("p2-1", "language_script"),
+        ("p3-1", "language_script"),
+    ]
+    assert outcome.result is not None
+    assert (
+        "</table>\n\n[Table p2-1 on page 2: may have lost a column]\n\n"
+        "[Table p2-1 on page 2: in another script, may be misread]\n\n"
+    ) in outcome.result.markdown
+    assert outcome.result.markdown.count("may be misread]") == 2

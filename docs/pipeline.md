@@ -59,7 +59,71 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 ### Languages
 
-With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script and is not marked as wrong, so somebody who cannot read the language would not notice. No accuracy by language has been published yet, for these or any other.
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other.
+
+### Naming the language of a document
+
+```sh
+avikala parse my.pdf --language gujarati --markdown my.md --output my.json
+```
+
+`--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet.
+
+It changes nothing of the reading: no other recogniser is chosen, and no element, outcome or exit code of the parse changes. [`avikala check`](table-check.md), run on the saved result, lists these doubts with its own and exits with 3 for them. Afterwards, the letters of each part are counted by script, without a model, with markup taken out:
+
+| What is found | The bound | How it is said |
+|---|---|---|
+| A part is in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
+| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* on page 1, with no element, and a line above everything |
+
+The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. A [footnote or side text](#footnotes-and-side-text-in-the-markdown) has no such line: its marker says it. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
+
+```text
+^\[(?:Table|Print) (p[0-9]+-[0-9]+) on page ([0-9]+): in another script, may be misread\]$
+^\[Text of the whole document: in Latin letters, may be misread\]$
+```
+
+Where the language is one marked \* below, `avikala parse` says before it reads that documents in it are not usable yet, and goes on.
+
+**What it cannot see.** It tells scripts apart and nothing else:
+
+- **A wrong reading in the right script** is not marked. No finding is no proof that a part was read well.
+- **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
+- **Short parts** of fewer than 20 letters are not judged.
+- **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
+- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked.
+- **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show them, so a finding there has no line.
+- **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
+- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali, Odia or Devanagari letters, is marked.
+- **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
+
+The languages that can be named, with the scripts taken as theirs (Latin letters are taken in every language):
+
+| Language | Also | Codes | Scripts |
+|---|---|---|---|
+| Assamese | অসমীয়া | `as`, `asm` | Bengali |
+| Bengali | Bangla, বাংলা | `bn`, `ben` | Bengali |
+| Bodo | बड़ो, बर' | `brx` | Devanagari |
+| Dogri | डोगरी | `doi` | Devanagari |
+| English | – | `en`, `eng` | Latin |
+| Gujarati \* | ગુજરાતી | `gu`, `guj` | Gujarati |
+| Hindi | हिन्दी, हिंदी | `hi`, `hin` | Devanagari |
+| Kannada \* | ಕನ್ನಡ | `kn`, `kan` | Kannada |
+| Kashmiri | کٲشُر, कॉशुर | `ks`, `kas` | Arabic, Devanagari |
+| Konkani | कोंकणी | `kok` | Devanagari, Kannada, Malayalam, Latin |
+| Maithili | मैथिली | `mai` | Devanagari |
+| Malayalam | മലയാളം | `ml`, `mal` | Malayalam |
+| Manipuri \* | Meitei, Meiteilon, ꯃꯤꯇꯩꯂꯣꯟ, মণিপুরী | `mni` | Meitei Mayek, Bengali |
+| Marathi | मराठी | `mr`, `mar` | Devanagari |
+| Nepali | नेपाली | `ne`, `nep` | Devanagari |
+| Odia \* | Oriya, ଓଡ଼ିଆ | `or`, `ori`, `ory` | Odia |
+| Punjabi \* | Panjabi, ਪੰਜਾਬੀ, پنجابی | `pa`, `pan` | Gurmukhi, Arabic |
+| Sanskrit | संस्कृतम्, संस्कृत | `sa`, `san` | Devanagari |
+| Santali \* | ᱥᱟᱱᱛᱟᱲᱤ | `sat` | Ol Chiki, Latin |
+| Sindhi | سنڌي, सिन्धी, सिंधी | `sd`, `snd` | Arabic, Devanagari |
+| Tamil | தமிழ் | `ta`, `tam` | Tamil |
+| Telugu | తెలుగు | `te`, `tel` | Telugu |
+| Urdu | اردو | `ur`, `urd` | Arabic |
 
 ### What setup fetches
 
@@ -472,10 +536,10 @@ A page is read by first finding its regions.
 ```
 
 - **The marker** is `Footnote` or `Side text`, the element's `id` in the JSON and its page. It is all that is added: what follows was read of the page. The note under a table or figure (`vision_footnote`) stays where it stands in the body, with no marker.
-- **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID and the page:
+- **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID, the page and, where the marker says something of the note, what:
 
 ```text
-^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read))?\](?: |$)
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread))?\](?: |$)
 ```
 
 - **A note is one paragraph on one line.** The lines it was read in are joined with a space, so that none of them can turn the marker into a heading or start a list, a quote or a table: a `---`, `##`, `1.`, `-` or `>` that was printed stays text. The element's `text` keeps its lines. A note that is a table, a formula or code stands after its marker, a blank line between.
@@ -487,6 +551,8 @@ A page is read by first finding its regions.
 ```
 
   Where the note is a mark of [print that no region covers](#print-that-no-region-covers), the line of that print stands instead.
+
+- **A note that came back in another script** than the [named language's](#naming-the-language-of-a-document) says so in its marker, `[Footnote p1-4 on page 1: in another script, may be misread]`, and has no line beside it.
 
 - **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. **They wait no longer than that:** a page's notes always come before the next page's, so a sentence that runs over a whole page is cut after it. The Markdown of one page (`page_markdown`) has that page's notes at its end.
 - **They are not Markdown footnotes** (`[^1]`): the mark in the body and the note are not matched.
