@@ -1,6 +1,6 @@
 """A LangChain document loader that reads PDF, PNG and JPEG documents with
-Avikala, on this computer or through a server, and says which page each piece is
-from and what was not read.
+Avikala, on this computer or through a server. A piece for a page or an element
+says which page it is from, and what is known not to have been read is marked.
 
 A **piece** is what LangChain calls a ``Document``; here a document is the file
 that is read.

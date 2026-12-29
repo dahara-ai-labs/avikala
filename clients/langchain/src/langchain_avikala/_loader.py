@@ -54,7 +54,7 @@ class AvikalaLoader(BaseLoader):
     ``AVIKALA_LANGCHAIN_API_KEY``, or ``AVIKALA_LANGCHAIN_MODAL_KEY`` and
     ``AVIKALA_LANGCHAIN_MODAL_SECRET``, or the files that the same names with
     ``_FILE`` give; ``AVIKALA_LANGCHAIN_CA_FILE`` is the certificate of a
-    private certificate authority.
+    private certificate authority. A credential has at least 8 characters.
 
     A document that cannot be read at all raises ``DocumentNotReadError``. With
     ``on_error="mark"`` it gives one piece with ``status`` ``"failed"`` in its

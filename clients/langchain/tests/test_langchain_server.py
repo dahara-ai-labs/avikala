@@ -1011,6 +1011,48 @@ def test_a_refused_credential_is_not_in_the_error_or_the_log(
     assert "canary" not in everything_said(raised.value) + caplog.text
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_a_credential_that_the_document_holds_is_taken_out_and_said(
+    mode: str,
+    target: Memory,
+    document: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A word of the in-memory implementation's result, of 9 characters.
+    monkeypatch.setenv("AVIKALA_LANGCHAIN_API_KEY", "Quarterly")
+
+    found = loader(target, document, mode=mode).load()
+
+    text = "".join(piece.page_content for piece in found)
+    assert "Quarterly" not in text
+    assert "[redacted" in text  # The Markdown escapes the other bracket.
+    for piece in found:
+        assert "whole document: The server's answer held a credential" in str(
+            piece.metadata["remarks"]
+        )
+        assert piece.metadata["findings"] >= 1
+    assert "1 finding" in caplog.text
+    assert "Quarterly" not in caplog.text
+
+
+def test_a_credential_that_is_a_word_of_the_result_s_shape_is_noticed(
+    target: Memory, document: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A status that the result cannot do without, and a type of element, of
+    # which an unknown one is read as "other".
+    monkeypatch.setenv("AVIKALA_LANGCHAIN_API_KEY", "succeeded")
+    with pytest.raises(DocumentNotReadError) as raised:
+        loader(target, document).load()
+    assert raised.value.code == "answer_not_understood"
+
+    monkeypatch.setenv("AVIKALA_LANGCHAIN_API_KEY", "paragraph")
+    found = loader(target, document, mode="element").load()
+
+    assert "paragraph" not in {piece.metadata["type"] for piece in found}
+    assert all("held a credential" in str(p.metadata["remarks"]) for p in found)
+
+
 def test_the_log_of_the_http_client_is_left_as_it_was(
     gateway: Perimeter, document: str
 ) -> None:
@@ -1027,11 +1069,12 @@ def test_the_log_of_the_http_client_is_left_as_it_was(
     [
         ({"API_KEY": ""}, "AVIKALA_LANGCHAIN_API_KEY"),
         ({"API_KEY": "canary two words"}, "printable ASCII"),
+        ({"API_KEY": "canary7"}, "fewer than 8 characters"),
         ({"API_KEY": "canary", "API_KEY_FILE": "x"}, "both set"),
         ({"API_KEY": "", "API_KEY_FILE": "/nowhere/key"}, "cannot be read"),
         ({"CA_FILE": "/nowhere/ca.pem"}, "AVIKALA_LANGCHAIN_CA_FILE"),
     ],
-    ids=["not set", "two words", "both", "no file", "no certificate"],
+    ids=["not set", "two words", "too short", "both", "no file", "no certificate"],
 )
 def test_a_wrong_setting_of_the_environment_raises_before_a_file_is_opened(
     gateway: Perimeter,

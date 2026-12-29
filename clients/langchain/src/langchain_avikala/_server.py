@@ -36,7 +36,13 @@ from typing import Literal, cast, get_args
 import httpx
 from pydantic import ValidationError
 
-from avikala.result import SCHEMA_VERSION, CheckState, Result
+from avikala.result import (
+    SCHEMA_VERSION,
+    CheckState,
+    Finding,
+    FindingKind,
+    Result,
+)
 from langchain_avikala._errors import LoaderSetupError, LoadStoppedError, NotRead
 
 Auth = Literal["gateway", "modal", "none"]
@@ -54,6 +60,22 @@ let itself be reached, or the document's time if that is shorter."""
 
 # What one try to connect has at least, however little time is left.
 _LEAST_TO_CONNECT = 1.0
+
+# The fewest characters of a credential. It is taken out wherever the server's
+# answer holds it, and a shorter one could be a word of the document.
+_LEAST_CREDENTIAL = 8
+
+# Said of the whole document where a credential was taken out of its result, as
+# the words around that place are then not the document's.
+_TAKEN_OUT = Finding(
+    check="credential",
+    rule="taken_out",
+    kind=FindingKind.DOUBTFUL,
+    reason=(
+        "The server's answer held a credential of yours, which was replaced by "
+        "[redacted]: compare this reading with the document."
+    ),
+)
 
 _PREFIX = "AVIKALA_LANGCHAIN_"
 
@@ -243,6 +265,12 @@ def _credential(env: Mapping[str, str], name: str) -> str:
     # character quotes the header.
     if not value or not all("!" <= character <= "~" for character in value):
         raise LoaderSetupError(f"{variable} is not one word of printable ASCII")
+    if len(value) < _LEAST_CREDENTIAL:
+        raise LoaderSetupError(
+            f"{variable} holds fewer than {_LEAST_CREDENTIAL} characters: a "
+            "credential is taken out wherever the server's answer holds it, and "
+            "one this short could be a word of your document"
+        )
     return value
 
 
@@ -834,7 +862,11 @@ class _Call:
         # What this version cannot read is refused whole, never read in part.
         with suppress(ValidationError, ValueError, RecursionError):
             redacted = _redacted(body, self._secrets)
-            return Result.model_validate_json(json.dumps(redacted))
+            result = Result.model_validate_json(json.dumps(redacted))
+            if redacted == body:
+                return result
+            findings = (*result.findings, _TAKEN_OUT)
+            return result.model_copy(update={"findings": findings})
         if _is_newer(body):
             reason = (
                 "the server's answer is newer than this package reads: upgrade "
