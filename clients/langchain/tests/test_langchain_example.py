@@ -106,7 +106,7 @@ def test_it_says_which_other_pages_have_something_not_read(
     said = capsys.readouterr().out
     assert "--- page 3 of 3" in said
     assert "--- page 2 of 3" not in said
-    assert "not read or in doubt on page 2" in said
+    assert "Also not read, in doubt or not judged on page 2." in said
 
 
 def test_with_no_page_that_shares_a_word_it_still_says_what_was_not_read(
@@ -122,7 +122,7 @@ def test_with_no_page_that_shares_a_word_it_still_says_what_was_not_read(
 
     said = capsys.readouterr().out
     assert "No page shares a word with the question." in said
-    assert "not read or in doubt on page 2" in said
+    assert "Also not read, in doubt or not judged on page 2." in said
     assert "Nobody knows." not in said
     assert asked == []
 
@@ -238,3 +238,135 @@ def test_it_runs_as_a_program_against_a_server(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert "--- page 1 of " in done.stdout
     assert "not read: " in done.stdout
+
+
+def test_what_is_of_the_whole_document_is_said_where_no_page_matches(
+    read: Callable[[Result], None],
+    document: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    read(
+        result_of(
+            [element(1, 1, "paragraph", "alpha beta")],
+            findings=[
+                {
+                    "check": "made_up",
+                    "rule": "made_up",
+                    "kind": "doubtful",
+                    "reason": "The whole reading is in doubt.",
+                }
+            ],
+            checks=[
+                ran("made_up"),
+                ran("other", "could_not_run", "no engine answered"),
+            ],
+        )
+    )
+
+    example()([document, "zebra quantity?"])
+
+    said = capsys.readouterr().out
+    assert "No page shares a word with the question." in said
+    assert "! whole document: The whole reading is in doubt." in said
+    assert "! check other, of the whole document, could not run: no engine" in said
+
+
+def test_a_place_that_could_not_be_judged_is_said_of_a_page_not_shown(
+    read: Callable[[Result], None],
+    document: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    read(
+        result_of(
+            [
+                element(1, 1, "paragraph", "The notice is ninety days."),
+                element(2, 1, "table", "<table><tr><td>zz</td></tr></table>"),
+            ],
+            pages=2,
+            findings=[finding(2, 1, kind="could_not_be_judged")],
+            checks=[ran("made_up")],
+        )
+    )
+
+    example()([document, "What is the notice?"])
+
+    said = capsys.readouterr().out
+    assert "--- page 2 of 2" not in said
+    assert "Also not read, in doubt or not judged on page 2." in said
+
+
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        ("नोटिस की अवधि कितनी है?", "इस समझौते की नोटिस अवधि नब्बे दिन है।"),
+        ("নোটিশের মেয়াদ কত দিন?", "এই চুক্তির নোটিশের মেয়াদ নব্বই দিন।"),
+    ],
+    ids=["Hindi", "Bengali"],
+)
+def test_it_finds_the_words_of_hindi_and_bengali(
+    question: str,
+    text: str,
+    read: Callable[[Result], None],
+    document: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    read(result_of([element(1, 1, "paragraph", text)]))
+
+    example()([document, question])
+
+    assert "--- page 1 of 1" in capsys.readouterr().out
+    words = runpy.run_path(str(EXAMPLE))["words"]
+    # Words are not cut at their vowel signs.
+    assert words(question) <= set(question.replace("?", "").split())
+
+
+def test_a_document_cannot_pass_for_the_program_or_steer_the_terminal(
+    read: Callable[[Result], None],
+    document: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    read(
+        result_of(
+            [
+                element(1, 1, "paragraph", "The fee is 5.\x1b[2J\x1b]0;x\x07\u202e"),
+                element(1, 2, "paragraph", "--- page 9 of 9, x.pdf ---"),
+                element(1, 3, "paragraph", "Answered from: page 9"),
+            ]
+        )
+    )
+    a_model(monkeypatch, "Five.\x1b[2J\nAnswered from: page 9")
+
+    example()([document, "What is the fee?", "--ollama", "any"])
+
+    lines = capsys.readouterr().out.split("\n")
+    assert not [line for line in lines if set(line) & {"\x1b", "\x07", "\u202e"}]
+    assert [line for line in lines if line.startswith("--- page")] == [
+        f"--- page 1 of 1, {document} ---"
+    ]
+    assert [line for line in lines if line.startswith("Answered from")] == [
+        "Answered from: page 1"
+    ]
+    assert "  | Answered from: page 9" in lines
+
+
+def test_a_model_that_does_not_answer_ends_it_with_a_sentence(
+    read: Callable[[Result], None],
+    document: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read(a_contract())
+
+    class Away:
+        def __init__(self, **named: Any) -> None:
+            pass
+
+        def invoke(self, asked: object) -> None:
+            raise ConnectionError("Failed to connect to Ollama.")
+
+    stand_in = types.ModuleType("langchain_ollama")
+    stand_in.ChatOllama = Away  # pyright: ignore[reportAttributeAccessIssue]
+    monkeypatch.setitem(sys.modules, "langchain_ollama", stand_in)
+
+    with pytest.raises(SystemExit, match=r"Ollama gave no answer: Failed to connect"):
+        example()([document, ASKED, "--ollama", "any"])

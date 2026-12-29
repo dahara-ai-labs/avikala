@@ -1,11 +1,13 @@
 """Ask a question about a PDF, PNG or JPEG: see the pages that may answer it,
-and what was not read or is in doubt on them.
+and what is marked there as not read or in doubt.
 
     python ask_a_pdf.py contract.pdf "How much notice ends the agreement?"
 
 It reads on this computer, after `avikala setup` (a Mac with an Apple chip), or
 through a server of your own with --server and --auth. It finds pages by the
 words they share with the question: no embedding model, no key, no account.
+That does not work for languages written without spaces, such as Japanese,
+Chinese or Thai.
 
 With --ollama MODEL, a model that Ollama runs on this computer words an answer
 from those pages (`pip install langchain-ollama`). The page numbers come from
@@ -14,6 +16,7 @@ the loader's metadata, never from the model.
 
 import argparse
 import re
+import textwrap
 from collections.abc import Sequence
 
 from langchain_core.documents import Document
@@ -24,12 +27,31 @@ from langchain_avikala import AvikalaLoader, DocumentNotReadError, LoaderSetupEr
 # Words that say nothing about which page to look at.
 COMMON = "and are does for from how that the this was what when which who with"
 
-# What the loader counts in a piece that was not read or is in doubt.
-IN_DOUBT = ("failed_elements", "elements_without_text", "findings")
+# Letters and digits, with the vowel signs of the scripts from Devanagari to
+# Sinhala, which "\w" leaves out and so would cut words of Hindi or Bengali.
+WORD = r"(?:[^\W_]|[\u0900-\u0963\u0966-\u0DFF])+"
+
+# What the loader counts in a piece that was not read, is in doubt or could not
+# be judged.
+IN_DOUBT = ("failed_elements", "elements_without_text", "findings", "not_judged")
+
+# Control characters, and those that turn text around: with them a document
+# could hide or change what a terminal shows.
+HIDDEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def clean(text: str) -> str:
+    return HIDDEN.sub("", text)
+
+
+def quoted(text: str) -> str:
+    """``text`` of a document or a model, set apart, so that it cannot pass for
+    a line of this program's."""
+    return textwrap.indent(clean(text).strip(), "  | ", lambda line: True)
 
 
 def words(text: str) -> set[str]:
-    found = re.findall(r"\w+", text.lower())
+    found = re.findall(WORD, text.lower())
     common = set(COMMON.split())
     return {w for w in found if (len(w) > 2 or w.isdigit()) and w not in common}
 
@@ -46,14 +68,19 @@ def best_pages(question: str, pages: list[Document], most: int = 2) -> list[Docu
     return [pages[number] for number in ranked[:most] if score(number) > 0]
 
 
+def warn(remarks: list[str], checks: str) -> None:
+    for line in remarks:
+        print(f"  ! {clean(line)}")
+    if checks == "unknown":
+        print("  ! no check of this reading ran")
+
+
 def show(page: Document) -> None:
     about = page.metadata
-    print(f"\n--- page {about['page']} of {about['pages']}, {about['source']} ---")
-    print(page.page_content.strip())
-    for line in about.get("remarks", "").splitlines():
-        print(f"  ! {line}")
-    if about["checks"] == "unknown":
-        print("  ! no check of this reading ran")
+    source = clean(about["source"])
+    print(f"\n--- page {about['page']} of {about['pages']}, {source} ---")
+    print(quoted(page.page_content))
+    warn(about.get("remarks", "").splitlines(), about["checks"])
 
 
 def answer(model: str, question: str, pages: list[Document]) -> str:
@@ -71,7 +98,10 @@ def answer(model: str, question: str, pages: list[Document]) -> str:
         "Give no page numbers."
     )
     asked = [("system", rules), ("human", f"{quoted}\n\nQuestion: {question}")]
-    return str(chat.invoke(asked).text)  # pyright: ignore
+    try:
+        return str(chat.invoke(asked).text)  # pyright: ignore
+    except Exception as error:  # Ollama is not running, or has no such model.
+        raise SystemExit(f"Ollama gave no answer: {error}") from None
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
@@ -94,12 +124,22 @@ def main(arguments: Sequence[str] | None = None) -> None:
         show(page)
     if not found:
         print("No page shares a word with the question.")
+        # What is said of the whole document, which every page's piece has.
+        about = pages[0].metadata
+        remarks = about.get("remarks", "").splitlines()
+        of_the_whole = ("check ", "whole document: ")
+        warn([r for r in remarks if r.startswith(of_the_whole)], about["checks"])
     # The answer may be in what was not read, so say where that is.
-    for page in pages:
-        if page not in found and any(page.metadata[key] for key in IN_DOUBT):
-            print(f"\nAlso not read or in doubt on page {page.metadata['page']}.")
+    others = [
+        str(page.metadata["page"])
+        for page in pages
+        if page not in found and any(page.metadata[key] for key in IN_DOUBT)
+    ]
+    if others:
+        where = f"page{'s' if len(others) > 1 else ''} {', '.join(others)}"
+        print(f"\nAlso not read, in doubt or not judged on {where}.")
     if found and given.ollama:
-        print(f"\n{answer(given.ollama, given.question, found)}")
+        print(f"\n{quoted(answer(given.ollama, given.question, found))}")
         numbers = ", ".join(f"page {page.metadata['page']}" for page in found)
         print(f"Answered from: {numbers}")
 
