@@ -96,6 +96,48 @@ def test_thousands_on_one_table_neither_slow_the_view_nor_hide_the_rest(
     assert tab.errors == []
 
 
+def test_thousands_counted_under_their_check_stay_quick(
+    open_tab: Open, tmp_path: Path, browser_name: str
+) -> None:
+    # Rules that are not known, so that each is a place of its own, and named.
+    found = [
+        _finding(
+            "t1",
+            f"r{number}",
+            "Not looked at.",
+            check="lost_column",
+            kind="could_not_be_judged",
+        )
+        for number in range(5000)
+    ]
+    done = [{"id": "lost_column", "state": "done"}]
+    tab = open_tab()
+    with running(opened=_opened(tmp_path, found, done)) as app:
+        page = tab.page
+        start = time.perf_counter()
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=opened")
+        expect(page.locator("table.grid")).to_be_visible(timeout=60_000)
+        _painted(page)
+        shown = time.perf_counter() - start
+
+        start = time.perf_counter()
+        page.locator("button.status").click()
+        panel = page.get_by_role("region", name="What was found")
+        expect(panel.locator(".gathered")).to_contain_text(
+            "1 table was not checked for a lost column."
+        )
+        _painted(page)
+        answered = time.perf_counter() - start
+
+        print(f"{browser_name}: gathered: shown {shown:.1f} s, used {answered:.1f} s")
+        assert shown <= _SECONDS
+        assert answered <= _SECONDS
+        # A hundred are drawn, and the rest are counted.
+        expect(panel.locator(".gathered li")).to_have_count(100)
+        expect(panel.locator(".gathered")).to_contain_text("And 4,900 more.")
+    assert tab.errors == []
+
+
 _LONG = "x" * 1000
 _MARKUP = '<img src=y onerror="window.zq7=1"><b>bold</b>&amp; {{a}}'
 

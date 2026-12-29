@@ -593,7 +593,8 @@ test("after a change a check that ran in part is among those not run again", () 
   );
 });
 
-const places = (...rules) => rules.map((rule) => ({ page: 1, rule, reason: "R." }));
+const places = (...rules) =>
+  rules.map((rule, at) => ({ page: 1, element: `t${at}`, rule, reason: "R." }));
 const gathered = (unjudged, more = {}) => ({
   id: "lost_column",
   name: "Whether a table may have lost a column",
@@ -654,4 +655,17 @@ test("they are said however else the checks and the reading stand", () => {
       }
     }
   }
+});
+
+test("the line counts tables, however many rules name one", () => {
+  const twice = gathered([
+    { page: 1, element: "t1", rule: "small_table", reason: "R." },
+    { page: 1, element: "t1", rule: "further_table", reason: "R." },
+    { page: 2, element: "t1", rule: "small_table", reason: "R." },
+  ]);
+
+  assert.match(
+    verdict(read({ gathered: 3 }, [twice])).text,
+    /\. 2 tables were not checked for a lost column\. /,
+  );
 });

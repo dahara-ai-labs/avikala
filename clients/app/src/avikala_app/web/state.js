@@ -323,9 +323,11 @@ const UNENDED = {
 export function unjudgedWords({ unjudged = [] }) {
   if (!unjudged.length) return "";
   const small = unjudged.every((place) => place.rule === "small_table") ? "small " : "";
-  const were = unjudged.length === 1 ? "table was" : "tables were";
-  const count = unjudged.length.toLocaleString("en-US");
-  return `${count} ${small}${were} not checked for a lost column.`;
+  // One table may be named under more than one rule.
+  const tables = new Set(unjudged.map((place) => `${place.page} ${place.element}`))
+    .size;
+  const were = tables === 1 ? "table was" : "tables were";
+  return `${tables.toLocaleString("en-US")} ${small}${were} not checked for a lost column.`;
 }
 
 /**

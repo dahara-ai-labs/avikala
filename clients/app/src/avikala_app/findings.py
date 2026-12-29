@@ -571,10 +571,10 @@ _COUNTED = frozenset(
 )
 
 
-def _table_of(page: Page, element: str | None) -> int | None:
-    """Which of the page's tables the element is, from 1."""
-    tables = [one.id for one in page.elements if one.type == "table"]
-    return tables.index(element) + 1 if element in tables else None
+def _tables_of(page: Page) -> dict[str, int]:
+    """Which of the page's tables each element is that is one, from 1."""
+    tables = (one.id for one in page.elements if one.type == "table")
+    return {element: number for number, element in enumerate(tables, 1)}
 
 
 def _gathered(
@@ -587,16 +587,20 @@ def _gathered(
     listed = any(one.id == _GATHERED for one in said.checks)
     marked: list[tuple[str, Found]] = []
     places: list[Unjudged] = []
+    # Once for a page: one may hold thousands of places.
+    tables: dict[int, dict[str, int]] = {}
     for check, found in theirs:
         if not listed or check != _GATHERED or found.kind != "could_not_be_judged":
             marked.append((check, found))
             continue
+        if found.page not in tables:
+            tables[found.page] = _tables_of(pages[found.page - 1])
         places.append(
             Unjudged(
                 page=found.page,
                 element=found.element,
                 block=found.block,
-                table=_table_of(pages[found.page - 1], found.element),
+                table=tables[found.page].get(found.element or ""),
                 rule=found.rule,
                 named=None if found.rule in _COUNTED else True,
                 reason=found.reason,
