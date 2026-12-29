@@ -191,7 +191,7 @@ For the Modal target, whose proxy takes a token of two parts:
 }
 ```
 
-The Modal target itself is milestone 6, which is not built yet.
+The URL is the one a [session of the Modal target](modal.md#sessions-of-the-modal-target) prints, and it answers only while that session runs. The token is a proxy-authentication token of the workspace. From no running container, a call for a two-page document took 111.4 s ([what was run](modal.md#what-the-modal-target-did-on-modal)); in the cold starts measured there the result came 87 to 226 s after the request, inside the default `AVIKALA_MCP_TIMEOUT` of 900 s.
 
 To try the tool now, with no engine and no model, run the in-memory implementation of the contract with `just serve-memory`, and set `AVIKALA_MCP_URL` to `http://127.0.0.1:18010` and `AVIKALA_MCP_AUTH` to `none`. Its results are the contract's examples, whatever the document holds.
 
