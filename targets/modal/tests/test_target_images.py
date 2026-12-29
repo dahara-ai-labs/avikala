@@ -43,6 +43,53 @@ def test_every_image_a_step_names_is_pinned_by_digest(
         assert re.search(r"@sha256:[0-9a-f]{64}$", reference), reference
 
 
+def test_no_copy_from_names_both_a_tag_and_a_digest(name: str, tmp_path: Path) -> None:
+    # Modal's builder refuses such a reference, which Docker takes.
+    copied = [
+        command.split()[1].removeprefix("--from=")
+        for command in commands(name, tmp_path)
+        if command.startswith("COPY --from=")
+    ]
+
+    assert copied
+    for reference in copied:
+        repository, _, digest = reference.partition("@")
+        assert ":" not in repository, reference
+        assert digest.startswith("sha256:"), reference
+
+
+DIGEST = "sha256:" + "0f" * 32
+
+
+@pytest.mark.parametrize(
+    ("pin", "expected"),
+    [
+        ("ghcr.io/a/b:v1.1.0", "ghcr.io/a/b"),
+        ("ghcr.io/a/b", "ghcr.io/a/b"),
+        ("localhost:5000/b", "localhost:5000/b"),
+        ("localhost:5000/b:1", "localhost:5000/b"),
+    ],
+)
+def test_a_pin_is_named_by_its_digest_alone(pin: str, expected: str) -> None:
+    assert images.by_digest(f"{pin}@{DIGEST}") == f"{expected}@{DIGEST}"
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [
+        "a/b:v1",
+        "a/b:v1@",
+        "a/b@sha256:0",
+        f"a/b@{DIGEST}0",
+        f"a/b@{DIGEST.upper()}",
+        "a/b@sha512:" + "0" * 64,
+    ],
+)
+def test_a_pin_without_a_digest_is_refused(pin: str) -> None:
+    with pytest.raises(ValueError, match="no sha256 digest"):
+        images.by_digest(pin)
+
+
 def test_the_bases_and_tools_are_the_ones_the_project_pins() -> None:
     worker = (REPOSITORY / "services/worker/Dockerfile").read_text()
     compose = (REPOSITORY / "compose.yaml").read_text()
@@ -57,11 +104,20 @@ def test_the_target_s_image_installs_the_locked_packages_and_no_others(
 ) -> None:
     installs = [c for c in commands("target", tmp_path) if " pip install " in c]
 
-    third_party, ours = installs
-    assert "--require-hashes --no-deps --requirements " in third_party
-    assert "--no-deps --no-index" in ours
-    for package in ("avikala-", "avikala_worker-", "avikala_modal-"):
-        assert f"/wheels/{package}0.5.0-py3-none-any.whl" in ours
+    # In full: these lines are the project's own, not ``uv_pip_install``'s.
+    install = (
+        "RUN /.uv/uv pip install --python $(command -v python) --compile-bytecode "
+    )
+    assert installs == [
+        install + "--require-hashes --no-deps --requirements /.uv/requirements.txt",
+        install + "--no-deps --no-index /wheels/avikala-0.5.0-py3-none-any.whl "
+        "/wheels/avikala_modal-0.5.0-py3-none-any.whl "
+        "/wheels/avikala_worker-0.5.0-py3-none-any.whl",
+    ]
+    uv = images.UV_VERSION.partition("@")[2]
+    assert f"COPY --from=ghcr.io/astral-sh/uv@{uv} /uv /.uv/uv" in commands(
+        "target", tmp_path
+    )
     every = commands("target", tmp_path)
     assert not any("uv sync" in command for command in every)
     assert not any(re.search(r"(?<!uv )pip install", c) for c in every)
@@ -92,9 +148,10 @@ def test_the_simulator_s_image_holds_its_program_and_its_config(
     every = [command for layer in steps for command in layer.commands]
     copied = [inside for layer in steps for _, inside in layer.mounted]
 
+    digest = images.SIMULATOR_IMAGE.partition("@")[2]
     assert (
-        f"COPY --from={images.SIMULATOR_IMAGE} /app/llm-d-inference-sim "
-        "/usr/local/bin/llm-d-inference-sim" in every
+        f"COPY --from=ghcr.io/llm-d/llm-d-inference-sim@{digest} "
+        "/app/llm-d-inference-sim /usr/local/bin/llm-d-inference-sim" in every
     )
     assert copied == ["/etc/simulator/config.yaml"]
     assert not any("pip install" in command for command in every)
