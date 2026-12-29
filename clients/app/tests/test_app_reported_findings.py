@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from avikala.result import Finding
 from avikala_app import findings
 from avikala_app.shapes import Document, Page
 from findings_support import (
@@ -456,17 +455,10 @@ def test_the_list_of_documents_counts_the_places_and_does_not_hold_them(
     assert [check for check in listed["checks"] if "unjudged" in check] == []
 
 
-# Whether core's result still asks every finding for a page: until it lets one be
-# left out, the whole document's is told by its rule.
-_PAGE_REQUIRED = Finding.model_fields["page"].is_required()
-
-
 def _of_the_document(**more: Any) -> dict[str, Any]:
-    """A finding about the whole document, as this core's result has one."""
+    """A finding about the whole document: it has no page."""
     said = _lost(check="language_script", rule="latin_only", reason="Latin.", **more)
-    del said["element"]
-    if not _PAGE_REQUIRED:
-        del said["page"]
+    del said["element"], said["page"]
     return said
 
 
@@ -503,8 +495,10 @@ def test_the_whole_document_s_finding_is_said_to_be_and_listed_first(
     assert second == [("Page two.", None, None)]
 
 
-def test_page_one_and_no_element_is_about_page_one(tmp_path: Path) -> None:
-    said = _lost(check="other", rule="any", reason="Here.")
+@pytest.mark.parametrize("rule", ["any", "latin_only"])
+def test_page_one_and_no_element_is_about_page_one(tmp_path: Path, rule: str) -> None:
+    """Whatever the rule is called: only having no page is the sign."""
+    said = _lost(check="language_script", rule=rule, reason="Here.")
     del said["element"]
 
     with running(opened=_opened_with(tmp_path, said)) as app:
@@ -513,7 +507,6 @@ def test_page_one_and_no_element_is_about_page_one(tmp_path: Path) -> None:
         assert _on(app, 1) == [("Here.", None, None)]
 
 
-@pytest.mark.skipif(_PAGE_REQUIRED, reason="core's result asks for a page yet")
 def test_a_finding_with_no_page_is_the_document_s_whatever_its_rule(
     tmp_path: Path,
 ) -> None:

@@ -36,7 +36,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any, cast, get_args, overload
+from typing import Any, get_args, overload
 
 from pydantic import (
     BaseModel,
@@ -402,21 +402,10 @@ def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
     )
 
 
-# Whether a result still has to give every finding a page. While it does, the one
-# about the whole document is told by its rule, and names no element.
-_PAGE_REQUIRED = ResultFinding.model_fields["page"].is_required()
-
-
-def _of_the_document(said: ResultFinding) -> bool:
-    """Whether a finding of a result is about the whole document: it has no page."""
-    if cast("int | None", said.page) is None:
-        return True
-    return _PAGE_REQUIRED and said.element is None and said.rule == "latin_only"
-
-
 def _listed_on(said: ResultFinding) -> int:
-    """The page a finding is listed on: for the whole document's, the first."""
-    return cast("int | None", said.page) or 1
+    """The page a finding is listed on. One with no page is about the whole
+    document, and is listed on the first."""
+    return said.page or 1
 
 
 def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
@@ -444,7 +433,7 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             found=one.found,
             expected=one.expected,
             missing_after=one.missing_after,
-            whole_document=_of_the_document(one),
+            whole_document=one.page is None,
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.append((one.check, placed))

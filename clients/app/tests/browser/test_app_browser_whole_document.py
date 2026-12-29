@@ -8,7 +8,6 @@ from typing import Any
 
 from playwright.sync_api import expect
 
-from avikala.result import Finding
 from browser.conftest import Open
 from browser.viewer_support import open_document
 from opened_support import element, files, plain_pages
@@ -21,16 +20,13 @@ _REASON = (
 
 
 def _whole() -> dict[str, Any]:
-    """The finding about the whole document, as this core's result has one."""
-    made: dict[str, Any] = {
+    """The finding about the whole document: it has no page."""
+    return {
         "check": "language_script",
         "rule": "latin_only",
         "kind": "doubtful",
         "reason": _REASON,
     }
-    if Finding.model_fields["page"].is_required():
-        made["page"] = 1
-    return made
 
 
 def test_it_is_said_of_the_document_in_both_views(
