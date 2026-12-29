@@ -3,6 +3,7 @@ corrected figures, and where each finding then stands (task 14.9)."""
 
 import json
 import random
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from avikala.pipeline.table_check import Answer, check_table
 from avikala.pipeline.table_grid import read_table
 from avikala.result import Element, Result, TextFormat
+from avikala_app import findings as checking
 from avikala_app.content import by_page, page_of
 from avikala_app.corrected import Again, Checked, check_again, stands, table_of
 from avikala_app.findings import checks
@@ -26,6 +28,16 @@ from avikala_app.shapes import (
 from avikala_app.sources.recording import SAMPLES
 
 _AT = "2027-01-05T10:12:00Z"
+# A total that is wrong, and a row that is one cell short.
+_SUM = (
+    "<table><tr><th>Item</th><th>Amount</th></tr><tr><td>Pens</td><td>4.00</td></tr>"
+    "<tr><td>Glue</td><td>2.00</td></tr><tr><td>Total</td><td>9.00</td></tr></table>"
+)
+_SHAPE = (
+    "<table><tr><th>A</th><th>B</th><th>C</th></tr>"
+    "<tr><td>1</td><td>2</td><td>3</td></tr><tr><td>1</td><td>2</td></tr>"
+    "<tr><td>4</td><td>5</td><td>6</td></tr></table>"
+)
 
 
 def change(
@@ -304,3 +316,26 @@ def test_a_page_of_the_result_is_what_the_sample_shows() -> None:
     assert [element.blocks for element in page_of(1, note.elements[0]).elements] == [
         element.blocks for element in note.pages[0].elements
     ]
+
+
+# What a person has answered is kept by the finding's ID, so what goes into one
+# stays, whatever a rule is called.
+_KEPT_IDS = [
+    ("total", "tables-3fcb1158d2da09f4", _SUM),
+    ("row_length", "tables-7d72dda4b9514ecc", _SHAPE),
+]
+
+
+@pytest.mark.parametrize(("rule", "identifier", "html"), _KEPT_IDS)
+def test_a_finding_keeps_its_id_under_a_rule_name_a_result_could_hold(
+    rule: str, identifier: str, html: str
+) -> None:
+    table = read_table(html, TextFormat.HTML)
+    assert table is not None
+    grid = checking.Grid(1, "p1-1", 1, table)
+
+    [found] = checking.of_table(grid, table, changed=False)
+
+    assert found.rule == rule
+    assert re.fullmatch("[a-z0-9_-]{1,40}", found.rule)
+    assert checking.identified([("tables", found)])[0].id == identifier

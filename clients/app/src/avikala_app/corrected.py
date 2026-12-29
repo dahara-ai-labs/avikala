@@ -213,7 +213,11 @@ def _again(
     for finding in found:
         if finding.check != TABLES:
             continue
-        was = next((one for one in before if _same_place(one, finding)), None)
+        # The very one by its ID, so that of two at a place that differ only in
+        # what was found each is replaced by its own.
+        was = next((one for one in before if one.id == finding.id), None) or next(
+            (one for one in before if _same_place(one, finding)), None
+        )
         if was is None:
             continue
         before.remove(was)

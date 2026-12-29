@@ -153,6 +153,10 @@ class Found:
 
     whole_document: bool = False
     """About every page, and listed on the first."""
+    told_apart: str = ""
+    """What goes into the ID in place of ``rule``, where a rule's name alone does
+    not tell two findings apart. An ID is what a person's answer is kept by, so
+    what goes into one stays."""
 
 
 @dataclass(frozen=True)
@@ -582,7 +586,8 @@ def _of_shape(grid: Grid, checked: TableChecked) -> Iterator[Found]:
             continue  # Said of the total itself, by ``_of_totals``.
         yield Found(
             kind="doubtful",
-            rule=f"{one.reason}:{one.found}:{one.expected}",
+            rule=one.reason.value,
+            told_apart=f"{one.reason}:{one.found}:{one.expected}",
             reason=f"{one.message} The document may itself be wrong, or the table "
             "may have been misread.",
             page=grid.page,
@@ -630,7 +635,8 @@ def _wrong_total(
     )
     return Found(
         kind="does_not_add_up",
-        rule=f"total:{total.sums}",
+        rule="total",
+        told_apart=f"total:{total.sums}",
         reason=f"{stated}, but {_summed(table, total)} add up to {total.sum}. The "
         "document may itself be wrong, or a figure may have been misread.",
         page=grid.page,
@@ -656,7 +662,8 @@ def _not_judged(grid: Grid, totals: Sequence[TableTotal]) -> Found:
         said = "The totals in this column could not be judged"
     return Found(
         kind="could_not_be_judged",
-        rule=f"not_judged:{first.sums}:{first.why}",
+        rule="not_judged",
+        told_apart=f"not_judged:{first.sums}:{first.why}",
         reason=f"{said}: {first.why_not}.",
         page=grid.page,
         element=grid.element,
@@ -832,7 +839,7 @@ def _identity(check: str, found: Found) -> str:
     same = [
         check,
         found.kind,
-        found.rule,
+        found.told_apart or found.rule,
         found.page,
         found.element,
         found.block,
