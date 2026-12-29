@@ -68,7 +68,7 @@ A result file is public, so nothing in it, or in a log, says whose machine the r
 
 ## Cold-start files
 
-A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`avikala_modal.cold_start`](../targets/modal/src/avikala_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of the four engines, from milestone 4 and [issue #244](https://github.com/daharalabs/avikala/issues/244).
+A **cold-start file** records one run from zero: what ran, on what, and when each point of it was reached. [`schema/cold-start.v1.schema.json`](schema/cold-start.v1.schema.json) describes it, and the models of [`avikala_modal.cold_start`](../targets/modal/src/avikala_modal/cold_start.py) say the same. A run that reports a figure publishes every run it made, not one of them. Those committed are of the four engines, from milestone 4 and [issue #244](https://github.com/daharalabs/avikala/issues/244), and of the Modal target, end to end, from milestone 6 ([what it did there](../docs/modal.md#what-the-modal-target-did-on-modal)).
 
 ```
 results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of its first point
@@ -84,7 +84,7 @@ results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of i
 | `app` | The Modal app's name |
 | `engine` | Its name, such as `vllm-glm-ocr`, and its version |
 | `images` | The digest of `engine`'s image, and of the `base` and `uv` images that the project's own images are made of: both are required in an `end-to-end` file, whose application runs in them |
-| `gpu` | The GPU as Modal reports it |
+| `gpu` | The GPU as Modal reports it. In the three files of [`avikala-target/`](cold-start/avikala-target), `ee9b821e`, `66d2fb7e` and `07f63f5d`, it was written by hand after the run, as `L4 (requested; not read in the container)` ([why](../docs/modal.md#what-the-modal-target-did-on-modal)) |
 | `client` | The architecture, processor and operating system of the machine that sent the request, never its name |
 | `compile_cache` | `empty` or `filled`: the engine's compile cache as the engine started |
 | `points` | The times below, in UTC |
@@ -112,7 +112,7 @@ value:  {"container": <the Modal task ID of the container that wrote it>,
          "points": {<point name>: <time>, ...}}
 ```
 
-The point names are those of the engine container's clock in the table above, and each time is an RFC 3339 time in UTC ending in `Z`. The wrapper puts the whole entry again each time it has a new point, so a reader never sees the points of two containers together; an entry may not hold every point yet. A reader refuses an entry of any other layout. The client takes only the points after its `request_sent`, so one left by an earlier run is not recorded again. The container's ID goes into no file.
+The point names are those of the engine container's clock in the table above, and each time is an RFC 3339 time in UTC ending in `Z`. The wrapper puts the whole entry again each time it has a new point, so a reader never sees the points of two containers together; an entry may not hold every point yet. It holds the last writer's: if the engine's container is replaced during a start, the replacement's points follow the job's start, and the file is refused as out of order. A reader refuses an entry of any other layout. The client takes only the points after its `request_sent`, so one left by an earlier run is not recorded again. The container's ID goes into no file.
 
 **What a file never holds.** No URL or address, no header and no home directory's path: the schema and the models refuse each in any text of a file. The writer also takes the run's secrets, the engine's or the target's URL and every header's name and value, and writes nothing if one of them, or the machine's name, is anywhere in the file.
 

@@ -221,6 +221,17 @@ The contract permits what each of the two does, so the suite passes against both
 
 The two header limits are python-multipart 0.0.37's defaults, which Starlette does not let its caller change.
 
+## The Modal target
+
+The same suite runs against the [Modal target](modal.md#the-modal-target) once a [session](modal.md#sessions-of-the-modal-target) has printed its URL, with the proxy token's headers in [`AVIKALA_CONTRACT_HEADERS`](#headers):
+
+```sh
+just contract <base-url> --expect-outcome succeeded --page-limit 500 --poll-timeout 1200
+just schemathesis <base-url> --max-examples 10
+```
+
+The `partial` and `failed` outcomes need the [simulator](simulator.md) as the session's engine. A session spends, and [what was run on Modal](modal.md#what-the-modal-target-did-on-modal) says which of this has been done there.
+
 ## Schemathesis
 
 [Schemathesis](https://schemathesis.readthedocs.io/) generates requests from [`openapi.yaml`](https://github.com/daharalabs/avikala/blob/main/contracts/openapi.yaml), valid and not, and checks that none gets a 5xx or an answer the document does not describe. CI runs it against the in-memory implementation, against the [API with the worker](#the-api-and-the-worker) and against the [Modal target's application](#the-modal-targets-application-locally), once for each outcome, with no delays added.
