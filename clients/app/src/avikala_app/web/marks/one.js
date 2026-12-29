@@ -11,7 +11,17 @@ import { budget, cutText, told as number } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { content, tableMarks } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { expectation, fillsPage, kindOf, linesOf, places, WORDS } from "./model.js";
+import {
+  expectation,
+  FROM_BEFORE,
+  fillsPage,
+  kindOf,
+  linesOf,
+  NOT_CHECKED,
+  places,
+  REST_AS_READ,
+  wordOf,
+} from "./model.js";
 import { headline, notChecked } from "./overview.js";
 import { what, where } from "./where.js";
 
@@ -46,6 +56,19 @@ const AROUND = 3;
  * @property {() => void} start To the first place of all.
  * @property {boolean} [rests] Whether to stay at how the reading ended, rather than
  *   wait for a mark that is being gone to.
+ * @property {Correcting} correcting What is chosen, changed and typed (14.8).
+ *
+ * @typedef {object} Correcting
+ * @property {import("../text/text.js").Cell | null} cell The chosen cell.
+ * @property {number | undefined} block The chosen block of the part.
+ * @property {number | undefined} captioned The block whose caption is chosen.
+ * @property {import("../corrections/dealt.js").Changes | undefined} changes
+ * @property {import("../text/text.js").Typing | undefined} editing
+ * @property {(block: number, at: import("../table/table.js").Spot,
+ *   from: "click" | "key") => void} chooseCell
+ * @property {(block: number) => void} chooseCaption
+ * @property {(block: number) => void} chooseBlock
+ * @property {() => void} leave Leave what is being typed, as Escape does.
  */
 
 /** @param {Desk} desk @param {Finding} finding @param {boolean} same Whether the
@@ -62,7 +85,8 @@ function entry(desk, finding, same, at) {
     @click=${() => desk.go(finding)}>
     <span class="folio"><span class="away">Page </span><span
       class=${same ? "away" : ""}>${finding.page}</span></span>
-    <span class="what"><strong>${WORDS[kind]}</strong>
+    <span class="what"><strong>${wordOf(finding)}</strong>
+      ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
       <span class="short" dir="auto">${name ? marked(name) : ""}</span></span>
     ${sign(kind)}
   </button></li>`;
@@ -155,9 +179,35 @@ export function markedTable({ element, target }) {
   return block?.kind === "table" ? block.table : undefined;
 }
 
+/** What the table of a block is told, of the marked part.
+ * @param {Told} told @param {number} block
+ * @returns {import("../table/table.js").Choosing} */
+function tableOf({ marks, correcting }, block) {
+  const { cell, changes, editing } = correcting;
+  return {
+    cell: cell?.block === block ? cell : null,
+    stop: true,
+    choose: (at, from) => correcting.chooseCell(block, at, from),
+    captioned: correcting.captioned === block,
+    chooseCaption: () => correcting.chooseCaption(block),
+    leave: () => correcting.leave(),
+    marks: tableMarks(marks, block),
+    ...(changes
+      ? {
+          changes: {
+            cells: changes.cells.get(block) ?? new Map(),
+            rows: changes.rows.get(block) ?? [],
+            caption: changes.blocks.get(block),
+          },
+        }
+      : {}),
+    ...(editing?.block === block ? { editing } : {}),
+  };
+}
+
 /** What was read at the place of the mark. @param {Told} told */
 function reading(told) {
-  const { element, target, marks, desk, pictured } = told;
+  const { element, target, desk, pictured, correcting } = told;
   if (!element) {
     const words =
       target?.why === "undrawn"
@@ -173,11 +223,7 @@ function reading(told) {
     return tableView(
       table,
       {
-        cell: null,
-        stop: false,
-        choose: () => {},
-        leave: () => {},
-        marks: tableMarks(marks, block),
+        ...tableOf(told, block),
         ...(target.row === undefined ? {} : { rows: around(table, target.row) }),
       },
       budget(),
@@ -190,7 +236,13 @@ function reading(told) {
       marks: [],
       current: null,
       open: () => {},
-      table: () => ({ cell: null, stop: false, choose: () => {}, leave: () => {} }),
+      changes: correcting.changes,
+      editing: correcting.editing,
+      chosenBlock: correcting.block,
+      ...(element.blocks.length > 1 && target?.block === undefined
+        ? { chooseBlock: correcting.chooseBlock }
+        : {}),
+      table: (block) => tableOf(told, block),
     },
     desk.current?.page ?? 1,
     pictured,
@@ -223,7 +275,8 @@ function story(told) {
   const { desk, at, total, element, target, whole, toggleWhole } = told;
   const finding = desk.current;
   const kind = kindOf(finding);
-  const expected = expectation(finding);
+  const dealt = kind === "corrected" || kind === "settled";
+  const expected = dealt ? "" : expectation(finding);
   const table = markedTable(told);
   const notes = [
     target?.why === "no_part"
@@ -236,15 +289,21 @@ function story(told) {
       ? "This page was read in one go, so where this stands on it is not known."
       : "",
     kind === "could_not_be_judged" ? "Nothing is claimed about this." : "",
+    dealt ? "That is what was found in what was read." : "",
   ].filter(Boolean);
+  // Before an answer, moving on is the quieter way.
+  const next = desk.correcting && !desk.correcting.done ? "button" : "button main next";
   // Stop, "Read it again" and Delete are not lost by being at a mark.
   const { reading: unended, after } = told;
   return html`${notChecked(desk.document.checks)}
     <header class="field" data-kind=${kind}>
-      <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${WORDS[kind]}</h2></div>
+      <div class="title">${sign(kind)}<h2 class="cut" tabindex="-1">${wordOf(finding)}</h2></div>
       <p class="where" dir="auto">${marked(where(finding, desk.read(finding.page)))}</p>
       <p class="why" dir="auto">${marked(cutText(finding.reason, 1000).text)}</p>
       ${expected ? html`<p class="figures" dir="auto">${marked(expected)}</p>` : nothing}
+      ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+      ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
+      ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
       ${notes.map((note) => html`<p class="note">${note}</p>`)}
       ${unjudgedToo(desk, "narrow-only")}
       ${walk(desk, at, total)}
@@ -269,15 +328,15 @@ function story(told) {
     </section>
     ${unended ? html`<section class="end">${unended}</section>` : nothing}
     <footer>
+      <div class="place" data-place="actions">${place("actions", told.chosen, desk)}</div>
       ${
         total > 1
-          ? html`<button class="button main" type="button" @click=${() => desk.step(1)}>
+          ? html`<button class=${next} type="button" @click=${() => desk.step(1)}>
             Next mark ${hint(desk, "J")}</button>`
           : nothing
       }
-      <a class=${total > 1 ? "button plain" : "button main"} href=${desk.href("side")}>
-        See it side by side ${hint(desk, "V")}</a>
-      <div class="place" data-place="actions">${place("actions", told.chosen, desk)}</div>
+      <a class=${total > 1 ? "button plain across" : "button main across"}
+        href=${desk.href("side")}>See it side by side ${hint(desk, "V")}</a>
       ${after ?? nothing}
     </footer>`;
 }

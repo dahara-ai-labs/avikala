@@ -20,9 +20,12 @@ import { tooLarge } from "./words.js";
  * @param {() => Promise<number | undefined>} options.limit The most bytes of one.
  * @param {(state: Taking) => void} options.changed
  * @param {(id: string) => void} options.open
+ * @param {(id: string, held: import("../types.js").HeldBack) => Promise<void>} options.again
+ *   Ask whether a document that was given again is to be read again, where the app
+ *   waits for that as something was changed in it.
  * @param {() => void} options.noKey
  */
-export function intake({ key, send, limit, changed, open, noKey }) {
+export function intake({ key, send, limit, changed, open, again, noKey }) {
   /** @type {Taking} */
   const state = { name: null, refused: [] };
   /** @type {File[]} */
@@ -33,6 +36,8 @@ export function intake({ key, send, limit, changed, open, noKey }) {
     sending = true;
     /** @type {string | undefined} */
     let first;
+    /** @type {{ id: string, held: import("../types.js").HeldBack }[]} */
+    const asked = [];
     const most = await limit();
     for (let file = waiting.shift(); file; file = waiting.shift()) {
       state.name = file.name;
@@ -44,8 +49,10 @@ export function intake({ key, send, limit, changed, open, noKey }) {
         continue;
       }
       const found = await upload(key(), send, file);
-      if (found.kind === "ok") first ??= found.id;
-      else if (found.kind === "refused") refuse(found.error);
+      if (found.kind === "ok") {
+        first ??= found.id;
+        if (found.held) asked.push({ id: found.id, held: found.held });
+      } else if (found.kind === "refused") refuse(found.error);
       else if (found.kind === "no_key") {
         waiting.length = 0;
         state.name = null;
@@ -59,8 +66,11 @@ export function intake({ key, send, limit, changed, open, noKey }) {
       }
     }
     state.name = null;
-    sending = false;
     changed(state);
+    // One question at a time, and what is dropped meanwhile waits for the answer.
+    for (const { id, held } of asked) await again(id, held);
+    sending = false;
+    if (waiting.length) return pass();
     if (first && state.refused.length === 0) open(first);
   }
 

@@ -108,7 +108,7 @@ button {
     color: var(--on-ink);
 
     &:hover {
-      background: color-mix(in srgb, var(--ink) 82%, var(--on-ink));
+      background: color-mix(in srgb, var(--ink) var(--pressed, 82%), var(--on-ink));
     }
   }
 

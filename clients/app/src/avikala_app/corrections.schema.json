@@ -15,6 +15,12 @@
       "maxItems": 20000,
       "description": "One entry for each place that was changed, row that was added and finding that was looked at.",
       "items": {"oneOf": [{"$ref": "#/$defs/correction"}, {"$ref": "#/$defs/row_added"}, {"$ref": "#/$defs/looked_at"}]}
+    },
+    "sends": {
+      "type": "array",
+      "maxItems": 32,
+      "description": "The IDs of the last saves, the latest last, by which a window whose answer was lost tells whether its save was written.",
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$"}
     }
   },
   "$defs": {

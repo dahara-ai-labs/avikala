@@ -219,6 +219,63 @@ class Keep:
         """Where the file ``name`` of this document is."""
         return self.folder / _named(document) / name
 
+    def results(self, document: str, name: str) -> list[str]:
+        """The readings of the document for which a file ``name`` is kept, the
+        one written longest ago first; ``NotKeptError``."""
+        folder = self.folder / _named(document)
+        try:
+            found = [
+                (path.stat().st_mtime_ns, path.parent.name)
+                for path in folder.glob(f"*/{name}")
+                if _HASHED.fullmatch(path.parent.name)
+            ]
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        return [f"sha256:{result}" for _, result in sorted(found)]
+
+    def remove_result_file(self, document: str, result: str, name: str) -> None:
+        with contextlib.suppress(OSError):
+            self.path(document, result, name).unlink()
+
+    def holds(self, document: str, name: str) -> bool:
+        """Whether a file ``name`` is kept for any reading of the document."""
+        folder = self.folder / _named(document)
+        try:
+            return next(folder.glob(f"*/{name}"), None) is not None
+        except OSError:
+            return True  # So that whoever asks reads it, and says why it cannot.
+
+    def stands(self, document: str) -> int | None:
+        """Which folder holds what is kept of the document, or ``None``: one that
+        was removed, and one made again after it, are not the one that stood."""
+        folder = self.folder / _named(document)
+        try:
+            return folder.stat().st_ino
+        except OSError:
+            return None
+
+    @contextlib.contextmanager
+    def changing(self) -> Generator[None]:
+        """Keep a save and the removal of a document apart, another app's process
+        too: both hold this, so that a folder does not go while it is written to,
+        and is not made again by a save that was under way; ``NotKeptError``.
+
+        What is locked is the folder the app keeps in, which makes no file. Where
+        a folder cannot be locked, as on Windows, nothing is."""
+        if fcntl is None:
+            yield
+            return
+        try:
+            self.make_folder(self.folder)
+            lock = os.open(self.folder, os.O_RDONLY)
+        except OSError as error:
+            raise NotKeptError(_why(error, self.folder)) from None
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(lock)
+
     def read(self, document: str, result: str, name: str, limit: int) -> bytes | None:
         """The file's content, ``None`` if there is none, or ``NotKeptError``. At
         most one byte more than ``limit`` is read."""
@@ -423,9 +480,12 @@ class Keep:
         try:
             if not folder.is_dir():
                 return
-            removed = Path(tempfile.mkdtemp(dir=self.folder, prefix=_DELETED))
-            folder.rename(removed)
-            _flush_folder(self.folder)
+            # No save is writing while the folder goes, and one that comes after
+            # finds it gone.
+            with self.changing():
+                removed = Path(tempfile.mkdtemp(dir=self.folder, prefix=_DELETED))
+                folder.rename(removed)
+                _flush_folder(self.folder)
             shutil.rmtree(removed)
         except OSError as error:
             raise NotKeptError(_why(error, self.folder)) from None

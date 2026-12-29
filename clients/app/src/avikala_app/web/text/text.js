@@ -1,11 +1,12 @@
 // What was read, as elements of our own (C310): every string is text, set apart by
 // its direction. What is very large is cut for its size, and says so (C321).
 
+import { area, changed } from "../corrections/editor.js";
 import { figureView } from "../figure/figure.js";
 import { kindWord } from "../figure/words.js";
 import { formulaView } from "../formula/formula.js";
 import { MOST_LATEX } from "../formula/rules.js";
-import { kindOf, places, WORDS, worst } from "../marks/model.js";
+import { kindOf, NOT_CHECKED, places, wordOf, worst } from "../marks/model.js";
 import { icon, sign } from "../signs.js";
 import { tableView } from "../table/table.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -16,7 +17,7 @@ import { marked } from "./marked.js";
 /** @typedef {import("../types.js").Block} Block */
 /** @typedef {import("../types.js").PageShape} PageShape */
 /** @typedef {import("./limits.js").Budget} Budget */
-/** @typedef {{ block: number, row: number, column: number }} Cell */
+/** @typedef {import("../table/grid.js").Chosen} Cell */
 
 export const TYPES = {
   title: "Title",
@@ -142,6 +143,13 @@ function runs(block, spent) {
  * @property {(finding: Finding) => void} open A mark's name is pressed.
  * @property {string | null} current The mark that is at hand, by its ID.
  * @property {(block: number) => import("../table/table.js").Choosing} table
+ * @property {import("../corrections/dealt.js").Changes} [changes] What a person
+ *   changed in this element (14.8).
+ * @property {Typing} [editing] What is being typed in it.
+ * @property {number} [chosenBlock] The block that is chosen, of several.
+ * @property {(block: number) => void} [chooseBlock] Choose one of several by key.
+ *
+ * @typedef {import("../table/table.js").TableEditing & { block: number }} Typing
  */
 
 // More names than this at one place are only counted; all are listed.
@@ -166,7 +174,9 @@ function markNames(marks, { open, current }) {
       @click=${(/** @type {Event} */ event) => {
         event.stopPropagation();
         open(finding);
-      }}>${sign(kind)}<strong>${WORDS[kind]}</strong></p>`;
+      }}>${sign(kind)}<strong>${wordOf(finding)}</strong>${
+        kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing
+      }</p>`;
   })}${
     marks.length > shown.length
       ? html`<p class="cut-note">${told(marks.length - shown.length)} more here.</p>`
@@ -186,6 +196,9 @@ export function tableMarks(marks, block) {
   const found = { cells: [], rows: [] };
   for (const { finding, target } of marks) {
     if (target.block !== block) continue;
+    // Of a mark that was answered by a change, the cells that were changed say so
+    // themselves, and no other of its cells was.
+    if (kindOf(finding) === "corrected") continue;
     if (target.level !== "cell" && target.level !== "row") continue;
     const kind = kindOf(finding);
     const rows = finding.rows ?? [];
@@ -205,9 +218,28 @@ export function tableMarks(marks, block) {
   return found;
 }
 
+/** What a person put in place of a block, beside what was read.
+ * @param {Block} block @param {import("../types.js").Correction} change
+ * @param {Budget} spent */
+function rewritten(block, { read, now }, spent) {
+  // A formula is drawn as it was put, with the source it was read as.
+  return block.kind === "formula" && now
+    ? html`<div class="corrected" data-kind="corrected">${sign("corrected")}<span
+        class="away">Changed by you. Not checked since you changed it. Now </span>
+        ${formula(now, true, spent)}<p class="quiet">Read as
+        <s class="was" dir="ltr">${marked(cutText(read, 2000).text)}</s></p></div>`
+    : html`<div class="corrected" data-kind="corrected">${changed(read, now)}</div>`;
+}
+
 /** @param {Block} block @param {number} number Of the block, from 1.
  * @param {Drawing} drawing */
-function drawBlock(block, number, { element, spent, table }) {
+function drawBlock(block, number, { element, spent, table, changes, editing }) {
+  if (block.kind !== "table") {
+    if (editing?.block === number && !editing.cell && !editing.row)
+      return area(editing);
+    const change = changes?.blocks.get(number);
+    if (change) return rewritten(block, change, spent);
+  }
   switch (block.kind) {
     case "text": {
       // A formula set apart in brackets: one run of math, kept with its source.
@@ -263,8 +295,21 @@ function blocks(drawing, only) {
   // A block with no mark of its own takes no node for one (C321).
   const made = (/** @type {Block} */ block, /** @type {number} */ number) => {
     const marks = own.get(number);
+    const names = marks ? markNames(marks, drawing) : nothing;
+    // Of several blocks of a chosen part, each can be chosen by key.
+    if (drawing.chooseBlock && block.kind !== "table") {
+      const chosen = drawing.chosenBlock === number;
+      return html`<div class="block" data-block=${number} tabindex="0" role="group"
+        aria-label=${`Block ${number}`} aria-current=${chosen ? "true" : nothing}
+        @keydown=${(/** @type {KeyboardEvent} */ event) => {
+          if (event.key !== "Enter" || event.target !== event.currentTarget) return;
+          event.preventDefault();
+          event.stopPropagation();
+          drawing.chooseBlock?.(number);
+        }}>${names}${drawBlock(block, number, drawing)}</div>`;
+    }
     return marks
-      ? html`<div class="block" data-block=${number} tabindex="-1">${markNames(marks, drawing)}${drawBlock(block, number, drawing)}</div>`
+      ? html`<div class="block" data-block=${number} tabindex="-1">${names}${drawBlock(block, number, drawing)}</div>`
       : html`<div class="block" data-block=${number}>${drawBlock(block, number, drawing)}</div>`;
   };
   if (only !== undefined) return made(all[only - 1], only);
@@ -316,6 +361,14 @@ function held(drawing, page, pictured, only, live) {
   /** @param {unknown} said */
   const withPicture = (said) => (figure ? [said, figure] : said);
   if (element.status === "failed") {
+    const { editing, changes } = drawing;
+    if (editing?.block === 1) return withPicture(area(editing));
+    const typed = changes?.blocks.get(1);
+    if (typed)
+      return withPicture(
+        html`<p class="why">This part was not read. What a person typed:</p>
+        <div class="corrected" data-kind="corrected">${changed("", typed.now)}</div>`,
+      );
     const said = isPrint(element)
       ? printNotRead(element)
       : "This part could not be read.";
@@ -348,7 +401,7 @@ function bulleted(element) {
  * @property {(at: number) => boolean} chosen
  * @property {(at: number) => boolean} hovered
  * @property {number | null} stop The part that Tab reaches, if on this page.
- * @property {(at: number, from?: "key") => void} choose
+ * @property {(at: number, from?: "key", block?: number) => void} choose
  * @property {(at: number | null) => void} hover
  * @property {(at: number) => Cell | null} cell The chosen cell of a part.
  * @property {(at: number, cell: Cell, from: "click" | "key") => void} chooseCell
@@ -360,6 +413,13 @@ function bulleted(element) {
  * @property {string | null} current The mark at hand, by its ID.
  * @property {(finding: Finding) => void} open A mark is pressed.
  * @property {boolean} away Whether the app is not answering.
+ * @property {(element: Element) => import("../corrections/dealt.js").Changes | undefined}
+ *   changes What a person changed in an element.
+ * @property {(element: Element) => Typing | undefined} editing What is typed in it.
+ * @property {(at: number) => number | undefined} block The chosen block of a part.
+ * @property {(at: number) => number | undefined} captioned The block whose caption
+ *   is chosen.
+ * @property {(at: number, block: number, from: "click" | "key") => void} chooseCaption
  * @property {"waiting" | "reading" | "done" | "failed"} [state] The page's.
  * @property {boolean} [live] Whether the document is still being read.
  * @property {boolean} [inPart] Whether some of a page not read to its end was.
@@ -382,17 +442,24 @@ function part(page, at, element, choosing, spent) {
   // What a part is, is known once it is read: until then only its place is.
   const waiting = element.status === "waiting";
   const type = waiting ? undefined : kindOfType(element);
-  const failed = element.status === "failed";
+  const changes = choosing.changes(element);
+  const editing = choosing.editing(element);
+  // What a person typed for a part that was not read stands in its place.
+  const failed = element.status === "failed" && !changes?.blocks.has(1);
   let name = `${waiting ? "Part" : nameOf(element)}, page ${page}`;
   if (waiting)
     name += choosing.live ? ", not read yet" : ", not read: the reading ended";
   const marks = choosing.marks(at);
   const found = marks.map((mark) => mark.finding);
   const kind = failed ? "failed" : worst(found);
-  const words = [
-    ...new Set(places(found).map((one) => WORDS[kindOf(one)].toLowerCase())),
-  ];
+  const words = [...new Set(places(found).map((one) => wordOf(one).toLowerCase()))];
   if (failed && !words.includes("not read")) words.unshift("not read");
+  if (changes || words.includes("changed by you")) {
+    if (!words.includes("changed by you")) words.push("changed by you");
+    words.push("not checked since you changed it");
+  }
+  const chosen = choosing.chosen(at);
+  const several = element.blocks.length > 1;
   const classes = [
     "part",
     type ?? "",
@@ -411,9 +478,35 @@ function part(page, at, element, choosing, spent) {
     marks,
     current: choosing.current,
     open: choosing.open,
+    changes,
+    editing,
+    chosenBlock: choosing.block(at),
+    ...(chosen && several
+      ? { chooseBlock: (block) => choosing.choose(at, "key", block) }
+      : {}),
     table: (block) => ({
       marks: tableMarks(marks, block),
-      cell: cell?.block === block ? { row: cell.row, column: cell.column } : null,
+      cell:
+        cell?.block === block
+          ? {
+              row: cell.row,
+              column: cell.column,
+              ...(cell.added === undefined ? {} : { added: cell.added }),
+              ...(cell.via ? { via: cell.via } : {}),
+            }
+          : null,
+      captioned: choosing.captioned(at) === block,
+      chooseCaption: (from) => choosing.chooseCaption(at, block, from),
+      ...(changes
+        ? {
+            changes: {
+              cells: changes.cells.get(block) ?? new Map(),
+              rows: changes.rows.get(block) ?? [],
+              caption: changes.blocks.get(block),
+            },
+          }
+        : {}),
+      ...(editing?.block === block ? { editing } : {}),
       // Every table of the part that Tab reaches has a stop of its own: the
       // arrows do not leave a table.
       stop: choosing.stop === at,
@@ -425,7 +518,12 @@ function part(page, at, element, choosing, spent) {
     aria-label=${[name, ...words].join(", ")}
     aria-current=${choosing.chosen(at) ? "true" : nothing}
     data-page=${page} data-at=${at} data-kind=${kind ?? nothing}
-    @click=${() => choosing.choose(at)}
+    @click=${(/** @type {Event} */ event) => {
+      // Of several blocks, the one that was pressed.
+      const pressed = /** @type {HTMLElement} */ (event.target).closest(".block");
+      const block = several && pressed ? Number(pressed.getAttribute("data-block")) : 0;
+      choosing.choose(at, undefined, block || undefined);
+    }}
     @keydown=${(/** @type {KeyboardEvent} */ event) => {
       // Not what a cell or a frame inside the part is pressed with, nor what the
       // browser's own keys are.
@@ -480,7 +578,7 @@ function pageNames({ pageMarks, current, open }) {
       const kind = kindOf(finding);
       return html`<button class="mark-name" type="button" data-kind=${kind}
         aria-current=${finding.id === current ? "true" : nothing}
-        @click=${() => open(finding)}>${sign(kind)}<strong>${WORDS[kind]}</strong>
+        @click=${() => open(finding)}>${sign(kind)}<strong>${wordOf(finding)}</strong>
         <span dir="auto">${marked(cutText(finding.reason, 120).text)}</span></button>`;
     })}
     ${

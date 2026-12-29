@@ -2,16 +2,18 @@
 // engine, and the documents it holds, each with its first page.
 
 import { act, ask, documentPath, fetchPicture } from "./api.js";
+import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
-import { icon } from "./signs.js";
+import { icon, sign } from "./signs.js";
 import { BREAK, headline, listedWords, refusal } from "./state.js";
 import { marked } from "./text/marked.js";
 import { themeButton } from "./theme.js";
 import { html, nothing, render } from "./vendor/lit-html/lit-html.js";
 
 /** @typedef {import("./types.js").Listed} Listed */
+/** @typedef {{ documents: Listed[], deleted?: string[] }} Documents */
 /** @typedef {import("./state.js").Screen} Screen */
 /** @typedef {import("./state.js").Cover} Cover */
 /** @typedef {import("./reading/intake.js").Taking} Taking */
@@ -54,6 +56,8 @@ export function openHome({ container, key, send, give, given }) {
   let screen = { status: null, remote: null, cover: null };
   /** @type {Listed[]} */
   let documents = [];
+  // Whether the documents have been listed, so that one can be said to be missing.
+  let known = false;
   let intake = given;
   let copied = false;
   let closed = false;
@@ -115,6 +119,13 @@ export function openHome({ container, key, send, give, given }) {
     </main>`;
   }
 
+  // The documents of which the list, as it was last given, is behind what has
+  // been done here: with changes not saved, or saved since it was asked for.
+  const behind = new Set(notSaved().map(({ id }) => id));
+  // Which request for the list is the latest, so that an older answer is let go.
+  let asked = 0;
+  /** @type {Set<string>} */
+  const deleted = new Set();
   /** The page while files are given, and where one was not taken. */
   function takenPage() {
     if (intake.name !== null) {
@@ -142,15 +153,35 @@ export function openHome({ container, key, send, give, given }) {
   /** @param {Listed} listed */
   async function remove(listed) {
     if (!(await confirmDelete(listed.name))) return;
-    notice = whyNot(await act(key, send, "DELETE", documentPath(listed.id)));
+    const found = await act(key, send, "DELETE", documentPath(listed.id));
+    // Deleted on the person's word: what was not saved of it goes unsaid.
+    if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
+    notice = whyNot(found);
     list();
   }
 
   async function removeAll() {
     if (!(await confirmDeleteAll())) return;
-    notice = whyNot(await act(key, send, "DELETE", "/api/documents"));
+    const found = await act(key, send, "DELETE", "/api/documents");
+    // Where another app holds one, the others are gone: the list says which.
+    if (found.kind === "ok") for (const one of documents) forget(one.id);
+    notice = whyNot(found);
     list();
   }
+
+  /** Changes that were not saved of a document that was deleted from elsewhere. */
+  const gone = () =>
+    Array.from(
+      deleted,
+      (name) => html`<div class="unsaved field" data-kind="failed" role="alert">
+        ${sign("failed")}
+        <p><bdi>${marked(name)}</bdi> was deleted in another window, so what you had
+          changed in it was not saved, and is gone.</p>
+        <button class="button" type="button" @click=${() => {
+          deleted.delete(name);
+          draw();
+        }}>Close</button></div>`,
+    );
 
   /** @param {Listed} listed */
   function entry(listed) {
@@ -164,7 +195,10 @@ export function openHome({ container, key, send, give, given }) {
         <span class="what">
           <strong dir="auto">${marked(listed.name)}</strong>
           <span class="quiet">${about.join(", ")}</span>
-          <span class="state">${listedWords(listed)}</span>
+          <span class="state">${listedWords({
+            ...listed,
+            unsaved: behind.has(listed.id),
+          })}</span>
         </span>
       </a>
       ${
@@ -188,6 +222,25 @@ export function openHome({ container, key, send, give, given }) {
       <ul>${listed.map(entry)}</ul>
     </section>`;
   }
+
+  /** What was changed in a document and is not saved yet. */
+  const unsaved = () =>
+    notSaved().map(({ id, name, saving }) =>
+      // One that is only not listed is not said to be deleted: it is held.
+      known && !documents.some((one) => one.id === id)
+        ? html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+            <p><bdi>${marked(name)}</bdi> is not there just now. What you changed in
+              it and had not saved is held while this page stays open.</p>
+          </div>`
+        : // A save on its way is no alarm, and is said only quietly.
+          saving
+          ? html`<p class="saving quiet" role="status">Saving the changes to
+            <bdi>${marked(name)}</bdi>…</p>`
+          : html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
+            <p>Changes to <bdi>${marked(name)}</bdi> are not saved yet.
+              <a href=${`#doc=${encodeURIComponent(id)}`}>Open it</a> to see them.</p>
+          </div>`,
+    );
 
   /** What is said of how long the documents are kept. @param {Listed[]} own */
   function keptNote(own) {
@@ -222,6 +275,8 @@ export function openHome({ container, key, send, give, given }) {
               : nothing
           }
         </header>
+        ${gone()}
+        ${unsaved()}
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
           silent
@@ -272,11 +327,12 @@ export function openHome({ container, key, send, give, given }) {
 
   async function list() {
     clearTimeout(again);
-    const found =
-      /** @type {Awaited<ReturnType<typeof ask<{ documents: Listed[] }>>>} */ (
-        await ask(key, send, "/api/documents")
-      );
-    if (closed) return;
+    asked += 1;
+    const turn = asked;
+    const found = /** @type {Awaited<ReturnType<typeof ask<Documents>>>} */ (
+      await ask(key, send, "/api/documents")
+    );
+    if (closed || turn !== asked) return;
     if (found.kind === "no_key") {
       documents = [];
       draw();
@@ -289,8 +345,12 @@ export function openHome({ container, key, send, give, given }) {
       again = setTimeout(list, AGAIN);
       return;
     }
-    clearTimeout(again);
     documents = found.value.documents;
+    known = true;
+    // What was held of a document that was deleted goes with it.
+    for (const name of forgetDeleted(found.value.deleted ?? [])) deleted.add(name);
+    behind.clear();
+    for (const { id } of notSaved()) behind.add(id);
     for (const [id, store] of stores) {
       if (documents.some((one) => one.id === id)) continue;
       store.close();
@@ -305,6 +365,12 @@ export function openHome({ container, key, send, give, given }) {
     if (unsettled) again = setTimeout(list, AGAIN);
   }
 
+  // A save that arrives later changes what the list says.
+  const unwatch = onNotSaved(() => {
+    for (const { id } of notSaved()) behind.add(id);
+    draw();
+    list();
+  });
   list();
 
   return {
@@ -322,6 +388,7 @@ export function openHome({ container, key, send, give, given }) {
     },
     close() {
       closed = true;
+      unwatch();
       clearTimeout(again);
       for (const store of stores.values()) store.close();
       render(nothing, container);

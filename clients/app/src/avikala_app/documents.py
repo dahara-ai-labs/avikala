@@ -12,8 +12,9 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from avikala_app.corrections import Corrections, held_back, listed_with
 from avikala_app.keep import NotKeptError
-from avikala_app.shapes import Documents, Error, Shape
+from avikala_app.shapes import Documents, Error, Listed, Shape, Taken
 from avikala_app.sources import PictureError, Source
 from avikala_app.sources.library import (
     MAX_NAME,
@@ -62,7 +63,7 @@ def _length(request: Request) -> int | None:
     return int(value) if value.isascii() and value.isdigit() else None
 
 
-def _changes(library: Library) -> list[Route]:
+def _changes(library: Library, corrections: Corrections) -> list[Route]:
     """The calls that change what is kept."""
 
     async def take(request: Request) -> Response:
@@ -74,7 +75,13 @@ def _changes(library: Library) -> list[Route]:
             return _not_taken(refused.status, refused.error)
         except ClientDisconnect:
             return JSONResponse({"error": "the document did not arrive"}, 400)
-        return JSONResponse({"id": id_}, 201)
+        # Said where the app waits with a new reading until the person says so.
+        found = library.get(id_)
+        held = None
+        if isinstance(found, Kept) and found.state in ("stopped", "failed"):
+            held = await held_back(found, corrections)
+        taken = Taken(id=id_, held=held)
+        return JSONResponse(taken.model_dump(mode="json", exclude_none=True), 201)
 
     def change(
         done: Callable[[Kept], Awaitable[None]], status: int
@@ -125,13 +132,35 @@ def _elsewhere() -> Response:
     return JSONResponse({"error": said}, 409)
 
 
-def routes(sources: Mapping[str, Source], library: Library) -> list[Route]:
+def routes(
+    sources: Mapping[str, Source], library: Library, corrections: Corrections
+) -> list[Route]:
+    async def one_listed(source: Source) -> Listed:
+        found = await source.listed()
+        # What is being read is of a reading that nothing was changed in yet.
+        if found.state in ("opening", "waiting", "reading"):
+            return found
+        # As it was read is made up of every page: of a document of the app's own,
+        # only where something is kept that is to be told of it.
+        if isinstance(source, Kept) and not corrections.any_of(source.key):
+            return found
+        read = await source.as_read()
+        if read is not None:
+            return await asyncio.to_thread(listed_with, found, read, corrections)
+        if not isinstance(source, Kept) or not source.nothing_read():
+            return found
+        # A reading with no result has none of what was changed of an earlier one.
+        behind = await asyncio.to_thread(corrections.behind, source.key, None)
+        return found.model_copy(update={"earlier": True}) if behind else found
+
     async def listed(request: Request) -> Response:
         # Together, so that the list waits for checks no longer than for one.
         all_listed = await asyncio.gather(
-            *(one.listed() for one in [*sources.values()])
+            *(one_listed(one) for one in [*sources.values()])
         )
-        return _answer(Documents(documents=list(all_listed)))
+        # One that was taken in again is there.
+        gone = sorted(library.deleted - set(sources))
+        return _answer(Documents(documents=list(all_listed), deleted=gone or None))
 
     async def document(request: Request) -> Response:
         source = sources.get(request.path_params["document"])
@@ -182,5 +211,5 @@ def routes(sources: Mapping[str, Source], library: Library) -> list[Route]:
         Route(one, document),
         Route(one + "/pages/{number}", page),
         Route(one + "/pages/{number}/image", picture),
-        *_changes(library),
+        *_changes(library, corrections),
     ]

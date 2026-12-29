@@ -3,6 +3,7 @@ looking at what is chosen and what is held."""
 
 import io
 import os
+import re
 import statistics
 from collections.abc import Sequence
 from pathlib import Path
@@ -131,3 +132,15 @@ def differ(one: bytes, other: bytes) -> bool:
     first, second = (Image.open(io.BytesIO(data)).convert("L") for data in (one, other))
     changed = ImageChops.difference(first, second).histogram()
     return first.size != second.size or sum(changed[97:]) > 4
+
+
+def to_next_mark(page: Page) -> None:
+    """Press J and wait for the mark it leads to: a page's text is fetched by
+    itself and may still be on its way, and a key pressed before the mark is
+    there would act on nothing, or on the mark before."""
+    at = page.locator(".walk .at")
+    expect(at).to_be_visible()
+    before = at.inner_text()
+    page.keyboard.press("j")
+    expect(at).to_have_text(re.compile(r"\d+ of \d+"))
+    expect(at).not_to_have_text(before)

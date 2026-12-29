@@ -1,6 +1,6 @@
 # The app's design
 
-How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of the screens are in [`design/screens/`](design/screens/), those of the marks, the list of what was found, the turned scan and the page read whole as the app now shows them and the rest as that design drew them, and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
+How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of the screens are in [`design/screens/`](design/screens/), those of the marks, of correcting, the list of what was found, the turned scan and the page read whole as the app now shows them and the rest as that design drew them, and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
 The values are in [`src/avikala_app/web/tokens.css`](src/avikala_app/web/tokens.css), which the app uses. That file is the record of them, and this one says what they are for.
 
@@ -20,7 +20,7 @@ The greys have no tint and the paper is white, so that a page keeps its own colo
 | Doubtful | highlighter | yellow, `#ffd60a` | question mark in a circle | dashed |
 | Not read | blacked out | black; white in the dark | cross in a square | solid, hatched |
 | Could not be judged | – | grey | bar in a dotted circle | dotted |
-| Corrected | blue pencil | blue, `#1b3fe0` | pencil | thin line |
+| Changed by you | blue pencil | blue, `#1b3fe0` | pencil | thin line |
 | Chosen, with no mark | – | none | none | thick line |
 
 - Green is not used, as nothing is ever said to be right.
@@ -49,7 +49,7 @@ Both are under the SIL Open Font License 1.1 ([ADR 0005](../../docs/adr/0005-lic
 
 A switch in the masthead, or the key V, leads from one to the other. The corrections go along, and so does the place: a mark leads to the same mark, and a page to the first mark from that page on. The masthead is the same in both, but that only side by side has Find, and there the count of places opens the list of all that was found.
 
-- **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
+- **Side by side**, which opens first. The page left, what was read right, and the ribbon across, for the part that is chosen or pointed at; it starts at the part itself. The two sides scroll together. Below the text a panel in the mark's colour holds its name, the row by its own words, the reason, that part of the page's picture enlarged, and what one can do. After a change, the word that it is kept and "Next mark" stay at the panel's foot, and what is above them scrolls to the changed line; where there is no room for the line in both halves of its picture, they get lower and keep it. In a window less than 700 px high the enlarged picture is left out, as the text needs the room; "Show larger" has it.
 - **One at a time.** Left, the places that need a look, as a list of contents with their page numbers. Right, the mark as a headline, the page's own picture, and what was read right below it, with the columns about where the page has them.
 
 On a phone there are three tabs: the text, the page, and one at a time. The picture beside a mark is then in two halves, the row's name above and its figures below.
@@ -58,16 +58,17 @@ On a phone there are three tabs: the text, the page, and one at a time. The pict
 
 1. **Choosing on either side shows the other at once**, and never opens anything.
 2. **A box is drawn only where the place is known.** A table's place is known as a whole, and not that of its rows, so the ribbon starts at the whole table. The enlarged picture is only scrolled near the row.
-3. **A change is saved with Enter, and the app then waits**, saying whether the figures hold. One more Enter goes to the next mark.
+3. **A change is saved with Enter, and the app then waits**, saying that it is kept only once it is, and, until the checks run again, that it was not checked. One more Enter goes to the next mark.
 4. **What was read stays in sight:** struck through beside the new figure.
-5. **A row that was lost can be added**, above the row where the sums show that it is missing.
+5. **A row that was lost can be added**, above the row where the sums show that it is missing. An added row is reached and changed as any other row is.
 6. **"Right as read" is as good an answer as a change.** The button for a change says "Change it", and not "Correct", which could be read as a claim.
-7. **Where a check could not run, that is said first**, in both views, and never "No problem found". A part that was left unread, or a sum that was kept as read, still says so when it is chosen.
+7. **Where a check could not run, that is said first**, in both views, and never "No problem found" or "Every mark is dealt with". A part that was left unread, or a sum that was kept as read, still says so when it is chosen. After a change, each check that ran is listed as not run on what was changed.
 8. **Sums run over the whole document.** While a page is not read, none are shown, and the app says which page is missing.
 9. **Motion answers an action**, in under 200 ms. The one thing that moves by itself is text appearing as it is read. With `prefers-reduced-motion` nothing moves.
 10. **Every action works by keyboard**, and the focus is always to be seen: after each step it is on the mark, or on what comes next. Single letters can be turned off as keys, for both views at once.
-11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere.
+11. **What is being typed is not lost** by looking at the page, and going elsewhere saves it, as leaving a table's cell does everywhere. While it is typed, no key answers, undoes or starts it over. What could not be saved is kept when the document is left, and the list of documents says so. Nothing is called kept that was not: after another window saved first, or had the document read again, the app says what became of each change until the person closes the note. Before a document is read again, also by giving the file again, the app says how many changes the new reading starts without, and lists them afterwards until the person closes the list, which can be folded to one line meanwhile. A change taken back and not saved counts like one typed and not saved. "Deleted" is said only of what the app says was deleted.
 12. **A figure shows its picture** (asked for by the owner on 2026-12-28). A chart, a photograph, a drawing or a seal stands in the text where it is read, cut from the page's picture by its box, at about its size on the page, so that a logo stays small. Under it the app says what was not read: what it shows, or all but its lettering, which follows as text; and its caption follows as the reading order has it. It keeps its room before the picture is there, and is never inverted.
+13. **A changed place says so for as long as it is true:** "Changed by you", and "Not checked since you changed it.", in both views, in the list and to a screen reader. A mark left open on a table where something else was changed says "Worked out before your change, and not again since." A mark is answered only by an answer to it: a change of all that it names, a row added where one is missing, or "Right as read".
 
 ## Words
 
