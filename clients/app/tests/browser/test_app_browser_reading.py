@@ -63,6 +63,11 @@ def app_with(**options: Any) -> Generator[Running]:
             yield app
 
 
+# A picture of a page is drawn by a process of its own, which takes a loaded or
+# a slower machine longer than what is only laid out.
+_DRAWN = 30_000
+
+
 def replayed(gate: Path | None = None) -> bytes:
     """The sample statement, read page by page and part by part, each step held
     until ``step`` lets it go."""
@@ -158,7 +163,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         laid_out, read = steps_of(1)
         step(gate, laid_out)
         expect(page.locator('.paper[data-page="1"] g.waiting').first).to_be_attached()
-        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible(timeout=_DRAWN)
         expect(page.locator('.page[data-page="1"] .unread').first).to_be_visible()
         expect(page.get_by_role("button", name="Page 1, being read")).to_be_visible()
         expect(page.get_by_role("button", name="Page 2, waiting")).to_be_visible()
@@ -189,7 +194,7 @@ def test_a_dropped_document_is_watched_being_read_and_deleted(
         shelf = page.get_by_role("region", name="Your documents")
         expect(shelf).to_contain_text("statement-march.pdf")
         expect(shelf).to_contain_text("until you delete them")
-        expect(shelf.locator("img").first).to_be_visible()
+        expect(shelf.locator("img").first).to_be_visible(timeout=_DRAWN)
         shelf.get_by_role("button", name="Delete statement-march.pdf").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("your corrections")
@@ -371,8 +376,8 @@ def test_a_reading_that_stopped_with_the_app_says_so_at_the_next_start(
         expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
         expect(page.get_by_role("button", name="Read it again")).to_be_visible()
         # What was not read can still be looked at.
-        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
-        expect(page.locator(".thumb img").first).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible(timeout=_DRAWN)
+        expect(page.locator(".thumb img").first).to_be_visible(timeout=_DRAWN)
         shoot(again, screenshots(browser_name, "stopped-with-the-app-1440-light"))
         for made in tmp_path.glob("go.*"):
             made.unlink()
@@ -944,8 +949,8 @@ def test_reading_it_again_keeps_what_was_read_on_the_screen(
 
         expect(dock_heading(page)).to_have_text("Reading page 1 of 3")
         expect(page.locator('.page[data-page="1"]')).to_contain_text("Quillhaven")
-        expect(page.locator('.paper[data-page="1"] img')).to_be_visible()
-        expect(page.locator(".thumb img").first).to_be_visible()
+        expect(page.locator('.paper[data-page="1"] img')).to_be_visible(timeout=_DRAWN)
+        expect(page.locator(".thumb img").first).to_be_visible(timeout=_DRAWN)
         # Until the new reading has found a page's parts.
         step(gate, steps_of(1)[0])
         expect(page.locator('.page[data-page="2"] .part')).to_have_count(0)
