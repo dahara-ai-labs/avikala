@@ -496,10 +496,9 @@ def test_the_whole_document_s_finding_is_said_to_be_and_listed_first(
 
 
 @pytest.mark.parametrize("rule", ["any", "latin_only"])
-def test_page_one_and_no_element_is_about_page_one_whatever_the_rule(
-    tmp_path: Path, rule: str
-) -> None:
-    said = _lost(check="other", rule=rule, reason="Here.")
+def test_page_one_and_no_element_is_about_page_one(tmp_path: Path, rule: str) -> None:
+    """Whatever the rule is called: only having no page is the sign."""
+    said = _lost(check="language_script", rule=rule, reason="Here.")
     del said["element"]
 
     with running(opened=_opened_with(tmp_path, said)) as app:

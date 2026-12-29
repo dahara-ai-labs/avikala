@@ -406,11 +406,17 @@ def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
     )
 
 
+def _listed_on(said: ResultFinding) -> int:
+    """The page a finding is listed on. One with no page is about the whole
+    document, and is listed on the first."""
+    return said.page or 1
+
+
 def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
     app's own are. One said twice over is shown once: they are told apart as the
     result has them, since placing can take away what differs."""
-    named = {page for one in said.findings if (page := one.page or 1) <= len(pages)}
+    named = {page for one in said.findings if (page := _listed_on(one)) <= len(pages)}
     elements = {
         (number, element.id): element
         for number in named
@@ -418,13 +424,12 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     }
     made: list[tuple[str, Found]] = []
     for one in dict.fromkeys(said.findings):
-        number = one.page or 1  # The whole document's is listed on the first.
-        element = elements.get((number, one.element or ""))
+        element = elements.get((_listed_on(one), one.element or ""))
         found = Found(
             kind=one.kind.value,
             rule=one.rule,
             reason=one.reason,
-            page=number,
+            page=_listed_on(one),
             element=one.element,
             block=_block_of(element, one),
             rows=one.rows or (),
@@ -432,7 +437,6 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             found=one.found,
             expected=one.expected,
             missing_after=one.missing_after,
-            # No page is the whole document (``contracts/README.md``).
             whole_document=one.page is None,
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
