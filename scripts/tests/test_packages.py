@@ -1,4 +1,4 @@
-"""The three packages that are published, as `uv build` makes them: what their
+"""The four packages that are published, as `uv build` makes them: what their
 wheels and sdists hold, file by file, and what their metadata says
 (``scripts/packages.py``)."""
 
@@ -325,6 +325,20 @@ def test_the_pipeline_and_the_app_are_released_as_one(dist: Path) -> None:
     assert "avikala" in {one.name for one in _requirements(dist, "avikala-app")}
 
 
+def test_the_loader_brings_the_pipeline_at_its_version(dist: Path) -> None:
+    requirements = {one.name: one for one in _requirements(dist, "langchain-avikala")}
+
+    assert set(requirements) == {"avikala", "httpx", "langchain-core"}
+    assert requirements["avikala"].marker is None
+
+
+def test_each_package_is_uploaded_after_those_of_ours_that_it_needs() -> None:
+    order = list(packages.PUBLISHED)
+
+    assert order.index("avikala") < order.index("avikala-mcp")
+    assert order.index("avikala") < order.index("langchain-avikala")
+
+
 def test_the_mcp_tool_alone_does_not_bring_the_pipeline(dist: Path) -> None:
     for requirement in _requirements(dist, "avikala-mcp"):
         if requirement.marker is None:
@@ -367,7 +381,7 @@ def test_a_package_s_licence_files_are_the_repository_s(folder: str, name: str) 
     )
 
 
-def test_only_the_three_may_be_uploaded() -> None:
+def test_only_the_four_may_be_uploaded() -> None:
     workspace = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     for member in workspace["tool"]["uv"]["workspace"]["members"]:
         private = "Private :: Do Not Upload" in _project(member).get("classifiers", [])

@@ -150,7 +150,7 @@ def test_it_goes_on_only_if_every_upload_waits_for_a_reviewer_and_a_tag(
 
 _BUILT = [
     f"{module}-0.7.0{end}"
-    for module in ("avikala", "avikala_app", "avikala_mcp")
+    for module in ("avikala", "avikala_app", "avikala_mcp", "langchain_avikala")
     for end in ("-py3-none-any.whl", ".tar.gz")
 ]
 
@@ -326,6 +326,7 @@ def test_a_package_is_uploaded_after_those_of_ours_that_it_needs() -> None:
         "avikala": [],
         "avikala-app": ["avikala"],
         "avikala-mcp": ["avikala"],
+        "langchain-avikala": ["avikala"],
     }
     wait = next(s for s in _steps("publish") if s.get("name", "").startswith("Wait"))
     upload = next(s for s in _steps("publish") if ACTION in s.get("uses", ""))
