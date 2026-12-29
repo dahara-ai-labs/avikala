@@ -60,10 +60,6 @@ _Avoid_: mark (a **mark** is a part that was not read), tag, label
 A table that continues on a later page with no headings there. It is read with the headings of the page where they stand, its **carried headings**.
 _Avoid_: continued table, spanning table
 
-**Named language**:
-The language a person says a document is in. It changes nothing of the reading; a part that comes back in another script is then a **finding**.
-_Avoid_: detected language
-
 **Correction**:
 What a person puts in place of something that was read. It is kept apart from the result, with what was read before.
 _Avoid_: edit, fix, override, annotation
