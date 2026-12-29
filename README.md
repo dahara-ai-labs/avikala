@@ -23,6 +23,8 @@
 
 **Avikala reads PDFs, scans and pictures of pages on your own computer, and says what it could not read.** You get Markdown, a structured result with the place of everything on the page, and the tables as an Excel file. Use it as an app, a command, a tool for an AI assistant, a Python library, or a service on your own servers. It is free and open source, and reads with small open-weight models.
 
+**For engineers:** a self-hosted document reader with a Rust API, a crash-safe queue and Kubernetes autoscaling, that marks the parts it could not read. [Section 06](#06--on-your-own-servers) says what of this has been shown, and what has not.
+
 *Avikala* (अविकल) is Sanskrit for *whole, with nothing missing*. That is the aim, not a claim: [section 03](#03--what-it-cannot-do-yet) says where it falls short.
 
 <picture>
