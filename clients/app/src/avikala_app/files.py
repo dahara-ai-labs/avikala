@@ -535,9 +535,14 @@ def _settled(taken: Taken, *, as_read: bool) -> list[Line]:
     if not settled:
         return []
     opened = len(standing) - settled
-    opened += sum(len(check.unjudged or []) for check in taken.asked.checks)
     said = f"{opened:,}" if opened else "none"
-    return [Line(kind="corrected", text=f"Findings: {said} open, {settled:,} settled.")]
+    text = f"Findings: {said} open, {settled:,} settled."
+    # Those are not in the list of findings, so are not in its number.
+    if under := sum(len(check.unjudged or []) for check in taken.asked.checks):
+        what = "place could" if under == 1 else "places could"
+        are = "is said under its" if under == 1 else "are said under their"
+        text += f" Besides these, {under:,} {what} not be judged and {are} check."
+    return [Line(kind="corrected", text=text)]
 
 
 def lines(taken: Taken, *, as_read: bool) -> list[Line]:

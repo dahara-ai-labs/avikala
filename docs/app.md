@@ -167,7 +167,7 @@ The check of [tables](table-check.md) runs again on a table of which you changed
 | File | What it holds |
 | --- | --- |
 | Excel | The workbook of [the export](export.md): a sheet for each table, with the figures as numbers where that is certain, and sheets that list every finding, those said under a check among them, every correction with its page and place, and each check with how far it ran. A finding that holds with your change, or that you answered, is listed with that; it marks no cell and is counted as settled, not among those to look at. Text that starts like a formula is text. Offered where a table was read and one workbook can hold them all; else the screen says why. |
-| CSV | The same tables as CSV files in one zip, with the lists beside them. |
+| CSV | The same tables as CSV files in one zip, with the lists beside them; the list of checks is `extra-1-checks.csv`. |
 | Markdown | Every page in reading order, as [the command](pipeline.md) writes it, its footnotes and its lines for a table that may have lost a column or a text in another script among them, starting with the same notes and each open finding with its place and reason, then each you answered, fifty of each and the rest counted. A part or a page that was not read says so where it stands, a part you typed says that you typed it, and a finding you answered says what you answered. Text that stands for a character that would reorder the text around it is shown as it is written. |
 | JSON | The result as read, [`result.v1`](api.md): the file as it is, byte for byte, of a document that was read to its end. Your changes and answers are a second file, in the shape of [corrections](#corrections): what a machine read and what a person wrote are never mixed. |
 

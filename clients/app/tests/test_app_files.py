@@ -39,6 +39,7 @@ from avikala_app.shapes import (
     LookedAt,
     Place,
     RowAdded,
+    Unjudged,
     UnreadPart,
 )
 from xlsx_reader import external_targets, formulas, read_xlsx
@@ -610,3 +611,42 @@ def test_a_change_that_does_not_fit_what_was_read_is_said(tmp_path: Path) -> Non
 
     said = "1 change does not fit what was read, and is not in it."
     assert said in [line.text for line in offer(found).changed]
+
+
+def test_the_markdown_s_count_of_open_findings_is_of_those_it_lists(
+    tmp_path: Path,
+) -> None:
+    read, _ = made(1)
+    findings = [
+        Finding(
+            id=f"tables-{number}",
+            check="tables",
+            kind="doubtful",
+            page=1,
+            element="p1-2",
+            block=1,
+            reason=f"Odd {number}.",
+        )
+        for number in (1, 2)
+    ]
+    places = [Unjudged(page=1, element="p1-2", rule="small_table", reason="Small.")]
+    checks = [
+        Check(
+            id="lost_column",
+            name="Lost columns",
+            state="incomplete",
+            why="Some.",
+            unjudged=places,
+        )
+    ]
+    left = LookedAt(finding="tables-2", looked_at=True, at=_AT)
+    found = held(tmp_path, read, [left], findings=findings, checks=checks)
+
+    written = file_of(found, "markdown", as_read=False).decode()
+
+    said = (
+        "> Findings: 1 open, 1 settled. Besides these, 1 place could not be judged "
+        "and is said under its check."
+    )
+    assert said in written
+    assert written.count("Odd 1.") == 1
