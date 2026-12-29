@@ -71,8 +71,9 @@ export function openHome({ container, key, send, give, given }) {
   let closed = false;
   // Whether the app did not answer when the documents were last asked for.
   let silent = false;
-  /** @type {string | undefined} */
-  let notice;
+  // Also what came while another page was shown.
+  let notice = given.notice;
+  if (notice) given.seen = true;
   // The deletes that are not answered yet.
   let deleting = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -399,7 +400,10 @@ export function openHome({ container, key, send, give, given }) {
     /** @param {Taking} next */
     taking(next) {
       intake = next;
-      if (next.notice) notice = next.notice;
+      if (next.notice) {
+        notice = next.notice;
+        next.seen = true;
+      }
       draw();
       // One of several may have been taken in while another was refused.
       if (next.name === null && (next.refused.length || next.notice)) list();

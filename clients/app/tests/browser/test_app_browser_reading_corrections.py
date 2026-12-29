@@ -989,3 +989,62 @@ def test_a_reading_that_was_asked_for_and_refused_is_said(
             "computer is reading it."
         )
         assert _state(app, id_) == "stopped"
+
+
+def test_a_refusal_that_comes_after_the_list_was_left_is_said_on_it(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    held: list[Route] = []
+    with app_with(folder) as app:
+        content = document(gate)
+        id_ = taken(app, content)
+        page = open_document(tab, app, id_)
+        expect(page.locator(_FIRST)).to_contain_text("Part 1 of page 1.")
+        page.get_by_role("button", name="Stop").first.click()
+        expect(page.locator(".dock h2")).to_have_text("You stopped the reading")
+        _choose_the_first_part(page)
+        _type(page, "Put right before it is given again.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        page.get_by_role("link", name="Documents").click()
+        page.route("**/read", held.append)
+        drop(page, ("statement.pdf", content))
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
+        sample = page.get_by_role("region", name="Samples").get_by_role("link").first
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        with page.expect_response("**/read"):
+            held[0].fulfill(status=409, body="{}")
+        said = page.locator(".notice[role=alert]")
+        page.get_by_role("link", name="Documents").click()
+        expect(said).to_contain_text("statement.pdf was not read again.")
+        # Once it has been seen, leaving the list lets it go.
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("region", name="Your documents")).to_be_visible()
+        expect(said).to_have_count(0)
+
+
+def test_a_change_saved_since_it_was_given_is_asked_about_all_the_same(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """The app did not count it, and none is held here by now; a new reading
+    would still start without it."""
+    tab = open_tab()
+    with app_with(tmp_path) as app:
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        expect(page.locator(".home")).to_be_visible()
+        page.evaluate("""() => {
+          import("./reading/acts.js").then(({ askAgain }) =>
+            askAgain("k", fetch, "none", { changed: 0, left: 0 }, true));
+        }""")
+        expect(page.get_by_role("dialog")).to_contain_text(
+            "A new reading starts without what you did and have not saved"
+        )
+        page.get_by_role("button", name="Keep it").click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+    assert tab.errors == []
+    assert tab.violations() == []

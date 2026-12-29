@@ -12,6 +12,7 @@ import { tooLarge } from "./words.js";
  * @property {string | null} name The file being sent, while one is.
  * @property {{ name: string, error: DocumentError }[]} refused
  * @property {string} [notice] Why a document that was to be read again was not.
+ * @property {boolean} [seen] Whether the list has shown that.
  */
 
 /**
@@ -85,7 +86,10 @@ export function intake(options) {
     // One question at a time, and what is dropped meanwhile waits for the answer.
     for (const one of asked) {
       const why = await again(one.id, one.held, one.unsaved);
-      if (why) state.notice = `${one.name} was not read again. ${why}`;
+      if (why) {
+        state.notice = `${one.name} was not read again. ${why}`;
+        state.seen = false;
+      }
     }
     sending = false;
     if (state.notice) changed(state);
@@ -105,10 +109,12 @@ export function intake(options) {
       waiting.push(...files);
       if (!sending) pass();
     },
-    /** Forget what was refused, as the page is left. */
+    /** Forget what was refused, and what has been seen, as the page is left. */
     clear() {
-      if (state.refused.length === 0) return;
+      const seen = state.notice !== undefined && state.seen;
+      if (state.refused.length === 0 && !seen) return;
       state.refused = [];
+      if (seen) state.notice = undefined;
       changed(state);
     },
   };
