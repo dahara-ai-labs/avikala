@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from avikala.pipeline.config import PipelineConfig
 from avikala.pipeline.triage import TriageDecision
+from avikala.result import Check, Finding
 
 
 class _Model(BaseModel):
@@ -81,6 +82,24 @@ class RegionFailure(_Model):
     nothing was sent."""
 
 
+class CarriedHeadings(_Model):
+    """A table that goes on from an earlier page, sent to the recogniser with
+    that page's headings above it."""
+
+    element_id: str
+    page: int
+
+    from_element_id: str
+    """Of the table the headings stand on."""
+
+    from_page: int
+
+    used: bool
+    """Whether the element's text is that answer, without the headings. If not,
+    the answer was not the table under the headings, and the element's text is
+    of the table read by itself."""
+
+
 class ParseReport(_Model):
     package_version: str
     """Of ``avikala``."""
@@ -128,12 +147,25 @@ class ParseReport(_Model):
     """The pictures read because they are the page's content whose answer was
     empty, with no print seen on them: no failure, but nothing was had of them."""
 
+    headings_carried: tuple[CarriedHeadings, ...] = ()
+    """The tables that were sent with the headings of an earlier page, by page.
+    Such a table counts once in ``recognition_requests``, whether or not it was
+    sent again."""
+
     failures: tuple[RegionFailure, ...]
     """In reading order."""
 
     figure_line_lookalikes: int = 0
     """The places in recognised text that got a space in the Markdown, so that
     they cannot be taken for a figure's line. The elements' text is as read."""
+
+    findings: tuple[Finding, ...] = ()
+    """What the checks of the parse found, in reading order: of tables that may
+    have lost a column, and of those that were not looked at for that. They
+    change no element, nor the outcome."""
+
+    checks: tuple[Check, ...] = ()
+    """The checks that ran, or were to; none of a parse with no result."""
 
     triage: tuple[PageSignals, ...]
     """One for each page triaged, in page order."""

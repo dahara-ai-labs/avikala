@@ -138,8 +138,8 @@ def test_the_document_is_a_valid_openapi_3_1_document() -> None:
     validate(DOCUMENT, base_uri=DOCUMENT_URI)
 
 
-def test_the_version_of_the_interface_is_1_2_0() -> None:
-    assert DOCUMENT["info"]["version"] == "1.2.0"
+def test_the_version_of_the_interface_is_1_3_0() -> None:
+    assert DOCUMENT["info"]["version"] == "1.3.0"
 
 
 def test_a_submission_links_to_the_reads_of_its_job() -> None:

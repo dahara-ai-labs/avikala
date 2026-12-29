@@ -27,6 +27,7 @@ import argparse
 import asyncio
 import importlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -60,6 +61,12 @@ from avikala.pipeline.figure_files import (
     is_in_the_way,
     save_figures,
 )
+from avikala.pipeline.languages import (
+    Language,
+    language_of,
+    names_of_languages,
+    not_usable_note,
+)
 from avikala.pipeline.markdown import to_markdown
 from avikala.pipeline.profiles import load_profile
 from avikala.pipeline.settings import (
@@ -74,7 +81,7 @@ from avikala.pipeline.settings import (
     read_options,
 )
 from avikala.pipeline.table_check import Answer, Report, Why, check_result
-from avikala.result import Result
+from avikala.result import CheckState, Finding, FindingKind, Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
 if TYPE_CHECKING:
@@ -255,6 +262,14 @@ def _add_setup_arguments(command: argparse.ArgumentParser, local: Local) -> None
     )
 
 
+def _language(value: str) -> Language:
+    """``--language``, checked. The message quotes nothing typed."""
+    try:
+        return language_of(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
 def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
     parse.add_argument("file", type=Path, help="the document")
     parse.add_argument(
@@ -278,6 +293,16 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         "is 3 if a picture or their list cannot be saved",
     )
     export_command.add_arguments(parse)
+    # Of the document, as the files are: no variable stands for it.
+    parse.add_argument(
+        "--language",
+        type=_language,
+        metavar="NAME",
+        help="the language of the document, by its English name, own name or ISO "
+        "639 code: a part of 20 letters or more that is mostly in a script neither "
+        "the language's nor Latin is then marked; a shorter one, or one with as "
+        f"much English in it, is not. One of {names_of_languages()}",
+    )
     for setting in SETTINGS:
         parse.add_argument(
             setting.flag,
@@ -343,7 +368,12 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     if (result := _saved_result(arguments.result)) is None:
         return 1
     report = check_result(result)
-    _say_findings(report, unjudged=arguments.unjudged)
+    said = [
+        finding
+        for finding in result.findings
+        if arguments.unjudged or finding.kind is not FindingKind.COULD_NOT_BE_JUDGED
+    ]
+    _say_findings(report, result, said, unjudged=arguments.unjudged)
     listed = report
     if not arguments.unjudged:
         judged = (
@@ -352,13 +382,23 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
             if t.answer is not Answer.NOT_JUDGED or t.why is Why.RAISED_DIGITS
         )
         listed = report.model_copy(update={"totals": tuple(judged)})
-    written = listed.model_dump_json(indent=2).encode() + b"\n"
+    written = listed.model_dump_json(indent=2).encode()
+    # What the result's own checks say stands beside what this one found.
+    if result.findings or result.checks:
+        beside = {
+            "result_findings": [finding.model_dump(mode="json") for finding in said],
+            "result_checks": [check.model_dump(mode="json") for check in result.checks],
+        }
+        both = listed.model_dump(mode="json") | beside
+        written = json.dumps(both, indent=2, ensure_ascii=False).encode()
+    written += b"\n"
     try:
         _write_json(written, arguments.output)
     except OSError as error:
         _say(f"avikala: {error}")
         return 1
-    return _EXIT_CODES["partial"] if report.findings else 0
+    doubted = any(f.kind is not FindingKind.COULD_NOT_BE_JUDGED for f in said)
+    return _EXIT_CODES["partial"] if report.findings or doubted else 0
 
 
 def _place(page: int, element_id: str) -> str:
@@ -367,7 +407,25 @@ def _place(page: int, element_id: str) -> str:
     return f"page {page}, element {name}"
 
 
-def _say_findings(report: Report, *, unjudged: bool) -> None:
+def _shown(text: str) -> str:
+    """``text`` of a result file, which could hold a terminal's control codes."""
+    return text if text.isprintable() else repr(text)
+
+
+# What is said of a check of the result's own that was not done.
+_NOT_DONE = {
+    CheckState.INCOMPLETE: "did not look at all of the result",
+    CheckState.COULD_NOT_RUN: "could not run",
+}
+
+
+def _say_findings(
+    report: Report,
+    result: Result,
+    said_by_result: Sequence[Finding],
+    *,
+    unjudged: bool,
+) -> None:
     for found in report.findings:
         _say(f"{_place(found.page, found.element_id)}: {found.message}")
     answers = [total.answer for total in report.totals]
@@ -380,12 +438,30 @@ def _say_findings(report: Report, *, unjudged: bool) -> None:
                 f"{total.row}, column {total.column} could not be judged: "
                 f"{total.why_not}."
             )
+    for finding in said_by_result:
+        place = (
+            f"page {finding.page}"
+            if finding.element is None
+            else _place(finding.page, finding.element)
+        )
+        _say(f"{place}: {_shown(finding.reason)}")
+    for check in result.checks:
+        if check.state is not CheckState.DONE:
+            _say(
+                f"avikala: the result's check {check.id} {_NOT_DONE[check.state]}: "
+                f"{_shown(check.why or '')}"
+            )
+    beside = (
+        f"; said by the result: {len(said_by_result)}"
+        if result.findings or result.checks
+        else ""
+    )
     _say(
         f"avikala: tables checked: {report.tables}, not checked: "
         f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "
         f"that hold: {answers.count(Answer.HOLDS)}, do not add up: "
         f"{answers.count(Answer.DOES_NOT_HOLD)}, could not be judged: "
-        f"{answers.count(Answer.NOT_JUDGED)}"
+        f"{answers.count(Answer.NOT_JUDGED)}{beside}"
     )
 
 
@@ -482,7 +558,10 @@ def _document(path: Path) -> bytes | int:
 
 
 async def _parsed(
-    pipeline_type: "type[Pipeline]", options: Options, document: bytes | int
+    pipeline_type: "type[Pipeline]",
+    options: Options,
+    document: bytes | int,
+    language: Language | None,
 ) -> "ParseOutcome":
     async with pipeline_type(options.config) as pipeline:
         if options.wait_ready is not None:
@@ -494,7 +573,8 @@ async def _parsed(
                 raise _CannotParseError(f"the engine was not ready: {error}") from error
         if isinstance(document, int):
             return pipeline.refuse_size(document)
-        return await pipeline.parse(document)
+        named = None if language is None else language.name
+        return await pipeline.parse(document, language=named)
 
 
 def _name_one_file(first: Path, second: Path) -> bool:
@@ -518,6 +598,9 @@ def _parse(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     if why := export_command.cannot_write(arguments, arguments.parser):
         _say(f"avikala: {why}")
         return 1
+    language: Language | None = arguments.language
+    if language is not None and (note := not_usable_note(language)):
+        _say(f"avikala: {note}")
     try:
         if given:
             return _parse_with(arguments, _options(arguments))
@@ -723,7 +806,7 @@ def _with_local_engine(
         config = engine.connected(options.config, running)
         # It is ready, so there is nothing to wait for.
         options = replace(options, config=config, wait_ready=None)
-        outcome = asyncio.run(_parsed(pipeline, options, document))
+        outcome = asyncio.run(_parsed(pipeline, options, document, arguments.language))
         if running.stopped():
             raise LocalEngineError(
                 "the local engine stopped during the parse, for want of memory or "
@@ -743,7 +826,7 @@ def _finish(
     pipeline: "type[Pipeline]",
     document: bytes | int,
 ) -> int:
-    outcome = asyncio.run(_parsed(pipeline, options, document))
+    outcome = asyncio.run(_parsed(pipeline, options, document, arguments.language))
     complete = _write(arguments, options, document, outcome)
     return _EXIT_CODES[outcome.outcome if complete else "partial"]
 
@@ -820,7 +903,8 @@ def _save_figures(
         return complete
     try:
         links = figure_links(figures, arguments.figures, markdown)
-        _replace(markdown, to_markdown(result.elements, links).encode())
+        written = to_markdown(result.elements, links, result.findings, result.checks)
+        _replace(markdown, written.encode())
     except OSError as error:
         _say(f"{no_links}: {error.strerror or 'an error'}")
         return False

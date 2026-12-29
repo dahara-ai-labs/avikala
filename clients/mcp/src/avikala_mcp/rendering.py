@@ -17,6 +17,12 @@ CONTENT_NOTICE = (
 )
 
 
+# The bounds a result holds its checks and their names to, which what is said
+# outside the cap on the answer keeps to.
+_MOST_CHECKS = 100
+_MOST_OF_A_NAME = 40
+
+
 def _objects(value: object) -> list[dict[str, object]]:
     if isinstance(value, list):
         items = cast("list[object]", value)
@@ -66,6 +72,11 @@ def _not_read(elements: list[dict[str, object]]) -> str | None:
     return f"Not read: {'; '.join(parts)}. {whose} content is not in the Markdown."
 
 
+def _said(value: object, secrets: Sequence[str]) -> str:
+    """``value`` of a result as a part of one line of the summary."""
+    return " ".join(str(redacted(value, secrets)).split())
+
+
 def render(
     job_id: str | None,
     status: str | None,
@@ -75,6 +86,7 @@ def render(
     max_chars: int,
     secrets: Sequence[str],
     notice: str = "",
+    note: str | None = None,
 ) -> list[str]:
     """The summary, the Markdown and, with ``include_elements``, the elements as
     a JSON array. Without a job there is no ``job_id``, and without a ``status``
@@ -83,7 +95,8 @@ def render(
     ``max_chars`` characters, and the summary says what was cut; with no room for
     an empty array, there is none.
     None of ``secrets`` is in any of them, whole or cut. A ``notice`` is written
-    above the Markdown and above the elements, and is not counted."""
+    above the Markdown and above the elements, and is not counted. A ``note`` is
+    said in the summary."""
     markdown = result.get("markdown")
     if not isinstance(markdown, str):
         raise TargetError("The target's result is not one the tool can read.")
@@ -102,6 +115,8 @@ def render(
     ]
     if (line := _not_read(elements)) is not None:
         summary.append(line)
+    if note is not None:
+        summary.append(f"Note: {note}")
     markdown = redact(markdown, secrets)
     room = max_chars
     shown = markdown[:room]
@@ -124,6 +139,46 @@ def render(
                 break
             summary.append(line)
             room -= len(line)
+
+    # What checks say of what was read. A kind this tool does not know is one to
+    # look at, as doubtful is.
+    doubts = [
+        finding
+        for finding in _objects(result.get("findings", []))
+        if finding.get("kind") != "could_not_be_judged"
+    ]
+    if doubts:
+        summary.append(f"To check against the document: {len(doubts)}")
+        for index, finding in enumerate(doubts):
+            places = [f"page {_said(finding.get('page'), secrets)}"]
+            if finding.get("element") is not None:
+                places.append(_said(finding.get("element"), secrets))
+            places.append(_said(finding.get("reason"), secrets))
+            line = f"  {': '.join(places)}"
+            if len(line) > room:
+                summary.append(f"  and {len(doubts) - index} more not listed")
+                break
+            summary.append(line)
+            room -= len(line)
+    not_done = [
+        check
+        for check in _objects(result.get("checks", []))
+        if check.get("state") != "done"
+    ]
+    for check in not_done[:_MOST_CHECKS]:
+        said = (
+            "was not finished"
+            if check.get("state") == "incomplete"
+            else "could not run"
+        )
+        name, why = (_said(check.get(part), secrets) for part in ("id", "why"))
+        line = f"The check {name} {said}: {why}"
+        if len(line) <= room:
+            summary.append(line)
+            room -= len(line)
+        else:
+            # That a check was not done is never left out, only why.
+            summary.append(f"The check {name[:_MOST_OF_A_NAME]} {said}.")
 
     blocks = [notice + shown]
     if include_elements:

@@ -30,14 +30,10 @@ function actions(desk) {
       ${button("Leave as it was", at.leave, hint(desk, "Esc"))}`;
   const { change, row, right, undo, redo, takeOut, putBack } = at.offers;
   const main = at.done ? "button" : "button main";
+  // Below the text it is said at the panel's foot, in a place of its own.
   return html`${
-    at.done
-      ? html`<p class="done">${DONE[at.done]}</p>
-        ${
-          desk.view === "side" && desk.marked
-            ? button("Next mark", at.next, hint(desk, "J"), "button main next")
-            : nothing
-        }`
+    at.done && desk.view !== "side"
+      ? html`<p class="done">${DONE[at.done]}</p>`
       : nothing
   }${row?.missing ? button(row.label, at.addRow, hint(desk, "E"), main) : nothing}
   ${
@@ -68,4 +64,18 @@ function actions(desk) {
   }`;
 }
 
+/** After a change, what is said of it and the way on, which stay at the panel's
+ * foot. @param {Desk} desk */
+function way(desk) {
+  const at = desk.correcting;
+  if (!at?.done || at.editing || desk.view !== "side") return nothing;
+  return html`<div class="way"><p class="done">${DONE[at.done]}</p>
+    ${
+      desk.marked
+        ? button("Next mark", at.next, hint(desk, "J"), "button main next")
+        : nothing
+    }</div>`;
+}
+
 provide("actions", (_, desk) => actions(/** @type {Desk} */ (desk)));
+provide("way", (_, desk) => way(/** @type {Desk} */ (desk)));

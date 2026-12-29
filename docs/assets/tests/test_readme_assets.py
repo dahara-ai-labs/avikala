@@ -842,3 +842,10 @@ def test_the_readme_shows_the_narrow_hero_first_on_a_narrow_screen() -> None:
         ("(max-width: 640px)", "docs/assets/hero-narrow-light.svg"),
         ("(prefers-color-scheme: dark)", "docs/assets/hero-dark.svg"),
     ]
+
+
+def test_the_output_figure_cuts_no_formula_open(files: dict[str, str]) -> None:
+    content = ET.fromstring(files["output-light.svg"])  # noqa: S314 - our own output
+    shown = [line.text for line in content.iter(f"{SVG}text")]
+
+    assert shown.count("$$") == 2
