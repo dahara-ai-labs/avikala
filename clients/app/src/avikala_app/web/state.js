@@ -275,7 +275,6 @@ export const unchecked = (checks) => checks.filter((check) => check.state !== "d
 const IN_PART = {
   lost_column: "Not every table could be checked for a lost column.",
   tables: "Not every table could be checked.",
-  result: "Not all that the result says of its checks could be read.",
 };
 
 /** That a check did not look at all it should have, and at how much of it: not at

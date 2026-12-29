@@ -36,7 +36,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self, get_args, overload
+from typing import Any, get_args, overload
 
 from pydantic import (
     BaseModel,
@@ -44,8 +44,6 @@ from pydantic import (
     Field,
     TypeAdapter,
     ValidationError,
-    field_validator,
-    model_validator,
 )
 
 from avikala.pipeline.table_check import (
@@ -63,8 +61,10 @@ from avikala.pipeline.table_check import (
 )
 from avikala.pipeline.table_grid import Table
 from avikala.pipeline.tables import heading_rows
+from avikala.result import Check as ResultCheck
 from avikala.result import Element as Read
 from avikala.result import ElementType, Result
+from avikala.result import Finding as ResultFinding
 from avikala_app.content import (
     Shown,
     Unchecked,
@@ -311,133 +311,45 @@ class Marked:
 
 # --- What a result says was checked ---
 
-# The bounds of ``result.v1``'s two lists and of the texts in them.
-_MAX_CHECKS = 100
-_MAX_NAME = 40
-_MAX_TEXT = 1_000
-_MAX_NUMBERS = 1_000
-# The kinds a result can give. ``failed`` is the app's own, made from the element
-# (C316).
-_KINDS = ("doubtful", "does_not_add_up", "could_not_be_judged")
 
-_Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$", max_length=_MAX_NAME)]
-_Words = Annotated[str, Field(min_length=1, max_length=_MAX_TEXT)]
-_Quoted = Annotated[str, Field(max_length=_MAX_TEXT)]
-_Numbers = Annotated[
-    tuple[Annotated[int, Field(ge=1)], ...],
-    Field(strict=False, min_length=1, max_length=_MAX_NUMBERS),
-]
+class _Lists(BaseModel):
+    """The two lists of ``result.v1``, by themselves."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    findings: tuple[ResultFinding, ...] = Field(default=(), strict=False)
+    checks: tuple[ResultCheck, ...] = Field(default=(), strict=False)
 
 
-class _Said(BaseModel):
-    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
-
-
-class ReportedFinding(_Said):
-    """A finding as a result has it."""
-
-    check: _Word
-    rule: _Word
-    kind: Literal["doubtful", "does_not_add_up", "could_not_be_judged"]
-    page: Annotated[int, Field(ge=1)]
-    element: Annotated[str, Field(min_length=1)] | None = None
-    table: Annotated[int, Field(ge=1)] | None = None
-    """Which table of the element, counted from 1."""
-    rows: _Numbers | None = None
-    columns: _Numbers | None = None
-    missing_after: Annotated[int, Field(ge=0)] | None = None
-    found: _Quoted | None = None
-    expected: _Quoted | None = None
-    reason: _Words
-
-    @field_validator("kind", mode="before")
-    @classmethod
-    def reads_an_unknown_kind_as_doubtful(cls, value: object) -> object:
-        """As the contract asks of one that does not know a kind."""
-        if isinstance(value, str) and value not in _KINDS:
-            return "doubtful"
-        return value
-
-    @model_validator(mode="after")
-    def a_place_in_a_table_is_in_an_element(self) -> Self:
-        inside = (self.table, self.rows, self.columns, self.missing_after)
-        if self.element is None and any(part is not None for part in inside):
-            raise ValueError("a place in a table needs the element it is of")
-        return self
-
-
-class ReportedCheck(_Said):
-    """A check that a result says ran, or was to."""
-
-    id: _Word
-    state: CheckState
-    why: _Words | None = None
-
-    @model_validator(mode="after")
-    def says_why_only_where_it_is_not_done(self) -> Self:
-        if (self.why is None) == (self.state != "done"):
-            raise ValueError("a check says why, only where it is not done")
-        return self
-
-
-class _Lists(_Said):
-    findings: list[Any] = Field(default_factory=list[Any])
-    checks: list[Any] = Field(default_factory=list[Any])
-
-
-@dataclass(frozen=True)
-class Reported:
-    """What a result says its own checks found."""
-
-    findings: Sequence[ReportedFinding] = ()
-    checks: Sequence[ReportedCheck] = ()
-    unread: int = 0
-    """How many of its entries cannot be read."""
-
-
-def _each[Entry: _Said](kind: type[Entry], entries: Sequence[Any]) -> list[Entry]:
-    read: list[Entry] = []
-    for entry in entries:
-        try:
-            read.append(kind.model_validate(entry))
-        except ValidationError:
-            continue
-    return read
-
-
-def reported(data: bytes) -> Reported:
-    """The findings and checks of the result ``data``; none for one without
-    those lists. The one place they are read. An entry that cannot be read is
-    counted, and the others stand."""
+def reported(data: bytes) -> _Lists | None:
+    """The findings and checks of the result ``data``: the one place they are
+    read. ``None`` where they cannot be, which the app says."""
     # Most results have neither, and are not gone through again.
     if b'"findings"' not in data and b'"checks"' not in data:
-        return Reported()
+        return _Lists()
     try:
-        lists = _Lists.model_validate_json(data)
+        return _Lists.model_validate_json(data)
     except ValidationError:
-        return Reported(unread=1)
-    found = _each(ReportedFinding, lists.findings)
-    checked = _each(ReportedCheck, lists.checks)
-    unread = len(lists.findings) - len(found) + len(lists.checks) - len(checked)
-    return Reported(found, checked, unread)
+        return None
 
 
-def _reported_in(result: Path, sha256: str, size: int) -> Reported:
+def _reported_in(result: Path, sha256: str, size: int) -> _Lists | None:
     """``reported`` of the file, where it is still the one that is shown; that it
     is not is said by the checks that run apart."""
     try:
         with result.open("rb") as file:
             data = file.read(size + 1)
     except OSError:
-        return Reported()
+        return _Lists()
     if hashlib.sha256(data).hexdigest() != sha256:
-        return Reported()
+        return _Lists()
     with uncollected():
         return reported(data)
 
 
 # What a check of a result is called, in words; another is called by its ID.
 _NAMES = {
+    "language_script": "Whether the text is in the script of the named language",
     "lost_column": "Whether a table may have lost a column",
     "result": "What the result says of its checks",
 }
@@ -453,7 +365,7 @@ def _named(identifier: str) -> str:
     )
 
 
-def _block_of(element: Element | None, said: ReportedFinding) -> int | None:
+def _block_of(element: Element | None, said: ResultFinding) -> int | None:
     """The block, from 1, that a result's finding is on: the table that it names
     among those the element shows, or the only one."""
     if element is None:
@@ -482,25 +394,20 @@ def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
     )
 
 
-def _of_result(
-    said: Reported, pages: Sequence[Page]
-) -> tuple[list[tuple[str, Found]], set[str]]:
+def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
-    app's own are, one for each thing found; and the checks that named a page
-    the document does not have."""
-    listed = said.findings[:MAX_FINDINGS]
-    named = {one.page for one in listed if one.page <= len(pages)}
+    app's own are, one for each thing found."""
+    named = {one.page for one in said.findings if one.page <= len(pages)}
     elements = {
         (number, element.id): element
         for number in named
         for element in pages[number - 1].elements
     }
     made: dict[tuple[object, ...], tuple[str, Found]] = {}
-    elsewhere: set[str] = set()
-    for one in listed:
+    for one in said.findings:
         element = elements.get((one.page, one.element or ""))
         found = Found(
-            kind=one.kind,
+            kind=one.kind.value,
             rule=one.rule,
             reason=one.reason,
             page=one.page,
@@ -512,16 +419,13 @@ def _of_result(
             expected=one.expected,
             missing_after=one.missing_after,
         )
-        placed = _placed(found, len(pages), elements)
-        if placed is None:
-            elsewhere.add(one.check)
-            continue
-        made.setdefault(_at_the_same(one.check, placed), (one.check, placed))
-    return list(made.values()), elsewhere
+        if (placed := _placed(found, len(pages), elements)) is not None:
+            made.setdefault(_at_the_same(one.check, placed), (one.check, placed))
+    return list(made.values())
 
 
 def _with_result(
-    states: dict[str, CheckShape], said: Reported, elsewhere: set[str]
+    states: dict[str, CheckShape], said: _Lists | None
 ) -> list[CheckShape]:
     """The app's checks with those of the result: what either could not look at
     is not said to have been looked at."""
@@ -533,7 +437,8 @@ def _with_result(
                 id=identifier, name=_named(identifier), state=state, why=why
             )
             return
-        # Of one said twice, the worse state, with what each says.
+        # A result may name one of the app's checks: the worse state is kept,
+        # with what each says.
         states[identifier] = held.model_copy(
             update={
                 "state": max(held.state, state, key=_BY_WORSE.index),
@@ -541,27 +446,11 @@ def _with_result(
             }
         )
 
-    for one in said.checks[:_MAX_CHECKS]:
-        short(one.id, one.state, one.why)
-    for identifier in sorted(elsewhere):
-        why = "It named a page that the document does not have."
-        short(identifier, "incomplete", why)
-    if len(said.findings) > MAX_FINDINGS:
-        why = (
-            f"It holds more than {MAX_FINDINGS:,} findings, and only the first "
-            f"{MAX_FINDINGS:,} are listed."
-        )
-        short(_UNREAD_ID, "incomplete", why)
-    if len(said.checks) > _MAX_CHECKS:
-        why = (
-            f"It holds more than {_MAX_CHECKS:,} checks, and only the first "
-            f"{_MAX_CHECKS:,} are listed."
-        )
-        short(_UNREAD_ID, "incomplete", why)
-    if said.unread:
-        entries = "1 entry" if said.unread == 1 else f"{said.unread} entries"
-        why = f"{entries} of what it says was checked could not be read."
-        short(_UNREAD_ID, "incomplete", why)
+    if said is None:
+        why = "What it says was checked could not be read."
+        short(_UNREAD_ID, "could_not_run", why)
+    for one in said.checks if said else ():
+        short(one.id, one.state.value, one.why)
     return list(states.values())
 
 
@@ -585,7 +474,7 @@ def _tables_of(page: Page) -> dict[str, int]:
 
 def _gathered(
     theirs: Sequence[tuple[str, Found]],
-    said: Reported,
+    said: _Lists,
     pages: Sequence[Page],
 ) -> tuple[list[tuple[str, Found]], list[Unjudged]]:
     """The findings of a result that are marked, and the places that are said
@@ -1077,8 +966,8 @@ class Checker:
             if not check.here
         }
         here = Subject(await shown)
-        theirs, elsewhere = _of_result(said, here.pages)
-        theirs, unjudged = _gathered(theirs, said, here.pages)
+        lists = said or _Lists()
+        theirs, unjudged = _gathered(_of_result(lists, here.pages), lists, here.pages)
         given = {_at_the_same(check, found) for check, found in theirs}
         all_found: list[tuple[int, str, Found]] = []
         states: dict[str, CheckShape] = {}
@@ -1126,7 +1015,7 @@ class Checker:
             if seen[identifier] > 1:  # The same thing found twice over.
                 identifier = f"{identifier}-{seen[identifier]}"
             findings.append(_finding(identifier, check_id, found))
-        checked = _with_result(states, said, elsewhere)
+        checked = _with_result(states, said)
         if unjudged:
             checked = [
                 one.model_copy(update={"unjudged": unjudged})

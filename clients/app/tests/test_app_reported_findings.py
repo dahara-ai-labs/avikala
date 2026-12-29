@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from avikala.result import Result
 from avikala_app import findings
 from avikala_app.shapes import Document, Page
 from findings_support import (
@@ -99,6 +98,7 @@ def test_the_one_reader_of_a_result_s_lists() -> None:
 
     read = findings.reported(json.dumps({"markdown": "x", **said}).encode())
 
+    assert read is not None
     (found,) = read.findings
     assert (found.check, found.rule, found.kind, found.table) == (
         "lost_column",
@@ -111,7 +111,6 @@ def test_the_one_reader_of_a_result_s_lists() -> None:
         ("lost_column", "done", None),
         ("other", "could_not_run", "No."),
     ]
-    assert read.unread == 0
 
 
 @pytest.mark.parametrize(
@@ -125,49 +124,14 @@ def test_the_one_reader_of_a_result_s_lists() -> None:
 def test_a_result_without_the_lists_says_nothing(result: dict[str, Any]) -> None:
     read = findings.reported(json.dumps(result).encode())
 
-    assert (list(read.findings), list(read.checks), read.unread) == ([], [], 0)
+    assert read is not None
+    assert (read.findings, read.checks) == ((), ())
 
 
-@pytest.mark.parametrize(
-    "broken",
-    [
-        {**_lost(), "kind": 5},
-        {**_lost(), "page": 0},
-        {**_lost(), "reason": ""},
-        {**_lost(), "rows": [0]},
-        {**_lost(), "missing_after": -1},
-        {**_lost(), "page": True},
-        "a finding",
-    ],
-)
-def test_what_cannot_be_read_is_counted_and_the_rest_is_read(broken: Any) -> None:
-    said = {"findings": [broken, _lost()], "checks": [_done(), {"id": "x"}]}
+def test_lists_that_cannot_be_read_are_never_taken_for_empty_ones() -> None:
+    said = {"findings": [{**_lost(), "page": 0}], "checks": [_done()]}
 
-    read = findings.reported(json.dumps(said).encode())
-
-    assert [found.check for found in read.findings] == ["lost_column"]
-    assert [one.id for one in read.checks] == ["lost_column"]
-    assert read.unread == 2
-
-
-@pytest.mark.parametrize(
-    "broken",
-    [
-        {"id": "x", "state": "could_not_run"},
-        {"id": "x", "state": "incomplete"},
-        {"id": "x", "state": "halfway", "why": "No."},
-        {"id": "x", "state": "done", "why": "No."},
-        {"id": "Not a word", "state": "done"},
-    ],
-)
-def test_a_check_says_why_only_and_always_where_it_is_not_done(
-    broken: dict[str, Any],
-) -> None:
-    said = {"checks": [broken, _done()]}
-
-    read = findings.reported(json.dumps(said).encode())
-
-    assert ([one.id for one in read.checks], read.unread) == (["lost_column"], 1)
+    assert findings.reported(json.dumps(said).encode()) is None
 
 
 def test_a_lost_column_of_the_result_is_a_mark_on_its_table(tmp_path: Path) -> None:
@@ -231,9 +195,8 @@ def test_a_check_the_app_does_not_know_is_shown_with_its_reason(
         ({"missing_after": 4}, {"block": 1}),
         ({"table": 1}, {"block": 1}),
         ({"table": 2, "missing_after": 1}, {}),
-        ({"element": "nowhere", "missing_after": 1}, {}),
     ],
-    ids=["first", "last", "past the end", "table one", "no such table", "no part"],
+    ids=["first", "last", "past the end", "table one", "no such table"],
 )
 def test_a_finding_is_held_to_a_place_that_is_there(
     tmp_path: Path, said: dict[str, Any], placed: dict[str, Any]
@@ -244,28 +207,6 @@ def test_a_finding_is_held_to_a_place_that_is_there(
 
     where = {key: found[key] for key in ("block", "missing_after") if key in found}
     assert where == placed
-
-
-def test_a_finding_of_a_page_the_document_does_not_have_is_said(
-    tmp_path: Path,
-) -> None:
-    document, page = _shown(tmp_path, [_lost(page=7)], [_done()])
-
-    assert _by_check(page, "lost_column") == []
-    state, why = _checks(document)["lost_column"]
-    assert state == "incomplete"
-    assert why == "It named a page that the document does not have."
-
-
-def test_what_of_the_result_cannot_be_read_is_said(tmp_path: Path) -> None:
-    document, _ = _shown(tmp_path, ["?", _lost()], [_done()])
-
-    assert _checks(document)["result"] == (
-        "incomplete",
-        "1 entry of what it says was checked could not be read.",
-    )
-    names = {one.id: one.name for one in document.checks}
-    assert names["result"] == "What the result says of its checks"
 
 
 @pytest.mark.parametrize("kind", ["failed", "sure"])
@@ -282,62 +223,6 @@ def test_a_kind_that_a_result_cannot_give_is_read_as_doubtful(
     assert (found["kind"], found["reason"]) == ("doubtful", "Gone.")
     assert document.findings.failed == 0
     assert "result" not in _checks(document)
-
-
-# What the contract bounds: the longest of each that is read, and one past it.
-_BOUNDS: list[tuple[str, str, Any, Any]] = [
-    ("findings", "check", "a" * 40, "a" * 41),
-    ("findings", "rule", "a" * 40, "a" * 41),
-    ("findings", "reason", "a" * 1000, "a" * 1001),
-    ("findings", "found", "1" * 1000, "1" * 1001),
-    ("findings", "expected", "1" * 1000, "1" * 1001),
-    ("findings", "rows", [1] * 1000, [1] * 1001),
-    ("findings", "columns", [1] * 1000, [1] * 1001),
-    ("checks", "id", "a" * 40, "a" * 41),
-    ("checks", "why", "a" * 1000, "a" * 1001),
-]
-
-
-@pytest.mark.parametrize(
-    ("of", "field", "longest", "past"),
-    _BOUNDS,
-    ids=[f"{of}-{field}" for of, field, _, _ in _BOUNDS],
-)
-def test_a_text_or_a_list_is_read_up_to_its_bound(
-    of: str, field: str, longest: Any, past: Any
-) -> None:
-    entry = _lost() if of == "findings" else {"id": "x", "state": "incomplete"}
-    entry |= {} if of == "findings" else {"why": "No."}
-
-    held = findings.reported(json.dumps({of: [{**entry, field: longest}]}).encode())
-    over = findings.reported(json.dumps({of: [{**entry, field: past}]}).encode())
-
-    assert (len([*held.findings, *held.checks]), held.unread) == (1, 0)
-    assert (len([*over.findings, *over.checks]), over.unread) == (0, 1)
-
-
-@pytest.mark.parametrize("field", ["table", "rows", "columns", "missing_after"])
-def test_a_place_in_a_table_needs_the_element_it_is_of(field: str) -> None:
-    said = _lost(**{field: [1] if field in ("rows", "columns") else 1})
-    del said["element"]
-
-    read = findings.reported(json.dumps({"findings": [said]}).encode())
-
-    assert (list(read.findings), read.unread) == ([], 1)
-
-
-def test_no_more_checks_are_read_than_the_contract_holds(tmp_path: Path) -> None:
-    checked = [_done(f"c{number}") for number in range(101)]
-
-    document, _ = _shown(tmp_path, [], checked)
-
-    states = _checks(document)
-    assert "c99" in states
-    assert "c100" not in states
-    assert states["result"] == (
-        "incomplete",
-        "It holds more than 100 checks, and only the first 100 are listed.",
-    )
 
 
 _PART = "Nothing was read of page 2, so it was not looked at."
@@ -367,17 +252,8 @@ _NONE = "Each page was read whole, so no table's picture was looked at."
                 "other": ("could_not_run", "No."),
             },
         ),
-        (
-            # Listed twice: the worse of the two, with what each says.
-            [
-                {"id": "lost_column", "state": "incomplete", "why": "One."},
-                {"id": "lost_column", "state": "could_not_run", "why": "Two."},
-                _done(),
-            ],
-            {"lost_column": ("could_not_run", "One. Two.")},
-        ),
     ],
-    ids=["in part", "not at all", "several", "twice"],
+    ids=["in part", "not at all", "several"],
 )
 def test_each_state_of_a_check_is_shown_as_the_result_says_it(
     tmp_path: Path,
@@ -455,65 +331,36 @@ def _listed(app: Running) -> Any:
         assert time.monotonic() < until
 
 
-@pytest.mark.skipif(
-    "findings" not in Result.model_fields,
-    reason="result.v1 has no findings yet: this holds the reader to it when it does",
-)
-def test_the_reader_is_held_to_the_contract() -> None:
-    schema = json.loads(
-        (Path(__file__).parents[3] / "contracts/result.v1.schema.json").read_bytes()
-    )
-    defined = schema["$defs"]
-    finding, check = defined["finding"], defined["check"]
-
-    assert set(findings.ReportedFinding.model_fields) == set(finding["properties"])
-    assert set(findings.ReportedCheck.model_fields) == set(check["properties"])
-    every = _lost(
-        table=1, rows=[1], columns=[1], missing_after=0, found="a", expected="b"
-    )
-    said = {"findings": [every], "checks": [_done()]}
-    assert set(every) == set(finding["properties"])
-    read = findings.reported(json.dumps(said).encode())
-    assert (len(read.findings), len(read.checks), read.unread) == (1, 1, 0)
-
-
 # The contract's own examples of the two lists, kept here byte for byte.
 _EXAMPLES = Path(__file__).parent / "reported_examples"
 
-# For each example that breaks a rule of the contract: how many findings and
-# checks are still read, and how many entries are counted as unread. What only
-# the result as a whole can show is read as a consumer reads it.
-_BROKEN = {
-    "check-could-not-run-without-why": (1, 0, 1),
-    "check-done-with-why": (1, 0, 1),
-    "check-incomplete-without-why": (1, 0, 1),
-    "check-named-twice": (1, 2, 0),
-    "finding-check-not-a-word": (0, 1, 1),
-    "finding-of-a-check-that-could-not-run": (1, 1, 0),
-    "finding-of-a-part-not-read": (1, 1, 0),
-    "finding-of-unknown-kind": (1, 1, 0),
-    "finding-on-missing-element": (1, 1, 0),
-    "finding-on-missing-page": (1, 1, 0),
-    "finding-reason-too-long": (0, 1, 1),
-    "finding-row-zero": (0, 1, 1),
-    "finding-rows-without-element": (0, 1, 1),
-    "finding-rule-too-long": (0, 1, 1),
-    "finding-without-reason": (0, 1, 1),
-}
+# The examples that the app's model reads in spite of the schema: a kind it
+# does not know is doubtful. Every other one is refused, the whole result.
+_READ_ALL_THE_SAME = {"finding-of-a-part-not-read", "finding-of-unknown-kind"}
 
 
-def test_every_example_that_breaks_a_rule_is_looked_at() -> None:
-    assert sorted(one.stem for one in (_EXAMPLES / "invalid").iterdir()) == sorted(
-        _BROKEN
-    )
+@pytest.mark.parametrize(
+    "example", sorted(one.stem for one in (_EXAMPLES / "invalid").iterdir())
+)
+def test_an_example_that_breaks_a_rule_is_refused_or_read_as_doubt(
+    tmp_path: Path, example: str
+) -> None:
+    written = tmp_path / "statement.pdf"
+    written.write_bytes(plain_pages(1, 612, 792))
+    result = tmp_path / "result.json"
+    result.write_bytes((_EXAMPLES / f"invalid/{example}.json").read_bytes())
 
+    with running(opened=(written, result)) as app:
+        document = opened_document(app)
 
-@pytest.mark.parametrize("name", sorted(_BROKEN))
-def test_an_example_that_breaks_a_rule_is_read_as_far_as_it_holds(name: str) -> None:
-    read = findings.reported((_EXAMPLES / f"invalid/{name}.json").read_bytes())
-
-    assert (len(read.findings), len(read.checks), read.unread) == _BROKEN[name]
-    assert all(one.kind != "failed" for one in read.findings)
+        if example not in _READ_ALL_THE_SAME:
+            assert document.error is not None
+            assert document.error.code == "result_invalid"
+            assert document.checks == []
+        else:
+            assert document.error is None
+            (mark,) = opened_page(app).findings
+            assert mark.kind == "doubtful"
 
 
 def test_the_contract_s_example_is_read_as_it_says(tmp_path: Path) -> None:
@@ -528,7 +375,7 @@ def test_the_contract_s_example_is_read_as_it_says(tmp_path: Path) -> None:
     with running(opened=(written, result)) as app:
         shown, page = opened_document(app), opened_page(app)
 
-    assert read.unread == 0
+    assert read is not None
     assert [
         one.model_dump(mode="json", exclude_none=True) for one in read.findings
     ] == said["findings"]
