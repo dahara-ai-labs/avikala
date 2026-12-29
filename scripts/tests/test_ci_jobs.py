@@ -1187,12 +1187,13 @@ def test_every_test_on_kind_runs_in_exactly_one_job() -> None:
 
 
 # The app's job in parts that run side by side: the tests outside a browser once,
-# and the browser tests once for each browser. On a pull request the one browser
-# is Chromium; on main and by hand all three.
+# and the browser tests once for each browser, in two halves. On a pull request
+# the one browser is Chromium; on main and by hand all three.
 _APP_PARTS = (
     "${{ fromJSON(github.event_name == 'pull_request'"
-    ' && \'["outside","chromium"]\''
-    ' || \'["outside","chromium","webkit","firefox"]\') }}'
+    ' && \'["outside","chromium-1","chromium-2"]\''
+    ' || \'["outside","chromium-1","chromium-2","webkit-1","webkit-2",'
+    '"firefox-1","firefox-2"]\') }}'
 )
 
 
@@ -1207,7 +1208,8 @@ def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
     assert app["strategy"]["matrix"] == {"part": _APP_PARTS}
     # The part outside the browser still needs one, for the loopback step.
     assert app["env"]["AVIKALA_APP_BROWSERS"] == (
-        "${{ matrix.part == 'outside' && 'chromium' || matrix.part }}"
+        "${{ startsWith(matrix.part, 'webkit') && 'webkit'"
+        " || startsWith(matrix.part, 'firefox') && 'firefox' || 'chromium' }}"
     )
     # A browser that is not there fails the tests rather than skipping them.
     assert app["env"]["AVIKALA_REQUIRE_BROWSERS"] == "1"
@@ -1218,6 +1220,10 @@ def test_the_app_s_job_runs_the_app_s_checks_in_a_browser() -> None:
     assert when[npm] == "matrix.part != 'outside'"
     assert when["just test-app-outside"] == "matrix.part == 'outside'"
     assert when["just test-app-browsers"] == "matrix.part != 'outside'"
+    [halves] = [s for s in app["steps"] if s.get("run") == "just test-app-browsers"]
+    assert halves["env"]["AVIKALA_APP_HALF"] == (
+        "${{ endsWith(matrix.part, '-1') && '1' || '2' }}"
+    )
     # Whatever the tests before it did, once what it needs is there.
     [loopback] = [condition for run, condition in when.items() if "loopback" in run]
     assert loopback == (

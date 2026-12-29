@@ -539,12 +539,12 @@ jobs:
       fail-fast: false
       matrix:
         # The tests outside a browser once, and the browser tests once for each
-        # browser: Chromium on a pull request; WebKit and Firefox on main and by
-        # hand too.
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["outside","chromium"]' || '["outside","chromium","webkit","firefox"]') }}
+        # browser, in two halves: Chromium on a pull request; WebKit and Firefox on
+        # main and by hand too.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["outside","chromium-1","chromium-2"]' || '["outside","chromium-1","chromium-2","webkit-1","webkit-2","firefox-1","firefox-2"]') }}
     env:
       # The part outside the browser needs one too, for the loopback step.
-      AVIKALA_APP_BROWSERS: ${{ matrix.part == 'outside' && 'chromium' || matrix.part }}
+      AVIKALA_APP_BROWSERS: ${{ startsWith(matrix.part, 'webkit') && 'webkit' || startsWith(matrix.part, 'firefox') && 'firefox' || 'chromium' }}
       # Fail, rather than skip, if a browser is not there.
       AVIKALA_REQUIRE_BROWSERS: "1"
     steps:
@@ -615,7 +615,7 @@ jobs:
 
       - name: Save the browsers
         # From main, and once for each: not by the part that only borrows one.
-        if: github.ref == 'refs/heads/main' && matrix.part != 'outside' && steps.browsers.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && endsWith(matrix.part, '-1') && steps.browsers.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -632,6 +632,7 @@ jobs:
       - name: just test-app-browsers
         if: matrix.part != 'outside'
         env:
+          AVIKALA_APP_HALF: ${{ endsWith(matrix.part, '-1') && '1' || '2' }}
           PYTEST_ADDOPTS: --verbose --durations=10
           AVIKALA_REQUIRE_LAYOUT_MODEL: "1"
         run: just test-app-browsers
