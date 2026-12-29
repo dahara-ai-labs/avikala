@@ -81,7 +81,7 @@ The summary also says, above the Markdown, what is **not** in it, as far as the 
 Not read: 1 element failed (page 3); 2 elements have no text, such as pictures (pages 1 and 2). Their content is not in the Markdown.
 ```
 
-It also names, a line each, the places that a check of the reading doubts, such as a [table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column), and any check that did not look at everything.
+It also names, a line each, the places that a check of the reading doubts, or the whole document where the doubt is about all of it, such as a [table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column), and any check that did not look at everything.
 
 A summary without those lines does not say that the reading is complete or correct: a result does not record all text that was missed or misread.
 

@@ -41,7 +41,7 @@ One unit of parsed output: a typed piece of content with its page, bounding box 
 _Avoid_: chunk, segment, result item
 
 **Finding**:
-What a check says about one place in a result that a person should look at: which check, where, and why. In a result it says that something is doubtful, does not add up or could not be judged, never that the rest is correct. The app shows the parts that failed as findings too.
+What a check says about one place in a result, or about the whole document, that a person should look at: which check, where, and why. In a result it says that something is doubtful, does not add up or could not be judged, never that the rest is correct. The app shows the parts that failed as findings too.
 _Avoid_: error, warning, issue, flag, alert
 
 **Check**:

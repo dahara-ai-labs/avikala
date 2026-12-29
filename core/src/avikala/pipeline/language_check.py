@@ -132,12 +132,11 @@ def _of_document(letters: Counter[str], language: Language) -> Finding | None:
         or letters[LATIN] < _LATIN_SHARE * total
     ):
         return None
-    # A finding is on a page, and this one is of them all.
+    # No page: it is of the whole document.
     return Finding(
         check=LANGUAGE_CHECK,
         rule=LATIN_ONLY,
         kind=FindingKind.DOUBTFUL,
-        page=1,
         reason="Nearly all of this document is in Latin letters, though it was said "
         f"to be in {language.name}: it may have been misread, compare it with the "
         "document.",

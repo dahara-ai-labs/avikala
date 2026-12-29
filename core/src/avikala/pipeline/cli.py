@@ -439,11 +439,12 @@ def _say_findings(
                 f"{total.why_not}."
             )
     for finding in said_by_result:
-        place = (
-            f"page {finding.page}"
-            if finding.element is None
-            else _place(finding.page, finding.element)
-        )
+        if finding.page is None:
+            place = "the whole document"
+        elif finding.element is None:
+            place = f"page {finding.page}"
+        else:
+            place = _place(finding.page, finding.element)
         _say(f"{place}: {_shown(finding.reason)}")
     for check in result.checks:
         if check.state is not CheckState.DONE:
