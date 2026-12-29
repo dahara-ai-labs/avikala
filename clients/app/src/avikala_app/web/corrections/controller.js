@@ -115,6 +115,8 @@ export function correcting({ send, key, id, host }) {
 
   /** What the check of tables says of what is kept, once that is saved. */
   const checkedNow = () => {
+    // Asked for each part that is drawn: of a document with no change, no work.
+    if (!entries().length) return undefined;
     const stamp = saved() ? kept?.stamp() : undefined;
     return stamp ? again.of(stamp, entries()) : undefined;
   };
