@@ -280,7 +280,9 @@ class Downloads:
         )
         gaps = wanted.held.gaps
         partly = bool(gaps.parts or gaps.pages or gaps.in_part)
-        if kind == "json":
+        # Of a reading that ended early the JSON says what was not read, which
+        # the file makes; else it is the file as it is.
+        if kind == "json" and not (gaps.parts or gaps.pages):
             content = await self._plain(wanted)
         else:
             answer = await self._ask(
