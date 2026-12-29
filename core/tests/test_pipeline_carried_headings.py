@@ -6,6 +6,7 @@ import asyncio
 import base64
 import gc
 import json
+import unicodedata
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from io import BytesIO
@@ -857,6 +858,37 @@ def test_a_line_of_the_first_page_set_above_with_the_headings_is_refused() -> No
     again = again.replace("<td></td><td>9.25</td>", "<td>5.00</td><td></td>")
 
     assert without_headings(again, TextFormat.HTML, HEADS) is None
+
+
+def _heads(*cells: str) -> Headings | None:
+    table = html([list(cells), [str(n) for n in range(len(cells))]])
+    return headings_of(table, TextFormat.HTML)
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [("निकासी", "नकस"), ("জমা", "জমি"), ("வரவு", "வரவி")],
+    ids=["hindi", "bengali", "tamil"],
+)
+def test_headings_that_differ_in_vowel_signs_alone_differ(one: str, other: str) -> None:
+    assert _heads("Date", one) != _heads("Date", other)
+
+
+@pytest.mark.parametrize(
+    "word",
+    ["\u09b9\u09c7\u09be", "\u0b95\u0bc6\u0bbe", "\u0928\u093c\u093e"],
+    ids=["bengali", "tamil", "hindi"],
+)
+def test_a_heading_composed_or_not_is_the_same(word: str) -> None:
+    composed = unicodedata.normalize("NFC", word)
+    assert composed != word
+
+    assert _heads("Date", composed) == _heads("Date", word)
+
+
+@pytest.mark.parametrize("joiner", ["\u200c", "\u200d"], ids=["zwnj", "zwj"])
+def test_a_joiner_makes_no_other_heading(joiner: str) -> None:
+    assert _heads("Date", f"क्{joiner}ष") == _heads("Date", "क्ष")
 
 
 def test_years_head_columns() -> None:

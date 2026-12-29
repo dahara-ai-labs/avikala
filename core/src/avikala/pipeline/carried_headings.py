@@ -22,6 +22,7 @@ import difflib
 import itertools
 import math
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -260,14 +261,19 @@ class Headings:
     """Those of the row under them, by which it is told if it comes again."""
 
 
-_NOT_WORDS = re.compile(r"[\W_]+")
 _YEAR = re.compile(r"(?:19|20)\d\d")
 _FIRST_ROW = re.compile(r"<tr>.*?</tr>", re.DOTALL)
 _EMPTY_HEAD = re.compile(r"<thead>\s*</thead>")
 
 
 def _words(text: str) -> str:
-    return _NOT_WORDS.sub("", text).lower()
+    """The letters and digits of ``text``, with the marks that are part of them,
+    as the vowel signs of Indian scripts are, in small letters. The same text
+    composed or not gives the same, and a joiner changes nothing."""
+    composed = unicodedata.normalize("NFC", text)
+    return "".join(
+        c for c in composed if c.isalnum() or unicodedata.category(c) in ("Mn", "Mc")
+    ).lower()
 
 
 def _is_figure(text: str) -> bool:
@@ -275,7 +281,8 @@ def _is_figure(text: str) -> bool:
     heading. A year on its own can head a column."""
     words = _words(text)
     digits = sum(c.isdigit() for c in words)
-    return bool(digits) and 2 * digits >= len(words) and not _YEAR.fullmatch(words)
+    length = sum(c.isalnum() for c in words)
+    return bool(digits) and 2 * digits >= length and not _YEAR.fullmatch(words)
 
 
 def _table_of(text: str, text_format: TextFormat | None) -> Table | None:
