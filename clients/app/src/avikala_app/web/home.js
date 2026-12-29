@@ -73,6 +73,8 @@ export function openHome({ container, key, send, give, given }) {
   let silent = false;
   /** @type {string | undefined} */
   let notice;
+  // The deletes that are not answered yet.
+  let deleting = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let again;
   /** @type {Map<string, ReturnType<typeof pictureStore>>} */
@@ -160,7 +162,10 @@ export function openHome({ container, key, send, give, given }) {
   async function remove(listed) {
     if (!(await confirmDelete(listed.name))) return;
     ordering([listed.id]);
+    deleting += 1;
+    draw();
     const found = await act(key, send, "DELETE", documentPath(listed.id));
+    deleting -= 1;
     // Deleted on the person's word: what was not saved of it goes unsaid.
     if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
     if (found.kind !== "gone") answered([listed.id]);
@@ -172,7 +177,10 @@ export function openHome({ container, key, send, give, given }) {
     if (!(await confirmDeleteAll())) return;
     const all = documents.map((one) => one.id);
     ordering(all);
+    deleting += 1;
+    draw();
     const found = await act(key, send, "DELETE", "/api/documents");
+    deleting -= 1;
     if (found.kind !== "gone") {
       // Where another app holds one, the others are gone: the list says which.
       const left = found.kind === "ok" ? [] : await stillListed();
@@ -227,6 +235,7 @@ export function openHome({ container, key, send, give, given }) {
         ${note ? html`<p class="quiet">${note}</p>` : nothing}
       </div>
       ${notice && title !== "Samples" ? html`<p class="notice" role="alert">${notice}</p>` : nothing}
+      ${deleting && title !== "Samples" ? html`<p class="notice" role="status">Deleting…</p>` : nothing}
       <ul>${listed.map(entry)}</ul>
     </section>`;
   }

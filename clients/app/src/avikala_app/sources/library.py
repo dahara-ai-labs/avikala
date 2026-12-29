@@ -711,6 +711,7 @@ class Library:
         self._worker: asyncio.Task[None] | None = None
         self._taking: asyncio.Task[None] | None = None
         self._changing = asyncio.Lock()
+        self._ending: set[asyncio.Task[None]] = set()
         # Whether something was changed in what is shown of a document; set by
         # what keeps the changes.
         self.holds_changes: Callable[[Kept], Awaitable[bool]] = _nothing_changed
@@ -896,6 +897,7 @@ class Library:
         if self._worker is not None:
             self._worker.cancel()
             await asyncio.gather(self._worker, return_exceptions=True)
+        await asyncio.gather(*self._ending, return_exceptions=True)
 
     # --- The documents ---
 
@@ -1659,7 +1661,7 @@ class Library:
             self._remove(document.key)
             self._documents.pop(document.id, None)
             self.deleted.add(document.id)
-            await self.pictures.close()
+            self._let_pictures_go()
 
     async def delete_all(self) -> None:
         """Remove every document and all that is kept of any; ``ElsewhereError``
@@ -1680,9 +1682,17 @@ class Library:
                     self._documents.pop(key.removeprefix("sha256:"), None)
                     self.deleted.add(key.removeprefix("sha256:"))
             self._given = None
-            await self.pictures.close()
+            self._let_pictures_go()
             if held:
                 raise ElsewhereError
+
+    def _let_pictures_go(self) -> None:
+        """End the pictures' process, and with it what it holds of a document that
+        was deleted. It reads the file and writes nothing, so the answer does not
+        wait for a page that is being drawn."""
+        ending = asyncio.create_task(self.pictures.close())
+        self._ending.add(ending)
+        ending.add_done_callback(self._ending.discard)
 
     def _remove(self, key: str) -> None:
         claim = self.keep.claim(key)

@@ -1,6 +1,7 @@
 """A document given to the app is read here, page by page, and kept (C302, C305,
 C315). The engine is the tests' stand-in and the layout model is the real one."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -640,6 +642,48 @@ def test_deleting_leaves_nothing_of_the_document(tmp_path: Path) -> None:
     assert missing == 404
     assert left == [stays]
     assert {path.name for path in folder.iterdir()} == {".incoming", stays}
+
+
+@pytest.mark.parametrize("path", ["/api/documents/{}", "/api/documents"])
+def test_deleting_does_not_wait_for_a_page_that_is_being_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    folder = tmp_path / "kept"
+    real = processes.DocumentProcess._exchange  # pyright: ignore[reportPrivateUsage]
+    drawing, drawn = threading.Event(), threading.Event()
+
+    async def held(
+        self: processes.DocumentProcess, process: Any, request: dict[str, Any]
+    ) -> Any:
+        if request.get("do") == "picture":
+            drawing.set()
+            while not drawn.is_set():
+                await asyncio.sleep(0.02)
+        return await real(self, process, request)
+
+    with standin_engine() as engine, running(_engine(engine), folder=folder) as app:
+        id_ = taken(app, TEXT_PAGE.read_bytes())
+        read(app, id_)
+        monkeypatch.setattr(processes.DocumentProcess, "_exchange", held)
+        picture = f"/api/documents/{id_}/pages/1/image?width=200"
+        asked = threading.Thread(target=app.call, args=(picture,))
+        asked.start()
+        answers: list[int] = []
+        delete = threading.Thread(
+            target=lambda: answers.append(post(app, path.format(id_), "DELETE").status)
+        )
+        try:
+            assert drawing.wait(10)
+            delete.start()
+            delete.join(10)
+            # Answered, and gone, while the page is still being drawn.
+            assert answers == [204]
+            assert not (folder / id_).exists()
+        finally:
+            drawn.set()
+            asked.join(10)
+            delete.join(10)
+        assert not (folder / id_).exists()
 
 
 def test_a_document_being_read_can_be_deleted() -> None:

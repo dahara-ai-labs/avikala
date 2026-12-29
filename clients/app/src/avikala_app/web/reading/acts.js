@@ -125,7 +125,7 @@ export const confirmDeleteAll = () =>
  */
 export function documentActs(options) {
   const { key, send, id, name, changed, removed, draw } = options;
-  /** @type {{ notice?: string, copied: string, now?: string }} */
+  /** @type {{ notice?: string, copied: string, now?: string, doing?: string }} */
   const said = { copied: "" };
 
   /** @param {"POST" | "DELETE"} method @param {string} path */
@@ -168,7 +168,12 @@ export function documentActs(options) {
       remove: async () => {
         if (!(await confirmDelete(name()))) return;
         ordering([id]);
+        // Said at once, as what was asked for may take a moment.
+        said.notice = undefined;
+        said.doing = "Deleting…";
+        draw();
         const found = await act(key, send, "DELETE", documentPath(id));
+        said.doing = undefined;
         if (found.kind !== "gone") answered([id]);
         said.notice = whyNot(found);
         if (said.notice) return draw();

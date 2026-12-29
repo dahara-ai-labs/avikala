@@ -1065,7 +1065,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** What can be done with a whole document of the library. */
   const actsNow = () =>
     shown?.source === "library" && shown.state === "finished"
-      ? finishedActs(shown, own.acts, own.said.notice)
+      ? finishedActs(shown, own.acts, own.said.notice, own.said.doing)
       : undefined;
 
   function drawOne() {
