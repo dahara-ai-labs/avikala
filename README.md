@@ -147,6 +147,7 @@ No document at hand? Five made-up samples are on the start page. They need no `a
 - **What it keeps.** The documents you drop in, and what was read, stay in a folder of yours until you delete them there or in the app. With `avikala app --forget` everything is removed when the app stops.
 - **Putting it right, and taking it away.** What was read can be [corrected where it is read](docs/app.md#corrections), and a document downloaded as Excel, CSV, Markdown or JSON, with your corrections or as read.
 - **Who can open it.** Only this computer, with a key made at each start. [What leaves your computer](docs/app.md#what-leaves-your-computer): nothing, unless you name an engine on another computer and allow it with `--remote-engine`.
+
 [Everything about the app](docs/app.md).
 
 ### (b) · The command
