@@ -162,13 +162,13 @@ The check of [tables](table-check.md) runs again on a table of which you changed
 
 ## Downloads
 
-**Download**, in the masthead, is there once a document's reading has ended, with anything read. What you typed is saved first. The screen says, before you take anything, what the files will not hold or still hold open: parts and pages that were not read, marks that are still open, checks that did not run, changes that are not saved, and changes of an earlier reading. The files say the same.
+**Download**, in the masthead, is there once a document's reading has ended, with anything read. What you typed is saved first. The screen says, before you take anything, what the files will not hold or still hold open: parts and pages that were not read, marks that are still open and those you answered, checks that did not run or ran on only part of the document, changes that are not saved, and changes of an earlier reading. The files say the same.
 
 | File | What it holds |
 | --- | --- |
-| Excel | The workbook of [the export](export.md): a sheet for each table, with the figures as numbers where that is certain, and sheets that list every finding and every correction with its page and place. Text that starts like a formula is text. Offered where a table was read. |
+| Excel | The workbook of [the export](export.md): a sheet for each table, with the figures as numbers where that is certain, and sheets that list every finding, those said under a check among them, every correction with its page and place, and each check with how far it ran. Text that starts like a formula is text. Offered where a table was read. |
 | CSV | The same tables as CSV files in one zip, with the lists beside them. |
-| Markdown | Every page in reading order, starting with the same notes. A part or a page that was not read says so where it stands. |
+| Markdown | Every page in reading order, as [the command](pipeline.md) writes it, its footnotes and its lines for a table that may have lost a column or a text in another script among them, starting with the same notes. A part or a page that was not read says so where it stands, and a finding you answered says what you answered. |
 | JSON | The result as read, [`result.v1`](api.md): the file as it is, byte for byte. Your changes and answers are a second file, in the shape of [corrections](#corrections): what a machine read and what a person wrote are never mixed. |
 
 Where you changed something, Excel, CSV and Markdown hold your changes; **As read** gives them without, and they say so in their name and at their top. Of a reading that did not reach the end, the JSON holds what was read and nothing in it says what is missing: its name says *partly read*, the screen names the unread pages and parts before you take it, and the other files name them in their text. The names of the files are the document's, without what a system could take for a path or a command, in any script.

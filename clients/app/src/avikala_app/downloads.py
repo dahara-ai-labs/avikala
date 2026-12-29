@@ -187,6 +187,9 @@ class Downloads:
             self._corrections.behind, read.document, read.result
         )
         findings: list[Finding] = [one for page in read.pages for one in page.findings]
+        # With the places that a check says under itself, which the list of
+        # documents leaves out.
+        checks = (await source.document(0)).checks
         asked: dict[str, Any] = {
             "document": read.document,
             "name": held.name,
@@ -200,7 +203,7 @@ class Downloads:
                 one.model_dump(mode="json", exclude_none=True) for one in findings
             ],
             "checks": [
-                one.model_dump(mode="json", exclude_none=True) for one in listed.checks
+                one.model_dump(mode="json", exclude_none=True) for one in checks
             ],
             "gaps": held.gaps.model_dump(mode="json", exclude_none=True),
             "unsaved": request.query_params.get("unsaved") == "1",

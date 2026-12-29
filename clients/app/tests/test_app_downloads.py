@@ -435,3 +435,139 @@ def test_a_name_that_reads_as_a_formula_or_as_markup_stays_text(
     with zipfile.ZipFile(io.BytesIO(made["csv"].body)) as held:
         notes = held.read("notes.csv").decode("utf-8-sig")
     assert not any(line.startswith("=") for line in notes.splitlines())
+
+
+_TABLE = (
+    "<table><tr><th>Item</th><th>Amount</th></tr>"
+    "<tr><td>Pens</td><td>4</td></tr></table>"
+)
+
+
+def _with_findings(tmp_path: Path) -> tuple[Path, Path]:
+    """A result of 1.1.0: a table that may have lost a column, one too small to
+    be judged, a footnote, and a text said to be in Latin letters."""
+    elements = [
+        element(1, type="table", text=_TABLE, text_format="html"),
+        element(2, type="footnote", layout_label="footnote", text="A note."),
+        element(3, type="table", text=_TABLE, text_format="html"),
+        element(4, type="paragraph", text="The last line."),
+    ]
+    document, result = files(tmp_path, plain_pages(1), elements)
+    made = json.loads(result.read_bytes()) | {
+        "schema_version": "1.1.0",
+        "findings": [
+            {
+                "check": "language_script",
+                "rule": "latin_only",
+                "kind": "doubtful",
+                "page": 1,
+                "reason": "The text came back in Latin letters.",
+            },
+            {
+                "check": "lost_column",
+                "rule": "ruled_column",
+                "kind": "doubtful",
+                "page": 1,
+                "element": "p1-1",
+                "reason": "This table may have lost a column in reading.",
+            },
+            {
+                "check": "lost_column",
+                "rule": "small_table",
+                "kind": "could_not_be_judged",
+                "page": 1,
+                "element": "p1-3",
+                "reason": "This table is too small to be judged.",
+            },
+        ],
+        "checks": [
+            {"id": "language_script", "state": "done"},
+            {
+                "id": "lost_column",
+                "state": "incomplete",
+                "why": "Not every table was looked at.",
+            },
+        ],
+    }
+    result.write_bytes(json.dumps(made).encode())
+    return document, result
+
+
+def _finding_of(app: Running, check: str) -> str:
+    page = answered(app, "/api/documents/opened/pages/1")
+    [found] = [
+        one["id"]
+        for one in page["findings"]
+        if one["check"] == check and one["kind"] == "doubtful" and "element" in one
+    ]
+    return found
+
+
+def test_what_the_result_says_of_itself_is_in_every_file(tmp_path: Path) -> None:
+    opened = _with_findings(tmp_path)
+    with running(opened=opened) as app:
+        opened_document(app)
+        made = {kind: download(app, "opened", kind) for kind in _KINDS}
+        said = [line["text"] for line in offered(app, "opened")["read"]]
+
+    assert {kind: one.status for kind, one in made.items()} == dict.fromkeys(
+        _KINDS, 200
+    )
+    assert made["json"].body == opened[1].read_bytes()
+    lost = "[Table p1-1 on page 1: may have lost a column]"
+    latin = "[Text of the whole document: in Latin letters, may be misread]"
+    note = "[Footnote p1-2 on page 1] A note."
+    markdown = made["markdown"].body.decode()
+    for line in (lost, latin, note):
+        assert line in markdown, markdown
+    assert markdown.count(latin) == 1
+    # The footnote stands after the body of its page.
+    assert markdown.index("The last line.") < markdown.index(note)
+    assert "1 small table was not checked for a lost column." in said
+    assert (
+        "Not every table could be checked for a lost column. "
+        "Not every table was looked at." in said
+    )
+    workbook = read_xlsx(made["xlsx"].body)
+    rows = workbook["Findings"].rows()
+    for reason in (
+        "The text came back in Latin letters.",
+        "This table may have lost a column in reading.",
+        "This table is too small to be judged.",
+    ):
+        assert any(reason in row for row in rows), (reason, rows)
+    checks = {row[0]: row[1:] for row in workbook["Checks"].rows()[1:]}
+    assert checks["Whether a table may have lost a column"][0] == "In part"
+    listed = [row for row in workbook["Tables"].rows() if row and len(row) > 9]
+    assert any("may have lost a column" in str(cell) for row in listed for cell in row)
+    with zipfile.ZipFile(io.BytesIO(made["csv"].body)) as held:
+        assert "extra-1-checks.csv" in held.namelist()
+
+
+def test_what_a_person_answered_of_a_finding_is_said_and_not_dropped(
+    tmp_path: Path,
+) -> None:
+    with running(opened=_with_findings(tmp_path)) as app:
+        opened_document(app)
+        lost = _finding_of(app, "lost_column")
+        cell = {
+            "place": {"element": "p1-1", "block": 1, "row": 2, "column": 2},
+            "read": "4",
+            "now": "5",
+            "at": _AT,
+        }
+        status, said = put(app, corrected(app, looked_at(lost), cell))
+        markdown = download(app, "opened", "markdown").body.decode()
+        workbook = read_xlsx(download(app, "opened", "xlsx").body)
+
+    assert status == 200, said
+    line = "[Table p1-1 on page 1: may have lost a column]"
+    # The line stays, also over the corrected table, and says what was answered.
+    assert f"{line}\n\n*Left as read by you.*" in markdown, markdown
+    assert "<td>5</td>" in markdown
+    assert "> 1 marked place that you left as read, on page 1.\n" in markdown
+    assert (
+        "> Left as read by you, page 1: This table may have lost a column in "
+        "reading.\n" in markdown
+    )
+    assert any("Left as read by you" in row for row in workbook["Findings"].rows())
