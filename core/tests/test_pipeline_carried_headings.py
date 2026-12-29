@@ -900,6 +900,54 @@ def test_a_badly_read_heading_over_an_empty_cell_is_refused() -> None:
     assert _under(STATEMENT_HEADS, read_as, empty=2) is not None
 
 
+_PAID = ("Txn date", "Details", "Paid out", "Paid in", "Balance")
+_BROUGHT = ("", "Balance brought forward", "", "", "9.00")
+
+
+def _part(
+    read_as: tuple[str, ...], first: tuple[str, ...] = _BROUGHT, lines: int = 8
+) -> str | None:
+    """What is left of a later part of a statement, its ``first`` line and
+    ``lines`` more, whose added row reads ``read_as``."""
+    above = html([list(_PAID), ["1 Sep", "Rent", "5.00", "", "9.00"]])
+    heads = headings_of(above, TextFormat.HTML)
+    assert heads is not None
+    more = [
+        [f"{day:02}.10.2026", "Rent", "5.00", "", f"{day}9.00"]
+        for day in range(2, 2 + lines)
+    ]
+    table = html([list(read_as), list(first), *more])
+    return without_headings(table, TextFormat.HTML, heads)
+
+
+def test_a_misread_heading_over_a_line_brought_forward_is_taken() -> None:
+    rest = _part(("Taxation", *_PAID[1:]))
+
+    assert rest is not None
+    assert rest.startswith(
+        "<table><tr><td></td><td>Balance brought forward</td>"
+        "<td></td><td></td><td>9.00</td></tr>"
+    )
+
+
+@pytest.mark.parametrize("drawn_up", ["01.10.2026", "1 Oct"])
+def test_a_date_drawn_up_over_an_empty_cell_is_refused(drawn_up: str) -> None:
+    assert _part((drawn_up, *_PAID[1:])) is None
+
+
+def test_a_word_drawn_up_from_a_column_of_words_is_refused() -> None:
+    read_as = (_PAID[0], "Tea", *_PAID[2:])
+
+    assert _part(read_as, ("01.10.2026", "", "5.00", "", "9.00")) is None
+
+
+def test_a_column_of_four_filled_cells_is_too_short_to_tell() -> None:
+    read_as = ("Taxation", *_PAID[1:])
+
+    assert _part(read_as, lines=4) is None
+    assert _part(read_as, lines=5) is not None
+
+
 def test_two_headings_read_badly_are_refused() -> None:
     read_as = ("Taxation", "Particulars of payment", "Dolphin", "Balance")
 
