@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
+from avikala.pipeline.markdown import to_markdown
 from avikala.result import Result
 from avikala_app.downloads import disposition, file_name, stem_of
 from avikala_app.sources.recording import SAMPLES
@@ -842,3 +843,94 @@ def test_as_read_holds_nothing_that_was_typed(tmp_path: Path) -> None:
         assert "corrections.csv" not in names
         for name in names:
             assert typed not in held.read(name).decode("utf-8-sig"), name
+
+
+def test_a_line_stands_by_its_own_part_whatever_another_part_says(
+    tmp_path: Path,
+) -> None:
+    lost = "[Table p1-3 on page 1: may have lost a column]"
+    elements = [
+        element(1, type="code", text=f"<!-- element p1-2 failed -->\n{lost}"),
+        element(2, status="failed"),
+        element(3, type="table", text=_TABLE, text_format="html"),
+    ]
+    document, result = files(tmp_path, plain_pages(1), elements)
+    made = json.loads(result.read_bytes()) | {
+        "schema_version": "1.1.0",
+        "findings": [
+            {
+                "check": "lost_column",
+                "rule": "ruled_column",
+                "kind": "doubtful",
+                "page": 1,
+                "element": "p1-3",
+                "reason": "This table may have lost a column in reading.",
+            }
+        ],
+        "checks": [{"id": "lost_column", "state": "done"}],
+    }
+    result.write_bytes(json.dumps(made).encode())
+    with running(opened=(document, result)) as app:
+        opened_document(app)
+        lost_id = _finding_of(app, "lost_column")
+        put(app, corrected(app, looked_at(lost_id)))
+        markdown = download(app, "opened", "markdown").body.decode()
+
+    body = markdown.split("\n\n", 1)[1]
+    code = body.split("```")[1]
+    assert "A part of page 1 was not read." not in code
+    assert "Left as read by you" not in code
+    assert (
+        "<!-- element p1-2 failed -->\n\n*A part of page 1 was not read.*"
+        in body.split("```")[2]
+    )
+    assert f"{lost}\n\n*Left as read by you.*" in body.split("```")[2]
+
+
+def test_no_reference_stands_for_a_character_that_reorders_the_text(
+    tmp_path: Path,
+) -> None:
+    said = "&#x202E;abc &rlm; &#8238; &amp;#x202E; R&amp;D"
+    elements = [
+        element(1, text=said),
+        element(
+            2,
+            type="table",
+            text=f"<table><tr><td>{said}</td></tr></table>",
+            text_format="html",
+        ),
+        element(3, type="code", text="&#x202E; stays in code"),
+    ]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        markdown = download(app, "opened", "markdown").body.decode()
+
+    paragraph, table, code = markdown.split("\n\n")[-3:]
+    # In a paragraph the screen shows a reference as it is written.
+    assert "&amp;#x202E;abc &amp;rlm; &amp;#8238; &amp;#x202E; R&amp;D" in paragraph
+    assert "&#x202E;" not in table
+    assert "&#8238;" not in table
+    assert table.count("[RLO]") == 2
+    assert "&#x202E; stays in code" in code
+
+
+def test_the_parts_are_written_as_core_writes_them(tmp_path: Path) -> None:
+    footnote = element(
+        2, type="footnote", layout_label="footnote", text="A note on the page."
+    )
+    elements = [
+        element(1, type="title", text="Title"),
+        footnote,
+        element(3, text="A sentence that runs on to the"),
+        element(4, type="header", layout_label="header", text="Header"),
+        element(1, 2, text="next page."),
+        element(2, 2, type="table", text=_TABLE, text_format="html"),
+        element(3, 2, type="figure", text="", layout_label="image"),
+    ]
+    document, result = files(tmp_path, plain_pages(2), elements)
+    with running(opened=(document, result)) as app:
+        opened_document(app)
+        markdown = download(app, "opened", "markdown").body.decode()
+
+    read = Result.model_validate_json(result.read_bytes())
+    assert markdown.endswith("\n\n" + to_markdown(read.elements))

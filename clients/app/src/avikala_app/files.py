@@ -18,11 +18,14 @@ of its own (C305).
 """
 
 import hashlib
+import html.entities
 import io
 import json
+import re
+import sys
 import unicodedata
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -49,10 +52,9 @@ from avikala.pipeline.figure_lines import (
     COLUMN_CHECK,
     LANGUAGE_CHECK,
     LATIN_LINE,
-    column_line,
-    script_line,
+    LATIN_ONLY,
 )
-from avikala.pipeline.markdown import to_markdown
+from avikala.pipeline.markdown import shown_elements, to_markdown
 from avikala.pipeline.table_changes import to_html
 from avikala.pipeline.table_grid import Table, read_table
 from avikala.result import (
@@ -63,6 +65,7 @@ from avikala.result import (
     Result,
     TextFormat,
 )
+from avikala.result import Finding as ResultFinding
 from avikala_app import corrected, corrections
 from avikala_app.content import (
     by_page,
@@ -609,12 +612,105 @@ def _paragraph(text: str) -> str:
     return to_markdown([element]).rstrip("\n")
 
 
-def _written(elements: Sequence[Element], result: Result) -> str:
-    """The elements as core's Markdown writer gives them, with the findings and
-    checks of the result handed over, so that its lines are kept: of a table
-    that may have lost a column, of another script than the language named, and
-    footnotes and side text in their places."""
-    return to_markdown(elements, findings=result.findings, checks=result.checks)
+# A character reference, which a renderer of Markdown reads as its character.
+_REFERENCE = re.compile(
+    r"&(#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,8}|[a-zA-Z][a-zA-Z0-9]{1,31});"
+)
+# The marks of the direction of text, which the screen leaves as they are.
+_DIRECTIONS = "\u061c\u200e\u200f"
+
+
+def _referred(name: str) -> str:
+    """The character that a reference of this name stands for, or nothing."""
+    if not name.startswith("#"):
+        return html.entities.html5.get(f"{name};", "")
+    hexadecimal = name[1] in "xX"
+    number = int(name[2:] if hexadecimal else name[1:], 16 if hexadecimal else 10)
+    return chr(number) if number <= sys.maxunicode else ""
+
+
+def _unreferred(markdown: str, *, table: bool) -> str:
+    """``markdown`` with no reference to a character that reorders or controls
+    text: it is shown as the screen shows it, in a table by its name, where the
+    app reads the reference as its character, and else as it is written."""
+
+    def made(found: re.Match[str]) -> str:
+        one = _referred(found[1])
+        control = len(one) == 1 and unicodedata.category(one) == "Cc"
+        if one in _REORDERING or (control and one not in "\t\n\r"):
+            return _shown(one) if table else f"&amp;{found[1]};"
+        if one and one in _DIRECTIONS and not table:
+            return f"&amp;{found[1]};"
+        return found[0]
+
+    return _REFERENCE.sub(made, markdown)
+
+
+def _latin(result: Result) -> bool:
+    return any(
+        one.check == LANGUAGE_CHECK and one.rule == LATIN_ONLY
+        for one in result.findings
+    )
+
+
+def _parts(
+    elements: Sequence[Element], result: Result
+) -> Iterator[tuple[Element, str]]:
+    """Each element that is shown, in order, with its Markdown as core's writer
+    gives it, with the findings and checks of the result handed over, so that its
+    lines are kept: of a table that may have lost a column, of another script
+    than the language named, and footnotes and side text in their places. They
+    are written one by one, so that what the app adds stands by its own part."""
+    findings: dict[str, list[ResultFinding]] = {}
+    for one in result.findings:
+        if one.element and one.rule != LATIN_ONLY:
+            findings.setdefault(one.element, []).append(one)
+    for element in shown_elements(elements):
+        written = to_markdown(
+            [element],
+            findings=findings.get(element.id, []),
+            checks=result.checks,
+        ).rstrip("\n")
+        if element.type is not ElementType.CODE:
+            written = _unreferred(written, table=written.startswith("<table"))
+        yield element, written
+
+
+def _lined(finding: Finding) -> bool:
+    """Whether core's writer gives a finding a line by its part."""
+    column = finding.check == COLUMN_CHECK and finding.kind == "doubtful"
+    return column or finding.check == LANGUAGE_CHECK
+
+
+def _body(
+    elements: Sequence[Element],
+    result: Result,
+    done: Sequence[corrected.Standing],
+    typed: Set[str],
+) -> str:
+    """The parts of the document, each with what is to be said by it: that it was
+    not read, or was typed by a person, and what was answered of the line that
+    stands under it."""
+    answered: dict[str, str] = {}
+    for one in done:
+        if _lined(one.finding):
+            key = "" if one.finding.whole_document else one.finding.element or ""
+            answered[key] = f"*{_ANSWERED[one.state]}.*"
+    blocks: list[str] = []
+    if _latin(result):
+        blocks.append(LATIN_LINE)  # Of the whole document, so above it all.
+        blocks.append(answered.get("", ""))
+    for element, written in _parts(elements, result):
+        blocks.append(written)
+        failed = element.status is ElementStatus.FAILED
+        # Where the writer says a failed part only in a comment, which is not
+        # seen where the Markdown is shown, a line is put after it.
+        if failed and written and "\n[" not in written:
+            blocks.append(f"*{_said_of(element)}*")
+        if element.id in typed:
+            blocks.append("*Typed by you: this part was not read.*")
+        blocks.append(answered.get(element.id, ""))
+    return "\n\n".join(block for block in blocks if block)
 
 
 _KIND_WORDS = {
@@ -663,24 +759,11 @@ def _listed(
         else:
             said = _ANSWERED[one.state]
         place = _at(one.finding, elements)
-        made.append(_paragraph(_shown(f"{said}, {place}: {one.finding.reason}")))
+        line = _paragraph(_shown(f"{said}, {place}: {one.finding.reason}"))
+        made.append(_unreferred(line, table=False))
     if (rest := len(found) - _ANSWERS_WRITTEN) > 0:
         made.append(f"And {rest:,} more {more}.")
     return made
-
-
-def _line_of(finding: Finding, elements: dict[str, Element]) -> str | None:
-    """The line that the writer gives a finding, where it gives one."""
-    if finding.check == LANGUAGE_CHECK and finding.whole_document:
-        return LATIN_LINE
-    element = elements.get(finding.element or "")
-    if element is None:
-        return None
-    if finding.check == COLUMN_CHECK and finding.kind == "doubtful":
-        return column_line(element)
-    if finding.check == LANGUAGE_CHECK:
-        return script_line(element)
-    return None
 
 
 def markdown(taken: Taken, *, as_read: bool) -> bytes:
@@ -697,15 +780,6 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
         )
         for order, one in enumerate(elements)
     ]
-    body = _written(ordered, taken.result).rstrip("\n")
-    for element in ordered:
-        if element.status is not ElementStatus.FAILED:
-            continue
-        # Where the writer says a failed part only in a comment, which is not
-        # seen where the Markdown is shown, a line is put after it.
-        alone = to_markdown([element]).strip()
-        if alone and "\n[" not in alone:
-            body = body.replace(alone, f"{alone}\n\n*{_said_of(element)}*", 1)
     by_id = {one.id: one for one in ordered}
     standing = taken.standing(as_read=as_read)
     # The most pressing first.
@@ -714,12 +788,14 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
         key=lambda one: list(_KIND_WORDS).index(one.finding.kind),
     )
     done = _answers(taken, as_read=as_read)
-    for one in done:
-        line = _line_of(one.finding, by_id)
-        if line:
-            said = f"{line}\n\n*{_ANSWERED[one.state]}.*"
-            body = body.replace(line, said, 1)
+    typed = {
+        one.id
+        for one in taken.result.elements
+        if not as_read and one.status is ElementStatus.FAILED
+    } - {one.id for one in elements if one.status is ElementStatus.FAILED}
+    body = _body(ordered, taken.result, done, typed)
     said = [_paragraph(line) for line in _notes(taken, as_read=as_read)]
+    said = [_unreferred(line, table=False) for line in said]
     said += _listed(still, by_id, "places still marked")
     said += _listed(done, by_id, "places that you answered")
     head = [f"> {line}" for line in said]

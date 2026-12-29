@@ -401,7 +401,8 @@ def test_the_markdown_holds_the_same(tmp_path: Path, seed: int) -> None:
             assert blocks[4:] == [
                 to_markdown([Element.model_validate_json(json.dumps(typed))]).rstrip(
                     "\n"
-                )
+                ),
+                "*Typed by you: this part was not read.*",
             ]
 
 
