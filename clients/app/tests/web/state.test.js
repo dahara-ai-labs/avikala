@@ -6,6 +6,7 @@ import {
   askAgainIn,
   headline,
   listedWords,
+  missedHead,
   refusal,
   screen,
   sinceChanged,
@@ -693,4 +694,28 @@ test("a part that holds several tables is not called one table", () => {
   assert.match(said([several]), /\. Tables in 1 part were not checked for a lost/);
   assert.match(said([several, small]), /\. Tables in 2 parts were not checked for a/);
   assert.match(said([small]), /\. 1 small table was not checked for a lost column\./);
+});
+
+test("what was not checked reads as not checked, in sentences that each begin", () => {
+  const reading = {
+    id: "reading",
+    name: "Every part found was read",
+    state: "could_not_run",
+    why: "The reading did not finish.",
+  };
+  const changed = {
+    id: "changed",
+    name: "What you changed",
+    state: "could_not_run",
+    why: "No check has run on it.",
+  };
+  const said = verdict(read({ doubtful: 1 }, [reading, NOT_RUN, changed])).text;
+
+  assert.equal(
+    said,
+    "Not everything was checked: whether every part found was read. The reading " +
+      "did not finish. Shape and stated totals of tables. The page was read whole. " +
+      "What you changed was not checked. No check has run on it. 1 doubtful.",
+  );
+  assert.equal(missedHead(reading), "Not checked: whether every part found was read.");
 });

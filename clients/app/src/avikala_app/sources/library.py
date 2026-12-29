@@ -60,6 +60,7 @@ from avikala_app.pictures import NotOpenedError, Opened, Pictures
 from avikala_app.processes import DocumentProcessError, TellingProcess
 from avikala_app.shapes import (
     Check,
+    CheckState,
     Counts,
     Document,
     DocumentPage,
@@ -385,10 +386,14 @@ class Kept:
         in_part = len(self.account.pages_in_part) if self.account else 0
         how = f"read whole, and {in_part} in part" if in_part else "read"
         why = f"The reading did not finish: {read} of {total} {pages} {was} {how}."
-        state = "could_not_run"
         unended = Check(
-            id="reading", name="Every part found was read", state=state, why=why
+            id="reading",
+            name="Every part found was read",
+            state="could_not_run",
+            why=why,
         )
+        # Another check looked at what was read, where anything was.
+        state: CheckState = "incomplete" if read or in_part else "could_not_run"
         return [
             unended,
             *(

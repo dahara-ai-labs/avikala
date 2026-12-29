@@ -425,10 +425,13 @@ def _lower(name: str) -> str:
 
 def _missed(check: Check) -> str:
     """That a check did not look at all it should have, with why."""
+    # The check of what was read says what is so, and would read as the opposite.
+    reading = check.id == "reading"
+    name = "whether every part found was read" if reading else _lower(check.name)
     if check.state == "incomplete":
-        head = _IN_PART.get(check.id, f"Checked only in part: {_lower(check.name)}.")
+        head = _IN_PART.get(check.id, f"Checked only in part: {name}.")
     else:
-        head = f"Not checked: {_lower(check.name)}."
+        head = f"Not checked: {name}."
     return f"{head} {check.why or ''}".strip()
 
 

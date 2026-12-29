@@ -485,8 +485,8 @@ def test_a_reading_that_ended_early_names_what_it_lacks_in_every_file(
         "Page 3 was not read.",
         "Page 2 was read only in part.",
         "1 part was not read, on page 2.",
-        "Not checked: every part found was read. The reading did not finish: 1 of 3 "
-        "pages was read whole.",
+        "Not checked: whether every part found was read. The reading did not finish: "
+        "1 of 3 pages was read whole.",
     ]
     assert [line.text for line in offer(found).read][1:] == said
     written = file_of(found, "markdown", as_read=False).decode()

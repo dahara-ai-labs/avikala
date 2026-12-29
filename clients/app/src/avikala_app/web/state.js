@@ -280,11 +280,17 @@ const IN_PART = {
 /** That a check did not look at all it should have, and at how much of it: not at
  * all, or in part. @param {Check} check */
 export function missedHead(check) {
-  if (check.state !== "incomplete") return `Not checked: ${lower(check.name)}.`;
+  if (check.state !== "incomplete") return `Not checked: ${lower(named(check))}.`;
   return Object.hasOwn(IN_PART, check.id)
     ? IN_PART[check.id]
-    : `Checked only in part: ${lower(check.name)}.`;
+    : `Checked only in part: ${lower(named(check))}.`;
 }
+
+/** A check's name where it is said not to have run: that of the check of what was
+ * read says what is so, and would then read as the opposite.
+ * @param {Check} check */
+const named = (check) =>
+  check.id === "reading" ? "Whether every part found was read" : check.name;
 
 /** The same, with why. @param {Check} check */
 const missedWords = (check) => `${missedHead(check)} ${check.why ?? ""}`.trim();
@@ -293,10 +299,14 @@ const missedWords = (check) => `${missedHead(check)} ${check.why ?? ""}`.trim();
  * two, and each that ran in part. @param {Check[]} missed */
 function notAll(missed) {
   const not = missed
-    .filter((check) => check.state === "could_not_run")
-    .map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+    .filter((check) => check.state === "could_not_run" && check.id !== "changed")
+    .map((check, at) =>
+      `${at ? named(check) : lower(named(check))}. ${check.why ?? ""}`.trim(),
+    );
+  const changed = missed.find((check) => check.id === "changed");
   return [
     not.length ? `Not everything was checked: ${not.join(" ")}` : "",
+    changed ? `What you changed was not checked. ${changed.why ?? ""}`.trim() : "",
     ...missed.filter((check) => check.state === "incomplete").map(missedWords),
   ]
     .filter(Boolean)

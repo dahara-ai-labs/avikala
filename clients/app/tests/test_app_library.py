@@ -380,7 +380,10 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
     assert stopped["stopped_by"] == "person"
     assert page_states(stopped)[0] == "done"
     assert page_states(stopped)[2] == "failed"  # Not read, and not to be.
-    assert {check["state"] for check in stopped["checks"]} == {"could_not_run"}
+    assert {check["id"]: check["state"] for check in stopped["checks"]} == {
+        "reading": "could_not_run",
+        "tables": "incomplete",
+    }
     assert f"{entry['pages_read']} of 3 pages" in stopped["checks"][0]["why"]
     assert any(element["blocks"] for element in first)
     assert sent_later == sent

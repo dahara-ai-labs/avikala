@@ -136,7 +136,11 @@ def test_of_a_reading_that_was_stopped_nothing_says_that_no_problem_was_found(
 
     assert stopped["state"] == "stopped"
     assert [one["id"] for one in stopped["checks"]] == ["reading", "tables"]
-    assert {one["state"] for one in stopped["checks"]} == {"could_not_run"}
+    # What was read was checked, so the check of tables ran in part.
+    assert [one["state"] for one in stopped["checks"]] == [
+        "could_not_run",
+        "incomplete",
+    ]
     assert "did not finish" in stopped["checks"][0]["why"]
     assert stopped["checks"][0]["name"] == "Every part found was read"
     # What the reading ended before is neither a failure nor a finding.
