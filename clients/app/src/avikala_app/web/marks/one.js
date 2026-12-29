@@ -83,8 +83,12 @@ function entry(desk, finding, same, at) {
   return html`<li data-key=${key}><button type="button" class=${now ? "field" : ""}
     aria-current=${now ? "step" : nothing} data-kind=${now ? kind : nothing}
     @click=${() => desk.go(finding)}>
-    <span class="folio"><span class="away">Page </span><span
-      class=${same ? "away" : ""}>${finding.page}</span></span>
+    <span class="folio">${
+      finding.whole_document
+        ? nothing
+        : html`<span class="away">Page </span><span
+      class=${same ? "away" : ""}>${finding.page}</span>`
+    }</span>
     <span class="what"><strong>${wordOf(finding)}</strong>
       ${kind === "corrected" ? html`<span class="since">${NOT_CHECKED}</span>` : nothing}
       <span class="short" dir="auto">${name ? marked(name) : ""}</span></span>
@@ -107,7 +111,12 @@ function contents(desk, list) {
   return html`<nav class="contents" data-digits=${digits} aria-label="Places to look at">
     ${start ? jump(list[start - 1], `${number(start)} places before`) : nothing}
     <ol>${shown.map((finding, at) =>
-      entry(desk, finding, at > 0 && shown[at - 1].page === finding.page, at),
+      entry(
+        desk,
+        finding,
+        at > 0 && !shown[at - 1].whole_document && shown[at - 1].page === finding.page,
+        at,
+      ),
     )}</ol>
     ${after > 0 ? jump(list[start + LISTED], `${number(after)} places after`) : nothing}
     ${

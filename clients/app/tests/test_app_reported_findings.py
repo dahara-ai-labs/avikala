@@ -455,27 +455,28 @@ def test_the_list_of_documents_counts_the_places_and_does_not_hold_them(
 
 
 @pytest.mark.parametrize(
-    ("said", "of_the_document"),
-    [
-        ({"check": "language_script", "rule": "latin_only"}, True),
-        # About a page alone, as a check may say of one.
-        ({"check": "language_script", "rule": "other_script"}, None),
-        ({"check": "other", "rule": "latin_only"}, None),
-    ],
-    ids=["the document", "another rule", "another check"],
+    ("page", "of_the_document"),
+    [(1, True), (2, None)],
+    ids=["on the first page", "on a later one"],
 )
 def test_a_finding_about_the_whole_document_is_said_to_be(
-    tmp_path: Path, said: dict[str, str], of_the_document: bool | None
+    tmp_path: Path, page: int, of_the_document: bool | None
 ) -> None:
-    """A result has no field for it: a finding is on a page, and only its rule
-    says that it is about every one."""
-    found = _lost(**said, reason="Latin letters.")
+    """A result has no field for it: it names no element, and is on page 1
+    (``contracts/README.md``). Whatever its check and rule are called."""
+    found = _lost(check="other", rule="any", page=page, reason="Latin letters.")
     del found["element"]
+    document, result = files(tmp_path, plain_pages(2), _elements())
+    made = json.loads(result.read_bytes())
+    made |= {"schema_version": "1.1.0", "findings": [found], "checks": []}
+    result.write_text(json.dumps(made))
 
-    _, page = _shown(tmp_path, [found], [_done(said["check"])])
+    with running(opened=(document, result)) as app:
+        opened_document(app)
+        shown = opened_page(app, page)
 
-    (shown,) = [one for one in page.findings if one.check == said["check"]]
-    assert (shown.element, shown.whole_document) == (None, of_the_document)
+    (only,) = [one for one in shown.findings if one.check == "other"]
+    assert (only.element, only.whole_document) == (None, of_the_document)
 
 
 @pytest.mark.parametrize(

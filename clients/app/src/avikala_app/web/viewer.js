@@ -480,7 +480,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const state = shown?.pages[frame.number - 1]?.state ?? "done";
     // What was answered needs no look.
     const found = places(findingsOf(frame.number) ?? []).filter(
-      (one) => !("state" in one),
+      (one) => !("state" in one) && !one.whole_document,
     );
     const failed = data.get(frame.number)?.elements.some(isUnreadPart);
     let words = state === "done" && failed ? ", not all read" : PAGE_WORDS[state];

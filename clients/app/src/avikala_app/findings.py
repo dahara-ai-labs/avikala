@@ -399,11 +399,6 @@ def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
     )
 
 
-# A result has no field for a finding about the whole document: one is on a page,
-# and only its check and rule say that it is about every page.
-_OF_THE_DOCUMENT = frozenset({("language_script", "latin_only")})
-
-
 def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
     app's own are. One said twice over is shown once: they are told apart as the
@@ -429,8 +424,10 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             found=one.found,
             expected=one.expected,
             missing_after=one.missing_after,
-            whole_document=one.element is None
-            and (one.check, one.rule) in _OF_THE_DOCUMENT,
+            # A result has no field for this: one about the whole document
+            # names no element, and so no table or row, and is on page 1
+            # (``contracts/README.md``).
+            whole_document=one.element is None and one.page == 1,
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.append((one.check, placed))

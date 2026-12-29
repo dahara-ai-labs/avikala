@@ -53,7 +53,10 @@ function head(desk) {
   if (total === 1) return "One page to look at";
   // Pages with something that still needs a look.
   const open = places(desk.findings).filter((one) => !("state" in one));
-  const marked = new Set(open.map((one) => one.page)).size;
+  const onPages = open.filter((one) => !one.whole_document);
+  const marked = new Set(onPages.map((one) => one.page)).size;
+  // What is left is about the document alone: no page is to be looked at for it.
+  if (open.length && !marked && desk.complete) return verdict(desk.document).head;
   if (!desk.complete) return "Places to look at";
   return `${inWords(marked)} of ${total} pages to look at`;
 }
@@ -112,13 +115,18 @@ function byPage(desk, shown) {
   /** @type {Map<number, Finding[]>} */
   const pages = new Map();
   for (const one of shown) {
-    const of = pages.get(one.page);
+    // Those about the whole document are under their own heading, not their page.
+    const under = one.whole_document ? 0 : one.page;
+    const of = pages.get(under);
     if (of) of.push(one);
-    else pages.set(one.page, [one]);
+    else pages.set(under, [one]);
   }
   let at = 0;
   return [...pages].map(
-    ([number, of]) => html`<section><h3>Page ${number}</h3>
+    ([
+      number,
+      of,
+    ]) => html`<section><h3>${number ? `Page ${number}` : "The whole document"}</h3>
       <ul>${of.map((finding) => item(desk, finding, at++))}</ul></section>`,
   );
 }
