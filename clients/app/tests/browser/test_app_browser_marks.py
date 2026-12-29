@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Generator
 from contextlib import closing
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 import pypdfium2 as pdfium
 import pytest
@@ -1469,29 +1469,81 @@ _LATE_PICTURES = """(() => {
 })()"""
 
 
+# Where the panel is cut short by what stays at its foot, and where it ends.
+_PANEL_ENDS = """() => {
+  const panel = document.querySelector(".dock").getBoundingClientRect();
+  const foot = document.querySelector(".dock .way")?.getBoundingClientRect();
+  return Math.min(panel.bottom, foot?.top ?? panel.bottom);
+}"""
+
+
 def _way_and_cell_are_seen(page: Page, row: _Row) -> None:
     """After a change: the way on lies within the panel, and the changed line in
-    its picture."""
+    its picture, which nothing covers."""
     _wait_for_picture(page, row)
     assert page.evaluate(_IN_VIEW, [".dock .done", ".dock"]), "what is said of it"
     assert page.evaluate(_IN_VIEW, [".dock button.next", ".dock"]), "Next mark"
+    across = row["across"]
+    assert across
+    (named,) = [
+        one
+        for one in page.evaluate(_SEEN_IN_EACH, ".dock .peek .half")
+        if one["left"] <= across[0] + 0.005 and one["right"] >= across[1] - 0.005
+    ][:1]
+    page_top, page_height, _, _ = named["screen"]
+    bottom = page_top + (row["down"] + 0.3 * row["pitch"]) * page_height
+    assert bottom <= page.evaluate(_PANEL_ENDS) + 1, "the named cell is covered"
+
+
+# A reason of three lines and more, as a longer one from a check would be.
+_LONG = (
+    " The figures above it were added up once more, each against what the page "
+    "shows of it, and the difference stays the same however they are taken."
+)
+
+
+def _lengthen(value: object) -> None:
+    if isinstance(value, dict):
+        entries = cast("dict[str, object]", value)
+        if isinstance(reason := entries.get("reason"), str):
+            entries["reason"] = reason + _LONG
+        for one in entries.values():
+            _lengthen(one)
+    elif isinstance(value, list):
+        for one in cast("list[object]", value):
+            _lengthen(one)
+
+
+def _with_long_reasons(route: Route) -> None:
+    answer = route.fetch()
+    body = answer.json()
+    _lengthen(body)
+    route.fulfill(response=answer, json=body)
 
 
 def _scrolled(page: Page) -> int:
     return page.evaluate("() => document.querySelector('.dock').scrollTop")
 
 
+@pytest.mark.parametrize("text", [100, 115, 130, 150])
+# The last is too low for the line in both pictures of it at their height.
 @pytest.mark.parametrize(
-    "size", [(390, 844), (800, 900), (1024, 768), (1440, 900), (1440, 720)]
+    "size", [(390, 844), (800, 900), (1024, 768), (1440, 900), (1440, 720), (800, 700)]
 )
 def test_after_a_change_the_way_on_and_the_cell_are_both_to_be_seen(
-    open_tab: Open, tmp_path: Path, size: tuple[int, int]
+    open_tab: Open, tmp_path: Path, size: tuple[int, int], text: int
 ) -> None:
     """Whatever the browser does with the focus, with pictures that arrive late,
-    and whether or not anything is drawn after the change."""
+    whether or not anything is drawn after the change, with larger text, and with
+    a long reason above the picture."""
     width, height = size
     tab = open_tab(width=width, height=height)
     tab.page.add_init_script(_LATE_PICTURES)
+    tab.page.add_init_script(
+        "addEventListener('DOMContentLoaded', () => {"
+        f" document.documentElement.style.fontSize = '{text}%'; }});"
+    )
+    tab.page.route("**/api/documents/statement/pages/*", _with_long_reasons)
     (first, *_) = _marked_rows("statement")
     held: list[Route] = []
 
