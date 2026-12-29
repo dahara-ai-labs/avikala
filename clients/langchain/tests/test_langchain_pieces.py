@@ -13,7 +13,7 @@ from langchain_core.indexing import InMemoryRecordManager, index
 from langchain_core.load import dumps, loads
 from langchain_core.vectorstores import InMemoryVectorStore
 
-from avikala.result import SCHEMA_VERSION, Finding, Result
+from avikala.result import SCHEMA_VERSION, Result
 from langchain_avikala._pieces import Mode, not_read, pieces
 from langchain_support import MODES, element, finding, ran, result_of
 
@@ -481,9 +481,9 @@ def lost_column(page: int, position: int) -> dict[str, object]:
 
 
 def latin_only() -> dict[str, object]:
-    """The one finding of the whole document, which is filed on page 1."""
+    """The one finding of the whole document, which names no page."""
     return finding(
-        1,
+        None,
         check="language_script",
         rule="latin_only",
         reason="Nearly all of this document is in Latin letters.",
@@ -688,25 +688,17 @@ def test_what_is_of_the_whole_document_is_never_cut_nor_among_the_twenty() -> No
         assert lines[-1].startswith("more not shown: 11 findings")
 
 
-def of_the_document(kind: str, *, with_a_page: bool) -> Finding:
-    """A finding of the whole document: as the pipeline writes it today, filed
-    on page 1, and as it is to come, with no page."""
-    made = finding(1, check="language_script", rule="latin_only", kind=kind)
-    found = Finding.model_validate(made | {"reason": "Latin letters."}, strict=False)
-    if with_a_page:
-        return found
-    # No rule's name tells: the absent page alone does.
-    return found.model_copy(update={"page": None, "rule": "a_later_rule"})
+def of_the_document(kind: str) -> dict[str, object]:
+    """A finding of the whole document, whose rule's name tells nothing: the
+    absent page alone does."""
+    return finding(None, rule="a_later_rule", kind=kind, reason="Latin letters.")
 
 
-@pytest.mark.parametrize("with_a_page", [True, False], ids=["page 1", "no page"])
 @pytest.mark.parametrize(
     ("kind", "key"),
     [("doubtful", "findings"), ("could_not_be_judged", "not_judged")],
 )
-def test_a_finding_of_the_whole_document_is_in_every_piece(
-    with_a_page: bool, kind: str, key: str
-) -> None:
+def test_a_finding_of_the_whole_document_is_in_every_piece(kind: str, key: str) -> None:
     result = result_of(
         [
             # More than the twenty lines hold.
@@ -714,7 +706,8 @@ def test_a_finding_of_the_whole_document_is_in_every_piece(
             element(3, 1, "paragraph", "Three."),
         ],
         pages=3,
-    ).model_copy(update={"findings": (of_the_document(kind, with_a_page=with_a_page),)})
+        findings=[of_the_document(kind)],
+    )
 
     for mode in MODES:
         found = of(result, mode)
@@ -729,8 +722,9 @@ def test_a_finding_of_the_whole_document_is_in_every_piece(
 
 
 def test_a_finding_of_the_whole_document_that_has_no_line_adds_no_piece() -> None:
-    result = result_of([element(1, 1, "paragraph", "One.")]).model_copy(
-        update={"findings": (of_the_document("doubtful", with_a_page=False),)}
+    result = result_of(
+        [element(1, 1, "paragraph", "One.")],
+        findings=[of_the_document("doubtful")],
     )
 
     (only,) = of(result, "element")

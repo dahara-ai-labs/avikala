@@ -18,8 +18,6 @@ from langchain_core.documents import Document
 
 from avikala.pipeline.figure_lines import (
     END_OF_LETTERING,
-    LANGUAGE_CHECK,
-    LATIN_ONLY,
     LETTERING_FOLLOWS,
     figure_line,
 )
@@ -347,16 +345,9 @@ def _not_judged(finding: Finding) -> bool:
     return finding.kind is FindingKind.COULD_NOT_BE_JUDGED
 
 
-def _page_of(finding: Finding) -> int | None:
-    return finding.page
-
-
 def _of_the_whole_document(finding: Finding) -> bool:
     """A finding with no page is of the whole document."""
-    if _page_of(finding) is None:
-        return True
-    # Today's shape, filed on page 1: can go once fix/finding-of-the-document is in.
-    return (finding.check, finding.rule) == (LANGUAGE_CHECK, LATIN_ONLY)
+    return finding.page is None
 
 
 def counted(findings: Iterable[Finding]) -> tuple[int, int]:

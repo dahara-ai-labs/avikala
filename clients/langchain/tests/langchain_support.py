@@ -85,7 +85,7 @@ def result_of(
 
 
 def finding(
-    page: int,
+    page: int | None,
     position: int | None = None,
     *,
     check: str = "made_up",
@@ -94,14 +94,15 @@ def finding(
     reason: str = "A doubt.",
 ) -> dict[str, object]:
     """A finding of a made result, about the element at ``position`` on ``page``,
-    or about the page."""
+    or about the page, or with no page about the whole document."""
     made: dict[str, object] = {
         "check": check,
         "rule": rule,
         "kind": kind,
-        "page": page,
         "reason": reason,
     }
+    if page is not None:
+        made["page"] = page
     if position is not None:
         made["element"] = f"p{page}-{position}"
     return made

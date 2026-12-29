@@ -749,7 +749,6 @@ def test_the_warning_counts_what_is_of_the_whole_document_once(
             check="language_script",
             rule="latin_only",
             kind=FindingKind.DOUBTFUL,
-            page=1,
             reason="Latin letters.",
         )
         result = outcome.result.model_copy(update={"findings": (found,)})
