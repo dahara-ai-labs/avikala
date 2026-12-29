@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 import pypdfium2 as pdfium
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 import checks_standin
 from avikala_app import findings
@@ -1456,4 +1456,124 @@ def test_the_cell_that_is_changed_is_in_the_panel_s_picture(
         page.keyboard.press("Enter")
         expect(page.locator(".dock .done")).to_be_visible()
         _wait_for_picture(page, _lost_row())
+    _clean(tab)
+
+
+# Holds back what a picture is asked for with, and what it is shown from.
+_LATE_PICTURES = """(() => {
+  const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    get() { return source.get.call(this); },
+    set(url) { setTimeout(() => source.set.call(this, url), 400); },
+  });
+})()"""
+
+
+def _way_and_cell_are_seen(page: Page, row: _Row) -> None:
+    """After a change: the way on lies within the panel, and the changed line in
+    its picture."""
+    _wait_for_picture(page, row)
+    assert page.evaluate(_IN_VIEW, [".dock .done", ".dock"]), "what is said of it"
+    assert page.evaluate(_IN_VIEW, [".dock button.next", ".dock"]), "Next mark"
+
+
+def _scrolled(page: Page) -> int:
+    return page.evaluate("() => document.querySelector('.dock').scrollTop")
+
+
+@pytest.mark.parametrize(
+    "size", [(390, 844), (800, 900), (1024, 768), (1440, 900), (1440, 720)]
+)
+def test_after_a_change_the_way_on_and_the_cell_are_both_to_be_seen(
+    open_tab: Open, tmp_path: Path, size: tuple[int, int]
+) -> None:
+    """Whatever the browser does with the focus, with pictures that arrive late,
+    and whether or not anything is drawn after the change."""
+    width, height = size
+    tab = open_tab(width=width, height=height)
+    tab.page.add_init_script(_LATE_PICTURES)
+    (first, *_) = _marked_rows("statement")
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "PUT" and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, "statement", "&at=1.1")
+        expect(page.locator(".dock .where")).to_contain_text("page 1")
+        page.route("**/corrections", hold)
+        page.keyboard.press("e")
+        page.get_by_role("textbox", name="What the page says").fill("118.60")
+        page.keyboard.press("Enter")
+        # No answer to the save yet, and so nothing drawn after the change.
+        expect(page.locator(".dock .done")).to_have_text("Saving the change…")
+        _way_and_cell_are_seen(page, first)
+        held.pop().continue_()
+        expect(page.locator(".dock .done")).to_contain_text("The change is kept.")
+        _way_and_cell_are_seen(page, first)
+
+        page.keyboard.press("u")
+        expect(page.locator(".dock .done")).to_have_count(0)
+        _wait_for_picture(page, first)
+        page.keyboard.press("Shift+U")
+        _wait_for_picture(page, first)
+    _clean(tab)
+
+
+@pytest.mark.parametrize("size", [(390, 844), (800, 900), (1440, 720)])
+def test_a_save_that_arrives_later_does_not_move_the_panel(
+    open_tab: Open, tmp_path: Path, size: tuple[int, int]
+) -> None:
+    """The pictures are measured anew as the panel is drawn, and it is shorter
+    meanwhile."""
+    width, height = size
+    tab = open_tab(width=width, height=height)
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "PUT" and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    (first, *_) = _marked_rows("statement")
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, "statement", "&at=1.1")
+        expect(page.locator(".dock .where")).to_contain_text("page 1")
+        page.route("**/corrections", hold)
+        page.keyboard.press("e")
+        page.get_by_role("textbox", name="What the page says").fill("118.60")
+        page.keyboard.press("Enter")
+        _way_and_cell_are_seen(page, first)
+        # The person reads on to the end of the panel, and is at nothing there.
+        page.evaluate(
+            "() => { document.activeElement.blur();"
+            " document.querySelector('.dock').scrollTop = 10000; }"
+        )
+        at = _scrolled(page)
+        held.pop().continue_()
+        expect(page.locator(".dock .done")).to_contain_text("The change is kept.")
+        assert abs(_scrolled(page) - at) <= 1
+    _clean(tab)
+
+
+@pytest.mark.parametrize("width", [390, 800, 1440])
+def test_the_next_mark_after_right_as_read_is_shown_from_its_top(
+    open_tab: Open, tmp_path: Path, width: int
+) -> None:
+    height = {390: 844, 800: 900, 1440: 900}[width]
+    tab = open_tab(width=width, height=height)
+    rows = _marked_rows("statement")
+    with running(folder=tmp_path) as app:
+        page = _open(tab, app, "statement", f"&at={rows[0]['address']}")
+        expect(page.locator(".dock .where")).to_contain_text("page 1")
+        _wait_for_picture(page, rows[0])
+        page.evaluate("() => { document.querySelector('.dock').scrollTop = 10000; }")
+        page.keyboard.press("a")
+        expect(page.locator(".dock .where")).to_contain_text("page 2")
+        assert _scrolled(page) == 0
+        assert page.evaluate(_IN_VIEW, [".dock .head", ".dock"])
     _clean(tab)

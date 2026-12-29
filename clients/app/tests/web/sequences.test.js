@@ -10,6 +10,11 @@
 // until the list is closed, and a change that was taken back and is not saved is
 // named like any other that is not saved.
 //
+// What is typed has one owner at every moment: the open field, the changes that
+// are kept or on their way, or the note of what could not be kept. So a field
+// can stay open from one step to the next, and everything a person can do is done
+// also while what is kept is being fetched, which takes as long as any answer.
+//
 // The record is kept apart from the app: what each window should hold follows
 // from what its person did, worked out here and nowhere else. It is compared with
 // the window after every step, with the file wherever a window says that nothing
@@ -250,6 +255,9 @@ function server(next) {
       }));
       return answer(200, { readings, unread: [] });
     }
+    // The check of corrected tables (14.9) hands over nothing of the file, so a
+    // window learns nothing of it by asking.
+    if (path.endsWith("/checked")) return answer(204, {});
     const file = files.get(document.result);
     if (!init.body) {
       // What shows by itself again is not listed again until it is left again.
@@ -331,7 +339,7 @@ function read(template, found = { words: [], buttons: new Map() }) {
   else if (template?.strings) {
     const { strings, values } = template;
     const run = values.find((value) => typeof value === "function");
-    const label = values.find((value) => typeof value === "string");
+    const label = values.findLast((value) => typeof value === "string");
     if (run && label && strings[0].startsWith("<button")) found.buttons.set(label, run);
     found.words.push(strings.join(" "));
     for (const value of values) read(value, found);
@@ -379,6 +387,9 @@ function opened(app, key) {
     parked: false,
     /** The document was deleted, and the window is left. */
     closed: false,
+    /** A field left open: what was typed in it, and what the record makes of it
+     * once it is among the changes. */
+    field: null,
     /** Counts the records that were thrown away: what was asked under one is
      * told apart from what is asked under the next. */
     epoch: 0,
@@ -424,19 +435,27 @@ function opened(app, key) {
   // A tab of its own: what one holds of the document, the other does not. Each
   // request says under which record it was sent.
   window.id = `d${key}`;
-  const send = (path, init) =>
-    app.send(path, {
-      ...init,
-      headers: {
-        ...init.headers,
-        Authorization: `Bearer ${key}#${window.epoch}`,
-      },
-    });
-  const make = () => correcting({ send, key, id: window.id, host });
+  // A view that is left, and of which nothing is held, may still be waiting for
+  // answers: they are no longer the window's.
+  let view = { left: false };
+  const make = () => {
+    const mine = { left: false };
+    view = mine;
+    const send = (path, init) =>
+      app.send(path, {
+        ...init,
+        headers: {
+          ...init.headers,
+          Authorization: `Bearer ${key}#${mine.left ? -1 : window.epoch}`,
+        },
+      });
+    return correcting({ send, key, id: window.id, host });
+  };
   window.fixes = make();
   /** A new view of the document: after leaving it, or after loading anew. */
   window.again = (leave = true) => {
     if (leave) window.fixes.close();
+    view.left = !notSaved().some((one) => one.id === window.id);
     window.fixes = make();
     window.chosen = null;
     window.current = null;
@@ -542,7 +561,13 @@ async function run(seed) {
       window.base = window.view;
       window.undo = [];
       window.redo = [];
-    } else if (file.result !== window.hash && equal(window.view, window.base)) {
+    } else if (
+      file.result !== window.hash &&
+      equal(window.view, window.base) &&
+      // A change that was taken back before it was sent is not saved either,
+      // and keeps the changes of the reading that is gone on the screen.
+      (window.field || !window.fixes.unsaved())
+    ) {
       // Another reading, and nothing unsaved of this one: it is taken up.
       empty(window);
     }
@@ -586,13 +611,42 @@ async function run(seed) {
     return { row, column, own: starts(row, column) };
   }
 
-  /** Type into what is open and keep it. */
-  function type(window, element, values) {
+  /** Type into the field that is open, and keep it or leave it open. `entered`
+   * is what the record makes of it once it is among the changes. */
+  function type(window, element, typed, entered) {
     const editing = window.fixes.editing(element);
-    if (!editing) return false;
-    for (const [at, one] of values.entries()) editing.typed(at, one);
-    editing.commit();
-    return true;
+    if (!editing) return;
+    for (const [at, one] of typed) editing.typed(at, one);
+    const values = typed.map(([, one]) => one).filter((one) => /^v\d/.test(one));
+    window.field = { values, entered, element };
+    if (next() < 0.6) keepField(window, () => editing.commit());
+  }
+
+  const holds = (window, one) => typedOf(written(window.fixes.entries())).includes(one);
+
+  /** What was in a field that is no longer open, by whatever way it went: it is
+   * among the changes, or it is named. While what is kept is being fetched, the
+   * changes are to be replaced, and it can only be named. */
+  function settled(window) {
+    const { field } = window;
+    window.field = null;
+    if (!field) return;
+    if (!window.loading && field.values.every((one) => holds(window, one))) {
+      field.entered();
+      return;
+    }
+    for (const one of field.values) {
+      assert.ok(
+        names(window, one),
+        told(`${one}, typed, is not among the changes to be kept and is not named`),
+      );
+      named.add(one);
+    }
+  }
+
+  function keepField(window, run) {
+    run();
+    settled(window);
   }
 
   /** What was typed or answered in a window and was never saved: it must be
@@ -620,7 +674,9 @@ async function run(seed) {
       const lost = forgetDeleted([window.id]);
       if (unsaved) assert.deepEqual(lost, ["d.pdf"], told("deleted and not said"));
       assert.ok(!notSaved().some((one) => one.id === window.id), told("still held"));
-      for (const one of typedOf(window.view)) gone.add(one);
+      for (const one of [...typedOf(window.view), ...(window.field?.values ?? [])])
+        gone.add(one);
+      window.field = null;
       window.closed = true;
     } else if (document.live && !window.sawLive) {
       window.sawLive = true;
@@ -679,13 +735,47 @@ async function run(seed) {
   }
 
   const acts = {
+    enter(window) {
+      if (window.field) keepField(window, () => window.fixes.save());
+    },
+    escape(window) {
+      if (!window.field) return;
+      // The person's own choice.
+      for (const one of window.field.values) gone.add(one);
+      window.field = null;
+      window.fixes.leave();
+    },
+    /** The other window reads the document again, and this one learns of it
+     * only when the reading has ended: its fetch of what is kept then takes as
+     * long as any answer. */
+    async missed(window) {
+      const other = windows.find((one) => one !== window);
+      if (other.closed || other.loading || other.field || app.document.live) return;
+      other.answered = false;
+      await acts.readAgain(other);
+      await settle();
+      if (!app.document.live) return;
+      app.readEnds(true);
+      await settle();
+      await follow(window);
+    },
+    /** A click elsewhere. */
+    elsewhere(window) {
+      if (window.field) keepField(window, () => window.fixes.settle());
+    },
     async readAgain(window) {
       if (app.document.live || window.sawLive || window.parked || next() < 0.5) return;
       // As the page does: keep what is typed, wait, and ask about the rest.
-      const found = await until(window.fixes.settled());
+      const asked = window.fixes.settled();
+      settled(window);
+      const found = await until(asked);
       if (!found.unsaved) assert.deepEqual(removals(window), [], told("not saved"));
       const shownNow =
-        window.hash === app.document.result && !window.loading && !app.document.deleted;
+        window.hash === app.document.result &&
+        !window.loading &&
+        !app.document.deleted &&
+        // Of a reading that is gone the record is not kept up.
+        !read(window.fixes.trouble()).buttons.has("Load again");
       if (shownNow && !found.unknown) {
         // The number asked about: what is kept, and what only stands here.
         const all = new Set([
@@ -720,7 +810,9 @@ async function run(seed) {
       await drain();
       if (app.document.deleted) return;
       app.document.deleted = true;
-      for (const one of typedOf(window.view)) gone.add(one);
+      for (const one of [...typedOf(window.view), ...(window.field?.values ?? [])])
+        gone.add(one);
+      window.field = null;
       // From the document's own view, or from the list, the view left.
       if (next() < 0.5) {
         window.fixes.forget();
@@ -758,10 +850,11 @@ async function run(seed) {
       const key = cellKey(own.row, own.column);
       const back = next() < 0.1 && window.view.has(key);
       const now = back ? own.text : value();
-      if (!type(window, ELEMENTS[0], [now])) return;
-      act(
-        window,
-        back ? without(window.view, key) : new Map(window.view).set(key, now),
+      type(window, ELEMENTS[0], [[0, now]], () =>
+        act(
+          window,
+          back ? without(window.view, key) : new Map(window.view).set(key, now),
+        ),
       );
     },
     text(window) {
@@ -770,8 +863,9 @@ async function run(seed) {
       if (!offers(window)?.change) return;
       window.fixes.change();
       const now = value();
-      if (type(window, ELEMENTS[1], [now]))
-        act(window, new Map(window.view).set("text", now));
+      type(window, ELEMENTS[1], [[0, now]], () =>
+        act(window, new Map(window.view).set("text", now)),
+      );
     },
     row(window) {
       // Where the mark says a row is missing, that is where it goes.
@@ -786,18 +880,17 @@ async function run(seed) {
       const texts = ["", "", ""];
       for (const column of free) texts[column - 1] = value();
       // A field for each column that the new row has a cell in.
-      const fields = window.fixes.editing(ELEMENTS[0]);
-      if (!fields) return;
-      for (const column of free) fields.typed(column - 1, texts[column - 1]);
-      fields.commit();
-      const id = window.fixes
-        .entries()
-        .find(
-          (entry) =>
-            "row_added" in entry && !window.view.has(`row ${entry.row_added.id}`),
-        )?.row_added.id;
-      assert.ok(id, told("no row was added"));
-      act(window, new Map(window.view).set(`row ${id}`, [before, ...texts]));
+      const typed = free.map((column) => [column - 1, texts[column - 1]]);
+      type(window, ELEMENTS[0], typed, () => {
+        const id = window.fixes
+          .entries()
+          .find(
+            (entry) =>
+              "row_added" in entry && !window.view.has(`row ${entry.row_added.id}`),
+          )?.row_added.id;
+        assert.ok(id, told("no row was added"));
+        act(window, new Map(window.view).set(`row ${id}`, [before, ...texts]));
+      });
     },
     rowCell(window) {
       const rows = rowsIn(window);
@@ -814,9 +907,10 @@ async function run(seed) {
       if (!offers(window)?.change) return;
       window.fixes.change();
       const now = value();
-      if (!type(window, ELEMENTS[0], [now])) return;
-      texts[column - 1] = now;
-      act(window, new Map(window.view).set(key, [before, ...texts]));
+      type(window, ELEMENTS[0], [[0, now]], () => {
+        texts[column - 1] = now;
+        act(window, new Map(window.view).set(key, [before, ...texts]));
+      });
     },
     takeOut(window) {
       const rows = rowsIn(window);
@@ -853,6 +947,8 @@ async function run(seed) {
       act(window, new Map(window.view).set(`look ${window.current}`, true));
     },
     undo(window) {
+      // While something is typed, undoing does nothing.
+      if (window.field) return window.fixes.undo();
       const desk = offers(window);
       if (!desk) return;
       assert.equal(desk.undo, window.undo.length > 0, told("Undo is offered"));
@@ -890,6 +986,8 @@ async function run(seed) {
     leave(window) {
       // Held where not all is saved, and taken up again; else loaded anew. What
       // was held already is still held by a view that never took it up.
+      window.fixes.settle();
+      settled(window);
       const held = window.fixes.unsaved() || (window.parked && isHeld(window));
       window.again();
       if (!held) empty(window);
@@ -953,11 +1051,25 @@ async function run(seed) {
     ["remove", 0.965],
     ["resolve", 1],
   ];
+  // What is done to an open field, and what can be done with one open.
+  const AT_A_FIELD = [
+    ["enter", 0.27],
+    ["escape", 0.32],
+    ["elsewhere", 0.48],
+    ["undo", 0.54],
+    ["leave", 0.66],
+    ["readAgain", 0.72],
+    ["remove", 0.73],
+    ["cell", 0.82],
+    ["missed", 1],
+  ];
 
   /** Compare one window with the record, and with the file. */
   function check(window) {
     if (window.closed) return;
     assert.doesNotMatch(saidBy(window), /no such/, told("what became of it"));
+    // A field that the app closed itself.
+    if (window.field && !window.fixes.typing()) settled(window);
     for (const one of saidBy(window).match(/v\d+-\d+/g) ?? []) named.add(one);
     if (window.parked) {
       // Held, unless what was on its way has arrived meanwhile.
@@ -1052,11 +1164,15 @@ async function run(seed) {
   for (let step = 0; step < 90; step += 1) {
     const turn = next();
     const window = windows[between(next, 0, 1)];
-    if (turn < 0.5 && !window.loading && !window.closed) {
+    if (turn < 0.5 && !window.closed) {
       const dealt = next();
-      const [name] = DEALT.find(([, upTo]) => dealt < upTo);
-      trail.push(`${window.key} ${name}`);
+      const [name] = (window.field ? AT_A_FIELD : DEALT).find(
+        ([, upTo]) => dealt < upTo,
+      );
+      trail.push(`${window.key} ${name}${window.loading ? " (fetching)" : ""}`);
       if (name !== "resolve") window.answered = false;
+      // Another begun on keeps the one that is open.
+      if (name === "cell" && window.field) acts.elsewhere(window);
       await acts[name](window);
     } else if (turn < 0.6) {
       trail.push(`${window.key} follows`);
@@ -1076,6 +1192,7 @@ async function run(seed) {
   // The app answers again, a reading under way ends, and each window is brought
   // to its end.
   app.faults.on = false;
+  for (const window of windows) if (!window.closed) acts.elsewhere(window);
   if (app.document.live) app.readEnds(true);
   for (const window of windows) {
     await follow(window);
