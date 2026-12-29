@@ -153,7 +153,7 @@ function acts(told) {
 
 /** What is said where a mark stands less exactly than it names, or where no place on
  * the page is known. @param {Told} told */
-function notes({ chosen, target }) {
+function notes({ chosen, target, desk }) {
   const said = [];
   if (target?.why === "no_part")
     said.push("The part that this names is not among those of the page.");
@@ -163,7 +163,10 @@ function notes({ chosen, target }) {
     said.push(
       "The exact place that this names is not there, so the mark stands on more of the part.",
     );
-  else if (target?.level === "page") said.push("This is about the page as a whole.");
+  else if (target?.level === "page") {
+    const all = desk.current?.whole_document;
+    said.push(`This is about the ${all ? "document" : "page"} as a whole.`);
+  }
   if (chosen?.element.whole_page)
     said.push("This page was read in one go, so where this stands on it is not known.");
   return said.map((text) => html`<p class="note">${text}</p>`);

@@ -407,6 +407,8 @@ class Finding(Shape):
     page: Count
     element: str | None = None
     """Absent for a finding about the page."""
+    whole_document: Literal[True] | None = None
+    """There for a finding about every page, listed on the first."""
     block: Count | None = None
     rows: list[Count] | None = None
     columns: list[Count] | None = None

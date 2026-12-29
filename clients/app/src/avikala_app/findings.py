@@ -151,6 +151,9 @@ class Found:
     """A column may be missing after this one, 0 before the first; ``None``
     where the place is not known."""
 
+    whole_document: bool = False
+    """About every page, and listed on the first."""
+
 
 @dataclass(frozen=True)
 class Answer:
@@ -394,6 +397,11 @@ def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
     )
 
 
+# A result has no field for a finding about the whole document: one is on a page,
+# and only its check and rule say that it is about every page.
+_OF_THE_DOCUMENT = frozenset({("language_script", "latin_only")})
+
+
 def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
     app's own are, one for each thing found."""
@@ -418,6 +426,8 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             found=one.found,
             expected=one.expected,
             missing_after=one.missing_after,
+            whole_document=one.element is None
+            and (one.check, one.rule) in _OF_THE_DOCUMENT,
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.setdefault(_at_the_same(one.check, placed), (one.check, placed))
@@ -828,6 +838,7 @@ def _finding(identifier: str, check: str, found: Found) -> Finding:
         kind=found.kind,
         page=found.page,
         element=found.element,
+        whole_document=True if found.whole_document else None,
         block=found.block,
         rows=list(found.rows) or None,
         columns=list(found.columns) or None,

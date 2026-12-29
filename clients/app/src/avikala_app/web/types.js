@@ -162,6 +162,7 @@
  * @property {string} [found]
  * @property {string} [expected]
  * @property {true} [missing_above] A row may be missing above the first of `rows`.
+ * @property {true} [whole_document] About every page, and listed on the first.
  * @property {number} [missing_after] A column of the table may be missing after this
  *   one, 0 before the first.
  *

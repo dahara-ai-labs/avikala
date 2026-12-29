@@ -214,7 +214,9 @@ function reading(told) {
         ? "What was read there is not drawn, as the page is very large. The result holds it."
         : target?.why === "no_part"
           ? "Nothing of what was read is shown, as the part it names is not on the page."
-          : "This is about the page as a whole. Look at the page above.";
+          : desk.current?.whole_document
+            ? "This is about the document as a whole."
+            : "This is about the page as a whole. Look at the page above.";
     return html`<p class="quiet">${words}</p>`;
   }
   const table = markedTable(told);
