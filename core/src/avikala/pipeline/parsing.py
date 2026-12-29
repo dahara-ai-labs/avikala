@@ -16,6 +16,9 @@ layout detection finds no region on a page, the page image's ink is asked
 (``ink``), and what has ink is a failed element. Looking for it changes nothing
 that is sent.
 
+A table at the top of a page that goes on from the page before is read with the
+headings of the page where they stand above it (``carried_headings``).
+
 A picture that the recogniser profile does not send is another matter: it is not
 read by choice, which is no failure, and the report counts it. It is sent all the
 same where it is the page: where no region of the page's body would be read, or
@@ -42,6 +45,7 @@ cut off, or if nothing was read of ink. Any other exception fails the parse
 
 import asyncio
 import html
+import math
 import re
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -53,10 +57,24 @@ from types import TracebackType
 from typing import NamedTuple, Self, cast
 
 import httpx
+from PIL import Image
 
 from avikala.engine import EngineClient, Timeouts
 from avikala.pipeline import layout_onnx, models
 from avikala.pipeline.assembly import ReadPage, ReadRegion, assembled, element_id
+from avikala.pipeline.carried_headings import (
+    ABOVE,
+    BELOW,
+    Carried,
+    Cut,
+    Edges,
+    Source,
+    headings_of,
+    joined_picture,
+    same_place,
+    seen,
+    without_headings,
+)
 from avikala.pipeline.config import PipelineConfig, Shape
 from avikala.pipeline.documents import (
     Document,
@@ -101,6 +119,7 @@ from avikala.pipeline.recognition import (
     crop_region,
 )
 from avikala.pipeline.report import (
+    CarriedHeadings,
     PageSignals,
     ParseReport,
     RegionFailure,
@@ -231,6 +250,12 @@ class _Cut:
     """Of a table that is sent, what its picture shows of its columns, by which
     a column lost in reading is looked for, or why it shows nothing."""
 
+    source: Source | None = None
+    """Of a table from which headings may be carried to the pages after it."""
+
+    carried: Carried | None = None
+    """Of a table that goes on from an earlier page, what it is read with."""
+
     def holds_ink(self) -> bool:
         """Whether there is something in the region that an answer should have
         read."""
@@ -282,6 +307,23 @@ class _Pictures(NamedTuple):
 
     grown: Mapping[int, Region] = {}
     """Those of ``pages`` that grew to hold what sticks out of them."""
+
+
+class _AtEdge(NamedTuple):
+    """A table with nothing but furniture before it on its page, or after it."""
+
+    place: int
+    """Its place among the page's cuts."""
+
+    cut: Cut
+
+
+class _Ends(NamedTuple):
+    """The tables that a page starts and ends with, by which one that goes on
+    from page to page is told."""
+
+    first: _AtEdge | None = None
+    last: _AtEdge | None = None
 
 
 class _Backlog:
@@ -343,6 +385,11 @@ class _Tally:
     )
     """What the picture of each element cut out as a table showed, by its ID."""
 
+    carried: dict[int, CarriedHeadings] = field(
+        default_factory=dict[int, CarriedHeadings]
+    )
+    """The tables sent with the headings of an earlier page, by page."""
+
     @contextmanager
     def timing(self, stage: str) -> Generator[None]:
         """Add the time the block takes to ``stage``."""
@@ -383,6 +430,9 @@ class _Parse:
     """One permit for each page image the parse may hold."""
 
     teller: Teller
+
+    edges: Edges | None
+    """``None`` if no table of this parse can go on from a page to the next."""
 
 
 class Pipeline:
@@ -460,6 +510,9 @@ class Pipeline:
                 max_tokens=config.recognition.max_tokens,
             )
         self._recogniser = recogniser
+        # The sizes a picture is taken at, by which it is told whether the
+        # headings set above a table would shrink its writing too much.
+        self._geometry = load_profile(config.recognition.profile).geometry
         self._configuration = described(config)
         self._package_version = version("avikala")
         # Recognition requests in flight, over every parse of this pipeline.
@@ -605,6 +658,9 @@ class Pipeline:
             regions_rescued=tally.rescued,
             failures=tuple(tally.failures[key] for key in sorted(tally.failures)),
             figure_line_lookalikes=tally.figure_line_lookalikes,
+            headings_carried=tuple(
+                tally.carried[page] for page in sorted(tally.carried)
+            ),
             findings=result.findings if result else (),
             checks=result.checks if result else (),
             triage=tuple(tally.triage[page] for page in sorted(tally.triage)),
@@ -639,6 +695,11 @@ class Pipeline:
             _Backlog(self._config.concurrency),
             asyncio.Semaphore(self._config.page_images),
             teller,
+            Edges(tally.pages)
+            if self._config.carry_headings
+            and self._layout is not None
+            and tally.pages > 1
+            else None,
         )
         failure: BaseException
         try:
@@ -658,10 +719,15 @@ class Pipeline:
 
     async def _read_page(self, parse: _Parse, page: DocumentPage) -> ReadPage:
         try:
-            size, cuts, unread, (left, joined) = await self._cut_page(parse, page)
-            parse.backlog.add(sum(cut.reading is not None for cut in cuts))
+            size, cuts, unread, (left, joined), ends = await self._cut_page(parse, page)
         finally:
             parse.page_images.release()
+        # Before its crops are counted as waiting: a page waits here for the one
+        # before it, which waits for room among them.
+        if parse.edges is not None:
+            await self._carry(parse, parse.edges, page.number, cuts, ends)
+        del ends  # With it the pictures of the tables at the page's edges go.
+        parse.backlog.add(sum(cut.reading is not None for cut in cuts))
         parse.tally.regions += len(cuts)
         if unread is not None:  # It has no region, so this is its only element.
             parse.tally.failed(page.number, 1, unread)
@@ -711,12 +777,17 @@ class Pipeline:
     async def _cut_page(
         self, parse: _Parse, page: DocumentPage
     ) -> tuple[
-        tuple[int, int], list[_Cut], RecognitionFailure | None, tuple[list[Box], bool]
+        tuple[int, int],
+        list[_Cut],
+        RecognitionFailure | None,
+        tuple[list[Box], bool],
+        _Ends,
     ]:
         """The size of the page image of ``page``, its regions cut out of it and
         prepared, in reading order, the failure of a page with ink on which no
-        region was found, and the boxes around the print of a page that no region
-        covers. The page image is let go of on return."""
+        region was found, the boxes around the print of a page that no region
+        covers, and the tables it starts and ends with. The page image is let go
+        of on return."""
         tally = parse.tally
         with tally.timing("triage"):
             triage = await asyncio.to_thread(self._triage.triage, parse.document, page)
@@ -749,7 +820,7 @@ class Pipeline:
                 (payload, RecognitionKind.PAGE),
                 ink,
             )
-            return size, [cut], None, ([], False)
+            return size, [cut], None, ([], False), _Ends()
         # In a worker thread, so that recognition of earlier pages goes on.
         with tally.timing("layout"):
             found, regions, judged = await asyncio.to_thread(
@@ -779,7 +850,113 @@ class Pipeline:
             unread = RecognitionFailure(
                 message=_NO_REGION, nothing_read=True, attempts=0
             )
-        return size, cuts, unread, blocks(left)
+        ends = _Ends()
+        if parse.edges is not None:
+            with tally.timing("crop"):
+                ends = self._ends(page_image, page.number, tally.pages, cuts, left)
+        return size, cuts, unread, blocks(left), ends
+
+    def _ends(
+        self,
+        page_image: PageImage,
+        page: int,
+        pages: int,
+        cuts: Sequence[_Cut],
+        left: Sequence[Box],
+    ) -> _Ends:
+        """The tables that page ``page``, of ``pages``, starts and ends with,
+        where it has any: nothing but furniture stands before the first or after
+        the last, nor does print that no region covers, ``left``."""
+        first = last = None
+        if page > 1:
+            first = self._at_edge(page_image, cuts, range(len(cuts)), ABOVE)
+        if page < pages:
+            back = range(len(cuts) - 1, -1, -1)
+            last = self._at_edge(page_image, cuts, back, BELOW)
+        # Twice the heights of the middles, to tell what is above and below.
+        lost = [box[1] + box[3] for box in left]
+        if first is not None:
+            middle = first.cut.box[1] + first.cut.box[3]
+            if any(other < middle for other in lost):
+                first = None
+        if last is not None:
+            middle = last.cut.box[1] + last.cut.box[3]
+            if any(other > middle for other in lost):
+                last = None
+        return _Ends(first, last)
+
+    def _at_edge(
+        self,
+        page_image: PageImage,
+        cuts: Sequence[_Cut],
+        order: range,
+        furniture: frozenset[ElementType],
+    ) -> _AtEdge | None:
+        """The first of ``cuts``, taken in ``order``, that is not of
+        ``furniture`` or side text, cut out if it is a table that is read."""
+        for index in order:
+            cut = cuts[index]
+            if cut.element_type in furniture or cut.region.label == "aside_text":
+                continue
+            if (
+                cut.element_type is not ElementType.TABLE
+                or cut.reading is None
+                or cut.reading[1] is not RecognitionKind.TABLE
+                or cut.taken_back
+            ):
+                return None
+            margin = self._config.recognition.crop_margin
+            image = crop_region(page_image.image, cut.region.extent, margin=margin)
+            left = max(0, math.floor(cut.region.extent[0]) - margin)
+            width = page_image.image.width
+            return _AtEdge(index, Cut(image, left, cut.region.extent, width))
+        return None
+
+    async def _carry(
+        self,
+        parse: _Parse,
+        edges: Edges,
+        page: int,
+        cuts: list[_Cut],
+        ends: _Ends,
+    ) -> None:
+        """Tell the table that page ``page`` starts with what it is read with,
+        if it goes on from the page before, and leave word for the next page of
+        the table this one ends with. It changes ``cuts``."""
+        first, last = ends
+        before = None
+        if first is None:
+            edges.drop(page - 1)
+        elif (before := await edges.before(page)) is not None:
+            with parse.tally.timing("crop"):
+                payload = await asyncio.to_thread(self._joined, before, first.cut)
+            if payload is not None:
+                carried = Carried(before, payload)
+                cuts[first.place] = replace(cuts[first.place], carried=carried)
+        source = None
+        if last is not None and edges.wanted(page):
+            cut = cuts[last.place]
+            if cut.carried is not None:  # The headings stand where they did.
+                source = cut.carried.source
+            else:
+                source = Source(element_id(page, last.place + 1), page, last.cut)
+                cuts[last.place] = replace(cut, source=source)
+        if before is not None and before is not source:
+            before.forget()
+        edges.ends(page, source)
+
+    def _joined(self, source: Source, later: Cut) -> bytes | None:
+        """What the recogniser prepares of ``later`` with the headings of
+        ``source`` above it, or ``None`` if it does not go on from it."""
+        if source.known_to_have_none or not same_place(source, later):
+            return None
+        head, under = source.seen(), seen(later)
+        if head is None or under is None:
+            return None
+        together = joined_picture(head, under, self._geometry)
+        if not isinstance(together, Image.Image):
+            return None
+        return self._recogniser.prepare(together)
 
     def _detect(
         self, layout: LayoutDetector, page_image: PageImage
@@ -1044,21 +1221,17 @@ class Pipeline:
             return ReadRegion(region=cut.region, recognition=None, not_sent=True)
         payload, kind = cut.reading
         try:
-            async with self._slots:
-                parse.teller.go_on()
-                # Counted as it is sent: a parse that fails part-way cancels
-                # requests the engine has had.
-                parse.tally.requests += 1
-                if cut.taken_back:
-                    parse.tally.added.add((page, position))
-                    parse.tally.added_requests += 1
-                with parse.tally.timing("recognise"):
-                    recognition = await self._recogniser.recognise(
-                        payload,
-                        kind=kind,
-                        element_type=cut.element_type,
-                        ref=RegionRef(page, cut.region.order),
-                    )
+            recognition, sent = None, False
+            carried = cut.carried
+            if carried is not None and not carried.source.known_to_have_none:
+                recognition = await self._read_carried(
+                    parse, page, position, cut, carried
+                )
+                sent = True
+            if recognition is None:
+                recognition = await self._ask(
+                    parse, page, position, cut, payload, kind, again=sent
+                )
         finally:
             parse.backlog.done()
         if (
@@ -1085,6 +1258,12 @@ class Pipeline:
                 attempts=recognition.attempts,
             )
         parse.tally.recognised(page, position, recognition)
+        if cut.source is not None:
+            cut.source.answered(
+                headings_of(recognition.text, recognition.text_format)
+                if isinstance(recognition, RecognisedText)
+                else None
+            )
         element_type = None
         if isinstance(recognition, RecognisedText):
             if recognition.text.strip():
@@ -1096,6 +1275,69 @@ class Pipeline:
         return ReadRegion(
             region=cut.region, recognition=recognition, element_type=element_type
         )
+
+    async def _ask(
+        self,
+        parse: _Parse,
+        page: int,
+        position: int,
+        cut: _Cut,
+        payload: bytes,
+        kind: RecognitionKind,
+        *,
+        again: bool = False,
+    ) -> Recognition:
+        """What the recogniser reads of ``payload``, a picture of ``cut``.
+        ``again`` if another of it was sent before."""
+        async with self._slots:
+            parse.teller.go_on()
+            # Counted as it is sent: a parse that fails part-way cancels
+            # requests the engine has had.
+            parse.tally.requests += not again
+            if cut.taken_back:
+                parse.tally.added.add((page, position))
+                parse.tally.added_requests += 1
+            with parse.tally.timing("recognise"):
+                return await self._recogniser.recognise(
+                    payload,
+                    kind=kind,
+                    element_type=cut.element_type,
+                    ref=RegionRef(page, cut.region.order),
+                )
+
+    async def _read_carried(
+        self,
+        parse: _Parse,
+        page: int,
+        position: int,
+        cut: _Cut,
+        carried: Carried,
+    ) -> RecognisedText | None:
+        """The table of ``cut``, read with the headings of an earlier page above
+        it, without them; ``None`` if the answer is not that, so that the table
+        is to be read by itself.
+
+        It is sent at once, and its answer waits for the headings, which are
+        read beside it.
+        """
+        kind = RecognitionKind.TABLE
+        answer = await self._ask(parse, page, position, cut, carried.payload, kind)
+        source = carried.source
+        headings = await source.headings()
+        text = None
+        if headings is not None and isinstance(answer, RecognisedText):
+            text = without_headings(answer.text, answer.text_format, headings)
+        parse.tally.carried[page] = CarriedHeadings(
+            element_id=element_id(page, position),
+            page=page,
+            from_element_id=source.element_id,
+            from_page=source.page,
+            used=text is not None,
+        )
+        if isinstance(answer, RecognisedText) and text is not None:
+            return replace(answer, text=text)
+        parse.tally.retries += answer.attempts - 1
+        return None
 
 
 def _characters(text: str, element_type: ElementType) -> int:

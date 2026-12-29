@@ -82,6 +82,24 @@ class RegionFailure(_Model):
     nothing was sent."""
 
 
+class CarriedHeadings(_Model):
+    """A table that goes on from an earlier page, sent to the recogniser with
+    that page's headings above it."""
+
+    element_id: str
+    page: int
+
+    from_element_id: str
+    """Of the table the headings stand on."""
+
+    from_page: int
+
+    used: bool
+    """Whether the element's text is that answer, without the headings. If not,
+    the answer was not the table under the headings, and the element's text is
+    of the table read by itself."""
+
+
 class ParseReport(_Model):
     package_version: str
     """Of ``avikala``."""
@@ -128,6 +146,11 @@ class ParseReport(_Model):
     pictures_read_empty: int = 0
     """The pictures read because they are the page's content whose answer was
     empty, with no print seen on them: no failure, but nothing was had of them."""
+
+    headings_carried: tuple[CarriedHeadings, ...] = ()
+    """The tables that were sent with the headings of an earlier page, by page.
+    Such a table counts once in ``recognition_requests``, whether or not it was
+    sent again."""
 
     failures: tuple[RegionFailure, ...]
     """In reading order."""
