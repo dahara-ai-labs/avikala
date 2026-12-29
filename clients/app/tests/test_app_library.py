@@ -593,7 +593,11 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
     assert "read the document again" in found["error"]["message"]
     assert sorted(set(page_states(found))) == ["done", "failed"]
     assert sum(bool(element["blocks"]) for part in pages for element in part) >= 29
-    assert {check["state"] for check in found["checks"]} == {"could_not_run"}
+    # What was read was checked, so the check of tables ran in part.
+    assert {check["id"]: check["state"] for check in found["checks"]} == {
+        "reading": "could_not_run",
+        "tables": "incomplete",
+    }
     # What was on its way did not fail of its own: it was not read.
     parts = [element for part in pages for element in part]
     assert {element["status"] for element in parts} == {"succeeded", "waiting"}
