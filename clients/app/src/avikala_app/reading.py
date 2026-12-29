@@ -16,7 +16,6 @@ The server takes nothing on trust: every frame has to be one of the shapes here
 import asyncio
 import hashlib
 import os
-import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -33,13 +32,13 @@ from avikala.pipeline.config import PipelineConfig, Shape
 from avikala.pipeline.report import ParseReport
 from avikala.result import Element, ElementStatus, Page, Result
 from avikala_app.engine import served_names
-from avikala_app.processes import Say, telling
+from avikala_app.processes import Say, command_of, telling
 
 if TYPE_CHECKING:
     from avikala.pipeline.events import ParseEvent
     from avikala.pipeline.parsing import ParseOutcome
 
-COMMAND = (sys.executable, "-m", "avikala_app.reading")
+COMMAND = command_of("avikala_app.reading")
 
 # How long one question to the engine may take.
 _ANSWERS_WITHIN = 10.0
