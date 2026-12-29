@@ -492,19 +492,20 @@ test("nothing is said to be without a problem, or dealt with, after a change", (
   }
 });
 
-test("a check that did not run is said ahead of every mark dealt with", () => {
-  const said = verdict({
-    state: "finished",
-    findings: NONE,
-    checks: [READ, NOT_RUN],
-    dealt: { changed: 0, left: 1 },
-  });
+test("where a check did not run, not every mark is said to be dealt with", () => {
+  for (const state of ["could_not_run", "incomplete"]) {
+    const said = verdict({
+      state: "finished",
+      findings: NONE,
+      checks: [READ, { ...NOT_RUN, state }],
+      dealt: { changed: 0, left: 1 },
+    });
 
-  assert.equal(said.head, "Not everything was checked");
-  assert.match(
-    said.text,
-    /^Not checked: .*Every mark is dealt with\. 1 left as read\./,
-  );
+    assert.equal(said.head, "Not everything was checked");
+    assert.doesNotMatch(said.text, /Every mark is dealt with/);
+    // What was answered is still counted, after what was not checked.
+    assert.match(said.text, /^(Not checked|Not every table).* 1 left as read\./);
+  }
 });
 
 test("the list says what was marked, not what needs a look, once any is answered", () => {

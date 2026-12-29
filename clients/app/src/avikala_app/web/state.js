@@ -397,13 +397,13 @@ export function verdict({ state, findings, checks, dealt }) {
   const looked = ran.length
     ? `What was checked: ${ran.map((check) => lower(check.name)).join("; ")}.`
     : "";
-  // A check that did not run, on the changes above all, is said first.
+  // A check that did not run, on the changes above all, is said first; and then not
+  // every mark is said to be dealt with, as there may be more to mark.
   if (missed.length) {
     const not = missed.map(missedWords);
-    const all = done && state === "finished" ? "Every mark is dealt with." : "";
     return {
       head: "Not everything was checked",
-      text: join(short, ...not, all, done, judged, looked, unseen),
+      text: join(short, ...not, done, judged, looked, unseen),
       first: false,
     };
   }
