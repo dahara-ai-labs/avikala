@@ -72,6 +72,8 @@ def _fetch(
 def _replace_process(command: list[str], environment: dict[str, str]) -> None:
     """Run ``command`` in place of this process, in the foreground."""
     sys.stdout.flush()
+    # The engine runs in its own folder, whatever folder it is asked from.
+    os.chdir(Path(command[0]).parent)
     os.execve(command[0], command, environment)  # noqa: S606 - a checked file
 
 
@@ -86,7 +88,7 @@ def main(
     parser.add_argument("profile", choices=sorted(pins.recognisers))
     name: str = parser.parse_args(argv).profile
     recogniser = pins.recognisers[name]
-    cache = cache or engine.cache_dir()
+    cache = (cache or engine.cache_dir()).absolute()
     try:
         _check_platform(pins)
         for weight_file in (recogniser.weights, recogniser.projector):

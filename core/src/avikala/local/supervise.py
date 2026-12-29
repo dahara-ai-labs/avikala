@@ -58,6 +58,9 @@ def main(argv: Sequence[str] | None = None, *, watched: int = 0) -> int:
         with Path(log).open("wb") as written:
             engine = subprocess.Popen(  # noqa: S603 - a checked file
                 command,
+                # The engine runs in its own folder, whatever folder it is
+                # asked from.
+                cwd=Path(command[0]).parent,
                 stdin=subprocess.DEVNULL,
                 stdout=written,
                 stderr=written,

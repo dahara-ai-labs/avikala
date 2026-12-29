@@ -72,6 +72,14 @@ _BEAT = 1.0
 # PR_SET_PDEATHSIG of <linux/prctl.h>.
 _PR_SET_PDEATHSIG = 1
 
+
+def command_of(module: str) -> tuple[str, ...]:
+    """What runs ``module`` as a process of its own. With ``-P`` it takes its
+    modules from where this interpreter has them, and not from the current
+    folder."""
+    return (sys.executable, "-P", "-m", module)
+
+
 # How long a process that was killed is waited for.
 _END = 5.0
 

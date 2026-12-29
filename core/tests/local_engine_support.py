@@ -48,7 +48,11 @@ if "--alias" in arguments:
 else:
     named = os.environ.get("LLAMA_ARG_ALIAS", "model")
 names = sorted(named.split(","))
-written_as = {"STANDIN_PID": str(os.getpid()), "STANDIN_ARGS": json.dumps(arguments)}
+written_as = {
+    "STANDIN_PID": str(os.getpid()),
+    "STANDIN_ARGS": json.dumps(arguments),
+    "STANDIN_FOLDER": os.getcwd(),
+}
 for name, value in written_as.items():
     if path := os.environ.get(name):
         with open(path, "w") as written:
