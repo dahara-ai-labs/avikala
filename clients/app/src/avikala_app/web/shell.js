@@ -6,6 +6,7 @@
 import { appCommand, askState, takeKey } from "./api.js";
 import { anyNote, notSaved } from "./corrections/held.js";
 import { openHome } from "./home.js";
+import { askAgain } from "./reading/acts.js";
 import { intake } from "./reading/intake.js";
 import "./reading/panel.js";
 import { watchDrops } from "./reading/take.js";
@@ -70,6 +71,7 @@ const taking = intake({
   open: (id) => {
     location.hash = `doc=${encodeURIComponent(id)}`;
   },
+  again: (id, held) => askAgain(key, send, id, held),
   noKey: showNoKey,
 });
 

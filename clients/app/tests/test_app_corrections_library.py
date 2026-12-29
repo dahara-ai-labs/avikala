@@ -15,7 +15,17 @@ from avikala_app.engine import EngineAddress
 from document_support import STANDIN_READING, scripted, text_pages
 from engine_support import standin_engine
 from findings_support import corrected, looked_at, put
-from library_support import document, listed, page, post, read, taken, until
+from library_support import (
+    answered,
+    document,
+    listed,
+    page,
+    post,
+    read,
+    take,
+    taken,
+    until,
+)
 from webapp_support import Running, running
 
 pytestmark = pytest.mark.usefixtures("layout_weights")
@@ -388,3 +398,54 @@ def test_a_reading_that_ended_with_nothing_read_has_nothing_to_correct() -> None
         answer = app.call(f"/api/documents/{id_}/corrections")
 
     assert (answer.status, answer.body) == (204, b"")
+
+
+def test_a_stopped_document_with_changes_is_not_read_again_by_giving_it_again(
+    tmp_path: Path,
+) -> None:
+    """A new reading would start without the changes: the answer says so, for the
+    page to ask, as before "Read it again"."""
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    content = scripted(
+        [
+            {"open": True},
+            {"gate": str(gate)},
+            {"lay": 1, "parts": 1},
+            {"read": 1, "part": 1},
+            {"done": 1},
+            {"finish": True},
+        ]
+    )
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=folder,
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        gate.touch()
+        id_ = taken(app, content)
+        read(app, id_)
+        sent = corrected(app, _a_change(app, id_), document=id_)
+        assert put(app, sent, id_)[0] == 200
+        gate.unlink()
+        assert post(app, f"/api/documents/{id_}/read").status == 202
+        until(app, id_, lambda one: one["state"] == "reading")
+        assert post(app, f"/api/documents/{id_}/stop").status == 200
+        read(app, id_)
+
+        given = take(app, content)
+        assert given.status == 201
+        assert answered(given) == {"id": id_, "held": {"changed": 1, "left": 0}}
+        assert document(app, id_)["state"] == "stopped"
+        assert _kept_of(app, id_)[1]["corrections"] == sent["corrections"]
+
+        # With nothing changed it is read again, as before.
+        sent["corrections"] = []
+        sent["revision"] = _kept_of(app, id_)[1]["revision"]
+        assert put(app, sent, id_)[0] == 200
+        given = take(app, content)
+        assert answered(given) == {"id": id_}
+        assert document(app, id_)["state"] in ("waiting", "opening", "reading")
+        assert post(app, f"/api/documents/{id_}/stop").status == 200

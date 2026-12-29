@@ -26,7 +26,7 @@ from avikala_app.keep import Keep
 from avikala_app.pictures import Pictures
 from avikala_app.shapes import Engine, EngineAt, Limits, State
 from avikala_app.sources import Source
-from avikala_app.sources.library import Library
+from avikala_app.sources.library import Kept, Library
 from avikala_app.sources.library import Limits as ReadLimits
 from avikala_app.sources.opened import Files, Opened
 from avikala_app.sources.recording import SAMPLES, recordings
@@ -223,6 +223,11 @@ def create_app(
         time_limit=files_time_limit,
         command=files_command,
     )
+
+    async def holds_changes(document: Kept) -> bool:
+        return await corrections.held_back(document, changes) is not None
+
+    library.holds_changes = holds_changes
     routes = [
         Route("/api/state", state),
         Route("/api/engine", where),

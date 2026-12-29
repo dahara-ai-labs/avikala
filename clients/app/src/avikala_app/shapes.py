@@ -195,6 +195,25 @@ class Answered(Shape):
     """Findings that were looked at and left as they were."""
 
 
+class HeldBack(Shape):
+    """Changes that a new reading would start without, for which the app waits
+    with it until the person says so."""
+
+    changed: int
+    left: int
+    unknown: Literal[True] | None = None
+    """There where the file of the changes cannot be read."""
+
+
+class Taken(Shape):
+    """``POST /api/documents``."""
+
+    id: str
+    held: HeldBack | None = None
+    """There where the document was stopped or failed, has changes, and is for
+    that not read again by itself."""
+
+
 class Listed(Shape):
     """One document of ``GET /api/documents``."""
 

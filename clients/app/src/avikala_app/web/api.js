@@ -126,7 +126,7 @@ const HALF = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\ud
  * @param {string | null} key
  * @param {typeof fetch} send
  * @param {File} file
- * @returns {Promise<{ kind: "ok", id: string }
+ * @returns {Promise<{ kind: "ok", id: string, held?: import("./types.js").HeldBack }
  *   | { kind: "refused", error: import("./types.js").DocumentError }
  *   | { kind: "no_key" | "gone" }>}
  */
@@ -147,7 +147,8 @@ export async function upload(key, send, file) {
     });
     if (answer.status === 401) return { kind: "no_key" };
     const said = await answer.json();
-    if (answer.ok) return { kind: "ok", id: said.id };
+    if (answer.ok)
+      return { kind: "ok", id: said.id, ...(said.held ? { held: said.held } : {}) };
     return said.error?.code ? { kind: "refused", error: said.error } : { kind: "gone" };
   } catch {
     return { kind: "gone" };

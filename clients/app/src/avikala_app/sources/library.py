@@ -21,7 +21,7 @@ import re
 import tempfile
 import time
 from collections import deque
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import AsyncIterable, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,6 +73,14 @@ from avikala_app.sources import AsRead, Held, Picture, PictureError, Wanted
 from avikala_app.sources.opened import refusal_of, too_large
 
 _LIVE: tuple[DocumentState, ...] = ("waiting", "reading")
+# A reading that ended before it was done.
+_ENDED_SHORT: tuple[DocumentState, ...] = ("stopped", "failed")
+
+
+async def _nothing_changed(document: "Kept") -> bool:
+    return False
+
+
 _RESULT = "result.json"
 _REPORT = "report.json"
 # What the checks said of a result, kept beside it.
@@ -697,6 +705,9 @@ class Library:
         self._worker: asyncio.Task[None] | None = None
         self._taking: asyncio.Task[None] | None = None
         self._changing = asyncio.Lock()
+        # Whether something was changed in what is shown of a document; set by
+        # what keeps the changes.
+        self.holds_changes: Callable[[Kept], Awaitable[bool]] = _nothing_changed
         # Later than any revision of an app that ran before, whose page may still
         # be open.
         self._revisions = itertools.count(time.time_ns() // 1_000_000)
@@ -1089,7 +1100,8 @@ class Library:
     ) -> str:
         """Take in the document whose bytes are ``chunks``, ``length`` of them if
         that is known, and give its ID; ``RefusedError``. One that is kept already
-        is not read again where it was read to the end."""
+        is not read again where it was read to the end, nor where something was
+        changed in it: that is asked for."""
         if length is not None and length > self._max_bytes:
             raise self._too_large(length)
         try:
@@ -1116,7 +1128,12 @@ class Library:
                     there = incoming.sha256.removeprefix("sha256:")
                     if (held := self._documents.get(there)) is not None:
                         await self._settled(held)
-                    return self._keep_it(incoming, name[:MAX_NAME], opened)
+                    return self._keep_it(
+                        incoming,
+                        name[:MAX_NAME],
+                        opened,
+                        waits=await self._waits(there),
+                    )
         except NotKeptError as error:
             message = f"It could not be kept: {error}"
             raise RefusedError(
@@ -1130,7 +1147,17 @@ class Library:
         )
         return RefusedError(413, Error(code="document_too_large", message=message))
 
-    def _keep_it(self, incoming: Incoming, name: str, opened: Opened) -> str:
+    async def _waits(self, id_: str) -> bool:
+        """Whether a document that was stopped or failed is left as it is, as a
+        new reading would start without what was changed in it."""
+        document = self.get(id_)
+        if not isinstance(document, Kept) or document.state not in _ENDED_SHORT:
+            return False
+        return await self.holds_changes(document)
+
+    def _keep_it(
+        self, incoming: Incoming, name: str, opened: Opened, *, waits: bool
+    ) -> str:
         key = incoming.sha256
         id_ = key.removeprefix("sha256:")
         document = self._documents.get(id_) or self._load(key)
@@ -1138,7 +1165,8 @@ class Library:
             # One that another app holds is opened as it stands.
             if self._ours_to_change(document):
                 self._update(document, name=name)
-                if document.state != "finished" and document.claim is None:
+                short = document.state != "finished" and not waits
+                if short and document.claim is None:
                     self._enqueue(document)
             return id_
         claim = self.keep.claim(key)

@@ -651,3 +651,81 @@ def test_a_cell_that_says_a_mark_is_typed_and_taken_back_as_it_says(
         expect(cell).to_contain_text(said)
         assert _corrections(app, "written")[1]["corrections"] == []
     assert tab.errors == []
+
+
+def test_a_stopped_document_with_changes_is_asked_about_when_given_again(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        content = document(gate)
+        id_ = taken(app, content)
+        page = open_document(tab, app, id_)
+        expect(page.locator(_FIRST)).to_contain_text("Part 1 of page 1.")
+        page.get_by_role("button", name="Stop").first.click()
+        expect(page.locator(".dock h2")).to_have_text("You stopped the reading")
+        _choose_the_first_part(page)
+        _type(page, "Put right before it is given again.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        page.get_by_role("link", name="Documents").click()
+
+        def give() -> None:
+            page.locator("#file").set_input_files(
+                files=[
+                    {
+                        "name": "statement.pdf",
+                        "mimeType": "application/pdf",
+                        "buffer": content,
+                    }
+                ]
+            )
+
+        give()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("A new reading starts without your 1 change.")
+        dialog.get_by_role("button", name="Keep it").click()
+        # The document is opened as it stands.
+        expect(page.locator(_FIRST)).to_contain_text("Put right before it is given")
+        assert _state(app, id_) == "stopped"
+
+        page.get_by_role("link", name="Documents").click()
+        give()
+        dialog.get_by_role("button", name="Read it again").click()
+        expect(page.locator(".masthead .progress")).to_contain_text("Reading")
+        assert _state(app, id_) == "reading"
+    _expected_refusals_only(tab)
+
+
+def test_the_list_of_an_earlier_reading_is_folded_to_give_the_page_room(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = _one_at_a_time(tab, app, id_)
+        gate.unlink()
+        _type(page, "Typed and not yet entered.", enter=False)
+        page.get_by_role("button", name="Read it again").click()
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
+        until(app, id_, _two_read(app, id_))
+        page.get_by_role("button", name="Stop").first.click()
+        listed = page.locator(".unsaved.earlier")
+        expect(listed).to_contain_text("Typed and not yet entered.")
+
+        masthead = page.locator(".masthead")
+        unfolded = masthead.bounding_box()
+        listed.get_by_role("button", name="Fold the list").click()
+        expect(listed).to_contain_text(
+            "1 change of an earlier reading is not in this one."
+        )
+        expect(listed.locator("li")).to_have_count(0)
+        folded = masthead.bounding_box()
+        assert unfolded is not None
+        assert folded is not None
+        assert folded["height"] < unfolded["height"]
+
+        listed.get_by_role("button", name="Show them").click()
+        expect(listed).to_contain_text("Typed and not yet entered.")
+    _expected_refusals_only(tab)
