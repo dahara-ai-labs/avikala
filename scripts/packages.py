@@ -109,6 +109,7 @@ DATA = {
             "web/dock.js",
             "web/downloads/downloads.css",
             "web/downloads/downloads.js",
+            "web/downloads/failed.js",
             "web/downloads/model.js",
             "web/favicon.svg",
             "web/figure/figure.css",
