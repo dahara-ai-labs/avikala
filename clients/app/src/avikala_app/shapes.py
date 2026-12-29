@@ -507,6 +507,8 @@ class EarlierChange(Shape):
 
     change: Correction | RowAdded | LookedAt
     page: Count | None = None
+    whole_document: Literal[True] | None = None
+    """There for an answer to a finding about every page: it was on no one."""
     part: str | None = None
     """The type of the element."""
 

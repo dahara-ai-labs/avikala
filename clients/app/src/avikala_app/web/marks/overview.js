@@ -251,7 +251,8 @@ function panel(desk) {
             }) => html`<li><button class="button" type="button"
               @click=${() => {
                 const found = desk.findings.find(
-                  (one) => one.page === page && kindOf(one) === kind,
+                  (one) =>
+                    !one.whole_document && one.page === page && kindOf(one) === kind,
                 );
                 if (found) desk.go(found);
               }}>${sign(kind)}Page ${page}<span class="quiet">${told(count)}

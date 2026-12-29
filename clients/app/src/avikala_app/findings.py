@@ -36,7 +36,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any, get_args, overload
+from typing import Any, cast, get_args, overload
 
 from pydantic import (
     BaseModel,
@@ -402,11 +402,28 @@ def _at_the_same(check: str, found: Found) -> tuple[object, ...]:
     )
 
 
+# Whether a result still has to give every finding a page. While it does, the one
+# about the whole document is told by its rule, and names no element.
+_PAGE_REQUIRED = ResultFinding.model_fields["page"].is_required()
+
+
+def _of_the_document(said: ResultFinding) -> bool:
+    """Whether a finding of a result is about the whole document: it has no page."""
+    if cast("int | None", said.page) is None:
+        return True
+    return _PAGE_REQUIRED and said.element is None and said.rule == "latin_only"
+
+
+def _listed_on(said: ResultFinding) -> int:
+    """The page a finding is listed on: for the whole document's, the first."""
+    return cast("int | None", said.page) or 1
+
+
 def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
     app's own are. One said twice over is shown once: they are told apart as the
     result has them, since placing can take away what differs."""
-    named = {one.page for one in said.findings if one.page <= len(pages)}
+    named = {page for one in said.findings if (page := _listed_on(one)) <= len(pages)}
     elements = {
         (number, element.id): element
         for number in named
@@ -414,12 +431,12 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     }
     made: list[tuple[str, Found]] = []
     for one in dict.fromkeys(said.findings):
-        element = elements.get((one.page, one.element or ""))
+        element = elements.get((_listed_on(one), one.element or ""))
         found = Found(
             kind=one.kind.value,
             rule=one.rule,
             reason=one.reason,
-            page=one.page,
+            page=_listed_on(one),
             element=one.element,
             block=_block_of(element, one),
             rows=one.rows or (),
@@ -427,10 +444,7 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             found=one.found,
             expected=one.expected,
             missing_after=one.missing_after,
-            # A result has no field for this: one about the whole document
-            # names no element, and so no table or row, and is on page 1
-            # (``contracts/README.md``).
-            whole_document=one.element is None and one.page == 1,
+            whole_document=_of_the_document(one),
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.append((one.check, placed))
@@ -859,6 +873,8 @@ def _identity(check: str, found: Found) -> str:
     # Only where there is one, so that the other findings keep their IDs.
     if found.missing_after is not None:
         same.append(found.missing_after)
+    if found.whole_document:
+        same.append("document")
     digest = hashlib.sha256(json.dumps(same).encode()).hexdigest()
     return f"{check}-{digest[:16]}"
 
@@ -1047,7 +1063,10 @@ class Checker:
                 }
             place = (
                 found.page,
-                order[found.page].get(found.element or "", -1),
+                # The whole document's stands ahead of all that is on its page.
+                -2
+                if found.whole_document
+                else order[found.page].get(found.element or "", -1),
                 found.block or 0,
                 min(found.rows, default=0),
                 min(found.columns, default=0),

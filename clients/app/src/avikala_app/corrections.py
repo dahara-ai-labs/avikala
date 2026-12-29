@@ -391,13 +391,18 @@ def _places(read: AsRead, entries: Sequence[Entry]) -> _Places:
                 places.elements[element.id] = part
         for finding in page.findings:
             if finding.id in findings:
-                places.findings[finding.id] = page.number
+                # 0: about the whole document, which is on no one page.
+                number = 0 if finding.whole_document else page.number
+                places.findings[finding.id] = number
     return places
 
 
 def _placed(entry: Entry, places: _Places) -> EarlierChange:
     if isinstance(entry, LookedAt):
-        return EarlierChange(change=entry, page=places.findings.get(entry.finding))
+        page = places.findings.get(entry.finding)
+        if page == 0:
+            return EarlierChange(change=entry, whole_document=True)
+        return EarlierChange(change=entry, page=page)
     part = places.elements.get(_element_of(entry) or "")
     if part is None:
         return EarlierChange(change=entry)

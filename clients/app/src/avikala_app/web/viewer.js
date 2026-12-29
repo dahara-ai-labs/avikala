@@ -572,7 +572,11 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** @param {number} number */
   function pageKinds(number) {
-    const found = (marksOn(number)?.page ?? []).map((mark) => kindOf(mark.finding));
+    // One about the whole document is listed on the first page, which wears no
+    // sign for it.
+    const found = (marksOn(number)?.page ?? [])
+      .filter((mark) => !mark.finding.whole_document)
+      .map((mark) => kindOf(mark.finding));
     return KINDS.filter((kind) => found.includes(kind));
   }
 
@@ -1372,7 +1376,9 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
    * @param {Frame} frame */
   function drawThumb(frame) {
     const read = data.get(frame.number);
-    const found = places(findingsOf(frame.number) ?? []).map(kindOf);
+    const found = places(findingsOf(frame.number) ?? [])
+      .filter((one) => !one.whole_document)
+      .map(kindOf);
     // Of one that is being read, the parts that failed are not yet marked.
     if (read?.elements.some(isUnreadPart)) found.push("failed");
     const kinds = KINDS.filter((kind) => found.includes(kind)).slice(0, 3);
