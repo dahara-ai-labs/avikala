@@ -107,7 +107,7 @@ A finding is drawn as a **mark**: on the page an outline and a sign around its p
 
 **Side by side**, choosing a mark brings its page, part and row into view, ties the row to the part of the page with a ribbon, and shows below the text its kind, the row by its own words, the reason, what was read and expected, and that part of the page enlarged. The enlarged picture is scrolled near the row by the row's share of the table's height, as where a row stands on the page is not known. **One at a time** lists the places that need a look and shows one at a time: the kind as a headline, the page's picture, and what was read below it. The switch in the masthead, or V, changes between the two and keeps the place.
 
-The button in the masthead counts the places and opens the list of all that was found: by page and kind, with a filter by kind, the pages to look at first, what could not be judged, and what was and was not checked. What could not be judged is stepped through only if you ask for it, there or beside the mark at hand. Where a check could not run, or did not look at all it should, both views say so first. "No problem found" is said only of a document that was read to its end.
+The button in the masthead counts the places and opens the list of all that was found: by page and kind, with a filter by kind, the pages to look at first, what could not be judged, and what was and was not checked. What could not be judged is stepped through only if you ask for it, there or beside the mark at hand. Where a check could not run, or ran on only some of the document, both views say so first, and which of the two it was. "No problem found" is said only of a document that was read to its end.
 
 | Key | What it does |
 | --- | --- |

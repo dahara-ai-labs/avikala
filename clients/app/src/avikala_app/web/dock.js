@@ -172,7 +172,10 @@ function notes({ chosen, target }) {
 /** The checks that did not run, said beside a mark too. @param {Told} told */
 function notRun({ desk }) {
   const names = unchecked(desk.document.checks).map(
-    ({ name }) => name.charAt(0).toLowerCase() + name.slice(1),
+    ({ name, state }) =>
+      name.charAt(0).toLowerCase() +
+      name.slice(1) +
+      (state === "incomplete" ? " (in part)" : ""),
   );
   return names.length
     ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`

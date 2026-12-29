@@ -267,9 +267,40 @@ const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
  * with why. @param {Check[]} checks */
 export const unchecked = (checks) => checks.filter((check) => check.state !== "done");
 
-/** Each of them as a sentence or two. @param {Check[]} missed */
-const notLooked = (missed) =>
-  missed.map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+// What is said of a check that ran, but not on everything, where plainer words than
+// its name can say it.
+/** @type {Record<string, string>} */
+const IN_PART = {
+  lost_column: "Not every table could be checked for a lost column.",
+  tables: "Not every table could be checked.",
+  result: "Not all that the result says of its checks could be read.",
+};
+
+/** That a check did not look at all it should have, and at how much of it: not at
+ * all, or in part. @param {Check} check */
+export function missedHead(check) {
+  if (check.state !== "incomplete") return `Not checked: ${lower(check.name)}.`;
+  return Object.hasOwn(IN_PART, check.id)
+    ? IN_PART[check.id]
+    : `Checked only in part: ${lower(check.name)}.`;
+}
+
+/** The same, with why. @param {Check} check */
+const missedWords = (check) => `${missedHead(check)} ${check.why ?? ""}`.trim();
+
+/** Of checks beside what needs a look: those that did not run in one sentence or
+ * two, and each that ran in part. @param {Check[]} missed */
+function notAll(missed) {
+  const not = missed
+    .filter((check) => check.state === "could_not_run")
+    .map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+  return [
+    not.length ? `Not everything was checked: ${not.join(" ")}` : "",
+    ...missed.filter((check) => check.state === "incomplete").map(missedWords),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** What is said instead, with nothing found yet, of one not read to its end.
  * @type {Record<Exclude<import("./types.js").DocumentState, "finished">, string>} */
@@ -289,7 +320,7 @@ const UNENDED = {
  * @returns {Check[]}
  */
 export function sinceChanged(checks) {
-  const ran = checks.filter((check) => check.state === "done");
+  const ran = checks.filter((check) => check.state !== "could_not_run");
   const why = ran.length
     ? `Not run again since you changed it: ${ran.map((check) => lower(check.name)).join("; ")}.`
     : "No check has run on it.";
@@ -331,10 +362,11 @@ export function verdict({ state, findings, checks, dealt }) {
     const head = needing(count, findings.failed, inWords(count));
     // Where none of them was read, the headline has said so.
     const told = count === findings.failed ? "" : `${summary(findings)}.`;
-    const not = missed.length
-      ? `Not everything was checked: ${notLooked(missed).join(" ")}`
-      : "";
-    return { head, text: join(short, not, told, done, judged), first: true };
+    return {
+      head,
+      text: join(short, notAll(missed), told, done, judged),
+      first: true,
+    };
   }
   const ran = checks.filter((check) => check.state === "done");
   const looked = ran.length
@@ -342,7 +374,7 @@ export function verdict({ state, findings, checks, dealt }) {
     : "";
   // A check that did not run, on the changes above all, is said first.
   if (missed.length) {
-    const not = notLooked(missed).map((said) => `Not checked: ${said}`);
+    const not = missed.map(missedWords);
     const all = done && state === "finished" ? "Every mark is dealt with." : "";
     return {
       head: "Not everything was checked",

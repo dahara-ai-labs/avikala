@@ -153,11 +153,13 @@ def test_what_cannot_be_read_is_counted_and_the_rest_is_read(broken: Any) -> Non
     "broken",
     [
         {"id": "x", "state": "could_not_run"},
+        {"id": "x", "state": "incomplete"},
+        {"id": "x", "state": "halfway", "why": "No."},
         {"id": "x", "state": "done", "why": "No."},
         {"id": "Not a word", "state": "done"},
     ],
 )
-def test_a_check_says_why_only_and_always_where_it_could_not_run(
+def test_a_check_says_why_only_and_always_where_it_is_not_done(
     broken: dict[str, Any],
 ) -> None:
     said = {"checks": [broken, _done()]}
@@ -250,7 +252,7 @@ def test_a_finding_of_a_page_the_document_does_not_have_is_said(
 
     assert _by_check(page, "lost_column") == []
     state, why = _checks(document)["lost_column"]
-    assert state == "could_not_run"
+    assert state == "incomplete"
     assert why == "It named a page that the document does not have."
 
 
@@ -258,9 +260,72 @@ def test_what_of_the_result_cannot_be_read_is_said(tmp_path: Path) -> None:
     document, _ = _shown(tmp_path, ["?", _lost()], [_done()])
 
     assert _checks(document)["result"] == (
-        "could_not_run",
+        "incomplete",
         "1 entry of what it says was checked could not be read.",
     )
+    names = {one.id: one.name for one in document.checks}
+    assert names["result"] == "What the result says of its checks"
+
+
+def test_a_result_cannot_say_that_a_part_was_not_read(tmp_path: Path) -> None:
+    """``failed`` is the app's own, made from the element (C316)."""
+    said = _lost(check="other", kind="failed", element="words", reason="Gone.")
+
+    document, page = _shown(tmp_path, [said], [_done("other")])
+
+    assert _by_check(page, "other") == []
+    assert document.findings.failed == 0
+    assert _checks(document)["result"][0] == "incomplete"
+
+
+_PART = "Nothing was read of page 2, so it was not looked at."
+_NONE = "Each page was read whole, so no table's picture was looked at."
+
+
+@pytest.mark.parametrize(
+    ("checked", "shown"),
+    [
+        (
+            [{"id": "lost_column", "state": "incomplete", "why": _PART}],
+            {"lost_column": ("incomplete", _PART)},
+        ),
+        (
+            [{"id": "lost_column", "state": "could_not_run", "why": _NONE}],
+            {"lost_column": ("could_not_run", _NONE)},
+        ),
+        (
+            [
+                _done("seen_twice"),
+                {"id": "lost_column", "state": "incomplete", "why": _PART},
+                {"id": "other", "state": "could_not_run", "why": "No."},
+            ],
+            {
+                "seen_twice": ("done", None),
+                "lost_column": ("incomplete", _PART),
+                "other": ("could_not_run", "No."),
+            },
+        ),
+        (
+            # Listed twice: the worse of the two, with what each says.
+            [
+                {"id": "lost_column", "state": "incomplete", "why": "One."},
+                {"id": "lost_column", "state": "could_not_run", "why": "Two."},
+                _done(),
+            ],
+            {"lost_column": ("could_not_run", "One. Two.")},
+        ),
+    ],
+    ids=["in part", "not at all", "several", "twice"],
+)
+def test_each_state_of_a_check_is_shown_as_the_result_says_it(
+    tmp_path: Path,
+    checked: list[Any],
+    shown: dict[str, tuple[str, str | None]],
+) -> None:
+    document, _ = _shown(tmp_path, [], checked)
+
+    states = _checks(document)
+    assert {one: states[one] for one in shown} == shown
 
 
 def _twice(subject: findings.Subject) -> findings.Answer:

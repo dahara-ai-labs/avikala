@@ -149,10 +149,15 @@ class Counts(Shape):
     could_not_be_judged: int = 0
 
 
+CheckState = Literal["done", "incomplete", "could_not_run"]
+"""``done``: it looked at all it should have. ``incomplete``: it ran, but not on
+everything. ``could_not_run``: it looked at nothing. The latter two say why."""
+
+
 class Check(Shape):
     id: str
     name: str
-    state: Literal["done", "could_not_run"]
+    state: CheckState
     why: str | None = None
 
 

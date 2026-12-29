@@ -132,3 +132,33 @@ def test_one_at_a_time_the_mark_on_the_last_column_is_in_sight(
     page.wait_for_function(f"a => ({_LOOK})(a)?.within", arg=[".stage", columns])
 
     _see_it_all(page, ".stage", columns)
+
+
+def test_on_a_phone_a_table_drawn_behind_the_page_is_looked_at_when_shown(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """The text of the page at hand is drawn while the page itself is on the
+    screen, where nothing of it can be measured."""
+    tables = [
+        element(1, number, type="table", text=wide_table(10), text_format="html")
+        for number in range(1, 21)
+    ]
+    tab = open_tab(width=390, height=844)
+    with running(opened=files(tmp_path, plain_pages(20), tables)) as app:
+        page = open_document(tab, app, "opened")
+        page.get_by_role("button", name="Page", exact=True).click()
+        page.evaluate(
+            """() => { const pane = document.querySelector('.pages');
+              const paper = pane.querySelector('.paper[data-page="15"]');
+              pane.dispatchEvent(new WheelEvent('wheel'));
+              pane.scrollTop = paper.offsetTop - 20; }"""
+        )
+        # Its text is drawn, behind the page.
+        text = page.locator(".texts [data-page='15'] table.grid")
+        expect(text).to_have_count(1)
+
+        page.get_by_role("button", name="Text", exact=True).click()
+
+        frame = page.locator(".texts [data-page='15'] .frame").first
+        expect(frame).to_have_attribute("data-more", "end")
+    assert tab.errors == []

@@ -517,3 +517,78 @@ test("the list says what was marked, not what needs a look, once any is answered
 
   assert.equal(listedWords(listed), "4 places marked. 4 left as read");
 });
+
+const PART = {
+  id: "lost_column",
+  name: "Whether a table may have lost a column",
+  state: "incomplete",
+  why: "Nothing was read of page 2.",
+};
+const TOTALS = { ...PART, id: "tables", name: NOT_RUN.name, why: "One was not." };
+const OTHER = { ...PART, id: "other", name: "Other", why: "Some of it." };
+
+test("a check that ran on only some of it says so, of what", () => {
+  const said = (check) => verdict(read({}, [READ, check]));
+  const looked = "What was checked: every part found was read.";
+
+  assert.deepEqual(said(PART), {
+    head: "Not everything was checked",
+    text: `Not every table could be checked for a lost column. ${PART.why} ${looked}`,
+    first: false,
+  });
+  assert.equal(
+    said(TOTALS).text,
+    `Not every table could be checked. ${TOTALS.why} ${looked}`,
+  );
+  assert.equal(said(OTHER).text, `Checked only in part: other. ${OTHER.why} ${looked}`);
+  assert.equal(
+    verdict(read({ doubtful: 1 }, [READ, NOT_RUN, PART])).text,
+    "Not everything was checked: shape and stated totals of tables. The page was " +
+      `read whole. Not every table could be checked for a lost column. ${PART.why} ` +
+      "1 doubtful.",
+  );
+  assert.equal(
+    verdict(read({ doubtful: 1 }, [READ, PART])).text,
+    `Not every table could be checked for a lost column. ${PART.why} 1 doubtful.`,
+  );
+});
+
+test("no state but done ever ends in no problem found", () => {
+  const states = ["done", "incomplete", "could_not_run"];
+  for (const one of states) {
+    for (const two of states) {
+      for (const doubtful of [0, 1]) {
+        const why = (state) => (state === "done" ? undefined : "Why.");
+        const checks = [
+          { ...READ, state: one, why: why(one) },
+          { ...PART, state: two, why: why(two) },
+        ];
+        const whole = one === "done" && two === "done" && !doubtful;
+        const said = verdict(read({ doubtful }, checks));
+        const short = listedWords(read({ doubtful }, checks));
+        const what = `${one} ${two} ${doubtful}`;
+        assert.equal(said.head === "No problem found", whole, what);
+        assert.equal(short === "No problem found", whole, what);
+        if (one !== "done" || two !== "done") {
+          assert.match(short, /Not everything was checked/, what);
+          assert.match(
+            `${said.head} ${said.text}`,
+            /Not every|only in part|Not checked/,
+          );
+        }
+        // What was checked only in part is not listed as checked.
+        if (two !== "done" && !doubtful)
+          assert.doesNotMatch(said.text, /What was checked: .*lost a column/, what);
+      }
+    }
+  }
+});
+
+test("after a change a check that ran in part is among those not run again", () => {
+  const added = sinceChanged([PART, NOT_RUN]).at(-1);
+
+  assert.equal(
+    added.why,
+    "Not run again since you changed it: whether a table may have lost a column.",
+  );
+});

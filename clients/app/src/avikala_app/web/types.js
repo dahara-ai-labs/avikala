@@ -38,7 +38,7 @@
  * @typedef {object} Check
  * @property {string} id
  * @property {string} name
- * @property {"done" | "could_not_run"} state
+ * @property {"done" | "incomplete" | "could_not_run"} state
  * @property {string} [why]
  *
  * @typedef {object} DocumentShape `GET /api/documents/{id}`.

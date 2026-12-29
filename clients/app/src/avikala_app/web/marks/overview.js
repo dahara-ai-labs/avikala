@@ -4,7 +4,13 @@
 
 import { provide } from "../places.js";
 import { icon, sign } from "../signs.js";
-import { places as counted, inWords, unchecked, verdict } from "../state.js";
+import {
+  places as counted,
+  inWords,
+  missedHead,
+  unchecked,
+  verdict,
+} from "../state.js";
 import { cutText, told } from "../text/limits.js";
 import { marked } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -71,8 +77,7 @@ export function notChecked(checks) {
   return html`<div class="unchecked">
     <h3>Not everything was checked</h3>
     <ul>${missed.map(
-      (check) => html`<li>${icon("none")}<span>Not checked:
-        ${check.name.charAt(0).toLowerCase() + check.name.slice(1)}.
+      (check) => html`<li>${icon("none")}<span>${missedHead(check)}
         <span dir="auto">${marked(cutText(check.why ?? "", 500).text)}</span></span></li>`,
     )}</ul>
   </div>`;

@@ -36,7 +36,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self, overload
+from typing import Annotated, Any, Literal, Self, get_args, overload
 
 from pydantic import (
     BaseModel,
@@ -75,6 +75,7 @@ from avikala_app.content import (
 from avikala_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
 from avikala_app.shapes import Check as CheckShape
 from avikala_app.shapes import (
+    CheckState,
     Counts,
     Element,
     Finding,
@@ -315,7 +316,8 @@ class ReportedFinding(_Said):
 
     check: _Word
     rule: _Word
-    kind: FindingKind
+    # ``failed`` is the app's own, made from the element (C316).
+    kind: Literal["doubtful", "does_not_add_up", "could_not_be_judged"]
     page: Annotated[int, Field(ge=1)]
     element: Annotated[str, Field(min_length=1)] | None = None
     table: Annotated[int, Field(ge=1)] | None = None
@@ -332,13 +334,13 @@ class ReportedCheck(_Said):
     """A check that a result says ran, or was to."""
 
     id: _Word
-    state: Literal["done", "could_not_run"]
+    state: CheckState
     why: Annotated[str, Field(min_length=1)] | None = None
 
     @model_validator(mode="after")
-    def says_why_only_where_it_could_not_run(self) -> Self:
-        if (self.why is None) == (self.state == "could_not_run"):
-            raise ValueError("a check says why, only where it could not run")
+    def says_why_only_where_it_is_not_done(self) -> Self:
+        if (self.why is None) == (self.state != "done"):
+            raise ValueError("a check says why, only where it is not done")
         return self
 
 
@@ -399,8 +401,13 @@ def _reported_in(result: Path, sha256: str, size: int) -> Reported:
 
 
 # What a check of a result is called, in words; another is called by its ID.
-_NAMES = {"lost_column": "Whether a table may have lost a column"}
+_NAMES = {
+    "lost_column": "Whether a table may have lost a column",
+    "result": "What the result says of its checks",
+}
 _UNREAD_ID = "result"
+# A check's states, from the best to the worst.
+_BY_WORSE: tuple[CheckState, ...] = get_args(CheckState)
 
 
 def _named(identifier: str) -> str:
@@ -483,31 +490,36 @@ def _with_result(
     """The app's checks with those of the result: what either could not look at
     is not said to have been looked at."""
 
-    def could_not(identifier: str, why: str) -> None:
+    def short(identifier: str, state: CheckState, why: str | None) -> None:
         held = states.get(identifier)
-        name = held.name if held else _named(identifier)
-        states[identifier] = CheckShape(
-            id=identifier, name=name, state="could_not_run", why=why
+        if held is None:
+            states[identifier] = CheckShape(
+                id=identifier, name=_named(identifier), state=state, why=why
+            )
+            return
+        # Of one said twice, the worse state, with what each says.
+        states[identifier] = held.model_copy(
+            update={
+                "state": max(held.state, state, key=_BY_WORSE.index),
+                "why": " ".join(one for one in (held.why, why) if one) or None,
+            }
         )
 
     for one in said.checks:
-        if one.why is not None:  # Said only where it could not run.
-            could_not(one.id, one.why)
-        elif one.id not in states:
-            states[one.id] = CheckShape(id=one.id, name=_named(one.id), state="done")
+        short(one.id, one.state, one.why)
     for identifier in sorted(elsewhere):
-        could_not(identifier, "It named a page that the document does not have.")
+        why = "It named a page that the document does not have."
+        short(identifier, "incomplete", why)
     if len(said.findings) > MAX_FINDINGS:
-        could_not(
-            _UNREAD_ID,
+        why = (
             f"It holds more than {MAX_FINDINGS:,} findings, and only the first "
-            f"{MAX_FINDINGS:,} are listed.",
+            f"{MAX_FINDINGS:,} are listed."
         )
+        short(_UNREAD_ID, "incomplete", why)
     if said.unread:
         entries = "1 entry" if said.unread == 1 else f"{said.unread} entries"
-        could_not(
-            _UNREAD_ID, f"{entries} of what it says was checked could not be read."
-        )
+        why = f"{entries} of what it says was checked could not be read."
+        short(_UNREAD_ID, "incomplete", why)
     return list(states.values())
 
 
