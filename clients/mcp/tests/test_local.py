@@ -692,3 +692,18 @@ def test_doubts_past_the_room_are_counted(workspace: Path) -> None:
     header = texts(given)[0]
     assert "To check against the document: 5" in header
     assert header.endswith("  and 3 more not listed")
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [("incomplete", "was not finished"), ("could_not_run", "could not run")],
+)
+def test_a_check_not_done_is_named_though_the_markdown_takes_all_the_room(
+    workspace: Path, state: str, said: str
+) -> None:
+    check = {"id": "lost_column", "state": state, "why": "Page 2 was not read."}
+    answer = result(element(1, 1)) | {"checks": [check]}
+    [given] = parsed(workspace, Readers(answer=answer), MAX_CHARS="5")
+
+    assert texts(given)[0].endswith(f"The check lost_column {said}.")
+    assert "Page 2" not in texts(given)[0]

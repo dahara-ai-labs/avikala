@@ -17,6 +17,12 @@ CONTENT_NOTICE = (
 )
 
 
+# The bounds a result holds its checks and their names to, which what is said
+# outside the cap on the answer keeps to.
+_MOST_CHECKS = 100
+_MOST_OF_A_NAME = 40
+
+
 def _objects(value: object) -> list[dict[str, object]]:
     if isinstance(value, list):
         items = cast("list[object]", value)
@@ -150,16 +156,25 @@ def render(
                 break
             summary.append(line)
             room -= len(line)
-    for check in _objects(result.get("checks", [])):
-        state = check.get("state")
-        if state == "done":
-            continue
-        said = "was not finished" if state == "incomplete" else "could not run"
-        name, why = (_said(check.get(name), secrets) for name in ("id", "why"))
+    not_done = [
+        check
+        for check in _objects(result.get("checks", []))
+        if check.get("state") != "done"
+    ]
+    for check in not_done[:_MOST_CHECKS]:
+        said = (
+            "was not finished"
+            if check.get("state") == "incomplete"
+            else "could not run"
+        )
+        name, why = (_said(check.get(part), secrets) for part in ("id", "why"))
         line = f"The check {name} {said}: {why}"
         if len(line) <= room:
             summary.append(line)
             room -= len(line)
+        else:
+            # That a check was not done is never left out, only why.
+            summary.append(f"The check {name[:_MOST_OF_A_NAME]} {said}.")
 
     blocks = [notice + shown]
     if include_elements:

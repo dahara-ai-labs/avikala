@@ -216,7 +216,7 @@ Keep a key file and the configuration outside the workspace: an agent that can r
 | Size of a file | At most 10 MiB (10,485,760 bytes), the contract's limit, checked before anything is sent. |
 | Type | A PDF, a PNG or a JPEG, judged by the file's first bytes and never by its name. |
 | Pages and pixels | The target's to judge, or the pipeline's here; the refusal is passed on. |
-| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and of checks, and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. |
+| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and of checks, and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. A check that did not look at everything is always named; why is said where there is room. |
 
 ## Waiting, retries and repeated calls
 
