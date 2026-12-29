@@ -12,15 +12,18 @@ import { changed, field } from "../corrections/editor.js";
 import { KINDS, WORDS } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { LIMITS, told } from "../text/limits.js";
-import { markedUpTo } from "../text/marked.js";
+import { marked, markedUpTo } from "../text/marked.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
 import {
+  columnName,
   covering,
   figureColumns,
+  figureText,
   freeColumns,
   isFigure,
   layout,
   MOST_PLACES,
+  spoken,
   stepped,
   windowed,
 } from "./grid.js";
@@ -65,6 +68,8 @@ import {
  * @property {{ row: number, kind: ShownKind, gap: boolean }[]} rows Those named
  *   by a mark, whether it names their cells or not; `gap` where a row may be
  *   missing above.
+ * @property {{ after: number, kind: ShownKind }[]} columns Where a column may be
+ *   missing: after the one named, 0 before the first.
  */
 
 /** The more pressing of two meanings. @param {ShownKind | undefined} held
@@ -164,7 +169,25 @@ function within(rows, budget) {
 /** @param {Place} place */
 function words(place) {
   if (place.absent) return html`<span class="away">nothing was read here</span>`;
-  return markedUpTo(place.text, LIMITS.cell);
+  if (!place.parts) return markedUpTo(place.text, LIMITS.cell);
+  const { pieces, left } = spoken(place.parts, LIMITS.cell);
+  const away = (/** @type {string} */ said) =>
+    said ? html`<span class="away">${said}</span>` : nothing;
+  return [
+    pieces.map(({ text, position, struck, before, after }) => {
+      const shown = marked(text);
+      const set =
+        position === "raised"
+          ? html`<sup>${shown}</sup>`
+          : position === "lowered"
+            ? html`<sub>${shown}</sub>`
+            : shown;
+      return html`${away(before)}${struck ? html`<s>${set}</s>` : set}${away(after)}`;
+    }),
+    left
+      ? html`<span class="cut-mark"> … cut: ${told(left)} more characters</span>`
+      : nothing,
+  ];
 }
 
 /**
@@ -216,11 +239,23 @@ export function tableView(table, choosing, budget) {
         shown.has(before),
     ).length;
 
+  /** On which side of a place a column may be missing, if on either.
+   * @param {Place} place */
+  const gapAt = (place) => {
+    for (const { after, kind } of choosing.marks?.columns ?? []) {
+      if (place.column === after + 1) return { side: "before", kind };
+      const last = place.column + place.columnSpan - 1;
+      if (after >= table.columns && last === table.columns)
+        return { side: "after", kind };
+    }
+    return undefined;
+  };
+
   /** @param {Place} place */
   const classes = (place) =>
     [
       figures.has(place.column + place.columnSpan - 1) &&
-      (place.header || !place.text || isFigure(place.text))
+      (place.header || !place.text || isFigure(figureText(place)))
         ? "figures"
         : place.text.length > 60
           ? "words long"
@@ -236,6 +271,7 @@ export function tableView(table, choosing, budget) {
       // Such as a date: broken over two lines, it is slow to read.
       place.column === 1 && place.text.length <= SHORT ? "short" : "",
       place === current ? "current" : "",
+      gapAt(place) ? `gap-${gapAt(place)?.side}` : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -256,6 +292,12 @@ export function tableView(table, choosing, budget) {
     const marked = marks.cells.get(place);
     const kind = typing || change ? "corrected" : marked;
     const row = marks.signed.has(place);
+    const gap = gapAt(place);
+    // Said once, at the top of the two columns it stands between.
+    const missing =
+      gap && place.row === rows[0]?.number
+        ? html`<span class="away">A column may be missing ${gap.side} this one. </span>`
+        : nothing;
     const inner =
       typing && editing
         ? field(
@@ -266,6 +308,7 @@ export function tableView(table, choosing, budget) {
         : change
           ? changed(change.read, change.now, changes?.checked)
           : [
+              missing,
               marked ? said(marked) : nothing,
               !marked && row
                 ? said(/** @type {ShownKind} */ (marks.lines.get(place.row)))
@@ -273,16 +316,19 @@ export function tableView(table, choosing, budget) {
               words(place),
             ];
     // A header cell with no words names nothing, and is read as any cell.
+    // A heading that was changed is read over its column as it was put.
+    const short = change?.now || nothing;
     return place.header && place.text
       ? html`<th class=${classes(place)} dir="auto" scope=${place.scope ?? nothing}
+          abbr=${short}
           rowspan=${rowspan} colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
-          data-from=${place.start ?? nothing}
+          data-from=${place.start ?? nothing} data-gap=${gap?.kind ?? nothing}
           data-kind=${kind ?? nothing}>${inner}</th>`
       : html`<td class=${classes(place)} dir="auto" rowspan=${rowspan}
           colspan=${colspan} tabindex=${tab} aria-current=${chosen}
           data-row=${place.row} data-column=${place.column}
-          data-from=${place.start ?? nothing}
+          data-from=${place.start ?? nothing} data-gap=${gap?.kind ?? nothing}
           data-kind=${kind ?? nothing}>${inner}</td>`;
   };
 
@@ -313,10 +359,14 @@ export function tableView(table, choosing, budget) {
       data-row=${row.number}>${row.places.map(cell)}${note(row.number)}</tr>`;
   };
 
-  /** What a column is headed. @param {number} column */
+  /** What a column is headed, as a heading that was changed says it now.
+   * @param {number} column */
   const heading = (column) =>
-    (table.header_rows ? covering(all, table.header_rows, column)?.text : undefined) ||
-    `column ${column}`;
+    columnName(
+      table,
+      column,
+      (cell) => changes?.cells.get(`${cell.row},${cell.column}`)?.now ?? cell.text,
+    ) || `column ${column}`;
 
   /**
    * The cells of a row added before `before`: one in each column but those of a
@@ -537,7 +587,7 @@ export function tableView(table, choosing, budget) {
               @keydown=${captionPressed}>${captionSaid()}</caption>`
             : nothing
         }
-        ${head.length ? html`<thead>${head.map(line)}</thead>` : nothing}
+        ${head.length ? html`<thead>${head.map(lines)}</thead>` : nothing}
         <tbody>${rows.slice(head.length).map(lines)}${after()}</tbody>
       </table>
     </div>

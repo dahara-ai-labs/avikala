@@ -254,6 +254,30 @@ kbd {
     border-top: 2px dashed var(--kind);
   }
 
+  /* A column may be missing here: a gap between two columns, ruled as a doubtful
+     place is, and no column that was read is coloured. */
+  [data-gap] {
+    --gap: var(--doubtful);
+  }
+
+  [data-gap="does_not_add_up"] {
+    --gap: var(--sums);
+  }
+
+  [data-gap="settled"] {
+    --gap: var(--ink);
+  }
+
+  .gap-before {
+    border-inline-start: 2px dashed var(--gap);
+    padding-inline-start: 16px;
+  }
+
+  .gap-after {
+    border-inline-end: 2px dashed var(--gap);
+    padding-inline-end: 16px;
+  }
+
   .current[data-kind] {
     box-shadow:
       inset 0 0 0 2px var(--panel),
@@ -280,6 +304,9 @@ kbd {
 /* --- The panel below the text --- */
 
 .dock {
+  /* What a check says is another's text, and may hold no place to break. */
+  overflow-wrap: anywhere;
+
   .walk {
     margin-left: auto;
     display: flex;
@@ -414,6 +441,7 @@ kbd {
     margin-top: 16px;
     border-block: 2px solid var(--ink);
     padding-block: 4px 12px;
+    overflow-wrap: anywhere;
 
     h3 {
       margin-top: 8px;
@@ -421,13 +449,53 @@ kbd {
   }
 
   .unchecked li,
-  .checks li {
+  .checks li,
+  .gathered > p {
     display: flex;
     gap: 11px;
     padding: 4px 0;
 
     svg.icon {
+      flex: none;
       margin-top: 3px;
+    }
+  }
+
+  /* Places said under their check: in from its sign, and no louder than it. */
+  .gathered {
+    overflow-wrap: anywhere;
+
+    ul,
+    details {
+      margin-inline-start: 28px;
+    }
+
+    /* The places that are only counted flow, so that a hundred stay short. */
+    details ul {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 22px;
+      margin-inline-start: 0;
+    }
+
+    summary {
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .button {
+      padding-inline: 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    li {
+      display: block;
+
+      .quiet {
+        display: block;
+      }
     }
   }
 

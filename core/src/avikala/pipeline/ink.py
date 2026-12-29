@@ -216,7 +216,7 @@ class PageInk:
         return any(
             _is_mark(mark, *least)
             for (ink, _), least in zip(self._bits, _LEAST_IN_A_BOX, strict=True)
-            for mark in _marks(_without_rules(self._unpacked(ink, *inside)))[0]
+            for mark in shapes(_without_rules(self._unpacked(ink, *inside)))[0]
         )
 
     def on_page(self) -> bool:
@@ -321,7 +321,7 @@ class PageInk:
             ] = False
         marks = [
             _at(mark, x0, y0)
-            for mark in _marks(mask)[0]
+            for mark in shapes(mask)[0]
             if _is_mark(mark, *_LEAST_IN_A_BOX[0])
         ]
         if not marks:
@@ -394,7 +394,7 @@ class PageInk:
             # Of the strong ink by itself too, in which letters that fainter ink
             # joins are apart.
             for mask in (ink_here, strong_here):
-                marks, labels = _marks(mask, strong_here)
+                marks, labels = shapes(mask, strong_here)
                 letters = [
                     mark
                     for mark in marks
@@ -640,13 +640,13 @@ def _without_rules(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
     left = mask.copy()
     # Across, then, turned, down.
     for ink, cleared in ((mask, left), (mask.T, left.T)):
-        rows, starts, ends = _runs(ink)
+        rows, starts, ends = runs(ink)
         for run in np.nonzero(ends - starts >= _RULE_LENGTH)[0]:
             cleared[rows[run], starts[run] : ends[run]] = False
     return left
 
 
-def _runs(
+def runs(
     mask: NDArray[np.bool_],
 ) -> tuple[NDArray[np.intp], NDArray[np.intp], NDArray[np.intp]]:
     """The runs of ink in each row, in row order: the row of each, where it
@@ -661,14 +661,14 @@ def _runs(
     return rows, starts, ends % steps.shape[1]
 
 
-def _marks(
+def shapes(
     mask: NDArray[np.bool_], strong: NDArray[np.bool_] | None = None
 ) -> tuple[list[_Mark], NDArray[np.int32]]:
     """The marks of ``mask``, each strong if a pixel of it is in ``strong``, and
     the label of the mark each pixel is in, 0 for none. Without ``strong``, all
     are strong."""
     strong = mask if strong is None else strong
-    rows, starts, ends = _runs(mask)
+    rows, starts, ends = runs(mask)
 
     # Union-find over the runs: each run joins the runs of the row above that
     # it touches.

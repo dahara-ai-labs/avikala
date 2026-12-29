@@ -135,7 +135,7 @@ wheels = [
 
 [[package]]
 name = "avikala"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "core" }
 dependencies = [
     { name = "httpx" },
@@ -169,7 +169,7 @@ provides-extras = ["app", "excel"]
 
 [[package]]
 name = "avikala-app"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "clients/app" }
 dependencies = [
     { name = "avikala", extra = ["excel"] },
@@ -256,7 +256,7 @@ requires-dist = [
 
 [[package]]
 name = "avikala-mcp"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "clients/mcp" }
 dependencies = [
     { name = "anyio" },
@@ -311,7 +311,7 @@ requires-dist = [
 
 [[package]]
 name = "avikala-worker"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "avikala" },

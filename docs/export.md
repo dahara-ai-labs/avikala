@@ -19,9 +19,9 @@ In the order of the workbook:
 
 | Sheet | Holds |
 |---|---|
-| `Tables` | At the top, what there is to look at: each finding with a link to its cell, the first ten by name, and the number of totals that could not be judged. Then notes: whether corrections are in the tables, and what the place of a cell is. Then a row for each table: its link, page, element, box (as parts of the page), size, status, findings and caption. **A table that failed or was not read is listed with why**, never left out. |
+| `Tables` | At the top, what there is to look at: each finding with a link to its cell, the first ten by name, and the number of totals, and of other places, that could not be judged. Then notes: whether corrections are in the tables, and what the place of a cell is. Then a row for each table: its link, page, element, box (as parts of the page), size, status, findings and caption. **A table that failed or was not read is listed with why**, never left out. |
 | `Table 1`, … | A sheet for each table that was read. Above the table: a link back, the table's number and page, its caption or first words, and its status and findings. **The table starts in row 6**: A6 is its row 1, column 1. Merged cells are merged, header rows are bold, and long text wraps. Header rows stay in view as far as they take no more than about a third of a screen. |
-| `Findings` | What the check found, in words: the table, the cells by their names as `Table 2, D7`, linked, the rows and columns of the table, the kind, the reason, what was found and expected. A failed element of the result is here too. |
+| `Findings` | What the check found, in words: the table, the cells by their names as `Table 2, D7`, linked, the rows and columns of the table, the kind, the reason, what was found and expected. A failed element of the result is here too, and so is each of the result's own [findings](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks). |
 | `Corrections` | Only if corrections were given: each one, what was read, what the correction says was read, what was put, and whether it is in the tables. |
 | `Left out` | The text of a table's element that is not in its table, and each text too long for a cell. Empty if nothing is left out. |
 | `As read` | For each cell made a number, and each `CR` or `DR` amount kept as text, its sheet, cell and text as read. |
@@ -31,6 +31,8 @@ In the order of the workbook:
 The cells that a finding is about are filled and bordered. The reason is a comment on one of them, the stated total for a sum, and the others have a comment that points to it, so a cell is not marked by colour alone. A comment holds three reasons at most and says how many more the `Findings` sheet has. A total that could not be judged is listed and counted, and marks nothing.
 
 **One table of each element is read.** Whatever else the element's text holds, such as a second Markdown table, rows after a blank line, or a sentence above or below the table, is on the `Left out` sheet, the table's status is `read in part`, and the first sheet says so. Two HTML tables in one element are written as one grid, one below the other.
+
+**A table that [may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column)** says so in its status, on the first sheet, above the table and in `tables.csv`, and is listed on `Findings`. No cell is marked for it, as which column is missing is not known.
 
 **Right-to-left tables are not mirrored:** column 1 is at the left.
 

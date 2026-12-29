@@ -18,6 +18,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationInfo,
+    field_validator,
     model_validator,
 )
 
@@ -147,13 +148,39 @@ class Counts(Shape):
     doubtful: int = 0
     does_not_add_up: int = 0
     could_not_be_judged: int = 0
+    gathered: int | None = None
+    """Places that a check could not judge and that are said under it, not
+    marked; they are in no other count."""
+
+
+CheckState = Literal["done", "incomplete", "could_not_run"]
+"""``done``: it looked at all it should have. ``incomplete``: it ran, but not on
+everything. ``could_not_run``: it looked at nothing. The latter two say why."""
+
+
+class Unjudged(Shape):
+    """A place that a check could not judge, said under the check and not marked
+    (C316)."""
+
+    page: int
+    element: str | None = None
+    block: int | None = None
+    table: int | None = None
+    """Which of the page's tables the element is, from 1."""
+    rule: str
+    named: Literal[True] | None = None
+    """There where the place is one that a person would expect to have been
+    judged, and is named on its own."""
+    reason: str
 
 
 class Check(Shape):
     id: str
     name: str
-    state: Literal["done", "could_not_run"]
+    state: CheckState
     why: str | None = None
+    unjudged: list[Unjudged] | None = None
+    """In reading order; there only in a document, not in the list of them."""
 
 
 class Document(Shape):
@@ -241,6 +268,12 @@ class Listed(Shape):
     """There where a person has changed or answered something (C317), so that the
     list does not say "no problem found" of what no check has run on."""
 
+    @field_validator("checks")
+    @classmethod
+    def without_places(cls, checks: list[Check]) -> list[Check]:
+        """The list counts them (``findings.gathered``); a document holds them."""
+        return [check.model_copy(update={"unjudged": None}) for check in checks]
+
 
 class Documents(Shape):
     """``GET /api/documents``."""
@@ -299,6 +332,14 @@ class SourceBlock(Shape):
     why: str
 
 
+class CellPart(Shape):
+    """A piece of a cell's text, and how it is printed."""
+
+    text: Annotated[str, Field(min_length=1)]
+    position: Literal["raised", "lowered"] | None = None
+    struck: Literal[True] | None = None
+
+
 class Cell(Shape):
     row: Count
     column: Count
@@ -306,6 +347,10 @@ class Cell(Shape):
     header: Literal[True] | None = None
     row_span: Annotated[int, Field(ge=2)] | None = None
     column_span: Annotated[int, Field(ge=2)] | None = None
+    parts: Annotated[list[CellPart], Field(min_length=1)] | None = None
+    """Where some of the cell is raised, lowered or struck out, all of it in
+    pieces, as core's ``Cell.parts``: ``text`` says the same with the marks in
+    plain signs, and is what is typed and compared."""
 
 
 class Table(Shape):
@@ -362,6 +407,8 @@ class Finding(Shape):
     page: Count
     element: str | None = None
     """Absent for a finding about the page."""
+    whole_document: Literal[True] | None = None
+    """There for a finding about every page, listed on the first."""
     block: Count | None = None
     rows: list[Count] | None = None
     columns: list[Count] | None = None
@@ -371,6 +418,9 @@ class Finding(Shape):
     expected: str | None = None
     missing_above: Literal[True] | None = None
     """A row may be missing above the first of ``rows``."""
+    missing_after: Annotated[int, Field(ge=0)] | None = None
+    """A column of the table may be missing after this one, 0 before the
+    first."""
 
 
 class Page(Shape):

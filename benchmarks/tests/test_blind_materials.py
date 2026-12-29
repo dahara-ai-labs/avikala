@@ -58,6 +58,17 @@ def test_the_line_of_print_that_was_not_read_is_left_to_its_comment() -> None:
     )
 
 
+def test_the_marker_of_a_note_is_left_out_and_the_note_kept() -> None:
+    text = (
+        "Above.\n\n[Footnote p1-2 on page 1] 1. Once.\n\n"
+        "<!-- element p1-3 failed -->\n[Side text p1-3 on page 1: not read]\n"
+    )
+
+    assert materials.neutral_markdown(text) == (
+        "Above.\n\n1. Once.\n\n[a part not read]\n"
+    )
+
+
 def test_a_page_of_pictures_with_nothing_read_gives_nothing(tmp_path: Path) -> None:
     pdfs, parsed, run = tmp_path / "pdfs", tmp_path / "parsed", tmp_path / "run"
     _pdfs(pdfs)
@@ -212,3 +223,11 @@ def test_regions_are_numbered_cut_out_and_listed(tmp_path: Path) -> None:
         (_PAGES[1], "no element on the page"),
         (_PAGES[2], "no result"),
     ]
+
+
+def test_the_line_under_a_table_is_left_out() -> None:
+    text = (
+        "Above.\n\n<table></table>\n\n[Table p1-2 on page 1: may have lost a column]\n"
+    )
+
+    assert materials.neutral_markdown(text) == "Above.\n\n<table></table>\n"

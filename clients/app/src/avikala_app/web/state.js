@@ -260,6 +260,8 @@ export const inWords = (count) => WORDS[count] ?? String(count);
 export const places = (counts) =>
   counts.failed + counts.doubtful + counts.does_not_add_up;
 
+const NONE_IN_CHECKED = "No problem found in what was checked";
+
 /** @param {string} name */
 const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
 
@@ -267,9 +269,39 @@ const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
  * with why. @param {Check[]} checks */
 export const unchecked = (checks) => checks.filter((check) => check.state !== "done");
 
-/** Each of them as a sentence or two. @param {Check[]} missed */
-const notLooked = (missed) =>
-  missed.map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+// What is said of a check that ran, but not on everything, where plainer words than
+// its name can say it.
+/** @type {Record<string, string>} */
+const IN_PART = {
+  lost_column: "Not every table could be checked for a lost column.",
+  tables: "Not every table could be checked.",
+};
+
+/** That a check did not look at all it should have, and at how much of it: not at
+ * all, or in part. @param {Check} check */
+export function missedHead(check) {
+  if (check.state !== "incomplete") return `Not checked: ${lower(check.name)}.`;
+  return Object.hasOwn(IN_PART, check.id)
+    ? IN_PART[check.id]
+    : `Checked only in part: ${lower(check.name)}.`;
+}
+
+/** The same, with why. @param {Check} check */
+const missedWords = (check) => `${missedHead(check)} ${check.why ?? ""}`.trim();
+
+/** Of checks beside what needs a look: those that did not run in one sentence or
+ * two, and each that ran in part. @param {Check[]} missed */
+function notAll(missed) {
+  const not = missed
+    .filter((check) => check.state === "could_not_run")
+    .map((check) => `${lower(check.name)}. ${check.why ?? ""}`.trim());
+  return [
+    not.length ? `Not everything was checked: ${not.join(" ")}` : "",
+    ...missed.filter((check) => check.state === "incomplete").map(missedWords),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** What is said instead, with nothing found yet, of one not read to its end.
  * @type {Record<Exclude<import("./types.js").DocumentState, "finished">, string>} */
@@ -280,6 +312,22 @@ const UNENDED = {
   stopped: "Reading was stopped",
   failed: "Not read to its end",
 };
+
+/**
+ * What is said of the places that a check could not judge and that are not
+ * marked: one line for the whole document, or nothing.
+ *
+ * @param {Check} check
+ */
+export function unjudgedWords({ unjudged = [] }) {
+  if (!unjudged.length) return "";
+  const small = unjudged.every((place) => place.rule === "small_table") ? "small " : "";
+  // One table may be named under more than one rule.
+  const tables = new Set(unjudged.map((place) => `${place.page} ${place.element}`))
+    .size;
+  const were = tables === 1 ? "table was" : "tables were";
+  return `${tables.toLocaleString("en-US")} ${small}${were} not checked for a lost column.`;
+}
 
 /**
  * The checks once something was changed: what has not run again on what was
@@ -294,7 +342,8 @@ const UNENDED = {
 export function sinceChanged(checks, again = false) {
   const ran = checks.filter(
     (check) =>
-      check.state === "done" && !(again && ["tables", "reading"].includes(check.id)),
+      check.state !== "could_not_run" &&
+      !(again && ["tables", "reading"].includes(check.id)),
   );
   if (again && !ran.length) return checks;
   const why = ran.length
@@ -337,14 +386,18 @@ export function verdict({ state, findings, checks, dealt }) {
         : "The document has not been read to its end.";
   const join = (/** @type {string[]} */ ...said) => said.filter(Boolean).join(" ");
   const done = answered(dealt);
+  // What a check could not judge and is not marked for: with these, that no
+  // problem was found is said only of what was checked.
+  const unseen = join(...checks.map(unjudgedWords));
   if (count > 0) {
     const head = needing(count, findings.failed, inWords(count));
     // Where none of them was read, the headline has said so.
     const told = count === findings.failed ? "" : `${summary(findings)}.`;
-    const not = missed.length
-      ? `Not everything was checked: ${notLooked(missed).join(" ")}`
-      : "";
-    return { head, text: join(short, not, told, done, judged), first: true };
+    return {
+      head,
+      text: join(short, notAll(missed), told, done, judged, unseen),
+      first: true,
+    };
   }
   const ran = checks.filter((check) => check.state === "done");
   const looked = ran.length
@@ -352,18 +405,18 @@ export function verdict({ state, findings, checks, dealt }) {
     : "";
   // A check that did not run, on the changes above all, is said first.
   if (missed.length) {
-    const not = notLooked(missed).map((said) => `Not checked: ${said}`);
+    const not = missed.map(missedWords);
     const all = done && state === "finished" ? "Every mark is dealt with." : "";
     return {
       head: "Not everything was checked",
-      text: join(short, ...not, all, done, judged, looked),
+      text: join(short, ...not, all, done, judged, looked, unseen),
       first: false,
     };
   }
   if (done && state === "finished") {
     return {
       head: "Every mark is dealt with",
-      text: join(done, judged),
+      text: join(done, judged, unseen),
       first: false,
     };
   }
@@ -372,29 +425,34 @@ export function verdict({ state, findings, checks, dealt }) {
     const them = unjudged === 1 ? "it" : "them";
     return {
       head: `${inWords(unjudged)} ${unjudged === 1 ? "place" : "places"} could not be judged`,
-      text: join(short, `Nothing is claimed about ${them}.`, looked),
+      text: join(short, `Nothing is claimed about ${them}.`, looked, unseen),
       first: false,
     };
   }
   if (state !== "finished") {
     return {
       head: UNENDED[state],
-      text: join(short, done, "What was not read was not checked."),
+      text: join(short, done, "What was not read was not checked.", unseen),
       first: false,
     };
   }
-  const unseen = "A mistake that these checks cannot see is still possible.";
+  const caveat = "A mistake that these checks cannot see is still possible.";
   // Of a document that a person has changed, it is never said that no problem
   // was found: the figures are theirs.
   if (dealt?.edited)
     return {
       head: "Checked again",
-      text: join("With your changes, these checks found nothing.", looked, unseen),
+      text: join(
+        "With your changes, these checks found nothing.",
+        looked,
+        unseen,
+        caveat,
+      ),
       first: false,
     };
   return {
-    head: "No problem found",
-    text: join(looked, unseen),
+    head: unseen ? NONE_IN_CHECKED : "No problem found",
+    text: join(looked, unseen, caveat),
     first: false,
   };
 }
@@ -466,7 +524,8 @@ export function listedWords(listed) {
     changed ? "Changed by you" : "",
     before,
   ].filter(Boolean);
-  return open.join(". ") || "No problem found";
+  const clear = listed.findings.gathered ? NONE_IN_CHECKED : "No problem found";
+  return open.join(". ") || clear;
 }
 
 /** @param {string} name */

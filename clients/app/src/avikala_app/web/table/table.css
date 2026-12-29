@@ -2,12 +2,61 @@
    right, a wide one scrolling in its frame with its first column kept (DESIGN.md). */
 
 .read .frame {
+  --fade: 36px;
+  /* The way from the start of the table to its end. */
+  --along: to right;
   max-width: 100%;
   overflow-x: auto;
   border-block: 2px solid var(--ink);
 
   &:focus-visible {
     outline-offset: -2px;
+  }
+
+  &[dir="rtl"] {
+    --along: to left;
+  }
+
+  /* What need not scroll sideways lets its headings hold to the pane (scroll.js). */
+  &.fits {
+    overflow: visible;
+  }
+
+  /* Where there is more to a side, what is cut there fades away: at the end, and at
+     the start from the column that stays, under which the rest has gone. */
+  &[data-more="end"] {
+    mask-image: linear-gradient(
+      var(--along),
+      #000 calc(100% - var(--fade)),
+      transparent
+    );
+  }
+
+  &[data-more="start"] {
+    mask-image: linear-gradient(
+      var(--along),
+      #000 var(--stays),
+      transparent var(--stays),
+      #000 calc(var(--stays) + var(--fade))
+    );
+  }
+
+  &[data-more="start end"] {
+    mask-image: linear-gradient(
+      var(--along),
+      #000 var(--stays),
+      transparent var(--stays),
+      #000 calc(var(--stays) + var(--fade)),
+      #000 calc(100% - var(--fade)),
+      transparent
+    );
+  }
+
+  /* A long table that is wider than the text scrolls both ways, so that its
+     headings and its scrollbar stay in view. */
+  &.tall {
+    max-height: var(--frame-height);
+    overflow: auto;
   }
 }
 
@@ -70,6 +119,17 @@
 
   tbody tr:last-child > * {
     border-bottom: 0;
+  }
+
+  /* Raised and lowered text takes no line of its own. */
+  sup,
+  sub {
+    font-size: 0.72em;
+    line-height: 0;
+  }
+
+  s {
+    text-decoration-thickness: 1.5px;
   }
 
   /* A figure is never broken, and no character of it is changed. */
@@ -141,6 +201,29 @@
 /* Of a part that is chosen or pointed at, so as not to stand out from it. */
 .read .part.chosen .frame.pinned table.grid tr:not(.current-row) > .first,
 .read .part.hover .frame.pinned table.grid tr:not(.current-row) > .first {
+  background: var(--hover);
+}
+
+/* The headings stay in view down a long table. */
+.read .frame.held table.grid {
+  thead {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  thead > tr > * {
+    background: var(--panel);
+  }
+
+  /* A cell that is brought into view comes to stand under them. */
+  tbody > tr > * {
+    scroll-margin-top: var(--head-height);
+  }
+}
+
+.read .part.chosen .frame.held table.grid thead > tr:not(.current-row) > *,
+.read .part.hover .frame.held table.grid thead > tr:not(.current-row) > * {
   background: var(--hover);
 }
 

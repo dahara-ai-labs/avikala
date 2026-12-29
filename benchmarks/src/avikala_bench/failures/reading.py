@@ -14,7 +14,12 @@ from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 
-from avikala.pipeline.figure_lines import FIGURE_LINE, PRINT_LINE
+from avikala.pipeline.figure_lines import (
+    FIGURE_LINE,
+    NOTE_MARKER,
+    PRINT_LINE,
+    TABLE_LINE,
+)
 from avikala.result import Element, ElementStatus, Result, TextFormat
 from avikala_bench.failures.answers import Box
 
@@ -312,17 +317,22 @@ def _render(markdown: str) -> str:
     return MarkdownIt("commonmark", {"html": True}).enable("table").render(markdown)
 
 
-# The lines that say where a figure stands, or where print was not read.
-_ADDED_LINES = re.compile(f"{FIGURE_LINE}|{PRINT_LINE}", re.MULTILINE)
+# The lines that say where a figure stands, where print was not read, or that a
+# table may have lost a column.
+_ADDED_LINES = re.compile(f"{FIGURE_LINE}|{PRINT_LINE}|{TABLE_LINE}", re.MULTILINE)
+# The markers of footnotes and side text, which stand before what was read.
+_ADDED_MARKERS = re.compile(NOTE_MARKER, re.MULTILINE)
 
 
 def from_markdown(markdown: str) -> Reading:
     """A reader's Markdown. Its marks are comments of the form
     ``<!-- element <id> failed -->``, as ``avikala parse`` writes. The lines it
-    writes where a figure stands or print was not read are not words of the
-    page."""
+    writes where a figure stands, where print was not read or under a table, and
+    its markers of notes, are not words of the page."""
     reading = Reading()
-    _read_html(reading, None, _render(_ADDED_LINES.sub("", markdown)), marks=True)
+    # In a marker's place stands a space that starts no list: "1." stays text.
+    own = _ADDED_MARKERS.sub("&#32;", _ADDED_LINES.sub("", markdown))
+    _read_html(reading, None, _render(own), marks=True)
     return reading
 
 

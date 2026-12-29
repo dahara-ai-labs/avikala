@@ -98,7 +98,9 @@ def test_nothing_is_said_to_be_checked_while_it_is_read_and_then_it_is_marked(
     assert midway_findings == []
     assert refused == 404
     assert ended["state"] == "finished"
-    assert [one["id"] for one in ended["checks"]] == ["reading", "tables"]
+    ids = [one["id"] for one in ended["checks"]]
+    # The last is the pipeline's own, from the result of the reading.
+    assert ids == ["reading", "tables", "lost_column"]
     assert ended["checks"][0]["state"] == "done"
     # The stand-in cuts off the first text it is asked for.
     [failed] = [one for one in found if one["kind"] == "failed"]

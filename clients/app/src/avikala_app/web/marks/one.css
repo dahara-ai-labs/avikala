@@ -126,6 +126,8 @@
 }
 
 .stage {
+  /* As in the dock: a reason may hold no place to break. */
+  overflow-wrap: anywhere;
   min-width: 0;
   min-height: 0;
   display: flex;

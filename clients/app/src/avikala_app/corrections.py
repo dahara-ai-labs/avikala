@@ -56,6 +56,7 @@ from avikala_app.shapes import (
     EarlierReading,
     EarlierReadings,
     Element,
+    Finding,
     FormulaBlock,
     HeldBack,
     Listed,
@@ -718,7 +719,10 @@ def _changed(
         table = block.table
         changes = dict(cells.get(number, {}))
         made = [
-            cell.model_copy(update={"text": changes.pop((cell.row, cell.column))})
+            # What a person typed is plain text, with no parts of what was read.
+            cell.model_copy(
+                update={"text": changes.pop((cell.row, cell.column)), "parts": None}
+            )
             if (cell.row, cell.column) in changes
             else cell
             for cell in table.cells
@@ -786,6 +790,14 @@ def apply(read: AsRead, entries: Sequence[Entry]) -> Corrected:
 # --- For the list of documents ---
 
 
+def _on_table(document: _Document, mark: Finding) -> bool:
+    """Whether the finding stands on a table that is drawn as a grid."""
+    element = document.elements.get(mark.element or "")
+    return element is not None and isinstance(
+        _block(element, mark.block or 1), TableBlock
+    )
+
+
 def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
     """The findings on a part of which something that they name was changed."""
     texts = [entry for entry in entries if isinstance(entry, Correction)]
@@ -804,8 +816,10 @@ def _changed_in_part(read: AsRead, entries: Sequence[Entry]) -> set[str]:
     found: set[str] = set()
     for page in read.pages:
         for mark in page.findings:
+            whole = not mark.rows and not mark.columns and _on_table(document, mark)
             for block, rows, columns in changed.get(mark.element or "", []):
-                if mark.block not in (None, block):
+                # A table as a whole is changed by no change of one place.
+                if mark.block not in (None, block) or whole:
                     continue
                 if rows is None or columns is None:  # A text, or a caption.
                     named = not mark.rows and not mark.columns
@@ -853,7 +867,11 @@ async def held_back(document: Kept, corrections: Corrections) -> HeldBack | None
         return None
     read = await document.as_read()
     if read is None:
-        return None
+        # Of a reading with no result nothing can have been changed; where its
+        # checks cannot be had, what is changed cannot be told.
+        if document.nothing_read():
+            return None
+        return HeldBack(changed=0, left=0, unknown=True)
     try:
         entries = corrections.kept(read).corrections
     except RefusedError:

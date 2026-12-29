@@ -155,7 +155,7 @@ function acts(told) {
 
 /** What is said where a mark stands less exactly than it names, or where no place on
  * the page is known. @param {Told} told */
-function notes({ chosen, target }) {
+function notes({ chosen, target, desk }) {
   const said = [];
   if (target?.why === "no_part")
     said.push("The part that this names is not among those of the page.");
@@ -165,7 +165,10 @@ function notes({ chosen, target }) {
     said.push(
       "The exact place that this names is not there, so the mark stands on more of the part.",
     );
-  else if (target?.level === "page") said.push("This is about the page as a whole.");
+  else if (target?.level === "page") {
+    const all = desk.current?.whole_document;
+    said.push(`This is about the ${all ? "document" : "page"} as a whole.`);
+  }
   if (chosen?.element.whole_page)
     said.push("This page was read in one go, so where this stands on it is not known.");
   return said.map((text) => html`<p class="note">${text}</p>`);
@@ -174,7 +177,10 @@ function notes({ chosen, target }) {
 /** The checks that did not run, said beside a mark too. @param {Told} told */
 function notRun({ desk }) {
   const names = unchecked(desk.document.checks).map(
-    ({ name }) => name.charAt(0).toLowerCase() + name.slice(1),
+    ({ name, state }) =>
+      name.charAt(0).toLowerCase() +
+      name.slice(1) +
+      (state === "incomplete" ? " (in part)" : ""),
   );
   return names.length
     ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
@@ -240,7 +246,7 @@ function ofMark(told, finding) {
 
 /** What is said of a part that is chosen and has no mark at hand.
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
-function saidOf({ desk, marksHere, touched }, { element, cell }) {
+function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
   if (touched === "checked") return "Changed by you. Its table was checked again.";
   if (touched) return `Changed by you. ${NOT_CHECKED}`;
   if (element.status === "waiting")
@@ -260,6 +266,11 @@ function saidOf({ desk, marksHere, touched }, { element, cell }) {
   // Of a document that is still being read, or was stopped, more may come.
   if (desk.document.state !== "finished")
     return "Not marked. The document has not been read to its end.";
+  // One that a check could not judge has no mark, and says so where it is chosen.
+  const unjudged = desk.document.checks
+    .flatMap((check) => check.unjudged ?? [])
+    .find((place) => place.page === page && place.element === element.id);
+  if (unjudged) return `Not marked. ${unjudged.reason}`;
   return unchecked(desk.document.checks).length
     ? "Not marked. Not everything was checked."
     : "No problem found here.";

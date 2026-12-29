@@ -29,11 +29,13 @@ from typing import Literal
 from avikala.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 from avikala.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
 from avikala.pipeline.table_marks import in_plain_characters, may_hold_a_mark
+from avikala.pipeline.tables import heading_rows
 from avikala.result import Element as Read
 from avikala.result import ElementStatus, ElementType, Result, TextFormat
 from avikala_app.shapes import (
     Block,
     Cell,
+    CellPart,
     CodeBlock,
     Element,
     FormulaBlock,
@@ -347,22 +349,34 @@ def _holds_all(html: str, table: Table) -> bool:
 
 
 def _grid(table: Table) -> TableBlock:
-    """``table`` as the block the browser draws, counted from 1."""
+    """``table`` as the block the browser draws, counted from 1. Few readers mark
+    a heading, so its heading rows are those that core's ``heading_rows`` finds,
+    and none where it finds none."""
+    headings = heading_rows(table)
     return TableBlock(
         kind="table",
         table=Grid(
             rows=table.row_count,
             columns=table.column_count,
-            header_rows=table.header_rows,
+            header_rows=headings,
             caption=table.caption or None,
             cells=[
                 Cell(
                     row=cell.row + 1,
                     column=cell.column + 1,
                     text=cell.text,
-                    header=cell.header or None,
+                    header=cell.header or cell.row < headings or None,
                     row_span=cell.row_span if cell.row_span > 1 else None,
                     column_span=cell.column_span if cell.column_span > 1 else None,
+                    parts=[
+                        CellPart(
+                            text=part.text,
+                            position=part.position,
+                            struck=part.struck or None,
+                        )
+                        for part in cell.parts
+                    ]
+                    or None,
                 )
                 for cell in table.cells
             ],

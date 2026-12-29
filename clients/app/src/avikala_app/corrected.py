@@ -399,7 +399,9 @@ def _touches(finding: Finding, index: _Index, cells: _Cells) -> bool:
         if block is None or one.place.block == block
     ]
     if not rows and not columns:
-        return bool(changed)
+        # As in ``_answered``, a change of one place is no change of a table as a
+        # whole.
+        return any(not cells.table(element, one.place.block) for one in changed)
     if finding.missing_above and rows and _answered(finding, index, cells):
         return True
     return any(

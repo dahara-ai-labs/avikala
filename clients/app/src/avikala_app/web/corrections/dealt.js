@@ -147,7 +147,10 @@ export const changedAny = (entries) => entries.some((entry) => !("finding" in en
 export function openCounts(counts, told, again) {
   const open = { ...counts };
   const done = { changed: 0, left: 0 };
-  const add = (/** @type {keyof Counts} */ kind, /** @type {number} */ by) => {
+  const add = (
+    /** @type {Exclude<keyof Counts, "gathered">} */ kind,
+    /** @type {number} */ by,
+  ) => {
     if (Object.hasOwn(open, kind)) open[kind] = Math.max(0, open[kind] + by);
   };
   for (const { replaces, was, finding } of again?.findings ?? []) {

@@ -667,7 +667,10 @@ class _Book:
         with links: the row after the last written."""
         self._about = None
         marked = [placed for placed in findings if placed.marks]
-        unjudged = len(findings) - len(marked)
+        unmarked = [placed for placed in findings if not placed.marks]
+        # What the table checks could not judge is a total; what another check
+        # could not is a place.
+        totals = sum(placed.finding.check == "table" for placed in unmarked)
         if marked:
             count = "finding" if len(marked) == 1 else "findings"
             self._put(sheet, row, 0, f"{len(marked)} {count} to look at:")
@@ -686,11 +689,12 @@ class _Book:
                 words = f"and {rest} more on the Findings sheet"
                 self._jump(sheet, row, 0, words, _FINDINGS)
                 row += 1
-        if unjudged:
-            what = "total" if unjudged == 1 else "totals"
-            words = f"{unjudged} {what} could not be judged: see the Findings sheet."
-            self._jump(sheet, row, 0, words, _FINDINGS)
-            row += 1
+        for number, one in ((totals, "total"), (len(unmarked) - totals, "place")):
+            if number:
+                what = one if number == 1 else f"{one}s"
+                words = f"{number} {what} could not be judged: see the Findings sheet."
+                self._jump(sheet, row, 0, words, _FINDINGS)
+                row += 1
         return row
 
     def _findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> None:

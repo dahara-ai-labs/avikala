@@ -261,3 +261,28 @@ test("a change is checked where its table was looked at again, and only there", 
   assert.deepEqual([...changesOf([cell, row], "t", table).checked], [1]);
   assert.deepEqual([...changesOf([cell], "t", undefined).checked], []);
 });
+
+test("a mark on a table as a whole is not changed by a change of one cell", () => {
+  // Such as that a column may be missing: it names no cell, and a figure that was
+  // put right is no column that was added.
+  const whole = { id: "w", kind: "doubtful", element: "t", block: 1 };
+  const table = () => ({ rows: 3, columns: 3, header_rows: 1, cells: [] });
+  const said = { finding: "w", looked_at: true, at: AT };
+
+  const [open] = dealt([whole], [changed], table);
+  assert.equal(open.state, undefined);
+  assert.equal(open.since, true, "it was worked out before the change");
+
+  const [answered] = dealt([whole], [changed, said], table);
+  assert.equal(answered.state, "looked_at");
+  assert.equal(answered.rest, undefined);
+  assert.equal(wordOf(answered), "Left as read");
+
+  // A part that is no table is changed by a change of it.
+  const [text] = dealt(
+    [{ id: "w", kind: "doubtful", element: "x" }],
+    [{ place: { element: "x", block: 1 }, read: "a", now: "b", at: AT }, said],
+    () => undefined,
+  );
+  assert.equal(text.state, "changed");
+});
