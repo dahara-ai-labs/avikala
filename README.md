@@ -34,7 +34,7 @@
 
 <sub>The app reading a made-up invoice on an Apple M6; the reading is played back faster than it ran. The invoice's own total is wrong, so the mark is right. [How this was recorded](docs/assets/README.md).</sub>
 
-> **Version 0.7.0 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it.
+> **Version 0.7.1 is early software**, before 1.0. Commands, settings and the app can still change. No accuracy or reading speed has been published yet, so look at what it gives you before you rely on it.
 
 ---
 
