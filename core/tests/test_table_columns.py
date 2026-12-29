@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from avikala.pipeline.table_columns import (
     NotSeen,
@@ -40,6 +40,43 @@ def test_a_sound_table_is_not_marked(kind: str) -> None:
     drawn, ruled = KINDS[kind]
 
     assert not marked(picture(drawn, ruled=ruled), drawn.html())
+
+
+RULED = [kind for kind, (_, ruled) in KINDS.items() if ruled]
+
+
+@pytest.mark.parametrize("paper", [0, 40])
+@pytest.mark.parametrize("kind", RULED)
+def test_the_ruled_lines_count_the_columns_and_not_the_frame(
+    kind: str, paper: int
+) -> None:
+    drawn, ruled = KINDS[kind]
+    image = ImageOps.expand(picture(drawn, ruled=ruled), paper, "white")
+
+    seen = columns_seen(image)
+
+    assert isinstance(seen, SeenColumns)
+    assert seen.ruled == drawn.columns
+
+
+@pytest.mark.parametrize("paper", [0, 40])
+def test_a_sign_apart_from_its_amount_does_not_mark_a_whole_ruled_table(
+    paper: int,
+) -> None:
+    # Rows enough that the heading does not join the sign to its amount.
+    whole = table(columns=4, rows=12)
+    apart = Drawn(
+        [
+            [
+                f"Rs      {text}" if number and column == 2 else text
+                for column, text in enumerate(row)
+            ]
+            for number, row in enumerate(whole.rows)
+        ]
+    )
+    image = ImageOps.expand(picture(apart, ruled=True), paper, "white")
+
+    assert not marked(image, apart.html())
 
 
 @pytest.mark.parametrize("kind", KINDS)

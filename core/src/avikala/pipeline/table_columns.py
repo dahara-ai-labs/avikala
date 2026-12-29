@@ -97,12 +97,14 @@ _CONTRAST = 45
 
 # A ruled line is a run of ink down of at least this share of the picture's
 # height, or across of its width, and at least these many pixels. A line between
-# columns covers this share of the height, and one this near a side, of the
-# width, is the table's edge and not between two columns.
+# columns covers this share of the height; one this near a side, of the width,
+# or with no writing on one side of it, is the table's edge.
 _DOWN_SHARE, _DOWN_LEAST = 12, 25
 _ACROSS_SHARE, _ACROSS_LEAST = 12, 40
 _BETWEEN = 0.45
 _EDGE = 0.015
+# Writing may reach this many pixels past the middle of a line it stands beside.
+_ON_A_LINE = 2
 
 # A piece of writing has at least this many pixels and is at least this high, and
 # lower than this share of the picture. Fewer pieces than this say nothing.
@@ -166,7 +168,6 @@ def columns_seen(image: Image.Image) -> SeenColumns | NotSeen:
     across = _ruled(ink, max(_ACROSS_LEAST, width // _ACROSS_SHARE))
     lines = _near(down.sum(axis=0) / height > _BETWEEN, 2, 2) > 0
     at = [(start + end) / 2 for start, end in _spans(lines)]
-    between = sum(_EDGE * width < x < (1 - _EDGE) * width for x in at)
 
     found, labels = shapes(ink & ~_widened(down) & ~_widened(across))
     if len(found) < _LEAST_PIECES:
@@ -184,6 +185,7 @@ def columns_seen(image: Image.Image) -> SeenColumns | NotSeen:
     letter = float(np.median(sized)) if sized.size else 8.0
     if _on_its_side(pieces[of_writing]):
         return NotSeen.SIDEWAYS
+    between = _between_columns(at, pieces[of_writing], width)
 
     kept = np.zeros(int(labels.max()) + 1, dtype=np.bool_)
     kept[pieces[of_writing, 5]] = True
@@ -214,6 +216,21 @@ def columns_seen(image: Image.Image) -> SeenColumns | NotSeen:
         barely_covered=columns(_BARELY_COVERED) if several else 0,
         pieces=_percentile(counts, 60),
         most_pieces=_percentile(counts, 90),
+    )
+
+
+def _between_columns(
+    lines_at: list[float], pieces: NDArray[np.int_], width: int
+) -> int:
+    """How many of the ruled lines at ``lines_at`` part two columns: not near a
+    side of the picture, and with writing on both sides, which the table's own
+    frame has not, however much paper is around it."""
+    left, right = pieces[:, 0], pieces[:, 2]
+    return sum(
+        _EDGE * width < x < (1 - _EDGE) * width
+        and bool((right <= x + _ON_A_LINE).any())
+        and bool((left >= x - _ON_A_LINE).any())
+        for x in lines_at
     )
 
 
