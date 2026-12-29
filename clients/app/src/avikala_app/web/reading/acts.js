@@ -2,7 +2,7 @@
 // again, delete it. Each says why, where it could not be done.
 
 import { act, ask, documentPath } from "../api.js";
-import { answered, notSaved, ordering } from "../corrections/held.js";
+import { answered, notSaved, ordering, unanswered } from "../corrections/held.js";
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
@@ -174,9 +174,14 @@ export function documentActs(options) {
         draw();
         const found = await act(key, send, "DELETE", documentPath(id));
         said.doing = undefined;
-        if (found.kind !== "gone") answered([id]);
+        if (found.kind === "gone") unanswered([id]);
+        else answered([id]);
         said.notice = whyNot(found);
-        if (said.notice) return draw();
+        if (said.notice) {
+          // Where it got no answer, the app is asked what it has of it.
+          if (found.kind === "gone") changed();
+          return draw();
+        }
         options.forget();
         removed();
       },

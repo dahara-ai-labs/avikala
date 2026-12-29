@@ -650,6 +650,68 @@ def test_what_was_not_deleted_here_is_said_when_another_window_deletes_it(
     _expected_refusals_only(tab)
 
 
+@pytest.mark.parametrize("asked", ["Delete statement.pdf", "Delete all"])
+def test_a_delete_that_never_reached_the_app_hides_no_later_one(
+    open_tab: Open, tmp_path: Path, asked: str
+) -> None:
+    with _left_unsaved(open_tab, tmp_path) as (tab, page, app, id_):
+
+        def lose(route: Route) -> None:
+            if route.request.method == "DELETE":
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/documents(/[0-9a-f]{64})?$"), lose)
+        page.get_by_role("button", name=asked).click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name=re.compile("^Delete")).click()
+        said = page.get_by_role("alert").filter(has_text="The app does not answer")
+        expect(said).to_be_visible()
+        # The list is asked for anew, and still has it.
+        sample = page.get_by_role("region", name="Samples").get_by_role("link").first
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("button", name="Delete statement.pdf")).to_be_visible()
+        assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("alert").filter(has_text=_GONE)).to_be_visible()
+    _expected_refusals_only(tab)
+
+
+def test_in_the_document_a_lost_delete_hides_no_later_one(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = open_document(tab, app, id_)
+        expect(page.locator(_FIRST)).to_be_visible()
+
+        def lose(route: Route) -> None:
+            if route.request.method == "DELETE":
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/documents/[0-9a-f]{64}$"), lose)
+        with page.expect_response(re.compile(r".*\?since=.*")):
+            page.get_by_role("button", name="Delete").first.click()
+            dialog = page.get_by_role("dialog")
+            dialog.get_by_role("button", name="Delete", exact=True).click()
+        assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        _choose_the_first_part(page)
+        _type(page, "Typed after it was deleted elsewhere.")
+        expect(page.locator(".unsaved")).to_contain_text(
+            "statement.pdf was deleted in another window"
+        )
+    _expected_refusals_only(tab)
+
+
 def test_two_documents_of_one_name_are_each_said_and_closed(
     open_tab: Open, tmp_path: Path
 ) -> None:

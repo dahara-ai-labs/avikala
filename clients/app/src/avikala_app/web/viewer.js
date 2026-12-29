@@ -8,6 +8,7 @@ import { appCommand, ask, documentPath, fetchPicture } from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
 import { elementChecked } from "./corrections/dealt.js";
+import { stillThere } from "./corrections/held.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { openDownloads } from "./downloads/downloads.js";
@@ -454,6 +455,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   function followed(next) {
     const before = shown;
     if (!before) return;
+    stillThere([id]);
     // What was changed is of the reading that this one replaces. Before anything
     // is let go: nothing more of it is saved.
     if (live(next.state) && !live(before.state)) fixes.reset();
@@ -824,6 +826,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       }
       engine = /** @type {EngineAt} */ (where.value);
     }
+    stillThere([id]);
     shown = found.value;
     titled();
     draw();

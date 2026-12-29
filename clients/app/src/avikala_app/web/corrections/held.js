@@ -47,19 +47,31 @@ export function forget(id) {
   if (held.delete(id)) tell();
 }
 
-// Those that this window is deleting, or may have deleted where the app did not
-// answer: what goes with them goes on the person's word, and is not said.
-/** @type {Set<string>} */
-const ordered = new Set();
+// Those that this window is deleting, or may have deleted where no answer came:
+// what goes with them goes on the person's word, and is not said. Each with
+// whether its delete is still on its way.
+/** @type {Map<string, boolean>} */
+const ordered = new Map();
 
 /** These are to be deleted, as the person said. @param {string[]} ids */
 export function ordering(ids) {
-  for (const id of ids) ordered.add(id);
+  for (const id of ids) ordered.set(id, true);
 }
 
 /** The app has said what became of them. @param {string[]} ids */
 export function answered(ids) {
   for (const id of ids) ordered.delete(id);
+}
+
+/** No answer came: they may have been deleted. @param {string[]} ids */
+export function unanswered(ids) {
+  for (const id of ids) if (ordered.has(id)) ordered.set(id, false);
+}
+
+/** The app has these: a delete of theirs that got no answer did not happen.
+ * @param {string[]} ids */
+export function stillThere(ids) {
+  for (const id of ids) if (ordered.get(id) === false) ordered.delete(id);
 }
 
 /** @param {string} id */

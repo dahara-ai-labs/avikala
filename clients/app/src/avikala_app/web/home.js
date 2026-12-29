@@ -10,6 +10,8 @@ import {
   notSaved,
   onNotSaved,
   ordering,
+  stillThere,
+  unanswered,
 } from "./corrections/held.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
@@ -169,7 +171,8 @@ export function openHome({ container, key, send, give, given }) {
     deleting -= 1;
     // Deleted on the person's word: what was not saved of it goes unsaid.
     if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
-    if (found.kind !== "gone") answered([listed.id]);
+    if (found.kind === "gone") unanswered([listed.id]);
+    else answered([listed.id]);
     notice = whyNot(found);
     list();
   }
@@ -182,7 +185,8 @@ export function openHome({ container, key, send, give, given }) {
     draw();
     const found = await act(key, send, "DELETE", "/api/documents");
     deleting -= 1;
-    if (found.kind !== "gone") {
+    if (found.kind === "gone") unanswered(all);
+    else {
       // Where another app holds one, the others are gone: the list says which.
       const left = found.kind === "ok" ? [] : await stillListed();
       if (left) for (const id of all) if (!left.includes(id)) forget(id);
@@ -365,6 +369,7 @@ export function openHome({ container, key, send, give, given }) {
     }
     documents = found.value.documents;
     known = true;
+    stillThere(documents.map((one) => one.id));
     // What was held of a document that was deleted goes with it.
     forgetDeleted(found.value.deleted ?? []);
     behind.clear();
