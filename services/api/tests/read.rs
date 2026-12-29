@@ -303,6 +303,8 @@ async fn the_result_of_a_succeeded_or_partial_job_is_the_stored_bytes() {
     for (status, example) in [
         ("succeeded", "two-stage-pdf.json"),
         ("partial", "partial-with-failed-elements.json"),
+        // Of 1.1.0, with findings and checks: passed on as any other.
+        ("succeeded", "findings-and-checks.json"),
     ] {
         // Indented, with a final newline: writing the JSON again would differ.
         let stored = example_result(example);

@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "pages": [
     {
       "number": 1,
@@ -40,6 +40,12 @@
       "status": "succeeded",
       "text": "| Step | Pages | Seconds | Share |\n|---|---|---|---|\n| Rasterise | 128 | 3.1 | 4 % |\n| Layout | 128 | 41.7 | 49 % |\n| Recognition | 128 | 40.2 | 47 % |",
       "text_format": "markdown"
+    }
+  ],
+  "checks": [
+    {
+      "id": "lost_column",
+      "state": "done"
     }
   ]
 }

@@ -68,7 +68,7 @@ def test_a_recognised_region_becomes_an_element() -> None:
             text="Output rose.",
         ),
     )
-    assert result.schema_version == "1.0.0"
+    assert result.schema_version == "1.1.0"
     assert result.markdown == "Output rose.\n"
 
 

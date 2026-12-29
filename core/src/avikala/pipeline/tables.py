@@ -8,7 +8,7 @@ gives the cells of one.
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -37,7 +37,12 @@ class ElementTable:
 
 
 def tables_of(result: Result) -> list[ElementTable]:
-    """The elements of ``result`` that are tables or hold one, in reading order.
+    """``tables_in`` the elements of ``result``."""
+    return tables_in(result.elements)
+
+
+def tables_in(elements: Iterable[Element]) -> list[ElementTable]:
+    """The ``elements`` that are tables or hold one, in reading order.
 
     A table is an element of type ``table``, or one of HTML that starts with a
     table's tag, as a region of no known type that was read as one does. An
@@ -45,7 +50,7 @@ def tables_of(result: Result) -> list[ElementTable]:
     with no ``table``. It raises for no element's text.
     """
     found: list[ElementTable] = []
-    for element in sorted(result.elements, key=lambda element: element.reading_order):
+    for element in sorted(elements, key=lambda element: element.reading_order):
         try:
             if _is_table(element):
                 text_format = element.text_format or TextFormat.HTML

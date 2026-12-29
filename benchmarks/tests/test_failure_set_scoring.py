@@ -394,6 +394,17 @@ def test_the_line_of_print_that_was_not_read_is_no_word_of_the_page() -> None:
     assert reading.in_order() == ["text"]
 
 
+def test_the_marker_of_a_note_is_no_word_and_the_note_is_no_list_item() -> None:
+    reading = from_markdown(
+        "[Footnote p1-2 on page 1] 1. Measured once.\n\n"
+        "[Side text p1-3 on page 1]\n\n- sideways\n\n"
+        "<!-- element p1-4 failed -->\n[Footnote p1-4 on page 1: not read]\n"
+    )
+
+    assert reading.in_order() == ["1.", "Measured", "once.", "sideways"]
+    assert reading.items == [(1, ("sideways",))]
+
+
 def test_a_comment_that_is_not_a_mark_marks_nothing() -> None:
     assert from_markdown("<!-- page 2 -->\n\ntext\n").marks == []
 
@@ -976,3 +987,10 @@ def test_the_lines_of_a_figure_are_not_words_of_the_page() -> None:
     assert from_markdown(text) == from_markdown(
         "Above.\n\nQ1\n\n<!-- element p1-4 failed -->\n\nBelow.\n"
     )
+
+
+def test_the_line_under_a_table_is_not_words_of_the_page() -> None:
+    table = "<table><tr><td>a</td><td>b</td></tr></table>"
+    text = f"{table}\n\n[Table p1-2 on page 1: may have lost a column]\n\nBelow.\n"
+
+    assert from_markdown(text) == from_markdown(f"{table}\n\nBelow.\n")

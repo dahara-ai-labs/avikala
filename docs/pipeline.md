@@ -8,7 +8,7 @@ The **pipeline** turns a **document** (a PDF, PNG or JPEG) into `result.v1` JSON
 2. **Page triage**, page by page. Today every page goes on to be recognised. The signals a later version will decide on go into the parse report.
 3. **Rasterise** the page: a PDF page at the configured DPI, an image at its own pixels, either scaled down until its long side is within the cap. Rotation and orientation are applied.
 4. **Layout detection** (**two-stage** only): PP-DocLayoutV3 finds and labels the **regions**, and boxes that repeat or nest are dropped. A box gives way to one around it only if that one is sent to the recogniser, and so reads what is in it. Where what gave way to a picture sticks out of it, the picture's crop, and its element's box with it, is widened to the smallest rectangle that holds both, before the margin is added. The added part runs along the whole side of the picture. Whenever anything that is read on its own lies in it, even a page number or a caption at the far end, the crop is not widened and the region that sticks out is read on its own as well: its text, or its table, then comes twice, in the picture's text and in an element of its own. This is so with every recogniser, whether it is sent its pictures or reads one as the page. A box that lies 80 % inside a box that sticks out, and sticks out further still, gives way to that box, and its farthest part is in no crop ([#337](https://github.com/daharalabs/avikala/issues/337)).
-5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says.
+5. **Cut out and prepare** each region, or in a **single-stage** pipeline take the whole page: resize it and encode it as the recogniser profile says. A table that [goes on from the page before](#a-table-that-goes-on-over-the-page) gets the headings above it.
 6. **Recognise** each one through the engine, at most `concurrency` requests in flight, and normalise the answer by element type. Where an answer is empty, or layout detection found no region on the page, [the page image's ink is asked](#nothing-read-is-a-failure).
 7. **Assemble** the **elements** in reading order, and the Markdown.
 
@@ -59,7 +59,71 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 ### Languages
 
-With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script and is not marked as wrong, so somebody who cannot read the language would not notice. No accuracy by language has been published yet, for these or any other.
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other.
+
+### Naming the language of a document
+
+```sh
+avikala parse my.pdf --language gujarati --markdown my.md --output my.json
+```
+
+`--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet.
+
+It changes nothing of the reading: no other recogniser is chosen, and no element, outcome or exit code of the parse changes. [`avikala check`](table-check.md), run on the saved result, lists these doubts with its own and exits with 3 for them. Afterwards, the letters of each part are counted by script, without a model, with markup taken out:
+
+| What is found | The bound | How it is said |
+|---|---|---|
+| A part is in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
+| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* on page 1, with no element, and a line above everything |
+
+The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. A [footnote or side text](#footnotes-and-side-text-in-the-markdown) has no such line: its marker says it. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
+
+```text
+^\[(?:Table|Print) (p[0-9]+-[0-9]+) on page ([0-9]+): in another script, may be misread\]$
+^\[Text of the whole document: in Latin letters, may be misread\]$
+```
+
+Where the language is one marked \* below, `avikala parse` says before it reads that documents in it are not usable yet, and goes on.
+
+**What it cannot see.** It tells scripts apart and nothing else:
+
+- **A wrong reading in the right script** is not marked. No finding is no proof that a part was read well.
+- **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
+- **Short parts** of fewer than 20 letters are not judged.
+- **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
+- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
+- **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show them, so a finding there has no line.
+- **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
+- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
+- **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
+
+The languages that can be named, with the scripts taken as theirs (Latin letters are taken in every language):
+
+| Language | Also | Codes | Scripts |
+|---|---|---|---|
+| Assamese | অসমীয়া | `as`, `asm` | Bengali |
+| Bengali | Bangla, বাংলা | `bn`, `ben` | Bengali |
+| Bodo | बड़ो, बर' | `brx` | Devanagari |
+| Dogri | डोगरी | `doi` | Devanagari |
+| English | – | `en`, `eng` | Latin |
+| Gujarati \* | ગુજરાતી | `gu`, `guj` | Gujarati |
+| Hindi | हिन्दी, हिंदी | `hi`, `hin` | Devanagari |
+| Kannada \* | ಕನ್ನಡ | `kn`, `kan` | Kannada |
+| Kashmiri | کٲشُر, कॉशुर | `ks`, `kas` | Arabic, Devanagari |
+| Konkani | कोंकणी | `kok` | Devanagari, Kannada, Malayalam, Latin |
+| Maithili | मैथिली | `mai` | Devanagari |
+| Malayalam | മലയാളം | `ml`, `mal` | Malayalam |
+| Manipuri \* | Meitei, Meiteilon, ꯃꯤꯇꯩꯂꯣꯟ, মণিপুরী | `mni` | Meitei Mayek, Bengali |
+| Marathi | मराठी | `mr`, `mar` | Devanagari |
+| Nepali | नेपाली | `ne`, `nep` | Devanagari |
+| Odia \* | Oriya, ଓଡ଼ିଆ | `or`, `ori`, `ory` | Odia |
+| Punjabi \* | Panjabi, ਪੰਜਾਬੀ, پنجابی | `pa`, `pan` | Gurmukhi, Arabic |
+| Sanskrit | संस्कृतम्, संस्कृत | `sa`, `san` | Devanagari |
+| Santali \* | ᱥᱟᱱᱛᱟᱲᱤ | `sat` | Ol Chiki, Latin |
+| Sindhi | سنڌي, सिन्धी, सिंधी | `sd`, `snd` | Arabic, Devanagari |
+| Tamil | தமிழ் | `ta`, `tam` | Tamil |
+| Telugu | తెలుగు | `te`, `tel` | Telugu |
+| Urdu | اردو | `ur`, `urd` | Arabic |
 
 ### What setup fetches
 
@@ -357,6 +421,53 @@ Each group of marks that stand together is a `failed` element of the type `other
 
 It is no detector of text the other way either: three or more irregular marks in a row can count as a line, and a stain or a speck in a region dropped for its score as a letter. On an old scan, a fleck, a crease, a torn edge or a shadow at the sheet's edge can be marked in this way. A clean page can be marked too where a box dropped for its score lies badly, over a ticked box, a filled radio button, the corners of a rounded frame or a short thick bar.
 
+## A table that goes on over the page
+
+Each page is read alone, so a later part of a long table that has no headings has only its own lines to say which column is which, and two that are seldom filled together, as money out and money in, can come back as one. So a table that **goes on** from the page before is sent with the headings of the page where they stand set above it, and that picture is read in place of the other ([#252](https://github.com/daharalabs/avikala/issues/252)). Its element is still the page's own table, in its own box, and the added row is taken out of its text again. The Markdown and the exports give each page's table as before: the parts are not joined into one.
+
+**Whether it goes on is told from boxes and pictures**, without a model and before the later table is read, and in doubt it does not:
+
+- on its page nothing but page headers, page numbers and side text stands before it, and after the table on the page before nothing but page footers, page numbers and side text: no title, caption or paragraph, and no [print that no region covers](#print-that-no-region-covers);
+- the two tables' left edges are within 2 % of the page's width of one another, and their widths within 3 %;
+- the columns that writing covers are as many, and at the same places;
+- none of its first three lines is the headings again;
+- the headings, set above, do not shrink what the recogniser is shown by more than 5 %, by the pixels its profile allows.
+
+A page that is upside down is not looked for as such: where its columns lie has refused each one tried.
+
+The headings are carried from the page where they stand, over any number of pages.
+
+**The answer is taken only if** it is one table whose first row is those headings, with no amount or date among them, whose columns are as many as the first table's, whose next row is not the first table's own first line, and of which nothing but the added row goes when it is taken out. A table that repeats its headings in another layout, so that it is joined all the same, keeps them. Else the table is read by itself, as it would have been, and that page is sent twice. Headings are carried only from a first row that holds no amount or date and has a figure in the row under it, so not from two rows of headings.
+
+**What it costs.** Where no table ends one page and another starts the next, nothing: no picture is looked at. Where they do, the two pictures are looked at, and the later one is sent at once: its answer waits for the first table's, so the two are read side by side as before. Once the first table has been read with no headings to carry, a later one is sent by itself.
+
+**What it misses.** A later page whose columns are counted otherwise than the first table's, as where one of them has nothing, or nearly nothing, in it, ruled or not; a last page with only the totals; a table after which, or before which, a stamp or a note stands. And a table of the same shape without headings, right after another that is not the same table, is taken to go on from it: its text is still that of its own lines, as the added row is taken out.
+
+The [parse report](#the-parse-report) lists, in `headings_carried`, each table sent with the headings of another, the element and page they stand on, and whether that answer is the one in the result (`used`). `result.v1` says nothing of it. It is on by default; a program that uses the library turns it off with `PipelineConfig(carry_headings=False)`, and the command has no flag for it. A single-stage pipeline cuts no table out and refuses the setting.
+
+## A table that may have lost a column
+
+A recogniser can leave a whole column out of a wide table and answer with a table of a regular shape. Nothing in the text shows it, and [the checks of a table](table-check.md) see it only where a total no longer adds up. So each table's picture is asked how many columns it shows, without a model: by its ruled lines, by the columns that writing covers, and by the pieces of writing in a line against the filled cells in a row. Where most of these see exactly one column more than the text has, and the ruled lines, if there are any, do not say otherwise, the table **may have lost a column**.
+
+**This changes no element, nor the outcome or the exit code.** The table was read; it is only suspect. It is said:
+
+- in the Markdown, by a line under the table, `[Table p1-3 on page 1: may have lost a column]`, which this regular expression finds with the multiline flag, and which recognised text cannot write:
+
+  ```text
+  ^\[Table (p[0-9]+-[0-9]+) on page ([0-9]+): may have lost a column\]$
+  ```
+
+- in an export to [Excel or CSV](export.md), in the table's status and as a finding of the kind *doubtful*;
+- in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks), with the check `lost_column`, the page and the table's element, while `checks` says that the check ran, so that no finding can be told from nobody having looked. A program that uses the library has both as `ParseOutcome.findings` and `ParseOutcome.checks`, and [the parse report](#the-parse-report) holds them too.
+
+It names the table, not the column, as it cannot tell which one is missing.
+
+**It is a guess, and both ways.** It finds many lost columns and not all of them, and now and then says it of a table that is whole. A whole table without ruled lines can be marked where the cells of one column stand in two pieces, as a currency sign apart from its amount. **No finding is no proof that a table is whole.**
+
+**What it does not look at, it says.** A table read with fewer than three rows or two columns, one that lies on its side, a picture too grainy or with too little writing, a table in a part that was not found as one, and a part that holds more than one table each have a finding of the kind `could_not_be_judged`, with the reason; the Markdown says nothing of them. Where nothing was read of a page, `checks` says that the check is `incomplete`; where a single-stage recogniser reads each page whole, or nothing at all was read, that it `could_not_run`; and why. [The rules](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) are listed with the contract.
+
+The code is [`table_columns.py`](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/table_columns.py).
+
 ## Figures in the Markdown
 
 A reader of the Markdown alone, a person or a program that passes it to a language model, is told where a picture stands, so that the text around it is not read as the whole page. Each figure, chart and seal has a line in its place in the reading order, and its caption stays beside it. So has a picture of a page's header or footer (`header_image`, `footer_image`): a logo, but also a seal or a signature at the foot of a page. Its line says [where it stands, and nothing of its lettering](#pictures-of-headers-and-footers).
@@ -412,6 +523,41 @@ A page read as one picture is an element of type `other` once text comes back fo
 
 The Markdown stays a function of the result's elements alone, so it can be written again from a saved `result.v1`, with `avikala.pipeline.markdown.to_markdown`.
 
+## Footnotes and side text in the Markdown
+
+Running headers, footers and page numbers are left out of the Markdown. **Footnotes** (the layout label `footnote`) and **side text** (`aside_text`, text beside the body, such as a stamp down the margin) are not: they stand after the body of their page, in reading order, each with a marker before it that says what it is.
+
+```text
+A page is read by first finding its regions.
+
+[Side text p1-4 on page 1] Preprint, not reviewed
+
+[Footnote p1-6 on page 1] 1. Measured on one machine.
+```
+
+- **The marker** is `Footnote` or `Side text`, the element's `id` in the JSON and its page. It is all that is added: what follows was read of the page. The note under a table or figure (`vision_footnote`) stays where it stands in the body, with no marker.
+- **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID, the page and, where the marker says something of the note, what:
+
+```text
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read|in another script, may be misread))?\](?: |$)
+```
+
+- **A note is one paragraph on one line.** The lines it was read in are joined with a space, so that none of them can turn the marker into a heading or start a list, a quote or a table: a `---`, `##`, `1.`, `-` or `>` that was printed stays text. The element's `text` keeps its lines. A note that is a table, a formula or code stands after its marker, a blank line between.
+- **A note that [was not read](#outcomes-and-exit-codes)** has the comment of every failed element and, under it, a line that a reader who sees no comment can see:
+
+```text
+<!-- element p2-5 failed -->
+[Footnote p2-5 on page 2: not read]
+```
+
+  Where the note is a mark of [print that no region covers](#print-that-no-region-covers), the line of that print stands instead.
+
+- **A note that came back in another script** than the [named language's](#naming-the-language-of-a-document) says so in its marker, `[Footnote p1-4 on page 1: in another script, may be misread]`, and has no line beside it.
+
+- **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. **They wait no longer than that:** a page's notes always come before the next page's, so a sentence that runs over a whole page is cut after it. The Markdown of one page (`page_markdown`) has that page's notes at its end.
+- **They are not Markdown footnotes** (`[^1]`): the mark in the body and the note are not matched.
+- Recognised text is never a marker: text of the page that imitates one gets a space after its bracket, as with [a figure's line](#figures-in-the-markdown), so that no page can forge it.
+
 ## Saving the pictures
 
 The pictures are saved only when asked for, one PNG for each figure that has a line:
@@ -448,7 +594,7 @@ Path("result.md").write_text(to_markdown(result.elements, links), encoding="utf-
 
 ## The parse report
 
-`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
+`--report` writes one line of JSON to standard error, for a failed parse too, ahead of its error. It holds the package version, the profile, the layout model's revision (`null` if the layout model did not run), the configuration with secrets removed, the seconds spent in each stage, the counts of pages, regions, requests and retries, the pictures not read by choice (`pictures_not_read`), those of them with print that nothing else read (`pictures_not_read_with_print`), the pictures read as the page's content that came back empty with no print seen on them (`pictures_read_empty`), each failed element and why, [the tables sent with the headings of an earlier page](#a-table-that-goes-on-over-the-page) (`headings_carried`), [what the checks found and which of them ran](#a-table-that-may-have-lost-a-column) (`findings`, `checks`), the count of [places changed so that they cannot pass for a figure's line](#figures-in-the-markdown), and each page's triage signals. It holds no text of the document. The stages run side by side, so their sum can be more than the total. No report is written when no parse was made, as when the file cannot be read, the weights are missing or the engine was not ready in time.
 
 ## Watching a parse
 
@@ -561,7 +707,7 @@ The same tables and findings are written to a spreadsheet by [`avikala tables`](
 
 ## What the Markdown is safe against
 
-Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers, page numbers, side text and footnotes are left out, except the note under a table or figure. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
+Recognised text is untrusted: it is whatever was on the page. In the document's `markdown` it cannot add raw HTML or a link to it. `<` and the brackets of link syntax are escaped (inside math a space is added instead, which LaTeX ignores; [which text is math](#which-text-is-math) is below), and a code block's fence is longer than any run of backticks in it. The only raw HTML is a table made of nothing but table tags, and the comment `<!-- element <id> failed -->` that stands for a failed element. Nor can it [imitate the line of a figure](#figures-in-the-markdown). Page headers, footers and page numbers are left out; [footnotes and side text](#footnotes-and-side-text-in-the-markdown) stand after their page's body, escaped as the body is, and nor can the page's own words imitate their markers. Of a header's or footer's pictures only their lines are there. They are still elements of the result.
 
 It is **not** safe against:
 

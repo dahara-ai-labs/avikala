@@ -41,8 +41,24 @@ One unit of parsed output: a typed piece of content with its page, bounding box 
 _Avoid_: chunk, segment, result item
 
 **Finding**:
-What a check says about one place in a result that a person should look at: which check, where, and why. It says that something failed, is doubtful, does not add up or could not be judged, never that the rest is correct.
+What a check says about one place in a result that a person should look at: which check, where, and why. In a result it says that something is doubtful, does not add up or could not be judged, never that the rest is correct. The app shows the parts that failed as findings too.
 _Avoid_: error, warning, issue, flag, alert
+
+**Check**:
+A rule or a set of rules that looks at what was read and says what a person should look at, without changing it. A result names each that ran, and whether it looked at all it is for.
+_Avoid_: validation, verification, test
+
+**Note**:
+A footnote or side text. It is not of the page's body; the Markdown writes it after the body of its page, behind a **marker** that says what it is.
+_Avoid_: annotation, comment
+
+**Marker**:
+The words in square brackets that the Markdown puts before a **note**. They are not words of the document.
+_Avoid_: mark (a **mark** is a part that was not read), tag, label
+
+**Table that goes on**:
+A table that continues on a later page with no headings there. It is read with the headings of the page where they stand, its **carried headings**.
+_Avoid_: continued table, spanning table
 
 **Correction**:
 What a person puts in place of something that was read. It is kept apart from the result, with what was read before.
@@ -99,6 +115,10 @@ _Avoid_: end-to-end, page-level
 **Recogniser**:
 A model that performs recognition.
 _Avoid_: VLM, SLM, the model, OCR model
+
+**Named language**:
+The language a person says a **document** is in. A part that comes back mostly in another script is then marked. It chooses no **recogniser**, and is never guessed from the page.
+_Avoid_: document language (which could be a detected one), locale
 
 **Recogniser profile**:
 What depends on which recogniser is used: its prompts, sampling fields, crop geometry, image encoding, table format and token limit. Nothing tuned for one recogniser is applied to another.

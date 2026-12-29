@@ -326,13 +326,14 @@ You get `202` and the job's ID; `/v1/jobs/{id}` tells its status and `/v1/jobs/{
 | | |
 |---|---|
 | **A reader of its own beyond the Mac** | The local reader runs on Apple-silicon Macs only. Elsewhere you name an engine. |
-| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script and is *not* marked as wrong. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
+| **Languages** | Documents in **Gujarati, Punjabi, Kannada, Santali, Manipuri** (Meitei Mayek) **and Odia** are not usable yet. For some of them the text comes back in another script: with `--language` a part of 20 letters or more that is mostly in another script is marked (a shorter one, or one with as much English in it, is not), and without it nothing is. A wrong reading in the right script is not marked either way. No accuracy has been published for any language. [More](docs/pipeline.md#languages) |
 | **Columns and sidebars** | The order of the text can be wrong on pages with columns, sidebars or side headings, and no mark says so. The order has not been measured ([#247](https://github.com/daharalabs/avikala/issues/247)). |
 | **Tables over several pages** | Such a table comes as one table for each page, and the later ones can have no heading row. Nothing joins them, so a total is checked only against its own page's table ([#252](https://github.com/daharalabs/avikala/issues/252)). |
 | **Sideways and tilted scans** | A page scanned sideways or at a slant is read as it lies, without a mark, and a value in a tilted table can land in the row above or below. A rotation that the PDF itself states is applied ([#246](https://github.com/daharalabs/avikala/issues/246)). |
 | **Pictures and charts** | The default reader does not read what they show. Each is named in the Markdown, and `--figures` saves it. [The lettering in them](docs/pipeline.md#pictures-a-recogniser-is-not-sent) can be asked for with `--read-pictures on`. Words under a stamp, a seal or a watermark can be lost ([#248](https://github.com/daharalabs/avikala/issues/248)). |
 | **Handwriting, photographs of pages** | Nothing has been published on how well they are read, and [our own test pages](docs/failure-set.md) cover neither. |
-| **Wrong words** | A misread word or digit is not marked, unless it breaks a table's sum. [What the table check finds](docs/table-check.md) is only a part of the faults. |
+| **Wide tables** | The reader can leave a whole column out of a table. A check of the table's picture finds many such cases and says that the table may have lost a column; it does not find all of them, and can say so of a whole table. [More](docs/pipeline.md#a-table-that-may-have-lost-a-column) |
+| **Wrong words** | A misread word or digit is not marked, unless it breaks a table's sum. The reader can also correct a typing error that is on the page, without saying so. [What the table check finds](docs/table-check.md) is only a part of the faults. |
 | **Many identical lines** | On such a page the reader can repeat itself until it is cut off. The part is marked as failed and its text is missing ([#242](https://github.com/daharalabs/avikala/issues/242)). |
 | **Headings of tables** | The default reader does not say which row is a table's heading. In Excel a heading is shown only where the values prove one. |
 
@@ -351,7 +352,7 @@ A result is a list of **elements**, pieces of the document in reading order. The
 
 - **Every element has a place**: its page and a box, as fractions of the page, so it does not depend on the resolution.
 - **Every element has a status.** A failed one carries an error and no text, so a failure cannot pass for empty content.
-- **Headers, footers and page numbers** are kept as elements and left out of the Markdown, so you decide.
+- **Headers, footers and page numbers** are kept as elements and left out of the Markdown, so you decide. **Footnotes and side text** stand in the Markdown [after their page's body](docs/pipeline.md#footnotes-and-side-text-in-the-markdown), each marked as what it is.
 - **The format has a version** and a [JSON Schema](contracts/result.v1.schema.json). A field that does not apply is absent, never null.
 - **Text from a document is treated as untrusted**: in the Markdown it cannot add HTML or links, and in Excel it cannot become a formula.
 
@@ -380,11 +381,11 @@ Three models have a profile: PaddleOCR-VL-1.8, the default, GLM-OCR and Qwen 3.5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/numbers-dark.svg">
-  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 36 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
+  <img alt="By the numbers, each measured or counted: 1.97 GB downloaded once (the reader, the layout model and the engine, on a Mac); 0.57–1.16 s layout detection per page (on CPU, pre-processing included, 4-vCPU CI runners); 143 MB layout runtime installed (ONNX Runtime, against 902 MB for PyTorch and transformers); 39 deviations from the reference (each with what it does instead, and why)." src="docs/assets/numbers-light.svg" width="100%">
 </picture>
 
 <!-- gen:sources -->
-<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 36 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
+<sub>**Sources.** Download: the sizes pinned in [`pins.py`](core/src/avikala/local/pins.py) and [`models.py`](core/src/avikala/pipeline/models.py), as `avikala setup` adds them up. Time per page and install size: [ADR 0007](docs/adr/0007-layout-detection-on-onnx-runtime.md), which gives the hardware, versions and runs. Deviations: the 39 rows of [`docs/deviations.md`](docs/deviations.md).</sub>
 <!-- /gen:sources -->
 
 ---

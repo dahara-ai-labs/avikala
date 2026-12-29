@@ -7,8 +7,9 @@ from typing import Any
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "omnidocbench"
 
-# Page furniture (C22), which the pipeline's Markdown leaves out.
-_FURNITURE = frozenset({"page_number", "header", "footer", "page_footnote"})
+# Running headers, footers and page numbers, which the pipeline's Markdown leaves
+# out. It writes footnotes (C27).
+_FURNITURE = frozenset({"page_number", "header", "footer"})
 
 
 def ground_truth(dataset: Path = FIXTURE) -> list[dict[str, Any]]:

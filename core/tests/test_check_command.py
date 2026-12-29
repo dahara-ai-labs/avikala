@@ -161,3 +161,104 @@ def test_a_column_not_summed_for_raised_digits_is_said_without_being_asked(
         "page 1, element p1-1: the total in row 3, column 2 could not be judged: "
         "it is not summed because of raised digits."
     )
+
+
+DOUBT = "This table may have lost a column in reading: compare it with the page."
+UNJUDGED = "This table was not looked at for a lost column: it lies on its side."
+
+
+def with_findings(tmp_path: Path, *findings: str, state: str = "done") -> Path:
+    path = result_file(tmp_path, SOUND)
+    result = json.loads(path.read_text()) | {"schema_version": "1.1.0"}
+    kinds = {DOUBT: "doubtful", UNJUDGED: "could_not_be_judged"}
+    result["findings"] = [
+        {
+            "check": "lost_column",
+            "rule": "a_rule",
+            "kind": kinds.get(reason, "doubtful"),
+            "page": 1,
+            "element": "p1-1",
+            "reason": reason,
+        }
+        for reason in findings
+    ]
+    check: dict[str, str] = {"id": "lost_column", "state": state}
+    if state != "done":
+        check["why"] = "Nothing was read of page 2."
+    result["checks"] = [check]
+    path.write_text(json.dumps(result))
+    return path
+
+
+def test_a_doubt_the_result_holds_is_said_with_its_own_and_exits_3(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = cli.main(["check", str(with_findings(tmp_path, DOUBT, UNJUDGED))])
+
+    out = capsys.readouterr()
+    assert code == 3
+    report = json.loads(out.out)
+    assert report["findings"] == []
+    assert [found["reason"] for found in report["result_findings"]] == [DOUBT]
+    assert report["result_checks"] == [{"id": "lost_column", "state": "done"}]
+    lines = out.err.splitlines()
+    assert lines[0] == f"page 1, element p1-1: {DOUBT}"
+    assert lines[-1].endswith("could not be judged: 0; said by the result: 1")
+
+
+def test_what_the_result_could_not_judge_is_listed_only_on_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = str(with_findings(tmp_path, UNJUDGED))
+
+    assert cli.main(["check", path]) == 0
+    out = capsys.readouterr()
+    assert json.loads(out.out)["result_findings"] == []
+    assert UNJUDGED not in out.err
+
+    assert cli.main(["check", path, "--unjudged"]) == 0
+    out = capsys.readouterr()
+    assert json.loads(out.out)["result_findings"][0]["reason"] == UNJUDGED
+    assert UNJUDGED in out.err
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("incomplete", "did not look at all of the result"),
+        ("could_not_run", "could not run"),
+    ],
+)
+def test_a_check_of_the_result_that_was_not_done_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], state: str, said: str
+) -> None:
+    code = cli.main(["check", str(with_findings(tmp_path, state=state))])
+
+    out = capsys.readouterr()
+    assert code == 0
+    assert (
+        f"avikala: the result's check lost_column {said}: Nothing was read of page 2."
+        in out.err.splitlines()
+    )
+
+
+def test_a_result_file_cannot_write_to_the_terminal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = with_findings(tmp_path, "Look\x1b[2Jhere\nand there")
+
+    cli.main(["check", str(path)])
+
+    err = capsys.readouterr().err
+    assert "\x1b" not in err
+    assert "page 1, element p1-1: 'Look\\x1b[2Jhere\\nand there'" in err
+
+
+def test_a_result_without_the_lists_is_reported_as_before(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["check", str(result_file(tmp_path, SOUND))])
+
+    out = capsys.readouterr()
+    assert set(json.loads(out.out)) == {"tables", "not_read", "findings", "totals"}
+    assert "said by the result" not in out.err
