@@ -315,14 +315,14 @@ def test_a_deleted_document_is_said_to_be_deleted_and_no_other(
 def test_a_stopped_reading_whose_checks_cannot_be_had_is_not_said_to_be_empty(
     tmp_path: Path,
 ) -> None:
-    folder = tmp_path / "kept"
+    folder, content = tmp_path / "kept", text_pages(2)
     with (
         standin_engine("--gate", "--nothing-cut-off") as engine,
         running(
             EngineAddress(engine.url, named=True), folder=folder, flags=_IN_TURN
         ) as app,
     ):
-        id_ = taken(app, text_pages(2))
+        id_ = taken(app, content)
         engine.release(1)
         _some_part_is_read(app, id_)
         assert post(app, f"/api/documents/{id_}/stop").status == 200
@@ -339,9 +339,14 @@ def test_a_stopped_reading_whose_checks_cannot_be_had_is_not_said_to_be_empty(
     ):
         status, said = _kept_of(app, id_)
         saved = put(app, sent, id_)[0]
+        # Nor is it read again unasked, as what it would start without is unknown.
+        given = take(app, content)
+        state = document(app, id_)["state"]
 
     assert (status, saved) == (503, 503)
     assert "cannot be had" in said["error"]
+    unknown = {"changed": 0, "left": 0, "unknown": True}
+    assert (answered(given), state) == ({"id": id_, "held": unknown}, "stopped")
 
 
 def test_a_stopped_reading_is_corrected_as_a_finished_one() -> None:

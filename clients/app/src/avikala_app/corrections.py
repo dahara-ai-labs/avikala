@@ -853,7 +853,11 @@ async def held_back(document: Kept, corrections: Corrections) -> HeldBack | None
         return None
     read = await document.as_read()
     if read is None:
-        return None
+        # Of a reading with no result nothing can have been changed; where its
+        # checks cannot be had, what is changed cannot be told.
+        if document.nothing_read():
+            return None
+        return HeldBack(changed=0, left=0, unknown=True)
     try:
         entries = corrections.kept(read).corrections
     except RefusedError:
