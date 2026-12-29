@@ -155,11 +155,15 @@ def test_tab_reaches_every_table_of_a_part(open_tab: Open, tmp_path: Path) -> No
         page.keyboard.press("Enter")
         page.keyboard.press("Tab")
         assert page.evaluate(_FOCUS) == [1, 1, 1]
+        # The text between them can be reached too, to be chosen and changed.
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("group", name="Block 2")).to_be_focused()
         page.keyboard.press("Tab")
         assert page.evaluate(_FOCUS) == [3, 1, 1]
         # And the arrows go through this one.
         page.keyboard.press("ArrowDown")
         assert page.evaluate(_FOCUS) == [3, 2, 1]
+        page.keyboard.press("Shift+Tab")
         page.keyboard.press("Shift+Tab")
         assert page.evaluate(_FOCUS) == [1, 1, 1]
     _clean(tab)

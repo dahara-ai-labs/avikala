@@ -186,6 +186,34 @@ class Document(Shape):
     checks: list[Check]
 
 
+class Answered(Shape):
+    """What a person has done with a document's reading."""
+
+    changed: int
+    """Places that were changed and rows that were added."""
+    left: int
+    """Findings that were looked at and left as they were."""
+
+
+class HeldBack(Shape):
+    """Changes that a new reading would start without, for which the app waits
+    with it until the person says so."""
+
+    changed: int
+    left: int
+    unknown: Literal[True] | None = None
+    """There where the file of the changes cannot be read."""
+
+
+class Taken(Shape):
+    """``POST /api/documents``."""
+
+    id: str
+    held: HeldBack | None = None
+    """There where the document was stopped or failed, has changes, and is for
+    that not read again by itself."""
+
+
 class Listed(Shape):
     """One document of ``GET /api/documents``."""
 
@@ -206,12 +234,21 @@ class Listed(Shape):
     checks: list[Check]
     """So that the list does not say "no problem found" where a check could not
     run."""
+    earlier: Literal[True] | None = None
+    """There where changes of an earlier reading are not on the one shown, and
+    their list has not been closed."""
+    corrected: Answered | None = None
+    """There where a person has changed or answered something (C317), so that the
+    list does not say "no problem found" of what no check has run on."""
 
 
 class Documents(Shape):
     """``GET /api/documents``."""
 
     documents: list[Listed]
+    deleted: list[str] | None = None
+    """The IDs of documents that were deleted since the app started and are not
+    there again: what a page holds of one that is only not listed stays."""
 
 
 # --- A page ---
@@ -389,6 +426,9 @@ class LookedAt(Shape):
 
 Hash = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 
+SendId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+Sends = Annotated[list[SendId], Field(max_length=32)]
+
 
 class CorrectionsFile(Shape):
     """``corrections.json``, and the body of the ``PUT``."""
@@ -398,6 +438,9 @@ class CorrectionsFile(Shape):
     result: Hash
     revision: Count
     corrections: list[Correction | RowAdded | LookedAt]
+    sends: Sends | None = None
+    """The IDs of the last saves, the latest last, by which a window whose answer
+    was lost tells whether its save was written."""
 
 
 class Saved(Shape):
@@ -405,6 +448,47 @@ class Saved(Shape):
 
     revision: Count
     """Of the file as it is now; the next ``PUT`` carries it."""
+
+
+class EarlierChange(Shape):
+    """One change of an earlier reading, with where it was."""
+
+    change: Correction | RowAdded | LookedAt
+    page: Count | None = None
+    part: str | None = None
+    """The type of the element."""
+
+
+class EarlierReading(Shape):
+    result: Hash
+    revision: Count
+    items: list[EarlierChange]
+
+
+class UnreadReading(Shape):
+    result: Hash
+    path: str
+    """The file of its changes, which cannot be read and is left as it is."""
+
+
+class EarlierReadings(Shape):
+    """``GET /api/documents/{id}/corrections/earlier``: the changes that the
+    reading shown does not have, of readings whose list has not been closed."""
+
+    readings: list[EarlierReading]
+    unread: list[UnreadReading]
+
+
+class ClosedReading(Shape):
+    result: Hash
+    revision: Annotated[int, Field(ge=0)]
+    """Of the file as it was listed; 0 for one that could not be read."""
+
+
+class CloseEarlier(Shape):
+    """The body of ``POST .../corrections/earlier/close``."""
+
+    readings: Annotated[list[ClosedReading], Field(max_length=1000)]
 
 
 class NotSaved(Shape):

@@ -4,6 +4,14 @@
 // to these types and to the app's own models.
 
 /**
+ * @typedef {object} HeldBack Changes that a new reading would start without, for
+ *   which the app waits with it until the person says so.
+ * @property {number} changed
+ * @property {number} left
+ * @property {true} [unknown] The file of the changes cannot be read.
+ */
+
+/**
  * @typedef {"library" | "opened" | "recording"} SourceName
  * @typedef {"waiting" | "opening" | "reading" | "finished" | "stopped" | "failed"}
  *   DocumentState
@@ -75,6 +83,10 @@
  * @property {number} [pages_in_part] Of those not read, the ones read in part.
  * @property {Counts} findings
  * @property {Check[]} checks
+ * @property {{ changed: number, left: number }} [corrected] What a person has
+ *   changed and left as read.
+ * @property {true} [earlier] Changes of an earlier reading are not on this one,
+ *   and their list has not been closed.
  *
  * @typedef {{ text: string } | { math: string }} Run
  *
@@ -158,6 +170,20 @@
  * @property {string} result
  * @property {number} revision
  * @property {(Correction | RowAdded | LookedAt)[]} corrections
+ * @property {string[]} [sends] The IDs of the last saves, the latest last.
+ *
+ * @typedef {object} EarlierChange One change of an earlier reading.
+ * @property {Correction | RowAdded | LookedAt} change
+ * @property {number} [page] Where it was, if that is known.
+ * @property {string} [part] The type of the element.
+ *
+ * @typedef {object} EarlierReadings `GET /api/documents/{id}/corrections/earlier`:
+ *   the changes that the reading shown does not have, of readings whose list has
+ *   not been closed. `POST .../earlier/close` closes it, for the readings named at
+ *   the revisions named.
+ * @property {{ result: string, revision: number, items: EarlierChange[] }[]} readings
+ * @property {{ result: string, path: string }[]} unread Readings whose file of
+ *   changes cannot be read.
  *
  * `GET /api/documents/{id}/corrections` answers a `CorrectionsFile`, an empty one
  * where nothing is kept. `PUT` takes one, with the revision last seen, and answers:

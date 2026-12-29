@@ -7,11 +7,14 @@ import { test } from "node:test";
 import {
   covering,
   figureColumns,
+  freeColumns,
   isFigure,
   layout,
   move,
+  stepped,
   windowed,
 } from "../../src/avikala_app/web/table/grid.js";
+import { between, chance, madeTable } from "./tables_support.js";
 
 /** @param {number} row @param {number} column @param {string} text */
 const cell = (row, column, text, more = {}) => ({ row, column, text, ...more });
@@ -206,7 +209,10 @@ test("a table shown in part keeps its headings, and what reaches into its rows",
   const shown = windowed(rows, 1, { from: 3, to: 5 });
 
   assert.deepEqual(
-    shown.map((row) => [row.number, row.places.map((p) => `${p.text}:${p.rowSpan}`)]),
+    shown.map((row) => [
+      row.number,
+      row.places.map((p) => `${p.text}:${p.drawn ?? p.rowSpan}`),
+    ]),
     [
       [1, ["Date:1", "Entry:1"]],
       [3, ["March:2", "Water:1"]],
@@ -214,4 +220,62 @@ test("a table shown in part keeps its headings, and what reaches into its rows",
       [5, ["April:1", "Paper:1"]],
     ],
   );
+});
+
+test("the arrows reach every cell of every added row, and the way back", () => {
+  for (let seed = 1; seed <= 400; seed += 1) {
+    const next = chance(seed);
+    const table = madeTable(next);
+    const { rows } = layout(table);
+    // Rows added anywhere below the headings, two at one place now and then.
+    const added = Array.from({ length: between(next, 1, 4) }, (_, at) => {
+      const before = between(next, table.header_rows + 1, table.rows + 1);
+      return { id: `a${at}`, before, columns: freeColumns(table, before) };
+    })
+      .filter((one) => one.columns.length)
+      .sort((a, b) => a.before - b.before);
+
+    const name = (at) => `${at.added ?? ""} ${at.row},${at.column}`;
+    const start = { row: 1, column: rows[0].places[0]?.column ?? 1 };
+    const seen = new Map([[name(start), start]]);
+    const queue = [start];
+    for (const from of queue) {
+      for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+        const to = stepped(rows, added, from, key);
+        assert.ok(to, key);
+        assert.ok(Number.isInteger(to.row), `seed ${seed}: ${name(to)}`);
+        if (seen.has(name(to))) continue;
+        seen.set(name(to), to);
+        queue.push(to);
+      }
+    }
+    for (const one of added) {
+      for (const column of one.columns) {
+        const at = { row: one.before, column, added: one.id };
+        assert.ok(seen.has(name(at)), `seed ${seed}: ${name(at)} is not reached`);
+        // Down from it and up again comes back, and the other way about.
+        for (const [there, back] of [
+          ["ArrowDown", "ArrowUp"],
+          ["ArrowUp", "ArrowDown"],
+        ]) {
+          const to = stepped(rows, added, at, there);
+          if (name(to) === name(at)) continue;
+          const again = stepped(rows, added, to, back);
+          if (to.added !== undefined)
+            assert.deepEqual(again, at, `seed ${seed}: ${there} and back`);
+        }
+      }
+    }
+    for (const row of rows) {
+      for (const place of row.places) {
+        const reached = [...seen.values()].some(
+          (at) =>
+            at.added === undefined &&
+            covering(rows, at.row, at.column) ===
+              covering(rows, place.row, place.column),
+        );
+        assert.ok(reached, `seed ${seed}: ${place.row},${place.column} is not reached`);
+      }
+    }
+  }
 });

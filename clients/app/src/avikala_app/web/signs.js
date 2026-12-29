@@ -45,6 +45,8 @@ const ICONS = {
   ],
   dark: () => line("M13.5 9.6A5.9 5.9 0 0 1 6.4 2.5a5.9 5.9 0 1 0 7.1 7.1z"),
   down: () => line("M4 6.2l4 4 4-4"),
+  undo: () => line("M5.5 3L2.5 6l3 3M2.8 6h6.4a4 4 0 0 1 0 8H6.5"),
+  redo: () => line("M10.5 3l3 3-3 3M13.2 6H6.8a4 4 0 0 0 0 8h2.7"),
   list: () => line("M2.5 4h11M2.5 8h11M2.5 12h7"),
   keys: () => [
     line(
@@ -89,6 +91,15 @@ const SIGNS = {
     ring({ r: 6.6 }, 1.7, "1.7 2.45"),
     line("M5.4 8h5.2", 1.7),
   ],
+  // A pencil.
+  corrected: () => [
+    solid(
+      "M10.9 1.6a1.6 1.6 0 0 1 2.26 0l1.24 1.24a1.6 1.6 0 0 1 0 2.26l-8.3 8.3-4.3.8a.3.3 0 0 1-.35-.35l.8-4.3z",
+    ),
+    knock("M9.4 4l2.6 2.6", 1.2),
+  ],
+  // A tick.
+  settled: () => [line("M3 8.5l3.2 3.2L13 4.8", 1.8)],
 };
 
 /** A meaning's sign, in its colour. It is beside its word, so a screen reader is

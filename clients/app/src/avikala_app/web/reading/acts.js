@@ -2,6 +2,7 @@
 // again, delete it. Each says why, where it could not be done.
 
 import { act, ask, documentPath } from "../api.js";
+import { notSaved } from "../corrections/held.js";
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
@@ -32,6 +33,70 @@ export function whyNot(found) {
 export const confirmDelete = (name) =>
   confirm({ head: `Delete ${name}?`, ...DELETE_ONE });
 
+/**
+ * @typedef {object} Changes What a new reading of a document would start
+ *   without.
+ * @property {number} changes Places that were changed and rows that were added.
+ * @property {number} left Marks that were left as read.
+ * @property {boolean} unsaved Whether some of it is not saved.
+ * @property {boolean} unknown Whether what the app keeps cannot be had.
+ */
+
+const UNTIL =
+  "what is not saved is listed only until this page is closed or loaded again.";
+
+/**
+ * The question for a document that was given again, which the app did not read
+ * again by itself as something was changed in it.
+ *
+ * @param {string | null} key
+ * @param {typeof fetch} send
+ * @param {string} id
+ * @param {import("../types.js").HeldBack} held
+ */
+export async function askAgain(key, send, id, held) {
+  const asked = beforeReading({
+    changes: held.changed,
+    left: held.left,
+    unsaved: notSaved().some((one) => one.id === id),
+    unknown: held.unknown === true,
+  });
+  if (asked && (await confirmReadAgain(asked)))
+    await act(key, send, "POST", `${documentPath(id)}/read`);
+}
+
+/** What is asked before a document is read again; `undefined` where there is
+ * nothing to ask about. @param {Changes} found */
+export function beforeReading({ changes, left, unsaved, unknown }) {
+  if (unknown)
+    return "What you changed before could not be loaded, so it is not counted here. A new reading starts without it.";
+  const all = changes + left;
+  if (!all)
+    return unsaved
+      ? `A new reading starts without what you did and have not saved: ${UNTIL}`
+      : undefined;
+  const marks = `${left} ${left === 1 ? "mark" : "marks"} you left as read`;
+  const what = [
+    changes ? `your ${changes} ${changes === 1 ? "change" : "changes"}` : "",
+    left ? (changes ? marks : `the ${marks}`) : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return [
+    `A new reading starts without ${what}.`,
+    all === 1
+      ? "It is listed for you afterwards."
+      : "They are listed for you afterwards.",
+    unsaved ? `Not all of this is saved: ${UNTIL}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** @param {string} text */
+const confirmReadAgain = (text) =>
+  confirm({ head: "Read it again?", text, action: "Read it again" });
+
 export const confirmDeleteAll = () =>
   confirm({
     head: "Delete all your documents?",
@@ -48,8 +113,13 @@ export const confirmDeleteAll = () =>
  * @param {() => void} options.changed What the app holds is different now.
  * @param {() => void} options.removed
  * @param {() => void} options.draw Draws what is said here again.
+ * @param {() => Promise<Changes>} options.settled Keeps what was typed, and says
+ *   what a new reading would start without.
+ * @param {() => void} options.anew It is to be read again.
+ * @param {() => void} options.forget It was deleted.
  */
-export function documentActs({ key, send, id, name, changed, removed, draw }) {
+export function documentActs(options) {
+  const { key, send, id, name, changed, removed, draw } = options;
   /** @type {{ notice?: string, copied: string, now?: string }} */
   const said = { copied: "" };
 
@@ -79,15 +149,24 @@ export function documentActs({ key, send, id, name, changed, removed, draw }) {
       stop: () => {
         change("POST", `${documentPath(id)}/stop`);
       },
-      read: () => {
-        change("POST", `${documentPath(id)}/read`);
+      read: async () => {
+        // What was changed stays with the reading that goes: it is asked about.
+        const asked = beforeReading(await options.settled());
+        if (asked && !(await confirmReadAgain(asked))) return;
+        const found = await act(key, send, "POST", `${documentPath(id)}/read`);
+        said.notice = whyNot(found);
+        draw();
+        if (found.kind !== "ok") return;
+        options.anew();
+        changed();
       },
       remove: async () => {
         if (!(await confirmDelete(name()))) return;
         const found = await act(key, send, "DELETE", documentPath(id));
         said.notice = whyNot(found);
-        if (said.notice) draw();
-        else removed();
+        if (said.notice) return draw();
+        options.forget();
+        removed();
       },
       copy: async (command) => {
         try {

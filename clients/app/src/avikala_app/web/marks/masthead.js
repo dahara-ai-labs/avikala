@@ -6,7 +6,7 @@ import { live } from "../reading/words.js";
 import { icon, sign } from "../signs.js";
 import { places as counted, unchecked, verdict } from "../state.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { KINDS, needing } from "./model.js";
+import { needing, READ_KINDS } from "./model.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
 
@@ -33,7 +33,7 @@ function found(desk) {
   if (live(state) || (state !== "finished" && !count)) return nothing;
   const missed = unchecked(checks).length > 0;
   const words = count ? needing(count, findings.failed) : verdict(desk.document).head;
-  const kinds = KINDS.filter(
+  const kinds = READ_KINDS.filter(
     (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
   );
   const shown =
