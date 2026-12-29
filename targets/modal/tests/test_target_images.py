@@ -43,6 +43,34 @@ def test_every_image_a_step_names_is_pinned_by_digest(
         assert re.search(r"@sha256:[0-9a-f]{64}$", reference), reference
 
 
+def test_no_copy_from_names_both_a_tag_and_a_digest(name: str, tmp_path: Path) -> None:
+    # Modal's builder refuses such a reference, which Docker takes.
+    copied = [
+        command.split()[1].removeprefix("--from=")
+        for command in commands(name, tmp_path)
+        if command.startswith("COPY --from=")
+    ]
+
+    assert copied
+    for reference in copied:
+        repository, _, digest = reference.partition("@")
+        assert ":" not in repository, reference
+        assert digest.startswith("sha256:"), reference
+
+
+@pytest.mark.parametrize(
+    ("pin", "expected"),
+    [
+        ("ghcr.io/a/b:v1.1.0@sha256:0", "ghcr.io/a/b@sha256:0"),
+        ("ghcr.io/a/b@sha256:0", "ghcr.io/a/b@sha256:0"),
+        ("localhost:5000/b@sha256:0", "localhost:5000/b@sha256:0"),
+        ("localhost:5000/b:1@sha256:0", "localhost:5000/b@sha256:0"),
+    ],
+)
+def test_a_pin_is_named_by_its_digest_alone(pin: str, expected: str) -> None:
+    assert images.by_digest(pin) == expected
+
+
 def test_the_bases_and_tools_are_the_ones_the_project_pins() -> None:
     worker = (REPOSITORY / "services/worker/Dockerfile").read_text()
     compose = (REPOSITORY / "compose.yaml").read_text()
@@ -58,6 +86,11 @@ def test_the_target_s_image_installs_the_locked_packages_and_no_others(
     installs = [c for c in commands("target", tmp_path) if " pip install " in c]
 
     third_party, ours = installs
+    uv = images.UV_VERSION.partition("@")[2]
+    assert f"COPY --from=ghcr.io/astral-sh/uv@{uv} /uv /.uv/uv" in commands(
+        "target", tmp_path
+    )
+    assert third_party.startswith("RUN /.uv/uv pip install ")
     assert "--require-hashes --no-deps --requirements " in third_party
     assert "--no-deps --no-index" in ours
     for package in ("avikala-", "avikala_worker-", "avikala_modal-"):
@@ -92,9 +125,10 @@ def test_the_simulator_s_image_holds_its_program_and_its_config(
     every = [command for layer in steps for command in layer.commands]
     copied = [inside for layer in steps for _, inside in layer.mounted]
 
+    digest = images.SIMULATOR_IMAGE.partition("@")[2]
     assert (
-        f"COPY --from={images.SIMULATOR_IMAGE} /app/llm-d-inference-sim "
-        "/usr/local/bin/llm-d-inference-sim" in every
+        f"COPY --from=ghcr.io/llm-d/llm-d-inference-sim@{digest} "
+        "/app/llm-d-inference-sim /usr/local/bin/llm-d-inference-sim" in every
     )
     assert copied == ["/etc/simulator/config.yaml"]
     assert not any("pip install" in command for command in every)

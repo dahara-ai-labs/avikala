@@ -4,8 +4,10 @@ simulator's.
 
 Every third-party package is one of ``targets/modal/requirements.txt``, an
 export of ``uv.lock`` with hashes, and every ``FROM`` and ``COPY --from`` names a
-digest. Each step is Modal's own, so CI builds the same images with Docker from
-the steps (``scripts/modal_images.py``).
+digest. Modal's builder refuses a ``COPY --from`` that names a tag as well, so
+uv is copied in by a step of this module and not by ``Image.uv_pip_install``,
+which writes a tag before the digest. Each step is one Modal takes, so CI builds
+the same images with Docker from the steps (``scripts/modal_images.py``).
 
 The standard library and ``modal`` only: the app's module, which a container
 imports, imports this one.
@@ -38,6 +40,9 @@ SIMULATOR_PROGRAM = "/usr/local/bin/llm-d-inference-sim"
 SIMULATOR_CONFIG = "/etc/simulator/config.yaml"
 MODELS_DIR = "/opt/models"
 WHEELS_DIR = "/wheels"
+# Where the target's image holds uv and the requirements it installs from.
+UV_PROGRAM = "/.uv/uv"
+IMAGE_REQUIREMENTS = "/.uv/requirements.txt"
 PACKAGES = ("avikala", "avikala-worker", "avikala-modal")
 """The workspace's packages in the target's image."""
 
@@ -129,19 +134,40 @@ def local_files(directory: Path) -> Files:
     )
 
 
+def by_digest(pin: str) -> str:
+    """The image ``repository:tag@digest`` as ``repository@digest``, which a
+    ``COPY --from`` takes. The pins above keep their tags, which say the versions
+    and are what the tests compare with the files that dependency updates
+    change."""
+    named, _, digest = pin.partition("@")
+    repository, colon, tag = named.rpartition(":")
+    # A colon before the last "/" is a registry's port, not a tag's.
+    return f"{repository if colon and '/' not in tag else named}@{digest}"
+
+
+def _install(arguments: str) -> str:
+    """uv installing into the image's Python, as ``Image.uv_pip_install``
+    writes it."""
+    return (
+        f"{UV_PROGRAM} pip install --python $(command -v python) "
+        f"--compile-bytecode {arguments}"
+    )
+
+
 def _base() -> modal.Image:
     return cast("_Images", modal.Image).from_registry(BASE_IMAGE)
 
 
 def target_image(files: Files) -> modal.Image:
     """The image of ``api``, ``parse`` and ``sweep``."""
+    uv = by_digest(f"ghcr.io/astral-sh/uv:{UV_VERSION}")
     image = (
         _base()
         .env(dict(engines.NO_TELEMETRY) | {"AVIKALA_MODELS_DIR": MODELS_DIR})
-        .uv_pip_install(
-            requirements=[str(files.requirements)],
-            uv_version=UV_VERSION,
-            extra_options="--require-hashes --no-deps",
+        .dockerfile_commands(f"COPY --from={uv} /uv {UV_PROGRAM}")
+        .add_local_file(files.requirements, IMAGE_REQUIREMENTS, copy=True)
+        .run_commands(
+            _install(f"--require-hashes --no-deps --requirements {IMAGE_REQUIREMENTS}")
         )
     )
     # The weights before the wheels, which change more often.
@@ -152,8 +178,9 @@ def target_image(files: Files) -> modal.Image:
         image = image.add_local_file(wheel, inside, copy=True)
     # Checked again in the image, whose copy the parse process loads.
     check = "from avikala.pipeline import models; models.check_layout_model()"
-    return image.uv_pip_install(
-        *wheels, uv_version=UV_VERSION, extra_options="--no-deps --no-index"
+    installed = " ".join(map(shlex.quote, sorted(wheels)))
+    return image.run_commands(
+        _install(f"--no-deps --no-index {installed}")
     ).run_commands(f"python -c {shlex.quote(check)}")
 
 
@@ -164,7 +191,7 @@ def simulator_image(files: Files) -> modal.Image:
         _base()
         .env(dict(engines.NO_TELEMETRY))
         .dockerfile_commands(
-            f"COPY --from={SIMULATOR_IMAGE} /app/llm-d-inference-sim "
+            f"COPY --from={by_digest(SIMULATOR_IMAGE)} /app/llm-d-inference-sim "
             f"{SIMULATOR_PROGRAM}"
         )
         .add_local_file(files.simulator_config, SIMULATOR_CONFIG, copy=True)
