@@ -13,6 +13,7 @@ The standard library and ``modal`` only: the app's module, which a container
 imports, imports this one.
 """
 
+import re
 import shlex
 import subprocess
 from dataclasses import dataclass
@@ -138,8 +139,11 @@ def by_digest(pin: str) -> str:
     """The image ``repository:tag@digest`` as ``repository@digest``, which a
     ``COPY --from`` takes. The pins above keep their tags, which say the versions
     and are what the tests compare with the files that dependency updates
-    change."""
+    change. Raises ``ValueError`` for a pin with no digest, which would name no
+    image."""
     named, _, digest = pin.partition("@")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError(f"no sha256 digest of 64 hex digits in {pin!r}")
     repository, colon, tag = named.rpartition(":")
     # A colon before the last "/" is a registry's port, not a tag's.
     return f"{repository if colon and '/' not in tag else named}@{digest}"
