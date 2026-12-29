@@ -599,3 +599,14 @@ def test_a_result_that_is_another_now_is_not_taken(tmp_path: Path) -> None:
     (tmp_path / "result.json").write_bytes(b"{}")
 
     assert taken(given) is None
+
+
+def test_a_change_that_does_not_fit_what_was_read_is_said(tmp_path: Path) -> None:
+    read, _ = made(1)
+    place = Place(element="p1-1", block=1)
+    wrong = Correction(place=place, read="never read", now="x", at=_AT)
+
+    found = held(tmp_path, read, [wrong])
+
+    said = "1 change does not fit what was read, and is not in it."
+    assert said in [line.text for line in offer(found).changed]

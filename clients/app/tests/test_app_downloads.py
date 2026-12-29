@@ -964,3 +964,46 @@ def test_no_file_is_offered_that_cannot_hold_the_tables(tmp_path: Path) -> None:
     assert offer["tables"] == 2_001
     assert "more than 2,000 tables" in offer["no_excel"]
     assert "no_csv" not in offer
+
+
+def test_with_only_a_row_added_the_table_is_checked_and_its_marks_keep_their_row(
+    tmp_path: Path,
+) -> None:
+    row = {
+        "row_added": {"id": "n", "element": "p1-1", "block": 1, "before": 2},
+        "now": ["x", ""],
+        "at": _AT,
+    }
+    with running(opened=_three_sums(tmp_path)) as app:
+        opened_document(app)
+        status, said = put(app, corrected(app, row))
+        checked = answered(app, "/api/documents/opened/corrections/checked")
+        workbook = read_xlsx(download(app, "opened", "xlsx").body)
+
+    assert status == 200, said
+    assert [one["element"] for one in checked["tables"]] == ["p1-1"]
+    listed_ = [
+        row_
+        for row_ in workbook["Findings"].rows()
+        if "p1-1" in row_ and "Does not add up" in row_
+    ]
+    [found] = listed_
+    # The total stands a row lower, and so does what marks it.
+    assert "5" in found
+    assert workbook["Table 1"].from_row(6).comments["B5"].startswith("Does not add up")
+
+
+def test_what_was_left_as_read_is_said_of_the_document_as_read(
+    tmp_path: Path,
+) -> None:
+    with running(opened=_three_sums(tmp_path)) as app:
+        opened_document(app)
+        page = answered(app, "/api/documents/opened/pages/1")
+        [first] = [
+            one["id"] for one in page["findings"] if one.get("element") == "p1-1"
+        ]
+        status, said = put(app, corrected(app, looked_at(first)))
+        screen = [line["text"] for line in offered(app, "opened")["read"]]
+
+    assert status == 200, said
+    assert "1 marked place that you left as read, on page 1." in screen
