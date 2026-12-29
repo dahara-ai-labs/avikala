@@ -150,7 +150,7 @@ function acts(told) {
       : html`<button class="button plain" type="button" @click=${showLarger}>
           ${icon(larger ? "smaller" : "larger")} ${larger ? "Whole page" : "Show larger"}
           ${hint(desk, "Z")}</button>`;
-  return html`<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div>`;
+  return html`${place("way", chosen, desk)}<div class="acts"><div class="place" data-place="actions">${place("actions", chosen, desk)}</div>${zoom}</div>`;
 }
 
 /** What is said where a mark stands less exactly than it names, or where no place on
