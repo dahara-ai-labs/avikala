@@ -184,7 +184,7 @@ Terms in **bold** are defined in `GLOSSARY.md`. "Ref. week" is the reference cou
 
 **Scope.** A package of its own, `langchain-avikala`, with one document loader: the whole **document**, a piece for each **page** or one for each **element**; read on one's own computer or through a **target**; each piece with its source, page, place and type, and with what failed, what a check doubts and whether the checks ran. An example that answers questions about a PDF with the page, and needs no key. Released in step with the other packages. The number does not give the order: milestone 16 comes before milestone 13.
 
-**Exit evidence.** From the built package, in an empty environment, a document is loaded in each mode; every failed element and **finding** is counted in the metadata and has a piece that names it in element mode, every unfinished check is named, and a vector store keeps all of it as it is; a second load adds nothing; the example names its page; no engine is left running however a load ends.
+**Exit evidence.** From the built package, in an empty environment, a document is loaded in each mode; every failed element and **finding** is counted in the metadata and named by a piece in element mode, every unfinished check is named, and a vector store keeps all of it as it is; a second load adds nothing; the example names its page; no engine is left running however a load ends.
 
 ---
 
