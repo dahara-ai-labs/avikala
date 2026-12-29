@@ -4,6 +4,14 @@
 // to these types and to the app's own models.
 
 /**
+ * @typedef {object} HeldBack Changes that a new reading would start without, for
+ *   which the app waits with it until the person says so.
+ * @property {number} changed
+ * @property {number} left
+ * @property {true} [unknown] The file of the changes cannot be read.
+ */
+
+/**
  * @typedef {"library" | "opened" | "recording"} SourceName
  * @typedef {"waiting" | "opening" | "reading" | "finished" | "stopped" | "failed"}
  *   DocumentState
