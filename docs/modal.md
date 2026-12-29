@@ -369,7 +369,7 @@ The second 500 is Modal's, which the client does not send again ([issue #314](ht
 
 ## The Modal target
 
-The Modal **target** serves the [contract](contract.md) with one Modal app, `avikala-target`, built by [`apps/target.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md), C172). It has not run on Modal yet. `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time, and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
+The Modal **target** serves the [contract](contract.md) with one Modal app, `avikala-target`, built by [`apps/target.py`](https://github.com/daharalabs/avikala/blob/main/targets/modal/src/avikala_modal/apps/target.py) ([milestone 6 breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md), C172). `just modal-target` runs it there, a [session](#sessions-of-the-modal-target) at a time ([what it did there](#what-the-modal-target-did-on-modal)), and it [runs locally](contract.md#the-modal-targets-application-locally) without Modal.
 
 | Function | What it does | Endpoint | CPU cores, memory | Containers | Dollars a second |
 | --- | --- | --- | --- | --- | --- |
@@ -450,10 +450,7 @@ The output holds the app's URLs, which name the workspace, and a refusal of the 
 
 #### The deadline
 
-Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503 and `parse` ends its job `failed`. `sweep` runs hourly while the app is deployed, and stops it at its first run after the deadline, which can be up to an hour after it. The deadline is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: with no new documents, its containers scale down 60 s after their last request. Two limits to that, until task 6.8 has tried it on Modal:
-
-- Whether a function may stop its own app is not known. If it may not, the app stays deployed and idle until it is stopped by hand.
-- While it is deployed, a request with the proxy token can still start a container of `api` or of the engine, deadline or not.
+Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503 and `parse` ends its job `failed`. `sweep` runs hourly while the app is deployed, and stops it at its first run after the deadline, which can be up to an hour after it. The deadline is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: with no new documents, its containers scale down 60 s after their last request. `sweep` may stop its own app: [called by hand past a deadline](#what-the-modal-target-did-on-modal), it did, and the call ended in `RemoteError` as the app went with it. One limit is left: until `sweep` has stopped it, a request with the proxy token can still start a container of `api` or of the engine, deadline or not.
 
 So stop such an app by hand.
 
@@ -485,7 +482,79 @@ Without Modal, and with nothing that contacts it:
 - The delivery over Modal's function calls, the backstop, the sweep and the bodies of the functions run against stand-ins for the Dict, `spawn` and `FunctionCall` that behave as the pinned client does.
 - `just modal-images` builds both images with Docker from the steps Modal would be given, and `just test-modal-images` runs the checker, the parse process's check and the simulator in them. CI's `modal-images` job runs both.
 
-What only Modal can show is left to tasks 6.7 and 6.8: its image builder, proxy authentication, the Dict's limits, `get_current_stats()`, an input run again after a preemption, the schedule, and whether `sweep` may stop its own app.
+What only Modal can show was left to tasks 6.7 and 6.8. [Their sessions](#what-the-modal-target-did-on-modal) showed that its image builder builds the two images, that proxy authentication refuses a request without the headers, and that `sweep` may stop its own app. Not tried there: the Dict's limits, an input run again after a preemption, and the hourly schedule.
+
+### What the Modal target did on Modal
+
+Two sessions on 2026-12-29 (UTC), from an Apple M6 with macOS 27.3.1. In what follows, `<base-url>` is the URL the session printed, and the headers were in [`AVIKALA_CONTRACT_HEADERS`](contract.md#headers). An attempt before them failed while Modal built an image, which [#350](https://github.com/daharalabs/avikala/pull/350) repaired; it cost under $0.01.
+
+| | With the simulator | With a real engine |
+|---|---|---|
+| Command | `just modal-target simulator --limit 30` | `just modal-target vllm-paddleocr-vl-1.8 --deploy --limit 60` |
+| Commit | `6e21a38`, a commit of [#350](https://github.com/daharalabs/avikala/pull/350) | `94806b4`, on `main` |
+| Ceiling | $0.36 | $1.78 |
+| Cost, by `modal billing report -r h` | $0.07 | $0.63 |
+
+The guard allowed both. The costs were read the same day; billing may still settle. The [breakdown](https://github.com/daharalabs/avikala/blob/main/plans/milestone-06-modal-target.md#what-it-costs) planned $0.33 for three sessions with the simulator (ceiling $1.06) and $0.85 for two with a real engine (ceiling $3.54), and [milestone 12](https://github.com/daharalabs/avikala/blob/main/plans/milestone-12-gateway.md) $0.16 (ceiling $0.89) for the MCP tool, which ran inside the second session here.
+
+**The contract suite** passed with the outcome `succeeded` on both, run as:
+
+```console
+$ pytest contract-suite/src/avikala_contract/suite --no-cov -p no:cacheprovider \
+    --base-url <base-url> --expect-outcome succeeded --poll-timeout 1200 --page-limit 500
+58 passed, 2 deselected in 117.27s    # the simulator
+58 passed, 2 deselected in 103.80s    # vLLM with PaddleOCR-VL-1.8
+```
+
+The outcomes `partial` and `failed` were not run on Modal; CI runs them against [the application locally](contract.md#the-modal-targets-application-locally). **Schemathesis** ran against the simulator's session:
+
+```console
+$ schemathesis --config-file contract-suite/schemathesis.toml run contracts/openapi.yaml \
+    --url <base-url> --max-examples 10
+105 generated, 105 passed
+No issues found in 136.09s
+```
+
+**Without credentials**, in both sessions, `api` and the engine each answered 401, and no container was running before or after. Neither session's logs (694 and 10,603 lines) held the name or the value of a proxy header.
+
+**After the last job.** With the simulator, no container was running 72 s after it. With the real engine one was still listed 115 s after it, and none 121 s after it, at the next reading: C177 allows 120 s, so this was **not met**.
+
+**The deadline.** In the deployed session, `sweep` was called by hand once, past the deadline. It stopped the app. The command that made the call ended, in `RemoteError`, about 28 s after it was started, and `modal app list` showed `avikala-target` as `stopped` 7 s after that. At the session's end the app had no task and no container was running.
+
+**What was left.** After each session the app was stopped, its jobs' Dict deleted and no container running. The Dict `avikala-cold-start`, which holds [the points of a start](#recording-a-cold-start) and no job, stays.
+
+**Cold starts**, end to end, from no container, with the compile cache filled. Their files are in [`results/cold-start/avikala-target/`](https://github.com/daharalabs/avikala/tree/main/results/cold-start/avikala-target), with each run's image digests, engine version and command. In seconds after the request was sent:
+
+| File | 202 | Container started | Weights loaded | Engine ready | Job started | Job finished | Result received |
+|---|---|---|---|---|---|---|---|
+| `ee9b821e` | 5.6 | 124.6 | 177.6 | 220.0 | 219.7 | 224.6 | 226.0 |
+| `66d2fb7e` | 6.1 | 65.7 | 112.2 | 144.9 | 145.3 | 151.5 | 152.4 |
+| `07f63f5d` | 6.9 | 16.3 | 56.1 | 80.0 | 79.8 | 85.0 | 87.0 |
+
+A time to the container's start holds any wait for a free `L4`: Modal's log said twice in this session that the engine was waiting to be scheduled on a `GPU_L4` worker. In two rows `job_started` stands 0.2 to 0.3 s before `engine_ready`: the two are read on two clocks, which [may differ by up to a second](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files), and the engine's container asks its `/health` only every 0.5 s.
+
+The session's script had set `ee9b821e` aside and made that start again, because the name it had passed as `--gpu` differed from what it took for the reading. The reading was the printed error, so the file is no worse than the others: it has every point of a start from no container, and is published with them.
+
+**The GPU** was not read in a container in this session: the command that read it asked a container without one, and took the printed error for a name. Each file's `gpu` was rewritten by hand to say so; its `command` is the one that ran, whose `--gpu` is therefore not a reading. `modal billing report -r h --show-resources` lists the resource `L4` for the app in the session's hours.
+
+**One start wrote no file.** Four starts were made; the files above are of the first, the second and the fourth. The third was refused, `job_started` (99.9 s) being before `engine_ready` (192.0 s). `parse` starts a job only once the engine has answered ready, and the logs show what happened: an engine's container answered one request of the job, a second engine container started 9 s later, and the other requests waited about 90 s for it. The second one's points had replaced the first's in the Dict. The logs do not say why the first container went.
+
+**The MCP tool** ([`avikala-mcp`](mcp.md), started by the MCP SDK's client over stdio, `AVIKALA_MCP_AUTH=modal`) read the contract suite's two-page document with no container running: `succeeded`, 2 pages, 10 elements, in 111.4 s. With a wrong token it answered that the target's perimeter refused the credentials (401) and that no job was made, and repeated neither credential. The tool was not run with no token at all.
+
+The call with the token, in seconds from when it was made:
+
+| Seconds | What happened |
+|---|---|
+| 8 | The target had accepted the job, and the tool reported it `queued` |
+| 87 | Still `queued`, as the engine started |
+| 99 | `running` |
+| 111.4 | The answer |
+
+`AVIKALA_MCP_TIMEOUT` stays at its default of 900 s: this call, and the cold starts above, of 87 to 226 s, are well inside it.
+
+The session also ran a step that submitted more documents, whose figures are not given here.
+
+**The engine's `--shutdown-timeout` is not set on Modal.** With vLLM's default, [task 4.5 saw](#what-vllm-with-glm-ocr-did-on-modal) Modal answer the requests in flight with a 500 of its own when it stopped a container; the repair belongs in the client ([#314](https://github.com/daharalabs/avikala/issues/314)). Whether a longer shutdown would change that answer has not been tried.
 
 ## Commands
 
