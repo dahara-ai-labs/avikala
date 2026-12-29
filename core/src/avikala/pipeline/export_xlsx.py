@@ -39,6 +39,9 @@ from avikala.pipeline.export import (
     area,
     left_lines,
     prepare,
+    settled_line,
+    status_of,
+    summary,
 )
 from avikala.pipeline.numbers import Ambiguous, Number, has_footnote, read_number
 from avikala.pipeline.table_grid import Cell, Table
@@ -502,7 +505,7 @@ class _Book:
             (
                 f"{_name(numbered)}, page {numbered.source.page}",
                 caption,
-                f"Status: {status}. Findings: {_summary(findings)}.",
+                f"Status: {status}. Findings: {summary(findings)}.",
             ),
             start=1,
         ):
@@ -652,7 +655,7 @@ class _Book:
                     table.row_count if table else None,
                     table.column_count if table else None,
                     None,  # The status, once the caption is written.
-                    _summary(marked.get(numbered.number, [])),
+                    summary(marked.get(numbered.number, [])),
                     table.caption if table else None,
                 ),
             )
@@ -696,6 +699,9 @@ class _Book:
                 words = f"and {rest} more on the Findings sheet"
                 self._jump(sheet, row, 0, words, _FINDINGS)
                 row += 1
+        if words := settled_line(findings):
+            self._jump(sheet, row, 0, words, _FINDINGS)
+            row += 1
         for number, one in ((totals, "total"), (len(unmarked) - totals, "place")):
             if number:
                 what = one if number == 1 else f"{one}s"
@@ -705,7 +711,7 @@ class _Book:
         return row
 
     def _findings(self, sheet: Worksheet, findings: Sequence[Placed]) -> None:
-        stands = any(placed.finding.status for placed in findings)
+        stands = any(status_of(placed.finding) for placed in findings)
         self._rows(
             sheet,
             0,
@@ -747,7 +753,7 @@ class _Book:
                     finding.reason,
                     finding.found,
                     finding.expected,
-                    *((finding.status,) if stands else ()),
+                    *((status_of(finding),) if stands else ()),
                 ),
                 first=2,
             )
@@ -976,20 +982,6 @@ def _fitting(run: str) -> list[str]:
         pieces[-1].append(line)
         size += units
     return ["\n".join(piece) for piece in pieces]
-
-
-def _summary(findings: Sequence[Placed]) -> str:
-    counts = [
-        f"{count} {kind.words.lower()}"
-        for kind in Kind
-        if (
-            count := sum(
-                placed.finding.kind is kind and not placed.finding.settled
-                for placed in findings
-            )
-        )
-    ]
-    return ", ".join(counts) or "none"
 
 
 # The first number of a text: digits, with the marks that may part them.

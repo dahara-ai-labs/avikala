@@ -451,7 +451,61 @@ def test_a_finding_that_is_settled_is_listed_and_marked_and_counted_nowhere() ->
     assert "to look at" not in top
     assert "could not be judged" not in top
     whole = read_xlsx(to_xlsx(of_tables(_LOST), findings=given))["Table 1"]
-    assert "Findings: none." in said(whole)
+    assert "Findings: none open, 1 settled." in said(whole)
     [index] = [row for row in sheets["Tables"].rows() if row and row[0] == "Table 1"]
-    assert "none" in index
-    assert made["tables.csv"][1][made["tables.csv"][0].index("Findings")] == "none"
+    assert "none open, 1 settled" in index
+    column = made["tables.csv"][0].index("Findings")
+    assert made["tables.csv"][1][column] == "none open, 1 settled"
+
+
+@pytest.mark.parametrize("open_", [0, 1])
+def test_a_settled_finding_is_said_to_be_and_counted_as_settled(open_: int) -> None:
+    def finding(row: int, *, settled: bool) -> ExportFinding:
+        return ExportFinding(
+            kind=Kind.DOUBTFUL,
+            page=1,
+            element_id="p1-1",
+            rows=(row,),
+            columns=(2,),
+            check="table",
+            reason=f"Row {row}.",
+            settled=settled,
+        )
+
+    given = [finding(2, settled=True), finding(3, settled=True)]
+    given += [finding(4, settled=False)] * open_
+    line = f"Findings: {'1' if open_ else 'none'} open, 2 settled."
+
+    written = to_xlsx(of_tables(_LOST), findings=given)
+    made = files(of_tables(_LOST), findings=given)
+
+    sheets = book(of_tables(_LOST), findings=given)
+    assert [one["Now"] for one in listed(sheets["Findings"])][:2] == [
+        "Settled",
+        "Settled",
+    ]
+    assert line in said(sheets["Tables"])
+    status = made["findings.csv"][0].index("Now")
+    assert [one[status] for one in made["findings.csv"][1:3]] == ["Settled", "Settled"]
+    assert made["notes.csv"] == [["Note"], [line]]
+    counted = f"{'1 doubtful' if open_ else 'none open'}, 2 settled"
+    assert made["tables.csv"][1][made["tables.csv"][0].index("Findings")] == counted
+    assert f"Findings: {counted}." in said(read_xlsx(written)["Table 1"])
+
+
+def test_nothing_is_said_of_settled_findings_where_there_are_none() -> None:
+    made = files(of_tables(_LOST))
+
+    assert "notes.csv" not in made
+    assert "settled" not in said(book(of_tables(_LOST))["Tables"])
+
+
+def test_a_result_s_finding_past_the_last_row_is_not_put_on_an_added_one() -> None:
+    added = [AddedRow(element_id="p1-1", before=5, texts=("Tar", "1.00"))]
+    source = _with_finding(5)  # The table was read with four rows.
+
+    sheets = book(source, corrections=added)
+
+    [one] = [one for one in listed(sheets["Findings"]) if one["Check"] == "another"]
+    assert one["Cell"] is None
+    assert not any("Look at this." in c for c in sheets["Table 1"].comments.values())

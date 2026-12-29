@@ -32,7 +32,7 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 
 **One table of each element is read.** Whatever else the element's text holds, such as a second Markdown table, rows after a blank line, or a sentence above or below the table, is on the `Left out` sheet, the table's status is `read in part`, and the first sheet says so. Two HTML tables in one element are written as one grid, one below the other.
 
-**A finding that was dealt with**, which only a caller can say (`ExportFinding.settled`), is listed on `Findings` with where it stands, and marks no cell and is counted nowhere.
+**A finding that was dealt with**, which only a caller can say (`ExportFinding.settled`), is listed on `Findings` with where it stands, `Settled` where the caller says no more. It marks no cell and is not counted among those to look at; the first sheet, or `notes.csv`, says how many are open and how many settled, and so does its table.
 
 **A text put into a table by a person** is kept as typed in the workbook and the CSV files. Where the table is written again as HTML (`table_changes.to_html`), space at a cell's ends is lost, and a run of spaces, tabs or blank lines is one space.
 
@@ -110,7 +110,7 @@ Both take a `Result`, or a list of `SheetTable`s of the caller's own, and:
 
 | Argument | |
 |---|---|
-| `findings` | A list of `ExportFinding`, written as given. If `None`, the check runs on the tables, after the corrections, and the failed elements of a result are findings too. |
+| `findings` | A list of `ExportFinding`, written as given. If `None`, the check runs on the tables, after the corrections, and the failed elements and the findings of a result are findings too, the rows of the result's own moved past added rows. |
 | `corrections` | A list of `Correction` and `AddedRow`, with rows and columns counted from 1. A `Correction` is put into its cell only if the cell reads as `read`; with no row and column it is of the table's caption. A place of a short row, which has no cell, reads as `""`. An `AddedRow` names the row it stands before and gives a text for each column. Rows are counted as they were read, in both. What cannot be put in is refused and listed with why. So the result, or the `SheetTable`s, hold what was read, not corrected text. |
 | `apply_corrections` | With `False`, the corrections are listed and none is put in: the tables are as read, and the file says so. |
 | `extra_sheets` | `ExtraSheet(name, rows)` of text, for a caller's own lists. A name that Excel does not take, or that is one of these sheets', is refused. |

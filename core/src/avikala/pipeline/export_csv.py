@@ -29,7 +29,6 @@ from avikala.pipeline.export import (
     ExportError,
     ExportFinding,
     ExtraSheet,
-    Kind,
     NumberedTable,
     Placed,
     Prepared,
@@ -37,6 +36,9 @@ from avikala.pipeline.export import (
     area,
     left_lines,
     prepare,
+    settled_line,
+    status_of,
+    summary,
 )
 from avikala.pipeline.table_grid import Table
 from avikala.result import Result
@@ -98,6 +100,8 @@ def to_csv(
                     cells[column - 1] = safe
         files[name] = _written(rows)
 
+    if settled := settled_line(prepared.findings):
+        notes = [*notes, settled]
     if notes:
         add("notes.csv", [["Note"], *([note] for note in notes)])
     add("tables.csv", _index(prepared))
@@ -190,11 +194,6 @@ def _index(prepared: Prepared) -> list[list[str]]:
     for numbered in prepared.tables:
         table = numbered.table
         source = numbered.source
-        kinds = [
-            p.finding.kind
-            for p in findings.get(numbered.number, [])
-            if not p.finding.settled
-        ]
         rows.append(
             [
                 str(numbered.number),
@@ -206,12 +205,7 @@ def _index(prepared: Prepared) -> list[list[str]]:
                 str(table.column_count) if table else "",
                 numbered.status,
                 str(corrected[numbered.number]),
-                ", ".join(
-                    f"{count} {kind.words.lower()}"
-                    for kind in Kind
-                    if (count := kinds.count(kind))
-                )
-                or "none",
+                summary(findings.get(numbered.number, [])),
                 table.caption if table else "",
             ]
         )
@@ -236,7 +230,7 @@ def _left_out(prepared: Prepared) -> list[list[str]]:
 
 
 def _findings(prepared: Prepared) -> list[list[str]]:
-    stands = any(placed.finding.status for placed in prepared.findings)
+    stands = any(status_of(placed.finding) for placed in prepared.findings)
     rows = [
         [
             "Table",
@@ -266,7 +260,7 @@ def _findings(prepared: Prepared) -> list[list[str]]:
                 finding.reason,
                 finding.found,
                 finding.expected,
-                *([finding.status] if stands else []),
+                *([status_of(finding)] if stands else []),
             ]
         )
     return rows

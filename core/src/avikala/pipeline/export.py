@@ -33,8 +33,8 @@ from avikala.result import (
 _log = logging.getLogger(__name__)
 
 APPLIED = "yes"
-_REPLACED = "no: a later correction of this place stands in its place"
 """The ``outcome`` of a correction that is in the tables."""
+_REPLACED = "no: a later correction of this place stands in its place"
 
 LEFT_OUT = "outside the cells and the caption of the table that was read"
 """Why a piece of a table element's text is not in its table."""
@@ -646,10 +646,43 @@ def _checked(
 
 def _written_rows(numbered: NumberedTable, rows: tuple[int, ...]) -> tuple[int, ...]:
     """``rows`` of a table as it was read, counted from 1, as they stand in it
-    with the added rows."""
+    with the added rows. One past the last that was read stays past the table,
+    and so is not put on a row added there."""
     assert numbered.table is not None  # noqa: S101 - rows were added to it
     read = [n for n in range(numbered.table.row_count) if n not in numbered.added]
-    return tuple(read[row - 1] + 1 if 0 < row <= len(read) else row for row in rows)
+    return tuple(
+        read[row - 1] + 1 if 0 < row <= len(read) else row + len(numbered.added)
+        for row in rows
+    )
+
+
+def status_of(finding: ExportFinding) -> str:
+    """Where ``finding`` is said to stand: one that is settled always says so."""
+    return finding.status or ("Settled" if finding.settled else "")
+
+
+def summary(findings: Sequence[Placed]) -> str:
+    """The findings of a table in a few words: the open ones by their kinds, and
+    how many are settled."""
+    unsettled = [p.finding.kind for p in findings if not p.finding.settled]
+    said = ", ".join(
+        f"{count} {kind.words.lower()}"
+        for kind in Kind
+        if (count := unsettled.count(kind))
+    )
+    if settled := len(findings) - len(unsettled):
+        return f"{said or 'none open'}, {settled:,} settled"
+    return said or "none"
+
+
+def settled_line(findings: Sequence[Placed]) -> str:
+    """What a file says of its settled findings, so that no doubt goes without a
+    word; nothing where none is settled."""
+    settled = sum(placed.finding.settled for placed in findings)
+    if not settled:
+        return ""
+    opened = len(findings) - settled
+    return f"Findings: {f'{opened:,}' if opened else 'none'} open, {settled:,} settled."
 
 
 def _stored(finding: Finding) -> ExportFinding:
