@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
@@ -555,6 +555,137 @@ def test_a_document_deleted_elsewhere_is_said_to_have_taken_what_was_not_saved(
         alert.get_by_role("button", name="Close").click()
         expect(page.locator(".unsaved")).to_have_count(0)
     _expected_refusals_only(tab)
+
+
+@contextmanager
+def _left_unsaved(
+    open_tab: Open, tmp_path: Path
+) -> Generator[tuple[Tab, Page, Running, str]]:
+    """The start page, with a change of a document that could not be saved held."""
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        id_ = _taken(app, gate)
+        page = open_document(tab, app, id_)
+        with _unwritable(folder, id_):
+            _choose_the_first_part(page)
+            _type(page, "Never saved.")
+            expect(page.locator(".unsaved")).to_contain_text("not saved")
+            page.get_by_role("link", name="Documents").click()
+            expect(page.get_by_role("alert")).to_contain_text("are not saved yet")
+        yield tab, page, app, id_
+
+
+_GONE = "statement.pdf was deleted in another window"
+_ASKS_BEFORE_LEAVING = (
+    "() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
+)
+
+
+def test_two_documents_of_one_name_are_each_said_and_closed(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gates, folder = [tmp_path / "go-1", tmp_path / "go-2"], tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        ids = [_taken(app, gate) for gate in gates]
+        assert ids[0] != ids[1]
+        page = open_document(tab, app, ids[0])
+        with _unwritable(folder, ids[0]), _unwritable(folder, ids[1]):
+            for id_ in ids:
+                page.evaluate("(id) => { location.hash = `doc=${id}`; }", id_)
+                expect(page.locator(_FIRST)).to_be_visible()
+                _choose_the_first_part(page)
+                _type(page, "Never saved.")
+                expect(page.locator(".unsaved")).to_contain_text("not saved")
+                page.get_by_role("link", name="Documents").click()
+                expect(page.get_by_role("alert").first).to_contain_text("not saved yet")
+            assert page.evaluate(_ASKS_BEFORE_LEAVING)
+        for id_ in ids:
+            assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        sample = page.get_by_role("region", name="Samples").get_by_role("link").first
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        notes = page.get_by_role("alert").filter(has_text=_GONE)
+        expect(notes).to_have_count(2)
+        notes.first.get_by_role("button", name="Close").click()
+        expect(notes).to_have_count(1)
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        expect(notes).to_have_count(1)
+        notes.get_by_role("button", name="Close").click()
+        expect(notes).to_have_count(0)
+    _expected_refusals_only(tab)
+
+
+def test_what_went_with_a_deleted_document_is_said_until_it_is_closed(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """The list is asked for after the deletion, and then every page is gone to."""
+    with _left_unsaved(open_tab, tmp_path) as (tab, page, app, id_):
+        sample = page.get_by_role("region", name="Samples").get_by_role("link").first
+        assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        alert = page.get_by_role("alert")
+        expect(alert).to_contain_text(_GONE)
+        # Nothing is left that closing the window would lose: the browser does not
+        # ask, as it does for a change that can still be saved.
+        assert not page.evaluate(_ASKS_BEFORE_LEAVING)
+        # On another document, and back.
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        expect(alert).to_contain_text(_GONE)
+        page.get_by_role("link", name="Documents").click()
+        expect(alert).to_contain_text(_GONE)
+        alert.get_by_role("button", name="Close").click()
+        expect(page.locator(".unsaved")).to_have_count(0)
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        expect(page.locator(".unsaved")).to_have_count(0)
+    _expected_refusals_only(tab)
+
+
+def test_an_older_list_that_arrives_late_takes_nothing_back(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """One list is asked for before the deletion and answered after one that was
+    asked for after it."""
+    with _left_unsaved(open_tab, tmp_path) as (tab, page, app, id_):
+        held: list[Route] = []
+
+        def hold(route: Route) -> None:
+            if held:
+                route.continue_()
+            else:
+                held.append(route)
+
+        page.get_by_role("region", name="Samples").get_by_role("link").first.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.route("**/api/documents", hold)
+        page.get_by_role("link", name="Documents").click()
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        old = held[0].fetch()
+        assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        # A file that is refused has the list asked for anew.
+        page.locator("#file").set_input_files(
+            files=[{"name": "no.txt", "mimeType": "text/plain", "buffer": b"no"}]
+        )
+        gone = page.get_by_role("alert").filter(has_text=_GONE)
+        expect(gone).to_be_visible()
+        held[0].fulfill(response=old)
+        page.wait_for_timeout(300)
+        expect(gone).to_be_visible()
+        expect(page.get_by_role("region", name="Your documents")).to_have_count(0)
+        gone.get_by_role("button", name="Close").click()
+        expect(page.locator(".unsaved")).to_have_count(0)
+    assert all("status of" in one for one in tab.errors)
+    assert tab.violations() == []
 
 
 def _print_and_a_table(folder: Path) -> Path:

@@ -2,6 +2,7 @@
 // engine, and the documents it holds, each with its first page.
 
 import { act, ask, documentPath, fetchPicture } from "./api.js";
+import { wentNotes } from "./corrections/gone.js";
 import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
@@ -124,8 +125,6 @@ export function openHome({ container, key, send, give, given }) {
   const behind = new Set(notSaved().map(({ id }) => id));
   // Which request for the list is the latest, so that an older answer is let go.
   let asked = 0;
-  /** @type {Set<string>} */
-  const deleted = new Set();
   /** The page while files are given, and where one was not taken. */
   function takenPage() {
     if (intake.name !== null) {
@@ -168,20 +167,6 @@ export function openHome({ container, key, send, give, given }) {
     notice = whyNot(found);
     list();
   }
-
-  /** Changes that were not saved of a document that was deleted from elsewhere. */
-  const gone = () =>
-    Array.from(
-      deleted,
-      (name) => html`<div class="unsaved field" data-kind="failed" role="alert">
-        ${sign("failed")}
-        <p><bdi>${marked(name)}</bdi> was deleted in another window, so what you had
-          changed in it was not saved, and is gone.</p>
-        <button class="button" type="button" @click=${() => {
-          deleted.delete(name);
-          draw();
-        }}>Close</button></div>`,
-    );
 
   /** @param {Listed} listed */
   function entry(listed) {
@@ -275,7 +260,7 @@ export function openHome({ container, key, send, give, given }) {
               : nothing
           }
         </header>
-        ${gone()}
+        ${wentNotes(draw)}
         ${unsaved()}
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
@@ -348,7 +333,7 @@ export function openHome({ container, key, send, give, given }) {
     documents = found.value.documents;
     known = true;
     // What was held of a document that was deleted goes with it.
-    for (const name of forgetDeleted(found.value.deleted ?? [])) deleted.add(name);
+    forgetDeleted(found.value.deleted ?? []);
     behind.clear();
     for (const { id } of notSaved()) behind.add(id);
     for (const [id, store] of stores) {

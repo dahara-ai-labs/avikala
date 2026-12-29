@@ -47,9 +47,14 @@ export function forget(id) {
   if (held.delete(id)) tell();
 }
 
+// The names of those that were deleted with a change that was not saved, by
+// their ID: kept here, so that going to another page does not take the word away.
+/** @type {Map<string, string>} */
+const went = new Map();
+
 /**
  * Let go of what is held of documents that the app says were deleted; the names
- * of those of which something was not saved.
+ * of those of which something was not saved, which are said until closed.
  *
  * @param {string[]} ids
  */
@@ -57,10 +62,21 @@ export function forgetDeleted(ids) {
   const lost = [];
   for (const id of ids) {
     const found = held.get(id);
-    if (found) lost.push(found.name);
+    if (found) {
+      lost.push(found.name);
+      went.set(id, found.name);
+    }
     forget(id);
   }
   return lost;
+}
+
+/** What went with a deleted document and is not closed yet: ID and name. */
+export const wentWith = () => [...went];
+
+/** @param {string} id */
+export function closeWent(id) {
+  went.delete(id);
 }
 
 /** The documents with changes that are not saved, and whether they are on their
