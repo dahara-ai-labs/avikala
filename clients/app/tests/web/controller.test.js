@@ -43,8 +43,8 @@ function said(template) {
 /** A view with one part that is chosen, over a server of one reading at a time. */
 async function opened(id) {
   const server = { reading: 1 };
-  /** What the window has said. */
-  const window = { words: [] };
+  /** What the window has said, and the move that it is on. */
+  const window = { words: [], move: null };
   /** @type {Promise<void> | undefined} */
   let held;
   const send = async (url) => {
@@ -67,6 +67,7 @@ async function opened(id) {
     find: () => ({ page: 1, element: ELEMENT }),
     lost() {},
     stay() {},
+    going: () => window.move,
   };
   forget(id);
   const fixes = correcting({ send, key: "k", id, host });
@@ -83,7 +84,18 @@ async function opened(id) {
     });
     return release;
   };
-  return { fixes, server, hold, window };
+  /** Set the window on its way; the way to bring it there. */
+  const move = () => {
+    let arrive = () => {};
+    window.move = new Promise((done) => {
+      arrive = () => {
+        window.move = null;
+        done(true);
+      };
+    });
+    return arrive;
+  };
+  return { fixes, server, hold, window, move };
 }
 
 test("what is being typed when another reading is found is said, not carried over", async () => {
@@ -157,6 +169,23 @@ test("what a key waits for is let go of with a word when the document is read an
   assert.equal(fixes.typing(), false, "no field is opened later");
 });
 
+test("what a key waits for is not done on another reading than it was pressed on", async () => {
+  const { fixes, server, window, move } = await opened("eight");
+  const arrive = move();
+  fixes.change();
+
+  server.reading = 2;
+  fixes.check();
+  await settle();
+  await settle();
+  arrive();
+  await settle();
+
+  assert.equal(fixes.typing(), false);
+  assert.equal(fixes.waiting(), false);
+  assert.match(window.words.join(" "), /was read again/);
+});
+
 /** A view over a server that answers each save as `saves` says. */
 async function saving(id, saves) {
   const server = { puts: 0 };
@@ -180,6 +209,7 @@ async function saving(id, saves) {
     find: () => ({ page: 1, element: ELEMENT }),
     lost() {},
     stay() {},
+    going: () => null,
   };
   forget(id);
   const fixes = correcting({ send, key: "k", id, host });

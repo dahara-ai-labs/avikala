@@ -918,6 +918,57 @@ def test_e_pressed_while_they_are_fetched_once_more_opens_the_field_then(
     assert tab.violations() == []
 
 
+@pytest.mark.parametrize("where", ["&at=1.1", "&view=one"])
+def test_e_pressed_before_the_page_is_there_opens_the_field_at_the_mark(
+    open_tab: Open, tmp_path: Path, where: str
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    with running(folder=tmp_path) as app:
+        kept = _holding(page, "**/corrections")
+        read = _holding(page, "**/api/documents/statement/pages/1*")
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement{where}")
+        expect(page.locator(".app .masthead")).to_be_visible()
+        for _ in range(500):
+            if kept and read:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("e")
+        saving = page.locator(".masthead .saving")
+        expect(saving).to_have_text("Opening the field…")
+        kept[0].continue_()
+        # Which place it is is not known yet, so nothing is said of it.
+        page.wait_for_timeout(300)
+        expect(saving).to_have_text("Opening the field…")
+        expect(page.locator(".announcer")).not_to_contain_text("nothing")
+        read[0].continue_()
+        expect(
+            page.get_by_role("textbox", name="What the page says").first
+        ).to_have_value("178.60")
+    _clean(tab)
+
+
+def test_a_pressed_before_the_mark_is_shown_answers_nothing_and_says_so(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    with running(folder=tmp_path) as app:
+        read = _holding(page, "**/api/documents/statement/pages/1*")
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=1.1")
+        expect(page.locator(".app .masthead")).to_be_visible()
+        for _ in range(500):
+            if read:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("a")
+        expect(page.locator(".announcer")).to_contain_text("not shown yet")
+        read[0].continue_()
+        _at_the_first_mark(page)
+        assert _kept(app) == []
+    _clean(tab)
+
+
 def test_j_pressed_before_a_page_s_marks_are_fetched_goes_to_the_first(
     open_tab: Open, tmp_path: Path
 ) -> None:

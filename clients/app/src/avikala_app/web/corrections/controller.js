@@ -56,6 +56,8 @@ import { session } from "./session.js";
  * @property {(element: string) => { page: number, element: Element } | undefined} find
  * @property {() => void} lost The app did not answer a save.
  * @property {() => void} stay Drop a move that was asked for and has not arrived.
+ * @property {() => Promise<boolean> | null} going The move that is under way, which
+ *   resolves to whether the window got there; `null` where it is where it shows.
  */
 
 /**
@@ -79,10 +81,12 @@ export function correcting({ send, key, id, host }) {
   // What of a note was copied last.
   /** @type {Lost | undefined} */
   let copied;
-  // An act that a key asked for while what is kept was fetched, with what was
-  // chosen then. It is of that one fetching: when it is through, well or badly, it
-  // is done or let go of.
-  /** @typedef {{ run: () => void, field: boolean, on: string }} Wish */
+  // An act that a key asked for before it could be done: while what is kept was
+  // fetched, or the window was still on its way to a place. It is of one place,
+  // one reading and one fetching, and when those are through it is done, or let
+  // go of. `on` is what was chosen, `null` until the window has arrived.
+  /** @typedef {{ run: () => void, field: boolean, on: string | null,
+   *   result: string | undefined }} Wish */
   /** @type {Wish | null} */
   let wished = null;
   // After a change, while the person is still at its place.
@@ -107,7 +111,7 @@ export function correcting({ send, key, id, host }) {
 
   /** What a key asked for and still waits for; another choice takes it back. */
   function asked() {
-    if (wished && chosenNow() !== wished.on) wished = null;
+    if (wished && wished.on !== null && chosenNow() !== wished.on) wished = null;
     return wished;
   }
 
@@ -128,31 +132,56 @@ export function correcting({ send, key, id, host }) {
   }
 
   /**
-   * Do it now, or once what is kept is here; where it cannot be done, that is said.
+   * Do it now, or once what is kept is here and the window has arrived; where it
+   * cannot be done, that is said.
    *
    * @param {() => void} run @param {boolean} [field] Whether it opens a field.
    */
   function once(run, field = false) {
     // The fetching that is under way, whoever began it.
     const loading = kept?.state.status === "loading" ? kept.load() : null;
-    if (!loading) return ready() ? act(run, field) : host.say(refused());
-    wished = { run, field, on: chosenNow() };
+    const going = host.going();
+    if (!loading && !ready()) return host.say(refused());
+    if (!loading && !going) return act(run, field);
+    const on = going ? null : chosenNow();
+    wished = { run, field, on, result: kept?.stamp()?.result };
     host.redraw();
-    void hear(wished, loading);
+    void hear(wished, loading, going);
+  }
+
+  /** Let go of what was asked for, with a word.
+   * @param {Wish} wish @param {string} words */
+  function drop(wish, words) {
+    if (wished !== wish) return;
+    wished = null;
+    host.redraw();
+    host.say(words);
   }
 
   /**
    * Every wish comes through here, whatever began the fetching it waits for:
    * the first one, another reading, or another try after one that failed.
    *
-   * @param {Wish} wish @param {Promise<void>} loading
+   * @param {Wish} wish @param {Promise<void> | null} loading
+   * @param {Promise<boolean> | null} going
    */
-  async function hear(wish, loading) {
-    await loading.catch(() => {});
+  async function hear(wish, loading, going) {
+    const loaded = () => {
+      if (!ready()) drop(wish, refused());
+    };
+    const arrived = (/** @type {boolean} */ there) => {
+      // Not where it was going, or off to another place since.
+      if (!there || host.going())
+        return drop(wish, "Nothing was done, as that place was not reached.");
+      wish.on = chosenNow();
+    };
+    await Promise.all([loading?.then(loaded, loaded), going?.then(arrived)]);
     // Taken back, or another place chosen, which is told as it is chosen.
     if (asked() !== wish) return;
     wished = null;
     host.redraw();
+    if (wish.result && kept?.stamp()?.result !== wish.result)
+      return host.say("Nothing was done, as the document was read again.");
     if (!ready()) return host.say(refused());
     act(wish.run, wish.field);
   }
@@ -390,8 +419,9 @@ export function correcting({ send, key, id, host }) {
   function right() {
     const finding = host.current();
     // While something is typed, it is that which is answered: Enter or Escape.
-    if (editing || !ready() || !finding) return;
-    if (!offered().right) return host.say("There is nothing to answer here.");
+    if (editing || !ready()) return;
+    if (!finding || !offered().right)
+      return host.say("There is nothing to answer here.");
     done = false;
     /** @type {import("./model.js").TableAt} */
     const tableAt = (element, block) => {
@@ -597,10 +627,7 @@ export function correcting({ send, key, id, host }) {
   function reset() {
     again.forget();
     takeOver();
-    if (wished) {
-      wished = null;
-      host.say("Nothing can be changed while the document is read.");
-    }
+    if (wished) drop(wished, "Nothing can be changed while the document is read.");
     kept?.drop();
     kept = undefined;
     take(id)?.drop();
@@ -840,8 +867,12 @@ export function correcting({ send, key, id, host }) {
     },
     /** Whether an act that was asked for waits for what is kept. */
     waiting: () => asked() !== null,
+    // It answers a mark that has been shown, never one that the window is still
+    // on its way to.
     right: () => {
-      if (host.current()) once(right);
+      if (host.going())
+        return host.say("That mark is not shown yet, so nothing was answered.");
+      once(right);
     },
     undo: () => once(() => back("undo")),
     redo: () => once(() => back("redo")),

@@ -282,8 +282,24 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       stay: () => {
         turn += 1;
       },
+      going: () => going,
     },
   });
+
+  // The move under way, until the window is there: what a key asks for meanwhile
+  // is meant for where it goes. Each resolves to whether it got there.
+  /** @type {Promise<boolean> | null} */
+  let going = null;
+
+  /** @param {Promise<boolean>} move */
+  function under(move) {
+    going = move;
+    const over = () => {
+      if (going === move) going = null;
+    };
+    void move.then(over, over);
+    return move;
+  }
 
   /**
    * What is chosen, by the one name of its place (C317): a cell by where it starts
@@ -1323,15 +1339,24 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** Go to the mark the address names, or, one at a time, to the first.
    * @param {string | null} at */
-  async function arrive(at) {
+  function arrive(at) {
+    return under(arriving(at));
+  }
+
+  /** @param {string | null} at */
+  async function arriving(at) {
+    const mine = turn;
     const named = /^(\d{1,6})\.(\d{1,6})$/.exec(at ?? "");
     const number = Number(named?.[1]);
     if (named && number >= 1 && number <= frames.length) {
       const read = await ensure(number);
-      const found = read?.findings[Number(named[2]) - 1];
-      if (found && !current) return goTo(found, "step");
+      // A place that was chosen meanwhile is not left for the one of the address.
+      if (!read || mine !== turn) return false;
+      const found = read.findings[Number(named[2]) - 1];
+      if (found && !current) return toMark(found, "step");
     }
-    if (view === "one" && !current) return stepFrom(1, 1);
+    if (view === "one" && !current) return stepping(1, 1);
+    return true;
   }
 
   /**
@@ -1885,14 +1910,21 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
    * @param {Cell} [cell]
    * @param {Partial<Spot>} [within] The block or caption that was pressed.
    */
-  async function choose(number, at, from, cell, within = {}) {
+  function choose(number, at, from, cell, within) {
+    return under(toPlace(number, at, from, cell, within));
+  }
+
+  /** @param {number} number @param {number} at
+   * @param {"page" | "text" | "key"} from @param {Cell} [cell]
+   * @param {Partial<Spot>} [within] */
+  async function toPlace(number, at, from, cell, within = {}) {
     // To look at the page while typing is part of typing.
-    if (fixes.typingAt(number, at) && from === "page") return;
+    if (fixes.typingAt(number, at) && from === "page") return true;
     fixes.settle();
     const mine = ++turn;
     if (!data.has(number)) await ensure(number);
     if (mine !== turn || leaving.signal.aborted || !elementAt({ page: number, at }))
-      return;
+      return false;
     const before = chosen?.page ?? current?.page;
     // Back from a cell to its part, the mark at hand is still the one.
     const held =
@@ -1920,6 +1952,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     reveal(from);
     ribbon();
     announce();
+    return true;
   }
 
   /** A sign on the page was pressed. */
@@ -1943,14 +1976,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
    * @param {Finding} finding
    * @param {"page" | "text" | "key" | "step"} from
    */
-  async function goTo(finding, from) {
+  function goTo(finding, from) {
+    return under(toMark(finding, from));
+  }
+
+  /** @param {Finding} finding @param {"page" | "text" | "key" | "step"} from */
+  async function toMark(finding, from) {
     const number = finding.page;
-    if (number < 1 || number > frames.length) return;
+    if (number < 1 || number > frames.length) return true;
     fixes.settle();
     const mine = ++turn;
     // As it is now: a page that has changed since it was held is asked for.
     const read = await ensure(number);
-    if (mine !== turn || leaving.signal.aborted || !read) return;
+    if (mine !== turn || leaving.signal.aborted || !read) return false;
     const before = chosen?.page ?? current?.page;
     // As it stands now, with what a person has answered.
     const held = findingsOf(number)?.find((one) => one.id === finding.id) ?? finding;
@@ -1981,27 +2019,32 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     reveal(from);
     ribbon();
     announce();
+    return true;
   }
 
   /** To a part, marked or not, chosen as from the text.
    * @param {number} number @param {string | undefined} element */
-  async function goToPart(number, element) {
-    if (number < 1 || number > frames.length) return;
+  function goToPart(number, element) {
+    return under(toPart(number, element));
+  }
+
+  /** @param {number} number @param {string | undefined} element */
+  async function toPart(number, element) {
+    if (number < 1 || number > frames.length) return true;
     const read = await ensure(number);
-    if (!read || leaving.signal.aborted) return;
+    if (!read || leaving.signal.aborted) return false;
     const at = read.elements.findIndex((one) => one.id === element);
     // Of a very large page not all is drawn: the list stays, and says so there.
     unreached = at >= LIMITS.parts ? { page: number, element } : null;
     if (unreached) {
       refresh();
-      return;
+      return true;
     }
     listing = false;
-    if (at >= 0) await choose(number, at, "key");
-    else {
-      refresh();
-      goToPage(number);
-    }
+    if (at >= 0) return toPlace(number, at, "key");
+    refresh();
+    goToPage(number);
+    return true;
   }
 
   /** Say the mark at hand to a screen reader, once. */
@@ -2034,14 +2077,19 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** The first place from a page on, past what is at hand on that page.
    * @param {number} start @param {1 | -1} by */
-  async function stepFrom(start, by) {
-    if (!total()) return;
+  function stepFrom(start, by) {
+    return under(stepping(start, by));
+  }
+
+  /** @param {number} start @param {1 | -1} by */
+  async function stepping(start, by) {
+    if (!total()) return true;
     const mine = turn;
     let number = start;
     for (let gone = 0; gone <= frames.length; gone += 1) {
       // As it is now: a page that has changed since it was held is asked for.
       const read = fixes.page(await ensure(number));
-      if (mine !== turn || leaving.signal.aborted || !read) return;
+      if (mine !== turn || leaving.signal.aborted || !read) return false;
       let found;
       if (gone === 0 && current?.page === number) {
         found = neighbour(read.findings, current.id, by, unjudged);
@@ -2050,9 +2098,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         const row = (chosen.cell?.via ?? chosen.cell)?.row ?? 0;
         found = beyond(marks, chosen.at, row, by, unjudged)?.finding;
       } else found = neighbour(read.findings, null, by, unjudged);
-      if (found) return goTo(found, "step");
+      if (found) return toMark(found, "step");
       number = ((number - 1 + by + frames.length) % frames.length) + 1;
     }
+    return true;
   }
 
   /** To the first place of the document. */
