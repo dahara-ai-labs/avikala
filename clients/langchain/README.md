@@ -1,6 +1,6 @@
 # langchain-avikala
 
-A [LangChain](https://github.com/langchain-ai/langchain) document loader that reads PDFs and pictures of pages with [Avikala](https://github.com/daharalabs/avikala), an open-source document reader that uses small open-weight models you run yourself. By page or element, each piece it gives says which page it is from, and it marks what it knows it did not read or is in doubt, so that your application can say that something is missing on page 7.
+A [LangChain](https://github.com/langchain-ai/langchain) document loader that reads PDFs and pictures of pages with [Avikala](https://github.com/daharalabs/avikala), an open-source document reader that uses small open-weight models you run yourself. Split by page or by element, each piece says which page it is from. What the reader knows it did not read is marked, and so is what it doubts, so that your application can say that something is missing on page 7.
 
 This is early software, before version 1.0.
 
