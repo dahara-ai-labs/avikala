@@ -225,7 +225,7 @@ def test_what_is_typed_is_saved_before_the_files_are_made(
         _clean(tab, app)
 
 
-@pytest.mark.parametrize("width", [390, 1200])
+@pytest.mark.parametrize("width", [390, 800, 1200])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_screen_fits_and_reads(
     open_tab: Open,
