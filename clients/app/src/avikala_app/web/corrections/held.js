@@ -79,6 +79,13 @@ export function onNotSaved(one) {
 }
 
 /**
+ * @typedef {object} Lost What was not saved, for a note.
+ * @property {unknown} words Where it was and what it was, as the page says it.
+ * @property {string} text What the person had put there, to be copied; empty where
+ *   there is none.
+ */
+
+/**
  * @typedef {object} Note What became of changes that are not kept as they were
  *   made, which stays until the person closes it, also after the document is left
  *   and opened again.
@@ -86,8 +93,7 @@ export function onNotSaved(one) {
  * @property {boolean} threw Whether the person chose what the other window saved
  *   in place of their own.
  * @property {import("./model.js").Clash[]} clashes What was here and is not kept.
- * @property {unknown[]} gone What was not saved of a reading that was replaced, in
- *   words.
+ * @property {Lost[]} gone What was not saved of a reading that was replaced.
  */
 
 /** @type {Map<string, Note>} By the document's ID. */

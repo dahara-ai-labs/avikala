@@ -45,6 +45,14 @@ function line({ change, page, part }) {
   return html`${where}, ${what}: ${read}, ${put}`;
 }
 
+/** The line that the folded list is. @param {number} count */
+const counted = (count) =>
+  count === 0
+    ? "The changes of an earlier reading cannot be read."
+    : count === 1
+      ? "1 change of an earlier reading is not in this one."
+      : `${count} changes of an earlier reading are not in this one.`;
+
 /**
  * @param {object} options
  * @param {typeof fetch} options.send
@@ -59,6 +67,8 @@ export function earlier({ send, key, id, changed }) {
   // Whether it could not be had, or closed.
   let failed = false;
   let unclosed = false;
+  // Folded to the line that says how many, which closes nothing.
+  let folded = false;
   /** @type {EarlierChange | undefined} */
   let copied;
   // Which asking is the latest, so that an older answer is let go.
@@ -114,10 +124,12 @@ export function earlier({ send, key, id, changed }) {
     } catch {
       // Said below.
     }
-    if (found !== shown) return;
+    if (!done && found !== shown) return;
     unclosed = !done;
-    if (done) found = undefined;
+    if (done && found === shown) found = undefined;
     changed();
+    // What came after the list was shown is still to be listed.
+    if (done) await load();
   }
 
   /** @param {EarlierChange} one */
@@ -139,6 +151,7 @@ export function earlier({ send, key, id, changed }) {
       found = undefined;
       failed = false;
       unclosed = false;
+      folded = false;
     },
     retry() {
       if (failed) void load();
@@ -146,16 +159,31 @@ export function earlier({ send, key, id, changed }) {
     view() {
       const items = found?.readings.flatMap((one) => one.items) ?? [];
       const unread = found?.unread ?? [];
+      // Said also beside an older list, to which there may be more by now.
+      const not = failed
+        ? html`<p>Changes of an earlier reading could not be looked for.</p>
+            ${button("Ask again", () => void load())}`
+        : nothing;
       if (!items.length && !unread.length) {
         if (!failed) return nothing;
-        return html`<div class="unsaved field" data-kind="failed" role="alert">${sign("failed")}
-          <p>Changes of an earlier reading could not be looked for.</p>
-          ${button("Ask again", () => void load())}</div>`;
+        return html`<div class="unsaved field" data-kind="failed" role="alert">
+          ${sign("failed")}${not}</div>`;
       }
+      const fold = () => {
+        folded = !folded;
+        changed();
+      };
+      const toggle = html`<button class="button" type="button"
+        aria-expanded=${folded ? "false" : "true"}
+        @click=${fold}>${folded ? "Show them" : "Fold the list"}</button>`;
+      if (folded)
+        return html`<div class="unsaved field earlier" data-kind="failed" role="alert">
+          ${sign("failed")}<p>${counted(items.length)}</p>${not}${toggle}</div>`;
       return html`<div class="unsaved field earlier" data-kind="failed" role="alert">
         ${sign("failed")}
         <p>You changed an earlier reading of this document. This one does not have
           those changes.</p>
+        ${toggle}
         <ul>
           ${items.map(
             (one) =>
@@ -172,6 +200,7 @@ export function earlier({ send, key, id, changed }) {
                 it is: <code>${one.path}</code></li>`,
           )}
         </ul>
+        ${not}
         ${unclosed ? html`<p>The list could not be closed.</p>` : nothing}
         ${button("Close this list", () => void close())}</div>`;
     },

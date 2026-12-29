@@ -43,10 +43,13 @@ function said(template) {
 /** A view with one part that is chosen, over a server of one reading at a time. */
 async function opened(id) {
   const server = { reading: 1 };
-  const send = async () => ({
-    status: 200,
-    json: async () => fileOf(server.reading),
-  });
+  /** @type {Promise<void> | undefined} */
+  let held;
+  const send = async (url) => {
+    // What is kept is fetched by the path itself; the looks carry a question.
+    if (held && url.endsWith("/corrections")) await held;
+    return { status: 200, json: async () => fileOf(server.reading) };
+  };
   const host = {
     chosen: () => ({ page: 1, at: 0 }),
     choose() {},
@@ -67,7 +70,18 @@ async function opened(id) {
   const fixes = correcting({ send, key: "k", id, host });
   fixes.load();
   await settle();
-  return { fixes, server };
+  /** Hold back what is fetched from here on; the way to let it through. */
+  const hold = () => {
+    let release = () => {};
+    held = new Promise((done) => {
+      release = () => {
+        held = undefined;
+        done();
+      };
+    });
+    return release;
+  };
+  return { fixes, server, hold };
 }
 
 test("what is being typed when another reading is found is said, not carried over", async () => {
@@ -83,6 +97,31 @@ test("what is being typed when another reading is found is said, not carried ove
   assert.equal(fixes.typing(), false, "the field is of the reading that is gone");
   assert.match(said(fixes.trouble()), /Typed for the first reading\./);
   assert.deepEqual(fixes.entries(), []);
+});
+
+test("what is entered while another reading's changes are fetched is noted, with its place and a button to copy it", async () => {
+  const { fixes, server, hold } = await opened("six");
+  fixes.change();
+  fixes.editing(ELEMENT).typed(0, "Entered too late to be kept.");
+
+  server.reading = 2;
+  const release = hold();
+  fixes.check();
+  await settle();
+  // Still being fetched: Enter, then leaving.
+  fixes.save();
+  fixes.close();
+  release();
+  await settle();
+  await settle();
+
+  const note = said(fixes.trouble());
+  assert.match(note, /Page 1, paragraph/);
+  assert.match(note, /Entered too late to be kept\./);
+  assert.match(note, /Copy/);
+  assert.equal(fixes.typing(), false);
+  assert.deepEqual(fixes.entries(), []);
+  assert.equal(fixes.unsaved(), false, "nothing is left to be saved");
 });
 
 test("a look that finds the same reading leaves the field as it is", async () => {
