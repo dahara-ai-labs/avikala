@@ -24,8 +24,9 @@ class Language:
     """What it calls itself."""
 
     scripts: tuple[str, ...]
-    """The scripts it is written in, of ``scripts.SCRIPTS``. Latin letters are
-    taken in any language, and are listed only for one written in them."""
+    """The scripts it is written in, of ``scripts.SCRIPTS``. Latin letters in a
+    part are taken in any language; they are listed for a language that whole
+    documents are written in with them, which is then not told of them."""
 
     also: tuple[str, ...] = ()
     """Other English names."""
@@ -96,7 +97,7 @@ LANGUAGES = (
         name="Konkani",
         codes=("kok",),
         own_names=("कोंकणी",),
-        scripts=("Devanagari", "Kannada", "Malayalam"),
+        scripts=("Devanagari", "Kannada", "Malayalam", LATIN),
     ),
     Language(
         name="Maithili", codes=("mai",), own_names=("मैथिली",), scripts=_DEVANAGARI
@@ -147,7 +148,7 @@ LANGUAGES = (
         name="Santali",
         codes=("sat",),
         own_names=("ᱥᱟᱱᱛᱟᱲᱤ",),
-        scripts=("Ol Chiki",),
+        scripts=("Ol Chiki", LATIN),
         usable=False,
     ),
     Language(

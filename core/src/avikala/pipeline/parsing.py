@@ -516,9 +516,10 @@ class Pipeline:
         it as it was raised.
 
         ``language`` names the language of the document, as
-        ``languages.language_of`` takes it: a part that comes back in another
-        script is then said to be doubtful (``language_check``). Nothing else
-        changes. A name that is not known raises ``ValueError``.
+        ``languages.language_of`` takes it: a part of 20 letters or more that
+        comes back mostly in another script is then said to be doubtful
+        (``language_check``, which says what passes). Nothing else changes. A
+        name that is not known raises ``ValueError``.
 
         Cancelling it cancels its requests.
         """

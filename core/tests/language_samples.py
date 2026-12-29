@@ -1,5 +1,5 @@
-"""Made sentences for the check of a named language (#265): two or more of our
-own in each of the languages tried, of everyday things."""
+"""Made sentences for the check of a named language (#265): one of our own in
+each of the languages tried, of everyday things, and two of English."""
 
 SENTENCES = {
     "Assamese": "আমাৰ বিদ্যালয়ত প্ৰতি বছৰে বসন্ত কালত এখন ডাঙৰ মেলা অনুষ্ঠিত হয়।",

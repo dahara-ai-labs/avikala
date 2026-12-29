@@ -108,10 +108,10 @@ The checks there are now:
 
   | `rule` | |
   |---|---|
-  | `other_script` | The element came back in a script that is neither the language's nor Latin. |
-  | `latin_only` | Nearly all of a document of a language not written in Latin letters came back in Latin letters. The finding is about the whole document: it is on page 1 and names no element. |
+  | `other_script` | The element is mostly in a script that is neither the language's nor Latin. |
+  | `latin_only` | Nearly all of a document of a language not written in Latin letters is in Latin letters. The finding is about the whole document: it is on page 1 and names no element. |
 
-  `done` means that every part that was read with 20 letters or more was looked at. A shorter part is not judged, and no finding says so; nor are formulas and pictures looked at. It is `incomplete` past 1,000 findings.
+  `done` means that every part that was read with 20 letters or more was looked at. A shorter part is not judged, and no finding says so; nor are formulas and pictures looked at, and a part with no more than half of its letters in such a script has no finding. It is `incomplete` past 1,000 findings.
 
 ## Versioning
 

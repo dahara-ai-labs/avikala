@@ -78,8 +78,8 @@ def test_a_part_in_another_script_is_doubtful_and_says_why() -> None:
         kind=FindingKind.DOUBTFUL,
         page=1,
         element="p1-1",
-        reason="This part came back in Devanagari, though the document was said "
-        "to be in Gujarati: it was probably misread.",
+        reason="This part is in Devanagari, though the document was said to be in "
+        "Gujarati: it may have been misread, compare it with the page.",
     )
 
 
@@ -88,7 +88,7 @@ def test_the_script_named_is_the_one_with_most_letters() -> None:
 
     [finding] = findings("gujarati", element(text))
 
-    assert "came back in Bengali" in finding.reason
+    assert "is in Bengali" in finding.reason
 
 
 def test_fewer_letters_than_the_least_are_not_judged() -> None:
@@ -176,6 +176,57 @@ def test_the_tags_of_a_table_are_no_letters_and_its_references_are() -> None:
     assert findings("gujarati", table)
 
 
+def rows(number: int, cell: str) -> str:
+    row = f'<tr><td class="x">{cell}</td><td align="right">12,500&nbsp;</td></tr>\n'
+    return f'<table border="1">\n<!-- rows -->\n{row * number}</table>'
+
+
+def whole_page(text: str) -> Element:
+    """What a recogniser that reads each page whole gives."""
+    return element(
+        text, element_type=ElementType.OTHER, text_format=TextFormat.MARKDOWN
+    )
+
+
+def test_markup_in_markdown_is_no_letters_of_the_document() -> None:
+    heading = "वार्षिक वित्तीय विवरण"
+    page = whole_page(f"# {heading}\n\n{rows(30, '100')}<br/>\n![](imgs/box_1.png)")
+
+    assert not findings("hindi", page)
+
+
+def test_markup_does_not_outweigh_a_table_in_another_script() -> None:
+    [finding] = findings("gujarati", whole_page(rows(36, "नाम")))
+
+    assert finding.rule == "other_script"
+
+
+def test_a_less_than_sign_is_no_tag() -> None:
+    assert found_in("gujarati", "a < " + "क" * 30 + " > b")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Coefficients α, β, γ, δ, λ, μ, σ, π, ρ, θ, φ, ψ, ω, Δ, Σ, Ω, η, ν, τ, ε, κ",  # noqa: RUF001
+        "α1 β2 γ3 δ4 λ5 μ6 σ7 π8 ρ9 θ10 φ11 ψ12 ω13 Δ14 Σ15 Ω16 η17 ν18 τ19 ε20",  # noqa: RUF001
+    ],
+)
+def test_greek_letters_that_stand_alone_are_symbols(text: str) -> None:
+    assert not found_in("english", text)
+
+
+def test_greek_words_are_another_script() -> None:
+    assert found_in("english", "Η αγορά του χωριού μας πουλάει φρέσκα λαχανικά.")  # noqa: RUF001
+
+
+@pytest.mark.parametrize("language", ["konkani", "santali"])
+def test_a_language_also_written_in_latin_letters_is_not_told_of_them(
+    language: str,
+) -> None:
+    assert not findings(language, *(element(ENGLISH, order) for order in range(3)))
+
+
 def test_a_document_nearly_all_in_latin_letters_has_one_finding() -> None:
     parts = [element(ENGLISH, order) for order in range(3)]
 
@@ -186,8 +237,8 @@ def test_a_document_nearly_all_in_latin_letters_has_one_finding() -> None:
         rule="latin_only",
         kind=FindingKind.DOUBTFUL,
         page=1,
-        reason="Nearly all of this document came back in Latin letters, though it "
-        "was said to be in Gujarati: compare it with the document.",
+        reason="Nearly all of this document is in Latin letters, though it was said "
+        "to be in Gujarati: it may have been misread, compare it with the document.",
     )
 
 

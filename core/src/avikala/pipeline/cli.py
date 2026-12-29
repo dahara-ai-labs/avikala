@@ -299,8 +299,9 @@ def _add_parse_arguments(parse: argparse.ArgumentParser) -> None:
         type=_language,
         metavar="NAME",
         help="the language of the document, by its English name, own name or ISO "
-        "639 code: a part that comes back in another script is then marked. One "
-        f"of {names_of_languages()}",
+        "639 code: a part of 20 letters or more that is mostly in a script neither "
+        "the language's nor Latin is then marked; a shorter one, or one with as "
+        f"much English in it, is not. One of {names_of_languages()}",
     )
     for setting in SETTINGS:
         parse.add_argument(

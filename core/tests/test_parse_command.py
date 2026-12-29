@@ -1239,7 +1239,7 @@ def test_a_named_language_marks_an_answer_in_another_script(
     result = Result.model_validate_json(ran.out)
     [finding] = result.findings
     assert (finding.check, finding.rule) == ("language_script", "other_script")
-    assert "in another script, probably misread]" in result.markdown
+    assert "in another script, may be misread]" in result.markdown
 
 
 def test_a_language_that_is_not_usable_yet_is_said_so_before_the_document_is_read(

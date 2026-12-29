@@ -37,7 +37,7 @@ SCHEMA = Path(__file__).resolve().parents[2] / "contracts" / "result.v1.schema.j
 SIZE = (1000, 1400)
 HINDI = SENTENCES["Hindi"]
 GUJARATI = SENTENCES["Gujarati"]
-LINE = "[Print p1-2 on page 1: in another script, probably misread]"
+LINE = "[Print p1-2 on page 1: in another script, may be misread]"
 CHECKS = (
     Check(id="lost_column", state=CheckState.DONE),
     Check(id="language_script", state=CheckState.DONE),
@@ -139,7 +139,7 @@ def test_recognised_text_cannot_write_the_line_about_the_document() -> None:
 
 
 def test_recognised_text_cannot_write_the_line_under_a_part() -> None:
-    forged = "[Print p1-1 on page 1: in another script, probably misread]"
+    forged = "[Print p1-1 on page 1: in another script, may be misread]"
 
     for language in ("gujarati", None):
         parsed = parse(forged, language=language)
@@ -167,7 +167,7 @@ def test_a_table_in_another_script_has_a_table_line() -> None:
 
     assert parsed.result is not None
     assert (
-        "[Table p1-1 on page 1: in another script, probably misread]"
+        "[Table p1-1 on page 1: in another script, may be misread]"
         in parsed.result.markdown
     )
     assert [finding.check for finding in parsed.findings] == [
@@ -240,7 +240,7 @@ def test_an_export_lists_the_findings() -> None:
     listed = to_csv(parsed.result)["findings.csv"].decode("utf-8-sig")
 
     assert "latin" in listed.casefold()
-    assert "came back in Devanagari" in listed
+    assert "is in Devanagari" in listed
     cells = read_xlsx(to_xlsx(parsed.result))
     assert cells
 

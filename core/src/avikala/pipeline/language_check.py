@@ -10,12 +10,14 @@ than half of them are in scripts that are neither the language's nor Latin, in
 which names and English are written in any document. A document of a language
 not written in Latin letters is doubtful as a whole where at least
 ``_LATIN_SHARE`` of its ``_LEAST_OF_A_DOCUMENT`` or more letters are Latin.
-Formulas, pictures and failed elements are left out, and only letters count: not
-digits, marks or punctuation (``scripts``).
+Formulas, pictures and failed elements are left out, as are markup and Greek
+letters that stand alone, which are symbols; and only letters count: not digits,
+marks or punctuation (``scripts``).
 
 It can only tell scripts apart. A wrong answer in the right script, a language
-read as another that is written the same way, and fewer letters than the least
-go by it.
+read as another that is written the same way, one part read as Latin letters,
+fewer letters than the least and a part with no more than half of them in another
+script go by it.
 """
 
 import html
@@ -62,7 +64,21 @@ _MATH = re.compile(
     """,
     re.DOTALL | re.VERBOSE,
 )
-_TAG = re.compile(r"<[^<>]*>")
+# What a page read whole, or a table, holds beside its words: tags with their
+# attributes, comments, and the address of a link or a picture. A ``<`` before a
+# space or a digit opens no tag. As above, none takes time that grows with the
+# square of the text's length.
+_MARKUP = re.compile(
+    r"""
+    <!-- (?:(?!<!--|-->).)* -->
+    | </? [A-Za-z][A-Za-z0-9-]* (?: \s (?: "[^"]*" | '[^']*' | [^<>"'] )* )? /?>
+    | (?<=\]) \( [^()\s]* \)
+    """,
+    re.DOTALL | re.VERBOSE,
+)
+# A Greek letter with no letter beside it, as of a coefficient or an angle: a
+# symbol in a text of any language, not a word of Greek.
+_LONE_GREEK = re.compile(r"(?<![^\W\d_])[\u0370-\u03ff\u1f00-\u1fff](?![^\W\d_])")
 
 
 def _letters(element: Element) -> Counter[str]:
@@ -75,10 +91,10 @@ def _letters(element: Element) -> Counter[str]:
         or element.layout_label in FURNITURE_PICTURE_LABELS
     ):
         return Counter()
-    text = element.text or ""
-    if element.text_format is TextFormat.HTML:
-        text = _TAG.sub(" ", text)
-    return letters_by_script(_MATH.sub(" ", html.unescape(text)))
+    # Markup is taken out whatever the format says, as the Markdown of a page
+    # read whole holds HTML too; references are then read as what they show.
+    text = html.unescape(_MARKUP.sub(" ", element.text or ""))
+    return letters_by_script(_LONE_GREEK.sub(" ", _MATH.sub(" ", text)))
 
 
 def _of_part(
@@ -103,8 +119,8 @@ def _of_part(
         kind=FindingKind.DOUBTFUL,
         page=element.page,
         element=element.id,
-        reason=f"This part came back in {script}, though the document was said to "
-        f"be in {language.name}: it was probably misread.",
+        reason=f"This part is in {script}, though the document was said to be in "
+        f"{language.name}: it may have been misread, compare it with the page.",
     )
 
 
@@ -122,8 +138,9 @@ def _of_document(letters: Counter[str], language: Language) -> Finding | None:
         rule=LATIN_ONLY,
         kind=FindingKind.DOUBTFUL,
         page=1,
-        reason="Nearly all of this document came back in Latin letters, though it "
-        f"was said to be in {language.name}: compare it with the document.",
+        reason="Nearly all of this document is in Latin letters, though it was said "
+        f"to be in {language.name}: it may have been misread, compare it with the "
+        "document.",
     )
 
 

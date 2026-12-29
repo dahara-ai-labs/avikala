@@ -105,7 +105,7 @@ A model that performs recognition.
 _Avoid_: VLM, SLM, the model, OCR model
 
 **Named language**:
-The language a person says a **document** is in. What comes back in another script is then marked. It chooses no **recogniser**, and is never guessed from the page.
+The language a person says a **document** is in. A part that comes back mostly in another script is then marked. It chooses no **recogniser**, and is never guessed from the page.
 _Avoid_: document language (which could be a detected one), locale
 
 **Recogniser profile**:

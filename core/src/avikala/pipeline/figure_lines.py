@@ -70,8 +70,8 @@ _COLUMN_STATE = "may have lost a column"
 LANGUAGE_CHECK = "language_script"
 OTHER_SCRIPT = "other_script"
 LATIN_ONLY = "latin_only"
-_SCRIPT_STATE = "in another script, probably misread"
-LATIN_LINE = "[Text of the whole document: in Latin letters, probably misread]"
+_SCRIPT_STATE = "in another script, may be misread"
+LATIN_LINE = "[Text of the whole document: in Latin letters, may be misread]"
 
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}

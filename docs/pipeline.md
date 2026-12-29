@@ -59,7 +59,7 @@ With no `--profile`, the recogniser is PaddleOCR-VL-1.8. **It does not read pict
 
 ### Languages
 
-With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and such a part is marked. No accuracy by language has been published yet, for these or any other.
+With the default recogniser, PaddleOCR-VL-1.8, documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri (Meitei Mayek) are not usable yet. For some of them the answer comes in another script, and somebody who cannot read the language would not notice: [name the language](#naming-the-language-of-a-document), and a part of 20 letters or more that is mostly in another script is marked. A shorter part is not, nor one that holds as much English as of the other script. No accuracy by language has been published yet, for these or any other.
 
 ### Naming the language of a document
 
@@ -69,18 +69,18 @@ avikala parse my.pdf --language gujarati --markdown my.md --output my.json
 
 `--language` takes the English name, the language's own name or its ISO 639 code. A program that uses the library gives it to `Pipeline.parse(data, language="gu")`, and the MCP tool's [local mode](mcp.md) takes it as an argument. The HTTP interface takes none yet.
 
-It changes nothing of the reading: no other recogniser is chosen, and no element, outcome or exit code of the parse changes. [`avikala check`](table-check.md), run on the saved result, lists these doubts with its own and exits with 3 for them. Afterwards, the letters of each part are counted by script, without a model:
+It changes nothing of the reading: no other recogniser is chosen, and no element, outcome or exit code of the parse changes. [`avikala check`](table-check.md), run on the saved result, lists these doubts with its own and exits with 3 for them. Afterwards, the letters of each part are counted by script, without a model, with markup taken out:
 
 | What is found | The bound | How it is said |
 |---|---|---|
-| A part came back in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
-| A document of a language not written in Latin letters came back in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* on page 1, with no element, and a line above everything |
+| A part is in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
+| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* on page 1, with no element, and a line above everything |
 
-The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, probably misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, probably misread]`. These regular expressions find them with the multiline flag, and recognised text cannot write them:
+The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
 
 ```text
-^\[(?:Table|Print) (p[0-9]+-[0-9]+) on page ([0-9]+): in another script, probably misread\]$
-^\[Text of the whole document: in Latin letters, probably misread\]$
+^\[(?:Table|Print) (p[0-9]+-[0-9]+) on page ([0-9]+): in another script, may be misread\]$
+^\[Text of the whole document: in Latin letters, may be misread\]$
 ```
 
 Where the language is one marked \* below, `avikala parse` says before it reads that documents in it are not usable yet, and goes on.
@@ -90,9 +90,11 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **A wrong reading in the right script** is not marked. No finding is no proof that a part was read well.
 - **Languages that share a script** cannot be told apart: Hindi, Marathi, Nepali, Sanskrit and the others written in Devanagari; Bengali and Assamese; the languages written in the Arabic script.
 - **Short parts** of fewer than 20 letters are not judged.
-- **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda. Formulas, pictures, their lettering and failed parts are left out. Headers, footers, page numbers, footnotes and side text are looked at too; the Markdown does not show them, so a finding there has no line.
+- **A part with more English in it** passes: one is marked only where more than half of its letters are in other scripts than the language's and Latin, so a misread table cell beside as much English, or a misread line in an English paragraph, is not.
+- **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked.
+- **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers, page numbers, footnotes and side text are looked at too; the Markdown does not show them, so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
-- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, is marked.
+- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali, Odia or Devanagari letters, is marked.
 - **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
 
 The languages that can be named, with the scripts taken as theirs (Latin letters are taken in every language):
@@ -108,7 +110,7 @@ The languages that can be named, with the scripts taken as theirs (Latin letters
 | Hindi | हिन्दी, हिंदी | `hi`, `hin` | Devanagari |
 | Kannada \* | ಕನ್ನಡ | `kn`, `kan` | Kannada |
 | Kashmiri | کٲشُر, कॉशुर | `ks`, `kas` | Arabic, Devanagari |
-| Konkani | कोंकणी | `kok` | Devanagari, Kannada, Malayalam |
+| Konkani | कोंकणी | `kok` | Devanagari, Kannada, Malayalam, Latin |
 | Maithili | मैथिली | `mai` | Devanagari |
 | Malayalam | മലയാളം | `ml`, `mal` | Malayalam |
 | Manipuri \* | Meitei, Meiteilon, ꯃꯤꯇꯩꯂꯣꯟ, মণিপুরী | `mni` | Meitei Mayek, Bengali |
@@ -117,7 +119,7 @@ The languages that can be named, with the scripts taken as theirs (Latin letters
 | Odia \* | Oriya, ଓଡ଼ିଆ | `or`, `ori`, `ory` | Odia |
 | Punjabi \* | Panjabi, ਪੰਜਾਬੀ, پنجابی | `pa`, `pan` | Gurmukhi, Arabic |
 | Sanskrit | संस्कृतम्, संस्कृत | `sa`, `san` | Devanagari |
-| Santali \* | ᱥᱟᱱᱛᱟᱲᱤ | `sat` | Ol Chiki |
+| Santali \* | ᱥᱟᱱᱛᱟᱲᱤ | `sat` | Ol Chiki, Latin |
 | Sindhi | سنڌي, सिन्धी, सिंधी | `sd`, `snd` | Arabic, Devanagari |
 | Tamil | தமிழ் | `ta`, `tam` | Tamil |
 | Telugu | తెలుగు | `te`, `tel` | Telugu |
