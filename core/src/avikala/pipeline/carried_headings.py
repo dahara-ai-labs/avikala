@@ -76,10 +76,13 @@ _TILTS = tuple(step / 8 for step in range(-8, 9))
 _DARK = 140
 
 # The words of the headings have to be at least this much like those of the
-# first row of the answer, and each cell's at least this much. A first line of
-# the answer's table this much like the first line under the headings is that
-# line again.
-_ROW_ALIKE, _CELL_ALIKE, _SAME_LINE = 0.8, 0.6, 0.9
+# first row of the answer, and each cell's at least this much, but for one that
+# was read badly in a row of this many or more. A cell this much like the heading
+# of another column, and not its own, is that heading; and a first line of the
+# answer's table this much like the first line under the headings is that line
+# again.
+_ROW_ALIKE, _CELL_ALIKE, _SAME_LINE, _SAME_HEADING = 0.8, 0.6, 0.9, 0.9
+_LEAST_FOR_A_BAD_ONE = 3
 
 
 class NotJoined(StrEnum):
@@ -331,15 +334,29 @@ def _alike(one: str, other: str) -> float:
 
 
 def _is_headings(texts: Sequence[str], headings: Headings) -> bool:
+    """Whether ``texts``, the cells of a first row, are ``headings`` read again:
+    none of them another column's, and at most one of them badly."""
     if any(map(_is_figure, texts)):  # A line of the table was taken into it.
         return False
     read = [_words(t) for t in texts]
     if _alike("".join(read), "".join(headings.cells)) < _ROW_ALIKE:
         return False
-    return all(
-        _alike(one, other) >= _CELL_ALIKE if one and other else one == other
-        for one, other in zip(read, headings.cells, strict=True)
-    )
+    badly = 0
+    for one, own in zip(read, headings.cells, strict=True):
+        if not (one and own):
+            if one != own:
+                return False
+            continue
+        like = _alike(one, own)
+        # Changed places would put amounts under the wrong heading. A heading
+        # read as another's word for word is that one however alike they are.
+        if (one != own and one in headings.cells) or (
+            like < _SAME_HEADING
+            and any(_alike(one, other) >= _SAME_HEADING for other in headings.cells)
+        ):
+            return False
+        badly += like < _CELL_ALIKE
+    return badly == 0 or (badly == 1 and len(read) >= _LEAST_FOR_A_BAD_ONE)
 
 
 def without_headings(

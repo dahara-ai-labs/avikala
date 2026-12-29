@@ -867,6 +867,101 @@ def test_a_line_of_the_first_page_set_above_with_the_headings_is_refused() -> No
     assert without_headings(again, TextFormat.HTML, HEADS) is None
 
 
+def _under(headings: Sequence[str], read_as: Sequence[str]) -> str | None:
+    """What is left of an answer whose added row reads ``read_as`` where the
+    headings are ``headings``."""
+    body = [str(number + 1) for number in range(len(headings))]
+    heads = headings_of(html([list(headings), body]), TextFormat.HTML)
+    assert heads is not None
+    later = [str(number + 7_000) for number in range(len(headings))]
+    return without_headings(html([list(read_as), later]), TextFormat.HTML, heads)
+
+
+STATEMENT_HEADS = ("Txn date", "Particulars of payment", "Paid out", "Balance")
+
+
+def test_one_heading_read_badly_is_taken() -> None:
+    read_as = ("Taxation", *STATEMENT_HEADS[1:])
+
+    assert _under(STATEMENT_HEADS, read_as) is not None
+
+
+def test_two_headings_read_badly_are_refused() -> None:
+    read_as = ("Taxation", "Particulars of payment", "Dolphin", "Balance")
+
+    assert _under(STATEMENT_HEADS, read_as) is None
+
+
+def test_of_two_headings_neither_may_be_read_badly() -> None:
+    heads = ("Txn date", "Particulars of the payment made")
+
+    assert _under(heads, ("Taxation", heads[1])) is None
+
+
+@pytest.mark.parametrize(
+    ("headings", "read_as"),
+    [
+        (STATEMENT_HEADS, ("Txn date", "", "Paid out", "Balance")),
+        (("Txn date", "Particulars of payment", "Paid out", ""), STATEMENT_HEADS),
+    ],
+    ids=["gone", "added"],
+)
+def test_a_heading_empty_on_one_side_alone_is_refused(
+    headings: tuple[str, ...], read_as: tuple[str, ...]
+) -> None:
+    assert _under(headings, read_as) is None
+
+
+_DATE, _WHAT = "Date of transaction", "Particulars of payment"
+
+
+@pytest.mark.parametrize(
+    ("headings", "changed"),
+    [
+        (
+            (_DATE, _WHAT, "Paid out", "Paid in"),
+            (_DATE, _WHAT, "Paid in", "Paid out"),
+        ),
+        (
+            (_DATE, "Paid out", _WHAT, "Paid in"),
+            (_DATE, "Paid in", _WHAT, "Paid out"),
+        ),
+        (
+            (_DATE, _WHAT, "Debit (Rs.)", "Credit (Rs.)"),
+            (_DATE, _WHAT, "Credit (Rs.)", "Debit (Rs.)"),
+        ),
+        (
+            (_DATE, _WHAT, "Amount paid in 2025", "Amount paid in 2026"),
+            (_DATE, _WHAT, "Amount paid in 2026", "Amount paid in 2025"),
+        ),
+        (
+            ("लेनदेन की तारीख", "भुगतान का पूरा विवरण", "जमा", "नामे"),
+            ("लेनदेन की तारीख", "भुगतान का पूरा विवरण", "नामे", "जमा"),
+        ),
+    ],
+    ids=["beside", "apart", "in rupees", "a year apart", "hindi"],
+)
+def test_headings_in_changed_places_are_refused(
+    headings: tuple[str, ...], changed: tuple[str, ...]
+) -> None:
+    assert _under(headings, headings) is not None
+    assert _under(headings, changed) is None
+
+
+@pytest.mark.parametrize(
+    "heads",
+    [
+        ("Date", "Amount", "Date", "Amount"),
+        ("Date", "Debit (Rs.)", "Credit (Rs.)", "Balance (Rs.)"),
+    ],
+    ids=["equal", "alike"],
+)
+def test_headings_that_are_alike_do_not_refuse_each_other(
+    heads: tuple[str, ...],
+) -> None:
+    assert _under(heads, heads) is not None
+
+
 def _heads(*cells: str) -> Headings | None:
     table = html([list(cells), [str(n) for n in range(len(cells))]])
     return headings_of(table, TextFormat.HTML)
@@ -937,13 +1032,13 @@ def test_a_row_of_headings_read_a_little_wrong_is_still_theirs() -> None:
 @pytest.mark.parametrize(
     "answer",
     [
-        ANSWER.replace("<th>Date</th>", "<th>1 Sep</th>"),
+        ANSWER.replace("<th>Date</th>", "<th>01-09-2026</th>"),
         ANSWER.replace("<th>Out</th>", "<th></th>"),
-        ANSWER.replace("<th>In</th>", "<th>Balance</th>"),
+        ANSWER.replace("<th>In</th>", "<th>Out</th>"),
         "<table><tr><td>Date</td><td>Particulars</td><td>Out</td></tr></table>",
         ANSWER.replace("<table>", "<table><caption>Out and in</caption>"),
     ],
-    ids=["a figure", "a heading gone", "another heading", "fewer", "a caption"],
+    ids=["a figure", "a heading gone", "another's heading", "fewer", "a caption"],
 )
 def test_an_answer_that_is_not_the_table_under_its_headings(answer: str) -> None:
     assert without_headings(answer, TextFormat.HTML, HEADS) is None
