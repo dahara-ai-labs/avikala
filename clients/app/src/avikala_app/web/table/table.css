@@ -7,6 +7,9 @@
   --along: to right;
   max-width: 100%;
   overflow-x: auto;
+  /* So that what is positioned within it, the words for a screen reader above all,
+     is held by the frame and widens nothing around it. */
+  position: relative;
   border-block: 2px solid var(--ink);
 
   &:focus-visible {

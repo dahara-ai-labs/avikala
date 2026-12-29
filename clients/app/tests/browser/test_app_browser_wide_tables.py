@@ -2,6 +2,7 @@
 at a time: the last column can be reached, and where there is more to a side it is
 seen there."""
 
+import json
 from collections.abc import Generator
 from pathlib import Path
 
@@ -161,4 +162,73 @@ def test_on_a_phone_a_table_drawn_behind_the_page_is_looked_at_when_shown(
 
         frame = page.locator(".texts [data-page='15'] .frame").first
         expect(frame).to_have_attribute("data-more", "end")
+    assert tab.errors == []
+
+
+def _far(columns: int, how: str) -> str:
+    """A wide table whose last figure has words that are only for a screen
+    reader: raised, or struck."""
+    last = {
+        "raised": "7<sup>2</sup>",
+        "struck": "<s>850.00</s> 900.00",
+        "marked": "7.00",
+    }[how]
+    cells = "".join(f"<th>{name}</th>" for name in _NAMES[:columns])
+    row = "".join(f"<td>{1000 + at:,}.00</td>" for at in range(1, columns - 1))
+    body = f"<tr><td>Fittings</td>{row}<td>{last}</td></tr>" * 3
+    return f"<table><tr>{cells}</tr>{body}</table>"
+
+
+# Every box that scrolls, but a table's own frame: none holds more than it is
+# wide, and so none can be drawn sideways into nothing.
+_SIDEWAYS = """() => [...document.querySelectorAll('.app *')]
+  .filter((node) => {
+    const style = getComputedStyle(node);
+    return !node.matches('.frame') && node.clientWidth > 1 &&
+      /auto|scroll/.test(style.overflowX) && node.scrollWidth > node.clientWidth;
+  })
+  .map((node) => `${node.className}: ${node.scrollWidth - node.clientWidth}`)"""
+
+
+@pytest.mark.parametrize("how", ["raised", "struck", "marked"])
+@pytest.mark.parametrize("width", [390, 1200])
+@pytest.mark.parametrize("columns", _COLUMNS)
+def test_hidden_words_in_a_far_column_widen_nothing_around_the_table(
+    open_tab: Open, tmp_path: Path, columns: int, width: int, how: str
+) -> None:
+    table = element(
+        1, type="table", id="t1", text=_far(columns, how), text_format="html"
+    )
+    document, result = files(tmp_path, plain_pages(1), [table])
+    if how == "marked":
+        made = json.loads(result.read_bytes())
+        made |= {
+            "schema_version": "1.1.0",
+            "findings": [
+                {
+                    "check": "made_up",
+                    "rule": "r",
+                    "kind": "doubtful",
+                    "page": 1,
+                    "element": "t1",
+                    "rows": [3],
+                    "columns": [columns],
+                    "reason": "The last column.",
+                }
+            ],
+            "checks": [{"id": "made_up", "state": "done"}],
+        }
+        result.write_text(json.dumps(made))
+    tab = open_tab(width=width, height=844)
+    with running(opened=(document, result)) as app:
+        page = open_document(tab, app, "opened")
+        expect(page.locator(".texts table.grid")).to_be_visible()
+        assert page.evaluate(_SIDEWAYS) == []
+        if how == "marked":
+            page.keyboard.press("j")
+            expect(page.locator(".dock .reason")).to_have_text("The last column.")
+            assert page.evaluate(_SIDEWAYS) == []
+        page.get_by_role("link", name="One at a time").first.click()
+        expect(page.locator(".stage")).to_be_visible()
+        assert page.evaluate(_SIDEWAYS) == []
     assert tab.errors == []
