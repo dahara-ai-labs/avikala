@@ -62,30 +62,32 @@ export const FROM_BEFORE = "Worked out before your change, and not again since."
 export const REST_AS_READ =
   "You changed part of what it names, and said the rest is right as read.";
 
-// Of a finding that the check of tables no longer finds on the corrected
-// figures, by its kind: its word, and what is said of it.
-const HOLDS = {
-  does_not_add_up: [
-    "Adds up now",
-    "Checked again: with your change, the figures add up.",
-  ],
-  doubtful: [
+/** Said of a mark that stays as it was although its table was checked again. */
+export const UNSETTLED = "Checked again: your change does not settle this.";
+
+// Of a finding that the check of tables said of the corrected figures that it
+// holds, or is gone: its word, and what is said of it.
+const AGAIN = {
+  holds: ["Adds up now", "Checked again: with your change, the figures add up."],
+  gone: [
     "No longer found",
     "Checked again: with your change, this is no longer found.",
   ],
 };
 
-/** @param {Finding} finding */
-const held = (finding) =>
-  finding.kind === "does_not_add_up" ? HOLDS.does_not_add_up : HOLDS.doubtful;
+/** @param {string | undefined} state */
+const held = (state) =>
+  state === "holds" || state === "gone" ? AGAIN[state] : undefined;
 
 /**
  * What is said of a finding since its part was changed, or nothing.
  *
- * @param {Finding & { state?: string, again?: boolean }} finding
+ * @param {Finding & { state?: string, again?: boolean, unsettled?: boolean }} finding
  */
 export function sinceWords(finding) {
-  if (finding.state === "holds") return held(finding)[1];
+  const again = held(finding.state);
+  if (again) return again[1];
+  if (finding.unsettled && finding.state !== "looked_at") return UNSETTLED;
   if (finding.state === "changed") return NOT_CHECKED;
   return finding.again && finding.state !== "looked_at"
     ? "Checked again since you changed the figures."
@@ -100,14 +102,15 @@ export function sinceWords(finding) {
  * @returns {ShownKind}
  */
 export function kindOf(finding) {
-  if (finding.state === "changed" || finding.state === "holds") return "corrected";
+  if (finding.state === "changed" || held(finding.state)) return "corrected";
   if (finding.state === "looked_at") return "settled";
   return Object.hasOwn(WORDS, finding.kind) ? finding.kind : "could_not_be_judged";
 }
 
 /** The word for it. @param {Finding & { state?: string }} finding */
 export const wordOf = (finding) => {
-  if (finding.state === "holds") return held(finding)[0];
+  const again = held(finding.state);
+  if (again) return again[0];
   return finding.state === "looked_at" && finding.kind === "failed"
     ? "Left unread"
     : WORDS[kindOf(finding)];

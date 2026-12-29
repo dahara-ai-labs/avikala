@@ -22,6 +22,7 @@ export const DONE = {
   fails:
     "The change is kept. Checked again: something in its table still needs a look.",
   checked: "The change is kept. Its table's shape and totals were checked again.",
+  unjudged: "The change is kept. Checked again: a total here could not be judged.",
   saving: "Saving the change…",
   unsaved: "The change is not saved yet.",
 };

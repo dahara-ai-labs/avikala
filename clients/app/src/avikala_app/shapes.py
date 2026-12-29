@@ -610,8 +610,17 @@ class CheckedFinding(Shape):
     """The kind of the one it replaces."""
     table: CheckedTable | None = None
     """The table that it, or the one it replaces, is of."""
+    outcome: Literal[
+        "holds", "gone", "found", "not_judged", "not_checked", "kept", "new"
+    ]
+    """What became of it: ``holds``, the same total was judged and holds; ``gone``,
+    a doubt is gone, or what could not be judged now is; ``found``, it is found
+    still; ``not_judged`` and ``not_checked``, its total could not be judged or is
+    no longer checked; ``kept``, nothing shows that it is settled, so it stays
+    open and ``finding`` is it as it was; ``new``, newly found. Only ``holds`` and
+    ``gone`` say that a finding no longer stands."""
     finding: Finding | None = None
-    """Absent where it is no longer found."""
+    """Absent where it holds or is gone."""
 
 
 class Checked(Shape):

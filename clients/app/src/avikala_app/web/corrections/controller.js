@@ -185,9 +185,8 @@ export function correcting({ send, key, id, host }) {
     const of = found.findings.filter((one) => here(one.table));
     if (of.some((one) => one.finding && one.finding.kind !== "could_not_be_judged"))
       return "fails";
-    return of.some((one) => one.was === "does_not_add_up" && !one.finding)
-      ? "holds"
-      : "checked";
+    if (of.some((one) => one.finding && one.outcome !== "kept")) return "unjudged";
+    return of.some((one) => one.outcome === "holds") ? "holds" : "checked";
   }
 
   /** How far the change just made has got. @returns {keyof typeof DONE} */

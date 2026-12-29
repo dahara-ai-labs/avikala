@@ -91,13 +91,24 @@ export function dealt(findings, entries, tableAt, again, page) {
   const told = [];
   for (const finding of findings) {
     const anew = replaced.get(finding.id);
-    if (anew) {
+    const { outcome, finding: now } = anew ?? {};
+    // Only the outcome says that a sum holds, or that a fault is gone.
+    if (outcome === "holds" || outcome === "gone") {
       any = true;
-      const now = anew.finding;
-      if (now) told.push({ ...now, ...answeredAs(now), again: true });
       // Of what could not be judged nothing was claimed: it is just gone.
-      else if (finding.kind !== "could_not_be_judged")
-        told.push({ ...finding, state: "holds" });
+      if (finding.kind !== "could_not_be_judged")
+        told.push({ ...finding, state: outcome });
+      continue;
+    }
+    // Open, whatever was changed: nothing shows that it is settled.
+    if (outcome === "kept") {
+      any = true;
+      told.push({ ...finding, ...answeredAs(finding), unsettled: true });
+      continue;
+    }
+    if (now) {
+      any = true;
+      told.push({ ...now, ...answeredAs(now), again: true });
       continue;
     }
     const state = stateOf(finding, entries, tableAt);
@@ -131,8 +142,9 @@ export function dealt(findings, entries, tableAt, again, page) {
 export const changedAny = (entries) => entries.some((entry) => !("finding" in entry));
 
 /**
- * @typedef {Finding & { state?: "changed" | "looked_at" | "open" | "holds",
- *   rest?: boolean, since?: boolean, again?: boolean, added?: boolean }} Told
+ * @typedef {Finding & { state?: "changed" | "looked_at" | "open" | "holds" | "gone",
+ *   rest?: boolean, since?: boolean, unsettled?: boolean, again?: boolean,
+ *   added?: boolean }} Told
  */
 
 /**
@@ -154,9 +166,10 @@ export function openCounts(counts, told, again) {
   ) => {
     if (Object.hasOwn(open, kind)) open[kind] = Math.max(0, open[kind] + by);
   };
-  for (const { replaces, was, finding } of again?.findings ?? []) {
+  for (const { replaces, was, finding, outcome } of again?.findings ?? []) {
+    if (outcome === "kept") continue;
     if (!replaces && finding) add(finding.kind, 1);
-    else if (was && !finding) {
+    else if (was && (outcome === "holds" || outcome === "gone")) {
       add(was, -1);
       if (was !== "could_not_be_judged") done.changed += 1;
     } else if (was && finding && was !== finding.kind) {
@@ -166,7 +179,9 @@ export function openCounts(counts, told, again) {
     }
   }
   for (const { kind, state } of told) {
-    if (!state || state === "holds" || kind === "could_not_be_judged") continue;
+    // What holds or is gone was counted from the outcome above.
+    if (!state || state === "holds" || state === "gone") continue;
+    if (kind === "could_not_be_judged") continue;
     add(kind, -1);
     done[state === "changed" ? "changed" : "left"] += 1;
   }

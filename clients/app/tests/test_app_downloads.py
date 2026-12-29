@@ -747,14 +747,18 @@ def test_a_sum_put_right_marks_nothing_in_the_workbook_and_the_csv_files(
         status, said = put(app, corrected(app, fix))
         written = download(app, "opened", "xlsx").body
         zipped = download(app, "opened", "csv").body
+        markdown = download(app, "opened", "markdown").body.decode()
         screen = [line["text"] for line in offered(app, "opened")["changed"]]
 
     assert status == 200, said
     sheets = read_xlsx(written)
-    settled = [line for line in screen if line.startswith("Findings: ")]
-    assert settled == ["Findings: 3 open, 1 settled."]
+    # The count of open and settled is for the files: the screen says each thing
+    # in the lines above, in its own units.
+    settled = "Findings: 3 open, 1 settled."
+    assert not [line for line in screen if line.startswith("Findings: ")]
+    assert f"> {settled}\n" in markdown
     top = [str(row[0]) for row in sheets["Tables"].rows() if row and row[0]]
-    assert settled[0] in top
+    assert top.count(settled) == 1
     assert "3 findings to look at:" in top
     first = sheets["Table 1"]
     assert not any("Does not add up" in note for note in first.comments.values())
@@ -771,6 +775,8 @@ def test_a_sum_put_right_marks_nothing_in_the_workbook_and_the_csv_files(
         tables = list(
             csv.reader(held.read("tables.csv").decode("utf-8-sig").splitlines())
         )
+    with zipfile.ZipFile(io.BytesIO(zipped)) as held:
+        assert settled in held.read("notes.csv").decode("utf-8-sig")
     column = tables[0].index("Findings")
     assert tables[1][column] == "none open, 1 settled"
 

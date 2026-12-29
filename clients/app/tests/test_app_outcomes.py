@@ -99,6 +99,11 @@ def _made(chance: random.Random) -> _Made:
         else:
             made.added.append(chance.choice((_figure(chance), "", "five or so")))
     made.answered = chance.random() < 0.2
+    if chance.random() < 0.4:
+        # The stated total put right for what stands above it.
+        figures = [*made.now, *made.added]
+        if all(one.endswith(".00") for one in figures):
+            made.total_now = f"{sum(map(Decimal, figures)):.2f}"
     return made
 
 
@@ -177,9 +182,12 @@ class _Case:
     taken: files.Taken
     expected: Counter[str]
     screen: dict[str, Any]
+    put_right: set[str]
+    """The tables of which the sum did not add up and now holds."""
 
 
-def _case(seed: int, folder: Path) -> _Case:
+def _case(seed: int, folder: Path, *, foreign: bool) -> _Case:
+    """``foreign`` gives each finding an ID that the check would not."""
     chance = random.Random(seed)  # noqa: S311 - made cases, not a secret
     tables = {f"p1-{n}": _made(chance) for n in range(1, chance.randint(1, 3) + 1)}
     elements = [
@@ -201,6 +209,11 @@ def _case(seed: int, folder: Path) -> _Case:
         assert read is not None
         found = of_table(Grid(1, name, 1, read), read, changed=False)
         findings += identified([("tables", one) for one in found])
+    if foreign:
+        findings = [
+            one.model_copy(update={"id": f"p1-f{number}"})
+            for number, one in enumerate(findings, 1)
+        ]
     entries = [one for name, made in tables.items() for one in _entries(name, made)]
     entries += (
         {"finding": finding.id, "looked_at": True, "at": _AT}
@@ -209,7 +222,7 @@ def _case(seed: int, folder: Path) -> _Case:
         and tables[finding.element].answered
         and finding.kind == _WRONG
     )
-    path = folder / f"{seed}.json"
+    path = folder / f"{seed}-{foreign}.json"
     path.write_bytes(content)
     asked = files.Asked.model_validate(
         {
@@ -246,7 +259,14 @@ def _case(seed: int, folder: Path) -> _Case:
         "checked": files.checked_again(taken),
     }
     expected = Counter(filter(None, map(_expected, tables.values())))
-    return _Case(taken, expected, screen)
+    put_right = {
+        name
+        for name, made in tables.items()
+        if made.changed
+        and _outcome(made) == "wrong"
+        and _outcome(made, changed=True) == "holds"
+    }
+    return _Case(taken, expected, screen, put_right)
 
 
 def _open_rows(rows: list[dict[str, str]]) -> Counter[str]:
@@ -296,10 +316,12 @@ def _in_markdown(taken: files.Taken) -> Counter[str]:
     )
 
 
-@pytest.fixture(scope="module")
-def cases(tmp_path_factory: pytest.TempPathFactory) -> list[_Case]:
+@pytest.fixture(scope="module", params=[False, True], ids=["own ids", "foreign ids"])
+def cases(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> list[_Case]:
     folder = tmp_path_factory.mktemp("outcomes")
-    return [_case(seed, folder) for seed in range(_SEEDS)]
+    return [_case(seed, folder, foreign=request.param) for seed in range(_SEEDS)]
 
 
 def test_the_cases_reach_every_outcome(cases: list[_Case]) -> None:
@@ -308,6 +330,21 @@ def test_the_cases_reach_every_outcome(cases: list[_Case]) -> None:
         reached += case.expected
         reached["none"] += not case.expected
     assert min(reached[one] for one in (_WRONG, _UNJUDGED, "none")) > 20, reached
+
+
+def test_the_interface_says_that_a_sum_holds_only_where_it_does(
+    cases: list[_Case],
+) -> None:
+    said_of = 0
+    for seed, case in enumerate(cases):
+        said = {
+            one["table"]["element"]
+            for one in case.screen["checked"]["findings"]
+            if one["outcome"] == "holds"
+        }
+        assert said == case.put_right, (seed, case.screen["entries"])
+        said_of += len(said)
+    assert said_of > 15
 
 
 def test_the_files_leave_open_what_the_figures_leave_open(cases: list[_Case]) -> None:

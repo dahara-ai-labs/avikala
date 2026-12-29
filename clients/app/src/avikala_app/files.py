@@ -499,7 +499,8 @@ def _unchecked(taken: Taken, *, as_read: bool) -> list[Line]:
 _ANSWERED = {
     "looked_at": "Left as read by you",
     "changed": "Changed by you",
-    "holds": "No longer found with your change",
+    "holds": "Adds up with your change",
+    "gone": "No longer found with your change",
 }
 # So many answers are written out one by one in the Markdown, and the rest
 # counted.
@@ -515,16 +516,14 @@ def _answered(taken: Taken, *, as_read: bool) -> list[Line]:
     """How many marked places the person dealt with, so that none goes unsaid."""
     done = _answers(taken, as_read=as_read)
     made: list[Line] = []
-    for state, one_word, more, said in (
-        ("looked_at", "marked place", "marked places", "you left as read"),
-        ("changed", "marked place", "marked places", "you changed"),
-        ("holds", "mark", "marks", "no longer found with your change"),
+    for states, one_word, more, said in (
+        (("looked_at",), "marked place", "marked places", " that you left as read"),
+        (("changed",), "marked place", "marked places", " that you changed"),
+        (("holds", "gone"), "mark", "marks", ": no longer found with your change"),
     ):
-        if found := [each.finding for each in done if each.state == state]:
+        if found := [each.finding for each in done if each.state in states]:
             what = _count(len(found), one_word, more)
-            where = _on(found)
-            verb = ": " if state == "holds" else " that "
-            made.append(Line(kind="corrected", text=f"{what}{verb}{said}, on {where}."))
+            made.append(Line(kind="corrected", text=f"{what}{said}, on {_on(found)}."))
     return made
 
 
@@ -566,7 +565,6 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
     made += _not_read(taken, as_read=as_read)
     made += _marked(taken, as_read=as_read)
     made += _answered(taken, as_read=as_read)
-    made += _settled(taken, as_read=as_read)
     made += _unchecked(taken, as_read=as_read)
     if not as_read and taken.applied.not_applied:
         count = len(taken.applied.not_applied)
@@ -593,10 +591,13 @@ def offer(taken: Taken) -> Offer:
     )
 
 
-def _notes(taken: Taken, *, as_read: bool) -> list[str]:
+def _notes(taken: Taken, *, as_read: bool, counted: bool = True) -> list[str]:
+    """What a file says at its top. ``counted`` adds how many findings are open and
+    settled, which the writers of the table files say for themselves."""
     said = [
         f"From {taken.asked.name}, read by Avikala.",
         *(line.text for line in lines(taken, as_read=as_read)),
+        *([one.text for one in _settled(taken, as_read=as_read)] if counted else []),
     ]
     return [_shown(one) for one in said]
 
@@ -1078,12 +1079,12 @@ _STATUS = {
 
 def _status(one: corrected.Standing) -> str:
     """Where a finding stands, as its row in a table says it."""
-    if one.state != "holds":
-        said = _STATUS[one.state]
-    elif one.finding.kind == "does_not_add_up":
+    if one.state == "holds":
         said = "Adds up with your change"
-    else:
+    elif one.state == "gone":
         said = "No longer found with your change"
+    else:
+        said = _STATUS[one.state]
     if one.new:
         return "; ".join(filter(None, ("Found after your changes", said)))
     return said
@@ -1170,13 +1171,12 @@ def _tables_of(taken: Taken, *, as_read: bool) -> dict[str, Any]:
     # As read, nothing a person typed is in any sheet or file.
     changes = [] if as_read else _sheet_changes(taken, sheets)
     # The export says how many are settled itself.
-    settled = {line.text for line in _settled(taken, as_read=as_read)}
     return {
         "source": sheets,
         "findings": _sheet_findings(taken, sheets, as_read=as_read),
         "corrections": changes or None,
         "apply_corrections": not as_read,
-        "notes": [one for one in _notes(taken, as_read=as_read) if one not in settled],
+        "notes": _notes(taken, as_read=as_read, counted=False),
         "extra_sheets": [_checks_sheet(taken)],
     }
 
@@ -1251,6 +1251,7 @@ def checked_again(taken: Taken) -> dict[str, object]:
             replaces=one.replaces,
             was=was.kind if was else None,
             table=table,
+            outcome=one.outcome,
             finding=one.finding,
         )
 

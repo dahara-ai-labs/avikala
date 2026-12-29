@@ -10,10 +10,11 @@ from typing import Any
 import pytest
 
 from avikala.pipeline.table_check import Answer, check_table
-from avikala.pipeline.table_grid import read_table
+from avikala.pipeline.table_grid import Table, read_table
 from avikala.result import Element, ElementStatus, ElementType, Result, TextFormat
+from avikala_app import corrected
 from avikala_app import findings as checking
-from avikala_app.content import by_page, page_of
+from avikala_app.content import by_page, drawn, page_of
 from avikala_app.corrected import Again, Checked, check_again, stands, table_of
 from avikala_app.findings import checks
 from avikala_app.shapes import (
@@ -101,7 +102,7 @@ def test_putting_right_the_wrong_figure_of_the_delivery_note_clears_its_mark() -
     checked = note.check([fix])
 
     assert checked.tables == [("p1-4", 1)]
-    assert checked.findings == [Again(replaces=note.findings[0].id)]
+    assert checked.findings == [Again("holds", replaces=note.findings[0].id)]
     assert note.stands([fix]) == [("tables", "holds"), ("reading", "open")]
 
 
@@ -176,9 +177,11 @@ def test_the_made_up_financial_findings_stay_as_a_person_left_them() -> None:
     entries: list[Any] = [fix, row, looked(failed.id)]
 
     # Its balance is marked by a check that does not run again: the tables are not
-    # said to have been checked.
+    # said to have been checked. The other mark of that table is not one the check
+    # itself gives, so nothing is concluded of it.
     assert statement.check(entries).tables == []
-    assert statement.check(entries).findings == []
+    [kept] = statement.check(entries).findings
+    assert (kept.outcome, kept.replaces) == ("kept", "p2-f2")
     assert statement.stands(entries) == [
         ("statement", "changed"),
         ("statement", "changed"),
@@ -416,3 +419,244 @@ def test_no_table_of_a_page_read_whole_is_checked_again() -> None:
     cell = change("p1-1", "10.00", "11.00", row=2, column=2)
 
     assert check_again(elements, [cell], []) == Checked([], [])
+
+
+# A finding's ID need not be the one the check would give: a sample's are written
+# by hand, and a reading kept by another version may name a rule otherwise.
+_FOREIGN = "p1-f1"
+
+
+def _outcome_of(
+    entries: list[Any], finding: Finding, html: str = _THREE
+) -> tuple[str, str, str]:
+    """What the interface says became of ``finding``, its state, and its kind."""
+    elements, _ = _one_table(html)
+    checked = check_again(elements, entries, [finding])
+    [said] = [one for one in checked.findings if one.replaces == finding.id]
+    [standing] = [
+        one
+        for one in stands([finding], entries, checked, table_of(()))
+        if one.finding.id == finding.id
+    ]
+    return said.outcome, standing.state, standing.finding.kind
+
+
+@pytest.mark.parametrize(
+    ("row", "column", "was", "now", "expected"),
+    [
+        (4, 2, "35.00", "30.00", ("holds", "holds", "does_not_add_up")),
+        (4, 2, "35.00", "36.00", ("found", "open", "does_not_add_up")),
+        # What is in words is not taken for a total.
+        (4, 2, "35.00", "forty", ("not_checked", "open", "could_not_be_judged")),
+        (2, 2, "10.00", "forty", ("not_judged", "open", "could_not_be_judged")),
+        (2, 2, "10.00", "", ("not_judged", "open", "could_not_be_judged")),
+        (4, 1, "Total", "Items", ("not_checked", "open", "could_not_be_judged")),
+    ],
+    ids=[
+        "put right",
+        "another figure",
+        "total as words",
+        "addend as words",
+        "addend cleared",
+        "label",
+    ],
+)
+def test_a_sum_under_a_foreign_id_holds_only_where_it_was_judged_to(
+    row: int, column: int, was: str, now: str, expected: tuple[str, str, str]
+) -> None:
+    _, [own] = _one_table(_THREE)
+    finding = own.model_copy(update={"id": _FOREIGN})
+
+    assert _outcome_of([change("p1-1", was, now, row, column)], finding) == expected
+
+
+@pytest.mark.parametrize(
+    "elsewhere", [{"rows": [3]}, {"columns": [1]}], ids=["row", "column"]
+)
+def test_what_the_check_does_not_give_is_never_said_to_hold(
+    elsewhere: dict[str, list[int]],
+) -> None:
+    _, [own] = _one_table(_THREE)
+    finding = own.model_copy(update={"id": _FOREIGN, **elsewhere})
+
+    said = _outcome_of([change("p1-1", "35.00", "30.00", 4, 2)], finding)
+
+    # It stands as it was.
+    assert said == ("kept", "open", "does_not_add_up")
+
+
+def test_a_table_that_cannot_be_checked_leaves_its_findings_as_they_were(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    elements, [finding] = _one_table(_THREE)
+    fix = change("p1-1", "10.00", "11.00", 2, 2)
+
+    def broken(table: Table) -> object:
+        raise RuntimeError("a check that failed")
+
+    monkeypatch.setattr(corrected, "check_table", broken)
+    checked = check_again(elements, [fix], [finding])
+
+    assert checked.tables == []
+    assert [(one.outcome, one.finding) for one in checked.findings] == [
+        ("kept", finding)
+    ]
+    [standing] = stands([finding], [fix], checked, table_of(()))
+    assert standing.state == "open"
+
+
+def test_no_mark_of_a_sample_is_said_to_be_gone_after_an_unrelated_change() -> None:
+    # A sample's marks are written by hand: each is the check's own, or stands as
+    # it is. Its sums are the check's own.
+    seen: list[str] = []
+    for folder in sorted(SAMPLES.iterdir()):
+        held = sample(folder.name)
+        for finding in held.findings:
+            if finding.check != "tables" or finding.kind == "could_not_be_judged":
+                continue
+            [element] = [e for e in flat(held) if e.id == finding.element]
+            [table] = [table for _, table in drawn(element) if table is not None]
+            first = change(element.id, table.cells[0].text, "x", 1, 1)
+            said = {one.replaces: one.outcome for one in held.check([first]).findings}
+            seen.append(said[finding.id])
+            if finding.kind == "does_not_add_up":
+                assert said[finding.id] == "found", (folder.name, finding.id)
+    assert set(seen) <= {"found", "kept"}, seen
+    assert "found" in seen
+
+
+# --- A finding goes only on positive evidence ---
+
+_TWO = _html(
+    [
+        ["Item", "Debit", "Credit"],
+        ["a", "10.00", "1.00"],
+        ["b", "20.00 30.00", "2.00 3.00"],
+        ["c", "5.00", "1.00"],
+        ["Total", "65.00", "7.00"],
+    ]
+)
+
+
+def _after(entries: list[Any], html: str, kind: str = "doubtful") -> tuple[str, str]:
+    """What the interface says became of the one finding of ``kind``, and its
+    state."""
+    elements, found = _one_table(html)
+    [finding] = [one for one in found if one.kind == kind]
+    said, state, _ = _outcome_of_found(entries, elements, found, finding)
+    return said, state
+
+
+def _outcome_of_found(
+    entries: list[Any],
+    elements: list[Element],
+    found: list[Finding],
+    finding: Finding,
+) -> tuple[str, str, str]:
+    checked = check_again(elements, entries, found)
+    said = [one for one in checked.findings if one.replaces == finding.id]
+    standing = [
+        one
+        for one in stands(found, entries, checked, table_of(()))
+        if one.finding.id == finding.id
+    ]
+    outcome = said[0].outcome if said else ""
+    if not standing:  # Nothing is claimed of it any more.
+        return outcome, "gone", finding.kind
+    [one] = standing
+    return outcome, one.state, one.finding.kind
+
+
+def _cells(*changes: tuple[int, int, str]) -> list[Any]:
+    rows = [
+        ["Item", "Debit", "Credit"],
+        ["a", "10.00", "1.00"],
+        ["b", "20.00 30.00", "2.00 3.00"],
+        ["c", "5.00", "1.00"],
+        ["Total", "65.00", "7.00"],
+    ]
+    return [
+        change("p1-1", rows[row - 1][column - 1], now, row, column)
+        for row, column, now in changes
+    ]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        _cells((5, 2, "see note"), (5, 3, "see note")),
+        _cells((5, 1, "End")),
+        _cells((2, 2, "10.00 11.00"), (2, 3, "1.00 2.00")),
+        # One of the two cells put right, and the row still holds two numbers.
+        _cells((3, 2, "20.00")),
+        # Both named cells changed, and each still two numbers.
+        _cells((3, 2, "21.00 30.00"), (3, 3, "2.00 4.00")),
+        [added("p1-1", 5, ["d", "1.00", "1.00"])],
+    ],
+    ids=[
+        "totals to words",
+        "label",
+        "another row doubled",
+        "one of two cells",
+        "still two numbers",
+        "a row added",
+    ],
+)
+def test_a_doubt_stays_where_nothing_shows_that_it_is_settled(
+    entries: list[Any],
+) -> None:
+    said, state = _after(entries, _TWO)
+
+    assert said in ("kept", "found")
+    assert state == "open"
+
+
+def test_a_doubt_goes_where_its_own_place_was_put_right() -> None:
+    fix = _cells((3, 2, "20.00"), (3, 3, "2.00"))
+
+    assert _after(fix, _TWO) == ("gone", "gone")
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [change("p1-1", "2.00", "3.00", 4, 3)],
+        [change("p1-1", "2", "words", 3, 2)],
+        [added("p1-1", 5, ["d", "4.00", "4.00"])],
+    ],
+    ids=["a cell of another row", "the row's values to words", "a row added"],
+)
+def test_a_fault_of_a_row_s_width_never_goes_by_a_change(entries: list[Any]) -> None:
+    html = (
+        "<table><tr><th>Item</th><th>Qty</th><th>Amount</th></tr>"
+        "<tr><td>a</td><td>1</td><td>1.00</td></tr>"
+        "<tr><td>b</td><td>2</td></tr>"
+        "<tr><td>c</td><td>3</td><td>2.00</td></tr></table>"
+    )
+
+    said, state = _after(entries, html)
+
+    assert said in ("", "kept", "found")
+    assert state == "open"
+
+
+def test_a_table_that_looked_cut_off_no_longer_does_with_the_rows_added() -> None:
+    html = (
+        "<table><tr><th>Item</th><th>Amount</th></tr>"
+        "<tr><td>a</td><td>1.00</td></tr><tr><td>b</td><td>2.00</td></tr>"
+        "<tr><td>Total</td></tr></table>"
+    )
+    below = added("p1-1", 5, ["", "3.00"])
+    above = added("p1-1", 4, ["c", "3.00"])
+
+    assert _after([below], html) == ("gone", "gone")
+    assert _after([above], html)[1] == "open"
+
+
+def test_what_could_not_be_judged_stays_until_it_is_judged() -> None:
+    html = _html([["Item", "Amount"], ["a", "10.00"], ["b", "n/a"], ["Total", "30.00"]])
+    label = change("p1-1", "Total", "Items", 4, 1)
+    fix = change("p1-1", "n/a", "20.00", 3, 2)
+
+    assert _after([label], html, "could_not_be_judged")[1] == "open"
+    assert _after([fix], html, "could_not_be_judged") == ("gone", "gone")

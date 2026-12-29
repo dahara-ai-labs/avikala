@@ -167,9 +167,17 @@ const figure = {
   at: AT,
 };
 const table = { tables: [{ element: "t", block: 1 }], findings: [] };
+const none = {
+  failed: 0,
+  doubtful: 0,
+  does_not_add_up: 0,
+  could_not_be_judged: 0,
+};
 
-test("a sum that the check no longer finds adds up now, and is not counted", () => {
-  const again = { ...table, findings: [{ replaces: "s", was: "does_not_add_up" }] };
+const holds = { replaces: "s", was: "does_not_add_up", outcome: "holds" };
+
+test("a sum judged again that holds adds up now, and is not counted", () => {
+  const again = { ...table, findings: [holds] };
   const [told] = dealt([total], [figure], undefined, again, 1);
 
   assert.equal(told.state, "holds");
@@ -190,7 +198,9 @@ test("a sum that still fails keeps its ID, with what is found now", () => {
   const now = { ...total, reason: "With your changes, 572, not 568." };
   const again = {
     ...table,
-    findings: [{ replaces: "s", was: "does_not_add_up", finding: now }],
+    findings: [
+      { replaces: "s", was: "does_not_add_up", outcome: "found", finding: now },
+    ],
   };
   const [told] = dealt([total], [figure], undefined, again, 1);
 
@@ -205,7 +215,10 @@ test("what is found anew stands after the part's other marks, and is counted", (
   const elsewhere = { id: "z", kind: "failed", element: "y", page: 1 };
   const again = {
     ...table,
-    findings: [{ finding: added }, { finding: { ...added, id: "far", page: 2 } }],
+    findings: [
+      { outcome: "new", finding: added },
+      { outcome: "new", finding: { ...added, id: "far", page: 2 } },
+    ],
   };
   const told = dealt([total, elsewhere], [figure], undefined, again, 1);
 
@@ -217,6 +230,61 @@ test("what is found anew stands after the part's other marks, and is counted", (
   const open = openCounts(counts, told, again);
   // The one on another page is counted before that page is here.
   assert.equal(open.counts.does_not_add_up, 3);
+});
+
+test("nothing but the outcome says that a sum holds", () => {
+  const silent = { replaces: "s", was: "does_not_add_up" };
+  for (const said of [silent, { ...silent, outcome: "not_checked" }]) {
+    const again = { ...table, findings: [said] };
+    const told = dealt([total], [figure], undefined, again, 1);
+
+    // It stays as it was.
+    assert.equal(told[0].state, undefined);
+    assert.equal(wordOf(told[0]), "Does not add up");
+    const counts = { ...none, does_not_add_up: 1 };
+    assert.equal(openCounts(counts, [], again).counts.does_not_add_up, 1);
+  }
+});
+
+test("a mark that nothing shows to be settled stays open, and says so", () => {
+  const kept = { ...shape, id: "s", columns: [3] };
+  const again = {
+    ...table,
+    findings: [{ replaces: "s", was: "doubtful", outcome: "kept", finding: kept }],
+  };
+  const [told] = dealt([kept], [figure], undefined, again, 1);
+
+  assert.equal(told.state, undefined);
+  assert.equal(told.again, undefined);
+  assert.equal(wordOf(told), "Doubtful");
+  assert.equal(sinceWords(told), "Checked again: your change does not settle this.");
+  const counts = { ...none, doubtful: 1 };
+  assert.deepEqual(openCounts(counts, [told], again).counts, counts);
+});
+
+test("a mark whose every place was changed is still open where it was kept", () => {
+  const mark = { ...total, id: "h", kind: "doubtful", rows: [4] };
+  const again = {
+    ...table,
+    findings: [{ replaces: "h", was: "doubtful", outcome: "kept", finding: mark }],
+  };
+  const [told] = dealt([mark], [figure], undefined, again, 1);
+
+  // Not "Changed by you": the check did not find the change to settle it.
+  assert.equal(told.state, undefined);
+  assert.equal(wordOf(told), "Doubtful");
+});
+
+test("a fault of shape that is no longer found is said to be that, not a sum", () => {
+  const again = {
+    ...table,
+    findings: [{ replaces: "h", was: "doubtful", outcome: "gone" }],
+  };
+  const [told] = dealt([shape], [figure], undefined, again, 1);
+
+  assert.equal(told.state, "gone");
+  assert.equal(wordOf(told), "No longer found");
+  assert.equal(kindOf(told), "corrected");
 });
 
 test("what another check found of the table stays as a person left it", () => {
@@ -232,7 +300,14 @@ test("a sum that can no longer be judged is open, and not every mark is dealt wi
   const unjudged = { ...total, kind: "could_not_be_judged", reason: "No longer." };
   const again = {
     ...table,
-    findings: [{ replaces: "s", was: "does_not_add_up", finding: unjudged }],
+    findings: [
+      {
+        replaces: "s",
+        was: "does_not_add_up",
+        outcome: "not_judged",
+        finding: unjudged,
+      },
+    ],
   };
   const told = dealt([total], [figure], undefined, again, 1);
   const counts = { failed: 0, doubtful: 0, does_not_add_up: 1, could_not_be_judged: 0 };
@@ -257,7 +332,7 @@ test("what could not be judged and now is, is neither shown nor counted", () => 
   const unjudged = { ...shape, id: "u", kind: "could_not_be_judged" };
   const again = {
     ...table,
-    findings: [{ replaces: "u", was: "could_not_be_judged" }],
+    findings: [{ replaces: "u", was: "could_not_be_judged", outcome: "gone" }],
   };
 
   assert.deepEqual(dealt([unjudged], [figure], undefined, again, 1), []);
@@ -266,7 +341,7 @@ test("what could not be judged and now is, is neither shown nor counted", () => 
 });
 
 test("a sum looked at before a change that now holds adds up, and is not left", () => {
-  const again = { ...table, findings: [{ replaces: "s", was: "does_not_add_up" }] };
+  const again = { ...table, findings: [holds] };
   const said = { finding: "s", looked_at: true, at: AT };
   const [told] = dealt([total], [figure, said], undefined, again, 1);
 

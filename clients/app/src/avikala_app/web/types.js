@@ -227,7 +227,9 @@
  * @property {string} [replaces] The ID of a finding of what was read.
  * @property {FindingKind} [was] Its kind.
  * @property {{ element: string, block: number }} [table] The table it is of.
- * @property {Finding} [finding] Absent where it is no longer found.
+ * @property {"holds" | "gone" | "found" | "not_judged" | "not_checked" | "kept"
+ *   | "new"} outcome What became of it: nothing else says that a sum holds.
+ * @property {Finding} [finding] Absent where it holds or is gone.
  *
  * @typedef {object} Checked The tables checked again on the corrected figures.
  * @property {number} revision Of the corrections that were checked.
