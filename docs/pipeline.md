@@ -94,7 +94,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
 - **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show them, so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
-- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali, Odia or Devanagari letters, is marked.
+- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
 - **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
 
 The languages that can be named, with the scripts taken as theirs (Latin letters are taken in every language):
