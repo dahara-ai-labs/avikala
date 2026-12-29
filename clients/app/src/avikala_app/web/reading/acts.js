@@ -53,16 +53,21 @@ const UNTIL =
  * @param {typeof fetch} send
  * @param {string} id
  * @param {import("../types.js").HeldBack} held
+ * @param {boolean} unsaved Whether a change of it was not saved as it was given.
+ * @returns {Promise<string | undefined>} Why it was not read, where it was to be.
  */
-export async function askAgain(key, send, id, held) {
+export async function askAgain(key, send, id, held, unsaved) {
+  // One that has been saved since, of which the app did not count it, is still
+  // one that the new reading would start without.
+  const uncounted = unsaved && held.changed + held.left === 0;
   const asked = beforeReading({
     changes: held.changed,
     left: held.left,
-    unsaved: notSaved().some((one) => one.id === id),
+    unsaved: uncounted || notSaved().some((one) => one.id === id),
     unknown: held.unknown === true,
   });
-  if (asked && (await confirmReadAgain(asked)))
-    await act(key, send, "POST", `${documentPath(id)}/read`);
+  if (!asked || !(await confirmReadAgain(asked))) return undefined;
+  return whyNot(await act(key, send, "POST", `${documentPath(id)}/read`));
 }
 
 /** What is asked before a document is read again; `undefined` where there is

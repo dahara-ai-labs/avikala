@@ -4,7 +4,7 @@ read."""
 import json
 import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from webapp_support import Answer, Running
@@ -14,8 +14,15 @@ def answered(answer: Answer) -> Any:
     return json.loads(answer.body)
 
 
-def take(app: Running, content: bytes, name: str = "statement.pdf") -> Answer:
-    """One document given to the app, as the page gives it."""
+def take(
+    app: Running,
+    content: bytes,
+    name: str = "statement.pdf",
+    unsaved: Sequence[str] = (),
+) -> Answer:
+    """One document given to the app, as the page gives it: with the IDs of those
+    of which it holds a change that is not saved."""
+    holds = [("X-Document-Unsaved", ",".join(unsaved))] if unsaved else []
     return app.call(
         "/api/documents",
         method="POST",
@@ -24,6 +31,7 @@ def take(app: Running, content: bytes, name: str = "statement.pdf") -> Answer:
             ("Content-Type", "application/octet-stream"),
             ("X-Document-Name", urllib.parse.quote(name, safe="")),
             ("Origin", app.origin),
+            *holds,
         ],
     )
 

@@ -145,3 +145,20 @@ test("the list is folded to one line that says how many, and opened again", asyn
   assert.ok(open.buttons.has("Close this list"));
   assert.equal(posts, 0, "folding closes nothing");
 });
+
+test("the folded line also says that a reading's changes cannot be read", async () => {
+  const unread = [{ result: "sha256:3", path: "/kept/corrections.json" }];
+  const send = async () => ({
+    status: 200,
+    json: async () => ({ ...LISTED, unread }),
+  });
+  const list = earlier({ send, key: "k", id: "d", changed() {} });
+  await list.load();
+
+  read(list.view()).buttons.get("Fold the list")();
+
+  assert.match(
+    read(list.view()).words.join(" "),
+    /1 change of an earlier reading is not in this one, and those of one reading cannot be read\./,
+  );
+});
