@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 
 from browser.conftest import Open
-from browser.viewer_support import open_document
+from browser.viewer_support import open_document, typefaces_in
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, running
 
@@ -81,20 +81,24 @@ def test_the_engine_that_read_it_keeps_clear_of_the_views(
         note = page.locator(".read-at")
         expect(note).to_be_visible()
 
-        # What is drawn: the places it is put in take no box of their own.
-        boxes = page.evaluate(
-            """() => [...document.querySelectorAll(
-                '.masthead h1, .masthead .quiet, .masthead a, .masthead button')]
-              .filter(node => !node.closest('.read-at'))
-              .filter(node => !node.matches('.read-at'))
-              .map(node => node.getBoundingClientRect())
-              .filter(box => box.width > 0)
-              .map(box => [box.left, box.right, box.top, box.bottom])"""
+        # The note's own face too, which it may be the first to use.
+        typefaces_in(page)
+        # What is drawn: the places it is put in take no box of their own. The
+        # note's box is taken with the others, all of one drawing.
+        boxes, (left, right, top, bottom) = page.evaluate(
+            """() => {
+              const box = (node) => {
+                const at = node.getBoundingClientRect();
+                return [at.left, at.right, at.top, at.bottom];
+              };
+              const others = [...document.querySelectorAll(
+                  '.masthead h1, .masthead .quiet, .masthead a, .masthead button')]
+                .filter(node => !node.closest('.read-at'))
+                .filter(node => !node.matches('.read-at'))
+                .filter(node => node.getBoundingClientRect().width > 0);
+              return [others.map(box), box(document.querySelector('.read-at'))];
+            }"""
         )
-        note_box = note.bounding_box()
-        assert note_box is not None
-        left, right = note_box["x"], note_box["x"] + note_box["width"]
-        top, bottom = note_box["y"], note_box["y"] + note_box["height"]
         for x0, x1, y0, y1 in boxes:
             if y1 <= top or y0 >= bottom or (x0 <= left + 1 and x1 >= right - 1):
                 continue  # Above or below it, or what holds it.

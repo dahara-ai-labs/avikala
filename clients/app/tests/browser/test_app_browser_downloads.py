@@ -18,6 +18,7 @@ from browser.viewer_support import (
     assert_no_finding_of_axe,
     screenshots,
     shoot,
+    typefaces_in,
 )
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, running
@@ -31,6 +32,7 @@ def _open(tab: Tab, app: Running, document: str) -> Page:
     page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
     expect(page.locator(".app .masthead")).to_be_visible()
     expect(page.locator('.part[data-page="1"]').first).to_be_attached()
+    typefaces_in(page)
     return page
 
 

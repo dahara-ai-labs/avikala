@@ -14,7 +14,7 @@ import pytest
 from playwright.sync_api import Locator, Page, Response, expect
 
 from browser.conftest import Open, Tab
-from browser.viewer_support import to_next_mark
+from browser.viewer_support import to_next_mark, typefaces_in
 from marks_support import finding, paragraph, recording
 from webapp_support import TOKEN, Running, running
 
@@ -28,6 +28,7 @@ def _open(tab: Tab, app: Running, document: str = "statement", rest: str = "") -
     expect(page.locator(".app .masthead")).to_be_visible()
     # Each page's text comes by itself: the first is what most tests act on.
     expect(page.locator('.part[data-page="1"]').first).to_be_attached()
+    typefaces_in(page)
     return page
 
 

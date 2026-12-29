@@ -46,6 +46,16 @@ NODES = """(() => {
 })()"""
 
 
+def typefaces_in(page: Page) -> None:
+    """Wait for the faces of what is drawn now. They come after the first drawing
+    and change widths, so that what is measured before them is not where it
+    stays; the layout asked for first is what has them fetched."""
+    page.evaluate(
+        "async () => { document.body.getBoundingClientRect(); "
+        "await document.fonts.ready; }"
+    )
+
+
 def open_document(
     tab: Tab, app: Running, document: str, timeout: float | None = None
 ) -> Page:
@@ -53,6 +63,7 @@ def open_document(
     page = tab.page
     page.goto(f"{app.origin}/#token={TOKEN}&doc={document}")
     expect(page.locator(".desk")).to_be_visible(timeout=timeout)
+    typefaces_in(page)
     return page
 
 
