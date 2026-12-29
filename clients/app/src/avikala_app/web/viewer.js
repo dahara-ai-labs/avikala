@@ -2741,6 +2741,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const target = /** @type {Element} */ (event.target);
     if (target.closest?.("dialog, textarea, select, input:not([type=checkbox])"))
       return;
+    // Until what a key asked for is done, no other one does anything: what is
+    // typed meanwhile is not taken.
+    const { key } = event;
+    if (fixes.waiting() && (key === "Escape" || (key.length === 1 && key !== " "))) {
+      event.preventDefault();
+      if (key === "Escape") fixes.leave();
+      return;
+    }
     if (fixes.typing() && typingKeys(event, target)) return;
     if (event.key === "Escape") {
       if (listing) list(false);
