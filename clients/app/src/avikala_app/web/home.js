@@ -382,9 +382,10 @@ export function openHome({ container, key, send, give, given }) {
     /** @param {Taking} next */
     taking(next) {
       intake = next;
+      if (next.notice) notice = next.notice;
       draw();
       // One of several may have been taken in while another was refused.
-      if (next.name === null && next.refused.length) list();
+      if (next.name === null && (next.refused.length || next.notice)) list();
     },
     close() {
       closed = true;

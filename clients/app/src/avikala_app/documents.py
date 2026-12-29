@@ -14,7 +14,14 @@ from starlette.routing import Route
 
 from avikala_app.corrections import Corrections, held_back, listed_with
 from avikala_app.keep import NotKeptError
-from avikala_app.shapes import Documents, Error, Listed, Shape, Taken
+from avikala_app.shapes import (
+    Documents,
+    Error,
+    HeldBack,
+    Listed,
+    Shape,
+    Taken,
+)
 from avikala_app.sources import PictureError, Source
 from avikala_app.sources.library import (
     MAX_NAME,
@@ -69,8 +76,12 @@ def _changes(library: Library, corrections: Corrections) -> list[Route]:
     async def take(request: Request) -> Response:
         given = request.headers.get("x-document-name", "")
         name = urllib.parse.unquote(given, errors="replace")[:MAX_NAME] or "document"
+        # The documents of which the page holds a change that is not saved.
+        unsaved = frozenset(request.headers.get("x-document-unsaved", "").split(","))
         try:
-            id_ = await library.take(request.stream(), name, _length(request))
+            id_ = await library.take(
+                request.stream(), name, _length(request), unsaved=unsaved
+            )
         except RefusedError as refused:
             return _not_taken(refused.status, refused.error)
         except ClientDisconnect:
@@ -80,6 +91,8 @@ def _changes(library: Library, corrections: Corrections) -> list[Route]:
         held = None
         if isinstance(found, Kept) and found.state in ("stopped", "failed"):
             held = await held_back(found, corrections)
+            if held is None and id_ in unsaved:
+                held = HeldBack(changed=0, left=0)
         taken = Taken(id=id_, held=held)
         return JSONResponse(taken.model_dump(mode="json", exclude_none=True), 201)
 

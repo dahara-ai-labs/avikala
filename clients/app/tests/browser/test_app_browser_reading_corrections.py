@@ -19,6 +19,7 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 
 from avikala_app.engine import EngineAddress
 from browser.conftest import Open, Tab
+from browser.test_app_browser_reading import drop
 from browser.viewer_support import open_document
 from document_support import STANDIN_READING, scripted
 from engine_support import standin_engine
@@ -729,3 +730,63 @@ def test_the_list_of_an_earlier_reading_is_folded_to_give_the_page_room(
         listed.get_by_role("button", name="Show them").click()
         expect(listed).to_contain_text("Typed and not yet entered.")
     _expected_refusals_only(tab)
+
+
+def test_a_stopped_document_with_an_unsaved_change_is_asked_about_when_dropped(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    """Nothing of the change is on the disk: only the page knows of it, and it is
+    dropped on the document that holds it."""
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        content = document(gate)
+        id_ = taken(app, content)
+        page = open_document(tab, app, id_)
+        expect(page.locator(_FIRST)).to_contain_text("Part 1 of page 1.")
+        page.get_by_role("button", name="Stop").first.click()
+        expect(page.locator(".dock h2")).to_have_text("You stopped the reading")
+        # Through the list, after which the page knows the limits and sends a
+        # file at once.
+        page.get_by_role("link", name="Documents").click()
+        page.locator(".issues li a").first.click()
+        expect(page.locator(".dock h2")).to_have_text("You stopped the reading")
+        with _unwritable(folder, id_):
+            _choose_the_first_part(page)
+            _type(page, "Put right and not saved.")
+            expect(page.locator(".unsaved").first).to_be_visible()
+            drop(page, ("statement.pdf", content))
+            dialog = page.get_by_role("dialog")
+            expect(dialog).to_contain_text(
+                "A new reading starts without what you did and have not saved"
+            )
+            dialog.get_by_role("button", name="Keep it").click()
+            expect(page.locator(_FIRST)).to_contain_text("Put right and not saved.")
+            assert _state(app, id_) == "stopped"
+    assert tab.errors == [] or all("status of 5" in one for one in tab.errors)
+
+
+def test_a_reading_that_was_asked_for_and_refused_is_said(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate, folder = tmp_path / "go", tmp_path / "kept"
+    tab = open_tab()
+    with app_with(folder) as app:
+        content = document(gate)
+        id_ = taken(app, content)
+        page = open_document(tab, app, id_)
+        expect(page.locator(_FIRST)).to_contain_text("Part 1 of page 1.")
+        page.get_by_role("button", name="Stop").first.click()
+        expect(page.locator(".dock h2")).to_have_text("You stopped the reading")
+        _choose_the_first_part(page)
+        _type(page, "Put right before it is given again.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        page.get_by_role("link", name="Documents").click()
+        page.route("**/read", lambda route: route.fulfill(status=409, body="{}"))
+        drop(page, ("statement.pdf", content))
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
+        expect(page.locator(".notice[role=alert]")).to_have_text(
+            "statement.pdf was not read again. Another copy of the app on this "
+            "computer is reading it."
+        )
+        assert _state(app, id_) == "stopped"

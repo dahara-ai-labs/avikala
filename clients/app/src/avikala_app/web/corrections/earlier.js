@@ -45,13 +45,18 @@ function line({ change, page, part }) {
   return html`${where}, ${what}: ${read}, ${put}`;
 }
 
-/** The line that the folded list is. @param {number} count */
-const counted = (count) =>
-  count === 0
-    ? "The changes of an earlier reading cannot be read."
-    : count === 1
-      ? "1 change of an earlier reading is not in this one."
-      : `${count} changes of an earlier reading are not in this one.`;
+/** The line that the folded list is. @param {number} count Changes that are
+ * listed. @param {number} unread Readings whose changes cannot be read. */
+function counted(count, unread) {
+  if (!count) return "The changes of an earlier reading cannot be read.";
+  const listed =
+    count === 1
+      ? "1 change of an earlier reading is not in this one"
+      : `${count} changes of an earlier reading are not in this one`;
+  if (!unread) return `${listed}.`;
+  const readings = unread === 1 ? "one reading" : `${unread} readings`;
+  return `${listed}, and those of ${readings} cannot be read.`;
+}
 
 /**
  * @param {object} options
@@ -178,7 +183,7 @@ export function earlier({ send, key, id, changed }) {
         @click=${fold}>${folded ? "Show them" : "Fold the list"}</button>`;
       if (folded)
         return html`<div class="unsaved field earlier" data-kind="failed" role="alert">
-          ${sign("failed")}<p>${counted(items.length)}</p>${not}${toggle}</div>`;
+          ${sign("failed")}<p>${counted(items.length, unread.length)}</p>${not}${toggle}</div>`;
       return html`<div class="unsaved field earlier" data-kind="failed" role="alert">
         ${sign("failed")}
         <p>You changed an earlier reading of this document. This one does not have

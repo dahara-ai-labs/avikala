@@ -454,3 +454,73 @@ def test_a_stopped_document_with_changes_is_not_read_again_by_giving_it_again(
         assert answered(given) == {"id": id_}
         assert document(app, id_)["state"] in ("waiting", "opening", "reading")
         assert post(app, f"/api/documents/{id_}/stop").status == 200
+
+
+_WAITS_AT_THE_GATE = [
+    {"lay": 1, "parts": 1},
+    {"read": 1, "part": 1},
+    {"done": 1},
+    {"finish": True},
+]
+
+
+def _stopped(app: Running, gate: Path, content: bytes) -> str:
+    """A document whose second reading was stopped: what the first one read stands."""
+    gate.touch()
+    id_ = taken(app, content)
+    read(app, id_)
+    gate.unlink()
+    assert post(app, f"/api/documents/{id_}/read").status == 202
+    until(app, id_, lambda one: one["state"] == "reading")
+    assert post(app, f"/api/documents/{id_}/stop").status == 200
+    read(app, id_)
+    return id_
+
+
+def test_a_changed_document_named_on_the_command_line_is_not_read_again(
+    tmp_path: Path,
+) -> None:
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    content = scripted([{"open": True}, {"gate": str(gate)}, *_WAITS_AT_THE_GATE])
+    file = tmp_path / "statement.pdf"
+    file.write_bytes(content)
+    command = [sys.executable, STANDIN_READING]
+    with standin_engine() as engine:
+        address = EngineAddress(engine.url)
+        with running(address, folder=folder, command=command) as app:
+            id_ = _stopped(app, gate, content)
+            sent = corrected(app, _a_change(app, id_), document=id_)
+            assert put(app, sent, id_)[0] == 200
+        with running(address, folder=folder, command=command, given=file) as app:
+            one = until(app, id_, lambda one: one["state"] != "opening")
+            _, after = _kept_of(app, id_)
+
+    assert one["state"] == "stopped"
+    assert after["corrections"] == sent["corrections"]
+
+
+def test_a_document_of_which_the_page_holds_an_unsaved_change_is_asked_about(
+    tmp_path: Path,
+) -> None:
+    """Nothing of it is on the disk: the page says, as it gives the file, of
+    which documents it holds a change."""
+    folder, gate = tmp_path / "kept", tmp_path / "go"
+    content = scripted([{"open": True}, {"gate": str(gate)}, *_WAITS_AT_THE_GATE])
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=folder,
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        id_ = _stopped(app, gate, content)
+        given = take(app, content, unsaved=[id_])
+        assert answered(given) == {"id": id_, "held": {"changed": 0, "left": 0}}
+        assert document(app, id_)["state"] == "stopped"
+
+        # Of another document: this one is read again.
+        given = take(app, content, unsaved=["0" * 64])
+        assert answered(given) == {"id": id_}
+        assert document(app, id_)["state"] in ("waiting", "opening", "reading")
+        assert post(app, f"/api/documents/{id_}/stop").status == 200

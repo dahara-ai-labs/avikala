@@ -21,7 +21,13 @@ import re
 import tempfile
 import time
 from collections import deque
-from collections.abc import AsyncIterable, Awaitable, Callable, Sequence
+from collections.abc import (
+    AsyncIterable,
+    Awaitable,
+    Callable,
+    Container,
+    Sequence,
+)
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1045,12 +1051,18 @@ class Library:
     # --- Taking a document in ---
 
     async def take(
-        self, chunks: AsyncIterable[bytes], name: str, length: int | None
+        self,
+        chunks: AsyncIterable[bytes],
+        name: str,
+        length: int | None,
+        *,
+        unsaved: Container[str] = (),
     ) -> str:
         """Take in the document whose bytes are ``chunks``, ``length`` of them if
         that is known, and give its ID; ``RefusedError``. One that is kept already
         is not read again where it was read to the end, nor where something was
-        changed in it: that is asked for."""
+        changed in it, or is held unsaved by the page, as ``unsaved`` says by ID:
+        that is asked for."""
         if length is not None and length > self._max_bytes:
             raise self._too_large(length)
         try:
@@ -1081,7 +1093,7 @@ class Library:
                         incoming,
                         name[:MAX_NAME],
                         opened,
-                        waits=await self._waits(there),
+                        waits=await self._waits(there, unsaved),
                     )
         except NotKeptError as error:
             message = f"It could not be kept: {error}"
@@ -1096,13 +1108,14 @@ class Library:
         )
         return RefusedError(413, Error(code="document_too_large", message=message))
 
-    async def _waits(self, id_: str) -> bool:
+    async def _waits(self, id_: str, unsaved: Container[str]) -> bool:
         """Whether a document that was stopped or failed is left as it is, as a
         new reading would start without what was changed in it."""
-        document = self.get(id_)
-        if not isinstance(document, Kept) or document.state not in _ENDED_SHORT:
+        # Not ``get``: a file named on the command line stands there meanwhile.
+        document = self._documents.get(id_) or self._load(f"sha256:{id_}")
+        if document is None or document.state not in _ENDED_SHORT:
             return False
-        return await self.holds_changes(document)
+        return id_ in unsaved or await self.holds_changes(document)
 
     def _keep_it(
         self, incoming: Incoming, name: str, opened: Opened, *, waits: bool
