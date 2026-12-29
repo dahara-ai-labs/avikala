@@ -612,3 +612,50 @@ def test_text_of_a_result_is_only_text_and_its_reordering_marks_are_shown(
             assert not any(line.startswith("=") for line in text.splitlines()), name
     # The result itself is as it was read.
     assert files_["json"].body == result.read_bytes()
+
+
+def test_a_mark_that_reorders_what_was_read_is_written_out_and_still_corrected(
+    tmp_path: Path,
+) -> None:
+    cell = "\u202e001"
+    elements = [
+        element(1, type="paragraph", text="Total \u2067due\u2069\r\nnow."),
+        element(
+            2,
+            type="table",
+            text="<table><tr><th>Item</th><th>Amount</th></tr>"
+            f"<tr><td>Pens</td><td>{cell}</td></tr></table>",
+            text_format="html",
+        ),
+    ]
+    opened = files(tmp_path, plain_pages(1), elements)
+    with running(opened=opened) as app:
+        opened_document(app)
+        read = download(app, "opened", "markdown").body.decode()
+        change_ = {
+            "place": {"element": "p1-2", "block": 1, "row": 2, "column": 2},
+            "read": cell,
+            "now": "100",
+            "at": _AT,
+        }
+        status, said = put(app, corrected(app, change_))
+        made = {kind: download(app, "opened", kind) for kind in _KINDS}
+
+    assert status == 200, said
+    assert "\u2067" not in read
+    assert "\u202e" not in read
+    # A bracket of the text is escaped, as of any other.
+    assert "Total [RLI\\]due[PDI\\]" in read
+    assert "<td>&#91;RLO&#93;001</td>" in read
+    assert "<td>100</td>" in made["markdown"].body.decode()
+    workbook = read_xlsx(made["xlsx"].body)
+    assert workbook["Table 1"].from_row(6).value("B2") == 100
+    cells = [
+        str(value)
+        for sheet in workbook.values()
+        for row in sheet.rows()
+        for value in row
+    ]
+    assert not any("\u202e" in value for value in cells)
+    assert any("[RLO]001" in value for value in cells)
+    assert made["json"].body == opened[1].read_bytes()

@@ -295,9 +295,27 @@ def _shown(text: str) -> str:
         f"[{_REORDERING[one]}]"
         if one in _REORDERING
         else f"[U+{ord(one):04X}]"
-        if unicodedata.category(one) == "Cc" and one not in "\t\n"
+        if unicodedata.category(one) == "Cc" and one not in "\t\n\r"
         else one
         for one in text
+    )
+
+
+def _shown_table(table: Table) -> Table:
+    """``table`` with its texts as ``_shown`` writes them."""
+    return replace(
+        table,
+        caption=_shown(table.caption),
+        cells=tuple(
+            replace(
+                cell,
+                text=_shown(cell.text),
+                parts=tuple(
+                    replace(part, text=_shown(part.text)) for part in cell.parts
+                ),
+            )
+            for cell in table.cells
+        ),
     )
 
 
@@ -585,7 +603,12 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
     answered of a finding is said at its line and at the top."""
     elements = list(taken.result.elements) if as_read else list(_written_back(taken))
     ordered = [
-        one.model_copy(update={"reading_order": order})
+        one.model_copy(
+            update={
+                "reading_order": order,
+                "text": None if one.text is None else _shown(one.text),
+            }
+        )
         for order, one in enumerate(elements)
     ]
     body = _written(ordered, taken.result).rstrip("\n")
@@ -824,7 +847,14 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
                 may_have_lost_a_column=element.id in short,
             )
         )
-    return made
+    return [
+        replace(
+            one,
+            table=None if one.table is None else _shown_table(one.table),
+            not_read=_shown(one.not_read),
+        )
+        for one in made
+    ]
 
 
 def _sheet_changes(
@@ -846,7 +876,7 @@ def _sheet_changes(
                     element_id=row.element,
                     block=row.block,
                     before=row.before,
-                    texts=tuple(entry.now),
+                    texts=tuple(map(_shown, entry.now)),
                     at=entry.at,
                     page=pages.get(row.element),
                 )
@@ -861,8 +891,8 @@ def _sheet_changes(
                 block=block,
                 row=place.row,
                 column=place.column,
-                read=entry.read,
-                now=entry.now,
+                read=_shown(entry.read),
+                now=_shown(entry.now),
                 at=entry.at,
                 page=pages.get(place.element),
             )
