@@ -187,10 +187,17 @@ def test_a_place_of_a_short_row_can_be_filled() -> None:
         "Typed by a person, where nothing was read."
     )
     assert formulas(written) == []
-    assert files(of_tables(short), corrections=[fix])["table-001.csv"] == [
+    made = files(of_tables(short), corrections=[fix])
+    assert made["table-001.csv"] == [
         ["a", "b", "c"],
         ["d", "", "'=f"],
     ]
+    # It stays to be seen as a correction: listed as one, and coloured.
+    [one] = listed(sheets["Corrections"])
+    assert (one["Row"], one["Column"], one["In the tables"]) == (2, 3, "yes")
+    assert made["corrections.csv"][1][-1] == "yes"
+    assert sheets["Table 1"].cells["C2"].fill
+    assert not sheets["Table 1"].cells["A2"].fill
 
 
 def test_an_added_row_that_starts_like_a_formula_stays_text() -> None:
