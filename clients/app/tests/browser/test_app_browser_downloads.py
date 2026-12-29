@@ -349,6 +349,7 @@ def test_the_word_of_a_file_not_made_stays_on_the_list_until_closed(
         page.keyboard.press("Escape")
         page.goto(f"{app.origin}/#")
         expect(page.locator(".home")).to_be_visible()
+        expect(page.locator("dialog.take")).to_have_count(0)
 
         held[0].fulfill(status=500, json={"error": "It took too long."})
 
@@ -364,3 +365,18 @@ def _holding_one(page: Page, pattern: str) -> list[Route]:
     held: list[Route] = []
     page.route(pattern, held.append)
     return held
+
+
+def test_going_back_from_the_document_closes_its_screen(open_tab: Open) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "invoice")
+        page.get_by_role("button", name="Download").click()
+        expect(page.locator("dialog.take")).to_be_visible()
+
+        # As with the browser's own button, which the screen does not stop.
+        page.evaluate("location.hash = ''")
+
+        expect(page.locator(".home")).to_be_visible()
+        expect(page.locator("dialog.take")).to_have_count(0)
+    assert tab.errors == []

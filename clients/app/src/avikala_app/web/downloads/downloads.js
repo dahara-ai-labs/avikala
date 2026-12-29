@@ -44,8 +44,9 @@ const said = ({ kind, text }) =>
  * @param {string} options.id
  * @param {string} options.name The document's, as it is shown.
  * @param {() => boolean} options.unsaved Whether a change on screen is not saved.
+ * @param {AbortSignal} options.left Aborted as the document is left.
  */
-export function openDownloads({ key, send, id, name, unsaved }) {
+export function openDownloads({ key, send, id, name, unsaved, left }) {
   const opener = /** @type {HTMLElement | null} */ (document.activeElement);
   const dialog = document.createElement("dialog");
   dialog.className = "take";
@@ -104,7 +105,7 @@ export function openDownloads({ key, send, id, name, unsaved }) {
     if (words) failed = { kind, words };
     // Closed while it was made: what could not be made is still to be said, on
     // the page, as the screen is not to open over what one has gone on to.
-    if (words && !dialog.isConnected) keepFailure(id, { name, kind, words });
+    if (words && !dialog.open) keepFailure(id, { name, kind, words });
     draw();
     // Where the button was, which on a small screen may be far down.
     dialog.querySelector("li .trouble")?.scrollIntoView({ block: "nearest" });
@@ -209,7 +210,11 @@ export function openDownloads({ key, send, id, name, unsaved }) {
   draw();
   document.body.append(dialog);
   dialog.showModal();
+  // Of the document's: it does not stay over another page, as after going back.
+  const leave = () => dialog.close();
+  left.addEventListener("abort", leave);
   dialog.addEventListener("close", () => {
+    left.removeEventListener("abort", leave);
     dialog.remove();
     // What opened it may have been drawn anew.
     const back = opener?.isConnected

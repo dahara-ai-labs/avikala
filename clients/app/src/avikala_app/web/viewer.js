@@ -721,6 +721,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       id,
       name: shown.name,
       unsaved: () => fixes.unsaved(),
+      left: leaving.signal,
     });
   }
 
