@@ -589,6 +589,10 @@ class Offer(Shape):
     """Of the files with the person's changes in them."""
     read: list[Line]
     """Of the files as the document was read."""
+    no_excel: str | None = None
+    """Why the tables are more than an Excel file takes, where they are."""
+    no_csv: str | None = None
+    """Why they are more than the CSV files take."""
     tables: int
     """How many tables an Excel file or CSV files would hold; 0: neither is
     offered."""

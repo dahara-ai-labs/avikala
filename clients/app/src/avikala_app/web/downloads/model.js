@@ -42,19 +42,22 @@ export const offerable = ({ state, pages }) => !live(state) && pages.length > 0;
  *   document was read.
  * @returns {Format[]}
  */
-export function formats({ changes, left, tables }, asRead) {
+export function formats({ changes, left, tables, no_excel, no_csv }, asRead) {
   const whose = asRead || !changes ? "" : " and what you changed";
   /** @type {Format[]} */
   const made = [];
-  if (tables)
-    made.push(
-      {
-        kind: "xlsx",
-        name: "Excel",
-        words: `Each table on a sheet of its own, with what was found${whose}.`,
-      },
-      { kind: "csv", name: "CSV", words: "The same tables as CSV files, in one zip." },
-    );
+  if (tables && !no_excel)
+    made.push({
+      kind: "xlsx",
+      name: "Excel",
+      words: `Each table on a sheet of its own, with what was found${whose}.`,
+    });
+  if (tables && !no_csv)
+    made.push({
+      kind: "csv",
+      name: "CSV",
+      words: "The same tables as CSV files, in one zip.",
+    });
   made.push(
     {
       kind: "markdown",

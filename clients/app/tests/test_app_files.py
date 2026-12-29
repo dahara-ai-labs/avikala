@@ -499,6 +499,7 @@ def test_a_reading_that_ended_early_names_what_it_lacks_in_every_file(
     assert first[1:6] == ["As read, with no changes of yours.", *said]
     listed = {row[2]: row for row in sheets["Tables"].rows() if row and len(row) > 9}
     assert str(listed["p2-2"][9]).startswith("not read: ")
+    assert not str(listed["p2-2"][9]).startswith("not read: not read:")
     with zipfile.ZipFile(io.BytesIO(file_of(found, "csv", as_read=False))) as held_:
         notes = held_.read("notes.csv").decode("utf-8-sig")
     for line in said:

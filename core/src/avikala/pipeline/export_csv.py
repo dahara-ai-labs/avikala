@@ -124,6 +124,16 @@ def to_csv(
     return files
 
 
+def refusal(tables: Sequence[SheetTable]) -> str:
+    """Why ``tables`` are more than the CSV files take; nothing where they are
+    not."""
+    try:
+        _refuse(tables)
+    except ExportError as error:
+        return str(error)
+    return ""
+
+
 def _refuse(tables: Sequence[SheetTable]) -> None:
     if area(tables) > _MAX_AREA:
         raise ExportError(

@@ -51,7 +51,7 @@ from avikala.result import Result
 _MAX_CELL_CHARACTERS = 32_767  # In UTF-16 units, as Excel counts them.
 _TOO_LONG = (
     "Left out: more than 32,767 characters, which a cell of Excel does not hold. "
-    "CSV files (--tables-csv) hold it whole."
+    "The CSV files hold it whole."
 )
 _MARKED = "Kept as text: whether CR or DR counts up or down is not certain."
 
@@ -151,6 +151,16 @@ def build_xlsx(
     book = _Book(buffer)
     book.write(prepared, extra_sheets, notes)
     return buffer.getvalue(), len(book.too_long)
+
+
+def refusal(tables: Sequence[SheetTable]) -> str:
+    """Why ``tables`` are more than one workbook takes; nothing where they are
+    not."""
+    try:
+        _refuse(tables)
+    except ExportError as error:
+        return str(error)
+    return ""
 
 
 def _refuse(tables: Sequence[SheetTable]) -> None:

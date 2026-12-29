@@ -245,6 +245,8 @@
  * @property {Line[]} changed
  * @property {Line[]} read
  * @property {number} tables
+ * @property {string} [no_excel] Why there is no Excel file of them.
+ * @property {string} [no_csv] Why there are no CSV files of them.
  */
 
 export {};

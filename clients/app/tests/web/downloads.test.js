@@ -79,3 +79,10 @@ test("nothing is offered of a document that is being read, or was not opened", (
   for (const state of ["finished", "stopped", "failed"]) assert.equal(of(state), true);
   assert.equal(of("failed", 0), false);
 });
+
+test("a file that cannot hold the tables is not offered", () => {
+  const found = { ...offer(0, 0, 3), no_excel: "there are too many" };
+
+  assert.deepEqual(kinds(found), ["csv", "markdown", "json"]);
+  assert.deepEqual(kinds({ ...found, no_csv: "too many" }), ["markdown", "json"]);
+});

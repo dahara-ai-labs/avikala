@@ -177,7 +177,13 @@ export function openDownloads({ key, send, id, name, unsaved }) {
           }
         </li>`,
       )}</ul>
-      ${found.tables ? nothing : html`<p class="quiet">No table was read, so there is no Excel or CSV file.</p>`}`;
+      ${found.tables ? nothing : html`<p class="quiet">No table was read, so there is no Excel or CSV file.</p>`}
+      ${[
+        ["Excel file", found.no_excel],
+        ["CSV file", found.no_csv],
+      ].map(([file, why]) =>
+        why ? html`<p class="quiet">There is no ${file}: ${why}.</p>` : nothing,
+      )}`;
   }
 
   function draw() {

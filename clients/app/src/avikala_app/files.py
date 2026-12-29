@@ -33,6 +33,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from avikala.pipeline import export_csv, export_xlsx
 from avikala.pipeline.export import (
     AddedRow as SheetRow,
 )
@@ -579,8 +580,11 @@ def lines(taken: Taken, *, as_read: bool) -> list[Line]:
 
 
 def offer(taken: Taken) -> Offer:
-    tables = sum(one.table is not None for one in _sheets(taken, as_read=True))
+    sheets = _sheets(taken, as_read=True)
+    tables = sum(one.table is not None for one in sheets)
     return Offer(
+        no_excel=export_xlsx.refusal(sheets) or None,
+        no_csv=export_csv.refusal(sheets) or None,
         changes=len(taken.values),
         left=len(taken.left),
         changed=lines(taken, as_read=False),
@@ -978,6 +982,7 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
         if element.status is ElementStatus.FAILED:
             if a_table:
                 why = element.error.message if element.error else ""
+                why = why.removeprefix("not read: ")
                 if element.id in typed and not as_read:
                     why = "what was typed for it is on the Corrections sheet"
                 made.append(SheetTable(*place, None, not_read=f"not read: {why}"))
@@ -999,7 +1004,8 @@ def _sheets(taken: Taken, *, as_read: bool) -> list[SheetTable]:
         if grids or not (a_table or made_of(element) == "table"):
             continue
         # Shown as text: read as the pipeline reads it, as the command does.
-        table = read_table(element.text or "", element.text_format or TextFormat.HTML)
+        text = _shown(element.text or "")
+        table = read_table(text, element.text_format or TextFormat.HTML)
         why = "" if table else "not read: it is not a table that can be read"
         made.append(
             SheetTable(

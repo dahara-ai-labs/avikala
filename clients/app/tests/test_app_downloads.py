@@ -934,3 +934,33 @@ def test_the_parts_are_written_as_core_writes_them(tmp_path: Path) -> None:
 
     read = Result.model_validate_json(result.read_bytes())
     assert markdown.endswith("\n\n" + to_markdown(read.elements))
+
+
+def test_control_characters_of_a_table_shown_as_text_are_in_every_file(
+    tmp_path: Path,
+) -> None:
+    text = "<table><tr><td>a\x00b\x01c\x0cd</td></tr></table>"
+    elements = [element(1, type="table", text=text, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        workbook = read_xlsx(download(app, "opened", "xlsx").body)
+        markdown = download(app, "opened", "markdown").body.decode()
+
+    written = "a[U+0000]b[U+0001]c[U+000C]d"
+    cells = [str(v) for s in workbook.values() for row in s.rows() for v in row]
+    assert written in cells
+    assert "a&#91;U+0000&#93;b" in markdown or written in markdown
+
+
+def test_no_file_is_offered_that_cannot_hold_the_tables(tmp_path: Path) -> None:
+    elements = [
+        element(n, type="table", text=_TABLE, text_format="html")
+        for n in range(1, 2_002)
+    ]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        offer = offered(app, "opened")
+
+    assert offer["tables"] == 2_001
+    assert "more than 2,000 tables" in offer["no_excel"]
+    assert "no_csv" not in offer
