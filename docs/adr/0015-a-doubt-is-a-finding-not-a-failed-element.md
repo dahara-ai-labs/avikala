@@ -11,7 +11,7 @@ A check can doubt a part that was read, as a table that may have lost a column i
 ## Considered options
 
 - **A failed element for the doubt.** No change of the contract, and every consumer would show it at once. It says *not read* of what was read.
-- **A member on the element.** A finding can be about a page, about one table of an element that holds several, or about rows and columns, and an element can have more than one.
+- **A member on the element.** A finding can be about the whole document, about a page, about one table of an element that holds several, or about rows and columns, and an element can have more than one.
 - **A file beside the result.** Nothing changes for a reader of results, but the app, `avikala check` and a later second reading would each have to keep two files together, and the job API would need a second operation.
 
 ## Consequences
