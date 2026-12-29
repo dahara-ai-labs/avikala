@@ -376,6 +376,18 @@ def test_no_table_of_a_part_that_holds_several_passes_unsaid(
     not_judged(parse(DRAWN, answer), "further_table", SEVERAL)
 
 
+@pytest.mark.parametrize("seen", [None, NotSeen.SIDEWAYS, NotSeen.GRAINY])
+def test_several_tables_are_said_to_be_whatever_their_picture_shows(
+    monkeypatch: pytest.MonkeyPatch, seen: NotSeen | None
+) -> None:
+    if seen is not None:
+        monkeypatch.setattr(parsing, "columns_seen", lambda image: seen)
+
+    # That a part holds several is known from what was read, and is what a
+    # reader of the finding needs to count them by.
+    not_judged(parse(DRAWN, SHORT + SHORT), "further_table", SEVERAL)
+
+
 def test_a_table_inside_a_cell_is_no_further_table() -> None:
     nested = DRAWN.html().replace("<td>", "<td><table><tr><td>in</td></tr></table>", 1)
 
