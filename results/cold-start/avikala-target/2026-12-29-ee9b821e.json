@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0.0",
+  "id": "ee9b821e",
+  "commit": "94806b493d5f0acd110cb1e66ab6d94c141e2907",
+  "command": "just modal-target-cold-start '<base-url>' --engine vllm-paddleocr-vl-1.8 --engine-version 0.36.0 --image engine=sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2 --image base=sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 --image uv=sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f --gpu 'NVIDIA L4' --compile-cache filled --timeline-dict avikala-cold-start --poll-timeout 540",
+  "app": "avikala-target",
+  "engine": {
+    "name": "vllm-paddleocr-vl-1.8",
+    "version": "0.36.0"
+  },
+  "images": {
+    "engine": "sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2",
+    "base": "sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76",
+    "uv": "sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f"
+  },
+  "gpu": "L4 (requested; not read in the container)",
+  "client": {
+    "architecture": "arm64",
+    "processor": "Apple M6",
+    "operating_system": "macOS 27.3.1"
+  },
+  "compile_cache": "filled",
+  "kind": "end-to-end",
+  "points": {
+    "request_sent": "2026-12-29T10:37:53.006003Z",
+    "accepted": "2026-12-29T10:37:58.589229Z",
+    "container_started": "2026-12-29T10:39:57.630970Z",
+    "weights_loaded": "2026-12-29T10:40:50.623235Z",
+    "engine_ready": "2026-12-29T10:41:32.983146Z",
+    "job_started": "2026-12-29T10:41:32.677370Z",
+    "job_finished": "2026-12-29T10:41:37.560418Z",
+    "result_received": "2026-12-29T10:41:39.022666Z"
+  }
+}
