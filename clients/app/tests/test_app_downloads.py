@@ -2,6 +2,7 @@
 samples, of a document with a result, and of one read here, behind the server's
 guards, with safe names, and in a process that cannot stop the app."""
 
+import csv
 import hashlib
 import io
 import json
@@ -659,3 +660,29 @@ def test_a_mark_that_reorders_what_was_read_is_written_out_and_still_corrected(
     assert not any("\u202e" in value for value in cells)
     assert any("[RLO]001" in value for value in cells)
     assert made["json"].body == opened[1].read_bytes()
+
+
+def test_a_finding_about_the_whole_document_names_no_page(tmp_path: Path) -> None:
+    with running(opened=_with_findings(tmp_path)) as app:
+        opened_document(app)
+        page = answered(app, "/api/documents/opened/pages/1")
+        [whole] = [one for one in page["findings"] if one.get("whole_document")]
+        open_ = download(app, "opened", "markdown").body.decode()
+        status, said = put(app, corrected(app, looked_at(whole["id"])))
+        markdown = download(app, "opened", "markdown").body.decode()
+        rows = read_xlsx(download(app, "opened", "xlsx").body)["Findings"].rows()
+        listed_ = download(app, "opened", "csv").body
+
+    assert status == 200, said
+    assert "on page 1 and on the whole document" in open_
+    reason = "The text came back in Latin letters."
+    assert f"> Left as read by you, whole document: {reason}" in markdown
+    assert "1 marked place that you left as read, on the whole document." in markdown
+    line = "[Text of the whole document: in Latin letters, may be misread]"
+    assert f"{line}\n\n*Left as read by you.*" in markdown
+    [row] = [row for row in rows if reason in row]
+    assert "Whole document" in row
+    with zipfile.ZipFile(io.BytesIO(listed_)) as held:
+        findings = held.read("findings.csv").decode("utf-8-sig")
+    [written] = [one for one in csv.reader(findings.splitlines()) if reason in one]
+    assert written[1] == "Whole document"

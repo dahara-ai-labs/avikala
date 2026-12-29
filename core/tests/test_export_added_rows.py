@@ -255,3 +255,22 @@ def test_a_correction_of_a_text_given_with_its_page_is_listed_there() -> None:
         assert [(one["Page"], one["In the tables"]) for one in rows] == [
             (7.0, "no: it is not of a table's cell")
         ]
+
+
+def test_a_finding_about_the_whole_document_is_listed_with_no_page() -> None:
+    whole = ExportFinding(
+        kind=Kind.DOUBTFUL, page=None, check="language_script", reason="All Latin."
+    )
+    first = ExportFinding(kind=Kind.FAILED, page=1, reason="Not read.")
+
+    sheets = book(of_tables(_LOST), findings=[whole, first])
+    listed_ = files(of_tables(_LOST), findings=[whole, first])["findings.csv"]
+
+    rows = sheets["Findings"].rows()
+    [said_] = [row for row in rows if "All Latin." in row]
+    assert "Whole document" in said_
+    assert not any("None" in row for row in rows)
+    [written] = [row for row in listed_ if "All Latin." in row]
+    assert written[1] == "Whole document"
+    [other] = [row for row in listed_ if "Not read." in row]
+    assert other[1] == "1"

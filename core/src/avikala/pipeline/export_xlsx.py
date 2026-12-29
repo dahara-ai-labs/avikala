@@ -25,6 +25,7 @@ from xlsxwriter.worksheet import Worksheet
 
 from avikala.pipeline.export import (
     LEFT_OUT,
+    WHOLE_DOCUMENT,
     AddedRow,
     Correction,
     ExportError,
@@ -731,7 +732,7 @@ class _Book:
                 sheet,
                 row,
                 (
-                    finding.page,
+                    WHOLE_DOCUMENT if finding.page is None else finding.page,
                     finding.element_id,
                     ", ".join(map(str, finding.rows)),
                     ", ".join(map(str, finding.columns)),

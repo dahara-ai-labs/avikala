@@ -23,6 +23,7 @@ from collections.abc import Sequence
 
 from avikala.pipeline.export import (
     LEFT_OUT,
+    WHOLE_DOCUMENT,
     AddedRow,
     Correction,
     ExportError,
@@ -252,7 +253,7 @@ def _findings(prepared: Prepared) -> list[list[str]]:
         rows.append(
             [
                 str(placed.table.number) if placed.table else "",
-                str(finding.page),
+                WHOLE_DOCUMENT if finding.page is None else str(finding.page),
                 finding.element_id,
                 ", ".join(map(str, finding.rows)),
                 ", ".join(map(str, finding.columns)),

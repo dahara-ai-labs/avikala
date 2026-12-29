@@ -80,12 +80,17 @@ class SheetTable:
     """Whether a finding of the result says that it may have."""
 
 
+WHOLE_DOCUMENT = "Whole document"
+"""What stands in place of the page of a finding about the whole document."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class ExportFinding:
     """What a check says about one place."""
 
     kind: Kind
-    page: int
+    page: int | None
+    """``None`` for a finding about the whole document."""
     reason: str
     """In words."""
 
@@ -590,7 +595,7 @@ def _checked(
         order = {element.id: element.reading_order for element in result.elements}
         # One about a page comes before those of its elements.
         found.sort(
-            key=lambda finding: (finding.page, order.get(finding.element_id, -1))
+            key=lambda finding: (finding.page or 0, order.get(finding.element_id, -1))
         )
     return found
 

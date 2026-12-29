@@ -277,6 +277,15 @@ def _pages_said(numbers: Iterable[int]) -> str:
     return f"pages {', '.join(named[:-1])} and {named[-1]}"
 
 
+def _on(findings: Sequence[Finding]) -> str:
+    """Where ``findings`` are: their pages, and the whole document."""
+    pages = [one.page for one in findings if not one.whole_document]
+    said = [_pages_said(pages)] if pages else []
+    if len(pages) < len(findings):
+        said.append("the whole document")
+    return " and on ".join(said)
+
+
 # The characters that reorder the text around them, by the names that the screen
 # shows them under (C310).
 _REORDERING = dict(
@@ -383,7 +392,7 @@ def _marked(taken: Taken, *, as_read: bool) -> list[Line]:
     if judged:
         sums = any(one.kind == "does_not_add_up" for one in judged)
         what = _count(len(judged), "place is", "places are")
-        where = _pages_said(one.page for one in judged)
+        where = _on(judged)
         made.append(
             Line(
                 kind="does_not_add_up" if sums else "doubtful",
@@ -495,7 +504,7 @@ def _answered(taken: Taken, *, as_read: bool) -> list[Line]:
     ):
         if found := [each.finding for each in done if each.state == state]:
             what = _count(len(found), one_word, more)
-            where = _pages_said(one.page for one in found)
+            where = _on(found)
             verb = ": " if state == "holds" else " that "
             made.append(Line(kind="corrected", text=f"{what}{verb}{said}, on {where}."))
     return made
@@ -583,6 +592,11 @@ def _written(elements: Sequence[Element], result: Result) -> str:
     return to_markdown(elements, findings=result.findings, checks=result.checks)
 
 
+def _at(finding: Finding) -> str:
+    """The place of one finding, as it is named before what it says."""
+    return "whole document" if finding.whole_document else f"page {finding.page}"
+
+
 def _line_of(finding: Finding, elements: dict[str, Element]) -> str | None:
     """The line that the writer gives a finding, where it gives one."""
     if finding.check == LANGUAGE_CHECK and finding.whole_document:
@@ -631,9 +645,7 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
     head += [
         "> "
         + _paragraph(
-            _shown(
-                f"{_ANSWERED[one.state]}, page {one.finding.page}: {one.finding.reason}"
-            )
+            _shown(f"{_ANSWERED[one.state]}, {_at(one.finding)}: {one.finding.reason}")
         )
         for one in done[:_ANSWERS_WRITTEN]
     ]
@@ -940,7 +952,7 @@ def _sheet_findings(
         made.append(
             ExportFinding(
                 kind=Kind(finding.kind),
-                page=finding.page,
+                page=None if finding.whole_document else finding.page,
                 element_id=finding.element or "",
                 block=finding.block if key in grids else None,
                 rows=tuple(row for row in named if isinstance(row, int)),
