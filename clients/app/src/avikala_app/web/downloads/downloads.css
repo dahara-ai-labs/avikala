@@ -124,9 +124,16 @@ dialog.take {
       border-top: 2px solid var(--ink);
     }
 
+    /* The words give way to the button, which stays beside them. */
+    li > div:first-child {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
     /* Why this file could not be had, under its button. */
     .trouble {
       flex-basis: 100%;
+      max-width: none;
       margin-top: 0;
     }
 
@@ -194,9 +201,13 @@ dialog.take {
     }
 
     .formats li {
-      flex-direction: column;
+      flex-flow: column nowrap;
       align-items: stretch;
       gap: var(--s3);
+
+      > div:first-child {
+        flex: none;
+      }
     }
 
     .ways {
