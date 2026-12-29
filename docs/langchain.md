@@ -153,7 +153,7 @@ A document of which some parts were not read is always given, with those parts m
 | `answer_not_understood` | The server's answer is not one that this package reads: the server may be newer than the package, or `server` may not be the address of its API. |
 | `missing_document`, `multiple_documents` | The server refused the request with these codes of [the contract](contract.md). |
 
-`LoaderSetupError` is raised whatever `on_error` is, for what would fail every document: a computer the local engine does not run on, no engine set up (run `avikala setup`) or one that does not start; with a server, a setting or a credential variable that is wrong, credentials that it or a proxy refuses, a certificate that cannot be verified, a proxy of the environment that cannot be used, an address where its API is not, or a server that could not be reached at all.
+`LoaderSetupError` is raised whatever `on_error` is, for what would fail every document: a computer the local engine does not run on, no engine set up (run `avikala setup`) or one that does not start; with a server, a setting or a credential variable that is wrong, credentials that it or a proxy refuses, a certificate that cannot be verified, a proxy of the environment that cannot be used, an address where its API is not, or a server that answered nothing in this load and could not be connected to within 120 seconds, or `timeout` if that is shorter.
 
 ## Read through a server
 
@@ -192,10 +192,11 @@ Each variable can instead name a file that holds the value, with `_FILE` added t
 
 The rules are the [MCP tool's](mcp.md#waiting-retries-and-repeated-calls):
 
-- A submission is sent again only where it certainly made no job: when no connection could be made, on a 429, and on a 503 with the code `service_unavailable`, after waiting as long as the answer asks. Trying to connect takes at most 120 seconds for a document.
+- A submission is sent again only where it certainly made no job: when no connection could be made, on a 429, and on a 503 with the code `service_unavailable`, after waiting as long as the answer asks. Trying to connect takes at most 120 seconds for a document. Once the server has answered in a load, each later document that cannot be sent waits that long and ends as `unreachable`, so with `on_error="mark"` a long list of documents takes long to fail.
 - After a lost answer or a server's error the document is not sent again, and the error says that a job may exist, which the server's owner may pay for. Loading the file again submits it anew.
-- A job that outlasts `timeout` runs on, and loading the same file from the same server again in the same process continues it. A job's ID is in the error and the log, never in the metadata.
-- A load that is cancelled while a document is being sent waits for the answer, at most 180 seconds, so that the job is not lost.
+- A job that outlasts `timeout` runs on, and loading the same file from the same server again in the same process continues it, also after credentials were refused while the job was being read. A job's ID is in the error and the log, never in the metadata.
+- A load that is cancelled while a document is being sent waits for the answer, at most 180 seconds, so that the job is not lost. If the event loop itself ends in that moment, a job may stay on the server whose ID is not known; a warning is logged.
+- Inside a running event loop use `aload()`. A blocking `load()` does not wait for an `aload()` of the same loop that is sending the same document: that document ends as `timed_out` at once.
 - A large document that a gateway refuses while it is still being sent may end as `outcome_unknown` ([#217](https://github.com/daharalabs/avikala/issues/217)).
 
 To send several documents at once, run several loaders with `asyncio.gather`.
