@@ -228,7 +228,7 @@ function server(next) {
     const text = JSON.stringify(body);
     return { status, json: async () => JSON.parse(text) };
   };
-  const hooks = { wrote: () => {}, told: () => {} };
+  const hooks = { wrote: () => {}, lost: () => {}, told: () => {} };
   /** The revision at which the list of an earlier reading was closed. */
   const closed = new Map();
 
@@ -296,7 +296,10 @@ function server(next) {
           return resolve(answer(507, { error: "The change was not saved." }));
         const answered = handle(who, path, init);
         // Written, and the answer lost on its way.
-        if (fault < 0.24 && init.body) return reject(new TypeError("no answer"));
+        if (fault < 0.24 && init.body) {
+          hooks.lost(who);
+          return reject(new TypeError("no answer"));
+        }
         answered.learnt?.();
         resolve(answered);
       });
@@ -413,6 +416,8 @@ function opened(app, key) {
     how: "",
     /** Whether something was thrown away for what another saved, still unread. */
     threw: false,
+    /** Whether the answer of a save was lost: saved, and not known to be. */
+    doubt: false,
     /** A letter key that has not come to anything yet. */
     pressed: null,
     /** How often the window has said something. */
@@ -553,8 +558,13 @@ async function run(seed) {
   const trail = [];
   const told = (what) =>
     `seed ${seed}, step ${trail.length}: ${what}\n${trail.slice(-12).join("\n")}`;
+  app.hooks.lost = (who) => {
+    const window = byKey(who);
+    if (window) window.doubt = true;
+  };
   app.hooks.wrote = (who, file) => {
     const window = byKey(who);
+    if (window) window.doubt = false;
     if (window && file.result === window.hash) window.base = written(file.corrections);
   };
   /** Nothing is held of the reading that was. */
@@ -571,6 +581,8 @@ async function run(seed) {
   app.hooks.told = (who, file, onlyWhich) => {
     const window = byKey(who);
     if (!window || (onlyWhich && file.result === window.hash)) return;
+    // Asked, the file says what became of a save.
+    if (!onlyWhich) window.doubt = false;
     window.lastTold = written(file.corrections);
     // The file holds what the window shows: that is saved, whoever wrote it.
     if (!window.loading && file.result === window.hash) {
@@ -594,8 +606,9 @@ async function run(seed) {
       file.result !== window.hash &&
       equal(window.view, window.base) &&
       // A change that was taken back before it was sent is not saved either,
-      // and keeps the changes of the reading that is gone on the screen.
-      (window.field || !window.fixes.unsaved())
+      // nor, to the window, is one whose save had no answer: both keep the
+      // changes of the reading that is gone on the screen.
+      ((window.field && !window.doubt) || !window.fixes.unsaved())
     ) {
       // Another reading, and nothing unsaved of this one: it is taken up.
       empty(window);
@@ -1071,6 +1084,11 @@ async function run(seed) {
     goes(window) {
       if (window.move) return;
       if (window.pressed) window.pressed.taken = true;
+      // As the view opens, or turns to another, nothing is shown yet.
+      if (next() < 0.5) {
+        window.chosen = null;
+        window.current = null;
+      }
       let end;
       const promise = new Promise((done) => {
         end = done;
@@ -1082,6 +1100,9 @@ async function run(seed) {
       const { move } = window;
       if (!move) return;
       const there = next() < 0.9;
+      // Arriving chooses another place than the one that was acted on.
+      if (window.pressed && (window.chosen || window.current))
+        window.pressed.taken = true;
       if (there) {
         window.chosen = { page: 1, at: 0 };
         window.current = next() < 0.5 ? `f${between(next, 1, 5)}` : null;

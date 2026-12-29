@@ -43,8 +43,8 @@ function said(template) {
 /** A view with one part that is chosen, over a server of one reading at a time. */
 async function opened(id) {
   const server = { reading: 1 };
-  /** What the window has said, and the move that it is on. */
-  const window = { words: [], move: null };
+  /** What the window has said, what is chosen, and the move that it is on. */
+  const window = { words: [], chosen: { page: 1, at: 0 }, move: null };
   /** @type {Promise<void> | undefined} */
   let held;
   const send = async (url) => {
@@ -53,7 +53,7 @@ async function opened(id) {
     return { status: 200, json: async () => fileOf(server.reading) };
   };
   const host = {
-    chosen: () => ({ page: 1, at: 0 }),
+    chosen: () => window.chosen,
     choose() {},
     elementAt: () => ELEMENT,
     current: () => null,
@@ -171,6 +171,8 @@ test("what a key waits for is let go of with a word when the document is read an
 
 test("what a key waits for is not done on another reading than it was pressed on", async () => {
   const { fixes, server, window, move } = await opened("eight");
+  // Nothing is shown yet: the window is on its way to the first place.
+  window.chosen = null;
   const arrive = move();
   fixes.change();
 
@@ -178,6 +180,7 @@ test("what a key waits for is not done on another reading than it was pressed on
   fixes.check();
   await settle();
   await settle();
+  window.chosen = { page: 1, at: 0 };
   arrive();
   await settle();
 
@@ -267,4 +270,14 @@ test("what is let go of with its reading is not sent again", async () => {
   await settle();
 
   assert.equal(server.puts, 1);
+});
+
+test("a key acts on what is shown, though the window is on its way elsewhere", async () => {
+  const { fixes, move } = await opened("nine");
+  move();
+
+  fixes.change();
+
+  assert.equal(fixes.typing(), true);
+  assert.equal(fixes.waiting(), false);
 });

@@ -131,8 +131,12 @@ export function correcting({ send, key, id, host }) {
     if (field && !editing) host.say("There is nothing here to change.");
   }
 
+  /** The move to the first place there is to act on, while nothing is shown yet:
+   * a key acts on what is shown, and a move to elsewhere does not hold it up. */
+  const arriving = () => (host.chosen() || host.current() ? null : host.going());
+
   /**
-   * Do it now, or once what is kept is here and the window has arrived; where it
+   * Do it now, or once what is kept is here and there is a place; where it
    * cannot be done, that is said.
    *
    * @param {() => void} run @param {boolean} [field] Whether it opens a field.
@@ -140,7 +144,7 @@ export function correcting({ send, key, id, host }) {
   function once(run, field = false) {
     // The fetching that is under way, whoever began it.
     const loading = kept?.state.status === "loading" ? kept.load() : null;
-    const going = host.going();
+    const going = arriving();
     if (!loading && !ready()) return host.say(refused());
     if (!loading && !going) return act(run, field);
     const on = going ? null : chosenNow();
@@ -874,7 +878,7 @@ export function correcting({ send, key, id, host }) {
     // It answers a mark that has been shown, never one that the window is still
     // on its way to.
     right: () => {
-      if (host.going())
+      if (arriving())
         return host.say("That mark is not shown yet, so nothing was answered.");
       once(right);
     },
