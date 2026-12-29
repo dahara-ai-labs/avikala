@@ -16,6 +16,7 @@ from langchain_avikala import _server, _sources
 from langchain_avikala._errors import (
     DocumentNotReadError,
     LoaderSetupError,
+    LoadStoppedError,
     NotRead,
     WithheldError,
 )
@@ -64,6 +65,11 @@ class AvikalaLoader(BaseLoader):
     ``timeout`` is how long, in seconds, one document may take to be read: on
     this computer once the engine is ready, with none by default; with a server
     900 by default, so that one that was idle can start.
+
+    A server that has answered nothing in a load, and cannot be reached within
+    120 seconds, or ``timeout`` if that is shorter, raises ``LoaderSetupError``.
+    Once it has answered, a document that cannot be sent is not read, with the
+    code ``unreachable``.
 
     With a server a document is sent again only where it certainly made no job.
     Where that is not known, it is not sent again, and the error says that a job
@@ -189,7 +195,11 @@ class _Load:
                 outcome = data
             else:
                 sha = hashlib.sha256(data).hexdigest()
-                outcome = await self._way.read(data)
+                try:
+                    outcome = await self._way.read(data, source.name)
+                except LoadStoppedError as stopped:
+                    after = self._sources[index + 1 :]
+                    raise _stopped(stopped, source, after) from None
         finished = all(why is not None for why in refused[index + 1 :])
         if not isinstance(outcome, NotRead):
             assert sha is not None  # noqa: S101 - what was read has its hash
@@ -211,6 +221,25 @@ class _Load:
             reason=outcome.reason,
         )
         return [piece], finished
+
+
+def _stopped(
+    stopped: LoadStoppedError, source: Source, after: tuple[Source, ...]
+) -> LoaderSetupError:
+    """The error of a load that ends at ``source``, with ``after`` still to
+    come."""
+    said = stopped.why
+    not_read = (source, *after)
+    if stopped.job:
+        said += (
+            f". {source.name} was not read: job {stopped.job} was made for it and "
+            "is kept, and loading it again from the same server in this process "
+            "continues it"
+        )
+        not_read = after
+    if not_read:
+        said += f". Not read: {', '.join(other.name for other in not_read)}"
+    return LoaderSetupError(said)
 
 
 def _check_the_program_goes_on(cause: BaseException | None = None) -> None:

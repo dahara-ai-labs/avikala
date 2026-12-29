@@ -103,11 +103,11 @@ class Perimeter:
             headers={"content-type": headers.get("content-type", "")},
             trust_env=False,
         )
+        if rule is not None and rule.delay:
+            time.sleep(rule.delay)
         if rule is not None and rule.lose:
             handler.close_connection = True
             return
-        if rule is not None and rule.delay:
-            time.sleep(rule.delay)
         _respond(
             handler,
             forwarded.status_code,

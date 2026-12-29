@@ -27,8 +27,9 @@ class Way(Protocol):
         could be read."""
         ...
 
-    async def read(self, data: bytes) -> Result | NotRead:
-        """The result of the document in ``data``, or why there is none."""
+    async def read(self, data: bytes, source: str) -> Result | NotRead:
+        """The result of the document in ``data``, which is called ``source``,
+        or why there is none."""
         ...
 
     def wait[T](self, step: Coroutine[Any, Any, T]) -> T:
@@ -61,7 +62,7 @@ class Here:
     async def prepare(self) -> None:
         await asyncio.to_thread(_check_this_computer)
 
-    async def read(self, data: bytes) -> Result | NotRead:
+    async def read(self, data: bytes, source: str) -> Result | NotRead:
         return await self._host.read(data, self._timeout)
 
     def wait[T](self, step: Coroutine[Any, Any, T]) -> T:
@@ -89,10 +90,14 @@ class Through:
     async def prepare(self) -> None:
         await self._server.prepare()
 
-    async def read(self, data: bytes) -> Result | NotRead:
-        return await self._server.read(data)
+    async def read(self, data: bytes, source: str) -> Result | NotRead:
+        return await self._server.read(data, source)
 
     def wait[T](self, step: Coroutine[Any, Any, T]) -> T:
+        # The caller may be on a loop, which stands still until this returns.
+        self._server.holds_up = None
+        with suppress(RuntimeError):
+            self._server.holds_up = asyncio.get_running_loop()
         return _run_apart(step)
 
     async def run[T](self, step: Coroutine[Any, Any, T]) -> T:

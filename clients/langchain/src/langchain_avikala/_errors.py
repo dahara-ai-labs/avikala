@@ -53,6 +53,18 @@ class DocumentNotReadError(Exception):
         return type(self), (self.source, self.code, self.reason, self.not_read)
 
 
+class LoadStoppedError(Exception):
+    """What would fail every document, met when one of them is under way through
+    a server. The loader raises ``LoaderSetupError`` for it, which names that
+    document and those that were not read."""
+
+    def __init__(self, why: str, job: str = "") -> None:
+        super().__init__(why)
+        self.why = why
+        self.job = job
+        """The job that was made for the document, which is kept."""
+
+
 class WithheldError(Exception):
     """Stands for a fault of the reader in a log, with the fault's traceback: its
     own message may quote the document."""
@@ -62,5 +74,5 @@ class LoaderSetupError(Exception):
     """What would fail every document, and so is raised whatever ``on_error``
     is: a computer the local engine does not run on, no engine set up, or one
     that does not start; with a server, a setting that is wrong, credentials it
-    refuses, a certificate that cannot be verified, or an address where its API
-    is not."""
+    refuses, a certificate that cannot be verified, an address where its API is
+    not, or one that cannot be reached at all."""

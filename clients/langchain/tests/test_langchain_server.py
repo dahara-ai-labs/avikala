@@ -9,12 +9,15 @@ import os
 import pickle
 import signal
 import socket
+import ssl
 import sys
 import threading
 import time
 import traceback
+from collections import Counter
 from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -86,12 +89,27 @@ def document(tmp_path: Path) -> str:
     return pdf(tmp_path, "a.pdf")
 
 
+def _refused() -> httpx.ConnectError:
+    error = httpx.ConnectError("refused")
+    error.__cause__ = ConnectionRefusedError()
+    return error
+
+
 @dataclass
 class Sent:
     """What the clients of the loads and calls of a test have sent."""
 
     refuse: int = 0
     """The submissions still to fail for want of a connection."""
+
+    error: Callable[[], Exception] = lambda: _refused()
+    """What a request fails with when it is made to fail."""
+
+    down: bool = False
+    """Whether every request fails."""
+
+    down_after_an_answer: bool = False
+    """Whether every request fails once the next one has been answered."""
 
     submissions: int = 0
     """Attempts to submit, those that reached nobody too."""
@@ -117,8 +135,14 @@ class _Counted(httpx.AsyncHTTPTransport):
             self._sent.submissions += 1
             if self._sent.refuse:
                 self._sent.refuse -= 1
-                raise httpx.ConnectError("refused")
-        return await super().handle_async_request(request)
+                raise self._sent.error()
+        if self._sent.down:
+            raise self._sent.error()
+        response = await super().handle_async_request(request)
+        if self._sent.down_after_an_answer:
+            self._sent.down_after_an_answer = False
+            self._sent.down = True
+        return response
 
     async def __aexit__(self, *raised: Any) -> None:
         # How a client that is used as a context closes its transport.
@@ -282,6 +306,7 @@ class Case:
     refuse: int = 0
     before_end: float = 0.0
     timeout: float = 30.0
+    error: Callable[[], Exception] = _refused
 
 
 def _rules(*rules: Rule) -> Callable[[], list[Rule]]:
@@ -294,6 +319,15 @@ CASES = {
     ),
     "503": Case((3, 4), 2, _rules(Rule("POST", status=503, body=UNAVAILABLE, times=2))),
     "no connection": Case((3, 4), 2, refuse=2),
+    "a proxy that does not connect": Case(
+        (3, 4), 2, refuse=2, error=lambda: httpx.ProxyError("502 Bad Gateway")
+    ),
+    "a proxy that refuses the credentials": Case(
+        (1, 2),
+        1,
+        refuse=1,
+        error=lambda: httpx.ProxyError("407 Proxy Authentication Required"),
+    ),
     "lost answer": Case((1, 2), 2, _rules(Rule("POST", lose=True))),
     "500": Case((1, 2), 1, _rules(Rule("POST", status=500))),
     "502": Case((1, 2), 1, _rules(Rule("POST", status=502))),
@@ -303,7 +337,7 @@ CASES = {
     "422": Case((1, 2), 1, _rules(Rule("POST", status=422))),
     "401": Case((1, 2), 1, _rules(Rule("POST", status=401))),
     "404": Case((1, 2), 1, _rules(Rule("POST", status=404))),
-    "the timeout, and the load after it": Case((1, 1), 1, before_end=1.5, timeout=1.0),
+    "the timeout, and the load after it": Case((1, 1), 1, before_end=3.0, timeout=2.0),
     "a job that has expired": Case(
         (1, 2),
         2,
@@ -323,7 +357,7 @@ CASES = {
         (1, 1), 1, _rules(Rule("GET", status=200, body={"status": "paused"}))
     ),
     "reads that fail to the end": Case(
-        (1, 1), 1, _rules(Rule("GET", status=503, times=1000)), timeout=0.5
+        (1, 1), 1, _rules(Rule("GET", status=503, times=1000)), timeout=1.5
     ),
     "a result that cannot be read": Case(
         (1, 1),
@@ -368,7 +402,7 @@ def test_the_loader_and_the_mcp_tool_submit_alike(
     case: Case, document: str, sent: Sent
 ) -> None:
     for attempts in (_loads, _calls):
-        sent.submissions, sent.refuse = 0, case.refuse
+        sent.submissions, sent.refuse, sent.error = 0, case.refuse, case.error
         with memory(delay_before_end=case.before_end) as served:
             with perimeter(served.url) as stand_in:
                 stand_in.rules += case.rules()
@@ -426,11 +460,16 @@ async def _cancelled_and_again(
 
     async with anyio.create_task_group() as group:
         group.start_soon(cancelled)
-        with anyio.fail_after(10):
-            while not stand_in.made("POST"):
-                await anyio.sleep(0.01)
+        await _made(stand_in, "POST")
         waiting.cancel()
     await once()
+
+
+async def _made(stand_in: Perimeter, method: str) -> None:
+    """Once ``stand_in`` has had a request of ``method``."""
+    async with asyncio.timeout(10):
+        while not stand_in.made(method):
+            await asyncio.sleep(0.01)
 
 
 # What the loader says of each case.
@@ -524,23 +563,11 @@ def test_a_submission_that_is_never_taken_says_that_no_job_was_made(
 ) -> None:
     gateway.rules.append(Rule(**vars(rule)))
 
-    piece = marked(gateway, document, timeout=0.4)
+    piece = marked(gateway, document, timeout=1.5)
 
     assert piece.metadata["error"] == code
     assert "no job was made" in str(piece.metadata["remarks"])
     assert target.jobs == 0
-
-
-def test_a_server_that_cannot_be_reached_is_said(document: str) -> None:
-    with socket.create_server(("127.0.0.1", 0)) as free:
-        url = f"http://127.0.0.1:{free.getsockname()[1]}"
-
-    (piece,) = AvikalaLoader(
-        document, server=url, auth="none", on_error="mark", timeout=0.3
-    ).load()
-
-    assert piece.metadata["error"] == "unreachable"
-    assert "no job was made" in str(piece.metadata["remarks"])
 
 
 def test_a_submission_waits_the_time_a_429_asks_for(
@@ -557,8 +584,8 @@ def test_a_submission_waits_the_time_a_429_asks_for(
 @pytest.mark.parametrize(
     "limits",
     [
-        {"submission_read": 0.2},
-        {"submission_read": 1.0, "submission_total": 0.4},
+        {"submission_read": 0.5},
+        {"submission_read": 5.0, "submission_total": 0.8},
     ],
     ids=["no answer", "no whole answer"],
 )
@@ -570,7 +597,7 @@ def test_a_submission_answered_too_late_is_not_sent_again(
     limits: dict[str, float],
 ) -> None:
     monkeypatch.setattr(_server, "LIMITS", _server.Limits(**limits))
-    gateway.rules.append(Rule("POST", delay=0.8))
+    gateway.rules.append(Rule("POST", delay=2.0))
 
     piece = marked(gateway, document)
 
@@ -607,11 +634,11 @@ def test_a_job_that_outlasts_the_timeout_is_continued_and_named_in_no_piece(
     document: str, caplog: pytest.LogCaptureFixture, sent: Sent
 ) -> None:
     caplog.set_level(logging.INFO, "langchain_avikala")
-    with memory(delay_before_end=1.5) as served:
+    with memory(delay_before_end=4.0) as served:
         with pytest.raises(DocumentNotReadError) as raised:
-            loader(served, document, auth="none", timeout=0.8).load()
+            loader(served, document, auth="none", timeout=2.0).load()
         (job_id,) = served.app.state.jobs
-        piece = marked(served, document, auth="none", timeout=0.1)
+        piece = marked(served, document, auth="none", timeout=0.5)
         (read,) = loader(served, document, auth="none", mode="document").load()
         assert served.jobs == 1
         # The job gave its answer and is forgotten: a later load submits anew.
@@ -751,8 +778,7 @@ def test_load_works_inside_a_running_loop(gateway: Perimeter, document: str) -> 
 def test_a_cancelled_load_stops_asking(document: str, sent: Sent) -> None:
     async def run(stand_in: Perimeter) -> None:
         task = asyncio.ensure_future(loader(stand_in, document).aload())
-        while not stand_in.made("GET"):
-            await asyncio.sleep(0.01)
+        await _made(stand_in, "GET")
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -776,8 +802,11 @@ def test_ctrl_c_ends_a_load_and_its_thread(document: str, sent: Sent) -> None:
 
     with memory(delay_before_end=30) as served, perimeter(served.url) as stand_in:
         threading.Thread(target=interrupt, args=(stand_in,), daemon=True).start()
+        started = time.monotonic()
         with pytest.raises(KeyboardInterrupt):
-            loader(stand_in, document).load()
+            loader(stand_in, document, timeout=10).load()
+        # The thread is not left to run until the load's own timeout.
+        assert time.monotonic() - started < 5
         seen = len(stand_in.requests)
         time.sleep(0.4)
         assert len(stand_in.requests) == seen
@@ -1139,14 +1168,14 @@ def test_a_private_certificate_authority_is_trusted_only_when_named(
     authority, context = authority_in(tmp_path)
     with perimeter(target.url, tls=context) as stand_in:
         with pytest.raises(LoaderSetupError, match="LANGCHAIN_CA_FILE") as raised:
-            loader(stand_in, document, on_error="mark").load()
+            loader(stand_in, document, on_error="mark", timeout=5).load()
         assert stand_in.requests == []
         monkeypatch.setenv("AVIKALA_LANGCHAIN_CA_FILE", str(authority))
-        assert loader(stand_in, document).load()
+        assert loader(stand_in, document, timeout=5).load()
         monkeypatch.delenv("AVIKALA_LANGCHAIN_CA_FILE")
         # For the loader alone, and only while it is named.
-        with pytest.raises(LoaderSetupError):
-            loader(stand_in, document).load()
+        with pytest.raises(LoaderSetupError, match="LANGCHAIN_CA_FILE"):
+            loader(stand_in, document, timeout=5).load()
 
     assert KEY not in everything_said(raised.value)
 
@@ -1207,3 +1236,493 @@ def test_a_load_in_a_thread_that_outlives_the_main_thread_says_why_it_cannot(
     assert "after the program's main thread has ended" in done.stdout, done.stderr
     assert "Traceback" not in done.stderr
     assert target.jobs == 0
+
+
+# What goes with a request, and where it is kept.
+
+
+@pytest.mark.parametrize("method", ["POST", "GET"])
+def test_a_redirect_is_not_followed(
+    target: Memory, document: str, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    monkeypatch.setenv("AVIKALA_LANGCHAIN_MODAL_KEY", MODAL_KEY)
+    monkeypatch.setenv("AVIKALA_LANGCHAIN_MODAL_SECRET", MODAL_SECRET)
+    with perimeter(target.url) as stand_in, perimeter(target.url) as elsewhere:
+        there = {"location": f"{elsewhere.url}/v1/jobs"}
+        stand_in.rules.append(Rule(method, status=307, headers=there))
+
+        piece = marked(stand_in, document, auth="modal")
+
+        assert elsewhere.requests == []
+    assert piece.metadata["error"] == "outcome_unknown"
+
+
+def test_a_job_is_kept_for_its_server_alone(document: str) -> None:
+    with memory(delay_before_end=5) as first, memory() as second:
+        piece = marked(first, document, auth="none", timeout=1.0)
+        assert piece.metadata["error"] == "timed_out"
+
+        assert loader(second, document, auth="none").load()
+
+        assert (first.jobs, second.jobs) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "job_id", ["../x", "a/b", "x" * 100_000], ids=["up", "two segments", "long"]
+)
+def test_a_job_id_that_is_none_is_not_asked_for(
+    gateway: Perimeter, document: str, job_id: str
+) -> None:
+    gateway.rules.append(Rule("POST", status=202, body={"job_id": job_id}))
+
+    with pytest.raises(DocumentNotReadError) as raised:
+        loader(gateway, document).load()
+
+    assert raised.value.code == "outcome_unknown"
+    assert gateway.made("GET") == []
+    assert len(str(raised.value)) < 1000
+
+
+def test_a_cancelled_submission_that_may_have_made_a_job_is_not_made_again(
+    document: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def run(stand_in: Perimeter) -> Document:
+        first = asyncio.ensure_future(loader(stand_in, document).aload())
+        await _made(stand_in, "POST")
+        second = loader(stand_in, document, on_error="mark").aload()
+        waiting = asyncio.ensure_future(second)
+        await asyncio.sleep(0.5)
+        first.cancel()
+        (piece,) = await waiting
+        return piece
+
+    with memory() as served, perimeter(served.url) as stand_in:
+        stand_in.rules.append(Rule("POST", delay=2.0, lose=True))
+
+        piece = asyncio.run(run(stand_in))
+
+        assert len(stand_in.made("POST")) == 1
+    assert piece.metadata["error"] == "outcome_unknown"
+    assert "a job may exist" in caplog.text
+
+
+def test_a_loop_that_ends_while_a_document_is_submitted_is_warned_of(
+    document: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def run(stand_in: Perimeter) -> "asyncio.Task[list[Document]]":
+        task = asyncio.ensure_future(loader(stand_in, document).aload())
+        await _made(stand_in, "POST")
+        return task
+
+    with memory() as served, perimeter(served.url) as stand_in:
+        stand_in.rules.append(Rule("POST", delay=1.0))
+
+        task = asyncio.run(run(stand_in))
+
+    assert task.cancelled()
+    (warning,) = [r for r in caplog.records if r.name == "langchain_avikala"]
+    assert warning.levelno == logging.WARNING
+    assert repr(document) in warning.getMessage()
+    assert "a job may exist on the server" in warning.getMessage()
+
+
+def test_a_load_that_waited_is_told_the_job_though_it_is_over(
+    gateway: Perimeter,
+    target: Memory,
+    document: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claim = _server.Jobs.claim
+    looks: Counter[int] = Counter()
+
+    def late(self: _server.Jobs, key: tuple[str, str]) -> object:
+        looks[threading.get_ident()] += 1
+        if looks[threading.get_ident()] == 2:
+            time.sleep(2)  # The first load ends, and forgets its job.
+        return claim(self, key)
+
+    monkeypatch.setattr(_server.Jobs, "claim", late)
+    gateway.rules.append(Rule("POST", delay=1.0))
+    loads = [
+        threading.Thread(target=loader(gateway, document).load, daemon=True)
+        for _ in range(2)
+    ]
+
+    loads[0].start()
+    eventually(lambda: bool(gateway.made("POST")))
+    loads[1].start()
+    for started in loads:
+        started.join(timeout=30)
+
+    assert not any(started.is_alive() for started in loads)
+    assert len(gateway.made("POST")) == 1
+    assert target.jobs == 1
+
+
+def test_a_blocking_load_does_not_wait_for_a_submission_of_its_own_loop(
+    document: str,
+) -> None:
+    async def run(stand_in: Perimeter) -> Document:
+        first = asyncio.ensure_future(loader(stand_in, document).aload())
+        await _made(stand_in, "POST")
+        started = time.monotonic()
+        (piece,) = loader(stand_in, document, on_error="mark", timeout=20).load()
+        assert time.monotonic() - started < 5
+        assert await first
+        return piece
+
+    with memory() as served, perimeter(served.url) as stand_in:
+        stand_in.rules.append(Rule("POST", delay=1.0))
+
+        piece = asyncio.run(run(stand_in))
+
+        assert len(stand_in.made("POST")) == 1
+    assert piece.metadata["error"] == "timed_out"
+    assert "use aload()" in str(piece.metadata["remarks"])
+
+
+_FORKED = """
+import asyncio, logging, os
+from langchain_avikala import _server
+
+_server.jobs.accepted(("u", "s"), "job-1")
+with _server._redacting.keeping_out(["canary"]):
+    if child := os.fork():
+        os.waitpid(child, 0)
+    else:
+        async def claim():
+            return _server.jobs.claim(("u", "s"))
+
+        print(asyncio.run(claim()), logging.getLogger("httpx").filters, flush=True)
+        os._exit(0)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there is no fork")
+def test_a_forked_process_keeps_nothing_of_its_parent_s() -> None:
+    done = run(_FORKED)
+
+    assert done.stdout.strip() == "None []", done.stderr
+
+
+def test_the_log_s_filter_stays_while_any_load_needs_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    logger = logging.getLogger("httpcore.http11")
+    before = list(logger.filters)
+    first = _server._redacting.keeping_out(["canary-one"])  # pyright: ignore[reportPrivateUsage]
+    second = _server._redacting.keeping_out(["canary-two"])  # pyright: ignore[reportPrivateUsage]
+
+    first.__enter__()
+    second.__enter__()
+    assert len(logger.filters) == len(before) + 1
+    first.__exit__(None, None, None)
+    logger.warning("sent %s", "canary-two")
+    second.__exit__(None, None, None)
+
+    assert logger.filters == before
+    assert "canary" not in caplog.text
+    assert "sent [redacted]" in caplog.text
+
+
+# A server that cannot be reached.
+
+
+def nobody(scheme: str = "http") -> str:
+    """The address of a port on which nothing listens."""
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        return f"{scheme}://127.0.0.1:{free.getsockname()[1]}"
+
+
+@pytest.mark.parametrize("on_error", ["raise", "mark"])
+@pytest.mark.parametrize(
+    ("connecting", "timeout"),
+    [(0.5, None), (120.0, 0.5)],
+    ids=["its own time", "the document s"],
+)
+def test_a_server_that_never_answered_and_cannot_be_reached_ends_the_load(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    on_error: str,
+    connecting: float,
+    timeout: float | None,
+) -> None:
+    monkeypatch.setattr(_server, "CONNECTING", connecting)
+    url = nobody()
+    paths = [pdf(tmp_path, "a.pdf"), pdf(tmp_path, "b.pdf")]
+    started = time.monotonic()
+
+    with pytest.raises(LoaderSetupError) as raised:
+        AvikalaLoader(
+            paths,
+            server=url,
+            auth="none",
+            on_error=on_error,  # pyright: ignore[reportArgumentType]
+            timeout=timeout,
+        ).load()
+
+    assert time.monotonic() - started < 5
+    said = str(raised.value)
+    assert f"the server at {url} could not be reached" in said
+    assert "the connection was refused" in said
+    assert "no job was made" in said
+    assert f"Not read: {paths[0]}, {paths[1]}" in said
+
+
+def test_a_server_that_does_not_speak_tls_ends_the_load(
+    target: Memory, document: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_server, "CONNECTING", 0.5)
+    url = target.url.replace("http:", "https:")
+
+    with pytest.raises(LoaderSetupError, match="TLS failed"):
+        AvikalaLoader(document, server=url, auth="none").load()
+
+
+def _caused(error: Exception, cause: BaseException) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (_caused(httpx.ConnectError("x"), socket.gaierror()), "DNS"),
+        (_caused(httpx.ConnectError("x"), ssl.SSLError()), "TLS failed"),
+        (
+            _caused(
+                httpx.ConnectError("x"),
+                ExceptionGroup("y", [ConnectionRefusedError()]),
+            ),
+            "the connection was refused",
+        ),
+        (httpx.ConnectTimeout("x"), "no connection in time"),
+        (httpx.ProxyError("502"), "the proxy did not connect to it"),
+        (httpx.ConnectError("x"), "ConnectError"),
+    ],
+    ids=["DNS", "TLS", "refused", "time", "proxy", "other"],
+)
+def test_the_kind_of_a_failure_to_connect_is_said(error: Exception, words: str) -> None:
+    assert words in _server._why_not_connected(error)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("asked", [None, 429, 503], ids=["a job", "429", "503"])
+def test_once_it_has_answered_a_document_that_cannot_be_sent_is_unreachable(
+    gateway: Perimeter,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sent: Sent,
+    asked: int | None,
+) -> None:
+    monkeypatch.setattr(_server, "CONNECTING", 0.5)
+    paths = [pdf(tmp_path, "a.pdf"), pdf(tmp_path, "b.pdf"), pdf(tmp_path, "c.pdf")]
+    found = loader(gateway, paths, on_error="mark", mode="document").lazy_load()
+    if asked is None:
+        given = [next(found)]
+        sent.down = True
+    else:
+        gateway.rules.append(Rule("POST", status=asked, body=UNAVAILABLE))
+        sent.down_after_an_answer = True
+        given = []
+    started = time.monotonic()
+
+    pieces = [*given, *found]
+
+    assert time.monotonic() - started < 10
+    unread = pieces[len(given) :]
+    assert [piece.metadata["error"] for piece in unread] == ["unreachable"] * len(
+        unread
+    )
+    assert len(pieces) == 3
+    for piece in unread:
+        assert "no job was made" in str(piece.metadata["remarks"])
+        assert "the connection was refused" in str(piece.metadata["remarks"])
+
+
+def test_reads_of_a_running_job_keep_the_document_s_time(
+    gateway: Perimeter,
+    target: Memory,
+    document: str,
+    monkeypatch: pytest.MonkeyPatch,
+    sent: Sent,
+) -> None:
+    monkeypatch.setattr(_server, "CONNECTING", 0.2)
+    sent.down_after_an_answer = True
+    back = threading.Timer(1.5, lambda: setattr(sent, "down", False))
+    back.start()
+
+    try:
+        assert loader(gateway, document).load()
+    finally:
+        back.cancel()
+
+    assert target.jobs == 1
+
+
+def test_a_kept_job_of_a_server_that_cannot_be_reached_ends_the_load_and_is_kept(
+    tmp_path: Path, document: str, monkeypatch: pytest.MonkeyPatch, sent: Sent
+) -> None:
+    other = pdf(tmp_path, "b.pdf")
+    with memory(delay_before_end=3) as served:
+        piece = marked(served, document, auth="none", timeout=1.0)
+        assert piece.metadata["error"] == "timed_out"
+        (job_id,) = served.app.state.jobs
+        monkeypatch.setattr(_server, "CONNECTING", 0.5)
+        sent.down = True
+
+        with pytest.raises(LoaderSetupError) as raised:
+            # A timeout, so that a load that goes on asking fails and does not hang.
+            loader(
+                served, [document, other], auth="none", on_error="mark", timeout=20
+            ).load()
+
+        sent.down = False
+        assert loader(served, document, auth="none").load()
+        assert served.jobs == 1
+    said = str(raised.value)
+    assert f"the server at {served.url} could not be reached" in said
+    assert f"{document} was not read: job {job_id} was made for it" in said
+    assert "loading it again from the same server in this process continues" in said
+    assert said.endswith(f"Not read: {other}")
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_credential_refused_on_a_read_names_the_document_and_keeps_its_job(
+    gateway: Perimeter, target: Memory, tmp_path: Path, status: int
+) -> None:
+    first, second = pdf(tmp_path, "a.pdf"), pdf(tmp_path, "b.pdf", pages=2)
+    gateway.rules.append(Rule("GET", status=status))
+
+    with pytest.raises(LoaderSetupError) as raised:
+        loader(gateway, [first, second], on_error="mark").load()
+
+    (job_id,) = target.app.state.jobs
+    said = str(raised.value)
+    assert f"refused the credentials ({status})" in said
+    assert f"{first} was not read: job {job_id} was made for it" in said
+    assert "loading it again from the same server in this process continues" in said
+    assert said.endswith(f"Not read: {second}")
+    assert loader(gateway, first).load()
+    assert target.jobs == 1
+
+
+def _unverified() -> httpx.ConnectError:
+    error = httpx.ConnectError("certificate verify failed")
+    error.__cause__ = ssl.SSLCertVerificationError()
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [
+        (
+            lambda: httpx.ProxyError("407 Proxy Authentication Required"),
+            "refused the credentials (407)",
+        ),
+        (_unverified, "LANGCHAIN_CA_FILE"),
+    ],
+    ids=["a proxy s credentials", "a certificate"],
+)
+def test_what_is_refused_on_a_read_names_the_document_and_keeps_its_job(
+    gateway: Perimeter,
+    target: Memory,
+    document: str,
+    sent: Sent,
+    error: Callable[[], Exception],
+    says: str,
+) -> None:
+    sent.error, sent.down_after_an_answer = error, True
+
+    with pytest.raises(LoaderSetupError) as raised:
+        loader(gateway, document, on_error="mark", timeout=20).load()
+
+    (job_id,) = target.app.state.jobs
+    assert says in str(raised.value)
+    assert f"{document} was not read: job {job_id}" in str(raised.value)
+    sent.down = False
+    assert loader(gateway, document).load()
+    assert target.jobs == 1
+
+
+@contextlib.contextmanager
+def refusing_proxy(status: int) -> Generator[tuple[str, list[str]]]:
+    """A proxy that answers each request for a way through it with ``status``."""
+    asked: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_CONNECT(self) -> None:
+            asked.append(self.path)
+            self.send_response(status)
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", asked
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("status", "says"),
+    [
+        (407, "the proxy that the environment names refused the credentials"),
+        (502, "the proxy did not connect"),
+    ],
+)
+def test_a_proxy_that_does_not_give_way_made_no_job(
+    document: str, monkeypatch: pytest.MonkeyPatch, status: int, says: str
+) -> None:
+    monkeypatch.setattr(_server, "CONNECTING", 0.5)
+    with refusing_proxy(status) as (address, asked):
+        monkeypatch.setenv("HTTPS_PROXY", address)
+        found = AvikalaLoader(
+            document, server="https://ocr.invalid", auth="gateway", on_error="mark"
+        )
+
+        with pytest.raises(LoaderSetupError, match=says) as raised:
+            found.load()
+
+    assert "no job was made" in str(raised.value)
+    assert (len(asked) == 1) == (status == 407)
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    ["socks5://127.0.0.1:1", "ftp://127.0.0.1:1", "http://user:pw-secret@host:abc"],
+    ids=["no SOCKS library", "another scheme", "no address"],
+)
+def test_a_proxy_that_cannot_be_used_is_said_before_a_file_is_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxy: str
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    found = AvikalaLoader(
+        str(tmp_path / "absent.pdf"),
+        server="https://ocr.invalid",
+        auth="gateway",
+        on_error="mark",
+    )
+
+    with pytest.raises(LoaderSetupError, match="proxy that the environment") as raised:
+        found.load()
+
+    assert "pw-secret" not in everything_said(raised.value)
+
+
+def test_a_sign_in_page_is_not_called_newer(gateway: Perimeter, document: str) -> None:
+    page = b"<html>Sign in</html>"
+    gateway.rules.append(Rule("GET", status=200, body=page))
+
+    piece = marked(gateway, document)
+
+    assert piece.metadata["error"] == "answer_not_understood"
+    assert "sign-in page" in str(piece.metadata["remarks"])
+    assert "newer" not in str(piece.metadata["remarks"])
