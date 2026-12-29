@@ -130,7 +130,7 @@ def test_a_result_without_the_lists_says_nothing(result: dict[str, Any]) -> None
 @pytest.mark.parametrize(
     "broken",
     [
-        {**_lost(), "kind": "sure"},
+        {**_lost(), "kind": 5},
         {**_lost(), "page": 0},
         {**_lost(), "reason": ""},
         {**_lost(), "rows": [0]},
@@ -267,15 +267,76 @@ def test_what_of_the_result_cannot_be_read_is_said(tmp_path: Path) -> None:
     assert names["result"] == "What the result says of its checks"
 
 
-def test_a_result_cannot_say_that_a_part_was_not_read(tmp_path: Path) -> None:
-    """``failed`` is the app's own, made from the element (C316)."""
-    said = _lost(check="other", kind="failed", element="words", reason="Gone.")
+@pytest.mark.parametrize("kind", ["failed", "sure"])
+def test_a_kind_that_a_result_cannot_give_is_read_as_doubtful(
+    tmp_path: Path, kind: str
+) -> None:
+    """``failed`` is the app's own, made from the element (C316); a kind that
+    is not known is read as doubtful, with its reason."""
+    said = _lost(check="other", kind=kind, element="words", reason="Gone.")
 
     document, page = _shown(tmp_path, [said], [_done("other")])
 
-    assert _by_check(page, "other") == []
+    (found,) = _by_check(page, "other")
+    assert (found["kind"], found["reason"]) == ("doubtful", "Gone.")
     assert document.findings.failed == 0
-    assert _checks(document)["result"][0] == "incomplete"
+    assert "result" not in _checks(document)
+
+
+# What the contract bounds: the longest of each that is read, and one past it.
+_BOUNDS: list[tuple[str, str, Any, Any]] = [
+    ("findings", "check", "a" * 40, "a" * 41),
+    ("findings", "rule", "a" * 40, "a" * 41),
+    ("findings", "reason", "a" * 1000, "a" * 1001),
+    ("findings", "found", "1" * 1000, "1" * 1001),
+    ("findings", "expected", "1" * 1000, "1" * 1001),
+    ("findings", "rows", [1] * 1000, [1] * 1001),
+    ("findings", "columns", [1] * 1000, [1] * 1001),
+    ("checks", "id", "a" * 40, "a" * 41),
+    ("checks", "why", "a" * 1000, "a" * 1001),
+]
+
+
+@pytest.mark.parametrize(
+    ("of", "field", "longest", "past"),
+    _BOUNDS,
+    ids=[f"{of}-{field}" for of, field, _, _ in _BOUNDS],
+)
+def test_a_text_or_a_list_is_read_up_to_its_bound(
+    of: str, field: str, longest: Any, past: Any
+) -> None:
+    entry = _lost() if of == "findings" else {"id": "x", "state": "incomplete"}
+    entry |= {} if of == "findings" else {"why": "No."}
+
+    held = findings.reported(json.dumps({of: [{**entry, field: longest}]}).encode())
+    over = findings.reported(json.dumps({of: [{**entry, field: past}]}).encode())
+
+    assert (len([*held.findings, *held.checks]), held.unread) == (1, 0)
+    assert (len([*over.findings, *over.checks]), over.unread) == (0, 1)
+
+
+@pytest.mark.parametrize("field", ["table", "rows", "columns", "missing_after"])
+def test_a_place_in_a_table_needs_the_element_it_is_of(field: str) -> None:
+    said = _lost(**{field: [1] if field in ("rows", "columns") else 1})
+    del said["element"]
+
+    read = findings.reported(json.dumps({"findings": [said]}).encode())
+
+    assert (list(read.findings), read.unread) == ([], 1)
+
+
+def test_no_more_checks_are_read_than_the_contract_holds(tmp_path: Path) -> None:
+    checked = [_done(f"c{number}") for number in range(101)]
+
+    document, _ = _shown(tmp_path, [], checked)
+
+    states = _checks(document)
+    assert "c99" in states
+    assert "c100" not in states
+    assert states["result"] == (
+        "incomplete",
+        "It holds more than 100 checks, and only the first 100 are listed.",
+    )
 
 
 _PART = "Nothing was read of page 2, so it was not looked at."
@@ -413,3 +474,38 @@ def test_the_reader_is_held_to_the_contract() -> None:
     assert set(every) == set(finding["properties"])
     read = findings.reported(json.dumps(said).encode())
     assert (len(read.findings), len(read.checks), read.unread) == (1, 1, 0)
+
+
+_EXAMPLE = (
+    Path(__file__).parents[3] / "contracts/examples/valid/findings-and-checks.json"
+)
+
+
+@pytest.mark.skipif(
+    not _EXAMPLE.exists(),
+    reason="result.v1 has no findings yet: this reads its example when it does",
+)
+def test_the_contract_s_example_is_read_as_it_says(tmp_path: Path) -> None:
+    said = json.loads(_EXAMPLE.read_bytes())
+    (element_of,) = {one["id"] for one in said["elements"]}
+    table = element(1, type="table", id=element_of, text=_TABLE, text_format="html")
+    document, result = files(tmp_path, plain_pages(1), [table])
+    made = json.loads(result.read_bytes()) | {
+        key: said[key] for key in ("schema_version", "findings", "checks")
+    }
+    result.write_text(json.dumps(made))
+
+    read = findings.reported(result.read_bytes())
+    with running(opened=(document, result)) as app:
+        shown, page = opened_document(app), opened_page(app)
+
+    assert read.unread == 0
+    assert [
+        one.model_dump(mode="json", exclude_none=True) for one in read.findings
+    ] == said["findings"]
+    states = _checks(shown)
+    for check in said["checks"]:
+        assert states[check["id"]] == (check["state"], check.get("why"))
+    marked = {one.reason: one.kind for one in page.findings}
+    for one in said["findings"]:
+        assert marked[one["reason"]] == one["kind"]

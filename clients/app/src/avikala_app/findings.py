@@ -44,6 +44,7 @@ from pydantic import (
     Field,
     TypeAdapter,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
@@ -301,9 +302,21 @@ class Marked:
 
 # --- What a result says was checked ---
 
-_Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$")]
+# The bounds of ``result.v1``'s two lists and of the texts in them.
+_MAX_CHECKS = 100
+_MAX_NAME = 40
+_MAX_TEXT = 1_000
+_MAX_NUMBERS = 1_000
+# The kinds a result can give. ``failed`` is the app's own, made from the element
+# (C316).
+_KINDS = ("doubtful", "does_not_add_up", "could_not_be_judged")
+
+_Word = Annotated[str, Field(pattern=r"^[a-z0-9_-]+$", max_length=_MAX_NAME)]
+_Words = Annotated[str, Field(min_length=1, max_length=_MAX_TEXT)]
+_Quoted = Annotated[str, Field(max_length=_MAX_TEXT)]
 _Numbers = Annotated[
-    tuple[Annotated[int, Field(ge=1)], ...], Field(strict=False, min_length=1)
+    tuple[Annotated[int, Field(ge=1)], ...],
+    Field(strict=False, min_length=1, max_length=_MAX_NUMBERS),
 ]
 
 
@@ -316,7 +329,6 @@ class ReportedFinding(_Said):
 
     check: _Word
     rule: _Word
-    # ``failed`` is the app's own, made from the element (C316).
     kind: Literal["doubtful", "does_not_add_up", "could_not_be_judged"]
     page: Annotated[int, Field(ge=1)]
     element: Annotated[str, Field(min_length=1)] | None = None
@@ -325,9 +337,24 @@ class ReportedFinding(_Said):
     rows: _Numbers | None = None
     columns: _Numbers | None = None
     missing_after: Annotated[int, Field(ge=0)] | None = None
-    found: str | None = None
-    expected: str | None = None
-    reason: Annotated[str, Field(min_length=1)]
+    found: _Quoted | None = None
+    expected: _Quoted | None = None
+    reason: _Words
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def reads_an_unknown_kind_as_doubtful(cls, value: object) -> object:
+        """As the contract asks of one that does not know a kind."""
+        if isinstance(value, str) and value not in _KINDS:
+            return "doubtful"
+        return value
+
+    @model_validator(mode="after")
+    def a_place_in_a_table_is_in_an_element(self) -> Self:
+        inside = (self.table, self.rows, self.columns, self.missing_after)
+        if self.element is None and any(part is not None for part in inside):
+            raise ValueError("a place in a table needs the element it is of")
+        return self
 
 
 class ReportedCheck(_Said):
@@ -335,7 +362,7 @@ class ReportedCheck(_Said):
 
     id: _Word
     state: CheckState
-    why: Annotated[str, Field(min_length=1)] | None = None
+    why: _Words | None = None
 
     @model_validator(mode="after")
     def says_why_only_where_it_is_not_done(self) -> Self:
@@ -505,7 +532,7 @@ def _with_result(
             }
         )
 
-    for one in said.checks:
+    for one in said.checks[:_MAX_CHECKS]:
         short(one.id, one.state, one.why)
     for identifier in sorted(elsewhere):
         why = "It named a page that the document does not have."
@@ -514,6 +541,12 @@ def _with_result(
         why = (
             f"It holds more than {MAX_FINDINGS:,} findings, and only the first "
             f"{MAX_FINDINGS:,} are listed."
+        )
+        short(_UNREAD_ID, "incomplete", why)
+    if len(said.checks) > _MAX_CHECKS:
+        why = (
+            f"It holds more than {_MAX_CHECKS:,} checks, and only the first "
+            f"{_MAX_CHECKS:,} are listed."
         )
         short(_UNREAD_ID, "incomplete", why)
     if said.unread:
