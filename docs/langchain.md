@@ -1,6 +1,8 @@
 # The LangChain loader
 
-`langchain-avikala` is a [LangChain](https://github.com/langchain-ai/langchain) document loader. It reads PDF, PNG and JPEG documents with Avikala and gives them as LangChain `Document`s that say which page they are from, and what on it was not read or is in doubt. Here such a `Document` is a **piece**, and a **document** is the file that is read.
+**Not released yet:** 0.8.0 will be the first full release; the pre-release 0.8.0a1 on PyPI reads on your own computer only.
+
+`langchain-avikala` is a [LangChain](https://github.com/langchain-ai/langchain) document loader. It reads PDF, PNG and JPEG documents with Avikala and gives them as LangChain `Document`s that carry what on them is known not to have been read or is in doubt, and, in page and element mode, the page they are from. Here such a `Document` is a **piece**, and a **document** is the file that is read.
 
 It is in [`clients/langchain/`](https://github.com/daharalabs/avikala/tree/main/clients/langchain/) (`langchain_avikala`) and was built in [milestone 16](https://github.com/daharalabs/avikala/blob/main/plans/milestone-16-langchain.md). It is early software, before version 1.0. Terms in **bold** are defined in [`GLOSSARY.md`](https://github.com/daharalabs/avikala/blob/main/GLOSSARY.md).
 
@@ -9,9 +11,11 @@ It reads in one of two ways:
 - **On this computer** (the local mode), with the local **engine** that [`avikala setup`](pipeline.md#what-setup-fetches) installs. For a Mac with an Apple chip. The loader sends nothing.
 - **Through a server** that you run, a **target**. For Linux, and for a Mac too.
 
+The package installs on a Mac with an Apple chip and macOS 14 or later, on Linux with glibc, and on Windows, which is not tested. **It does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine**, as [ONNX Runtime has no build for them](pipeline.md#where-it-runs), so a server does not help there.
+
 ## Try it
 
-It needs Python 3.12 and, for this first way, a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more ([which machines](pipeline.md#where-it-runs)). On another computer, [read through a server](#read-through-a-server).
+It needs Python 3.12 and, for this first way, a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more ([which machines](pipeline.md#where-it-runs)). On Linux, [read through a server](#read-through-a-server).
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/), in a new project:
 
@@ -37,7 +41,7 @@ for piece in AvikalaLoader("report.pdf").load():
 
 ### Ask a question about a document
 
-[`ask_a_pdf.py`](https://github.com/daharalabs/avikala/blob/main/clients/langchain/examples/ask_a_pdf.py) is a short program to copy. It finds the pages that share words with your question, shows them with their numbers, and says what was not read or is in doubt on them. It needs no embedding model, no key and no account:
+[`ask_a_pdf.py`](https://github.com/daharalabs/avikala/blob/main/clients/langchain/examples/ask_a_pdf.py) is a short program to copy. It finds the pages that share words with your question, shows them with their numbers, and what is marked there as not read or in doubt. It needs no embedding model, no key and no account:
 
 ```sh
 curl -O https://raw.githubusercontent.com/daharalabs/avikala/main/clients/langchain/examples/ask_a_pdf.py
@@ -61,6 +65,8 @@ With `--ollama MODEL`, a model that [Ollama](https://ollama.com/) runs on this c
 | `timeout` | The most seconds one document may take. On this computer it is counted once the engine is ready, and there is none by default. With a server it is 900 by default. |
 
 It has LangChain's `load`, `lazy_load`, `aload` and `alazy_load`. Documents are read one at a time, in the order given, and each is read whole before its first piece is given.
+
+The `AVIKALA_*` settings of the `avikala` command, such as `AVIKALA_ENGINE_URL` or `AVIKALA_PROFILE`, do not apply to the loader, so that no setting sends a document away. `AVIKALA_MODELS_DIR`, the folder of the layout model, does.
 
 ### The modes
 
@@ -125,12 +131,14 @@ page 2, p2-2: This table may have lost a column in reading: compare it with the 
 
 Its `status` is `partial`, `failed_elements` is 1, `findings` is 1 and `checks` is `done`.
 
-- **What failed** is counted in `failed_elements` and named in `remarks`. In a page or a document, its place holds what the Markdown holds for it: a comment, as above, which is not seen where the Markdown is rendered, or, for a figure or print that no part of the page covers, a line in brackets. In element mode it is a piece that says it was not read.
+- **What failed** is counted in `failed_elements` and named in `remarks`. In a page or a document, its place holds what the Markdown holds for it: a comment, as above, which is not seen where the Markdown is rendered, or, for a figure or print that no part of the page covers, a line in brackets. A page header or footer that failed has no line in the text at all: only `status` and `remarks` say it. In element mode each is a piece that says it was not read.
 - **Pictures that were not read** are counted in `elements_without_text`. The default reader does not read what a picture or chart shows; [the Markdown says where each stands](pipeline.md#figures-in-the-markdown).
 - **A doubt** is counted in `findings`, such as [a table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). A doubt about the whole document is said, and counted, in every piece.
 - **Checks.** `checks` is the least that can be said of all of them: `could_not_run` if one could not run, else `incomplete` if one did not look at everything, else `done`, or `unknown` where the result names none. A check that did not finish is named in `remarks` of every piece, with the reason.
 
 `remarks` holds at most 20 lines besides what is said of the whole document; the last then says how many more there are, and element mode has a piece for each. The loader also logs one warning for each document with something not read or in doubt, with the numbers and none of the text.
+
+**Not everything that is missed is marked.** Print that no region of the page covers is looked for, and much of it is read after all or marked, but [some is missed without a mark](pipeline.md#print-that-no-region-covers): a short word or amount on its own, pale grey print, very large type, print in the margin. So a `status` of `succeeded` does not mean that nothing is missing.
 
 **`done` with no finding does not mean that everything was read right.** The checks look for a few faults. A wrong word or digit is not marked, and the order of the text on a page with columns can be wrong without a mark ([what Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet)). The metadata of a page does not reach a model that is given the page's text alone: put `remarks` into the prompt, or show it to the person who reads the answer.
 
@@ -157,7 +165,7 @@ A document of which some parts were not read is always given, with those parts m
 
 ## Read through a server
 
-There is no hosted service: a server is one you run, such as [the Kubernetes target](kubernetes.md) or [the Modal target](modal.md). No images are published: you build them. Name it with `server=`, and say with `auth=` what its perimeter asks for. The document is then sent to it, and nothing is read on your computer, so no `avikala setup` and no Apple chip are needed. It installs the same way:
+There is no hosted service: a server is one you run, such as [the Kubernetes target](kubernetes.md) or [the Modal target](modal.md). No images are published: you build them. Name it with `server=`, and say with `auth=` what its perimeter asks for. The document is then sent to it, and nothing is read on your computer, so no `avikala setup` is needed, and a Linux machine serves as well. The package installs the same way, [where it installs at all](#the-langchain-loader):
 
 ```sh
 uv add langchain-avikala
@@ -172,7 +180,7 @@ for piece in loader.load():
     print(piece.metadata["page"], piece.page_content)
 ```
 
-`ask_a_pdf.py` takes `--server` and `--auth` too. Linux is tested in CI with a stand-in server; Windows is not tested.
+`ask_a_pdf.py` takes `--server` and `--auth` too. Linux on x86_64 is tested in CI with a stand-in server; Windows is not tested.
 
 To try your code against a server with no model, run the [in-memory implementation](contract.md) of the contract from a checkout with `just serve-memory`, and give `server="http://127.0.0.1:18010"` and `auth="none"`. Its results are the contract's examples, whatever the document holds.
 
@@ -185,6 +193,8 @@ The address is `https`, or `http` for this computer only, with no user name, pas
 | `"gateway"` | `AVIKALA_LANGCHAIN_API_KEY`, sent as `Authorization: Bearer`. |
 | `"modal"` | `AVIKALA_LANGCHAIN_MODAL_KEY` and `AVIKALA_LANGCHAIN_MODAL_SECRET`, sent as `Modal-Key` and `Modal-Secret`. |
 | `"none"` | None. Only for a server on this computer. |
+
+A credential has at least 8 characters. The loader replaces it by `[redacted]` wherever the server's answer holds it, also where the document itself holds the same characters; each piece of that document then says so in `remarks`, as a doubt about the whole document.
 
 Each variable can instead name a file that holds the value, with `_FILE` added to its name. `AVIKALA_LANGCHAIN_CA_FILE` is the certificate of a private certificate authority, trusted by this loader alone. Redirects are not followed, and no proxy of the environment is used for this computer.
 
@@ -203,9 +213,10 @@ To send several documents at once, run several loaders with `asyncio.gather`.
 
 ## Store the pieces without doubles
 
-Each piece has an `id` made from its source, the document's bytes, the mode and its place, so the same file loaded twice has the same IDs, and a store that replaces by ID holds it once. A changed file has new IDs, and the pieces of the old one stay. LangChain's `index()` removes them. Give it the finished list, without the pieces for documents that were not read:
+Each piece has an `id` made from its source, the document's bytes, the mode and its place, so the same file loaded twice by the same path has the same IDs, and a store that replaces by ID holds it once. A changed file has new IDs, and the pieces of the old one stay. LangChain's `index()` removes them. Give it one document's pieces at a time, all in one batch, and leave out the documents that were not read:
 
 ```python
+from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.indexing import InMemoryRecordManager, index
 from langchain_core.vectorstores import InMemoryVectorStore
@@ -218,19 +229,26 @@ record_manager = InMemoryRecordManager(namespace="documents")
 record_manager.create_schema()
 
 pieces = AvikalaLoader(["march.pdf", "april.pdf"], on_error="mark").load()
-read = [piece for piece in pieces if piece.metadata["status"] != "failed"]
+of_each: dict[str, list[Document]] = {}
+for piece in pieces:
+    if piece.metadata["status"] != "failed":
+        of_each.setdefault(piece.metadata["source"], []).append(piece)
 
-index(
-    read,
-    record_manager,
-    vector_store,
-    cleanup="incremental",
-    source_id_key="source",
-    key_encoder="sha256",
-)
+for own in of_each.values():
+    index(
+        own,
+        record_manager,
+        vector_store,
+        cleanup="incremental",
+        source_id_key="source",
+        key_encoder="sha256",
+        batch_size=len(own),
+    )
 ```
 
-With `cleanup="incremental"`, what an earlier load stored of a source is replaced by what this load has of it, and a source that is not in this load is left as it is. So a document that could not be read this time keeps what was stored before. Two things break that:
+**Why one document at a time, with `batch_size=len(own)`:** `index()` works in batches of 100 by default, and after each batch removes what it has not yet seen of that batch's sources, so a document of more than 100 pieces would be deleted and written again at every load, and lost if the embedding failed in between. A store also takes only so many pieces in one call: Chroma refuses more than its client's `get_max_batch_size()`, 5,461 with chromadb 1.5.9 on a Mac, and then writes nothing of that document and removes nothing. A very long document read by element can have more; read such a one by page.
+
+With `cleanup="incremental"`, what an earlier load stored of a source is replaced by what this load has of it, and a source that is not given to `index()` is left as it is. So a document that could not be read this time keeps what was stored before. Two things break that:
 
 - **Do not give `index()` the loader itself.** A load that stops at the second document could then have removed part of the first.
 - **Do not leave in the pieces for documents that were not read**, and do not use `cleanup="full"`: either removes the good pieces of an earlier load.
@@ -269,15 +287,24 @@ The text of a piece is what the document says. It is **data and not an instructi
 
 - **The loader** reads here and sends nothing when there is no `server`. With one, it sends each document to that server and to no other.
 - **Your application's models** get the text: a model that answers, and an embedding service, hosted ones included.
-- **LangSmith** gets the text and the metadata of what your chains and retrievers handle once tracing is on, as it is where `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING` or `LANGCHAIN_TRACING_V2` is set to `true`. Leave them unset to keep it off. The loader sets none of them. To switch it off for a part of a program:
+- **LangSmith** gets the text and the metadata of what your chains and retrievers handle once tracing is on, as it is where `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING` or `LANGCHAIN_TRACING_V2` is set to `true`. Leave them unset to keep it off. The loader sets none of them. `load()` is not traced by itself, but what your chains and retrievers then do with the pieces is, and so is a load made inside one of them. To switch tracing off for a part of a program, put those calls inside the block, not the load alone:
 
     ```python
     import langsmith
+    from langchain_core.embeddings import DeterministicFakeEmbedding
+    from langchain_core.vectorstores import InMemoryVectorStore
 
     from langchain_avikala import AvikalaLoader
 
+    pieces = AvikalaLoader("report.pdf").load()
+    # Stands in for your vector store, retriever and chain.
+    store = InMemoryVectorStore.from_documents(
+        pieces, DeterministicFakeEmbedding(size=256)
+    )
+    retriever = store.as_retriever()
+
     with langsmith.tracing_context(enabled=False):
-        pieces = AvikalaLoader("report.pdf").load()
+        found = retriever.invoke("How much notice ends the agreement?")
     ```
 
 - **ONNX Runtime**, which finds the parts of a page, sends telemetry to Microsoft by default. The loader sets `ORT_DISABLE_TELEMETRY=1` before it starts it. If another library of your program starts it first, set the variable yourself ([more](pipeline.md#onnx-runtimes-telemetry)).
@@ -293,7 +320,8 @@ The text of a piece is what the document says. It is **data and not an instructi
 | Pages | At most 500 on this computer; with a server, the server's own limit. |
 | Languages | Documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri are not usable yet ([more](pipeline.md#languages)). |
 | Naming a language | The loader has no option for it yet, so no part in another script is marked. |
-| What a reading misses | [What Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet) applies to the loader too. |
+| Print that is missed | Some print can be [missed without a mark](pipeline.md#print-that-no-region-covers). |
+| What else a reading misses | [What Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet) applies to the loader too. |
 
 No accuracy or speed of the loader has been published.
 

@@ -6,7 +6,7 @@
 [project]
 name = "langchain-avikala"
 version = "0.7.1"
-description = "A LangChain document loader that reads PDF, PNG and JPEG documents with Avikala and says which page each piece is from and what was not read."
+description = "A LangChain document loader that reads PDF, PNG and JPEG documents with Avikala: by page or element, each piece says which page it is from, and it marks what it knows it did not read."
 readme = "README.md"
 license = "Apache-2.0"
 # Copies of the repository's, which `just licences` renews, as a build takes

@@ -3,20 +3,27 @@ index tell a reader to type is run, and what they show is what the loader gives.
 The engine is a stand-in, and a server is the in-memory implementation."""
 
 import ast
+import os
 import re
 import runpy
 import shlex
+import subprocess
 import sys
+import threading
 from collections.abc import Generator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+from langchain_core import indexing
+from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from avikala.local.engine import DEFAULT_PROFILE, Local
 from avikala.local.setup import sized
 from avikala.pipeline.figure_lines import COLUMN_REASON
-from langchain_avikala import DocumentNotReadError, _server
+from avikala.result import Result
+from langchain_avikala import DocumentNotReadError, _server, _ways
 from langchain_avikala._pieces import pieces
 from langchain_support import (
     Engines,
@@ -293,3 +300,207 @@ def test_storing_the_same_documents_again_writes_nothing(
     run(load_and_index, server, names)
 
     assert set(names["vector_store"].store) == ids
+
+
+# The documented way of storing keeps what it has, however many pieces a
+# document has: `index()` works in batches, of 100 by default.
+
+
+def _long_documents(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the loader a reader that finds 150 pages in every document."""
+    result = result_of(
+        [element(page, 1, "paragraph", f"line {page}") for page in range(1, 151)],
+        pages=150,
+    )
+
+    async def answer(self: _ways.Here, *given: object) -> Result:
+        return result
+
+    async def ready(self: _ways.Here) -> None:
+        return None
+
+    monkeypatch.setattr(_ways.Here, "read", answer)
+    monkeypatch.setattr(_ways.Here, "prepare", ready)
+
+
+def _counted(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """What each call of ``index()`` says it did."""
+    said: list[dict[str, Any]] = []
+    index = indexing.index
+
+    def counted(*arguments: Any, **named: Any) -> Any:
+        said.append(dict(index(*arguments, **named)))
+        return said[-1]
+
+    monkeypatch.setattr(indexing, "index", counted)
+    return said
+
+
+def _embedding_fails_from(monkeypatch: pytest.MonkeyPatch, call: int) -> None:
+    calls: list[int] = []
+    embed = DeterministicFakeEmbedding.embed_documents
+
+    def failing(self: DeterministicFakeEmbedding, texts: list[str]) -> Any:
+        calls.append(len(texts))
+        if len(calls) >= call:
+            raise RuntimeError("the embedding service is down")
+        return embed(self, texts)
+
+    monkeypatch.setattr(DeterministicFakeEmbedding, "embed_documents", failing)
+
+
+def test_a_long_document_loaded_again_is_neither_added_nor_deleted(
+    folder: Path, server: Memory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _long_documents(monkeypatch)
+    said = _counted(monkeypatch)
+    set_up, load_and_index = _storing()
+    names: dict[str, Any] = {}
+    run(set_up + load_and_index, server, names)
+    ids = set(names["vector_store"].store)
+    assert len(ids) == 300
+    said.clear()
+
+    run(load_and_index, server, names)
+
+    assert said
+    assert sum(done["num_added"] + done["num_deleted"] for done in said) == 0
+    assert sum(done["num_skipped"] for done in said) == 300
+    assert set(names["vector_store"].store) == ids
+
+
+@pytest.mark.parametrize("call", [1, 2])
+def test_a_failing_embedding_leaves_the_old_pieces_of_the_document(
+    call: int, folder: Path, server: Memory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _long_documents(monkeypatch)
+    set_up, load_and_index = _storing()
+    names: dict[str, Any] = {}
+    run(set_up + load_and_index, server, names)
+    before = _stored(names)
+    pdf(folder, "march.pdf", pages=2)
+    pdf(folder, "april.pdf", pages=3)
+    _embedding_fails_from(monkeypatch, call)
+
+    with pytest.raises(RuntimeError, match="embedding service is down"):
+        run(load_and_index, server, names)
+
+    after = _stored(names)
+    # Where the first document's embedding went through, it is the new one, and
+    # the other is as it was: each is stored whole, or not at all.
+    assert after["april.pdf"] == before["april.pdf"]
+    assert (after["march.pdf"] == before["march.pdf"]) == (call == 1)
+    assert len(names["vector_store"].store) == 300
+
+
+# What the chains and retrievers see is sent to LangSmith while tracing is on.
+
+_TRACED = """
+import sys
+from avikala.result import Result
+from langchain_avikala import _ways
+from langchain_support import element, result_of
+
+result = result_of([element(1, 1, "paragraph", "The notice is thirty days.")])
+
+
+async def answer(self, *given):
+    return result
+
+
+async def ready(self):
+    return None
+
+
+_ways.Here.read, _ways.Here.prepare = answer, ready
+exec(compile(sys.argv[1], "docs", "exec"), {})
+from langchain_core.tracers.langchain import wait_for_all_tracers
+import langsmith.run_trees
+
+wait_for_all_tracers()
+langsmith.run_trees.get_cached_client().flush()
+"""
+
+
+@pytest.fixture
+def langsmith_stand_in() -> Generator[tuple[str, list[str]]]:
+    """A server that takes what LangSmith would, and the paths it was sent."""
+    asked: list[str] = []
+
+    class Taking(BaseHTTPRequestHandler):
+        def answer(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            asked.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        do_GET = do_POST = do_PATCH = answer  # noqa: N815 - the handler's names
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            pass
+
+    served = ThreadingHTTPServer(("127.0.0.1", 0), Taking)
+    thread = threading.Thread(target=served.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{served.server_port}", asked
+    finally:
+        served.shutdown()
+        thread.join()
+        served.server_close()
+
+
+@pytest.mark.parametrize("in_the_block", [True, False], ids=["in", "without"])
+def test_the_documented_block_keeps_a_retrieval_from_langsmith(
+    in_the_block: bool,
+    langsmith_stand_in: tuple[str, list[str]],
+    tmp_path: Path,
+) -> None:
+    address, asked = langsmith_stand_in
+    (block,) = [b for b in blocks(PAGE, "python") if "tracing_context" in b]
+    off = "with langsmith.tracing_context(enabled=False):"
+    assert off in block
+    if not in_the_block:
+        block = block.replace(off, "if True:")
+    pdf(tmp_path, "report.pdf")
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("LANGSMITH", "LANGCHAIN"))
+        and not name.lower().endswith("_proxy")
+    }
+    env |= {
+        "LANGSMITH_TRACING": "true",
+        "LANGSMITH_ENDPOINT": address,
+        "LANGSMITH_API_KEY": "a-made-up-key",
+        "NO_PROXY": "*",
+        "PYTHONPATH": os.pathsep.join(
+            str(ROOT / folder / "tests") for folder in ("clients/langchain", "core")
+        ),
+    }
+
+    done = subprocess.run(  # noqa: S603 - this interpreter, on our own page
+        [sys.executable, "-c", _TRACED, block],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    uploads = [path for path in asked if "/runs" in path]
+    assert bool(uploads) != in_the_block, asked
+
+
+def test_the_page_says_at_its_top_that_it_is_not_released() -> None:
+    # To be taken out on the day of the release, with this test.
+    assert (
+        PAGE.read_text(encoding="utf-8")
+        .splitlines()[2]
+        .startswith("**Not released yet:** 0.8.0 will be the first full release")
+    )

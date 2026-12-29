@@ -1,12 +1,12 @@
 # langchain-avikala
 
-A [LangChain](https://github.com/langchain-ai/langchain) document loader that reads PDFs and pictures of pages with [Avikala](https://github.com/daharalabs/avikala), an open-source document reader that uses small open-weight models you run yourself. Each piece it gives says which page it is from, and what on it was not read or is in doubt, so that your application can say that something is missing on page 7.
+A [LangChain](https://github.com/langchain-ai/langchain) document loader that reads PDFs and pictures of pages with [Avikala](https://github.com/daharalabs/avikala), an open-source document reader that uses small open-weight models you run yourself. By page or element, each piece it gives says which page it is from, and it marks what it knows it did not read or is in doubt, so that your application can say that something is missing on page 7.
 
 This is early software, before version 1.0.
 
 ## Try it
 
-It needs Python 3.12. To read on your own computer it needs a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more; on another computer, read through a server you run, as below. With [uv](https://docs.astral.sh/uv/getting-started/installation/):
+It needs Python 3.12. To read on your own computer it needs a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more; on Linux, read through a server you run, as below. It does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine. With [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```sh
 uv init --python 3.12 ask-a-document
@@ -67,7 +67,7 @@ and `metadata` is flat, so that a vector store takes all of it:
 
 ## What sets it apart
 
-- **It says what it could not read.** A part whose reading failed is marked, a picture that was not read is counted and named, and a document that cannot be read stops the load with its reason, unless you ask for a marked piece in its place.
+- **It marks what it knows it did not read.** A part whose reading failed is marked, a picture that was not read is counted and named, and a document that cannot be read stops the load with its reason, unless you ask for a marked piece in its place. It cannot notice everything: [some print is missed without a mark](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#print-that-no-region-covers).
 - **It says what it doubts.** A table that may have lost a column is named, and `checks` says whether the checks ran, so that no finding is not taken for all being well. They look for a few faults only: a wrong word or digit is not marked.
 - **Page, place and type.** Split by `"document"`, `"page"` (the default) or `"element"`: a paragraph, table or figure with its box on the page and the heading it stands under.
 - **On your computer, or through your server.** Reading on your computer sends nothing. What your program does with the text, such as giving it to a model, an embedding service or LangSmith, is up to your program.
@@ -90,6 +90,8 @@ The credentials come from the environment, such as `AVIKALA_LANGCHAIN_API_KEY`. 
 ## Limits
 
 - Reading on your computer works on a Mac with an Apple chip only. A document is at most 100 MiB there, and 10 MiB with a server.
+- The package does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine. Windows is not tested.
+- [Some print is missed without a mark](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#print-that-no-region-covers), such as a short amount on its own, pale grey print or very large type.
 - Documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri are not usable yet.
 - [What Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet), such as columns read in the wrong order, applies here too.
 - No accuracy or speed has been published.

@@ -101,7 +101,7 @@ It cannot notice everything. A word read wrongly looks like a word read rightly,
 | Turn files into Markdown, JSON, Excel | [**(b)** the command](#b--the-command) | An Apple-silicon Mac, or [an engine you run](#not-on-an-apple-silicon-mac) | 1.97 GB, once |
 | Let an AI assistant read your files | [**(c)** the MCP tool](#c--an-ai-assistant-by-mcp) | The same, and a client that speaks MCP | the same files |
 | Read documents from your own code | [**(d)** Python](#d--python) | Python 3.12 | the same files |
-| Use your documents in a LangChain application | [the LangChain loader](docs/langchain.md), `langchain-avikala` | Python 3.12 | the same files |
+| Use your documents in a LangChain application | [the LangChain loader](docs/langchain.md), `langchain-avikala` | Python 3.12, and an Apple-silicon Mac or your own server | the same files on a Mac; none with a server |
 | Run it for a team | [**(e)** your own server](#e--your-own-server) | Docker; for real reading, a GPU | see there |
 
 ### First, once: install and set up
