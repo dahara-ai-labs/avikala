@@ -380,8 +380,11 @@ def test_no_table_of_a_part_that_holds_several_passes_unsaid(
 def test_several_tables_are_said_to_be_whatever_their_picture_shows(
     monkeypatch: pytest.MonkeyPatch, seen: NotSeen | None
 ) -> None:
+    def saw(image: Image.Image) -> NotSeen | None:
+        return seen
+
     if seen is not None:
-        monkeypatch.setattr(parsing, "columns_seen", lambda image: seen)
+        monkeypatch.setattr(parsing, "columns_seen", saw)
 
     # That a part holds several is known from what was read, and is what a
     # reader of the finding needs to count them by.
