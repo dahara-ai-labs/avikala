@@ -22,8 +22,9 @@ function had({ change }) {
 }
 
 /** @param {EarlierChange} one */
-function line({ change, page, part }) {
-  const where = page ? `Page ${page}` : "A page that is not known";
+function line({ change, page, part, whole_document: all }) {
+  const known = page ? `Page ${page}` : "A page that is not known";
+  const where = all ? "The whole document" : known;
   if ("finding" in change) return `${where}: a mark you left as read.`;
   const text = (/** @type {string} */ words) =>
     html`<q dir="auto">${marked(words)}</q>`;

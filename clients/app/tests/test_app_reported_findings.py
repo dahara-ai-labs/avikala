@@ -455,29 +455,90 @@ def test_the_list_of_documents_counts_the_places_and_does_not_hold_them(
     assert [check for check in listed["checks"] if "unjudged" in check] == []
 
 
-@pytest.mark.parametrize(
-    ("page", "of_the_document"),
-    [(1, True), (2, None)],
-    ids=["on the first page", "on a later one"],
-)
-def test_a_finding_about_the_whole_document_is_said_to_be(
-    tmp_path: Path, page: int, of_the_document: bool | None
-) -> None:
-    """A result has no field for it: it names no element, and is on page 1
-    (``contracts/README.md``). Whatever its check and rule are called."""
-    found = _lost(check="other", rule="any", page=page, reason="Latin letters.")
-    del found["element"]
-    document, result = files(tmp_path, plain_pages(2), _elements())
+def _of_the_document(**more: Any) -> dict[str, Any]:
+    """A finding about the whole document: it has no page."""
+    said = _lost(check="language_script", rule="latin_only", reason="Latin.", **more)
+    del said["element"], said["page"]
+    return said
+
+
+def _opened_with(folder: Path, *said: dict[str, Any]) -> tuple[Path, Path]:
+    document, result = files(folder, plain_pages(2), _elements())
     made = json.loads(result.read_bytes())
-    made |= {"schema_version": "1.1.0", "findings": [found], "checks": []}
+    made |= {"schema_version": "1.1.0", "findings": [*said], "checks": []}
     result.write_text(json.dumps(made))
+    return document, result
 
-    with running(opened=(document, result)) as app:
+
+def _on(app: Running, page: int) -> list[tuple[str, str | None, bool | None]]:
+    return [
+        (one.reason, one.element, one.whole_document)
+        for one in opened_page(app, page).findings
+        if one.check != "tables"
+    ]
+
+
+def test_the_whole_document_s_finding_is_said_to_be_and_listed_first(
+    tmp_path: Path,
+) -> None:
+    on_page_1 = _lost(check="other", reason="Page one.")
+    del on_page_1["element"]
+    on_page_2 = {**on_page_1, "page": 2, "reason": "Page two."}
+
+    opened = _opened_with(tmp_path, on_page_1, _of_the_document(), on_page_2)
+    with running(opened=opened) as app:
         opened_document(app)
-        shown = opened_page(app, page)
+        first, second = _on(app, 1), _on(app, 2)
 
-    (only,) = [one for one in shown.findings if one.check == "other"]
-    assert (only.element, only.whole_document) == (None, of_the_document)
+    # One of page 1 is about page 1, though it names no element either.
+    assert first == [("Latin.", None, True), ("Page one.", None, None)]
+    assert second == [("Page two.", None, None)]
+
+
+@pytest.mark.parametrize("rule", ["any", "latin_only"])
+def test_page_one_and_no_element_is_about_page_one_whatever_the_rule(
+    tmp_path: Path, rule: str
+) -> None:
+    said = _lost(check="other", rule=rule, reason="Here.")
+    del said["element"]
+
+    with running(opened=_opened_with(tmp_path, said)) as app:
+        opened_document(app)
+
+        assert _on(app, 1) == [("Here.", None, None)]
+
+
+def test_a_finding_with_no_page_is_the_document_s_whatever_its_rule(
+    tmp_path: Path,
+) -> None:
+    said = _lost(check="other", rule="any", reason="All of it.")
+    del said["element"], said["page"]
+
+    with running(opened=_opened_with(tmp_path, said)) as app:
+        opened_document(app)
+
+        assert _on(app, 1) == [("All of it.", None, True)]
+        assert _on(app, 2) == []
+
+
+def test_an_answer_to_it_is_listed_later_as_the_document_s(tmp_path: Path) -> None:
+    opened = _opened_with(tmp_path, _of_the_document())
+    folder = tmp_path / "kept"
+    with running(opened=opened, folder=folder) as app:
+        opened_document(app)
+        (mark,) = [one for one in opened_page(app).findings if one.whole_document]
+        assert put(app, corrected(app, looked_at(mark.id)))[0] == 200
+
+    made = json.loads(opened[1].read_bytes())
+    made["findings"] = []
+    opened[1].write_text(json.dumps(made))
+    with running(opened=opened, folder=folder) as app:
+        opened_document(app)
+        listed = answered(app, "/api/documents/opened/corrections/earlier")
+
+    (item,) = [item for one in listed["readings"] for item in one["items"]]
+    assert item.get("whole_document") is True
+    assert "page" not in item
 
 
 @pytest.mark.parametrize(

@@ -162,3 +162,19 @@ test("the folded line also says that a reading's changes cannot be read", async 
     /1 change of an earlier reading is not in this one, and those of one reading cannot be read\./,
   );
 });
+
+test("an answer about the whole document is not said to be of a page", async () => {
+  const item = { change: { finding: "f1", looked_at: true, at: "" } };
+  const listed = {
+    readings: [{ ...LISTED.readings[0], items: [{ ...item, whole_document: true }] }],
+    unread: [],
+  };
+  const send = async () => ({ status: 200, json: async () => listed });
+  const list = earlier({ send, key: "k", id: "d", changed() {} });
+
+  await list.load();
+
+  const words = read(list.view()).words.join(" ");
+  assert.match(words, /The whole document.*a mark you left as read/s);
+  assert.doesNotMatch(words, /Page |page that is not known/);
+});

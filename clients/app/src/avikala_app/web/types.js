@@ -198,6 +198,7 @@
  * @typedef {object} EarlierChange One change of an earlier reading.
  * @property {Correction | RowAdded | LookedAt} change
  * @property {number} [page] Where it was, if that is known.
+ * @property {true} [whole_document] It answered a finding about every page.
  * @property {string} [part] The type of the element.
  *
  * @typedef {object} EarlierReadings `GET /api/documents/{id}/corrections/earlier`:

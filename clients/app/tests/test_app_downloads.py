@@ -461,7 +461,6 @@ def _with_findings(tmp_path: Path) -> tuple[Path, Path]:
                 "check": "language_script",
                 "rule": "latin_only",
                 "kind": "doubtful",
-                "page": 1,
                 "reason": "The text came back in Latin letters.",
             },
             {

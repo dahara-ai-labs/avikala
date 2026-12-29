@@ -410,7 +410,7 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     """The findings of a result, each with its check and held to a place as the
     app's own are. One said twice over is shown once: they are told apart as the
     result has them, since placing can take away what differs."""
-    named = {one.page for one in said.findings if one.page <= len(pages)}
+    named = {page for one in said.findings if (page := one.page or 1) <= len(pages)}
     elements = {
         (number, element.id): element
         for number in named
@@ -418,12 +418,13 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
     }
     made: list[tuple[str, Found]] = []
     for one in dict.fromkeys(said.findings):
-        element = elements.get((one.page, one.element or ""))
+        number = one.page or 1  # The whole document's is listed on the first.
+        element = elements.get((number, one.element or ""))
         found = Found(
             kind=one.kind.value,
             rule=one.rule,
             reason=one.reason,
-            page=one.page,
+            page=number,
             element=one.element,
             block=_block_of(element, one),
             rows=one.rows or (),
@@ -431,10 +432,8 @@ def _of_result(said: _Lists, pages: Sequence[Page]) -> list[tuple[str, Found]]:
             found=one.found,
             expected=one.expected,
             missing_after=one.missing_after,
-            # A result has no field for this: one about the whole document
-            # names no element, and so no table or row, and is on page 1
-            # (``contracts/README.md``).
-            whole_document=one.element is None and one.page == 1,
+            # No page is the whole document (``contracts/README.md``).
+            whole_document=one.page is None,
         )
         if (placed := _placed(found, len(pages), elements)) is not None:
             made.append((one.check, placed))
@@ -884,6 +883,8 @@ def _identity(check: str, found: Found) -> str:
     # Only where there is one, so that the other findings keep their IDs.
     if found.missing_after is not None:
         same.append(found.missing_after)
+    if found.whole_document:
+        same.append("document")
     digest = hashlib.sha256(json.dumps(same).encode()).hexdigest()
     return f"{check}-{digest[:16]}"
 
@@ -1085,7 +1086,10 @@ class Checker:
                 }
             place = (
                 found.page,
-                order[found.page].get(found.element or "", -1),
+                # The whole document's stands ahead of all that is on its page.
+                -2
+                if found.whole_document
+                else order[found.page].get(found.element or "", -1),
                 found.block or 0,
                 min(found.rows, default=0),
                 min(found.columns, default=0),
