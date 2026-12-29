@@ -514,3 +514,27 @@ def test_the_lists_are_read_however_their_names_are_written() -> None:
 
     assert read is not None
     assert (len(read.findings), len(read.checks)) == (1, 1)
+
+
+@pytest.mark.parametrize("rule", ["no_picture", "further_table"])
+def test_a_place_that_holds_several_tables_says_so(tmp_path: Path, rule: str) -> None:
+    two = _TABLE + "<p>and</p>" + _TABLE
+    tables = [
+        element(1, type="table", id="t1", text=two, text_format="html"),
+        element(2, type="table", id="t2", text=_TABLE, text_format="html"),
+    ]
+    document, result = files(tmp_path, plain_pages(1), tables)
+    made = json.loads(result.read_bytes())
+    said = [_unseen(rule), _unseen("small_table", element_id="t2")]
+    made |= {"schema_version": "1.1.0", "findings": said, "checks": [_done()]}
+    result.write_text(json.dumps(made))
+
+    with running(opened=(document, result)) as app:
+        shown = opened_document(app)
+
+    (check,) = [one for one in shown.checks if one.id == "lost_column"]
+    assert check.unjudged is not None
+    assert [(one.element, one.several) for one in check.unjudged] == [
+        ("t1", True),
+        ("t2", None),
+    ]

@@ -59,11 +59,11 @@ from avikala.pipeline.table_check import (
     Why,
     check_table,
 )
-from avikala.pipeline.table_grid import Table
+from avikala.pipeline.table_grid import Table, read_table
 from avikala.pipeline.tables import heading_rows
 from avikala.result import Check as ResultCheck
 from avikala.result import Element as Read
-from avikala.result import ElementType, Result
+from avikala.result import ElementType, Result, TextFormat
 from avikala.result import Finding as ResultFinding
 from avikala_app.content import (
     Shown,
@@ -80,8 +80,8 @@ from avikala_app.processes import (
     command_of,
     serve,
 )
-from avikala_app.shapes import Check as CheckShape
 from avikala_app.shapes import (
+    Block,
     CheckState,
     Counts,
     Element,
@@ -91,6 +91,7 @@ from avikala_app.shapes import (
     TableBlock,
     Unjudged,
 )
+from avikala_app.shapes import Check as CheckShape
 
 _log = logging.getLogger(__name__)
 
@@ -484,6 +485,30 @@ def _tables_of(page: Page) -> dict[str, int]:
     return {element: number for number, element in enumerate(tables, 1)}
 
 
+def _a_table(text: str) -> Table | None:
+    return read_table(text, TextFormat.HTML) or read_table(text, TextFormat.MARKDOWN)
+
+
+def _several_in(blocks: Sequence[Block]) -> bool:
+    """Whether the blocks of an element show more than one table: as two that are
+    drawn, or as text shown as it was read whose first table leaves another out,
+    which is how core tells."""
+    if sum(block.kind == "table" for block in blocks) > 1:
+        return True
+    shown = (_a_table(block.text) for block in blocks if block.kind == "source")
+    return any(
+        _a_table(piece) is not None
+        for table in shown
+        if table is not None
+        for piece in table.left_out
+    )
+
+
+def _holding_several(page: Page) -> set[str]:
+    """The elements of the page that hold more than one table."""
+    return {element.id for element in page.elements if _several_in(element.blocks)}
+
+
 def _gathered(
     theirs: Sequence[tuple[str, Found]],
     said: _Lists,
@@ -496,18 +521,24 @@ def _gathered(
     places: list[Unjudged] = []
     # Once for a page: one may hold thousands of places.
     tables: dict[int, dict[str, int]] = {}
+    several: dict[int, set[str]] = {}
     for check, found in theirs:
         if not listed or check != _GATHERED or found.kind != "could_not_be_judged":
             marked.append((check, found))
             continue
         if found.page not in tables:
             tables[found.page] = _tables_of(pages[found.page - 1])
+            several[found.page] = _holding_several(pages[found.page - 1])
         places.append(
             Unjudged(
                 page=found.page,
                 element=found.element,
                 block=found.block,
                 table=tables[found.page].get(found.element or ""),
+                # Core looks at the first table of an element alone.
+                several=True
+                if found.element in several[found.page] or found.rule == "further_table"
+                else None,
                 rule=found.rule,
                 named=None if found.rule in _COUNTED else True,
                 reason=found.reason,

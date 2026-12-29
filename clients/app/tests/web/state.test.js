@@ -669,3 +669,14 @@ test("the line counts tables, however many rules name one", () => {
     /\. 2 tables were not checked for a lost column\. /,
   );
 });
+
+test("a part that holds several tables is not called one table", () => {
+  const said = (unjudged) =>
+    verdict(read({ gathered: unjudged.length }, [gathered(unjudged)])).text;
+  const several = { page: 1, element: "a", rule: "further_table", several: true };
+  const small = { page: 1, element: "b", rule: "small_table" };
+
+  assert.match(said([several]), /\. Tables in 1 part were not checked for a lost/);
+  assert.match(said([several, small]), /\. Tables in 2 parts were not checked for a/);
+  assert.match(said([small]), /\. 1 small table was not checked for a lost column\./);
+});

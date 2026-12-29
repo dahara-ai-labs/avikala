@@ -321,12 +321,17 @@ const UNENDED = {
  */
 export function unjudgedWords({ unjudged = [] }) {
   if (!unjudged.length) return "";
+  // One part may be named under more than one rule.
+  const parts = new Set(unjudged.map((place) => `${place.page} ${place.element}`)).size;
+  const count = parts.toLocaleString("en-US");
+  // Of a part that holds several tables, how many were not looked at is not known.
+  if (unjudged.some((place) => place.several)) {
+    const many = parts === 1 ? "part" : "parts";
+    return `Tables in ${count} ${many} were not checked for a lost column.`;
+  }
   const small = unjudged.every((place) => place.rule === "small_table") ? "small " : "";
-  // One table may be named under more than one rule.
-  const tables = new Set(unjudged.map((place) => `${place.page} ${place.element}`))
-    .size;
-  const were = tables === 1 ? "table was" : "tables were";
-  return `${tables.toLocaleString("en-US")} ${small}${were} not checked for a lost column.`;
+  const were = parts === 1 ? "table was" : "tables were";
+  return `${count} ${small}${were} not checked for a lost column.`;
 }
 
 /**
