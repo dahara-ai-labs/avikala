@@ -304,6 +304,9 @@ kbd {
 /* --- The panel below the text --- */
 
 .dock {
+  /* What a check says is another's text, and may hold no place to break. */
+  overflow-wrap: anywhere;
+
   .walk {
     margin-left: auto;
     display: flex;
@@ -438,6 +441,7 @@ kbd {
     margin-top: 16px;
     border-block: 2px solid var(--ink);
     padding-block: 4px 12px;
+    overflow-wrap: anywhere;
 
     h3 {
       margin-top: 8px;
