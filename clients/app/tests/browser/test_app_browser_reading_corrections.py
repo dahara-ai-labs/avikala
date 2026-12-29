@@ -5,6 +5,7 @@ should (``standin_reading``), so that a reading can be held at any step."""
 
 import contextlib
 import json
+import re
 import stat
 import sys
 from collections.abc import Callable, Generator
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import APIResponse, Page, Route, expect
 
 pytest.importorskip("termios", reason="documents are read in processes of POSIX means")
 
@@ -580,6 +581,73 @@ _GONE = "statement.pdf was deleted in another window"
 _ASKS_BEFORE_LEAVING = (
     "() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
 )
+
+
+@pytest.mark.parametrize("asked", ["Delete statement.pdf", "Delete all"])
+def test_what_is_deleted_here_is_not_said_to_be_deleted_elsewhere(
+    open_tab: Open, tmp_path: Path, asked: str
+) -> None:
+    with _left_unsaved(open_tab, tmp_path) as (tab, page, app, _):
+        # One that is being read, so that the list is asked for while it is shown.
+        waiting = [
+            {"open": True},
+            {"lay": 1, "parts": 1},
+            {"gate": str(tmp_path / "go-2")},
+            {"done": 1},
+            {"finish": True},
+        ]
+        other = taken(app, scripted(waiting), "other.pdf")
+        until(app, other, lambda found: found["state"] == "reading")
+        page.get_by_role("region", name="Samples").get_by_role("link").first.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("button", name="Delete other.pdf")).to_be_visible()
+        held: list[tuple[Route, APIResponse]] = []
+
+        def late(route: Route) -> None:
+            if route.request.method == "DELETE":
+                held.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/documents(/[0-9a-f]{64})?$"), late)
+        page.get_by_role("button", name=asked).click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name=re.compile("^Delete")).click()
+        # The list is asked for anew while the answer is on its way.
+        gone = page.get_by_role("button", name="Delete statement.pdf")
+        expect(gone).to_have_count(0, timeout=20_000)
+        expect(page.get_by_role("alert").filter(has_text=_GONE)).to_have_count(0)
+        route, answer = held[0]
+        route.fulfill(response=answer)
+        page.wait_for_timeout(500)
+        expect(page.get_by_role("alert").filter(has_text=_GONE)).to_have_count(0)
+    _expected_refusals_only(tab)
+
+
+def test_what_was_not_deleted_here_is_said_when_another_window_deletes_it(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    with _left_unsaved(open_tab, tmp_path) as (tab, page, app, id_):
+
+        def refuse(route: Route) -> None:
+            if route.request.method == "DELETE":
+                route.fulfill(status=507, json={"error": "It is full."})
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/documents/[0-9a-f]{64}$"), refuse)
+        page.get_by_role("button", name="Delete statement.pdf").click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Delete", exact=True).click()
+        expect(page.get_by_role("alert").filter(has_text="It is full")).to_be_visible()
+        assert post(app, f"/api/documents/{id_}", "DELETE").status == 204
+        sample = page.get_by_role("region", name="Samples").get_by_role("link").first
+        sample.click()
+        expect(page.locator(".app .masthead")).to_be_visible()
+        page.get_by_role("link", name="Documents").click()
+        expect(page.get_by_role("alert").filter(has_text=_GONE)).to_be_visible()
+    _expected_refusals_only(tab)
 
 
 def test_two_documents_of_one_name_are_each_said_and_closed(

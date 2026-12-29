@@ -47,6 +47,24 @@ export function forget(id) {
   if (held.delete(id)) tell();
 }
 
+// Those that this window is deleting, or may have deleted where the app did not
+// answer: what goes with them goes on the person's word, and is not said.
+/** @type {Set<string>} */
+const ordered = new Set();
+
+/** These are to be deleted, as the person said. @param {string[]} ids */
+export function ordering(ids) {
+  for (const id of ids) ordered.add(id);
+}
+
+/** The app has said what became of them. @param {string[]} ids */
+export function answered(ids) {
+  for (const id of ids) ordered.delete(id);
+}
+
+/** @param {string} id */
+export const isOrdered = (id) => ordered.has(id);
+
 // The names of those that were deleted with a change that was not saved, by
 // their ID: kept here, so that going to another page does not take the word away.
 /** @type {Map<string, string>} */
@@ -62,7 +80,7 @@ export function forgetDeleted(ids) {
   const lost = [];
   for (const id of ids) {
     const found = held.get(id);
-    if (found) {
+    if (found && !ordered.has(id)) {
       lost.push(found.name);
       went.set(id, found.name);
     }

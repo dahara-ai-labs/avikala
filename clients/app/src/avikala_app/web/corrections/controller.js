@@ -13,7 +13,7 @@ import { rechecks } from "./checked.js";
 import { allChecked, changedAny, changesOf, dealt, openCounts } from "./dealt.js";
 import { earlier } from "./earlier.js";
 import { wentNotes } from "./gone.js";
-import { forget, hold, noteOf, notSaved, setNote, take } from "./held.js";
+import { forget, hold, isOrdered, noteOf, notSaved, setNote, take } from "./held.js";
 import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
@@ -723,7 +723,8 @@ export function correcting({ send, key, id, host }) {
         html`${message} ${lines()}`,
         button("Load again", () => location.reload()),
       );
-    if (state.status === "deleted")
+    // Not where it was this window that deleted it.
+    if (state.status === "deleted" && !isOrdered(id))
       return said(
         html`<bdi>${marked(host.name())}</bdi> was deleted in another window, so
           your change was not saved. ${lines()}`,

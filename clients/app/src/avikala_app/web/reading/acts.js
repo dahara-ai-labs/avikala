@@ -2,7 +2,7 @@
 // again, delete it. Each says why, where it could not be done.
 
 import { act, ask, documentPath } from "../api.js";
-import { notSaved } from "../corrections/held.js";
+import { answered, notSaved, ordering } from "../corrections/held.js";
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
@@ -167,7 +167,9 @@ export function documentActs(options) {
       },
       remove: async () => {
         if (!(await confirmDelete(name()))) return;
+        ordering([id]);
         const found = await act(key, send, "DELETE", documentPath(id));
+        if (found.kind !== "gone") answered([id]);
         said.notice = whyNot(found);
         if (said.notice) return draw();
         options.forget();

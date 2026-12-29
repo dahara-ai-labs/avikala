@@ -3,7 +3,14 @@
 
 import { act, ask, documentPath, fetchPicture } from "./api.js";
 import { wentNotes } from "./corrections/gone.js";
-import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
+import {
+  answered,
+  forget,
+  forgetDeleted,
+  notSaved,
+  onNotSaved,
+  ordering,
+} from "./corrections/held.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -152,20 +159,36 @@ export function openHome({ container, key, send, give, given }) {
   /** @param {Listed} listed */
   async function remove(listed) {
     if (!(await confirmDelete(listed.name))) return;
+    ordering([listed.id]);
     const found = await act(key, send, "DELETE", documentPath(listed.id));
     // Deleted on the person's word: what was not saved of it goes unsaid.
     if (found.kind === "ok" || found.kind === "missing") forget(listed.id);
+    if (found.kind !== "gone") answered([listed.id]);
     notice = whyNot(found);
     list();
   }
 
   async function removeAll() {
     if (!(await confirmDeleteAll())) return;
+    const all = documents.map((one) => one.id);
+    ordering(all);
     const found = await act(key, send, "DELETE", "/api/documents");
-    // Where another app holds one, the others are gone: the list says which.
-    if (found.kind === "ok") for (const one of documents) forget(one.id);
+    if (found.kind !== "gone") {
+      // Where another app holds one, the others are gone: the list says which.
+      const left = found.kind === "ok" ? [] : await stillListed();
+      if (left) for (const id of all) if (!left.includes(id)) forget(id);
+      answered(all);
+    }
     notice = whyNot(found);
     list();
+  }
+
+  /** The IDs of the documents that the app has now; `null` where it does not say. */
+  async function stillListed() {
+    const found = /** @type {Awaited<ReturnType<typeof ask<Documents>>>} */ (
+      await ask(key, send, "/api/documents")
+    );
+    return found.kind === "ok" ? found.value.documents.map((one) => one.id) : null;
   }
 
   /** @param {Listed} listed */
