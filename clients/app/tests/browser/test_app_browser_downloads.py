@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from avikala.result import Result
 from avikala_app.sources.recording import SAMPLES
@@ -249,3 +249,76 @@ def test_the_screen_fits_and_reads(
         shoot(tab, screenshots(browser_name, f"download-{width}-{scheme}"))
         assert_no_finding_of_axe(tab)
         _clean(tab, app)
+
+
+@pytest.mark.parametrize("kind", ["markdown", "json"])
+def test_a_file_that_cannot_be_made_is_said_where_it_can_be_seen(
+    open_tab: Open, kind: str
+) -> None:
+    tab = open_tab(width=390, height=700)
+    with running() as app:
+        page = _open(tab, app, "invoice")
+        page.route(
+            f"**/downloads/{kind}*",
+            lambda route: route.fulfill(
+                status=500, json={"error": "It took too long."}
+            ),
+        )
+        page.get_by_role("button", name="Download").click()
+        row = page.locator(f'dialog.take li[data-format="{kind}"]')
+        row.locator(".button.main").click()
+
+        alert = page.get_by_role("alert").filter(has_text="It took too long.")
+        expect(alert).to_be_in_viewport(ratio=1)
+        expect(alert).to_have_count(1)
+
+
+def test_closing_the_screen_while_a_file_is_made_does_not_lose_it(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "invoice")
+        held = _holding_one(page, "**/downloads/markdown*")
+        page.get_by_role("button", name="Download").click()
+        row = page.locator('dialog.take li[data-format="markdown"]')
+        row.locator(".button.main").click()
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.take")).to_have_count(0)
+
+        with page.expect_download() as got:
+            held[0].continue_()
+
+        assert got.value.suggested_filename.endswith(".md")
+
+
+def test_a_file_that_fails_after_the_screen_was_closed_is_still_said(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "invoice")
+        held = _holding_one(page, "**/downloads/markdown*")
+        page.get_by_role("button", name="Download").click()
+        row = page.locator('dialog.take li[data-format="markdown"]')
+        row.locator(".button.main").click()
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("Escape")
+
+        held[0].fulfill(status=500, json={"error": "It took too long."})
+
+        expect(page.get_by_role("alert")).to_contain_text("It took too long.")
+
+
+def _holding_one(page: Page, pattern: str) -> list[Route]:
+    """The first fetch of ``pattern``, held until it is let through."""
+    held: list[Route] = []
+    page.route(pattern, held.append)
+    return held

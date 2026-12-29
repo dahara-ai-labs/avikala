@@ -116,11 +116,18 @@ dialog.take {
 
     li {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: var(--s4);
       padding: var(--s4) 0;
       border-top: 2px solid var(--ink);
+    }
+
+    /* Why this file could not be had, under its button. */
+    .trouble {
+      flex-basis: 100%;
+      margin-top: 0;
     }
 
     h3 {

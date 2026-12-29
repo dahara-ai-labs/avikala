@@ -52,8 +52,11 @@ export function openDownloads({ key, send, id, name, unsaved }) {
   /** @type {Offer | undefined} */
   let offer;
   let asRead = false;
-  /** @type {string} */
+  /** Why the screen could not be filled. @type {string} */
   let trouble = "";
+  /** The file that could not be had, and why.
+   * @type {{ kind: Kind, words: string } | undefined} */
+  let failed;
   /** @type {Kind | undefined} The file that is being made. */
   let making;
   let saved = "";
@@ -80,23 +83,34 @@ export function openDownloads({ key, send, id, name, unsaved }) {
   async function take(kind) {
     if (making) return;
     making = kind;
-    trouble = "";
+    failed = undefined;
     saved = "";
     draw();
+    let words = "";
     try {
       const address = addressOf(id, kind, { asRead, unsaved: unsaved() });
       const answer = await send(address, asking());
-      if (!answer.ok) trouble = await refusal(answer);
+      if (!answer.ok) words = await refusal(answer);
       else {
         const file = nameOf(answer.headers.get("content-disposition"), kind);
         keep(await answer.blob(), file);
         saved = file;
       }
     } catch {
-      trouble = SILENT;
+      words = SILENT;
     }
     making = undefined;
+    if (words) failed = { kind, words };
+    // Closed while it was made: what could not be made is still to be said.
+    if (failed && !dialog.isConnected) show();
     draw();
+    // Where the button was, which on a small screen may be far down.
+    dialog.querySelector("li .trouble")?.scrollIntoView({ block: "nearest" });
+  }
+
+  function show() {
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   /** Hand a file to the browser to save. @param {Blob} content @param {string} file */
@@ -105,7 +119,8 @@ export function openDownloads({ key, send, id, name, unsaved }) {
     link.href = URL.createObjectURL(content);
     link.download = file;
     link.hidden = true;
-    dialog.append(link);
+    // Of the page, not of the screen, which may have been closed meanwhile.
+    document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), HELD);
@@ -125,6 +140,11 @@ export function openDownloads({ key, send, id, name, unsaved }) {
         saved = "";
         draw();
       }}>${words}</button>`;
+
+  /** @param {string} words */
+  const troubled = (words) =>
+    html`<p class="trouble field" data-kind="failed" role="alert">${sign("failed")}<span
+      dir="auto">${marked(words)}</span></p>`;
 
   /** @param {Offer} found */
   function contents(found) {
@@ -150,6 +170,11 @@ export function openDownloads({ key, send, id, name, unsaved }) {
             ${button(one.kind, "Download", one.name, "button main")}
             ${one.second ? button(one.second.kind, one.second.words, "as JSON") : nothing}
           </div>
+          ${
+            failed && (failed.kind === one.kind || failed.kind === one.second?.kind)
+              ? troubled(failed.words)
+              : nothing
+          }
         </li>`,
       )}</ul>
       ${found.tables ? nothing : html`<p class="quiet">No table was read, so there is no Excel or CSV file.</p>`}`;
@@ -163,7 +188,7 @@ export function openDownloads({ key, send, id, name, unsaved }) {
             @click=${() => dialog.close()}>${icon("close")}</button>
         </header>
         <p class="of quiet" dir="auto">${marked(name)}</p>
-        ${trouble ? html`<p class="trouble field" data-kind="failed" role="alert">${sign("failed")}<span dir="auto">${marked(trouble)}</span></p>` : nothing}
+        ${trouble ? troubled(trouble) : nothing}
         ${
           offer
             ? contents(offer)
@@ -178,9 +203,8 @@ export function openDownloads({ key, send, id, name, unsaved }) {
     );
   }
 
-  document.body.append(dialog);
   draw();
-  dialog.showModal();
+  show();
   dialog.addEventListener("close", () => {
     dialog.remove();
     // What opened it may have been drawn anew.
