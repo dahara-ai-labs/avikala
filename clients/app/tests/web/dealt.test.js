@@ -87,6 +87,7 @@ test("what is answered is no longer counted as needing a look", () => {
     counts: { ...counts, failed: 0, does_not_add_up: 1 },
     changed: 1,
     left: 1,
+    lost: 0,
   });
 });
 
@@ -225,6 +226,31 @@ test("what another check found of the table stays as a person left it", () => {
   assert.equal(told.since, true);
   assert.equal(told.state, undefined);
   assert.equal(sinceWords(told), "");
+});
+
+test("a sum that can no longer be judged is open, and not every mark is dealt with", () => {
+  const unjudged = { ...total, kind: "could_not_be_judged", reason: "No longer." };
+  const again = {
+    ...table,
+    findings: [{ replaces: "s", was: "does_not_add_up", finding: unjudged }],
+  };
+  const told = dealt([total], [figure], undefined, again, 1);
+  const counts = { failed: 0, doubtful: 0, does_not_add_up: 1, could_not_be_judged: 0 };
+  const open = openCounts(counts, told, again);
+
+  assert.equal(open.counts.does_not_add_up, 0);
+  assert.equal(open.counts.could_not_be_judged, 1);
+  assert.equal(open.changed, 0);
+  assert.equal(open.lost, 1);
+  const checks = [{ id: "r", name: "Every part found was read", state: "done" }];
+  const said = verdict({
+    state: "finished",
+    findings: open.counts,
+    checks,
+    dealt: { changed: 1, left: 0, lost: open.lost },
+  });
+  assert.equal(said.head, "One place could not be judged");
+  assert.match(said.text, /^1 changed/);
 });
 
 test("what could not be judged and now is, is neither shown nor counted", () => {

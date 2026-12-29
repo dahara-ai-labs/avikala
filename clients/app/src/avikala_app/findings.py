@@ -803,10 +803,17 @@ def _tables_not_looked_at(unread: int, rows: int, checked: int) -> Iterator[str]
         yield "The other tables were checked."
 
 
-def of_table(grid: Grid, table: Table, *, changed: bool = True) -> list[Found]:
+def of_table(
+    grid: Grid,
+    table: Table,
+    *,
+    changed: bool = True,
+    checked: TableChecked | None = None,
+) -> list[Found]:
     """What the check of tables finds in ``table`` at its place, worded for one
-    with a person's changes in it unless ``changed`` is false."""
-    checked = check_table(table)
+    with a person's changes in it unless ``changed`` is false. ``checked`` is
+    what the check gave of it, where the caller has it."""
+    checked = checked or check_table(table)
     return [
         *_of_shape(grid, checked),
         *_of_totals(grid, table, checked, changed=changed),

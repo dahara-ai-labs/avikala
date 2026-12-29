@@ -360,8 +360,9 @@ export function sinceChanged(checks, again = false) {
   ];
 }
 
-/** @typedef {{ changed: number, left: number, edited?: boolean }} Dealt What a
- * person has answered, and whether they changed anything. */
+/** @typedef {{ changed: number, left: number, lost?: number, edited?: boolean }} Dealt
+ * What a person has answered, how many sums their changes left without an answer,
+ * and whether they changed anything. */
 
 /**
  * What can be said of a document that was read: what needs a look, or else that no
@@ -418,7 +419,7 @@ export function verdict({ state, findings, checks, dealt }) {
       first: false,
     };
   }
-  if (done && state === "finished") {
+  if (done && state === "finished" && !dealt?.lost) {
     return {
       head: "Every mark is dealt with",
       text: join(done, judged, unseen),
@@ -430,7 +431,7 @@ export function verdict({ state, findings, checks, dealt }) {
     const them = unjudged === 1 ? "it" : "them";
     return {
       head: `${inWords(unjudged)} ${unjudged === 1 ? "place" : "places"} could not be judged`,
-      text: join(short, `Nothing is claimed about ${them}.`, looked, unseen),
+      text: join(done, short, `Nothing is claimed about ${them}.`, looked, unseen),
       first: false,
     };
   }

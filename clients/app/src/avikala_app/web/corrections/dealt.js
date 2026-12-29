@@ -146,7 +146,8 @@ export const changedAny = (entries) => entries.some((entry) => !("finding" in en
  */
 export function openCounts(counts, told, again) {
   const open = { ...counts };
-  const done = { changed: 0, left: 0 };
+  // `lost` are the sums that did not add up and can no longer be judged: open.
+  const done = { changed: 0, left: 0, lost: 0 };
   const add = (
     /** @type {Exclude<keyof Counts, "gathered">} */ kind,
     /** @type {number} */ by,
@@ -161,6 +162,7 @@ export function openCounts(counts, told, again) {
     } else if (was && finding && was !== finding.kind) {
       add(was, -1);
       add(finding.kind, 1);
+      if (finding.kind === "could_not_be_judged") done.lost += 1;
     }
   }
   for (const { kind, state } of told) {

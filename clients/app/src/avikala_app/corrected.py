@@ -10,21 +10,32 @@ Only what the check finds in such a table as it was read is replaced by what it
 finds there now. A finding that it does not give of that table, as one of another
 check, was not looked at again and stands as a person left it.
 
+What becomes of a finding is decided here once, and the screen, the files and the
+interface take it from here. A sum that did not add up is said to add up only
+where the same total was judged again and holds; where it can no longer be judged,
+or is no longer a total, that is said in its place.
+
 The rules by which a person's answer settles a finding are those of the browser
 (``web/corrections/model.js``), so that a file says of each mark what the screen
 says of it.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from avikala.pipeline.table_changes import with_cells, with_rows
+from avikala.pipeline.table_check import (
+    Answer,
+    TableChecked,
+    TableTotal,
+    check_table,
+)
 from avikala.pipeline.table_grid import Table
 from avikala.result import Element as Read
 from avikala_app import findings as checking
-from avikala_app.content import drawn
+from avikala_app.content import drawn, read_whole
 from avikala_app.shapes import (
     Cell,
     Correction,
@@ -180,11 +191,19 @@ def check_again(
     looked: list[tuple[str, int]] = []
     before: list[tuple[str, checking.Found]] = []
     now: list[tuple[str, checking.Found]] = []
+    instead: dict[str, checking.Found] = {}
+    whole = {element.id for element in elements if read_whole(element)}
     for one in changed_tables(elements, entries):
+        if one.element in whole:
+            continue
         grid = checking.Grid(one.page, one.element, one.block, one.read)
         try:
             was = checking.of_table(grid, one.read, changed=False)
-            made = checking.of_table(replace(grid, table=one.table), one.table)
+            checked = check_table(one.table)
+            unsummed, checked = _no_sum(one, found, was, checked)
+            made = checking.of_table(
+                replace(grid, table=one.table), one.table, checked=checked
+            )
         except Exception as error:
             # The type alone: a message could quote the document.
             _log.warning("a table could not be checked: %s", type(error).__name__)
@@ -196,19 +215,79 @@ def check_again(
             for finding in found
         ):
             looked.append((one.element, one.block))
+        instead |= unsummed
         before += ((TABLES, each) for each in was)
         now += ((TABLES, _as_read(each, one.rows)) for each in made)
     return Checked(
         looked,
-        _again(found, checking.identified(before), checking.identified(now)),
+        _again(found, checking.identified(before), checking.identified(now), instead),
     )
 
 
+def _no_sum(
+    one: ChangedTable,
+    found: Sequence[Finding],
+    was: list[checking.Found],
+    checked: TableChecked,
+) -> tuple[dict[str, checking.Found], TableChecked]:
+    """For each sum of ``found`` in this table that can now neither hold nor not
+    add up, what is said in its place, by its ID; and ``checked`` without what
+    that says already."""
+    ids = checking.identified([(TABLES, each) for each in was])
+    read = {finding.id: each for finding, each in zip(ids, was, strict=True)}
+    instead: dict[str, checking.Found] = {}
+    said: list[TableTotal] = []
+    for finding in found:
+        total = read.get(finding.id)
+        if total is None or total.kind != "does_not_add_up":
+            continue
+        (row,), (column,) = total.rows, total.columns
+        sums = total.told_apart.partition(":")[2]
+        place = one.rows.index(row) + 1
+        anew = next(
+            (
+                each
+                for each in checked.totals
+                if (each.row, each.column, f"{each.sums}") == (place, column, sums)
+            ),
+            None,
+        )
+        if anew is None:
+            rule, why = (
+                "no_longer_checked",
+                "With your change, this total is no longer checked: it is not "
+                "taken for a total.",
+            )
+        elif anew.answer is Answer.NOT_JUDGED:
+            said.append(anew)
+            rule, why = (
+                "not_judged",
+                f"With your change, this total could not be judged: {anew.why_not}.",
+            )
+        else:
+            continue
+        instead[finding.id] = replace(
+            total,
+            kind="could_not_be_judged",
+            rule=rule,
+            told_apart="",
+            reason=f"{why} As it was read, it did not add up.",
+            found="",
+            expected="",
+        )
+    left = tuple(total for total in checked.totals if total not in said)
+    return instead, checked.model_copy(update={"totals": left})
+
+
 def _again(
-    found: Sequence[Finding], before: list[Finding], now: list[Finding]
+    found: Sequence[Finding],
+    before: list[Finding],
+    now: list[Finding],
+    instead: Mapping[str, checking.Found],
 ) -> list[Again]:
     """Each of ``found`` that the check gave of a table as it was read, with what
-    it gives there now, and then what it did not give before."""
+    it gives there now, and then what it did not give before. ``instead`` is what
+    stands for a sum that no longer has an answer."""
     made: list[Again] = []
     for finding in found:
         if finding.check != TABLES:
@@ -221,6 +300,11 @@ def _again(
         if was is None:
             continue
         before.remove(was)
+        if stead := instead.get(finding.id):
+            [said] = checking.identified([(TABLES, stead)])
+            kept = said.model_copy(update={"id": finding.id})
+            made.append(Again(replaces=finding.id, finding=kept))
+            continue
         match = next((one for one in now if _same_place(one, finding)), None)
         if match is None:
             made.append(Again(replaces=finding.id))
@@ -284,17 +368,25 @@ def stands(
     for finding in found:
         if (one := again.get(finding.id)) is None:
             made.append(Standing(finding, _state(finding, looked, index, cells)))
-        elif one.finding is None:
+        elif one.finding is not None:
+            made.append(Standing(one.finding, _anew(one.finding, looked)))
+        # Of what could not be judged nothing was claimed: where it no longer is,
+        # there is nothing left to say of it.
+        elif finding.kind != "could_not_be_judged":
             made.append(Standing(finding, "holds"))
-        else:
-            state: State = "looked_at" if finding.id in looked else "open"
-            made.append(Standing(one.finding, state))
     made += (
-        Standing(one.finding, "looked_at" if one.finding.id in looked else "open", True)
+        Standing(one.finding, _anew(one.finding, looked), True)
         for one in checked.findings
         if one.replaces is None and one.finding is not None
     )
     return made
+
+
+def _anew(finding: Finding, looked: set[str]) -> State:
+    """Where a finding of the corrected figures stands: what could not be judged
+    is not left as read."""
+    answered = finding.id in looked and finding.kind != "could_not_be_judged"
+    return "looked_at" if answered else "open"
 
 
 def _same_place(one: Finding, other: Finding) -> bool:

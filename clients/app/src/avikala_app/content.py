@@ -454,6 +454,11 @@ def _table(text: str, text_format: TextFormat) -> list[_Drawn]:
     return [(grid, table), *(_part(part) for part in parts[at + 1 :])]
 
 
+def read_whole(element: Read) -> bool:
+    """Whether the element is a page read whole, which no check looks into."""
+    return _whole_page(element)
+
+
 def _whole_page(element: Read) -> bool:
     """Whether the element is a page read whole. Only such a reading gives an
     ``other`` element with no layout label a text format. A page that failed has

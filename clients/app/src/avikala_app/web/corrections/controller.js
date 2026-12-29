@@ -780,11 +780,11 @@ export function correcting({ send, key, id, host }) {
       const since = changedAny(entries());
       const counted = JSON.stringify(open.counts) !== JSON.stringify(document.findings);
       if (!open.changed && !open.left && !since && !counted) return document;
-      const { counts, changed, left } = open;
+      const { counts, changed, left, lost } = open;
       const checks = since
         ? sinceChanged(document.checks, allChecked(entries(), checked))
         : document.checks;
-      const dealtWith = { changed, left, ...(since ? { edited: true } : {}) };
+      const dealtWith = { changed, left, lost, ...(since ? { edited: true } : {}) };
       return { ...document, findings: counts, checks, dealt: dealtWith };
     },
     /** @param {Element} element */

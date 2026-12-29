@@ -11,7 +11,7 @@ import pytest
 
 from avikala.pipeline.table_check import Answer, check_table
 from avikala.pipeline.table_grid import read_table
-from avikala.result import Element, Result, TextFormat
+from avikala.result import Element, ElementStatus, ElementType, Result, TextFormat
 from avikala_app import findings as checking
 from avikala_app.content import by_page, page_of
 from avikala_app.corrected import Again, Checked, check_again, stands, table_of
@@ -339,3 +339,82 @@ def test_a_finding_keeps_its_id_under_a_rule_name_a_result_could_hold(
     assert found.rule == rule
     assert re.fullmatch("[a-z0-9_-]{1,40}", found.rule)
     assert checking.identified([("tables", found)])[0].id == identifier
+
+
+def _one_table(
+    text: str, *, whole: bool = False
+) -> tuple[list[Element], list[Finding]]:
+    """An element of that table, or a page read whole with it, and what the check
+    finds in it as read."""
+    made = (
+        Element(
+            id="p1-1",
+            type=ElementType.OTHER,
+            page=1,
+            bounding_box=(0.0, 0.0, 1.0, 1.0),
+            reading_order=0,
+            status=ElementStatus.SUCCEEDED,
+            text=text,
+            text_format=TextFormat.MARKDOWN,
+        )
+        if whole
+        else _element(text)
+    )
+    table = read_table(text, TextFormat.HTML)
+    assert table is not None
+    found = checking.of_table(checking.Grid(1, "p1-1", 1, table), table, changed=False)
+    return [made], checking.identified([("tables", one) for one in found])
+
+
+_THREE = _html([["Item", "Amount"], ["a", "10.00"], ["b", "20.00"], ["Total", "35.00"]])
+
+
+@pytest.mark.parametrize(
+    ("entries", "why"),
+    [
+        ([change("p1-1", "35.00", "see note", row=4, column=2)], "no longer checked"),
+        ([change("p1-1", "Total", "Items", row=4, column=1)], "no longer checked"),
+        ([change("p1-1", "10.00", "ten pounds", row=2, column=2)], "not be judged"),
+        ([change("p1-1", "10.00", "", row=2, column=2)], "not be judged"),
+        ([added("p1-1", 4, ["c", "five or so"])], "not be judged"),
+    ],
+    ids=["total as words", "label", "addend as words", "addend cleared", "row"],
+)
+def test_a_sum_that_can_no_longer_be_judged_is_not_said_to_add_up(
+    entries: list[Any], why: str
+) -> None:
+    elements, found = _one_table(_THREE)
+    [finding] = found
+    assert finding.kind == "does_not_add_up"
+
+    checked = check_again(elements, entries, found)
+    [standing] = [
+        one
+        for one in stands(found, entries, checked, lambda *_: None)
+        if one.finding.id == finding.id
+    ]
+
+    assert standing.state == "open"
+    assert standing.finding.kind == "could_not_be_judged"
+    assert why in standing.finding.reason
+    assert "As it was read, it did not add up." in standing.finding.reason
+    others = [one for one in checked.findings if one.replaces is None]
+    assert not any(one.finding and one.finding.rows == finding.rows for one in others)
+
+
+def test_a_sum_put_right_adds_up() -> None:
+    elements, found = _one_table(_THREE)
+    fix = change("p1-1", "35.00", "30.00", row=4, column=2)
+
+    [standing] = stands(
+        found, [fix], check_again(elements, [fix], found), lambda *_: None
+    )
+
+    assert standing.state == "holds"
+
+
+def test_no_table_of_a_page_read_whole_is_checked_again() -> None:
+    elements, _ = _one_table(_THREE, whole=True)
+    cell = change("p1-1", "10.00", "11.00", row=2, column=2)
+
+    assert check_again(elements, [cell], []) == Checked([], [])
