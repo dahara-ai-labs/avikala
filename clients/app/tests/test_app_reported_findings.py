@@ -540,3 +540,26 @@ def test_a_place_that_holds_several_tables_says_so(tmp_path: Path, rule: str) ->
         ("t1", True),
         ("t2", None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("incomplete", "incomplete"),
+        ("could_not_run", "could_not_run"),
+        ("done", "done"),
+    ],
+)
+def test_of_one_check_the_app_and_the_result_name_the_worse_state_is_shown(
+    tmp_path: Path, said: str, shown: str
+) -> None:
+    """A result may name a check as the app does its own: here ``tables``,
+    which the app ran on all of this document."""
+    checked = {"id": "tables", "state": said}
+    checked |= {} if said == "done" else {"why": "One was not."}
+
+    document, _ = _shown(tmp_path, [], [checked])
+
+    states = _checks(document)
+    assert states["tables"][0] == shown
+    assert sorted(states) == ["reading", "tables"]
