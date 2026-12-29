@@ -132,6 +132,8 @@ EVERY_JOB = (
     "core/tests/local_engine_support.py",
     "benchmarks/tests/hub_support.py",
     "clients/mcp/tests/mcp_calls.py",
+    "clients/mcp/tests/mcp_perimeter.py",
+    "clients/mcp/tests/mcp_targets.py",
 )
 
 # What the jobs on kind cannot depend on. A path in neither list runs them.
