@@ -1,0 +1,51 @@
+# The LangChain document loader (D36). It depends on `avikala` at its own
+# version, for the pipeline's own rules of what a page's Markdown holds, and on
+# `langchain-core` alone of LangChain (C403). docs/publishing.md: it is not
+# uploaded before its release is prepared, which the classifier below holds to.
+
+[project]
+name = "langchain-avikala"
+version = "0.7.1"
+description = "A LangChain document loader that reads PDF, PNG and JPEG documents with Avikala and says which page each piece is from and what was not read."
+readme = "README.md"
+license = "Apache-2.0"
+# Copies of the repository's, which `just licences` renews, as a build takes
+# no file from outside this folder.
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Sourav Dhar" }]
+keywords = ["langchain", "document-loader", "ocr", "pdf", "markdown", "document-parsing", "rag"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Typing :: Typed",
+]
+requires-python = "==3.12.*"
+dependencies = [
+    "avikala==0.7.1",
+    # For reading through a server; `avikala` brings it too.
+    "httpx>=0.29.0,<1",
+    # The version it is tested with, up to the next that may break it.
+    "langchain-core>=1.9.8,<2",
+]
+
+[project.urls]
+Homepage = "https://github.com/daharalabs/avikala"
+Repository = "https://github.com/daharalabs/avikala"
+Documentation = "https://github.com/daharalabs/avikala/tree/main/docs"
+Issues = "https://github.com/daharalabs/avikala/issues"
+Changelog = "https://github.com/daharalabs/avikala/releases"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+avikala = { workspace = true }

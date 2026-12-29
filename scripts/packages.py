@@ -57,6 +57,9 @@ PUBLISHED = {
 # from outside it.
 LICENCE_FILES = ("LICENSE", "NOTICE")
 
+# A package's folder that has them too, though it is not published yet.
+NOT_YET_PUBLISHED = ("clients/langchain",)
+
 # What other people made and the app's wheel holds, by its folder under web/,
 # and its licence. The app's `license` expression names each.
 VENDORED = {
@@ -238,7 +241,7 @@ def readme_problems(text: str) -> list[str]:
 
 
 def licences() -> None:
-    for folder in PUBLISHED.values():
+    for folder in (*PUBLISHED.values(), *NOT_YET_PUBLISHED):
         for name in LICENCE_FILES:
             shutil.copyfile(ROOT / name, ROOT / folder / name)
 

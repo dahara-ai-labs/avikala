@@ -24,6 +24,18 @@ included here.
 
 ---
 
+The package langchain-avikala (clients/langchain/) is a document loader for
+LangChain. It depends on langchain-core (MIT License), by LangChain, Inc.:
+
+    https://github.com/langchain-ai/langchain
+
+With it, installers bring from PyPI among others langsmith (MIT License) and,
+as langsmith needs it, meteorjson (MPL-2.0 AND (Apache-2.0 OR MIT)), both
+unmodified. None of them is included here, and the project's images do not
+carry them.
+
+---
+
 Recogniser profiles (core/src/avikala/pipeline/recogniser_profiles/):
 
   - glm-ocr.toml takes its prompts, its greedy decoding and its image sizes

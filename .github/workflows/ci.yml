@@ -324,6 +324,14 @@ jobs:
           PYTEST_ADDOPTS: --verbose
         run: just test-mcp
 
+      # The local engine runs on macOS alone: the loader's tests of how it ends
+      # are run there too.
+      - name: just test-langchain-engine
+        if: runner.os == 'macOS'
+        env:
+          PYTEST_ADDOPTS: --verbose
+        run: just test-langchain-engine
+
   # The same job on macOS, apart, so that a pull request that cannot affect the
   # tool waits for no macOS runner, which GitHub at times has none of, and so
   # that `ci-ok` sees it skipped. On main, by hand and on a pull request into
@@ -358,6 +366,14 @@ jobs:
           # List every test, so the log shows what ran, and why any was skipped.
           PYTEST_ADDOPTS: --verbose
         run: just test-mcp
+
+      # The local engine runs on macOS alone: the loader's tests of how it ends
+      # are run there too.
+      - name: just test-langchain-engine
+        if: runner.os == 'macOS'
+        env:
+          PYTEST_ADDOPTS: --verbose
+        run: just test-langchain-engine
 
   # The install line of the README, from this commit, with nothing of the
   # checkout's environment: then the installed `avikala` sets up and reads a page

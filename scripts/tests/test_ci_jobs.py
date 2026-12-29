@@ -511,6 +511,41 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
     assert ci_jobs.affecting(sorted(found - pipeline), "mcp") == expected
 
 
+def test_the_mcp_jobs_run_the_loader_s_engine_tests_on_macos() -> None:
+    for job in ("mcp", "mcp-macos"):
+        (step,) = (
+            step
+            for step in _jobs()[job]["steps"]
+            if step.get("run") == "just test-langchain-engine"
+        )
+        assert step["if"] == "runner.os == 'macOS'"
+    tests = "clients/langchain/tests"
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    assert f"pytest {tests}/test_langchain_engine.py --no-cov" in justfile
+    found = _imported_in_turn(
+        [
+            *ROOT.glob("clients/langchain/src/**/*.py"),
+            ROOT / tests / "test_langchain_engine.py",
+            ROOT / tests / "conftest.py",
+        ]
+    )
+    assert {
+        "clients/langchain/src/langchain_avikala/_host.py",
+        f"{tests}/langchain_support.py",
+        "core/tests/local_engine_support.py",
+        "core/src/avikala/local/engine.py",
+    } <= found
+    # As for the tool, the rest of the pipeline is left to the job on Linux.
+    pipeline = {
+        path
+        for path in found
+        if path.startswith("core/src/") and "/avikala/local/" not in path
+    }
+    assert ci_jobs.affecting(sorted(found - pipeline), "mcp") == sorted(
+        found - pipeline
+    )
+
+
 def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:
     plugins = [_in_the_repository(name) for name in _pytest_plugins()]
     roots = [
