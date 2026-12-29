@@ -963,10 +963,51 @@ def test_a_pressed_before_the_mark_is_shown_answers_nothing_and_says_so(
             page.wait_for_timeout(20)
         page.keyboard.press("a")
         expect(page.locator(".announcer")).to_contain_text("not shown yet")
+        expect(page.locator(".masthead .why")).to_contain_text("not shown yet")
         read[0].continue_()
         _at_the_first_mark(page)
         assert _kept(app) == []
     _clean(tab)
+
+
+_AROUND = """() => [...document.querySelectorAll(
+  ".masthead h1, .masthead a, .masthead button, .switch, .desk, .one-view")]
+  .map((one) => { const box = one.getBoundingClientRect();
+    return [box.x, box.y, box.width, box.height].map(Math.round); })"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("view", ["", "&view=one"])
+def test_why_nothing_was_done_is_seen_for_a_while_where_the_waiting_is(
+    open_tab: Open, tmp_path: Path, view: str, width: int
+) -> None:
+    tab = open_tab()
+    page = tab.page
+    page.set_viewport_size({"width": width, "height": 800})
+    with running(folder=tmp_path) as app:
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement&at=1.1{view}")
+        expect(page.get_by_role("textbox")).to_have_count(0)
+        expect(page.locator(".masthead h1")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        before = page.evaluate(_AROUND)
+        page.keyboard.press("u")
+        why = page.locator(".masthead .why")
+        expect(why).to_have_text("Nothing to take back.")
+        expect(why).to_be_visible()
+        assert page.evaluate(_AROUND) == before, "nothing around it moves"
+        box = why.bounding_box()
+        assert box is not None
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= width
+        assert box["y"] < 130, "by the masthead"
+        # Said once, by the line that is for it, and not by what is seen.
+        expect(page.locator(".announcer")).to_have_text("Nothing to take back.")
+        expect(why).to_have_attribute("aria-hidden", "true")
+        expect(page.locator(".masthead [role=status]")).not_to_contain_text(["Nothing"])
+        assert_no_finding_of_axe(tab)
+        expect(why).to_have_count(0, timeout=10_000)
+    assert tab.errors == []
+    assert tab.violations() == []
 
 
 def test_j_pressed_before_a_page_s_marks_are_fetched_goes_to_the_first(

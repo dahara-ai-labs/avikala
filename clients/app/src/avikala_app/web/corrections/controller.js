@@ -18,6 +18,9 @@ import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./mod
 import { offers } from "./offers.js";
 import { session } from "./session.js";
 
+// For how long why something was not done is seen.
+const SEEN_FOR = 5000;
+
 /** @typedef {import("../types.js").DocumentShape} DocumentShape */
 /** @typedef {import("../types.js").Element} Element */
 /** @typedef {import("../types.js").Finding} Finding */
@@ -89,6 +92,10 @@ export function correcting({ send, key, id, host }) {
    *   result: string | undefined }} Wish */
   /** @type {Wish | null} */
   let wished = null;
+  // Why what was asked for was not done, while it is still seen.
+  let why = "";
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let whyFor;
   // After a change, while the person is still at its place.
   let done = false;
   let announced = false;
@@ -125,11 +132,30 @@ export function correcting({ send, key, id, host }) {
       : "Nothing can be changed while the document is read.";
   }
 
+  /** Take down why something was not done. */
+  function unsay() {
+    clearTimeout(whyFor);
+    why = "";
+  }
+
+  /** Say why something was not done: to a screen reader, and for a while where
+   * the waiting is seen. @param {string} words */
+  function explain(words) {
+    host.say(words);
+    unsay();
+    why = words;
+    whyFor = setTimeout(() => {
+      why = "";
+      host.redraw();
+    }, SEEN_FOR);
+    host.redraw();
+  }
+
   /** Do it: an act that opens a field says where there is none to open.
    * @param {() => void} run @param {boolean} field */
   function act(run, field) {
     run();
-    if (field && !editing) host.say("There is nothing here to change.");
+    if (field && !editing) explain("There is nothing here to change.");
   }
 
   /** The move to the first place there is to act on, while nothing is shown yet:
@@ -143,11 +169,12 @@ export function correcting({ send, key, id, host }) {
    * @param {() => void} run @param {boolean} [field] Whether it opens a field.
    */
   function once(run, field = false) {
+    unsay();
     // The fetching that is under way, whoever began it.
     const loading =
       kept?.fetching ?? (kept?.state.status === "loading" ? kept.load() : null);
     const going = arriving();
-    if (!loading && !ready()) return host.say(refused());
+    if (!loading && !ready()) return explain(refused());
     if (!loading && !going) return act(run, field);
     const on = going ? null : chosenNow();
     wished = { run, field, on, result: kept?.stamp()?.result };
@@ -160,8 +187,7 @@ export function correcting({ send, key, id, host }) {
   function drop(wish, words) {
     if (wished !== wish) return;
     wished = null;
-    host.redraw();
-    host.say(words);
+    explain(words);
   }
 
   /**
@@ -189,8 +215,8 @@ export function correcting({ send, key, id, host }) {
     wished = null;
     host.redraw();
     if (wish.result && kept?.stamp()?.result !== wish.result)
-      return host.say("Nothing was done, as the document was read again.");
-    if (!ready()) return host.say(refused());
+      return explain("Nothing was done, as the document was read again.");
+    if (!ready()) return explain(refused());
     act(wish.run, wish.field);
   }
 
@@ -429,7 +455,7 @@ export function correcting({ send, key, id, host }) {
     // While something is typed, it is that which is answered: Enter or Escape.
     if (editing || !ready()) return;
     if (!finding || !offered().right)
-      return host.say("There is nothing to answer here.");
+      return explain("There is nothing to answer here.");
     done = false;
     /** @type {import("./model.js").TableAt} */
     const tableAt = (element, block) => {
@@ -448,7 +474,7 @@ export function correcting({ send, key, id, host }) {
   function back(which) {
     if (editing || !ready() || !kept) return;
     if (!(which === "undo" ? kept.canUndo : kept.canRedo))
-      return host.say(
+      return explain(
         which === "undo" ? "Nothing to take back." : "Nothing to make again.",
       );
     done = false;
@@ -502,14 +528,18 @@ export function correcting({ send, key, id, host }) {
         }
       : undefined;
 
-  /** The word that changes are saved, as a person looks for it. */
+  /** The word that changes are saved, as a person looks for it, and over it for a
+   * while why what was asked for was not done, which is said already. */
   function saving() {
     const status = kept?.state.status;
     const wish = asked();
     const waiting = wish?.field ? "Opening the field…" : wish ? "Waiting…" : "";
     const words =
       waiting || (status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "");
-    return html`<p class="saving quiet" role="status">${words}</p>`;
+    return html`<div class="saving-place">
+      <p class="saving quiet" role="status">${words}</p>
+      ${why && !waiting ? html`<p class="why" aria-hidden="true">${why}</p>` : nothing}
+    </div>`;
   }
 
   /** Where a change that another window's stands over was, and what it was.
@@ -788,6 +818,7 @@ export function correcting({ send, key, id, host }) {
     },
     /** The document is deleted: nothing of it is held any more. */
     forget() {
+      unsay();
       wished = null;
       editing = null;
       done = false;
@@ -798,6 +829,7 @@ export function correcting({ send, key, id, host }) {
     },
     /** Leave the document: what is typed is kept, and what is not saved is held. */
     close() {
+      unsay();
       wished = null;
       commit(true);
       if (kept) hold(id, host.name(), key, kept);
@@ -867,7 +899,7 @@ export function correcting({ send, key, id, host }) {
       if (!editing) return;
       editing = null;
       host.redraw();
-      host.say("This place cannot be changed here.");
+      explain("This place cannot be changed here.");
     },
     change: () => once(change, true),
     addRow: () => once(addBefore, true),
@@ -883,7 +915,7 @@ export function correcting({ send, key, id, host }) {
     // on its way to.
     right: () => {
       if (arriving())
-        return host.say("That mark is not shown yet, so nothing was answered.");
+        return explain("That mark is not shown yet, so nothing was answered.");
       once(right);
     },
     undo: () => once(() => back("undo")),
