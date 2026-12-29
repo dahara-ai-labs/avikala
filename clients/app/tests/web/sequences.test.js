@@ -34,7 +34,7 @@ globalThis.document = /** @type {Document} */ (
 const { correcting } = await import(
   "../../src/avikala_app/web/corrections/controller.js"
 );
-const { forget, forgetDeleted, noteOf, notSaved } = await import(
+const { closeWent, forget, forgetDeleted, noteOf, notSaved } = await import(
   "../../src/avikala_app/web/corrections/held.js"
 );
 const { placeIn } = await import("../../src/avikala_app/web/table/grid.js");
@@ -508,6 +508,7 @@ async function run(seed) {
   tick = seed % 4 === 0 ? 0 : 1;
   drawn = chance(-seed);
   forgetDeleted(["dw0", "dw1"]);
+  for (const one of ["dw0", "dw1"]) closeWent(one);
   const next = chance(seed);
   const app = server(next);
   const windows = [opened(app, "w0"), opened(app, "w1")];

@@ -12,6 +12,7 @@ import { DONE } from "./actions.js";
 import { rechecks } from "./checked.js";
 import { allChecked, changedAny, changesOf, dealt, openCounts } from "./dealt.js";
 import { earlier } from "./earlier.js";
+import { wentNotes } from "./gone.js";
 import { forget, hold, noteOf, notSaved, setNote, take } from "./held.js";
 import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
@@ -636,7 +637,7 @@ export function correcting({ send, key, id, host }) {
   /** What went wrong with saving, what an earlier reading has, and what can be
    * done. */
   function trouble() {
-    return [wrong(), noted(), before.view()];
+    return [wrong(), noted(), before.view(), wentNotes(() => host.redraw())];
   }
 
   /** What is wrong now. */

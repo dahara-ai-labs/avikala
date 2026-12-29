@@ -100,6 +100,7 @@ DATA = {
             "web/corrections/dealt.js",
             "web/corrections/earlier.js",
             "web/corrections/editor.js",
+            "web/corrections/gone.js",
             "web/corrections/held.js",
             "web/corrections/model.js",
             "web/corrections/offers.js",
