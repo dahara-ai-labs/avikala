@@ -12,11 +12,13 @@ Each finding is written to standard error as a sentence with its page and elemen
 | Exit code | Meaning |
 |---|---|
 | 0 | No finding. |
-| 3 | At least one finding. |
+| 3 | At least one finding, its own or a doubt of the result's. |
 | 1 | The check could not be made: the file cannot be read or is not a result. |
 | 2 | A wrong command line. |
 
 **The check finds only a part of the faults, and no finding never means that a table is right.** It is a way to catch some mistakes for nothing, not a way to leave a table unread. [How much it finds](#what-it-catches) is below.
+
+A result can hold findings of its own, made while it was read, as that a [table may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column). The command says them beside its own, with the result's checks that did not look at everything, and the JSON holds them as `result_findings` and `result_checks`, where the result has any. What the result could not judge is listed with `--unjudged`.
 
 ## Two levels
 

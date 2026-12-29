@@ -27,6 +27,7 @@ import argparse
 import asyncio
 import importlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -74,7 +75,7 @@ from avikala.pipeline.settings import (
     read_options,
 )
 from avikala.pipeline.table_check import Answer, Report, Why, check_result
-from avikala.result import Result
+from avikala.result import CheckState, Finding, FindingKind, Result
 
 # Imported by ``_pipeline`` when a parse is made, and here only for its types.
 if TYPE_CHECKING:
@@ -343,7 +344,12 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
     if (result := _saved_result(arguments.result)) is None:
         return 1
     report = check_result(result)
-    _say_findings(report, unjudged=arguments.unjudged)
+    said = [
+        finding
+        for finding in result.findings
+        if arguments.unjudged or finding.kind is not FindingKind.COULD_NOT_BE_JUDGED
+    ]
+    _say_findings(report, result, said, unjudged=arguments.unjudged)
     listed = report
     if not arguments.unjudged:
         judged = (
@@ -352,13 +358,23 @@ def _check(arguments: argparse.Namespace, transport: httpx.BaseTransport | None)
             if t.answer is not Answer.NOT_JUDGED or t.why is Why.RAISED_DIGITS
         )
         listed = report.model_copy(update={"totals": tuple(judged)})
-    written = listed.model_dump_json(indent=2).encode() + b"\n"
+    written = listed.model_dump_json(indent=2).encode()
+    # What the result's own checks say stands beside what this one found.
+    if result.findings or result.checks:
+        beside = {
+            "result_findings": [finding.model_dump(mode="json") for finding in said],
+            "result_checks": [check.model_dump(mode="json") for check in result.checks],
+        }
+        both = listed.model_dump(mode="json") | beside
+        written = json.dumps(both, indent=2, ensure_ascii=False).encode()
+    written += b"\n"
     try:
         _write_json(written, arguments.output)
     except OSError as error:
         _say(f"avikala: {error}")
         return 1
-    return _EXIT_CODES["partial"] if report.findings else 0
+    doubted = any(f.kind is not FindingKind.COULD_NOT_BE_JUDGED for f in said)
+    return _EXIT_CODES["partial"] if report.findings or doubted else 0
 
 
 def _place(page: int, element_id: str) -> str:
@@ -367,7 +383,25 @@ def _place(page: int, element_id: str) -> str:
     return f"page {page}, element {name}"
 
 
-def _say_findings(report: Report, *, unjudged: bool) -> None:
+def _shown(text: str) -> str:
+    """``text`` of a result file, which could hold a terminal's control codes."""
+    return text if text.isprintable() else repr(text)
+
+
+# What is said of a check of the result's own that was not done.
+_NOT_DONE = {
+    CheckState.INCOMPLETE: "did not look at all of the result",
+    CheckState.COULD_NOT_RUN: "could not run",
+}
+
+
+def _say_findings(
+    report: Report,
+    result: Result,
+    said_by_result: Sequence[Finding],
+    *,
+    unjudged: bool,
+) -> None:
     for found in report.findings:
         _say(f"{_place(found.page, found.element_id)}: {found.message}")
     answers = [total.answer for total in report.totals]
@@ -380,12 +414,30 @@ def _say_findings(report: Report, *, unjudged: bool) -> None:
                 f"{total.row}, column {total.column} could not be judged: "
                 f"{total.why_not}."
             )
+    for finding in said_by_result:
+        place = (
+            f"page {finding.page}"
+            if finding.element is None
+            else _place(finding.page, finding.element)
+        )
+        _say(f"{place}: {_shown(finding.reason)}")
+    for check in result.checks:
+        if check.state is not CheckState.DONE:
+            _say(
+                f"avikala: the result's check {check.id} {_NOT_DONE[check.state]}: "
+                f"{_shown(check.why or '')}"
+            )
+    beside = (
+        f"; said by the result: {len(said_by_result)}"
+        if result.findings or result.checks
+        else ""
+    )
     _say(
         f"avikala: tables checked: {report.tables}, not checked: "
         f"{len(report.not_read)}; findings: {len(report.findings)}; stated totals "
         f"that hold: {answers.count(Answer.HOLDS)}, do not add up: "
         f"{answers.count(Answer.DOES_NOT_HOLD)}, could not be judged: "
-        f"{answers.count(Answer.NOT_JUDGED)}"
+        f"{answers.count(Answer.NOT_JUDGED)}{beside}"
     )
 
 

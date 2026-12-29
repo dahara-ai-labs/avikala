@@ -177,9 +177,17 @@ def test_findings_and_checks_are_passed_on_with_the_result() -> None:
 
     assert len(answer["result"]["findings"]) == 1000
     assert answer["result"]["checks"] == [{"id": "lost_column", "state": "done"}]
-    # A long report does without the findings, which the result holds.
+    # A long report does without the findings, which the result holds, and says
+    # so of the check that made them.
     assert answer["report"]["findings"] == []
-    assert answer["report"]["checks"] == answer["result"]["checks"]
+    assert answer["report"]["checks"] == [
+        {
+            "id": "lost_column",
+            "state": "incomplete",
+            "why": "The report was cut and lists none of its 1000 findings; "
+            "the result holds them.",
+        }
+    ]
 
 
 @pytest.mark.usefixtures("kernel")

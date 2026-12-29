@@ -212,3 +212,11 @@ def test_regions_are_numbered_cut_out_and_listed(tmp_path: Path) -> None:
         (_PAGES[1], "no element on the page"),
         (_PAGES[2], "no result"),
     ]
+
+
+def test_the_line_under_a_table_is_left_out() -> None:
+    text = (
+        "Above.\n\n<table></table>\n\n[Table p1-2 on page 1: may have lost a column]\n"
+    )
+
+    assert materials.neutral_markdown(text) == "Above.\n\n<table></table>\n"

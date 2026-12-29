@@ -633,3 +633,62 @@ def test_a_fault_gives_a_reason_and_no_path(
     assert "call again" in text.lower()
     assert "secret" not in text
     assert "place" not in text
+
+
+def doubtful(**changed: object) -> dict[str, object]:
+    return {
+        "check": "lost_column",
+        "rule": "one_column_more",
+        "kind": "doubtful",
+        "page": 1,
+        "element": "p1-e1",
+        "reason": "This table may have lost a column.",
+        **changed,
+    }
+
+
+def test_the_summary_names_what_a_check_doubts(workspace: Path) -> None:
+    answer = result(element(1, 1)) | {
+        "findings": [
+            doubtful(),
+            doubtful(kind="does_not_add_up", element=None, reason="90, not\n95."),
+            doubtful(kind="of a newer version", reason="Newer."),
+            doubtful(kind="could_not_be_judged", reason="Not looked at."),
+        ],
+        "checks": [{"id": "lost_column", "state": "done"}],
+    }
+    [given] = parsed(workspace, Readers(answer=answer))
+
+    header = texts(given)[0]
+    assert header.endswith(
+        "To check against the document: 3\n"
+        "  page 1: p1-e1: This table may have lost a column.\n"
+        "  page 1: 90, not 95.\n"
+        "  page 1: p1-e1: Newer."
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [("incomplete", "was not finished"), ("could_not_run", "could not run")],
+)
+def test_the_summary_says_which_check_was_not_done(
+    workspace: Path, state: str, said: str
+) -> None:
+    check = {"id": "lost_column", "state": state, "why": "Page 2 was not read."}
+    answer = result(element(1, 1)) | {"checks": [check]}
+    [given] = parsed(workspace, Readers(answer=answer))
+
+    assert texts(given)[0].endswith(
+        f"The check lost_column {said}: Page 2 was not read."
+    )
+
+
+def test_doubts_past_the_room_are_counted(workspace: Path) -> None:
+    findings = [doubtful(reason="a" * 300) for _ in range(5)]
+    answer = result(element(1, 1)) | {"findings": findings}
+    [given] = parsed(workspace, Readers(answer=answer), MAX_CHARS="700")
+
+    header = texts(given)[0]
+    assert "To check against the document: 5" in header
+    assert header.endswith("  and 3 more not listed")

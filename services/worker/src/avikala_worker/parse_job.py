@@ -39,9 +39,12 @@ from avikala.pipeline.process_caps import cap, prctl
 # The pipeline is imported where it is used: after the process has asked to end
 # with its worker, as importing it takes a while.
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from avikala.pipeline.config import PipelineConfig
     from avikala.pipeline.parsing import ParseOutcome
     from avikala.pipeline.report import ParseReport
+    from avikala.result import Check, Finding
 
 # PR_SET_PDEATHSIG of <linux/prctl.h>.
 _PR_SET_PDEATHSIG = 1
@@ -217,9 +220,33 @@ def _report(report: "ParseReport") -> str:
         failure.model_copy(update={"message": failure.message[:_FAILURE_MESSAGE]})
         for failure in report.failures[:_FAILURES_KEPT]
     )
-    # The findings are in the result, so the report can do without them.
-    cut = report.model_copy(update={"triage": (), "failures": failures, "findings": ()})
-    return cut.model_dump_json()
+    # The findings are in the result, so the report can do without them, and
+    # says so of each check that made some.
+    checks = tuple(_left_out(check, report.findings) for check in report.checks)
+    without = {
+        "triage": (),
+        "failures": failures,
+        "findings": (),
+        "checks": checks,
+    }
+    return report.model_copy(update=without).model_dump_json()
+
+
+def _left_out(check: "Check", findings: "Sequence[Finding]") -> "Check":
+    """``check`` as a report says it that does not list its ``findings``."""
+    from avikala.result import MAX_TEXT, CheckState
+
+    listed = sum(finding.check == check.id for finding in findings)
+    if not listed:
+        return check
+    what = "finding" if listed == 1 else "findings"
+    why = (
+        f"The report was cut and lists none of its {listed} {what}; the result "
+        f"holds {'it' if listed == 1 else 'them'}."
+    )
+    if check.why:
+        why = f"{check.why} {why}"[:MAX_TEXT]
+    return check.model_copy(update={"state": CheckState.INCOMPLETE, "why": why})
 
 
 def _answer(outcome: "ParseOutcome", max_result_bytes: int) -> bytes:

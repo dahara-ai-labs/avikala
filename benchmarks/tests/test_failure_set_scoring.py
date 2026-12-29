@@ -976,3 +976,10 @@ def test_the_lines_of_a_figure_are_not_words_of_the_page() -> None:
     assert from_markdown(text) == from_markdown(
         "Above.\n\nQ1\n\n<!-- element p1-4 failed -->\n\nBelow.\n"
     )
+
+
+def test_the_line_under_a_table_is_not_words_of_the_page() -> None:
+    table = "<table><tr><td>a</td><td>b</td></tr></table>"
+    text = f"{table}\n\n[Table p1-2 on page 1: may have lost a column]\n\nBelow.\n"
+
+    assert from_markdown(text) == from_markdown(f"{table}\n\nBelow.\n")

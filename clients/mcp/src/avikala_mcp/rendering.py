@@ -66,6 +66,11 @@ def _not_read(elements: list[dict[str, object]]) -> str | None:
     return f"Not read: {'; '.join(parts)}. {whose} content is not in the Markdown."
 
 
+def _said(value: object, secrets: Sequence[str]) -> str:
+    """``value`` of a result as a part of one line of the summary."""
+    return " ".join(str(redacted(value, secrets)).split())
+
+
 def render(
     job_id: str | None,
     status: str | None,
@@ -122,6 +127,37 @@ def render(
             if len(line) > room:
                 summary.append(f"  and {len(failed) - index} more not listed")
                 break
+            summary.append(line)
+            room -= len(line)
+
+    # What checks say of what was read. A kind this tool does not know is one to
+    # look at, as doubtful is.
+    doubts = [
+        finding
+        for finding in _objects(result.get("findings", []))
+        if finding.get("kind") != "could_not_be_judged"
+    ]
+    if doubts:
+        summary.append(f"To check against the document: {len(doubts)}")
+        for index, finding in enumerate(doubts):
+            places = [f"page {_said(finding.get('page'), secrets)}"]
+            if finding.get("element") is not None:
+                places.append(_said(finding.get("element"), secrets))
+            places.append(_said(finding.get("reason"), secrets))
+            line = f"  {': '.join(places)}"
+            if len(line) > room:
+                summary.append(f"  and {len(doubts) - index} more not listed")
+                break
+            summary.append(line)
+            room -= len(line)
+    for check in _objects(result.get("checks", [])):
+        state = check.get("state")
+        if state == "done":
+            continue
+        said = "was not finished" if state == "incomplete" else "could not run"
+        name, why = (_said(check.get(name), secrets) for name in ("id", "why"))
+        line = f"The check {name} {said}: {why}"
+        if len(line) <= room:
             summary.append(line)
             room -= len(line)
 

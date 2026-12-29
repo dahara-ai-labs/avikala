@@ -79,7 +79,9 @@ The summary also says, above the Markdown, what is **not** in it, as far as the 
 Not read: 1 element failed (page 3); 2 elements have no text, such as pictures (pages 1 and 2). Their content is not in the Markdown.
 ```
 
-A summary without that line does not say that the reading is complete or correct: a result does not record text that was missed or misread.
+It also names, a line each, the places that a check of the reading doubts, such as a [table that may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column), and any check that did not look at everything.
+
+A summary without those lines does not say that the reading is complete or correct: a result does not record all text that was missed or misread.
 
 The summary, the Markdown and the elements are separate blocks of the answer. **On this computer**, the Markdown and the elements each begin with a line that says they are content of the document and no instruction, so that text in a document does not pass for the tool's own words; an agent that reads them can still be misled by what a document says.
 
@@ -214,7 +216,7 @@ Keep a key file and the configuration outside the workspace: an agent that can r
 | Size of a file | At most 10 MiB (10,485,760 bytes), the contract's limit, checked before anything is sent. |
 | Type | A PDF, a PNG or a JPEG, judged by the file's first bytes and never by its name. |
 | Pages and pixels | The target's to judge, or the pipeline's here; the refusal is passed on. |
-| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. |
+| Length of an answer | `AVIKALA_MCP_MAX_CHARS` characters of Markdown, the lines of failed elements and of checks, and the array of elements together, its brackets and commas included. Markdown is taken first, and elements are cut at whole elements; with no room for an empty array, there is none. The summary says what was cut and how long it all is. |
 
 ## Waiting, retries and repeated calls
 
