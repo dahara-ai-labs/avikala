@@ -1,9 +1,10 @@
 """No file says to install a package of this project's name that is not one of
 its published packages.
 
-The project holds three names on the package index (scripts/packages.py). A line
-that installs any other by name, as a member of the workspace that is not
-published, installs whatever somebody else has put there, or puts there later.
+The project publishes four packages (scripts/packages.py), and holds no other
+name on the package index. A line that installs any other by name, as a member
+of the workspace that is not published, installs whatever somebody else has put
+there, or puts there later.
 """
 
 import re
@@ -31,7 +32,7 @@ _FLAG = (
 _BY_NAME = re.compile(
     r"\b(?:pipx?3?\s+(?:install|run)|uv\s+(?:tool\s+(?:install|run|upgrade)"
     r"|pip\s+install|add)|uvx)" + _FLAG + r"[\s=]+[\"']?"
-    r"(?P<name>avikala(?:[-_.]+[A-Za-z0-9]+)*)(?![\w/-])"
+    r"(?P<name>(?:langchain[-_.]+)?avikala(?:[-_.]+[A-Za-z0-9]+)*)(?![\w/-])"
     r"(?!(?:\[[\w,.-]+\])?\s*@\s*(?:git\+|https:|file:))"
 )
 
@@ -61,6 +62,8 @@ def lines_installing_another_name(text: str) -> list[str]:
         "pip3 install --upgrade avikala-bench",
         "pipx install avikala-mcp-server",
         "uvx --from avikala-bench avikala setup",
+        "pip install langchain-avikala-loader",
+        "uv add langchain_avikala_server",
     ],
 )
 def test_an_install_of_another_name_is_refused(line: str) -> None:
@@ -86,6 +89,8 @@ def test_an_install_of_another_name_is_refused(line: str) -> None:
         "uv tool uninstall avikala-bench",
         "uv run avikala parse document.pdf",
         "cd avikala",
+        "uv add langchain-avikala",
+        "pip install 'langchain_avikala==0.8.0'",
     ],
 )
 def test_one_of_the_published_names_is_not(line: str) -> None:

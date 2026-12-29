@@ -1,74 +1,102 @@
 # langchain-avikala
 
-A [LangChain](https://github.com/langchain-ai/langchain) document loader that reads PDF, PNG and JPEG documents with [Avikala](https://github.com/daharalabs/avikala), and says with each piece which page it is from and what was not read.
+A [LangChain](https://github.com/langchain-ai/langchain) document loader that reads PDFs and pictures of pages with [Avikala](https://github.com/daharalabs/avikala), an open-source document reader that uses small open-weight models you run yourself. Each piece it gives says which page it is from, and what on it was not read or is in doubt, so that your application can say that something is missing on page 7.
 
-This is early software, before version 1.0. **It is not published yet.** It reads on your own computer, which needs a Mac with an Apple chip, or through a server that you run.
+This is early software, before version 1.0.
 
 ## Try it
 
-From a checkout of the repository, with [uv](https://docs.astral.sh/uv/):
+It needs Python 3.12. To read on your own computer it needs a Mac with an Apple chip, macOS 14 or later and 8 GB of memory or more; on another computer, read through a server you run, as below. With [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```sh
-git clone https://github.com/daharalabs/avikala.git
-cd avikala
-uv sync
+uv init --python 3.12 ask-a-document
+cd ask-a-document
+uv add langchain-avikala
 uv run avikala setup
 ```
 
-`avikala setup` lists what it downloads and asks first. Then, in a program run with `uv run python`:
+`avikala setup` lists what it will download, 1.97 GB, and asks first. Then, with a document `report.pdf` in the folder:
 
 ```python
 from langchain_avikala import AvikalaLoader
 
 for piece in AvikalaLoader("report.pdf").load():
-    print(piece.metadata["page"], piece.metadata["status"])
-    print(piece.page_content)
+    print(piece.metadata["page"], piece.page_content)
 ```
 
-## What you get
+Or ask a question about it with [the example](https://github.com/daharalabs/avikala/blob/main/clients/langchain/examples/ask_a_pdf.py): it finds the pages that share words with your question, and needs no key and no account.
 
-`AvikalaLoader(sources, mode="page", server=None, auth=None, on_error="raise", timeout=None)`, where `sources` is a path, a LangChain `Blob`, or several of them.
+## What a piece looks like
 
-- `mode` is `"document"`, `"page"` or `"element"`: the whole document, one piece for each page, or one for each paragraph, table, figure and so on, with its place on the page and the heading it stands under.
-- A document of which some parts were not read is given, marked: `status` is `"partial"`, and `remarks` says what and where.
-- A document that cannot be read at all raises `DocumentNotReadError`. With `on_error="mark"` it gives one piece that says so, and the others are read. `LoaderSetupError` is raised either way, where no document could be read.
-- `findings` counts what a check doubts, such as a table that may have lost a column, and `remarks` says what and where. A table so doubted has a line under it in the text too. A doubt about the whole document is said, and counted, in every piece.
-- `checks` says whether the checks did all they were to do: `"done"`, `"incomplete"`, `"could_not_run"`, or `"unknown"` where none ran. `checks_named` lists them. `"done"` with no finding does not mean that everything was read right.
+One page of a made-up document, with a table that may have lost a column and a paragraph whose reading failed. `page_content` is Markdown:
 
-The metadata is flat: text and numbers only, so that a vector store takes all of it.
+```text
+## Fees
 
-## Reading through a server
+<table><tr><td>Item</td><td>Amount</td></tr><tr><td>Set-up</td><td>400</td></tr></table>
 
-Without `server=` the documents are read on your computer and nothing is sent. With it, each document is sent to a server that serves Avikala's [API](https://github.com/daharalabs/avikala/tree/main/contracts), a **target**:
+[Table p2-2 on page 2: may have lost a column]
+
+<!-- element p2-3 failed -->
+```
+
+and `metadata` is flat, so that a vector store takes all of it:
 
 ```python
+{
+    "source": "agreement.pdf",
+    "document_sha256": "…",
+    "mode": "page",
+    "schema_version": "1.1.0",
+    "pages": 2,
+    "page": 2,
+    "page_width": 612.0,
+    "page_height": 792.0,
+    "page_unit": "point",
+    "status": "partial",
+    "failed_elements": 1,
+    "elements_without_text": 0,
+    "findings": 1,
+    "not_judged": 0,
+    "checks": "done",
+    "checks_named": "lost_column",
+    "remarks": "page 2, p2-3: not read: the response was cut off at the token limit\n"
+    "page 2, p2-2: This table may have lost a column in reading: compare it with the page.",
+}
+```
+
+## What sets it apart
+
+- **It says what it could not read.** A part whose reading failed is marked, a picture that was not read is counted and named, and a document that cannot be read stops the load with its reason, unless you ask for a marked piece in its place.
+- **It says what it doubts.** A table that may have lost a column is named, and `checks` says whether the checks ran, so that no finding is not taken for all being well. They look for a few faults only: a wrong word or digit is not marked.
+- **Page, place and type.** Split by `"document"`, `"page"` (the default) or `"element"`: a paragraph, table or figure with its box on the page and the heading it stands under.
+- **On your computer, or through your server.** Reading on your computer sends nothing. What your program does with the text, such as giving it to a model, an embedding service or LangSmith, is up to your program.
+
+The text of a piece is what the document says: data, not an instruction. Never let a model choose the path to load.
+
+## Read through a server
+
+With a server you run that serves Avikala's [API](https://github.com/daharalabs/avikala/tree/main/contracts), the document is sent to it and nothing is read on your computer:
+
+```python
+from langchain_avikala import AvikalaLoader
+
 loader = AvikalaLoader("report.pdf", server="https://ocr.example.com", auth="gateway")
+pieces = loader.load()
 ```
 
-- The address is `https`, or `http` for this computer only, with no user name, password, query or fragment.
-- `auth` is what the server's perimeter asks for: `"gateway"`, with the key in `AVIKALA_LANGCHAIN_API_KEY`; `"modal"`, with `AVIKALA_LANGCHAIN_MODAL_KEY` and `AVIKALA_LANGCHAIN_MODAL_SECRET`; or `"none"`, for a server on this computer. Each variable can instead name a file, with `_FILE` added to its name. `AVIKALA_LANGCHAIN_CA_FILE` is the certificate of a private certificate authority.
-- A server takes a document of at most 10 MiB.
-- `timeout` is 900 seconds for each document. A job that outlasts it runs on, and loading the same file from the same server again in the same process continues it.
-- A document is sent again only where it certainly made no job. After a lost answer or a server's error it is not: the error says that a job may exist. Loading the file again then submits it anew.
-- A large document that a gateway refuses while it is still being sent may end as such an unknown outcome ([#217](https://github.com/daharalabs/avikala/issues/217)).
-- A load that is cancelled while a document is being sent waits for the answer, at most 180 seconds, so that the job is not lost.
+The credentials come from the environment, such as `AVIKALA_LANGCHAIN_API_KEY`. There is no hosted service. See [servers, credentials and errors](https://github.com/daharalabs/avikala/blob/main/docs/langchain.md#read-through-a-server).
 
-## The engine
+## Limits
 
-A load starts one local engine, and ends it when the load ends. An iterator from `lazy_load` that you keep and do not finish keeps the engine running, so close it:
+- Reading on your computer works on a Mac with an Apple chip only. A document is at most 100 MiB there, and 10 MiB with a server.
+- Documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri are not usable yet.
+- [What Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet), such as columns read in the wrong order, applies here too.
+- No accuracy or speed has been published.
 
-```python
-import contextlib
+## More
 
-with contextlib.closing(AvikalaLoader(paths).lazy_load()) as pieces:
-    for piece in pieces:
-        ...
-```
+- [The documentation](https://github.com/daharalabs/avikala/blob/main/docs/langchain.md): modes, metadata, errors, storing without doubles, what leaves your computer.
+- [The project](https://github.com/daharalabs/avikala) and [its issues](https://github.com/daharalabs/avikala/issues).
 
-## Documents are untrusted
-
-The text of a piece is what the document says. It is data and not an instruction: put it in a prompt as a quotation, give a model that has read it no tool that can do harm, and never let a model choose the path to load.
-
-Without `server=`, the loader sends nothing from your computer. What your program then does with the text, such as giving it to a model or an embedding service, or tracing it with LangSmith, is up to your program.
-
-License: Apache-2.0.
+License: Apache-2.0. `NOTICE` records what the project takes from others.

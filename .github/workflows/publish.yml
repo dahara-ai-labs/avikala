@@ -1,5 +1,5 @@
-# Publishes avikala, avikala-app and avikala-mcp to PyPI. docs/publishing.md
-# says how, and what is set up once.
+# Publishes avikala, avikala-app, avikala-mcp and langchain-avikala to PyPI.
+# docs/publishing.md says how, and what is set up once.
 #
 # A person starts it by hand on a release tag; no push, pull request or fork
 # does. It builds once, checks every file (scripts/packages.py), installs and runs
@@ -9,9 +9,10 @@
 # to their SHA-256, with PyPI's Trusted
 # Publishing, so no token is stored, and with attestations.
 #
-# Three environments, one for each package, so that the token of an upload is
-# for one project. All three wait at once, so one approval covers them. A package that needs another of ours, with or without an extra,
-# waits until that one of the same build is on PyPI before it uploads.
+# Four environments, one for each package, so that the token of an upload is
+# for one project. All four wait at once, so one approval covers them. A package
+# that needs another of ours, with or without an extra, waits until that one of
+# the same build is on PyPI before it uploads.
 #
 # Third-party actions are pinned to a commit SHA, with the release tag in a
 # comment. Bump the SHA and the comment together.
@@ -70,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for name in avikala avikala-app avikala-mcp; do
+          for name in avikala avikala-app avikala-mcp langchain-avikala; do
             environment="repos/$GITHUB_REPOSITORY/environments/pypi-$name"
             rules=$(gh api "$environment" --jq '[.protection_rules[].type]') || rules=
             refs=$(gh api "$environment/deployment-branch-policies" --jq '[.branch_policies[] | .type + " " + .name] | join(",")') || refs=
@@ -179,13 +180,16 @@ jobs:
       fail-fast: false
       matrix:
         # `needs` names the packages of ours that must be on PyPI first. The MCP
-        # tool needs the pipeline with its extra `local` alone.
+        # tool needs the pipeline with its extra `local` alone; the LangChain
+        # loader needs it always.
         include:
           - project: avikala
             needs: ""
           - project: avikala-app
             needs: avikala
           - project: avikala-mcp
+            needs: avikala
+          - project: langchain-avikala
             needs: avikala
     runs-on: ubuntu-24.04
     timeout-minutes: 20

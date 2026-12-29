@@ -1,7 +1,7 @@
 # The LangChain document loader (D36). It depends on `avikala` at its own
 # version, for the pipeline's own rules of what a page's Markdown holds, and on
-# `langchain-core` alone of LangChain (C403). docs/publishing.md: it is not
-# uploaded before its release is prepared, which the classifier below holds to.
+# `langchain-core` alone of LangChain (C403). docs/publishing.md: published with
+# the other packages, at their version.
 
 [project]
 name = "langchain-avikala"
@@ -19,7 +19,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
-    "Private :: Do Not Upload",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",

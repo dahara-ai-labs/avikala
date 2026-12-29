@@ -5,8 +5,9 @@
 Run at the repository root with the tagged commit checked out. The tag must be
 annotated, the first line of its message (the title) must start with the tag's
 name, and, as committed, `core/pyproject.toml`, `services/worker/pyproject.toml`,
-`clients/app/pyproject.toml`, `clients/mcp/pyproject.toml` and every
-`Cargo.toml` with a version of its own must hold the tag's version. The title
+`clients/app/pyproject.toml`, `clients/mcp/pyproject.toml`,
+`clients/langchain/pyproject.toml` and every `Cargo.toml` with a version of its
+own must hold the tag's version. The title
 goes to standard output; everything else goes to standard error, failures as
 GitHub Actions annotations.
 
@@ -81,6 +82,7 @@ def declared_versions() -> list[tuple[str, str]]:
             "services/worker/pyproject.toml",
             "clients/app/pyproject.toml",
             "clients/mcp/pyproject.toml",
+            "clients/langchain/pyproject.toml",
         )
     ]
     files = git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0")
