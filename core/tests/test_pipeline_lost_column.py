@@ -498,6 +498,31 @@ def test_the_csv_files_say_it_of_the_table() -> None:
     assert "lost_column" in files["findings.csv"].decode("utf-8-sig")
 
 
+def test_an_export_lists_a_doubt_about_the_whole_document_first() -> None:
+    parsed = parse(DRAWN, SHORT)
+    assert parsed.result is not None
+    whole = Finding(
+        check="language_script",
+        rule="latin_only",
+        kind=FindingKind.DOUBTFUL,
+        reason="Said of the document.",
+    )
+    result = parsed.result.model_copy(
+        update={"findings": (whole, *parsed.result.findings)}
+    )
+
+    rows = to_csv(result)["findings.csv"].decode("utf-8-sig").splitlines()
+    sheets = read_xlsx(to_xlsx(result))
+
+    assert rows[1].split(",")[1:3] == ['""', '""']  # No page and no element.
+    assert "Said of the document." in rows[1]
+    top = [cell.value for cell in sheets["Tables"].cells.values()]
+    assert "The whole document: doubtful" in top
+    listed = [cell.value for cell in sheets["Findings"].cells.values()]
+    assert "Said of the document." in listed
+    assert not [value for value in [*top, *listed] if "None" in str(value)]
+
+
 def test_a_callers_own_findings_leave_the_status_saying_it() -> None:
     parsed = parse(DRAWN, SHORT)
     assert parsed.result is not None

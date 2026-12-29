@@ -683,7 +683,9 @@ class _Book:
                     words = f"{name}, {_places(placed.cells)}: {kind}"
                     self._jump(sheet, row, 0, words, name, _at(_anchor(placed)))
                 else:
-                    words = f"Page {placed.finding.page}: {kind}"
+                    page = placed.finding.page
+                    where = "The whole document" if page is None else f"Page {page}"
+                    words = f"{where}: {kind}"
                     self._jump(sheet, row, 0, words, _FINDINGS)
                 row += 1
             if (rest := len(marked) - _MAX_TOP_FINDINGS) > 0:

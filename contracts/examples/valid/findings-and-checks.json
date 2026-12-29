@@ -29,6 +29,12 @@
   ],
   "findings": [
     {
+      "check": "made_up",
+      "rule": "about_the_document",
+      "kind": "doubtful",
+      "reason": "A made example of a finding about the whole document."
+    },
+    {
       "check": "lost_column",
       "rule": "one_column_more",
       "kind": "doubtful",

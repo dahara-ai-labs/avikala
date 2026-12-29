@@ -104,6 +104,9 @@ BREAKS_THE_SCHEMA = {
     "finding-rows-without-element": SchemaRule(
         "rows are of an element's table", "$.findings[0]", "dependentRequired"
     ),
+    "finding-element-without-page": SchemaRule(
+        "an element is on a page", "$.findings[0]", "dependentRequired"
+    ),
     "finding-reason-too-long": SchemaRule(
         "a reason has at most 1000 characters", "$.findings[0].reason", "maxLength"
     ),
@@ -632,6 +635,38 @@ def test_a_consumer_reads_an_unknown_kind_of_finding_as_doubtful() -> None:
     assert result.findings[0].reason
 
 
+def test_a_finding_about_the_whole_document_names_no_page() -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+
+    result = parse(body)
+
+    assert result.findings[0].page is None
+    assert "page" not in result.model_dump(mode="json")["findings"][0]
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        {"element": "p1-1"},
+        {"element": "p1-1", "table": 1},
+        {"element": "p1-1", "rows": [1]},
+        {"element": "p1-1", "columns": [1]},
+        {"element": "p1-1", "missing_after": 0},
+        {"table": 1},
+        {"rows": [1]},
+        {"columns": [1]},
+    ],
+    ids=lambda named: "-".join(named),
+)
+def test_a_finding_without_a_page_names_no_place(named: dict[str, object]) -> None:
+    body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
+    body["findings"][0] |= named
+
+    assert list(schema_validator().iter_errors(body))
+    with pytest.raises(ValidationError):
+        parse(body)
+
+
 def test_the_schema_bounds_the_lists_and_every_text_of_them() -> None:
     schema = load(SCHEMA_PATH)
     definitions = schema["$defs"]
@@ -680,7 +715,7 @@ def test_the_types_hold_the_bounds_of_the_lists(where: str, least: int) -> None:
 @pytest.mark.parametrize("field", ["table", "rows", "columns", "missing_after"])
 def test_a_place_inside_a_table_needs_the_element(field: str) -> None:
     body = load(CONTRACTS / "examples" / "valid" / "findings-and-checks.json")
-    body["findings"][2][field] = [1] if field in ("rows", "columns") else 1
+    body["findings"][3][field] = [1] if field in ("rows", "columns") else 1
 
     assert list(schema_validator().iter_errors(body))
     with pytest.raises(ValidationError, match="element"):

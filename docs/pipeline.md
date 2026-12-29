@@ -74,7 +74,7 @@ It changes nothing of the reading: no other recogniser is chosen, and no element
 | What is found | The bound | How it is said |
 |---|---|---|
 | A part is in a script that is neither the language's nor Latin, the rule `other_script` | At least 20 letters in the part, and more than half of them in such scripts | A finding of the kind *doubtful* for the element, and a line under it |
-| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* on page 1, with no element, and a line above everything |
+| A document of a language not written in Latin letters is in Latin letters, the rule `latin_only` | At least 100 letters in the document, and at least 95 in 100 of them Latin | One finding of the kind *doubtful* about the whole document, with no page and no element, and a line above everything |
 
 The findings are in the result's [`findings`](https://github.com/daharalabs/avikala/blob/main/contracts/README.md#findings-and-checks) with the check `language_script`, `checks` says that the check ran, and an [export](export.md) lists them. The lines in the Markdown are `[Print p1-3 on page 1: in another script, may be misread]`, `[Table …]` for a table, and `[Text of the whole document: in Latin letters, may be misread]`. A [footnote or side text](#footnotes-and-side-text-in-the-markdown) has no such line: its marker says it. These regular expressions find them with the multiline flag. Recognised text cannot write the first; it cannot write the second where a language was named, the only parse that writes that line:
 
@@ -94,7 +94,7 @@ Where the language is one marked \* below, `avikala parse` says before it reads 
 - **A single part read as Latin letters** passes, as Latin letters are taken in any part. Only a document that is nearly all in them is marked, and never one said to be in Konkani or Santali, which are also written in Latin letters: an all-Latin reading of those is not marked.
 - **Letters only** are counted: not digits, of any script, vowel signs and other marks, punctuation or the danda, nor a Greek letter that stands alone, as of a coefficient. Tags, comments and the addresses of links are taken out first. Formulas, pictures, their lettering and failed parts are left out. Headers, footers and page numbers are looked at too; the Markdown does not show them, so a finding there has no line.
 - **A document in two Indian languages** has its parts in the other one marked, such as Hindi headings in a Gujarati form. Name a language only for a document in it and in English.
-- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali, Odia or Devanagari letters, is marked.
+- **A document in a script that is not listed** for its language, such as Sanskrit printed in Telugu letters, or Santali in Bengali or Devanagari letters, is marked.
 - **A script that is rare in answers** may not be listed [in the code](https://github.com/daharalabs/avikala/blob/main/core/src/avikala/pipeline/scripts.py), and its letters are then not counted.
 
 The languages that can be named, with the scripts taken as theirs (Latin letters are taken in every language):

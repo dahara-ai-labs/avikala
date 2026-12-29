@@ -91,11 +91,12 @@ class ExportFinding:
     kind: Kind
     page: int | None
     """``None`` for a finding about the whole document."""
+
     reason: str
     """In words."""
 
     element_id: str = ""
-    """Empty for a finding about a page."""
+    """Empty for a finding about a page or about the whole document."""
 
     block: int | None = None
     rows: tuple[int, ...] = ()
@@ -593,7 +594,8 @@ def _checked(
             found += _table_findings(numbered.source, numbered.table)
     if result:
         order = {element.id: element.reading_order for element in result.elements}
-        # One about a page comes before those of its elements.
+        # The whole document first, and one about a page before those of its
+        # elements.
         found.sort(
             key=lambda finding: (finding.page or 0, order.get(finding.element_id, -1))
         )
