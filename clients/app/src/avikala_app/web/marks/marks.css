@@ -449,13 +449,53 @@ kbd {
   }
 
   .unchecked li,
-  .checks li {
+  .checks li,
+  .gathered > p {
     display: flex;
     gap: 11px;
     padding: 4px 0;
 
     svg.icon {
+      flex: none;
       margin-top: 3px;
+    }
+  }
+
+  /* Places said under their check: in from its sign, and no louder than it. */
+  .gathered {
+    overflow-wrap: anywhere;
+
+    ul,
+    details {
+      margin-inline-start: 28px;
+    }
+
+    /* The places that are only counted flow, so that a hundred stay short. */
+    details ul {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 22px;
+      margin-inline-start: 0;
+    }
+
+    summary {
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .button {
+      padding-inline: 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    li {
+      display: block;
+
+      .quiet {
+        display: block;
+      }
     }
   }
 

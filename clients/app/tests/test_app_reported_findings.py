@@ -14,6 +14,7 @@ from avikala.result import Result
 from avikala_app import findings
 from avikala_app.shapes import Document, Page
 from findings_support import (
+    answered,
     change,
     corrected,
     looked_at,
@@ -537,3 +538,71 @@ def test_the_contract_s_example_is_read_as_it_says(tmp_path: Path) -> None:
     marked = {one.reason: one.kind for one in page.findings}
     for one in said["findings"]:
         assert marked[one["reason"]] == one["kind"]
+
+
+def _unseen(rule: str, element_id: str = "t1", **more: Any) -> dict[str, Any]:
+    said = {"rule": rule, "kind": "could_not_be_judged", "element": element_id}
+    return _lost(**said, reason=f"Not looked at: {rule}.", **more)
+
+
+_RULES = ["small_table", "little_writing", "grainy", "no_grid", "further_table"]
+_NAMED = ["sideways", "no_picture", "a_rule_not_known"]
+
+
+@pytest.mark.parametrize("state", ["done", "incomplete"])
+def test_what_a_check_could_not_judge_is_said_under_it_and_not_marked(
+    tmp_path: Path, state: str
+) -> None:
+    said = [_lost(), *(_unseen(rule) for rule in [*_RULES, *_NAMED])]
+    checked = {"id": "lost_column", "state": state}
+    checked |= {} if state == "done" else {"why": "Page 2 was not read."}
+
+    document, page = _shown(tmp_path, said, [checked])
+
+    (mark,) = _by_check(page, "lost_column")
+    assert mark["kind"] == "doubtful"
+    assert document.findings.could_not_be_judged == 0
+    assert document.findings.gathered == len(_RULES) + len(_NAMED)
+    (check,) = [one for one in document.checks if one.id == "lost_column"]
+    assert check.unjudged is not None
+    assert [
+        (place.rule, place.named, place.page, place.element, place.block, place.table)
+        for place in check.unjudged
+    ] == [
+        (rule, True if rule in _NAMED else None, 1, "t1", 1, 1)
+        for rule in [*_RULES, *_NAMED]
+    ]
+    assert check.unjudged[0].reason == "Not looked at: small_table."
+
+
+def test_what_another_check_could_not_judge_stays_a_mark(tmp_path: Path) -> None:
+    said = _unseen("small_table", element_id="words") | {"check": "other"}
+
+    document, page = _shown(tmp_path, [said], [_done("other")])
+
+    assert [one["kind"] for one in _by_check(page, "other")] == ["could_not_be_judged"]
+    assert document.findings.could_not_be_judged == 1
+    assert document.findings.gathered is None
+
+
+def test_a_finding_of_a_check_that_the_result_does_not_list_stays_a_mark(
+    tmp_path: Path,
+) -> None:
+    document, page = _shown(tmp_path, [_unseen("small_table")])
+
+    assert len(_by_check(page, "lost_column")) == 1
+    assert document.findings.gathered is None
+
+
+def test_the_list_of_documents_counts_the_places_and_does_not_hold_them(
+    tmp_path: Path,
+) -> None:
+    said = [_unseen("small_table"), _unseen("sideways")]
+
+    with running(opened=_opened(tmp_path, said, [_done()])) as app:
+        opened_document(app)
+        documents = answered(app, "/api/documents")["documents"]
+        (listed,) = [one for one in documents if one["id"] == "opened"]
+
+    assert listed["findings"]["gathered"] == 2
+    assert [check for check in listed["checks"] if "unjudged" in check] == []

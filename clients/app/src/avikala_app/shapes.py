@@ -18,6 +18,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationInfo,
+    field_validator,
     model_validator,
 )
 
@@ -147,6 +148,9 @@ class Counts(Shape):
     doubtful: int = 0
     does_not_add_up: int = 0
     could_not_be_judged: int = 0
+    gathered: int | None = None
+    """Places that a check could not judge and that are said under it, not
+    marked; they are in no other count."""
 
 
 CheckState = Literal["done", "incomplete", "could_not_run"]
@@ -154,11 +158,29 @@ CheckState = Literal["done", "incomplete", "could_not_run"]
 everything. ``could_not_run``: it looked at nothing. The latter two say why."""
 
 
+class Unjudged(Shape):
+    """A place that a check could not judge, said under the check and not marked
+    (C316)."""
+
+    page: int
+    element: str | None = None
+    block: int | None = None
+    table: int | None = None
+    """Which of the page's tables the element is, from 1."""
+    rule: str
+    named: Literal[True] | None = None
+    """There where the place is one that a person would expect to have been
+    judged, and is named on its own."""
+    reason: str
+
+
 class Check(Shape):
     id: str
     name: str
     state: CheckState
     why: str | None = None
+    unjudged: list[Unjudged] | None = None
+    """In reading order; there only in a document, not in the list of them."""
 
 
 class Document(Shape):
@@ -226,6 +248,12 @@ class Listed(Shape):
     corrected: Answered | None = None
     """There where a person has changed or answered something (C317), so that the
     list does not say "no problem found" of what no check has run on."""
+
+    @field_validator("checks")
+    @classmethod
+    def without_places(cls, checks: list[Check]) -> list[Check]:
+        """The list counts them (``findings.gathered``); a document holds them."""
+        return [check.model_copy(update={"unjudged": None}) for check in checks]
 
 
 class Documents(Shape):

@@ -241,7 +241,7 @@ function ofMark(told, finding) {
 
 /** What is said of a part that is chosen and has no mark at hand.
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
-function saidOf({ desk, marksHere, touched }, { element, cell }) {
+function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
   if (touched) return `Changed by you. ${NOT_CHECKED}`;
   if (element.status === "waiting")
     return live(desk.document.state)
@@ -260,6 +260,11 @@ function saidOf({ desk, marksHere, touched }, { element, cell }) {
   // Of a document that is still being read, or was stopped, more may come.
   if (desk.document.state !== "finished")
     return "Not marked. The document has not been read to its end.";
+  // One that a check could not judge has no mark, and says so where it is chosen.
+  const unjudged = desk.document.checks
+    .flatMap((check) => check.unjudged ?? [])
+    .find((place) => place.page === page && place.element === element.id);
+  if (unjudged) return `Not marked. ${unjudged.reason}`;
   return unchecked(desk.document.checks).length
     ? "Not marked. Not everything was checked."
     : "No problem found here.";

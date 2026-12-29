@@ -9,6 +9,7 @@ import {
   inWords,
   missedHead,
   unchecked,
+  unjudgedWords,
   verdict,
 } from "../state.js";
 import { cutText, told } from "../text/limits.js";
@@ -29,12 +30,16 @@ import { what } from "./where.js";
 
 /** @typedef {import("./desk.js").Desk} Desk */
 /** @typedef {import("../types.js").Finding} Finding */
+/** @typedef {import("../types.js").Check} Check */
+/** @typedef {import("../types.js").Unjudged} Unjudged */
 
 // The pages named to look at first; the rest are in the list.
 const FIRST = 8;
 // The places the list draws at once, judged and not (C321).
 const JUDGED = 100;
 const UNJUDGED = 20;
+// Of the places said under a check, those named, and those only counted.
+const SAID = 100;
 
 /** A headline that holds a figure is not set in the display face. @param {string} text */
 export const headline = (text) =>
@@ -154,6 +159,42 @@ function part(desk, which, list, size) {
   return { shown, ways };
 }
 
+/**
+ * What a check could not judge and is not marked for: one line, the places that are
+ * named by it, and the others where they are asked for, each with a way to it.
+ *
+ * @param {Desk} desk @param {Check} check
+ */
+function unseen(desk, check) {
+  const all = check.unjudged ?? [];
+  if (!all.length) return nothing;
+  const named = all.filter((place) => place.named);
+  const counted = all.filter((place) => !place.named);
+  const where = (/** @type {Unjudged} */ place) =>
+    `Page ${place.page}${place.table ? `, table ${place.table}` : ""}`;
+  const listed = (/** @type {Unjudged[]} */ places, /** @type {boolean} */ why) =>
+    html`<ul>${places.slice(0, SAID).map(
+      (place) => html`<li><button class="button plain" type="button"
+          @click=${() => desk.goToPart(place.page, place.element)}>${where(place)}</button>
+        ${why ? html`<span class="quiet" dir="auto">${marked(cutText(place.reason, 300).text)}</span>` : nothing}</li>`,
+    )}</ul>
+    ${
+      places.length > SAID
+        ? html`<p class="quiet">And ${told(places.length - SAID)} more.</p>`
+        : nothing
+    }`;
+  return html`<div class="gathered">
+    <p>${icon("none")}<span>${unjudgedWords(check)}</span></p>
+    ${named.length ? listed(named, true) : nothing}
+    ${
+      counted.length
+        ? html`<details><summary>${named.length ? "Show the others" : "Show where"}</summary>
+          ${listed(counted, false)}</details>`
+        : nothing
+    }
+  </div>`;
+}
+
 /** @param {Desk} desk */
 function panel(desk) {
   const { checks, findings } = desk.document;
@@ -169,6 +210,7 @@ function panel(desk) {
   // What a person has answered no longer needs a look first.
   const first = lookFirst(desk.findings.filter((one) => !("state" in one)));
   const done = checks.filter((check) => check.state === "done");
+  const said = checks.filter((check) => check.unjudged?.length);
   return html`<section class="found-panel" aria-label="What was found">
     <div class="overhead">
       ${headline(head(desk))}
@@ -235,9 +277,10 @@ function panel(desk) {
         : nothing
     }
     ${
-      done.length
+      done.length || said.length
         ? html`<section class="checks"><h3>What was checked</h3>
           <ul>${done.map((check) => html`<li>${icon("check")}<span>${check.name}</span></li>`)}</ul>
+          ${said.map((check) => unseen(desk, check))}
         </section>`
         : nothing
     }

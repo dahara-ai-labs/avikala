@@ -83,6 +83,7 @@ from avikala_app.shapes import (
     FindingKind,
     Page,
     TableBlock,
+    Unjudged,
 )
 
 _log = logging.getLogger(__name__)
@@ -297,6 +298,8 @@ class Marked:
         counts: dict[str, int] = {}
         for finding in self.findings:
             counts[finding.kind] = counts.get(finding.kind, 0) + 1
+        if gathered := sum(len(check.unjudged or ()) for check in self.checks):
+            counts["gathered"] = gathered
         return Counts.model_validate(counts)
 
 
@@ -554,6 +557,52 @@ def _with_result(
         why = f"{entries} of what it says was checked could not be read."
         short(_UNREAD_ID, "incomplete", why)
     return list(states.values())
+
+
+# What one check could not judge is said once for the document, under the check,
+# and not marked place by place (C316): a mark at every small table would teach a
+# reader to look past the others. Should a result come to count such places in
+# ``checks`` instead, only this goes.
+_GATHERED = "lost_column"
+# The rules whose places are only counted until they are asked for. A table that
+# lies on its side or has no picture, and a rule that is not known, are named.
+_COUNTED = frozenset(
+    {"small_table", "little_writing", "grainy", "no_grid", "further_table"}
+)
+
+
+def _table_of(page: Page, element: str | None) -> int | None:
+    """Which of the page's tables the element is, from 1."""
+    tables = [one.id for one in page.elements if one.type == "table"]
+    return tables.index(element) + 1 if element in tables else None
+
+
+def _gathered(
+    theirs: Sequence[tuple[str, Found]],
+    said: Reported,
+    pages: Sequence[Page],
+) -> tuple[list[tuple[str, Found]], list[Unjudged]]:
+    """The findings of a result that are marked, and the places that are said
+    under their check instead: only where the result lists the check."""
+    listed = any(one.id == _GATHERED for one in said.checks)
+    marked: list[tuple[str, Found]] = []
+    places: list[Unjudged] = []
+    for check, found in theirs:
+        if not listed or check != _GATHERED or found.kind != "could_not_be_judged":
+            marked.append((check, found))
+            continue
+        places.append(
+            Unjudged(
+                page=found.page,
+                element=found.element,
+                block=found.block,
+                table=_table_of(pages[found.page - 1], found.element),
+                rule=found.rule,
+                named=None if found.rule in _COUNTED else True,
+                reason=found.reason,
+            )
+        )
+    return marked, places
 
 
 # --- The checks ---
@@ -1019,6 +1068,7 @@ class Checker:
         }
         here = Subject(await shown)
         theirs, elsewhere = _of_result(said, here.pages)
+        theirs, unjudged = _gathered(theirs, said, here.pages)
         given = {_at_the_same(check, found) for check, found in theirs}
         all_found: list[tuple[int, str, Found]] = []
         states: dict[str, CheckShape] = {}
@@ -1066,7 +1116,15 @@ class Checker:
             if seen[identifier] > 1:  # The same thing found twice over.
                 identifier = f"{identifier}-{seen[identifier]}"
             findings.append(_finding(identifier, check_id, found))
-        return Marked(findings, _with_result(states, said, elsewhere))
+        checked = _with_result(states, said, elsewhere)
+        if unjudged:
+            checked = [
+                one.model_copy(update={"unjudged": unjudged})
+                if one.id == _GATHERED
+                else one
+                for one in checked
+            ]
+        return Marked(findings, checked)
 
     async def _here(self, check: Check, subject: Subject) -> Answer:
         try:

@@ -33,13 +33,25 @@
  * @property {"waiting" | "reading" | "done" | "failed"} state
  * @property {true} [in_part] Of a `failed` page: some of it was read.
  *
- * @typedef {Record<FindingKind, number>} Counts
+ * @typedef {Record<FindingKind, number> & { gathered?: number }} Counts `gathered`
+ *   counts the places said under their check, which are in no kind.
+ *
+ * @typedef {object} Unjudged A place that a check could not judge, said under the
+ *   check and not marked.
+ * @property {number} page
+ * @property {string} [element]
+ * @property {number} [block]
+ * @property {number} [table] Which of the page's tables, from 1.
+ * @property {string} rule
+ * @property {true} [named] Named by its place without being asked for.
+ * @property {string} reason
  *
  * @typedef {object} Check
  * @property {string} id
  * @property {string} name
  * @property {"done" | "incomplete" | "could_not_run"} state
  * @property {string} [why]
+ * @property {Unjudged[]} [unjudged] In a document, not in the list of them.
  *
  * @typedef {object} DocumentShape `GET /api/documents/{id}`.
  * @property {string} id

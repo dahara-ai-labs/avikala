@@ -592,3 +592,66 @@ test("after a change a check that ran in part is among those not run again", () 
     "Not run again since you changed it: whether a table may have lost a column.",
   );
 });
+
+const places = (...rules) => rules.map((rule) => ({ page: 1, rule, reason: "R." }));
+const gathered = (unjudged, more = {}) => ({
+  id: "lost_column",
+  name: "Whether a table may have lost a column",
+  state: "done",
+  unjudged,
+  ...more,
+});
+const SMALL = gathered(places(...Array(12).fill("small_table")));
+const TWELVE = "12 small tables were not checked for a lost column.";
+const CAVEAT = "A mistake that these checks cannot see is still possible.";
+
+test("places said under their check keep no problem to what was checked", () => {
+  const document = read({ gathered: 12 }, [READ, SMALL]);
+
+  assert.deepEqual(verdict(document), {
+    head: "No problem found in what was checked",
+    text:
+      "What was checked: every part found was read; whether a table may have lost " +
+      `a column. ${TWELVE} ${CAVEAT}`,
+    first: false,
+  });
+  assert.equal(listedWords(document), "No problem found in what was checked");
+  assert.equal(
+    verdict(read({ gathered: 1 }, [gathered(places("small_table"))])).text,
+    "What was checked: whether a table may have lost a column. " +
+      `1 small table was not checked for a lost column. ${CAVEAT}`,
+  );
+  // Not all of them small: they are called tables.
+  const mixed = gathered(places("small_table", "sideways"));
+  assert.match(
+    verdict(read({ gathered: 2 }, [mixed])).text,
+    /\. 2 tables were not checked for a lost column\. /,
+  );
+});
+
+test("they stand beside a mark, and are no place that needs a look", () => {
+  const said = verdict(read({ doubtful: 1, gathered: 12 }, [READ, SMALL]));
+
+  assert.equal(said.head, "One place needs a look");
+  assert.equal(said.text, `1 doubtful. ${TWELVE}`);
+  assert.equal(
+    listedWords(read({ doubtful: 1, gathered: 12 }, [READ, SMALL])),
+    "1 place needs a look",
+  );
+});
+
+test("they are said however else the checks and the reading stand", () => {
+  const short = gathered(SMALL.unjudged, { state: "incomplete", why: "Page 2." });
+  const states = ["finished", "reading", "stopped", "failed"];
+  for (const state of states) {
+    for (const checks of [[SMALL], [short, NOT_RUN], sinceChanged([SMALL])]) {
+      for (const could_not_be_judged of [0, 1]) {
+        const findings = { ...NONE, could_not_be_judged, gathered: 12 };
+        const said = verdict({ state, findings, checks });
+
+        assert.match(said.text, /12 small tables were not checked/);
+        assert.notEqual(said.head, "No problem found");
+      }
+    }
+  }
+});

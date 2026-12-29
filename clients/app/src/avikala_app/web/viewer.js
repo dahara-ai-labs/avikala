@@ -653,6 +653,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       go: (finding) => goTo(finding, "step"),
       step,
       goToPage,
+      goToPart,
       letters,
       setLetters: (on) => {
         letters = on;
@@ -1942,6 +1943,21 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     reveal(from);
     ribbon();
     announce();
+  }
+
+  /** To a part, marked or not, chosen as from the text.
+   * @param {number} number @param {string | undefined} element */
+  async function goToPart(number, element) {
+    if (number < 1 || number > frames.length) return;
+    const read = await ensure(number);
+    if (!read || leaving.signal.aborted) return;
+    listing = false;
+    const at = read.elements.findIndex((one) => one.id === element);
+    if (at >= 0) await choose(number, at, "key");
+    else {
+      refresh();
+      goToPage(number);
+    }
   }
 
   /** Say the mark at hand to a screen reader, once. */

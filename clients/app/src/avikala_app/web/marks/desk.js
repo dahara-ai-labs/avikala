@@ -20,6 +20,8 @@
  * @property {(finding: Finding) => void} go To a mark, with the focus on it.
  * @property {(by: 1 | -1) => void} step To the mark after, or before.
  * @property {(number: number) => void} goToPage
+ * @property {(number: number, element: string | undefined) => void} goToPart To a
+ *   part that need not be marked, as one that a check could not judge.
  * @property {boolean} letters Whether single letters are keys (WCAG 2.1.4).
  * @property {(on: boolean) => void} setLetters
  * @property {boolean} unjudged Whether what could not be judged is stepped through.
