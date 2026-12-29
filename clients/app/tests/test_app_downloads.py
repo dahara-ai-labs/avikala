@@ -1013,3 +1013,56 @@ def test_what_was_left_as_read_is_said_of_the_document_as_read(
 
     assert status == 200, said
     assert "1 marked place that you left as read, on page 1." in screen
+
+
+_PAIR = "| Item | Amount |\n|---|---|\n| a | 10.00 |\n| b | 20.00 |\n| Total | 30.00 |"
+
+
+@pytest.mark.parametrize("as_type", ["table", "other"])
+def test_a_part_with_two_tables_is_in_every_file_with_its_changes(
+    tmp_path: Path, as_type: str
+) -> None:
+    text = f"{_PAIR}\n\nBetween.\n\n{_PAIR.replace('30.00', '99.00')}"
+    elements = [element(1, type=as_type, text=text, text_format="markdown")]
+
+    def cell(block: int, row: int, column: int, read: str, now: str) -> dict[str, Any]:
+        place = {"element": "p1-1", "block": block, "row": row, "column": column}
+        return {"place": place, "read": read, "now": now, "at": _AT}
+
+    added_row = {
+        "row_added": {"id": "z", "element": "p1-1", "block": 3, "before": 2},
+        "now": ["added", "1.00"],
+        "at": _AT,
+    }
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        status, said = put(
+            app,
+            corrected(
+                app,
+                cell(1, 2, 2, "10.00", "11.00"),
+                cell(3, 4, 2, "99.00", "hello"),
+                added_row,
+            ),
+        )
+        markdown = download(app, "opened", "markdown").body.decode()
+        workbook = read_xlsx(download(app, "opened", "xlsx").body)
+        zipped = download(app, "opened", "csv").body
+        result = download(app, "opened", "json").body
+
+    assert status == 200, said
+    body = markdown.split("\n\n", 1)[1]
+    first, between, second = body.partition("Between.")
+    assert between
+    assert "11.00" in first
+    assert "hello" not in first
+    assert "hello" in second
+    assert "added" in second
+    # What was not changed stands as it was read.
+    assert "20.00" in first
+    assert "20.00" in second
+    cells = [str(v) for one in workbook.values() for row in one.rows() for v in row]
+    assert {"hello", "added"} <= set(cells)
+    with zipfile.ZipFile(io.BytesIO(zipped)) as held:
+        assert "hello" in held.read("table-002.csv").decode("utf-8-sig")
+    assert b"hello" not in result

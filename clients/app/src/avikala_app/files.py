@@ -948,18 +948,23 @@ def _changed(
             update={"text": written_table, "text_format": TextFormat.HTML}
         )
     for number, part in enumerate(parts[cut:], 1):
-        source = (
-            _source(now.blocks[number])
-            if now.blocks[number] != was.blocks[number]
-            else part.source
-        )
+        block, old = now.blocks[number], was.blocks[number]
+        source, text_format = part.source, TextFormat.MARKDOWN
+        if block != old:
+            # A further table is written from its grid, as the first.
+            at = (element.id, number + 1)
+            grid = _table_text(blocks[number][1], block, old, tables, at)
+            if grid is None:
+                source = _source(block)
+            else:
+                source, text_format = grid, TextFormat.HTML
         yield element.model_copy(
             update={
                 "id": f"{element.id}-{number}",
                 "type": ElementType.OTHER,
                 "layout_label": None,
                 "text": source,
-                "text_format": TextFormat.MARKDOWN,
+                "text_format": text_format,
             }
         )
 
