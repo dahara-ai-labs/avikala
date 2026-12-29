@@ -173,7 +173,7 @@ The check of [tables](table-check.md) runs again on a table of which you changed
 
 Where you changed something, Excel, CSV and Markdown hold your changes; **As read** gives them without: nothing you typed is in any sheet or file of it, it says how many of your changes are not in it, and its name and top say so. The marks you left as read are still said. Of a reading that did not reach the end, each part and page that was not read stands in the JSON as a failed element with why, as the command writes what it could not read; its name says *partly read*, the screen names the unread pages and parts before you take it, and the other files name them in their text. The names of the files are the document's, without what a system could take for a path or a command, in any script.
 
-The files are made in a process of their own, with a limit of 120 seconds, so that a large document holds nothing else up and cannot stop the app; only the JSON of a document that was read to its end is sent as it is. A file that could not be made is said under its button.
+The files are made in a process of their own, with a limit of 120 seconds, so that a large document holds nothing else up and cannot stop the app; only the JSON of a document that was read to its end is sent as it is. A file that could not be made is said under its button or, where you have closed that screen, in a line on the page that stays until you close it and takes nothing from what you are typing.
 
 ## The pictures of the pages
 

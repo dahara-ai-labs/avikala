@@ -2,6 +2,7 @@
 // change does, and what the screen says of saving. The view keeps what is chosen
 // and draws; the changes and their saving are the session's.
 
+import { failureNotes, onFailure } from "../downloads/failed.js";
 import { REST_AS_READ } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { sinceChanged } from "../state.js";
@@ -93,6 +94,8 @@ export function correcting({ send, key, id, host }) {
    *   again: import("../types.js").Checked | undefined, page: PageShape }>} */
   const told = new WeakMap();
   const again = rechecks({ send, key: () => key, id, changed: () => changed() });
+  // A file whose screen was closed before it failed is said on the page.
+  const unheard = onFailure(() => host.redraw());
 
   const now = () => new Date().toISOString();
   const entries = () => kept?.entries ?? [];
@@ -636,7 +639,13 @@ export function correcting({ send, key, id, host }) {
   /** What went wrong with saving, what an earlier reading has, and what can be
    * done. */
   function trouble() {
-    return [wrong(), noted(), before.view(), wentNotes(() => host.redraw())];
+    return [
+      wrong(),
+      noted(),
+      before.view(),
+      wentNotes(() => host.redraw()),
+      failureNotes(() => host.redraw(), id),
+    ];
   }
 
   /** What is wrong now. */
@@ -740,6 +749,7 @@ export function correcting({ send, key, id, host }) {
     },
     /** Leave the document: what is typed is kept, and what is not saved is held. */
     close() {
+      unheard();
       wished = null;
       commit(true);
       if (kept) hold(id, host.name(), key, kept);

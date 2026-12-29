@@ -8,6 +8,7 @@ import { provide } from "../places.js";
 import { icon, sign } from "../signs.js";
 import { marked } from "../text/marked.js";
 import { html, nothing, render } from "../vendor/lit-html/lit-html.js";
+import { keepFailure, takeFailure } from "./failed.js";
 import { addressOf, formats, nameOf, offerable } from "./model.js";
 
 /** @typedef {import("../types.js").Offer} Offer */
@@ -56,7 +57,7 @@ export function openDownloads({ key, send, id, name, unsaved }) {
   let trouble = "";
   /** The file that could not be had, and why.
    * @type {{ kind: Kind, words: string } | undefined} */
-  let failed;
+  let failed = takeFailure(id);
   /** @type {Kind | undefined} The file that is being made. */
   let making;
   let saved = "";
@@ -101,16 +102,12 @@ export function openDownloads({ key, send, id, name, unsaved }) {
     }
     making = undefined;
     if (words) failed = { kind, words };
-    // Closed while it was made: what could not be made is still to be said.
-    if (failed && !dialog.isConnected) show();
+    // Closed while it was made: what could not be made is still to be said, on
+    // the page, as the screen is not to open over what one has gone on to.
+    if (words && !dialog.isConnected) keepFailure(id, { name, kind, words });
     draw();
     // Where the button was, which on a small screen may be far down.
     dialog.querySelector("li .trouble")?.scrollIntoView({ block: "nearest" });
-  }
-
-  function show() {
-    document.body.append(dialog);
-    dialog.showModal();
   }
 
   /** Hand a file to the browser to save. @param {Blob} content @param {string} file */
@@ -210,7 +207,8 @@ export function openDownloads({ key, send, id, name, unsaved }) {
   }
 
   draw();
-  show();
+  document.body.append(dialog);
+  dialog.showModal();
   dialog.addEventListener("close", () => {
     dialog.remove();
     // What opened it may have been drawn anew.

@@ -296,7 +296,7 @@ def test_closing_the_screen_while_a_file_is_made_does_not_lose_it(
         assert got.value.suggested_filename.endswith(".md")
 
 
-def test_a_file_that_fails_after_the_screen_was_closed_is_still_said(
+def test_a_file_that_fails_after_the_screen_was_closed_is_said_without_the_focus(
     open_tab: Open,
 ) -> None:
     tab = open_tab()
@@ -311,10 +311,52 @@ def test_a_file_that_fails_after_the_screen_was_closed_is_still_said(
                 break
             page.wait_for_timeout(20)
         page.keyboard.press("Escape")
+        # And one goes on to put a figure right.
+        page.locator('.part tr[data-row="2"] td[data-column="2"]').click()
+        page.get_by_role("button", name="Change it").click()
+        field = page.get_by_role("textbox", name="What the page says")
+        field.fill("ab")
 
         held[0].fulfill(status=500, json={"error": "It took too long."})
 
-        expect(page.get_by_role("alert")).to_contain_text("It took too long.")
+        said = page.get_by_role("alert").filter(has_text="could not be made")
+        expect(said).to_contain_text("It took too long.")
+        expect(page.locator("dialog[open]")).to_have_count(0)
+        expect(field).to_be_focused()
+        page.keyboard.type("c")
+        expect(field).to_have_value("abc")
+        # The screen is a press away, and says it too.
+        field.press("Escape")
+        said.get_by_role("button", name="Open downloads").click()
+        dialog = page.locator("dialog.take")
+        expect(dialog.get_by_role("alert")).to_contain_text("It took too long.")
+        expect(said.filter(has_text="A file of")).to_have_count(0)
+
+
+def test_the_word_of_a_file_not_made_stays_on_the_list_until_closed(
+    open_tab: Open,
+) -> None:
+    tab = open_tab()
+    with running() as app:
+        page = _open(tab, app, "invoice")
+        held = _holding_one(page, "**/downloads/markdown*")
+        page.get_by_role("button", name="Download").click()
+        page.locator('dialog.take li[data-format="markdown"] .button.main').click()
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        page.keyboard.press("Escape")
+        page.goto(f"{app.origin}/#")
+        expect(page.locator(".home")).to_be_visible()
+
+        held[0].fulfill(status=500, json={"error": "It took too long."})
+
+        said = page.get_by_role("alert").filter(has_text="could not be made")
+        expect(said).to_contain_text("It took too long.")
+        expect(said.get_by_role("link", name="Open the document")).to_be_visible()
+        said.get_by_role("button", name="Close").click()
+        expect(said).to_have_count(0)
 
 
 def _holding_one(page: Page, pattern: str) -> list[Route]:

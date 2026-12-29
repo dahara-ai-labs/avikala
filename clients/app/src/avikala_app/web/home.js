@@ -4,6 +4,7 @@
 import { act, ask, documentPath, fetchPicture } from "./api.js";
 import { wentNotes } from "./corrections/gone.js";
 import { forget, forgetDeleted, notSaved, onNotSaved } from "./corrections/held.js";
+import { failureNotes, onFailure } from "./downloads/failed.js";
 import { pictureStore } from "./page/pictures.js";
 import { confirmDelete, confirmDeleteAll, whyNot } from "./reading/acts.js";
 import { live, NOT_YET } from "./reading/words.js";
@@ -261,6 +262,7 @@ export function openHome({ container, key, send, give, given }) {
           }
         </header>
         ${wentNotes(draw)}
+        ${failureNotes(draw)}
         ${unsaved()}
         ${takenPage() ?? (cover ? coverPage(cover) : html`<main class="cover"></main>`)}
         ${
@@ -350,6 +352,8 @@ export function openHome({ container, key, send, give, given }) {
     if (unsettled) again = setTimeout(list, AGAIN);
   }
 
+  // A file whose screen was closed before it failed is said here too.
+  const unheard = onFailure(() => draw());
   // A save that arrives later changes what the list says.
   const unwatch = onNotSaved(() => {
     for (const { id } of notSaved()) behind.add(id);
@@ -374,6 +378,7 @@ export function openHome({ container, key, send, give, given }) {
     },
     close() {
       closed = true;
+      unheard();
       unwatch();
       clearTimeout(again);
       for (const store of stores.values()) store.close();
