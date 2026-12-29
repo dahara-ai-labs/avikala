@@ -800,13 +800,13 @@ def markdown(taken: Taken, *, as_read: bool) -> bytes:
         for order, one in enumerate(elements)
     ]
     by_id = {one.id: one for one in ordered}
-    standing = taken.standing(as_read=as_read)
+    standing = _as_written(taken, as_read=as_read)
     # The most pressing first.
     still = sorted(
         (one for one in standing if one.state == "open"),
         key=lambda one: list(_KIND_WORDS).index(one.finding.kind),
     )
-    done = _answers(taken, as_read=as_read)
+    done = [one for one in standing if one.state != "open"]
     typed = {
         one.id
         for one in taken.result.elements
@@ -1106,10 +1106,9 @@ def _status(one: corrected.Standing) -> str:
     return said
 
 
-def _sheet_findings(
-    taken: Taken, sheets: Sequence[SheetTable], *, as_read: bool
-) -> list[ExportFinding]:
-    """Every finding, where it stands, its rows as the tables are written."""
+def _as_written(taken: Taken, *, as_read: bool) -> list[corrected.Standing]:
+    """Where each finding stands, its rows numbered as the tables are written:
+    with the added ones among them."""
     rows: dict[tuple[str, int], tuple[int | str, ...]] = (
         {}
         if as_read
@@ -1120,25 +1119,38 @@ def _sheet_findings(
             )
         }
     )
+    made: list[corrected.Standing] = []
+    for one in taken.standing(as_read=as_read):
+        finding = one.finding
+        if names := rows.get((finding.element or "", finding.block or 0)):
+            named = [*(finding.rows or []), *(finding.rows_added or [])]
+            written = sorted(names.index(row) + 1 for row in named if row in names)
+            update = {"rows": written or None, "rows_added": None}
+            one = replace(one, finding=finding.model_copy(update=update))
+        made.append(one)
+    return made
+
+
+def _sheet_findings(
+    taken: Taken, sheets: Sequence[SheetTable], *, as_read: bool
+) -> list[ExportFinding]:
+    """Every finding, where it stands, its rows as the tables are written."""
     grids = {
         (one.element_id, one.block)
         for one in sheets
         if one.table is not None and one.block is not None
     }
     made: list[ExportFinding] = []
-    for one in taken.standing(as_read=as_read):
+    for one in _as_written(taken, as_read=as_read):
         finding = one.finding
         key = (finding.element or "", finding.block or 0)
-        named: list[int | str] = [*(finding.rows or []), *(finding.rows_added or [])]
-        if names := rows.get(key):
-            named = [names.index(row) + 1 for row in named if row in names]
         made.append(
             ExportFinding(
                 kind=Kind(finding.kind),
                 page=None if finding.whole_document else finding.page,
                 element_id=finding.element or "",
                 block=finding.block if key in grids else None,
-                rows=tuple(row for row in named if isinstance(row, int)),
+                rows=tuple(finding.rows or ()),
                 columns=tuple(finding.columns or ()),
                 # As the workbook calls it, which counts what it judged of.
                 check="table" if finding.check == "tables" else finding.check,

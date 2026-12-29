@@ -295,28 +295,32 @@ def _paired(
 ) -> dict[str, checking.Found]:
     """Which of the check's own findings of the table as read each of ``theirs``
     is, by its ID: the one of the same ID, and for an ID that the check would not
-    give, as of a sample, one of the same kind at the same place that found the
-    same there. Each is taken once. One that is neither has no pair, and nothing
-    is concluded of it."""
+    give, as of a sample, one of the same kind at the same place that says the
+    same or found the same there. Each is taken once. One that is neither has no
+    pair, and nothing is concluded of it."""
     ids = checking.identified([(TABLES, each) for each in was])
     left = {made.id: (made, each) for made, each in zip(ids, was, strict=True)}
     pairs = {
         finding.id: left.pop(finding.id)[1] for finding in theirs if finding.id in left
     }
     for finding in theirs:
-        # What was found tells one rule from another at a place; where nothing
-        # was, it cannot be told.
-        if finding.id in pairs or finding.found is None:
+        if finding.id in pairs:
             continue
         for identifier, (made, each) in left.items():
-            if _same_place(made, finding) and (made.found, made.expected) == (
-                finding.found,
-                finding.expected,
-            ):
+            if _same_place(made, finding) and _says_the_same(made, finding):
                 pairs[finding.id] = each
                 del left[identifier]
                 break
     return pairs
+
+
+def _says_the_same(made: Finding, finding: Finding) -> bool:
+    """Whether two findings at one place are of one rule, which a finding does
+    not name: by its words, or else by what it found."""
+    if made.reason == finding.reason:
+        return True
+    found = (finding.found, finding.expected)
+    return finding.found is not None and (made.found, made.expected) == found
 
 
 def _cell_of(one: ChangedTable, table: Table, row: int, column: int) -> str:
