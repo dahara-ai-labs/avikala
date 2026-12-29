@@ -1,6 +1,6 @@
 # The app's design
 
-How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of the screens are in [`design/screens/`](design/screens/), those of the marks, of correcting, the list of what was found, the turned scan and the page read whole as the app now shows them and the rest as that design drew them, and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
+How the app looks and behaves, as the owner answered the clickable design on 2026-12-27 ([milestone 14](../../plans/milestone-14-app.md), task 14.1). That design's scripts went when the app took their place (task 14.3); pictures of the screens are in [`design/screens/`](design/screens/), those of the marks, of correcting, the list of what was found, the turned scan, the page read whole, the download screen, a table that may have lost a column, a mark about the whole document and a total that can no longer be judged as the app now shows them and the rest as that design drew them, and its style files, for the parts not built yet, in [`design/css/`](design/css/). Whom the app serves and what it may never claim is in [`PRODUCT.md`](PRODUCT.md).
 
 The values are in [`src/avikala_app/web/tokens.css`](src/avikala_app/web/tokens.css), which the app uses. That file is the record of them, and this one says what they are for.
 
