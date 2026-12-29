@@ -84,7 +84,7 @@ results/cold-start/<app>/<YYYY-MM-DD>-<id>.json    one run each, by the day of i
 | `app` | The Modal app's name |
 | `engine` | Its name, such as `vllm-glm-ocr`, and its version |
 | `images` | The digest of `engine`'s image, and of the `base` and `uv` images that the project's own images are made of: both are required in an `end-to-end` file, whose application runs in them |
-| `gpu` | The GPU as Modal reports it |
+| `gpu` | The GPU as Modal reports it. In the three files of [`avikala-target/`](cold-start/avikala-target), `ee9b821e`, `66d2fb7e` and `07f63f5d`, it was written by hand after the run, as `L4 (requested; not read in the container)` ([why](../docs/modal.md#what-the-modal-target-did-on-modal)) |
 | `client` | The architecture, processor and operating system of the machine that sent the request, never its name |
 | `compile_cache` | `empty` or `filled`: the engine's compile cache as the engine started |
 | `points` | The times below, in UTC |

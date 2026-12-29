@@ -226,7 +226,7 @@ aspect = "Input"
 reference = "The file type is taken from the file name"
 evidence = "[`main.rs` 119](ref:client_rt_producer/src/main.rs#L119)"
 defects = ["R7"]
-ours = "The type judged by file signature (PDF, PNG or JPEG), within 10 MiB: the contract states it and the pipeline does it; the targets are to serve it"
+ours = "The type judged by file signature (PDF, PNG or JPEG), within 10 MiB: the contract states it, the pipeline does it and both targets serve it"
 deviations = ["V18"]
 
 [[comparison]]

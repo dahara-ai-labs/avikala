@@ -450,7 +450,7 @@ The output holds the app's URLs, which name the workspace, and a refusal of the 
 
 #### The deadline
 
-Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503 and `parse` ends its job `failed`. `sweep` runs hourly while the app is deployed, and stops it at its first run after the deadline, which can be up to an hour after it. The deadline is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: with no new documents, its containers scale down 60 s after their last request. `sweep` may stop its own app: [called by hand past a deadline](#what-the-modal-target-did-on-modal), it did, and the call ended in `RemoteError` as the app went with it. One limit is left: until then, a request with the proxy token can still start a container of `api` or of the engine, deadline or not.
+Every function of the app is given the session's limit less 3 minutes as its deadline. From then on `api` answers every submission 503 and `parse` ends its job `failed`. `sweep` runs hourly while the app is deployed, and stops it at its first run after the deadline, which can be up to an hour after it. The deadline is what bounds a deployed session whose launcher is killed, loses its network, or runs on a machine that stops: with no new documents, its containers scale down 60 s after their last request. `sweep` may stop its own app: [called by hand past a deadline](#what-the-modal-target-did-on-modal), it did, and the call ended in `RemoteError` as the app went with it. One limit is left: until `sweep` has stopped it, a request with the proxy token can still start a container of `api` or of the engine, deadline or not.
 
 So stop such an app by hand.
 
@@ -519,7 +519,7 @@ No issues found in 136.09s
 
 **After the last job.** With the simulator, no container was running 72 s after it. With the real engine one was still listed 115 s after it, and none 121 s after it, at the next reading: C177 allows 120 s, so this was **not met**.
 
-**The deadline.** In the deployed session, `sweep` was called by hand once, past the deadline. `modal app list` showed `avikala-target` as `stopped` 7 s after the call, and at the session's end it had no task and no container was running.
+**The deadline.** In the deployed session, `sweep` was called by hand once, past the deadline. It stopped the app. The command that made the call ended, in `RemoteError`, about 28 s after it was started, and `modal app list` showed `avikala-target` as `stopped` 7 s after that. At the session's end the app had no task and no container was running.
 
 **What was left.** After each session the app was stopped, its jobs' Dict deleted and no container running. The Dict `avikala-cold-start`, which holds [the points of a start](#recording-a-cold-start) and no job, stays.
 
@@ -531,13 +531,26 @@ No issues found in 136.09s
 | `66d2fb7e` | 6.1 | 65.7 | 112.2 | 144.9 | 145.3 | 151.5 | 152.4 |
 | `07f63f5d` | 6.9 | 16.3 | 56.1 | 80.0 | 79.8 | 85.0 | 87.0 |
 
-A time to the container's start holds the wait for a free `L4`, which Modal's log reported in this session.
+A time to the container's start holds any wait for a free `L4`: Modal's log said twice in this session that the engine was waiting to be scheduled on a `GPU_L4` worker. In two rows `job_started` stands 0.2 to 0.3 s before `engine_ready`: the two are read on two clocks, which [may differ by up to a second](https://github.com/daharalabs/avikala/blob/main/results/README.md#cold-start-files), and the engine's container asks its `/health` only every 0.5 s.
 
-**The GPU** was not read in a container in this session: the command that read it asked a container without one, and took the printed error for a name. Each file's `gpu` was rewritten by hand to say so; its `command` is the one that ran, whose `--gpu` is therefore not a reading. Modal's billing report lists `L4` for the app in the session's hours.
+The session's script had set `ee9b821e` aside and made that start again, because the name it had passed as `--gpu` differed from what it took for the reading. The reading was the printed error, so the file is no worse than the others: it has every point of a start from no container, and is published with them.
+
+**The GPU** was not read in a container in this session: the command that read it asked a container without one, and took the printed error for a name. Each file's `gpu` was rewritten by hand to say so; its `command` is the one that ran, whose `--gpu` is therefore not a reading. `modal billing report -r h --show-resources` lists the resource `L4` for the app in the session's hours.
 
 **One start wrote no file.** Four starts were made; the files above are of the first, the second and the fourth. The third was refused, `job_started` (99.9 s) being before `engine_ready` (192.0 s). `parse` starts a job only once the engine has answered ready, and the logs show what happened: an engine's container answered one request of the job, a second engine container started 9 s later, and the other requests waited about 90 s for it. The second one's points had replaced the first's in the Dict. The logs do not say why the first container went.
 
-**The MCP tool** ([`avikala-mcp`](mcp.md), started by the MCP SDK's client over stdio, `AVIKALA_MCP_AUTH=modal`) read the contract suite's two-page document with no container running: `succeeded`, 2 pages, 10 elements, in 111.4 s. With a wrong token it answered that the target's perimeter refused the credentials (401) and that no job was made, and repeated neither credential.
+**The MCP tool** ([`avikala-mcp`](mcp.md), started by the MCP SDK's client over stdio, `AVIKALA_MCP_AUTH=modal`) read the contract suite's two-page document with no container running: `succeeded`, 2 pages, 10 elements, in 111.4 s. With a wrong token it answered that the target's perimeter refused the credentials (401) and that no job was made, and repeated neither credential. The tool was not run with no token at all.
+
+The call with the token, in seconds from when it was made:
+
+| Seconds | What happened |
+|---|---|
+| 8 | The target had accepted the job, and the tool reported it `queued` |
+| 87 | Still `queued`, as the engine started |
+| 99 | `running` |
+| 111.4 | The answer |
+
+`AVIKALA_MCP_TIMEOUT` stays at its default of 900 s: this call, and the cold starts above, of 87 to 226 s, are well inside it.
 
 The session also ran a step that submitted more documents, whose figures are not given here.
 
