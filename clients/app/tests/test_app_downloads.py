@@ -685,3 +685,18 @@ def test_a_finding_about_the_whole_document_names_no_page(tmp_path: Path) -> Non
         findings = held.read("findings.csv").decode("utf-8-sig")
     [written] = [one for one in csv.reader(findings.splitlines()) if reason in one]
     assert written[1] == "Whole document"
+
+
+def test_two_findings_that_differ_only_in_what_was_found_stay_two(
+    tmp_path: Path,
+) -> None:
+    document, result = _with_findings(tmp_path)
+    made = json.loads(result.read_bytes())
+    lost = made["findings"][1]
+    made["findings"] = [{**lost, "found": "4"}, {**lost, "found": "7"}]
+    result.write_bytes(json.dumps(made).encode())
+    with running(opened=(document, result)) as app:
+        opened_document(app)
+        rows = read_xlsx(download(app, "opened", "xlsx").body)["Findings"].rows()
+
+    assert len([row for row in rows if lost["reason"] in row]) == 2
