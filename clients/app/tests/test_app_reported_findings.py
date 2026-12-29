@@ -476,27 +476,55 @@ def test_the_reader_is_held_to_the_contract() -> None:
     assert (len(read.findings), len(read.checks), read.unread) == (1, 1, 0)
 
 
-_EXAMPLE = (
-    Path(__file__).parents[3] / "contracts/examples/valid/findings-and-checks.json"
-)
+# The contract's own examples of the two lists, kept here byte for byte.
+_EXAMPLES = Path(__file__).parent / "reported_examples"
+
+# For each example that breaks a rule of the contract: how many findings and
+# checks are still read, and how many entries are counted as unread. What only
+# the result as a whole can show is read as a consumer reads it.
+_BROKEN = {
+    "check-could-not-run-without-why": (1, 0, 1),
+    "check-done-with-why": (1, 0, 1),
+    "check-incomplete-without-why": (1, 0, 1),
+    "check-named-twice": (1, 2, 0),
+    "finding-check-not-a-word": (0, 1, 1),
+    "finding-of-a-check-that-could-not-run": (1, 1, 0),
+    "finding-of-a-part-not-read": (1, 1, 0),
+    "finding-of-unknown-kind": (1, 1, 0),
+    "finding-on-missing-element": (1, 1, 0),
+    "finding-on-missing-page": (1, 1, 0),
+    "finding-reason-too-long": (0, 1, 1),
+    "finding-row-zero": (0, 1, 1),
+    "finding-rows-without-element": (0, 1, 1),
+    "finding-rule-too-long": (0, 1, 1),
+    "finding-without-reason": (0, 1, 1),
+}
 
 
-@pytest.mark.skipif(
-    not _EXAMPLE.exists(),
-    reason="result.v1 has no findings yet: this reads its example when it does",
-)
+def test_every_example_that_breaks_a_rule_is_looked_at() -> None:
+    assert sorted(one.stem for one in (_EXAMPLES / "invalid").iterdir()) == sorted(
+        _BROKEN
+    )
+
+
+@pytest.mark.parametrize("name", sorted(_BROKEN))
+def test_an_example_that_breaks_a_rule_is_read_as_far_as_it_holds(name: str) -> None:
+    read = findings.reported((_EXAMPLES / f"invalid/{name}.json").read_bytes())
+
+    assert (len(read.findings), len(read.checks), read.unread) == _BROKEN[name]
+    assert all(one.kind != "failed" for one in read.findings)
+
+
 def test_the_contract_s_example_is_read_as_it_says(tmp_path: Path) -> None:
-    said = json.loads(_EXAMPLE.read_bytes())
-    (element_of,) = {one["id"] for one in said["elements"]}
-    table = element(1, type="table", id=element_of, text=_TABLE, text_format="html")
-    document, result = files(tmp_path, plain_pages(1), [table])
-    made = json.loads(result.read_bytes()) | {
-        key: said[key] for key in ("schema_version", "findings", "checks")
-    }
-    result.write_text(json.dumps(made))
+    given = (_EXAMPLES / "valid/findings-and-checks.json").read_bytes()
+    said = json.loads(given)
+    written = tmp_path / "statement.pdf"
+    written.write_bytes(plain_pages(1, 612, 792))
+    result = tmp_path / "result.json"
+    result.write_bytes(given)
 
-    read = findings.reported(result.read_bytes())
-    with running(opened=(document, result)) as app:
+    read = findings.reported(given)
+    with running(opened=(written, result)) as app:
         shown, page = opened_document(app), opened_page(app)
 
     assert read.unread == 0
