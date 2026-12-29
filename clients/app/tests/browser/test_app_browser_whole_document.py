@@ -4,9 +4,11 @@ listed on."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 from playwright.sync_api import expect
 
+from avikala.result import Finding
 from browser.conftest import Open
 from browser.viewer_support import open_document
 from opened_support import element, files, plain_pages
@@ -18,6 +20,19 @@ _REASON = (
 )
 
 
+def _whole() -> dict[str, Any]:
+    """The finding about the whole document, as this core's result has one."""
+    made: dict[str, Any] = {
+        "check": "language_script",
+        "rule": "latin_only",
+        "kind": "doubtful",
+        "reason": _REASON,
+    }
+    if Finding.model_fields["page"].is_required():
+        made["page"] = 1
+    return made
+
+
 def test_it_is_said_of_the_document_in_both_views(
     open_tab: Open, tmp_path: Path
 ) -> None:
@@ -26,15 +41,7 @@ def test_it_is_said_of_the_document_in_both_views(
     made = json.loads(result.read_bytes())
     made |= {
         "schema_version": "1.1.0",
-        "findings": [
-            {
-                "check": "language_script",
-                "rule": "latin_only",
-                "kind": "doubtful",
-                "page": 1,
-                "reason": _REASON,
-            }
-        ],
+        "findings": [_whole()],
         "checks": [{"id": "language_script", "state": "done"}],
     }
     result.write_text(json.dumps(made))
@@ -68,7 +75,7 @@ def test_it_is_listed_as_the_document_s_and_counted_as_no_page(
     made |= {
         "schema_version": "1.1.0",
         "findings": [
-            {**doubt, "rule": "latin_only", "page": 1, "reason": _REASON},
+            _whole(),
             {
                 **doubt,
                 "rule": "other_script",
@@ -109,15 +116,7 @@ def test_alone_it_is_no_page_to_look_at(open_tab: Open, tmp_path: Path) -> None:
     made = json.loads(result.read_bytes())
     made |= {
         "schema_version": "1.1.0",
-        "findings": [
-            {
-                "check": "language_script",
-                "rule": "latin_only",
-                "kind": "doubtful",
-                "page": 1,
-                "reason": _REASON,
-            }
-        ],
+        "findings": [_whole()],
         "checks": [{"id": "language_script", "state": "done"}],
     }
     result.write_text(json.dumps(made))
@@ -143,13 +142,7 @@ def test_beside_one_of_page_one_and_others_each_is_said_where_it_is(
         "schema_version": "1.1.0",
         "findings": [
             {**doubt, "rule": "a", "page": 1, "reason": "Of page one."},
-            {
-                "check": "language_script",
-                "rule": "latin_only",
-                "kind": "doubtful",
-                "page": 1,
-                "reason": _REASON,
-            },
+            _whole(),
             {**doubt, "rule": "b", "page": 2, "element": "p2-1", "reason": "Of two."},
         ],
         "checks": [{"id": "made_up", "state": "done"}],
@@ -188,15 +181,7 @@ def test_alone_no_page_wears_its_sign(open_tab: Open, tmp_path: Path) -> None:
     made = json.loads(result.read_bytes())
     made |= {
         "schema_version": "1.1.0",
-        "findings": [
-            {
-                "check": "language_script",
-                "rule": "latin_only",
-                "kind": "doubtful",
-                "page": 1,
-                "reason": _REASON,
-            }
-        ],
+        "findings": [_whole()],
         "checks": [],
     }
     result.write_text(json.dumps(made))
