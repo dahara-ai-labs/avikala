@@ -12,7 +12,7 @@ import textwrap
 import threading
 import time
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 
@@ -66,12 +66,15 @@ def alive(pid: int) -> bool:
     return True
 
 
-def assert_ended(pid_file: Path) -> None:
-    pid = int(pid_file.read_text())
+def assert_gone(pid: int) -> None:
     deadline = time.monotonic() + 15
     while alive(pid):
-        assert time.monotonic() < deadline, f"the engine {pid} is still running"
+        assert time.monotonic() < deadline, f"the process {pid} is still running"
         time.sleep(0.05)
+
+
+def assert_ended(pid_file: Path) -> None:
+    assert_gone(int(pid_file.read_text()))
 
 
 def left_in(cache: Path) -> list[str]:
@@ -306,6 +309,203 @@ def test_no_engine_is_left_when_the_process_that_started_it_is_killed(
     parent.stdout.close()
 
     assert_ended(pid_file)
+
+
+# A program that takes one item of a generator which holds the engine, and ends
+# with the generator still suspended. Its last argument names how it ends, or what
+# it does first.
+ENDS_SUSPENDED = textwrap.dedent(
+    """
+    import gc, os, signal, sys, threading, time
+    sys.path.insert(0, sys.argv[1])
+    import httpx
+    from local_engine_support import load
+    from avikala.local import engine
+
+    local, how = load(sys.argv[2]), sys.argv[3]
+
+    def held():
+        with engine.running(local, "glm-ocr", timeout=60) as running:
+            try:
+                yield running
+            finally:
+                if how == "its supervisor is killed":
+                    os.kill(running.process.pid, signal.SIGKILL)
+
+    kept = held()
+    running = next(kept)
+    print(running.process.pid, flush=True)
+
+    if how == "raises":
+        raise RuntimeError("not caught")
+    if how == "exits":
+        sys.exit(3)
+    if how == "a thread is reading":
+        # A function of another module, so that the thread does not keep this
+        # one's names, and the generator among them, from being finalised.
+        key = {"Authorization": "Bearer " + running.key}
+        threading.Thread(
+            target=httpx.post,
+            args=(running.url + "/v1/chat/completions",),
+            kwargs={"headers": key, "json": {}, "timeout": 120},
+            daemon=True,
+        ).start()
+        deadline = time.monotonic() + 60
+        while "asked" not in running.log.read_text():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+    if how == "in a reference cycle":
+        gc.disable()  # So that only the interpreter's end collects it.
+        cycle = [kept]
+        cycle.append(cycle)
+        del kept, cycle
+    if how == "its supervisor is stuck":
+        os.kill(running.process.pid, signal.SIGSTOP)
+        engine._STOP_SECONDS = 1
+    if how == "its supervisor was killed before":
+        os.kill(running.process.pid, signal.SIGKILL)
+        # Until the thread that waits for it has seen that, and ended.
+        while any("_end_group_after" in t.name for t in threading.enumerate()):
+            time.sleep(0.02)
+        assert running.process.returncode is not None
+        engine._kill_group = lambda *_: os.write(2, b"killed a group\\n")
+    if how == "its supervisor cannot be ended":
+        os.kill(running.process.pid, signal.SIGSTOP)
+        engine._STOP_SECONDS = 1
+        engine._kill_group = lambda *_: None
+        kept.close()  # While the program runs: the ordinary way out.
+    if how.startswith("a fork"):
+        read, write = os.pipe()
+        if os.fork() == 0:
+            if how == "a fork ends":
+                sys.exit()
+            try:
+                kept.throw(SystemExit())  # sys.exit inside the block.
+            except SystemExit:
+                os.write(write, b"left")
+            time.sleep(60)  # It lives on.
+            os._exit(0)
+        os.close(write)
+        if how == "a fork ends":
+            assert os.wait()[1] == 0
+        else:
+            assert os.read(read, 4) == b"left"
+        # The engine, its folder and its log are this process's still.
+        assert list(local.directory.glob("run-*")), "the folder is gone"
+        assert running.log.is_file(), "the log is gone"
+        assert httpx.get(running.url + "/health", trust_env=False).is_success
+    """
+)
+
+
+@contextmanager
+def ended_suspended(local: Local, how: str) -> Generator[tuple[int, str, int]]:
+    """Run ``ENDS_SUSPENDED``, and give its exit status, what it wrote to standard
+    error, and the process ID of its supervisor. Nothing it started is left after
+    the block, whatever the block found."""
+    # A file, and `wait` rather than `communicate`: the supervisor holds what it
+    # inherits, and a pipe read to its end would wait for the supervisor too.
+    errors = local.directory / "program.err"
+    with errors.open("w") as written:
+        program = subprocess.Popen(  # noqa: S603 - this interpreter
+            [sys.executable, "-c", ENDS_SUSPENDED, str(TESTS), dumped(local), how],
+            stdout=subprocess.PIPE,
+            stderr=written,
+            text=True,
+            start_new_session=True,  # So that what it forks can be ended with it.
+        )
+    assert program.stdout is not None
+    supervisor = 0
+    try:
+        supervisor = int(program.stdout.readline() or 0)
+        try:
+            # Less than the time a supervisor is given, so that a program which
+            # waits that out fails here too.
+            status = program.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"the program did not exit: {errors.read_text()}")
+        said = errors.read_text()
+        assert supervisor, said
+        assert "Exception ignored" not in said
+        yield status, said, supervisor
+    finally:
+        # The program's group, with its forks, and the supervisor's, with the
+        # engine.
+        for group in (program.pid, supervisor):
+            if group:
+                with suppress(OSError):  # Nothing is left of it.
+                    os.killpg(group, signal.SIGKILL)
+        program.wait()
+        program.stdout.close()
+
+
+@pytest.mark.parametrize(
+    ("how", "status"),
+    [
+        ("runs off its end", 0),
+        ("raises", 1),
+        ("exits", 3),
+        ("a thread is reading", 0),
+        ("in a reference cycle", 0),
+        # The supervisor then takes its time to kill the engine.
+        ("the engine ignores the request to end", 0),
+    ],
+)
+def test_a_program_that_ends_inside_a_suspended_engine_exits_and_leaves_nothing(
+    local: Local,
+    pid_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    status: int,
+) -> None:
+    modes = {
+        "a thread is reading": "slow",
+        "the engine ignores the request to end": "ignore-term",
+    }
+    monkeypatch.setenv("STANDIN_MODE", modes.get(how, ""))
+
+    with ended_suspended(local, how) as (code, errors, supervisor):
+        assert code == status, errors
+        # Both are gone by the time the program is: it has waited for them.
+        assert not alive(supervisor)
+        assert not alive(int(pid_file.read_text()))
+        assert not list(local.directory.glob("run-*"))
+
+
+@pytest.mark.parametrize("how", ["its supervisor is stuck", "its supervisor is killed"])
+def test_a_program_that_ends_inside_a_suspended_engine_ends_it_without_its_supervisor(
+    local: Local, pid_file: Path, how: str
+) -> None:
+    with ended_suspended(local, how) as (code, errors, supervisor):
+        assert code == 0, errors
+        assert_ended(pid_file)
+        assert_gone(supervisor)
+
+
+def test_a_supervisor_seen_to_end_has_no_group_killed_as_the_program_ends(
+    local: Local, pid_file: Path
+) -> None:
+    # Its number may be another's by then.
+    with ended_suspended(local, "its supervisor was killed before") as (code, said, _):
+        assert code == 0, said
+        assert "killed a group" not in said
+        assert_ended(pid_file)
+
+
+def test_the_block_is_left_even_if_its_supervisor_cannot_be_ended(
+    local: Local,
+) -> None:
+    with ended_suspended(local, "its supervisor cannot be ended") as (code, said, _):
+        assert code == 0, said
+
+
+@pytest.mark.parametrize("how", ["a fork ends", "a fork leaves the block"])
+def test_a_fork_leaves_the_engine_to_the_process_that_started_it(
+    local: Local, pid_file: Path, how: str
+) -> None:
+    with ended_suspended(local, how) as (code, errors, _):
+        assert code == 0, errors
+        assert_ended(pid_file)
 
 
 def test_what_a_run_leaves_is_removed_when_the_archive_has_no_engine(
