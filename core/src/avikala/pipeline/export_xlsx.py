@@ -668,7 +668,11 @@ class _Book:
         with links: the row after the last written."""
         self._about = None
         marked = [placed for placed in findings if placed.marks]
-        unmarked = [placed for placed in findings if not placed.marks]
+        unmarked = [
+            placed
+            for placed in findings
+            if not placed.marks and not placed.finding.settled
+        ]
         # What the table checks could not judge is a total; what another check
         # could not is a place.
         totals = sum(placed.finding.check == "table" for placed in unmarked)
@@ -978,7 +982,12 @@ def _summary(findings: Sequence[Placed]) -> str:
     counts = [
         f"{count} {kind.words.lower()}"
         for kind in Kind
-        if (count := sum(placed.finding.kind is kind for placed in findings))
+        if (
+            count := sum(
+                placed.finding.kind is kind and not placed.finding.settled
+                for placed in findings
+            )
+        )
     ]
     return ", ".join(counts) or "none"
 

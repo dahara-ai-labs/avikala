@@ -33,6 +33,7 @@ from avikala.result import (
 _log = logging.getLogger(__name__)
 
 APPLIED = "yes"
+_REPLACED = "no: a later correction of this place stands in its place"
 """The ``outcome`` of a correction that is in the tables."""
 
 LEFT_OUT = "outside the cells and the caption of the table that was read"
@@ -111,6 +112,10 @@ class ExportFinding:
     status: str = ""
     """Where the finding stands now, in words, as after a person's answer. A
     column of its own is written where any finding has one."""
+
+    settled: bool = False
+    """Dealt with, as by a person's answer or a change: it is listed with where
+    it stands, and marks nothing and is counted nowhere."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -199,8 +204,11 @@ class Placed:
     @property
     def marks(self) -> bool:
         """Whether its cells are marked: what could not be judged claims
-        nothing."""
-        return self.finding.kind is not Kind.COULD_NOT_BE_JUDGED
+        nothing, and what is settled no longer does."""
+        return (
+            self.finding.kind is not Kind.COULD_NOT_BE_JUDGED
+            and not self.finding.settled
+        )
 
 
 @dataclass(frozen=True)
@@ -316,8 +324,9 @@ def prepare(
     ``apply_corrections`` false none is put in, and they are listed all the same.
     With ``findings`` ``None``, the checks of ``table_check`` run on the tables
     as they then are, and the failed elements and the findings of a result are
-    findings too;
-    otherwise the findings are those given. ``refuse`` is called with the
+    findings too, the rows of the result's own moved past any that were added;
+    otherwise the findings are those given, their rows counted as the tables are
+    written. ``refuse`` is called with the
     tables before any work on them, and raises for more than a file takes.
     """
     result = source if isinstance(source, Result) else None
@@ -410,6 +419,8 @@ def _corrected(
     # The rows to add to each table, each with its place among the outcomes.
     rows: list[list[tuple[int, AddedRow]]] = [[] for _ in tables]
     outcomes: list[tuple[Correction | AddedRow, int | None, str, str]] = []
+    # The outcome that is in each place so far: a later one takes it.
+    standing: dict[tuple[int, tuple[int, int] | None], int] = {}
     for correction in corrections:
         number = by_place.get((correction.element_id, correction.block))
         element = elements.get(correction.element_id)
@@ -424,6 +435,8 @@ def _corrected(
             outcome = _row(correction, number, tables, apply)
             if number is not None and outcome[0] == APPLIED:
                 rows[number].append((len(outcomes), correction))
+        elif (correction.row is None) != (correction.column is None):
+            outcome = "no: a cell is named by its row and its column", ""
         elif correction.row is None or correction.column is None:
             if number is None:
                 outcome = _of_no_cell(correction, element)
@@ -436,6 +449,16 @@ def _corrected(
         else:
             place = correction.row, correction.column
             outcome = _apply(correction, place, tables[number], cells[number], apply)
+        if (
+            isinstance(correction, Correction)
+            and number is not None
+            and outcome[0] == APPLIED
+        ):
+            key = number, _origin(tables[number], correction)
+            if (first := standing.get(key)) is not None:
+                earlier, at, _, was = outcomes[first]
+                outcomes[first] = (earlier, at, _REPLACED, was)
+            standing[key] = len(outcomes)
         outcomes.append((correction, number, outcome[0], outcome[1]))
     where: dict[int, tuple[int | None, ...]] = {}
     added: dict[int, int] = {}
@@ -475,12 +498,23 @@ def _corrected(
             outcome = f"{APPLIED}: a row added" if index in added else outcome
         else:
             row = correction.row
-            if row is not None and number in where:
+            # A place that the table does not have is said as it was given.
+            if row is not None and number in where and row - 1 in where[number]:
                 row = where[number].index(row - 1) + 1
         applied.append(
             AppliedCorrection(correction, table, page, outcome, read_, row=row)
         )
     return tuple(applied)
+
+
+def _origin(numbered: NumberedTable, correction: Correction) -> tuple[int, int] | None:
+    """Where the cell that ``correction`` names starts, or ``None`` for the
+    caption."""
+    if correction.row is None or correction.column is None:
+        return None
+    place = correction.row - 1, correction.column - 1
+    cell = numbered.table.at(*place) if numbered.table else None
+    return (cell.row, cell.column) if cell else place
 
 
 def _row(
@@ -588,7 +622,15 @@ def _checked(
                     f"be read: {element.error.message}",
                 )
             )
-    found += (_stored(finding) for finding in (result.findings if result else ()))
+    moved = {
+        numbered.source.element_id: numbered for numbered in tables if numbered.added
+    }
+    for finding in result.findings if result else ():
+        stored = _stored(finding)
+        # Its rows are those read; the tables are written with the added ones.
+        if (numbered := moved.get(stored.element_id)) and finding.table in (None, 1):
+            stored = replace(stored, rows=_written_rows(numbered, stored.rows))
+        found.append(stored)
     for numbered in tables:
         if numbered.table is not None:
             found += _table_findings(numbered.source, numbered.table)
@@ -600,6 +642,14 @@ def _checked(
             key=lambda finding: (finding.page or 0, order.get(finding.element_id, -1))
         )
     return found
+
+
+def _written_rows(numbered: NumberedTable, rows: tuple[int, ...]) -> tuple[int, ...]:
+    """``rows`` of a table as it was read, counted from 1, as they stand in it
+    with the added rows."""
+    assert numbered.table is not None  # noqa: S101 - rows were added to it
+    read = [n for n in range(numbered.table.row_count) if n not in numbered.added]
+    return tuple(read[row - 1] + 1 if 0 < row <= len(read) else row for row in rows)
 
 
 def _stored(finding: Finding) -> ExportFinding:

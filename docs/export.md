@@ -32,6 +32,10 @@ The cells that a finding is about are filled and bordered. The reason is a comme
 
 **One table of each element is read.** Whatever else the element's text holds, such as a second Markdown table, rows after a blank line, or a sentence above or below the table, is on the `Left out` sheet, the table's status is `read in part`, and the first sheet says so. Two HTML tables in one element are written as one grid, one below the other.
 
+**A finding that was dealt with**, which only a caller can say (`ExportFinding.settled`), is listed on `Findings` with where it stands, and marks no cell and is counted nowhere.
+
+**A text put into a table by a person** is kept as typed in the workbook and the CSV files. Where the table is written again as HTML (`table_changes.to_html`), space at a cell's ends is lost, and a run of spaces, tabs or blank lines is one space.
+
 **A finding about the whole document**, as of a text that came back in Latin letters, has `Whole document` where the others have a page.
 
 **A table that [may have lost a column](pipeline.md#a-table-that-may-have-lost-a-column)** says so in its status, on the first sheet, above the table and in `tables.csv`, and is listed on `Findings`. No cell is marked for it, as which column is missing is not known.

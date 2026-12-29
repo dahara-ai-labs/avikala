@@ -5,6 +5,8 @@ say of the whole file and of each finding."""
 import csv
 import io
 
+import pytest
+
 from avikala.pipeline.export import (
     AddedRow,
     Correction,
@@ -14,6 +16,7 @@ from avikala.pipeline.export import (
 )
 from avikala.pipeline.export_csv import to_csv
 from avikala.pipeline.export_xlsx import to_xlsx
+from avikala.result import Result
 from export_support import element, html, of_tables, result
 from test_export_xlsx import book, listed, said
 from xlsx_reader import external_targets, formulas, read_xlsx
@@ -125,7 +128,7 @@ def test_rows_that_are_not_put_in_are_listed_with_why() -> None:
     assert len(sheets["Table 1"].rows()) == 4
     assert [one["In the tables"] for one in listed(sheets["Corrections"])] == [
         "no: a row is added below the header rows",
-        "no: a row is added below the header rows",
+        "no: the table has no row to add it before",
         "no: an added row has a text for each column",
         "no: it is of no table",
         "no: the result has no such element",
@@ -274,3 +277,181 @@ def test_a_finding_about_the_whole_document_is_listed_with_no_page() -> None:
     assert written[1] == "Whole document"
     [other] = [row for row in listed_ if "Not read." in row]
     assert other[1] == "1"
+
+
+@pytest.mark.parametrize(("row", "column"), [(0, 1), (5, 1), (9, 2), (1, 9)], ids=str)
+def test_a_cell_that_is_not_there_is_said_so_with_an_added_row_too(
+    row: int, column: int
+) -> None:
+    given = [
+        Correction(element_id="p1-1", row=row, column=column, read="x", now="y"),
+        AddedRow(element_id="p1-1", before=2, texts=("Ink", "1.00")),
+    ]
+
+    sheets = book(of_tables(_LOST), corrections=given)
+    made = files(of_tables(_LOST), corrections=given)
+
+    [first, second] = listed(sheets["Corrections"])
+    assert first["In the tables"] == "no: the table has no such cell"
+    assert (first["Row"], first["Column"]) == (row, column)
+    assert second["In the tables"] == "yes: a row added"
+    assert made["corrections.csv"][1][3] == (str(row) if row else "")
+
+
+@pytest.mark.parametrize(("row", "column"), [(2, None), (None, 1)])
+def test_a_row_without_a_column_names_no_cell_and_no_caption(
+    row: int | None, column: int | None
+) -> None:
+    fix = Correction(element_id="p1-1", row=row, column=column, read="", now="CAP")
+
+    sheets = book(of_tables(_LOST), corrections=[fix])
+
+    [one] = listed(sheets["Corrections"])
+    assert one["In the tables"] == "no: a cell is named by its row and its column"
+    assert sheets["Table 1"].value("A3") != "CAP"
+
+
+def test_of_two_corrections_of_one_place_the_later_stands_and_the_first_is_said() -> (
+    None
+):
+    def cell(now: str) -> Correction:
+        return Correction(element_id="p1-1", row=2, column=2, read="1.00", now=now)
+
+    def caption(now: str) -> Correction:
+        return Correction(element_id="p1-1", read="Sails", now=now)
+
+    given = [cell("2.00"), caption("Sales"), cell("3.00"), caption("Sheets")]
+
+    sheets = book(of_tables(_LOST), corrections=given)
+
+    replaced = "no: a later correction of this place stands in its place"
+    assert [one["In the tables"] for one in listed(sheets["Corrections"])] == [
+        replaced,
+        replaced,
+        "yes",
+        "yes",
+    ]
+    assert sheets["Table 1"].value("B2") == 3
+
+
+@pytest.mark.parametrize(
+    ("before", "why"),
+    [
+        (1, "no: a row is added below the header rows"),
+        (0, "no: the table has no row to add it before"),
+        (9, "no: the table has no row to add it before"),
+    ],
+)
+def test_a_row_that_does_not_fit_is_said_why(before: int, why: str) -> None:
+    two_headings = html(["a", "b"], ["c", "d"], ["1", "2"], head=2)
+    row = AddedRow(element_id="p1-1", before=before, texts=("x", "y"))
+
+    sheets = book(of_tables(two_headings), corrections=[row])
+
+    assert [one["In the tables"] for one in listed(sheets["Corrections"])] == [why]
+
+
+def _with_finding(row: int) -> Result:
+    made = result(element(_LOST)).model_dump(mode="json", exclude_none=True)
+    made |= {
+        "schema_version": "1.1.0",
+        "findings": [
+            {
+                "check": "another",
+                "rule": "r",
+                "kind": "doubtful",
+                "page": 1,
+                "element": "p1-1",
+                "rows": [row],
+                "columns": [2],
+                "reason": "Look at this.",
+            }
+        ],
+        "checks": [{"id": "another", "state": "done"}],
+    }
+    return Result.model_validate(made)
+
+
+@pytest.mark.parametrize("row", [2, 3, 4])
+def test_a_result_s_own_finding_stays_on_its_row_when_rows_are_added(row: int) -> None:
+    added = [
+        AddedRow(element_id="p1-1", before=2, texts=("Ink", "1.00")),
+        AddedRow(element_id="p1-1", before=4, texts=("Tar", "1.00")),
+    ]
+    # Where the row read as ``row`` stands with the two added.
+    now = row + sum(one.before <= row for one in added)
+    source = _with_finding(row)
+
+    sheets = book(source, corrections=added)
+    written = files(source, corrections=added)["findings.csv"]
+
+    [listed_] = [one for one in listed(sheets["Findings"]) if one["Check"] == "another"]
+    assert listed_["Rows"] == str(now)
+    [line] = [one for one in written if "Look at this." in one]
+    assert line[3] == str(now)
+    # The row it marks is the one it was of.
+    assert sheets["Table 1"].cells[f"B{now}"].fill
+    assert sheets["Table 1"].rows()[now - 1][0] == ["Pens", "Glue", "Total"][row - 2]
+
+
+def test_findings_that_are_given_are_not_moved_again() -> None:
+    added = [AddedRow(element_id="p1-1", before=2, texts=("Ink", "1.00"))]
+    given = ExportFinding(
+        kind=Kind.DOUBTFUL,
+        page=1,
+        element_id="p1-1",
+        rows=(3,),
+        columns=(2,),
+        reason="As written.",
+    )
+
+    sheets = book(of_tables(_LOST), corrections=added, findings=[given])
+
+    [one] = listed(sheets["Findings"])
+    assert one["Rows"] == "3"
+    assert sheets["Table 1"].cells["B3"].fill
+    assert not sheets["Table 1"].cells["B4"].fill
+
+
+def test_a_finding_that_is_settled_is_listed_and_marked_and_counted_nowhere() -> None:
+    given = [
+        ExportFinding(
+            kind=Kind.DOES_NOT_ADD_UP,
+            page=1,
+            element_id="p1-1",
+            rows=(2,),
+            columns=(2,),
+            check="table",
+            reason="Was wrong.",
+            status="Adds up now",
+            settled=True,
+        ),
+        ExportFinding(
+            kind=Kind.COULD_NOT_BE_JUDGED,
+            page=1,
+            check="table",
+            reason="Not judged.",
+            status="Judged since",
+            settled=True,
+        ),
+    ]
+
+    sheets = book(of_tables(_LOST), findings=given)
+    made = files(of_tables(_LOST), findings=given)
+
+    listed_ = listed(sheets["Findings"])
+    assert [(one["Reason"], one["Now"]) for one in listed_] == [
+        ("Was wrong.", "Adds up now"),
+        ("Not judged.", "Judged since"),
+    ]
+    table = sheets["Table 1"]
+    assert not table.comments
+    assert not table.cells["B2"].fill
+    top = said(sheets["Tables"])
+    assert "to look at" not in top
+    assert "could not be judged" not in top
+    whole = read_xlsx(to_xlsx(of_tables(_LOST), findings=given))["Table 1"]
+    assert "Findings: none." in said(whole)
+    [index] = [row for row in sheets["Tables"].rows() if row and row[0] == "Table 1"]
+    assert "none" in index
+    assert made["tables.csv"][1][made["tables.csv"][0].index("Findings")] == "none"

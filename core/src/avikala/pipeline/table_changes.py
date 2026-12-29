@@ -45,7 +45,9 @@ def with_rows(
     ``ValueError`` for a row that does not fit."""
     before_of = [before for before, _ in added]
     for before, texts in added:
-        if not table.header_rows <= before <= table.row_count:
+        if not 0 <= before <= table.row_count:
+            raise ValueError("the table has no row to add it before")
+        if before < table.header_rows:
             raise ValueError("a row is added below the header rows")
         if len(texts) != table.column_count:
             raise ValueError("an added row has a text for each column")
@@ -122,7 +124,11 @@ def _cell(cell: Cell) -> str:
 def to_html(table: Table) -> str:
     """``table`` as one line of HTML that ``read_table`` reads as it is, its
     caption with it. A place that a short row leaves empty before a cell is
-    written as an empty cell."""
+    written as an empty cell.
+
+    What is read back is what ``read_table`` reads of any cell: space at its
+    ends is taken off, and a run of spaces, tabs or blank lines is one space,
+    so a text put in with them comes back without."""
     starting: list[dict[int, Cell]] = [{} for _ in range(table.row_count)]
     for cell in table.cells:
         starting[cell.row][cell.column] = cell

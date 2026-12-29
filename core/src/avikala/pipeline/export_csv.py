@@ -190,7 +190,11 @@ def _index(prepared: Prepared) -> list[list[str]]:
     for numbered in prepared.tables:
         table = numbered.table
         source = numbered.source
-        kinds = [p.finding.kind for p in findings.get(numbered.number, [])]
+        kinds = [
+            p.finding.kind
+            for p in findings.get(numbered.number, [])
+            if not p.finding.settled
+        ]
         rows.append(
             [
                 str(numbered.number),
