@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import random
+import re
 import shutil
 import sys
 import time
@@ -1066,3 +1067,29 @@ def test_a_part_with_two_tables_is_in_every_file_with_its_changes(
     with zipfile.ZipFile(io.BytesIO(zipped)) as held:
         assert "hello" in held.read("table-002.csv").decode("utf-8-sig")
     assert b"hello" not in result
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "&#x202E",
+        "&#8238",
+        "&#X202e",
+        "&#x000000000000202E;",
+        "&#00000000000008238;",
+        "&#x2067",
+        "&#7",
+    ],
+)
+def test_no_form_of_a_numbered_reference_reorders_a_table(
+    tmp_path: Path, reference: str
+) -> None:
+    table = f"<table><tr><td>ab {reference} cd</td></tr></table>"
+    elements = [element(1, type="table", text=table, text_format="html")]
+    with running(opened=files(tmp_path, plain_pages(1), elements)) as app:
+        opened_document(app)
+        markdown = download(app, "opened", "markdown").body.decode()
+
+    body = markdown.split("\n\n", 1)[1]
+    assert reference not in body
+    assert re.search(r"ab \[[A-Z0-9+]+\] cd", body), body

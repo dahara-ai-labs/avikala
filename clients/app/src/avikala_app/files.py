@@ -621,8 +621,10 @@ def _paragraph(text: str) -> str:
 
 
 # A character reference, which a renderer of Markdown reads as its character.
+# As a browser reads them in HTML: a numbered one of any length, with its closing
+# semicolon or without, and a named one with it.
 _REFERENCE = re.compile(
-    r"&(#[0-9]{1,8}|#[xX][0-9a-fA-F]{1,8}|[a-zA-Z][a-zA-Z0-9]{1,31});"
+    r"&(?:(#[xX][0-9a-fA-F]+|#[0-9]+);?|([a-zA-Z][a-zA-Z0-9]{1,31});)"
 )
 # The marks of the direction of text, which the screen leaves as they are.
 _DIRECTIONS = "\u061c\u200e\u200f"
@@ -633,7 +635,10 @@ def _referred(name: str) -> str:
     if not name.startswith("#"):
         return html.entities.html5.get(f"{name};", "")
     hexadecimal = name[1] in "xX"
-    number = int(name[2:] if hexadecimal else name[1:], 16 if hexadecimal else 10)
+    digits = name[2 if hexadecimal else 1 :].lstrip("0")
+    if len(digits) > len(str(sys.maxunicode)):
+        return ""
+    number = int(digits or "0", 16 if hexadecimal else 10)
     return chr(number) if number <= sys.maxunicode else ""
 
 
@@ -643,12 +648,13 @@ def _unreferred(markdown: str, *, table: bool) -> str:
     app reads the reference as its character, and else as it is written."""
 
     def made(found: re.Match[str]) -> str:
-        one = _referred(found[1])
+        one = _referred(found[1] or found[2])
+        written = f"&amp;{found[0][1:]}"
         control = len(one) == 1 and unicodedata.category(one) == "Cc"
         if one in _REORDERING or (control and one not in "\t\n\r"):
-            return _shown(one) if table else f"&amp;{found[1]};"
+            return _shown(one) if table else written
         if one and one in _DIRECTIONS and not table:
-            return f"&amp;{found[1]};"
+            return written
         return found[0]
 
     return _REFERENCE.sub(made, markdown)
