@@ -189,6 +189,109 @@ test("what a key waits for is not done on another reading than it was pressed on
   assert.match(window.words.join(" "), /was read again/);
 });
 
+const CHANGE = {
+  place: { element: "q", block: 1 },
+  read: "Some words",
+  now: "Put right in the first reading.",
+  at: "2026-11-15T00:00:00Z",
+};
+
+/**
+ * A view whose first fetch of what is kept is answered with what there was when
+ * it was asked for, and arrives when it is let through; a look is answered at
+ * once. The first reading has one change.
+ */
+function openedLate(id, first = 200) {
+  const server = { reading: 1 };
+  const said = [];
+  let release = () => {};
+  let fetched = 0;
+  const send = async (url) => {
+    const reading = server.reading;
+    const kept = { ...fileOf(reading), corrections: reading === 1 ? [CHANGE] : [] };
+    let status = 200;
+    if (url.endsWith("/corrections")) {
+      fetched += 1;
+      if (fetched === 1) {
+        status = first;
+        await new Promise((done) => {
+          release = () => done(undefined);
+        });
+      }
+    }
+    return { status, json: async () => (status === 200 ? kept : {}) };
+  };
+  const host = {
+    chosen: () => ({ page: 1, at: 0 }),
+    choose() {},
+    elementAt: () => ELEMENT,
+    current: () => null,
+    step() {},
+    redraw() {},
+    say: (words) => said.push(words),
+    announceNext() {},
+    focus() {},
+    showText() {},
+    name: () => "d.pdf",
+    find: () => ({ page: 1, element: ELEMENT }),
+    lost() {},
+    stay() {},
+    going: () => null,
+  };
+  forget(id);
+  const fixes = correcting({ send, key: "k", id, host });
+  fixes.load();
+  /** Another reading ends, the window learns of it, and then the answer comes. */
+  const overtaken = async () => {
+    fixes.check();
+    await settle();
+    release();
+    for (let turn = 0; turn < 6; turn += 1) await settle();
+  };
+  return { fixes, server, said, overtaken };
+}
+
+test("what was fetched of the reading before is not left on the new one", async () => {
+  const { fixes, server, overtaken } = openedLate("ten");
+
+  server.reading = 2;
+  await overtaken();
+
+  assert.deepEqual(fixes.entries(), []);
+});
+
+test("what a key waits for is let go of where another reading ended meanwhile", async () => {
+  const { fixes, server, said, overtaken } = openedLate("eleven");
+  fixes.change();
+
+  server.reading = 2;
+  await overtaken();
+
+  assert.equal(fixes.typing(), false);
+  assert.equal(fixes.waiting(), false);
+  assert.match(said.join(" "), /was read again/);
+});
+
+test("a look at the same reading while it is fetched takes nothing from a key", async () => {
+  const { fixes, overtaken } = openedLate("twelve");
+  fixes.change();
+
+  await overtaken();
+
+  assert.equal(fixes.typing(), true);
+  assert.equal(fixes.entries().length, 1);
+});
+
+test("what was asked for while the document was read is fetched again once it is", async () => {
+  const { fixes, server, overtaken } = openedLate("thirteen", 409);
+
+  server.reading = 2;
+  await overtaken();
+
+  fixes.change();
+  assert.equal(fixes.typing(), true, "it can be corrected");
+});
+
 /** A view over a server that answers each save as `saves` says. */
 async function saving(id, saves) {
   const server = { puts: 0 };

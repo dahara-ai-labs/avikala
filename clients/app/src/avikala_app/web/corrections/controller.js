@@ -105,6 +105,7 @@ export function correcting({ send, key, id, host }) {
   // Nothing is offered until what is kept is known, so that none is saved over.
   const ready = () =>
     kept !== undefined &&
+    !kept.fetching &&
     !["loading", "unread", "none", "stale", "deleted"].includes(kept.state.status);
 
   const chosenNow = () => JSON.stringify([host.chosen(), host.current()?.id]);
@@ -143,7 +144,8 @@ export function correcting({ send, key, id, host }) {
    */
   function once(run, field = false) {
     // The fetching that is under way, whoever began it.
-    const loading = kept?.state.status === "loading" ? kept.load() : null;
+    const loading =
+      kept?.fetching ?? (kept?.state.status === "loading" ? kept.load() : null);
     const going = arriving();
     if (!loading && !ready()) return host.say(refused());
     if (!loading && !going) return act(run, field);
@@ -166,11 +168,13 @@ export function correcting({ send, key, id, host }) {
    * Every wish comes through here, whatever began the fetching it waits for:
    * the first one, another reading, or another try after one that failed.
    *
-   * @param {Wish} wish @param {Promise<void> | null} loading
+   * @param {Wish} wish @param {Promise<boolean> | null} loading
    * @param {Promise<boolean> | null} going
    */
   async function hear(wish, loading, going) {
-    const loaded = () => {
+    const loaded = (/** @type {unknown} */ another) => {
+      if (another === true)
+        return drop(wish, "Nothing was done, as the document was read again.");
       if (!ready()) drop(wish, refused());
     };
     const arrived = (/** @type {boolean} */ there) => {
