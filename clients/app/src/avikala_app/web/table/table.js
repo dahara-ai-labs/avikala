@@ -170,23 +170,27 @@ function words(place) {
   if (place.absent) return html`<span class="away">nothing was read here</span>`;
   if (!place.parts) return markedUpTo(place.text, LIMITS.cell);
   const { pieces, left } = spoken(place.parts, LIMITS.cell);
-  const away = (/** @type {string} */ said) =>
-    said ? html`<span class="away">${said}</span>` : nothing;
-  return [
-    pieces.map(({ text, position, struck, before, after }) => {
-      const shown = marked(text);
-      const set =
-        position === "raised"
-          ? html`<sup>${shown}</sup>`
-          : position === "lowered"
-            ? html`<sub>${shown}</sub>`
-            : shown;
-      return html`${away(before)}${struck ? html`<s>${set}</s>` : set}${away(after)}`;
-    }),
-    left
-      ? html`<span class="cut-mark"> … cut: ${told(left)} more characters</span>`
-      : nothing,
-  ];
+  const away = (/** @type {string} */ said) => html`<span class="away">${said}</span>`;
+  // Only what there is: an empty place in a list costs the page a node, of which
+  // it has a budget (C321).
+  const drawn = [];
+  for (const { text, position, struck, before, after } of pieces) {
+    const shown = marked(text);
+    const set =
+      position === "raised"
+        ? html`<sup>${shown}</sup>`
+        : position === "lowered"
+          ? html`<sub>${shown}</sub>`
+          : shown;
+    if (before) drawn.push(away(before));
+    drawn.push(struck ? html`<s>${set}</s>` : set);
+    if (after) drawn.push(away(after));
+  }
+  if (left)
+    drawn.push(
+      html`<span class="cut-mark"> … cut: ${told(left)} more characters</span>`,
+    );
+  return drawn;
 }
 
 /**
@@ -292,11 +296,16 @@ export function tableView(table, choosing, budget) {
     const kind = typing || change ? "corrected" : marked;
     const row = marks.signed.has(place);
     const gap = gapAt(place);
+    // What is said before the cell's words, where anything is: of most, nothing.
+    const first = [];
     // Said once, at the top of the two columns it stands between.
-    const missing =
-      gap && place.row === rows[0]?.number
-        ? html`<span class="away">A column may be missing ${gap.side} this one. </span>`
-        : nothing;
+    if (gap && place.row === rows[0]?.number)
+      first.push(
+        html`<span class="away">A column may be missing ${gap.side} this one. </span>`,
+      );
+    if (marked) first.push(said(marked));
+    else if (row)
+      first.push(said(/** @type {ShownKind} */ (marks.lines.get(place.row))));
     const inner =
       typing && editing
         ? field(
@@ -306,14 +315,9 @@ export function tableView(table, choosing, budget) {
           )
         : change
           ? changed(change.read, change.now)
-          : [
-              missing,
-              marked ? said(marked) : nothing,
-              !marked && row
-                ? said(/** @type {ShownKind} */ (marks.lines.get(place.row)))
-                : nothing,
-              words(place),
-            ];
+          : first.length
+            ? [...first, words(place)]
+            : words(place);
     // A header cell with no words names nothing, and is read as any cell.
     // A heading that was changed is read over its column as it was put.
     const short = change?.now || nothing;
