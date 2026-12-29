@@ -9,7 +9,7 @@ import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ pytest.importorskip("termios", reason="documents are read in processes of POSIX 
 
 from avikala.local import engine as local_engine
 from avikala.result import Result
+from avikala_app import processes, server
 from avikala_app.engine import EngineAddress
 from document_support import PHOTOGRAPH, PICTURE, TEXT_PAGE, text_pages
 from engine_support import StandInEngine, standin_engine
@@ -770,3 +771,70 @@ def test_a_document_of_which_nothing_could_be_read_says_so() -> None:
     assert found["error"]["message"].startswith("Nothing could be read: ")
     assert found["findings"]["failed"] == 1
     assert element["status"] == "failed"
+
+
+# Runs one of the app's modules as it is run, and writes down that it was
+# started, and the first time it imports Pillow's fonts.
+_NOTING_FONTS = """\
+import runpy, sys
+
+notes, module = sys.argv[1], sys.argv[2]
+sys.argv = [module, *sys.argv[3:]]
+
+
+def note(what):
+    with open(notes, "a") as written:
+        written.write(what + " " + module + "\\n")
+
+
+class Noting:
+    def find_spec(self, name, path=None, target=None):
+        if name == "PIL.ImageFont":
+            note("fonts")
+        return None
+
+
+note("started")
+sys.meta_path.insert(0, Noting())
+runpy.run_module(module, run_name="__main__", alter_sys=True)
+"""
+
+
+def test_no_process_of_the_app_loads_pillow_s_fonts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nothing the app does draws text, so none of its processes needs them.
+    wrapper, notes = tmp_path / "noting.py", tmp_path / "notes"
+    wrapper.write_text(_NOTING_FONTS)
+    spawned = processes._spawned  # pyright: ignore[reportPrivateUsage]
+
+    async def noted(command: Sequence[str], cpu_seconds: int) -> Any:
+        python, apart, run_module, module = command
+        assert (apart, run_module) == ("-P", "-m")
+        return await spawned(
+            (python, apart, str(wrapper), str(notes), module), cpu_seconds
+        )
+
+    monkeypatch.setattr(processes, "_spawned", noted)
+    sample = Path(server.__file__).parent / "samples/statement/document.pdf"
+
+    with (
+        standin_engine() as engine,
+        running(_engine(engine), folder=tmp_path / "kept", flags=_IN_TURN) as app,
+    ):
+        for content, name in (
+            (sample.read_bytes(), "statement.pdf"),
+            (PHOTOGRAPH.read_bytes(), "photograph.jpg"),
+        ):
+            id_ = taken(app, content, name)
+            assert read(app, id_)["state"] == "finished"
+            assert app.call(f"/api/documents/{id_}/pages/1/image").status == 200
+            until(app, id_, lambda one: all(c["state"] for c in one["checks"]))
+
+    written = notes.read_text().splitlines()
+    assert {line.split()[1] for line in written if line.startswith("started")} == {
+        "avikala_app.reading",
+        "avikala_app.findings",
+        "avikala_app.pictures",
+    }
+    assert [line for line in written if line.startswith("fonts")] == []

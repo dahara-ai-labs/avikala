@@ -73,7 +73,13 @@ from avikala_app.content import (
     tables_shown,
     uncollected,
 )
-from avikala_app.processes import DocumentProcess, DocumentProcessError, Reason, serve
+from avikala_app.processes import (
+    DocumentProcess,
+    DocumentProcessError,
+    Reason,
+    command_of,
+    serve,
+)
 from avikala_app.shapes import Check as CheckShape
 from avikala_app.shapes import (
     CheckState,
@@ -88,7 +94,7 @@ from avikala_app.shapes import (
 
 _log = logging.getLogger(__name__)
 
-COMMAND = (sys.executable, "-m", "avikala_app.findings")
+COMMAND = command_of("avikala_app.findings")
 
 TIME_LIMIT = 30.0
 """The seconds one check may take, the start of its process and the reading of

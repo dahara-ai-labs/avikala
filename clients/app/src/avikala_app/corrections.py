@@ -58,6 +58,7 @@ from avikala_app.shapes import (
     Element,
     Finding,
     FormulaBlock,
+    HeldBack,
     Listed,
     LookedAt,
     NotSaved,
@@ -857,6 +858,29 @@ def listed_with(listed: Listed, read: AsRead, corrections: Corrections) -> Liste
     left = sum(finding not in in_part for finding in looked)
     answered = Answered(changed=len(entries) - len(looked), left=left)
     return listed.model_copy(update={"corrected": answered})
+
+
+async def held_back(document: Kept, corrections: Corrections) -> HeldBack | None:
+    """What a new reading of the document would start without; ``None`` where
+    that is nothing."""
+    if not corrections.any_of(document.key):
+        return None
+    read = await document.as_read()
+    if read is None:
+        # Of a reading with no result nothing can have been changed; where its
+        # checks cannot be had, what is changed cannot be told.
+        if document.nothing_read():
+            return None
+        return HeldBack(changed=0, left=0, unknown=True)
+    try:
+        entries = corrections.kept(read).corrections
+    except RefusedError:
+        return HeldBack(changed=0, left=0, unknown=True)
+    if not entries:
+        return None
+    listed = listed_with(await document.listed(), read, corrections)
+    assert listed.corrected is not None  # noqa: S101 - there are entries
+    return HeldBack(changed=listed.corrected.changed, left=listed.corrected.left)
 
 
 # --- The calls ---

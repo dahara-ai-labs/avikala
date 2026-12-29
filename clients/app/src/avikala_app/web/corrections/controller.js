@@ -33,6 +33,8 @@ import { session } from "./session.js";
  * @property {import("../table/grid.js").Chosen} [cell]
  */
 
+/** @typedef {import("./held.js").Lost} Lost */
+
 /**
  * What the document view is asked for.
  *
@@ -68,9 +70,12 @@ export function correcting({ send, key, id, host }) {
   // Whether what is kept of the reading shown is being fetched.
   let fetching = true;
   /** @type {(Typing & { element: string, page: number, at: number, was: string,
-   *   read: string }) | null} What is typed, what stood there when it began, and
-   *   what was read there. */
+   *   read: string, where: string }) | null} What is typed, what stood there when
+   *   it began, what was read there, and the place in words. */
   let editing = null;
+  // What of a note was copied last.
+  /** @type {Lost | undefined} */
+  let copied;
   // After a change, while the person is still at its place.
   let done = false;
   let announced = false;
@@ -110,6 +115,21 @@ export function correcting({ send, key, id, host }) {
   const progress = () =>
     saved() ? "kept" : kept?.state.status === "saving" ? "saving" : "unsaved";
 
+  /**
+   * What is typed has one owner at every moment: the open field, the changes, or
+   * the note of what could not be kept. Called before the changes are replaced or
+   * let go of: what is not on the disk, in them or in an open field, goes to the
+   * note. Whether a field was open.
+   */
+  function takeOver() {
+    const gone = pending();
+    if (gone.length) note({ gone });
+    const open = editing !== null;
+    editing = null;
+    done = false;
+    return open;
+  }
+
   /** After a change of what is kept, or of its saving. */
   function changed() {
     // With what is kept of a reading, whenever that is fetched, what earlier
@@ -117,6 +137,9 @@ export function correcting({ send, key, id, host }) {
     const loading = kept?.state.status === "loading";
     if (fetching && !loading) void before.load();
     fetching = loading;
+    // Whatever is fetched takes the place of the changes, and there is no other
+    // place for what is in a field.
+    const closed = loading && takeOver();
     // Where the app did not answer, it is looked for, and what failed tried again.
     if (kept?.state.silent) host.lost();
     // Said when it is true, and once.
@@ -125,6 +148,7 @@ export function correcting({ send, key, id, host }) {
       host.say("The change is kept. It was not checked.");
     }
     host.redraw();
+    if (closed) host.focus("place");
   }
 
   /** @param {Entry[]} next */
@@ -143,8 +167,19 @@ export function correcting({ send, key, id, host }) {
     const found = place();
     if (!spot || !found) return;
     done = false;
+    const { cell, row, caption } = what;
+    const part = row
+      ? `a new row before row ${row.before}`
+      : cell
+        ? cell.added === undefined
+          ? `row ${cell.row}, column ${cell.column}`
+          : `a row you added before row ${cell.row}, column ${cell.column}`
+        : caption
+          ? "a caption"
+          : nameOf(found.element).toLowerCase();
     editing = {
       ...what,
+      where: `Page ${spot.page}, ${part}`,
       element: found.element.id,
       page: spot.page,
       at: spot.at,
@@ -377,9 +412,24 @@ export function correcting({ send, key, id, host }) {
   const answer = (how, clashes) =>
     note({ answered: true, threw: how === "theirs", clashes });
 
-  /** What is typed, changed or taken back here and is not saved, in words. */
+  /**
+   * A change that is not saved, for a note: in words, and the text of it.
+   *
+   * @param {Entry} entry @param {boolean} removed @returns {Lost}
+   */
+  function lost(entry, removed) {
+    const text =
+      removed || "finding" in entry
+        ? ""
+        : "row_added" in entry
+          ? entry.now.join("\t")
+          : entry.now;
+    return { words: clashSaid({ entry, removed }), text };
+  }
+
+  /** What is typed, changed or taken back here and is not saved. */
   function pending() {
-    /** @type {unknown[]} */
+    /** @type {Lost[]} */
     const said = [];
     if (kept?.state.unsaved) {
       // Not saved is what the file may lack, or may hold though it was taken back.
@@ -389,42 +439,50 @@ export function correcting({ send, key, id, host }) {
       );
       for (const entry of kept.entries) {
         const words = JSON.stringify(entry);
-        if (!holds.every((one) => one.has(words)))
-          said.push(clashSaid({ entry, removed: false }));
+        if (!holds.every((one) => one.has(words))) said.push(lost(entry, false));
       }
       const here = new Set(kept.entries.map(about));
       const taken = new Map(may.flat().map((entry) => [about(entry), entry]));
       for (const [what, entry] of taken) {
-        if (!here.has(what)) said.push(clashSaid({ entry, removed: true }));
+        if (!here.has(what)) said.push(lost(entry, true));
       }
       // Sent, and not known to have arrived.
-      if (!said.length) said.push("What you last did may not be saved.");
+      if (!said.length)
+        said.push({ words: "What you last did may not be saved.", text: "" });
     }
     if (editing && editing.values.join("\n") !== editing.was) {
-      const texts = editing.values.filter(Boolean).join(", ");
-      said.push(html`What you were typing: <q dir="auto">${marked(texts)}</q>`);
+      const { where, values, row } = editing;
+      const texts = values.filter(Boolean);
+      said.push({
+        words: texts.length
+          ? html`${where}: you were typing <q dir="auto">${marked(texts.join(", "))}</q>`
+          : `${where}: you had emptied it.`,
+        text: texts.join(row ? "\t" : "\n"),
+      });
     }
     return said;
   }
 
+  /** @param {Lost} one */
+  async function copy(one) {
+    try {
+      await navigator.clipboard.writeText(one.text);
+    } catch {
+      return; // A browser that will not copy: the text is there to be selected.
+    }
+    copied = one;
+    host.redraw();
+  }
+
   /** See that what is loaded is of the reading that is shown. */
   async function look() {
-    if (!(await kept?.check())) return;
-    // A field that was open is of the reading before: what is in it is said.
-    const gone = pending();
-    if (gone.length) note({ gone });
-    editing = null;
-    done = false;
-    host.redraw();
+    if (await kept?.check()) host.redraw();
   }
 
   /** The document is read anew: what was changed is of the reading that goes,
    * and nothing is carried over to the new one. What is not saved is noted. */
   function reset() {
-    const gone = pending();
-    if (gone.length) note({ gone });
-    editing = null;
-    done = false;
+    takeOver();
     kept?.drop();
     kept = undefined;
     take(id)?.drop();
@@ -457,7 +515,14 @@ export function correcting({ send, key, id, host }) {
         gone.length
           ? html`<p dir="auto">The document was read again, so what you had changed and
               had not saved does not go with it.
-              ${gone.map((one) => html`<span class="clash">${one}</span>`)}</p>`
+              ${gone.map(
+                (one) => html`<span class="clash">${one.words}
+                  ${
+                    one.text
+                      ? button(copied === one ? "Copied" : "Copy", () => void copy(one))
+                      : nothing
+                  }</span>`,
+              )}</p>`
           : nothing
       }
       ${button("Close", () => {
@@ -506,7 +571,8 @@ export function correcting({ send, key, id, host }) {
           host.redraw();
         }),
       ]);
-    const lines = () => pending().map((one) => html`<span class="clash">${one}</span>`);
+    const lines = () =>
+      pending().map((one) => html`<span class="clash">${one.words}</span>`);
     if (state.status === "stale")
       return said(
         html`${message} ${lines()}`,

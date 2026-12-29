@@ -12,9 +12,9 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from avikala_app.corrections import Corrections, listed_with
+from avikala_app.corrections import Corrections, held_back, listed_with
 from avikala_app.keep import NotKeptError
-from avikala_app.shapes import Documents, Error, Listed, Shape
+from avikala_app.shapes import Documents, Error, Listed, Shape, Taken
 from avikala_app.sources import PictureError, Source
 from avikala_app.sources.library import (
     MAX_NAME,
@@ -63,7 +63,7 @@ def _length(request: Request) -> int | None:
     return int(value) if value.isascii() and value.isdigit() else None
 
 
-def _changes(library: Library) -> list[Route]:
+def _changes(library: Library, corrections: Corrections) -> list[Route]:
     """The calls that change what is kept."""
 
     async def take(request: Request) -> Response:
@@ -75,7 +75,13 @@ def _changes(library: Library) -> list[Route]:
             return _not_taken(refused.status, refused.error)
         except ClientDisconnect:
             return JSONResponse({"error": "the document did not arrive"}, 400)
-        return JSONResponse({"id": id_}, 201)
+        # Said where the app waits with a new reading until the person says so.
+        found = library.get(id_)
+        held = None
+        if isinstance(found, Kept) and found.state in ("stopped", "failed"):
+            held = await held_back(found, corrections)
+        taken = Taken(id=id_, held=held)
+        return JSONResponse(taken.model_dump(mode="json", exclude_none=True), 201)
 
     def change(
         done: Callable[[Kept], Awaitable[None]], status: int
@@ -205,5 +211,5 @@ def routes(
         Route(one, document),
         Route(one + "/pages/{number}", page),
         Route(one + "/pages/{number}/image", picture),
-        *_changes(library),
+        *_changes(library, corrections),
     ]

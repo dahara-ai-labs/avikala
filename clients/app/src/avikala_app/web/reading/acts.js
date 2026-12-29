@@ -2,6 +2,7 @@
 // again, delete it. Each says why, where it could not be done.
 
 import { act, ask, documentPath } from "../api.js";
+import { notSaved } from "../corrections/held.js";
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
@@ -43,6 +44,26 @@ export const confirmDelete = (name) =>
 
 const UNTIL =
   "what is not saved is listed only until this page is closed or loaded again.";
+
+/**
+ * The question for a document that was given again, which the app did not read
+ * again by itself as something was changed in it.
+ *
+ * @param {string | null} key
+ * @param {typeof fetch} send
+ * @param {string} id
+ * @param {import("../types.js").HeldBack} held
+ */
+export async function askAgain(key, send, id, held) {
+  const asked = beforeReading({
+    changes: held.changed,
+    left: held.left,
+    unsaved: notSaved().some((one) => one.id === id),
+    unknown: held.unknown === true,
+  });
+  if (asked && (await confirmReadAgain(asked)))
+    await act(key, send, "POST", `${documentPath(id)}/read`);
+}
 
 /** What is asked before a document is read again; `undefined` where there is
  * nothing to ask about. @param {Changes} found */

@@ -23,7 +23,6 @@ that it cannot hold up the others again and again.
 import asyncio
 import hashlib
 import io
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,12 +40,13 @@ from avikala_app.processes import (
     Answer,
     DocumentProcess,
     DocumentProcessError,
+    command_of,
     serve,
 )
 from avikala_app.shapes import DocumentPage
 from avikala_app.sources import PictureError, Wanted
 
-COMMAND = (sys.executable, "-m", "avikala_app.pictures")
+COMMAND = command_of("avikala_app.pictures")
 
 # The most one request may take: a page is drawn in well under a second, and the
 # largest document is opened in a few.

@@ -166,7 +166,7 @@ Between the browser and the local server; internal, versioned with the package, 
 | `GET /api/state` | The version, the limits, whether the engine answers and whether it is on this computer |
 | `GET /api/engine` | Where the engine is and whether that is this computer, said without asking it: what a document that is looked at needs |
 | `GET /api/documents` | The documents kept here, with their state, and for one a person has changed or answered, how many places of each (`corrected`) |
-| `POST /api/documents` | Take a document, as the request's body; its name in a header |
+| `POST /api/documents` | Take a document, as the request's body; its name in a header. One that was stopped or failed and has changes is not read again by this: the answer says how many there are, for the page to ask |
 | `GET /api/documents/{id}?since={revision}` | State, pages with their sizes and states, the count of findings by kind, and which pages changed |
 | `GET /api/documents/{id}/pages/{n}` | The page's elements as data (C310), and its findings |
 | `GET /api/documents/{id}/pages/{n}/image?width={px}` | The page's picture |
