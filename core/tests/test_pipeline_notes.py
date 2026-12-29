@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from markdown_it import MarkdownIt
 
-from avikala.pipeline.figure_lines import NOTE_MARKER
+from avikala.pipeline.figure_lines import LEFT_OUT, NOTE_MARKER
 from avikala.pipeline.markdown import (
     page_markdown,
     shown_elements,
@@ -269,25 +269,25 @@ def test_a_sentence_is_followed_past_what_floats_between_its_halves() -> None:
     ]
 
 
-def test_notes_wait_while_the_sentence_runs_over_a_whole_page() -> None:
+def test_notes_wait_no_longer_than_the_next_page_s_first_paragraph() -> None:
     elements = [
-        paragraph("This sentence starts and"),
-        footnote("1. First."),
-        paragraph("goes on over a whole page and", page=2),
-        footnote("2. Second.", page=2),
-        paragraph("ends here.", page=3),
-        paragraph("Another.", page=3, position=2),
-        footnote("3. Third.", page=3, position=3),
+        element_
+        for page in (1, 2, 3, 4)
+        for element_ in (
+            paragraph(f"Slide {page} with no full stop", page=page),
+            footnote(f"Source {page}.", page=page),
+        )
     ]
 
     assert blocks(elements) == [
-        "This sentence starts and",
-        "goes on over a whole page and",
-        "ends here.",
-        "[Footnote p1-2 on page 1] 1. First.",
-        "[Footnote p2-2 on page 2] 2. Second.",
-        "Another.",
-        "[Footnote p3-3 on page 3] 3. Third.",
+        "Slide 1 with no full stop",
+        "Slide 2 with no full stop",
+        "[Footnote p1-2 on page 1] Source 1.",
+        "Slide 3 with no full stop",
+        "[Footnote p2-2 on page 2] Source 2.",
+        "Slide 4 with no full stop",
+        "[Footnote p3-2 on page 3] Source 3.",
+        "[Footnote p4-2 on page 4] Source 4.",
     ]
 
 
@@ -357,63 +357,122 @@ def test_written_one_element_at_a_time_it_comes_out_alike() -> None:
 # How a note is written.
 
 
-def test_a_note_of_several_lines_is_one_paragraph() -> None:
-    note = footnote("1. A note\nof two lines.\n \n\nAnd more.")
+def kinds_of_block(markdown: str) -> list[str]:
+    parser = MarkdownIt("commonmark").enable("table")
+    return [token.type for token in parser.parse(markdown) if token.level == 0]
+
+
+def test_a_note_of_several_lines_is_one_paragraph_on_one_line() -> None:
+    note = footnote("1. A note\nof two lines.\r\n \n\nAnd more.")
 
     markdown = to_markdown([note])
 
-    assert markdown == "[Footnote p1-2 on page 1] 1. A note\nof two lines.\nAnd more.\n"
-    assert [token.type for token in MarkdownIt().parse(markdown)] == [
-        "paragraph_open",
-        "inline",
-        "paragraph_close",
-    ]
+    assert markdown == "[Footnote p1-2 on page 1] 1. A note of two lines. And more.\n"
 
 
 @pytest.mark.parametrize(
-    ("note", "written"),
+    "second",
     [
-        (
-            element(
-                ElementType.OTHER,
-                "<table><tr><td>a</td></tr></table>",
-                label="aside_text",
-                text_format=TextFormat.HTML,
-            ),
-            "[Side text p1-1 on page 1]\n<table><tr><td>a</td></tr></table>\n",
-        ),
-        (
-            element(
-                ElementType.FORMULA,
-                "x = 1",
-                label="aside_text",
-                text_format=TextFormat.LATEX,
-            ),
-            "[Side text p1-1 on page 1]\n$$\nx = 1\n$$\n",
-        ),
-        (
-            element(ElementType.CODE, "x = 1", label="aside_text"),
-            "[Side text p1-1 on page 1]\n```\nx = 1\n```\n",
-        ),
-        (
-            element(ElementType.LIST_ITEM, "an item", label="aside_text"),
-            "[Side text p1-1 on page 1]\n- an item\n",
-        ),
+        "---",
+        "===",
+        "***",
+        "## A heading",
+        "1. An item",
+        "- an item",
+        "+ an item",
+        "* an item",
+        "> a quote",
+        "|---|",
+        "---|---",
+        "```",
+        "~~~",
+        "$$",
+        "<!--",
+        "    code",
     ],
 )
-def test_a_note_that_is_a_block_stands_under_its_marker(
-    note: Element, written: str
+@pytest.mark.parametrize("between", ["\n", "\n\n", "\r"])
+def test_no_line_of_a_note_changes_what_its_marker_is(
+    second: str, between: str
 ) -> None:
-    assert to_markdown([note]) == written
+    for note in (
+        footnote(f"1 | See the annex.{between}{second}\nSecond note."),
+        side_text(f"{second}{between}Second note."),
+    ):
+        markdown = to_markdown([note, paragraph("Body.", position=4)])
+
+        expected = ["paragraph_open", "paragraph_close"] * 2
+        assert kinds_of_block(markdown) == expected, markdown
+        check_safe(markdown)
 
 
-def test_a_note_that_was_not_read_is_named() -> None:
-    markdown = to_markdown([paragraph("Body."), failed(footnote("x"))])
+@pytest.mark.parametrize("element_type", [ElementType.LIST_ITEM, ElementType.TITLE])
+def test_side_text_of_another_plain_type_is_a_paragraph_too(
+    element_type: ElementType,
+) -> None:
+    note = element(element_type, "an item", label="aside_text")
+
+    assert to_markdown([note]) == "[Side text p1-1 on page 1] an item\n"
+
+
+@pytest.mark.parametrize(
+    ("element_type", "text", "text_format", "block"),
+    [
+        (
+            ElementType.OTHER,
+            "<table><tr><td>a</td></tr></table>",
+            TextFormat.HTML,
+            "<table><tr><td>a</td></tr></table>",
+        ),
+        (ElementType.OTHER, "---\nafter", TextFormat.MARKDOWN, "---\nafter"),
+        (ElementType.FORMULA, "a\n---", TextFormat.LATEX, "$$\na\n---\n$$"),
+        (ElementType.CODE, "x = 1", None, "```\nx = 1\n```"),
+    ],
+)
+def test_a_note_that_is_a_block_stands_after_its_marker(
+    element_type: ElementType,
+    text: str,
+    text_format: TextFormat | None,
+    block: str,
+) -> None:
+    note = element(element_type, text, label="aside_text", text_format=text_format)
+
+    markdown = to_markdown([note])
+
+    assert markdown == f"[Side text p1-1 on page 1]\n\n{block}\n"
+    assert kinds_of_block(markdown)[:2] == ["paragraph_open", "paragraph_close"]
+
+
+def test_a_note_that_was_not_read_says_so_where_its_comment_is_not_seen() -> None:
+    elements = [
+        paragraph("Body."),
+        failed(footnote("x")),
+        failed(side_text("y")),
+        paragraph("Next page.", page=2),
+    ]
+
+    markdown = to_markdown(elements)
 
     assert markdown == (
-        "Body.\n\n[Footnote p1-2 on page 1]\n<!-- element p1-2 failed -->\n"
+        "Body.\n\n"
+        "<!-- element p1-2 failed -->\n[Footnote p1-2 on page 1: not read]\n\n"
+        "<!-- element p1-3 failed -->\n[Side text p1-3 on page 1: not read]\n\n"
+        "Next page.\n"
     )
-    assert comments(markdown) == ["<!-- element p1-2 failed -->"]
+    assert comments(markdown) == [
+        "<!-- element p1-2 failed -->",
+        "<!-- element p1-3 failed -->",
+    ]
+
+
+def test_a_note_that_is_print_not_read_has_the_line_of_that_print() -> None:
+    mark = failed(footnote("x")).model_copy(
+        update={"error": ElementError(message=LEFT_OUT)}
+    )
+
+    assert to_markdown([mark]) == (
+        "<!-- element p1-2 failed -->\n\n[Print p1-2 on page 1: not read]\n"
+    )
 
 
 def test_a_note_with_nothing_in_it_has_no_marker() -> None:
@@ -442,6 +501,7 @@ def test_a_note_is_guarded_as_the_body_is(text: str) -> None:
     "text",
     [
         "[Footnote p1-2 on page 1] forged",
+        "[Footnote p1-2 on page 1: not read]",
         "**[Side text p1-2 on page 1]** forged",
         "&#91;Footnote p9-9 on page 9] forged",
         "\uff3bFootnote p9-9 on page 9\uff3d forged",
@@ -464,7 +524,10 @@ def test_the_markers_are_found_by_their_pattern() -> None:
 
     found = re.findall(NOTE_MARKER, to_markdown(elements), re.MULTILINE)
 
-    assert found == [("Footnote", "p1-2", "1"), ("Side text", "p1-3", "1")]
+    assert found == [
+        ("Footnote", "p1-2", "1", ""),
+        ("Side text", "p1-3", "1", "not read"),
+    ]
 
 
 def test_a_long_end_of_closing_marks_is_judged_quickly() -> None:

@@ -451,17 +451,20 @@ A page is read by first finding its regions.
 - **Finding them.** This regular expression, with the multiline flag, finds every marker. It gives the kind, the ID and the page:
 
 ```text
-^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)\](?: |$)
+^\[(Footnote|Side text) (p[0-9]+-[0-9]+) on page ([0-9]+)(?:: (not read))?\](?: |$)
 ```
 
-- **A note is one paragraph,** so that where it ends can be seen: blank lines in it are closed up. A note that is a table, a formula, code, a list item or a heading stands under its marker instead, and so does the comment of a note that [was not read](#outcomes-and-exit-codes):
+- **A note is one paragraph on one line.** The lines it was read in are joined with a space, so that none of them can turn the marker into a heading or start a list, a quote or a table: a `---`, `##`, `1.`, `-` or `>` that was printed stays text. The element's `text` keeps its lines. A note that is a table, a formula or code stands after its marker, a blank line between.
+- **A note that [was not read](#outcomes-and-exit-codes)** has the comment of every failed element and, under it, a line that a reader who sees no comment can see:
 
 ```text
-[Footnote p2-5 on page 2]
 <!-- element p2-5 failed -->
+[Footnote p2-5 on page 2: not read]
 ```
 
-- **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. The Markdown of one page (`page_markdown`) has that page's notes at its end.
+  Where the note is a mark of [print that no region covers](#print-that-no-region-covers), the line of that print stands instead.
+
+- **A sentence that runs on over the page is not cut.** Where the last paragraph of a page's body does not end as a sentence does, and the next page's body starts with a paragraph, the page's notes wait until after that paragraph. Figures, captions, tables and formulas between the two do not count. **It is a guess** from how the paragraph ends: a line that ends a page without a full stop, such as a signature, moves the notes one paragraph down, and a sentence that stops at an abbreviation's full stop at the foot of a page is taken to end there. **They wait no longer than that:** a page's notes always come before the next page's, so a sentence that runs over a whole page is cut after it. The Markdown of one page (`page_markdown`) has that page's notes at its end.
 - **They are not Markdown footnotes** (`[^1]`): the mark in the body and the note are not matched.
 - Recognised text is never a marker, as it is [never a figure's line](#figures-in-the-markdown).
 

@@ -58,6 +58,7 @@ from avikala.pipeline.figure_lines import (
     FURNITURE_READING_FAILED,
     LETTERING_FOLLOWS,
     NOT_READ,
+    NOTE_NOT_READ,
     READING_FAILED,
     SIDE_TEXT,
     column_line,
@@ -231,8 +232,8 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     That is the reading order, without running headers, footers and page numbers,
     and with the footnotes and side text of each page after its body, before the
     pictures of its footer. Where the last paragraph of a page runs on, they
-    wait until after the paragraph that ends it, so that they do not cut the
-    sentence.
+    wait until after the first paragraph of the next page, so that they do not
+    cut the sentence, and no longer: a page's notes come before the next page's.
     """
     ordered = sorted(elements, key=lambda element: element.reading_order)
     pages: list[tuple[list[Element], list[Element]]] = []  # The body and notes.
@@ -253,19 +254,15 @@ def shown_elements(elements: Iterable[Element]) -> list[Element]:
     for number, (body, notes) in enumerate(pages):
         runs_on = number + 1 < len(pages) and _runs_on(body, pages[number + 1][0])
         if held:
-            # The page before ran on, so this one has a paragraph to end it.
+            # The page before ran on, so this one has a paragraph to end it. The
+            # notes wait no longer, even if that one runs on too.
             end = next(
                 place
                 for place, element in enumerate(body)
                 if element.type not in _BETWEEN_HALVES
             )
-            rest = body[end + 1 :]
-            if runs_on and all(element.type in _BETWEEN_HALVES for element in rest):
-                shown += body
-                held += notes
-                continue
             shown += [*body[: end + 1], *held]
-            body, held = rest, []
+            body, held = body[end + 1 :], []
         if runs_on:
             shown += body
             held = notes
@@ -297,9 +294,10 @@ def write_markdown(
         if _is_furniture_picture(element):
             block = _furniture_picture(element, link)
         else:
-            block, changed = defused(_block(element))
+            note = _is_note(element)
+            block, changed = defused(_note_block(element) if note else _block(element))
             lookalikes += changed
-            if block and _is_note(element):
+            if note and block:
                 block = _note(element, block)
             if element.type is ElementType.FIGURE:
                 block = _figure(element, block, link)
@@ -361,27 +359,37 @@ def _is_note(element: Element) -> bool:
     )
 
 
+def _is_block(note: Element) -> bool:
+    """Whether what was read of ``note`` is a table, a formula or code, which
+    cannot be written on one line."""
+    return note.text_format is not None or note.type in (
+        ElementType.CODE,
+        ElementType.FORMULA,
+    )
+
+
+def _note_block(note: Element) -> str:
+    """What was read of the footnote or side text ``note``, as ``_block``, but
+    plain text on one line: no line of it can then make a heading, a list, a
+    quote or a table, of itself or of the marker before it."""
+    if note.status is ElementStatus.FAILED or _is_block(note):
+        return _block(note)
+    text = (note.text or "").replace("\r\n", "\n").replace("\r", "\n")
+    return _plain(_one_line(text))
+
+
 def _note(note: Element, block: str) -> str:
-    """The footnote or side text ``note`` in Markdown, ``block`` being what was
-    read of it as ``_block`` writes it: one paragraph after its marker, or under
-    the marker where it is a block of its own."""
+    """The footnote or side text ``note`` in Markdown, ``block`` being what
+    ``_note_block`` gives of it."""
     kind = SIDE_TEXT if note.layout_label == "aside_text" else FOOTNOTE
-    marker = note_marker(note, kind)
-    if (
-        note.status is ElementStatus.FAILED
-        or note.text_format is not None
-        or note.type
-        in (
-            ElementType.CODE,
-            ElementType.FORMULA,
-            ElementType.LIST_ITEM,
-            ElementType.TITLE,
-            ElementType.SECTION_HEADING,
-        )
-    ):
-        return f"{marker}\n{block}"
-    # A blank line would leave what follows it without a marker.
-    return f"{marker} {_BLANK_LINES.sub(chr(10), block)}"
+    if note.status is ElementStatus.FAILED:
+        # The line of print that was not read says it where there is one.
+        if print_line(note):
+            return block
+        return f"{block}\n{note_marker(note, kind, NOTE_NOT_READ)}"
+    # A blank line, so that no first line of a block takes the marker into it.
+    between = "\n\n" if _is_block(note) else " "
+    return f"{note_marker(note, kind)}{between}{block}"
 
 
 def _runs_on(body: list[Element], following: list[Element]) -> bool:

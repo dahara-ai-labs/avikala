@@ -397,7 +397,8 @@ def test_the_line_of_print_that_was_not_read_is_no_word_of_the_page() -> None:
 def test_the_marker_of_a_note_is_no_word_and_the_note_is_no_list_item() -> None:
     reading = from_markdown(
         "[Footnote p1-2 on page 1] 1. Measured once.\n\n"
-        "[Side text p1-3 on page 1]\n- sideways\n"
+        "[Side text p1-3 on page 1]\n\n- sideways\n\n"
+        "<!-- element p1-4 failed -->\n[Footnote p1-4 on page 1: not read]\n"
     )
 
     assert reading.in_order() == ["1.", "Measured", "once.", "sideways"]

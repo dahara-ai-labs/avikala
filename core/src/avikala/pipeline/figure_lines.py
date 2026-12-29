@@ -68,6 +68,7 @@ _COLUMN_STATE = "may have lost a column"
 FOOTNOTE = "Footnote"
 SIDE_TEXT = "Side text"
 _NOTE_KINDS = f"{FOOTNOTE}|{SIDE_TEXT}"
+NOTE_NOT_READ = "not read"
 
 # What a figure is called by its layout label; any other is a figure.
 _KINDS = {"chart": "Chart", "seal": "Seal"}
@@ -107,9 +108,13 @@ TABLE_LINE = rf"^\[{_TABLE_KIND} (p[0-9]+-[0-9]+) on page ([0-9]+): {_COLUMN_STA
 """What finds the lines that say a table may have lost a column, with
 ``re.MULTILINE``: the table's ID and page."""
 
-NOTE_MARKER = rf"^\[({_NOTE_KINDS}) (p[0-9]+-[0-9]+) on page ([0-9]+)\](?: |$)"
+NOTE_MARKER = (
+    rf"^\[({_NOTE_KINDS}) (p[0-9]+-[0-9]+) on page ([0-9]+)"
+    rf"(?:: ({NOTE_NOT_READ}))?\](?: |$)"
+)
 """What finds the markers of footnotes and side text, with ``re.MULTILINE``: the
-kind, the element's ID and the page. What follows a marker was read of the page."""
+kind, the element's ID, the page and, of one that was not read, what says so.
+What follows a marker was read of the page."""
 
 # How a line or a marker opens, as a reader would see it.
 _OPENING = re.compile(
@@ -173,9 +178,11 @@ def print_line(element: Element) -> str | None:
     return f"[{_PRINT_KIND} {element.id} on page {element.page}: {state}]"
 
 
-def note_marker(note: Element, kind: str) -> str:
-    """The marker of ``note``, ``kind`` being ``FOOTNOTE`` or ``SIDE_TEXT``."""
-    return f"[{kind} {note.id} on page {note.page}]"
+def note_marker(note: Element, kind: str, state: str | None = None) -> str:
+    """The marker of ``note``, ``kind`` being ``FOOTNOTE`` or ``SIDE_TEXT``, and
+    ``state`` what it says of one that was not read."""
+    said = f": {state}" if state else ""
+    return f"[{kind} {note.id} on page {note.page}{said}]"
 
 
 def column_line(table: Element) -> str:
