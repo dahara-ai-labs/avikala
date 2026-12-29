@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from avikala_app.shapes import CorrectionsFile
 from avikala_app.sources.recording import SAMPLES
@@ -733,4 +733,162 @@ def test_on_a_phone_the_buttons_take_two_lines_at_most(
         assert footer["height"] <= 130, footer
         # The tab "Text" leads to the other view from here.
         expect(page.get_by_role("link", name="See it side by side")).to_be_hidden()
+    _clean(tab)
+
+
+def _holding(page: Page, pattern: str) -> list[Route]:
+    """The first that is fetched of ``pattern``, held until it is let through."""
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "GET" and not held:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(pattern, hold)
+    return held
+
+
+def _opened_before_the_corrections(tab: Tab, app: Running) -> list[Route]:
+    """The statement at its first mark, what is kept of it still on its way."""
+    held = _holding(tab.page, "**/corrections")
+    page = _open(tab, app, "statement", "&at=1.1")
+    expect(page.locator(".dock .where")).to_contain_text("page 1")
+    for _ in range(200):
+        if held:
+            return held
+        page.wait_for_timeout(20)
+    raise AssertionError("the corrections were not asked for")
+
+
+def _at_the_first_mark(page: Page) -> None:
+    """Nothing was done: no field, no question, no list, and no other mark."""
+    expect(page.locator(".edit:visible")).to_have_count(0)
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
+
+
+def test_e_pressed_before_the_corrections_are_there_opens_the_field_then(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        held = _opened_before_the_corrections(tab, app)
+        page = tab.page
+        page.keyboard.press("e")
+        # What is typed before there is a field is not taken, and does nothing.
+        page.keyboard.type("118.60 auj?o]")
+        expect(page.locator(".masthead .saving")).to_have_text("Opening the field…")
+        _at_the_first_mark(page)
+        held.pop().continue_()
+        expect(_field(page)).to_be_focused()
+        expect(_field(page)).to_have_value("178.60")
+        expect(page.locator(".masthead .saving")).to_have_text("")
+        page.keyboard.type("118.60")
+        page.keyboard.press("Enter")
+        expect(page.locator(".dock .done")).to_have_text(_KEPT)
+        assert [one["now"] for one in _kept(app)] == ["118.60"]
+    _clean(tab)
+
+
+@pytest.mark.parametrize("instead", ["Escape", "another choice"])
+def test_a_field_that_was_asked_for_is_not_opened_after_all(
+    open_tab: Open, tmp_path: Path, instead: str
+) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        held = _opened_before_the_corrections(tab, app)
+        page = tab.page
+        page.keyboard.press("e")
+        if instead == "Escape":
+            page.keyboard.press("Escape")
+        else:
+            page.locator('.part[data-page="1"][data-at="0"]').click()
+        # Taken back at once: nothing is waited for, and the keys act again.
+        expect(page.locator(".masthead .saving")).to_have_text("")
+        page.keyboard.press("o")
+        expect(page.locator(".found-panel")).to_be_visible()
+        page.keyboard.press("o")
+        held.pop().continue_()
+        # Once they are there, what can be done is offered.
+        expect(page.locator(".dock").get_by_role("button")).not_to_have_count(0)
+        page.wait_for_timeout(200)
+        expect(page.locator(".edit:visible")).to_have_count(0)
+        expect(page.locator(".masthead .saving")).to_have_text("")
+        assert _kept(app) == []
+    _clean(tab)
+
+
+def test_right_as_read_pressed_early_is_done_once_they_are_there(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        held = _opened_before_the_corrections(tab, app)
+        page = tab.page
+        page.keyboard.press("a")
+        page.keyboard.press("j")
+        expect(page.locator(".masthead .saving")).to_have_text("Waiting…")
+        _at_the_first_mark(page)
+        held.pop().continue_()
+        expect(page.locator(".dock .walk .at")).to_have_text("2 of 4")
+        expect(page.locator(".masthead .saving")).to_have_text("Saved")
+        assert [one["looked_at"] for one in _kept(app)] == [True]
+    _clean(tab)
+
+
+@pytest.mark.parametrize(
+    ("key", "said"), [("u", "Nothing to take back."), ("Shift+U", "Nothing to make")]
+)
+def test_undo_and_redo_pressed_early_are_answered(
+    open_tab: Open, tmp_path: Path, key: str, said: str
+) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        held = _opened_before_the_corrections(tab, app)
+        page = tab.page
+        page.keyboard.press(key)
+        expect(page.locator(".masthead .saving")).to_have_text("Waiting…")
+        held.pop().continue_()
+        expect(page.locator(".announcer")).to_contain_text(said)
+    _clean(tab)
+
+
+def test_where_they_cannot_be_had_a_key_is_answered_so(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        held = _opened_before_the_corrections(tab, app)
+        page = tab.page
+        page.keyboard.press("e")
+        held.pop().fulfill(status=500, body="{}")
+        expect(page.locator(".announcer")).to_contain_text("could not be loaded")
+        expect(page.locator(".edit:visible")).to_have_count(0)
+        expect(page.locator(".masthead .saving")).to_have_text("")
+        # And at once, from then on.
+        page.locator(".announcer").evaluate("node => { node.textContent = ''; }")
+        page.keyboard.press("a")
+        expect(page.locator(".announcer")).to_contain_text("could not be loaded")
+    assert all("status of 500" in one for one in tab.errors)
+    assert tab.violations() == []
+
+
+def test_j_pressed_before_a_page_s_marks_are_fetched_goes_to_the_first(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(folder=tmp_path) as app:
+        held = _holding(tab.page, "**/api/documents/statement/pages/1*")
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}&doc=statement")
+        expect(page.locator(".dock h2")).to_have_text("Four places need a look")
+        page.keyboard.press("j")
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        held.pop().continue_()
+        expect(page.locator(".dock .walk .at")).to_have_text("1 of 4")
     _clean(tab)

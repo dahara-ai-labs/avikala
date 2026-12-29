@@ -78,6 +78,10 @@ export function correcting({ send, key, id, host }) {
   // What of a note was copied last.
   /** @type {Lost | undefined} */
   let copied;
+  // An act that a key asked for while what is kept was still on its way, with
+  // what was chosen then: done once it is here, where that is still chosen.
+  /** @type {{ run: () => void, on: string, field: boolean } | null} */
+  let wished = null;
   // After a change, while the person is still at its place.
   let done = false;
   let announced = false;
@@ -95,6 +99,47 @@ export function correcting({ send, key, id, host }) {
   const ready = () =>
     kept !== undefined &&
     !["loading", "unread", "none", "stale", "deleted"].includes(kept.state.status);
+
+  const chosenNow = () => JSON.stringify([host.chosen(), host.current()?.id]);
+
+  /** What a key asked for and still waits for; another choice takes it back. */
+  function asked() {
+    if (wished && chosenNow() !== wished.on) wished = null;
+    return wished;
+  }
+
+  /** Why nothing can be changed. */
+  function refused() {
+    if (kept?.state.status === "unread")
+      return "What you changed before could not be loaded, so nothing can be changed here yet.";
+    return kept
+      ? "Nothing can be changed here."
+      : "Nothing can be changed while the document is read.";
+  }
+
+  /**
+   * Do it now, or once what is kept is here; where it cannot be done, that is said.
+   *
+   * @param {() => void} run @param {boolean} [field] Whether it opens a field.
+   */
+  function once(run, field = false) {
+    if (ready()) return run();
+    if (kept?.state.status !== "loading") return host.say(refused());
+    wished = { run, on: chosenNow(), field };
+    host.redraw();
+  }
+
+  /** What is kept is here, or will not be: what was asked for meanwhile. */
+  function grant() {
+    if (!wished || kept?.state.status === "loading") return;
+    const wish = asked();
+    wished = null;
+    host.redraw();
+    if (!wish) return;
+    if (!ready()) return host.say(refused());
+    wish.run();
+    if (wish.field && !editing) host.say("There is nothing here to change.");
+  }
 
   /** The place that is chosen, with its element. */
   function place() {
@@ -313,6 +358,11 @@ export function correcting({ send, key, id, host }) {
   }
 
   function leave() {
+    // What was asked for and not yet done is taken back.
+    if (wished) {
+      wished = null;
+      host.redraw();
+    }
     if (!editing) return;
     editing = null;
     host.redraw();
@@ -322,7 +372,8 @@ export function correcting({ send, key, id, host }) {
   function right() {
     const finding = host.current();
     // While something is typed, it is that which is answered: Enter or Escape.
-    if (editing || !ready() || !finding || !offered().right) return;
+    if (editing || !ready() || !finding) return;
+    if (!offered().right) return host.say("There is nothing to answer here.");
     done = false;
     /** @type {import("./model.js").TableAt} */
     const tableAt = (element, block) => {
@@ -340,7 +391,10 @@ export function correcting({ send, key, id, host }) {
   /** @param {"undo" | "redo"} which */
   function back(which) {
     if (editing || !ready() || !kept) return;
-    if (!(which === "undo" ? kept.canUndo : kept.canRedo)) return;
+    if (!(which === "undo" ? kept.canUndo : kept.canRedo))
+      return host.say(
+        which === "undo" ? "Nothing to take back." : "Nothing to make again.",
+      );
     done = false;
     void (which === "undo" ? kept.undo() : kept.redo());
     host.redraw();
@@ -395,7 +449,10 @@ export function correcting({ send, key, id, host }) {
   /** The word that changes are saved, as a person looks for it. */
   function saving() {
     const status = kept?.state.status;
-    const words = status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "";
+    const wish = asked();
+    const waiting = wish?.field ? "Opening the field…" : wish ? "Waiting…" : "";
+    const words =
+      waiting || (status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "");
     return html`<p class="saving quiet" role="status">${words}</p>`;
   }
 
@@ -514,7 +571,9 @@ export function correcting({ send, key, id, host }) {
 
   /** See that what is loaded is of the reading that is shown. */
   async function look() {
-    if (await kept?.check()) host.redraw();
+    if (!(await kept?.check())) return;
+    host.redraw();
+    grant();
   }
 
   /** The document is read anew: what was changed is of the reading that goes,
@@ -522,6 +581,7 @@ export function correcting({ send, key, id, host }) {
   function reset() {
     again.forget();
     takeOver();
+    wished = null;
     kept?.drop();
     kept = undefined;
     take(id)?.drop();
@@ -634,7 +694,7 @@ export function correcting({ send, key, id, host }) {
       if (!unsaved) {
         fetching = true;
         kept = session({ send, key, id, changed });
-        void kept.load();
+        void kept.load().then(grant);
         return;
       }
       fetching = false;
@@ -670,6 +730,7 @@ export function correcting({ send, key, id, host }) {
     },
     /** The document is deleted: nothing of it is held any more. */
     forget() {
+      wished = null;
       editing = null;
       done = false;
       kept?.drop();
@@ -679,6 +740,7 @@ export function correcting({ send, key, id, host }) {
     },
     /** Leave the document: what is typed is kept, and what is not saved is held. */
     close() {
+      wished = null;
       commit(true);
       if (kept) hold(id, host.name(), key, kept);
     },
@@ -749,18 +811,21 @@ export function correcting({ send, key, id, host }) {
       host.redraw();
       host.say("This place cannot be changed here.");
     },
-    change,
-    addRow: () => addBefore(),
+    change: () => once(change, true),
+    addRow: () => once(addBefore, true),
     /** What "E" does: back to what is being typed, else the missing row where one
      * is, else a change. */
     edit() {
       if (editing) host.focus("field");
-      else if (ready() && offered().row?.missing) addBefore();
-      else change();
+      else once(() => (offered().row?.missing ? addBefore() : change()), true);
     },
-    right,
-    undo: () => back("undo"),
-    redo: () => back("redo"),
+    /** Whether an act that was asked for waits for what is kept. */
+    waiting: () => asked() !== null,
+    right: () => {
+      if (host.current()) once(right);
+    },
+    undo: () => once(() => back("undo")),
+    redo: () => once(() => back("redo")),
     forDesk,
     saving,
     trouble,
