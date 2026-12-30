@@ -202,7 +202,8 @@ export function saver({ send, key, id, changed, aside }) {
     if (!refused.length) return false;
     let entries = aside(refused, state.base);
     // By what it says: nothing that is sent again may be what was refused.
-    const still = ({ entry }) => entries.some((one) => alike([one], [entry]));
+    const still = (/** @type {Refused} */ { entry }) =>
+      entries.some((one) => alike([one], [entry]));
     if (refused.some(still)) return false;
     if (alike(entries, state.base)) entries = state.base;
     now({ entries });
