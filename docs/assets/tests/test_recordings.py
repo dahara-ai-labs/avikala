@@ -89,18 +89,49 @@ def test_the_story_the_recordings_tell_holds_with_a_stand_in(
     assert f"{PRINTED_TOTAL:,.2f}" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("scene", terminal.SCENES)
-def test_a_tape_is_written_in_full_and_ends_with_its_still(scene: str) -> None:
-    tape = terminal.tape(scene, dry=None)
+# Each scene, in each theme it is recorded in.
+TAKES = [(scene, shade) for scene in terminal.SCENES for shade in terminal.takes(scene)]
+
+
+@pytest.mark.parametrize(("scene", "shade"), TAKES)
+def test_a_tape_is_written_in_full_and_ends_with_its_still(
+    scene: str, shade: str | None
+) -> None:
+    tape = terminal.tape(scene, dry=None, shade=shade)
     product = recording.product()
 
     assert not re.search(r"@[a-z_]+@", tape)
-    assert f"\nOutput {scene}.gif\n" in tape
+    name, still = terminal.names(scene, shade)
+    assert f"\nOutput {name}\n" in tape
     lines = [line for line in tape.splitlines() if not line.startswith("#")]
-    assert lines[-2:] == [f"Screenshot {scene}-still.png", "Sleep 1s"]
+    assert lines[-2:] == [f"Screenshot {still}", "Sleep 1s"]
     command = product["mcp_command" if scene == "mcp" else "command"]
     assert f"{command} " in tape
     assert "npx" not in tape
+
+
+def test_the_langchain_loader_is_recorded_light_and_dark() -> None:
+    light = terminal.tape("langchain", dry=None, shade="light")
+    dark = terminal.tape("langchain", dry=None, shade="dark")
+
+    assert 'Set Theme "Github"' in light
+    assert 'Set Theme "GitHub Dark"' in dark
+    assert terminal.names("langchain", "light") == (
+        "langchain-light.gif",
+        "langchain-still-light.png",
+    )
+    # The program is shown first, and then run.
+    assert dark.index('Type "cat read.py"') < dark.index('Type "python read.py"')
+
+
+def test_the_readme_shows_the_program_that_the_recording_runs() -> None:
+    readme = (recording.ROOT / "README.md").read_text(encoding="utf-8")
+    shown = re.findall(r"```python\n(.*?)```", readme, flags=re.S)
+    program = (recording.RECORDINGS / "read.py").read_text(encoding="utf-8")
+
+    assert program in shown
+    # Short enough to be read where it stands.
+    assert len(program.splitlines()) <= 10
 
 
 @pytest.mark.parametrize("scene", terminal.SCENES)
@@ -115,7 +146,7 @@ def test_the_tapes_take_the_products_names_from_the_table(
     }
     monkeypatch.setattr(recording, "product", lambda: names)
 
-    tape = terminal.tape(scene, dry=None)
+    tape = terminal.tape(scene, dry=None, shade=terminal.takes(scene)[0])
 
     assert real["command"] not in tape
     assert real["env_prefix"] not in tape
