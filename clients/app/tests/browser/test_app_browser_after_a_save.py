@@ -153,10 +153,16 @@ def test_after_undo_redo_and_an_answer_the_arrows_go_on(
     _cell(page, 3, 2).click()
     _type_anew(page, "3.50")
     if key == "a":
-        # The one mark, answered from where the change left the window.
+        # The one mark, answered from where the change left the window: the keys
+        # without a pause, and the answer is of the mark that Enter leads to.
         page.keyboard.press("Enter")
         page.keyboard.press("a")
-        expect(page.locator(".app")).to_contain_text("Every mark is dealt with")
+        expect(page.locator(".announcer")).to_contain_text("Left as it was read.")
+        expect(page.locator(".saving")).to_have_text("Saved")
+        (answer,) = [
+            one["finding"] for one in kept(app)["corrections"] if "finding" in one
+        ]
+        assert answer.startswith("reading-")
         page.keyboard.press("ArrowUp")
         expect(page.locator(".texts :focus")).to_be_attached()
         return
