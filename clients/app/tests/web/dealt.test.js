@@ -9,6 +9,7 @@ import {
   changesOf,
   dealt,
   openCounts,
+  someChecked,
 } from "../../src/avikala_app/web/corrections/dealt.js";
 import {
   announcement,
@@ -358,6 +359,10 @@ test("a change is checked where its table was looked at again, and only there", 
   assert.equal(allChecked([cell, row], table), true);
   assert.equal(allChecked([cell, caption], table), false);
   assert.equal(allChecked([cell, text], table), false);
+  assert.equal(someChecked([cell, text], table), true);
+  assert.equal(someChecked([row, caption], table), true);
+  assert.equal(someChecked([caption, text], table), false);
+  assert.equal(someChecked([cell], undefined), false);
   assert.equal(allChecked([cell], undefined), false);
   assert.deepEqual([...changesOf([cell, row], "t", table).checked], [1]);
   assert.deepEqual([...changesOf([cell], "t", undefined).checked], []);

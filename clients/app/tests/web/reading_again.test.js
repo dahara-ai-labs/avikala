@@ -45,6 +45,43 @@ test("what cannot be counted is said not to be", () => {
   assert.match(beforeReading(found({ unknown: true })), /is not counted here/);
 });
 
+const REPLACES = "The new reading takes this one’s place.";
+const PART_WAY = "If it stops part way, only what it had read by then is there.";
+const SAME = "Unless it reads exactly as this one does, it starts without";
+
+test("a whole reading is not given up without a question", () => {
+  assert.equal(beforeReading(found({}), "whole"), `${REPLACES} ${PART_WAY}`);
+});
+
+test("of one with parts that were not read, it is asked where something is lost", () => {
+  assert.equal(beforeReading(found({}), "in_part"), undefined);
+  assert.equal(
+    beforeReading(found({ changes: 1 }), "in_part"),
+    beforeReading(found({ changes: 1 }), "whole"),
+  );
+});
+
+test("of a finished reading, changes are kept only by one that reads the same", () => {
+  const said = (more) => beforeReading(found(more), "whole");
+  const listed = (many) =>
+    `which ${many ? "are" : "is"} then listed for you beside it. ${PART_WAY}`;
+  assert.equal(
+    said({ changes: 1 }),
+    `${REPLACES} ${SAME} your 1 change, ${listed(false)}`,
+  );
+  assert.equal(
+    said({ changes: 2, left: 1 }),
+    `${REPLACES} ${SAME} your 2 changes and 1 mark you left as read, ${listed(true)}`,
+  );
+  assert.equal(
+    said({ left: 3 }),
+    `${REPLACES} ${SAME} the 3 marks you left as read, ${listed(true)}`,
+  );
+  assert.match(said({ changes: 1, unsaved: true }), /Not all of this is saved/);
+  assert.match(said({ unsaved: true }), /have not saved.*part way/s);
+  assert.match(said({ unknown: true }), /is not counted here.*part way/s);
+});
+
 test("the list calls no document clean while earlier changes are not shown", () => {
   const listed = {
     state: "finished",

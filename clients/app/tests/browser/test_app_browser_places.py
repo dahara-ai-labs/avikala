@@ -16,6 +16,7 @@ from playwright.sync_api import Locator, Page, Response, expect
 from browser.conftest import Open, Tab
 from browser.viewer_support import to_next_mark, typefaces_in
 from marks_support import finding, paragraph, recording
+from opened_support import element, plain_pages, result_of
 from webapp_support import TOKEN, Running, running
 
 _SINCE = "Not checked since you changed it."
@@ -1120,3 +1121,48 @@ def test_a_row_is_added_above_a_cell_that_begins_above_what_is_shown(
         assert _kept(app, "written")[0]["row_added"]["before"] == first
         expect(page.locator(".stage tr.added")).to_contain_text("added")
     _clean(tab)
+
+
+_WRONG = "| Item | Amount |\n|---|---|\n| a | 10.00 |\n| b | 20.00 |\n| Total | 35.00 |"
+
+
+def test_after_a_change_what_did_not_run_again_is_named(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    # Two tables with a wrong total each, of a result in which a check that the
+    # app does not run again on a change had looked.
+    table = {"type": "table", "text": _WRONG, "text_format": "markdown"}
+    pages = plain_pages(1)
+    result = json.loads(result_of(pages, [element(1, **table), element(2, **table)]))
+    result |= {
+        "schema_version": "1.1.0",
+        "checks": [{"id": "lost_column", "state": "done"}],
+    }
+    (tmp_path / "two.pdf").write_bytes(pages)
+    (tmp_path / "two.json").write_text(json.dumps(result))
+    said = "The check for a lost column did not run again on what you changed."
+    tab = open_tab()
+    opened = (tmp_path / "two.pdf", tmp_path / "two.json")
+    with running(opened=opened, folder=tmp_path / "kept") as app:
+        page = _open(tab, app, "opened")
+        to_next_mark(page)
+        page.keyboard.press("e")
+        field = page.locator(".edit:visible")
+        expect(field).to_have_value("35.00")
+        field.fill("30.00")
+        page.keyboard.press("Enter")
+        expect(page.locator(".dock .done")).to_contain_text("checked again")
+
+        # Beside the other mark, which is still there.
+        to_next_mark(page)
+        dock = page.locator(".dock")
+        expect(dock).to_contain_text(said)
+        expect(dock).not_to_contain_text("Not everything was checked")
+        page.locator(".masthead .status").click()
+        panel = page.locator(".found-panel")
+        expect(panel.locator(".unchecked li")).to_have_text([said])
+        panel.get_by_role("button", name="Close").click()
+        expect(page.locator("body")).not_to_contain_text("what you changed was not")
+        expect(page.locator("body")).not_to_contain_text("checked: what you changed")
+    assert tab.errors == []
+    assert tab.violations() == []

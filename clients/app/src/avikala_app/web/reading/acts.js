@@ -70,9 +70,28 @@ export async function askAgain(key, send, id, held, unsaved) {
   return whyNot(await act(key, send, "POST", `${documentPath(id)}/read`));
 }
 
-/** What is asked before a document is read again; `undefined` where there is
- * nothing to ask about. @param {Changes} found */
-export function beforeReading({ changes, left, unsaved, unknown }) {
+const REPLACES = "The new reading takes this one’s place.";
+const PART_WAY = "If it stops part way, only what it had read by then is there.";
+
+/**
+ * What is asked before a document is read again; `undefined` where there is
+ * nothing to ask about. A whole reading is not given up without a question.
+ *
+ * @param {Changes} found
+ * @param {"whole" | "in_part"} [finished] How the reading that goes ended:
+ *   nothing for one that did not come to its end.
+ */
+export function beforeReading(found, finished) {
+  const without = startsWithout(found, finished !== undefined);
+  if (!finished || (finished === "in_part" && !without)) return without;
+  return [REPLACES, without, PART_WAY].filter(Boolean).join(" ");
+}
+
+/** What a new reading would start without. A second reading that gives the same
+ * result to the letter is that result, with its corrections; after a finished one
+ * that may be so.
+ * @param {Changes} found @param {boolean} finished */
+function startsWithout({ changes, left, unsaved, unknown }, finished) {
   if (unknown)
     return "What you changed before could not be loaded, so it is not counted here. A new reading starts without it.";
   const all = changes + left;
@@ -88,10 +107,9 @@ export function beforeReading({ changes, left, unsaved, unknown }) {
     .filter(Boolean)
     .join(" and ");
   return [
-    `A new reading starts without ${what}.`,
-    all === 1
-      ? "It is listed for you afterwards."
-      : "They are listed for you afterwards.",
+    finished
+      ? `Unless it reads exactly as this one does, it starts without ${what}, which ${all === 1 ? "is" : "are"} then listed for you beside it.`
+      : `A new reading starts without ${what}. ${all === 1 ? "It is" : "They are"} listed for you afterwards.`,
     unsaved ? `Not all of this is saved: ${UNTIL}` : "",
   ]
     .filter(Boolean)
@@ -154,14 +172,16 @@ export function documentActs(options) {
       stop: () => {
         change("POST", `${documentPath(id)}/stop`);
       },
-      read: async () => {
+      read: async (finished) => {
         // What was changed stays with the reading that goes: it is asked about.
-        const asked = beforeReading(await options.settled());
+        const found = await options.settled();
+        const ended = finished?.findings.failed ? "in_part" : "whole";
+        const asked = beforeReading(found, finished && ended);
         if (asked && !(await confirmReadAgain(asked))) return;
-        const found = await act(key, send, "POST", `${documentPath(id)}/read`);
-        said.notice = whyNot(found);
+        const answer = await act(key, send, "POST", `${documentPath(id)}/read`);
+        said.notice = whyNot(answer);
         draw();
-        if (found.kind !== "ok") return;
+        if (answer.kind !== "ok") return;
         options.anew();
         changed();
       },
