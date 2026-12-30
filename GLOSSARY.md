@@ -40,6 +40,10 @@ _Avoid_: crop, block, box, zone
 One unit of parsed output: a typed piece of content with its page, bounding box and position in reading order.
 _Avoid_: chunk, segment, result item
 
+**Piece**:
+What the LangChain loader gives: a document, a page or an element, with its text and metadata. LangChain calls it a `Document`; here a document is the file that is read.
+_Avoid_: document (for a piece), chunk
+
 **Finding**:
 What a check says about one place in a result, or about the whole document, that a person should look at: which check, where, and why. In a result it says that something is doubtful, does not add up or could not be judged, never that the rest is correct. The app shows the parts that failed as findings too.
 _Avoid_: error, warning, issue, flag, alert
@@ -189,7 +193,7 @@ A place the whole system is deployed. There are two: the Kubernetes target and t
 _Avoid_: environment, platform, adapter, deployment
 
 **Local mode**:
-The MCP tool's way of reading a document on the developer's machine, with the local engine and no target.
+The way of reading a document on the developer's machine, with the local engine and no target, that the MCP tool and the LangChain loader have.
 _Avoid_: offline mode, standalone mode
 
 **Contract**:

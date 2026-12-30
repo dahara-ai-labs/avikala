@@ -7,6 +7,7 @@
 !uv.lock
 !benchmarks/pyproject.toml
 !clients/app/pyproject.toml
+!clients/langchain/pyproject.toml
 !clients/mcp/pyproject.toml
 !contract-suite/pyproject.toml
 !core/pyproject.toml

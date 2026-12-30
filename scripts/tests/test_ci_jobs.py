@@ -20,6 +20,7 @@ import pytest
 import yaml
 
 import ci_jobs
+import packages
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci_jobs.py"
@@ -343,6 +344,14 @@ def test_a_path_that_cannot_affect_the_packages_job(path: str) -> None:
     assert ci_jobs.affecting([path], "packages") == []
 
 
+@pytest.mark.parametrize("folder", packages.PUBLISHED.values())
+@pytest.mark.parametrize("name", ["pyproject.toml", "README.md", "LICENSE", "NOTICE"])
+def test_what_a_published_package_says_of_itself_runs_the_packages_job(
+    folder: str, name: str
+) -> None:
+    assert f"{folder}/{name}" in ci_jobs.PACKAGES_DEPENDENCIES
+
+
 def test_the_publishing_workflow_alone_runs_the_packages_job_alone() -> None:
     path = ".github/workflows/publish.yml"
 
@@ -509,6 +518,41 @@ def test_what_the_mcp_tool_and_its_tests_import_is_a_dependency() -> None:
     assert pipeline
     expected = sorted(found - pipeline)
     assert ci_jobs.affecting(sorted(found - pipeline), "mcp") == expected
+
+
+def test_the_mcp_jobs_run_the_loader_s_engine_tests_on_macos() -> None:
+    for job in ("mcp", "mcp-macos"):
+        (step,) = (
+            step
+            for step in _jobs()[job]["steps"]
+            if step.get("run") == "just test-langchain-engine"
+        )
+        assert step["if"] == "runner.os == 'macOS'"
+    tests = "clients/langchain/tests"
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+    assert f"pytest {tests}/test_langchain_engine.py --no-cov" in justfile
+    found = _imported_in_turn(
+        [
+            *ROOT.glob("clients/langchain/src/**/*.py"),
+            ROOT / tests / "test_langchain_engine.py",
+            ROOT / tests / "conftest.py",
+        ]
+    )
+    assert {
+        "clients/langchain/src/langchain_avikala/_host.py",
+        f"{tests}/langchain_support.py",
+        "core/tests/local_engine_support.py",
+        "core/src/avikala/local/engine.py",
+    } <= found
+    # As for the tool, the rest of the pipeline is left to the job on Linux.
+    pipeline = {
+        path
+        for path in found
+        if path.startswith("core/src/") and "/avikala/local/" not in path
+    }
+    assert ci_jobs.affecting(sorted(found - pipeline), "mcp") == sorted(
+        found - pipeline
+    )
 
 
 def test_what_the_app_and_its_tests_import_is_a_dependency() -> None:

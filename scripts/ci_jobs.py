@@ -49,6 +49,7 @@ KIND_DEPENDENCIES = (
     "uv.lock",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
+    "clients/langchain/pyproject.toml",
     "targets/modal/pyproject.toml",
     # The MCP tool, its manifest among it, which milestone 12's exit evidence
     # starts against the cluster: as a process, which no test need import.
@@ -132,6 +133,8 @@ EVERY_JOB = (
     "core/tests/xlsx_reader.py",
     "benchmarks/tests/hub_support.py",
     "clients/mcp/tests/mcp_calls.py",
+    "clients/mcp/tests/mcp_perimeter.py",
+    "clients/mcp/tests/mcp_targets.py",
 )
 
 # What the jobs on kind cannot depend on. A path in neither list runs them.
@@ -141,6 +144,7 @@ KIND_UNRELATED = (
     # Packages that are in no image and that no test on kind imports.
     "benchmarks/",
     "clients/app/",
+    "clients/langchain/",
     "targets/",
 )
 
@@ -165,6 +169,9 @@ MCP_DEPENDENCIES = (
     "targets/modal/pyproject.toml",
     # The tool, its tests and their coverage settings.
     "clients/mcp/",
+    # The LangChain loader, whose tests of how the local engine ends the job
+    # runs on macOS.
+    "clients/langchain/",
     # What its local mode starts and supervises an engine with, which each system
     # does its own way. The rest of the pipeline is left to the tool's job on
     # Linux and Windows, which runs on every change, so that a change to it
@@ -213,6 +220,7 @@ INSTALL_DEPENDENCIES = (
     "pyproject.toml",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
+    "clients/langchain/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "contract-suite/pyproject.toml",
     "services/worker/pyproject.toml",
@@ -254,6 +262,7 @@ APP_DEPENDENCIES = (
     "pyproject.toml",
     "uv.lock",
     "benchmarks/pyproject.toml",
+    "clients/langchain/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "contract-suite/pyproject.toml",
     "services/worker/pyproject.toml",
@@ -275,6 +284,7 @@ APP_UNRELATED = (
     # Packages that the app does not import, and the scripts, which its recipes
     # do not run.
     "benchmarks/",
+    "clients/langchain/",
     "clients/mcp/",
     "contract-suite/",
     "services/",
@@ -300,6 +310,7 @@ API_DEPENDENCIES = (
     "pyproject.toml",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
+    "clients/langchain/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "targets/modal/pyproject.toml",
     # The API and its toolchain, the worker, its pipeline, the suite and the
@@ -337,6 +348,7 @@ LIMITS_DEPENDENCIES = (
     "pyproject.toml",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
+    "clients/langchain/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "targets/modal/pyproject.toml",
     # The worker and its tests, its pipeline, and the documents of the suite
@@ -390,6 +402,9 @@ PACKAGES_DEPENDENCIES = (
     "clients/app/LICENSE",
     "clients/app/NOTICE",
     "clients/app/README.md",
+    "clients/langchain/LICENSE",
+    "clients/langchain/NOTICE",
+    "clients/langchain/README.md",
     "clients/mcp/LICENSE",
     "clients/mcp/NOTICE",
     "clients/mcp/README.md",
@@ -397,6 +412,7 @@ PACKAGES_DEPENDENCIES = (
     "pyproject.toml",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
+    "clients/langchain/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "contract-suite/pyproject.toml",
     "core/pyproject.toml",

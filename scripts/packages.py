@@ -1,4 +1,4 @@
-"""The three packages that are published: build them, check what they hold, and
+"""The four packages that are published: build them, check what they hold, and
 install and run them outside the workspace.
 
     python3 scripts/packages.py build DIR     each wheel and sdist, then `check`
@@ -13,16 +13,18 @@ install and run them outside the workspace.
 It uploads nothing. `.github/workflows/publish.yml` publishes what `build` made
 and `install` ran; CI runs both on a change to the packaging.
 
-``install`` takes everything but the three wheels from the package index, needs
+``install`` takes everything but the four wheels from the package index, needs
 uv, and reads a page with the layout model's weights, from
 ``AVIKALA_MODELS_DIR`` or ``~/.cache/avikala/models``, downloading them, about
-130 MB, if they are not there (``scripts/install_smoke.py``). It runs on Linux
-and macOS.
+130 MB, if they are not there (``scripts/install_smoke.py``). The LangChain
+loader reads through the in-memory implementation of the contract, which it runs
+from the workspace (``uv run``). It runs on Linux and macOS.
 
 Only the standard library is used, so that no environment is needed to run it.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -30,15 +32,17 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from email.parser import BytesParser
 from pathlib import Path
 from typing import IO, Any
@@ -51,6 +55,7 @@ PUBLISHED = {
     "avikala": "core",
     "avikala-app": "clients/app",
     "avikala-mcp": "clients/mcp",
+    "langchain-avikala": "clients/langchain",
 }
 
 # The repository's own, copied into each package's folder: a build takes no file
@@ -185,6 +190,7 @@ DATA = {
         }
     ),
     "avikala-mcp": frozenset({"py.typed"}),
+    "langchain-avikala": frozenset({"py.typed"}),
 }
 
 # A home folder in a file says whose machine it was made on. `/Users/Shared` is
@@ -641,6 +647,91 @@ def _check_excel(programs: Path, env: Mapping[str, str], work: Path) -> None:
     _require(bool(sheets), "avikala tables writes an Excel file")
 
 
+# The loader as somebody has it who sends to a server, and whose result has a
+# part that failed: each mode gives its pieces and says what was not read. The
+# modules that read on this computer are imported too.
+_LOAD = """
+import sys
+import langchain_avikala._engine
+from langchain_avikala import AvikalaLoader
+
+address, document = sys.argv[1:]
+for mode in ("document", "page", "element"):
+    loader = AvikalaLoader(document, mode=mode, server=address, auth="none")
+    pieces = loader.load()
+    assert pieces and all(p.page_content and p.id for p in pieces), mode
+    assert {p.metadata["mode"] for p in pieces} == {mode}
+    assert "partial" in {p.metadata["status"] for p in pieces}, mode
+    assert any("not read" in p.metadata.get("remarks", "") for p in pieces), mode
+    print(f"a {mode} load gives {len(pieces)}")
+"""
+
+
+@contextlib.contextmanager
+def _in_memory(env: Mapping[str, str]) -> Generator[str]:
+    """The address of the in-memory implementation of the contract, run from the
+    workspace, every job of which ends partial."""
+    python = _run(
+        [
+            "uv",
+            "run",
+            "--locked",
+            "--no-dev",
+            "--package",
+            "avikala-contract",
+            "python",
+            "-c",
+            "import sys; print(sys.executable)",
+        ],
+        env,
+        ROOT,
+    ).strip()
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    server = subprocess.Popen(  # noqa: S603 - the workspace's Python
+        [
+            python,
+            "-m",
+            "avikala_contract.memory",
+            "--port",
+            str(port),
+            "--outcome",
+            "partial",
+        ],
+        cwd=ROOT,
+        env=dict(env),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            if server.poll() is not None or time.monotonic() > deadline:
+                raise SystemExit(
+                    "packages: failed: the in-memory implementation did not start"
+                )
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.kill()
+        server.wait()
+
+
+def _check_loader(programs: Path, env: Mapping[str, str], cwd: Path) -> None:
+    document = ROOT / "contracts/examples/documents/two-page-text.pdf"
+    with _in_memory(env) as address:
+        said = _run([programs / "python", "-c", _LOAD, address, document], env, cwd)
+    _require(
+        said.count(" load gives ") == 3,
+        "the LangChain loader loads a document in each mode through a server",
+    )
+
+
 def _extras(wheel: Path) -> list[str]:
     files = _wheel(wheel)
     (path,) = [name for name in files if name.endswith(".dist-info/METADATA")]
@@ -692,6 +783,16 @@ def install(dist: Path) -> None:
             )
             _run([programs / "python", "-c", "import avikala.pipeline.cli"], env, empty)
             _check_mcp(programs, env, empty)
+
+        # The LangChain loader, which brings the pipeline.
+        programs = _environment(
+            work,
+            "langchain",
+            [str(wheels["langchain-avikala"]), str(wheels["avikala"])],
+            {"langchain-avikala", "avikala"},
+            env,
+        )
+        _check_loader(programs, env, empty)
     _say("the wheels install and run")
 
 
