@@ -173,7 +173,7 @@
     }
 
     &[data-kind="corrected"] {
-      --wash: calc(13% + var(--dark) * 17%);
+      --wash: calc(11% + var(--dark) * 19%);
     }
 
     /* What was blacked out: the one dark card, in either theme. */
@@ -285,6 +285,10 @@
   }
 
   /* --- Lists and dialogs --- */
+
+  dialog {
+    --press-text: light-dark(#0066cc, #7dbdff);
+  }
 
   .found-panel {
     background: var(--raised);
