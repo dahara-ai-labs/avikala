@@ -2,7 +2,7 @@
 // again, delete it. Each says why, where it could not be done.
 
 import { act, ask, documentPath } from "../api.js";
-import { notSaved } from "../corrections/held.js";
+import { answered, notSaved, ordering, unanswered } from "../corrections/held.js";
 import { confirm } from "./confirm.js";
 
 /** @typedef {import("../types.js").Listed} Listed */
@@ -53,16 +53,21 @@ const UNTIL =
  * @param {typeof fetch} send
  * @param {string} id
  * @param {import("../types.js").HeldBack} held
+ * @param {boolean} unsaved Whether a change of it was not saved as it was given.
+ * @returns {Promise<string | undefined>} Why it was not read, where it was to be.
  */
-export async function askAgain(key, send, id, held) {
+export async function askAgain(key, send, id, held, unsaved) {
+  // One that has been saved since, of which the app did not count it, is still
+  // one that the new reading would start without.
+  const uncounted = unsaved && held.changed + held.left === 0;
   const asked = beforeReading({
     changes: held.changed,
     left: held.left,
-    unsaved: notSaved().some((one) => one.id === id),
+    unsaved: uncounted || notSaved().some((one) => one.id === id),
     unknown: held.unknown === true,
   });
-  if (asked && (await confirmReadAgain(asked)))
-    await act(key, send, "POST", `${documentPath(id)}/read`);
+  if (!asked || !(await confirmReadAgain(asked))) return undefined;
+  return whyNot(await act(key, send, "POST", `${documentPath(id)}/read`));
 }
 
 /** What is asked before a document is read again; `undefined` where there is
@@ -120,7 +125,7 @@ export const confirmDeleteAll = () =>
  */
 export function documentActs(options) {
   const { key, send, id, name, changed, removed, draw } = options;
-  /** @type {{ notice?: string, copied: string, now?: string }} */
+  /** @type {{ notice?: string, copied: string, now?: string, doing?: string }} */
   const said = { copied: "" };
 
   /** @param {"POST" | "DELETE"} method @param {string} path */
@@ -162,9 +167,21 @@ export function documentActs(options) {
       },
       remove: async () => {
         if (!(await confirmDelete(name()))) return;
+        ordering([id]);
+        // Said at once, as what was asked for may take a moment.
+        said.notice = undefined;
+        said.doing = "Deleting…";
+        draw();
         const found = await act(key, send, "DELETE", documentPath(id));
+        said.doing = undefined;
+        if (found.kind === "gone") unanswered([id]);
+        else answered([id]);
         said.notice = whyNot(found);
-        if (said.notice) return draw();
+        if (said.notice) {
+          // Where it got no answer, the app is asked what it has of it.
+          if (found.kind === "gone") changed();
+          return draw();
+        }
         options.forget();
         removed();
       },

@@ -198,7 +198,7 @@ def test_a_right_to_left_table_is_gone_through_as_it_runs(show: Show) -> None:
     page = show([_HEBREW])
     table = page.locator("table.grid")
     expect(table).to_have_attribute("dir", "rtl")
-    expect(page.locator(".frame")).to_have_class("frame wide pinned")
+    expect(page.locator(".frame.wide.pinned")).to_be_visible()
     first = table.locator('[data-row="2"][data-column="1"]')
     # The table starts at its first column, which is at the right.
     expect(first).to_be_in_viewport(ratio=1)

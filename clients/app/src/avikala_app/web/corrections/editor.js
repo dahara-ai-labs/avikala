@@ -63,17 +63,20 @@ export const area = (editing, label = "What the page says", at = 0) =>
 
 /**
  * What was read, struck through, beside what was put, each said to be which, and
- * that what was put was not checked.
+ * whether its table was checked again with it.
  *
- * @param {string} read @param {string} now
+ * @param {string} read @param {string} now @param {boolean} [checked]
  */
-export const changed = (read, now) =>
-  html`${sign("corrected")}<span class="away">Changed by you. Not checked since you
-    changed it. </span>${
-      read
-        ? html`<span class="away">Read as </span><s class="was" dir="auto">${markedUpTo(read, MOST)}</s> <span
+export const changed = (read, now, checked = false) =>
+  html`${sign("corrected")}<span class="away">${
+    checked
+      ? "Changed by you. Checked again with its table. "
+      : "Changed by you. Not checked since you changed it. "
+  }</span>${
+    read
+      ? html`<span class="away">Read as </span><s class="was" dir="auto">${markedUpTo(read, MOST)}</s> <span
         class="away">, now </span>`
-        : nothing
-    }<span class="now" dir="auto">${
-      now ? markedUpTo(now, MOST) : html`<span class="quiet">empty</span>`
-    }</span>`;
+      : nothing
+  }<span class="now" dir="auto">${
+    now ? markedUpTo(now, MOST) : html`<span class="quiet">empty</span>`
+  }</span>`;

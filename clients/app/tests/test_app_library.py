@@ -1,6 +1,7 @@
 """A document given to the app is read here, page by page, and kept (C302, C305,
 C315). The engine is the tests' stand-in and the layout model is the real one."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -82,7 +84,12 @@ def test_a_document_is_read_and_kept_for_its_user_alone(tmp_path: Path) -> None:
     }
     assert page_states(found) == ["done", "done"]
     assert found["findings"]["failed"] == 1  # The stand-in cuts off one answer.
-    assert [check["state"] for check in found["checks"]] == ["done", "done"]
+    # The app's two, and the pipeline's own, from the result of the reading.
+    assert [(check["id"], check["state"]) for check in found["checks"]] == [
+        ("reading", "done"),
+        ("tables", "done"),
+        ("lost_column", "done"),
+    ]
     assert "sent_to" not in found
     statuses = [element["status"] for part in elements for element in part]
     assert statuses.count("failed") == 1
@@ -375,7 +382,10 @@ def test_stopping_sends_nothing_more_and_keeps_what_was_read() -> None:
     assert stopped["stopped_by"] == "person"
     assert page_states(stopped)[0] == "done"
     assert page_states(stopped)[2] == "failed"  # Not read, and not to be.
-    assert {check["state"] for check in stopped["checks"]} == {"could_not_run"}
+    assert {check["id"]: check["state"] for check in stopped["checks"]} == {
+        "reading": "could_not_run",
+        "tables": "incomplete",
+    }
     assert f"{entry['pages_read']} of 3 pages" in stopped["checks"][0]["why"]
     assert any(element["blocks"] for element in first)
     assert sent_later == sent
@@ -585,7 +595,11 @@ def test_an_engine_that_stops_part_way_keeps_what_was_read() -> None:
     assert "read the document again" in found["error"]["message"]
     assert sorted(set(page_states(found))) == ["done", "failed"]
     assert sum(bool(element["blocks"]) for part in pages for element in part) >= 29
-    assert {check["state"] for check in found["checks"]} == {"could_not_run"}
+    # What was read was checked, so the check of tables ran in part.
+    assert {check["id"]: check["state"] for check in found["checks"]} == {
+        "reading": "could_not_run",
+        "tables": "incomplete",
+    }
     # What was on its way did not fail of its own: it was not read.
     parts = [element for part in pages for element in part]
     assert {element["status"] for element in parts} == {"succeeded", "waiting"}
@@ -635,6 +649,48 @@ def test_deleting_leaves_nothing_of_the_document(tmp_path: Path) -> None:
     assert missing == 404
     assert left == [stays]
     assert {path.name for path in folder.iterdir()} == {".incoming", stays}
+
+
+@pytest.mark.parametrize("path", ["/api/documents/{}", "/api/documents"])
+def test_deleting_does_not_wait_for_a_page_that_is_being_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    folder = tmp_path / "kept"
+    real = processes.DocumentProcess._exchange  # pyright: ignore[reportPrivateUsage]
+    drawing, drawn = threading.Event(), threading.Event()
+
+    async def held(
+        self: processes.DocumentProcess, process: Any, request: dict[str, Any]
+    ) -> Any:
+        if request.get("do") == "picture":
+            drawing.set()
+            while not drawn.is_set():
+                await asyncio.sleep(0.02)
+        return await real(self, process, request)
+
+    with standin_engine() as engine, running(_engine(engine), folder=folder) as app:
+        id_ = taken(app, TEXT_PAGE.read_bytes())
+        read(app, id_)
+        monkeypatch.setattr(processes.DocumentProcess, "_exchange", held)
+        picture = f"/api/documents/{id_}/pages/1/image?width=200"
+        asked = threading.Thread(target=app.call, args=(picture,))
+        asked.start()
+        answers: list[int] = []
+        delete = threading.Thread(
+            target=lambda: answers.append(post(app, path.format(id_), "DELETE").status)
+        )
+        try:
+            assert drawing.wait(10)
+            delete.start()
+            delete.join(10)
+            # Answered, and gone, while the page is still being drawn.
+            assert answers == [204]
+            assert not (folder / id_).exists()
+        finally:
+            drawn.set()
+            asked.join(10)
+            delete.join(10)
+        assert not (folder / id_).exists()
 
 
 def test_a_document_being_read_can_be_deleted() -> None:

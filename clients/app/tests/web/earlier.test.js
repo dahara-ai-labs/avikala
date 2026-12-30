@@ -145,3 +145,58 @@ test("the list is folded to one line that says how many, and opened again", asyn
   assert.ok(open.buttons.has("Close this list"));
   assert.equal(posts, 0, "folding closes nothing");
 });
+
+test("the folded line also says that a reading's changes cannot be read", async () => {
+  const unread = [{ result: "sha256:3", path: "/kept/corrections.json" }];
+  const send = async () => ({
+    status: 200,
+    json: async () => ({ ...LISTED, unread }),
+  });
+  const list = earlier({ send, key: "k", id: "d", changed() {} });
+  await list.load();
+
+  read(list.view()).buttons.get("Fold the list")();
+
+  assert.match(
+    read(list.view()).words.join(" "),
+    /1 change of an earlier reading is not in this one, and those of one reading cannot be read\./,
+  );
+});
+
+test("an answer about the whole document is not said to be of a page", async () => {
+  const item = { change: { finding: "f1", looked_at: true, at: "" } };
+  const listed = {
+    readings: [{ ...LISTED.readings[0], items: [{ ...item, whole_document: true }] }],
+    unread: [],
+  };
+  const send = async () => ({ status: 200, json: async () => listed });
+  const list = earlier({ send, key: "k", id: "d", changed() {} });
+
+  await list.load();
+
+  const words = read(list.view()).words.join(" ");
+  assert.match(words, /The whole document.*a mark you left as read/s);
+  assert.doesNotMatch(words, /Page |page that is not known/);
+});
+
+test("a list that had no answer is asked for once more when looked at", async () => {
+  // While the document is read there is none to give.
+  let status = 404;
+  let asked = 0;
+  const send = async () => {
+    asked += 1;
+    return { status, json: async () => (status === 200 ? LISTED : {}) };
+  };
+  const list = earlier({ send, key: "k", id: "d", changed() {} });
+  await list.load();
+  assert.equal(read(list.view()).words.join(""), "");
+
+  status = 200;
+  list.lookAgain();
+  await settle();
+  assert.match(read(list.view()).words.join(" "), /a mark you left as read/);
+
+  list.lookAgain();
+  await settle();
+  assert.equal(asked, 2, "one that was had is not asked for again");
+});

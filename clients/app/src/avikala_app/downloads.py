@@ -1,0 +1,373 @@
+"""The calls by which a document is taken away (C318, task 14.9), and the check of
+its corrected figures.
+
+The server reads no result for them: each file but the plain JSON, what the
+files would say of themselves, and the check of tables again are made in a
+process of their own (``files``), which is ended where it takes too long. So a
+large document holds nothing else up and cannot stop the app (C305)."""
+
+import asyncio
+import contextlib
+import hashlib
+import re
+import tempfile
+import unicodedata
+import urllib.parse
+from collections.abc import AsyncGenerator, Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+from avikala_app import files
+from avikala_app.corrections import Corrections, RefusedError
+from avikala_app.processes import Answer, DocumentProcess, DocumentProcessError
+from avikala_app.shapes import (
+    Checked,
+    Correction,
+    CorrectionsFile,
+    DownloadKind,
+    Finding,
+    LookedAt,
+    Offer,
+    RowAdded,
+)
+from avikala_app.sources import AsRead, Held, Source
+
+# How long the files of one document, and one check of its tables, may take.
+TIME_LIMIT = 120.0
+CHECK_TIME_LIMIT = 30.0
+# The most a file may be: more than the largest result that is kept.
+MAX_FILE = 320 * 1024**2
+# Of a file's name before its ending, in bytes: every system takes it, with what
+# is added to it.
+MAX_STEM = 150
+
+_TYPES: Mapping[DownloadKind, str] = {
+    "markdown": "text/markdown; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "csv": "application/zip",
+    "json": "application/json",
+    "corrections": "application/json",
+}
+_ENDINGS: Mapping[DownloadKind, str] = {
+    "markdown": ".md",
+    "xlsx": ".xlsx",
+    "csv": " (CSV).zip",
+    "json": ".json",
+    "corrections": " corrections.json",
+}
+_OF_DOCUMENTS = ("pdf", "png", "jpg", "jpeg")
+# Names that Windows keeps for itself, with or without an ending.
+_RESERVED = re.compile(r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9¹²³])", re.IGNORECASE)
+# What no file name of Windows may hold, and the parts of a path.
+_FORBIDDEN = str.maketrans(dict.fromkeys('<>:"|?*', "-"))
+# Joiners that scripts such as Bengali and Persian, and emoji, are written with.
+_JOINERS = "\u200c\u200d"
+
+
+def stem_of(name: str) -> str:
+    """The document's name as the start of a file's: without its ending, the
+    parts of a path, control characters and characters that reorder text, and
+    short enough; letters of every script are kept."""
+    last = re.split(r"[/\\]", unicodedata.normalize("NFC", name))[-1]
+    root, dot, ending = last.rpartition(".")
+    if dot and ending.lower() in _OF_DOCUMENTS:
+        last = root
+    kept: list[str] = []
+    for letter in last:
+        category = unicodedata.category(letter)
+        if category in ("Zs", "Zl", "Zp") or letter in "\t\n\r":
+            kept.append(" ")
+        elif category not in ("Cc", "Cs", "Cf") or letter in _JOINERS:
+            kept.append(letter)
+    said = " ".join("".join(kept).translate(_FORBIDDEN).split())
+    held = said.encode()[:MAX_STEM].decode(errors="ignore")
+    held = held.strip(" ." + _JOINERS)
+    if not held:
+        return "document"
+    if _RESERVED.fullmatch(held.partition(".")[0].rstrip()):
+        return f"_{held}"
+    return held
+
+
+def file_name(
+    name: str, kind: DownloadKind, *, as_read: bool, partly: bool, unsaved: bool
+) -> str:
+    """What a file is called: the document's name, what a person should know of
+    the file before opening it, and its kind."""
+    said = [
+        words
+        for words, holds in (
+            (" (as read)", as_read),
+            (" (partly read)", partly),
+            (" (saved changes only)", unsaved and kind == "corrections"),
+        )
+        if holds
+    ]
+    return f"{stem_of(name)}{''.join(said)}{_ENDINGS[kind]}"
+
+
+def disposition(name: str) -> str:
+    """The header by which a file is saved under ``name``."""
+    plain = re.sub(r'[^ -~]|["\\%;]', "_", name)
+    encoded = urllib.parse.quote(name, safe="")
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}"
+
+
+class _RefusedError(Exception):
+    def __init__(self, status: int, error: str) -> None:
+        super().__init__(error)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class _Wanted:
+    """A document that was read, as it is to be taken."""
+
+    read: AsRead
+    held: Held
+    kept: CorrectionsFile | None
+    """``None`` where the file of its changes cannot be read."""
+    asked: dict[str, Any]
+    """What the process is told of it, but for what is asked."""
+
+    @property
+    def changes(self) -> bool:
+        return self.kept is not None and any(
+            not isinstance(one, LookedAt) for one in self.kept.corrections
+        )
+
+
+class Downloads:
+    """What makes the files and checks again, for one app; ``close`` it."""
+
+    def __init__(
+        self,
+        sources: Mapping[str, Source],
+        corrections: Corrections,
+        *,
+        say: Callable[[str], None] = lambda line: None,
+        time_limit: float = TIME_LIMIT,
+        check_time_limit: float = CHECK_TIME_LIMIT,
+        command: tuple[str, ...] = files.COMMAND,
+    ) -> None:
+        self._sources = sources
+        self._corrections = corrections
+        self._say = say
+        self._files = DocumentProcess(
+            command, time_limit=time_limit, max_answer=MAX_FILE
+        )
+        self._checks = DocumentProcess(command, time_limit=check_time_limit)
+
+    async def close(self) -> None:
+        await self._files.close()
+        await self._checks.close()
+
+    async def _wanted(self, request: Request) -> _Wanted:
+        source = self._sources.get(request.path_params["document"])
+        if source is None:
+            raise _RefusedError(404, "there is no such thing here")
+        listed = await source.listed()
+        if listed.state in ("opening", "waiting", "reading"):
+            raise _RefusedError(409, "This document is still being read.")
+        read = await source.as_read()
+        held = await source.held()
+        if read is None or held is None:
+            raise _RefusedError(404, "Nothing of this document was read.")
+        try:
+            kept = await asyncio.to_thread(self._corrections.kept, read)
+        except RefusedError as refused:
+            self._say(f"avikala app: {refused}")
+            kept = None
+        earlier = await asyncio.to_thread(
+            self._corrections.behind, read.document, read.result
+        )
+        findings: list[Finding] = [one for page in read.pages for one in page.findings]
+        # With the places that a check says under itself, which the list of
+        # documents leaves out.
+        checks = (await source.document(0)).checks
+        asked: dict[str, Any] = {
+            "document": read.document,
+            "name": held.name,
+            "made_up": held.made_up,
+            "revision": kept.revision if kept else 1,
+            "entries": [
+                one.model_dump(mode="json", exclude_none=True)
+                for one in (kept.corrections if kept else [])
+            ],
+            "findings": [
+                one.model_dump(mode="json", exclude_none=True) for one in findings
+            ],
+            "checks": [
+                one.model_dump(mode="json", exclude_none=True) for one in checks
+            ],
+            "gaps": held.gaps.model_dump(mode="json", exclude_none=True),
+            "unsaved": request.query_params.get("unsaved") == "1",
+            "earlier": earlier,
+            "unreadable": kept is None,
+        }
+        return _Wanted(read, held, kept, asked)
+
+    @contextlib.asynccontextmanager
+    async def _result(self, held: Held) -> AsyncGenerator[tuple[str, int]]:
+        """The file of the result and its size, for as long as it is read."""
+        if isinstance(held.result, Path):
+            try:
+                size = held.result.stat().st_size
+            except OSError:
+                raise _RefusedError(
+                    503, "What was read cannot be had just now."
+                ) from None
+            yield str(held.result), size
+            return
+        with tempfile.NamedTemporaryFile(suffix=".json") as made:
+            made.write(held.result)
+            made.flush()
+            yield made.name, len(held.result)
+
+    async def _ask(
+        self, process: DocumentProcess, wanted: _Wanted, **more: object
+    ) -> Answer:
+        try:
+            async with self._result(wanted.held) as (path, size):
+                answer = await process.ask(
+                    {
+                        **wanted.asked,
+                        "result": path,
+                        "sha256": wanted.held.sha256,
+                        "size": size,
+                        **more,
+                    },
+                    document=path,
+                )
+        except DocumentProcessError as error:
+            # It holds nothing of the document.
+            self._say(f"avikala app: the files were not made: {error}")
+            status = 503 if error.reason in ("timed_out", "no_memory") else 500
+            why = {
+                "timed_out": "it took too long",
+                "no_memory": "it needs more memory than the app gives it",
+            }.get(error.reason, "something went wrong")
+            raise _RefusedError(status, f"It could not be made: {why}.") from None
+        if answer.data.get("changed"):
+            raise _RefusedError(409, "What was read has changed. Try again.")
+        if refused := answer.data.get("refused"):
+            raise _RefusedError(422, f"It could not be made: {refused}.")
+        return answer
+
+    async def offer(self, request: Request) -> Response:
+        wanted = await self._wanted(request)
+        answer = await self._ask(self._files, wanted, do="offer")
+        found = Offer.model_validate(answer.data["offer"])
+        return JSONResponse(found.model_dump(mode="json", exclude_none=True))
+
+    async def download(self, request: Request) -> Response:
+        kind = request.path_params["kind"]
+        if kind not in _TYPES:
+            raise _RefusedError(404, "there is no such thing here")
+        wanted = await self._wanted(request)
+        if kind == "corrections" and wanted.kept is None:
+            raise _RefusedError(409, "The file of your changes cannot be read.")
+        # As read differs only where something was changed; JSON is always so.
+        as_read = (
+            kind not in ("json", "corrections")
+            and request.query_params.get("as_read") == "1"
+            and wanted.changes
+        )
+        gaps = wanted.held.gaps
+        partly = bool(gaps.parts or gaps.pages or gaps.in_part)
+        # Of a reading that ended early the JSON says what was not read, which
+        # the file makes; else it is the file as it is.
+        if kind == "json" and not (gaps.parts or gaps.pages):
+            content = await self._plain(wanted)
+        else:
+            answer = await self._ask(
+                self._files, wanted, do="file", kind=kind, as_read=as_read
+            )
+            content = answer.body
+        name = file_name(
+            wanted.held.name,
+            kind,
+            as_read=as_read,
+            partly=partly,
+            unsaved=wanted.asked["unsaved"],
+        )
+        return Response(
+            content,
+            media_type=_TYPES[kind],
+            headers={"Content-Disposition": disposition(name)},
+        )
+
+    async def _plain(self, wanted: _Wanted) -> bytes:
+        """The result as read, byte for byte."""
+
+        def read(path: str, size: int) -> bytes:
+            with Path(path).open("rb") as file:
+                return file.read(size + 1)
+
+        async with self._result(wanted.held) as (path, size):
+            try:
+                content = await asyncio.to_thread(read, path, size)
+            except OSError:
+                raise _RefusedError(
+                    503, "What was read cannot be had just now."
+                ) from None
+        if await asyncio.to_thread(_hash, content) != wanted.held.sha256:
+            raise _RefusedError(409, "What was read has changed. Try again.")
+        return content
+
+    async def checked(self, request: Request) -> Response:
+        """The tables that were changed, checked again; no content where nothing
+        of the document can be checked."""
+        try:
+            wanted = await self._wanted(request)
+        except _RefusedError as refused:
+            if refused.status == 404 and request.path_params["document"] in (
+                self._sources
+            ):
+                return Response(status_code=204)
+            raise
+        if wanted.kept is None:
+            raise _RefusedError(409, "The file of your changes cannot be read.")
+        values = wanted.kept.corrections
+        # Only a cell or a row can change what the check of a table finds.
+        if not any(
+            isinstance(one, RowAdded)
+            or (isinstance(one, Correction) and one.place.row is not None)
+            for one in values
+        ):
+            found = Checked(revision=wanted.kept.revision, tables=[], findings=[])
+        else:
+            answer = await self._ask(self._checks, wanted, do="check")
+            found = Checked.model_validate(
+                {"revision": wanted.kept.revision, **answer.data["checked"]}
+            )
+        return JSONResponse(found.model_dump(mode="json", exclude_none=True))
+
+
+def _hash(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def routes(downloads: Downloads) -> list[Route]:
+    def answering(
+        call: Callable[[Request], Any],
+    ) -> Callable[[Request], Any]:
+        async def answered(request: Request) -> Response:
+            try:
+                return await call(request)
+            except _RefusedError as refused:
+                return JSONResponse({"error": str(refused)}, refused.status)
+
+        return answered
+
+    one = "/api/documents/{document}"
+    return [
+        Route(one + "/downloads", answering(downloads.offer)),
+        Route(one + "/downloads/{kind}", answering(downloads.download)),
+        Route(one + "/corrections/checked", answering(downloads.checked)),
+    ]

@@ -21,7 +21,13 @@ import re
 import tempfile
 import time
 from collections import deque
-from collections.abc import AsyncIterable, Awaitable, Callable, Sequence
+from collections.abc import (
+    AsyncIterable,
+    Awaitable,
+    Callable,
+    Container,
+    Sequence,
+)
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +60,7 @@ from avikala_app.pictures import NotOpenedError, Opened, Pictures
 from avikala_app.processes import DocumentProcessError, TellingProcess
 from avikala_app.shapes import (
     Check,
+    CheckState,
     Counts,
     Document,
     DocumentPage,
@@ -62,12 +69,14 @@ from avikala_app.shapes import (
     Error,
     ErrorCode,
     Finding,
+    Gaps,
     Listed,
     Page,
     ReadBy,
     StoppedBy,
+    UnreadPart,
 )
-from avikala_app.sources import AsRead, Picture, PictureError, Wanted
+from avikala_app.sources import AsRead, Held, Picture, PictureError, Wanted
 from avikala_app.sources.opened import refusal_of, too_large
 
 _LIVE: tuple[DocumentState, ...] = ("waiting", "reading")
@@ -377,10 +386,14 @@ class Kept:
         in_part = len(self.account.pages_in_part) if self.account else 0
         how = f"read whole, and {in_part} in part" if in_part else "read"
         why = f"The reading did not finish: {read} of {total} {pages} {was} {how}."
-        state = "could_not_run"
         unended = Check(
-            id="reading", name="Every part found was read", state=state, why=why
+            id="reading",
+            name="Every part found was read",
+            state="could_not_run",
+            why=why,
         )
+        # Another check looked at what was read, where anything was.
+        state: CheckState = "incomplete" if read or in_part else "could_not_run"
         return [
             unended,
             *(
@@ -494,6 +507,52 @@ class Kept:
             if self.marking is told:
                 return AsRead(self.key, marks.result, pages)
 
+    def _gaps(self) -> Gaps:
+        """What a reading that ended early left unread."""
+        account = self._ended()
+        if account is None:
+            return Gaps()
+        parts = [
+            UnreadPart(
+                page=number,
+                id=one.id,
+                type=one.type,
+                label=one.layout_label,
+                box=one.box,
+            )
+            for number, found in sorted(account.found.items())
+            for one in found
+            if one.id not in account.read[number]
+        ]
+        pages = [
+            page.number
+            for page in self.about.pages
+            if self._page_state(page.number) == "failed"
+            and not account.found.get(page.number)
+        ]
+        return Gaps(parts=parts, pages=pages, in_part=sorted(account.pages_in_part))
+
+    async def held(self) -> Held | None:
+        self._library.refresh(self)
+        while True:
+            marks = await self._library.marks(self)
+            if marks is None:
+                return None
+            told = self.marking
+            sha256 = marks.result.removeprefix("sha256:")
+            result: Path | bytes = self._library.keep.path(
+                self.key, marks.result, _RESULT
+            )
+            if not result.is_file():
+                # One read so far that could not be kept is made again.
+                made = None if self.account is None else _read_so_far(self.account)
+                if made is None:
+                    return None
+                result = made.model_dump_json().encode()
+            gaps = self._gaps()
+            if self.marking is told:
+                return Held(result, sha256, self.about.name, gaps=gaps)
+
     async def shown_page(self, number: int) -> Page | None:
         """What is shown of a page, without its findings."""
         if not 1 <= number <= len(self.about.pages):
@@ -603,6 +662,9 @@ class _Given:
     async def as_read(self) -> AsRead | None:
         return None
 
+    async def held(self) -> Held | None:
+        return None
+
     async def picture(
         self, number: int, width: int | None, wanted: Wanted, again: bool
     ) -> Picture | None:
@@ -654,6 +716,7 @@ class Library:
         self._worker: asyncio.Task[None] | None = None
         self._taking: asyncio.Task[None] | None = None
         self._changing = asyncio.Lock()
+        self._ending: set[asyncio.Task[None]] = set()
         # Whether something was changed in what is shown of a document; set by
         # what keeps the changes.
         self.holds_changes: Callable[[Kept], Awaitable[bool]] = _nothing_changed
@@ -839,6 +902,7 @@ class Library:
         if self._worker is not None:
             self._worker.cancel()
             await asyncio.gather(self._worker, return_exceptions=True)
+        await asyncio.gather(*self._ending, return_exceptions=True)
 
     # --- The documents ---
 
@@ -1045,12 +1109,18 @@ class Library:
     # --- Taking a document in ---
 
     async def take(
-        self, chunks: AsyncIterable[bytes], name: str, length: int | None
+        self,
+        chunks: AsyncIterable[bytes],
+        name: str,
+        length: int | None,
+        *,
+        unsaved: Container[str] = (),
     ) -> str:
         """Take in the document whose bytes are ``chunks``, ``length`` of them if
         that is known, and give its ID; ``RefusedError``. One that is kept already
         is not read again where it was read to the end, nor where something was
-        changed in it: that is asked for."""
+        changed in it, or is held unsaved by the page, as ``unsaved`` says by ID:
+        that is asked for."""
         if length is not None and length > self._max_bytes:
             raise self._too_large(length)
         try:
@@ -1081,7 +1151,7 @@ class Library:
                         incoming,
                         name[:MAX_NAME],
                         opened,
-                        waits=await self._waits(there),
+                        waits=await self._waits(there, unsaved),
                     )
         except NotKeptError as error:
             message = f"It could not be kept: {error}"
@@ -1096,13 +1166,14 @@ class Library:
         )
         return RefusedError(413, Error(code="document_too_large", message=message))
 
-    async def _waits(self, id_: str) -> bool:
+    async def _waits(self, id_: str, unsaved: Container[str]) -> bool:
         """Whether a document that was stopped or failed is left as it is, as a
         new reading would start without what was changed in it."""
-        document = self.get(id_)
-        if not isinstance(document, Kept) or document.state not in _ENDED_SHORT:
+        # Not ``get``: a file named on the command line stands there meanwhile.
+        document = self._documents.get(id_) or self._load(f"sha256:{id_}")
+        if document is None or document.state not in _ENDED_SHORT:
             return False
-        return await self.holds_changes(document)
+        return id_ in unsaved or await self.holds_changes(document)
 
     def _keep_it(
         self, incoming: Incoming, name: str, opened: Opened, *, waits: bool
@@ -1595,7 +1666,7 @@ class Library:
             self._remove(document.key)
             self._documents.pop(document.id, None)
             self.deleted.add(document.id)
-            await self.pictures.close()
+            self._let_pictures_go()
 
     async def delete_all(self) -> None:
         """Remove every document and all that is kept of any; ``ElsewhereError``
@@ -1616,9 +1687,17 @@ class Library:
                     self._documents.pop(key.removeprefix("sha256:"), None)
                     self.deleted.add(key.removeprefix("sha256:"))
             self._given = None
-            await self.pictures.close()
+            self._let_pictures_go()
             if held:
                 raise ElsewhereError
+
+    def _let_pictures_go(self) -> None:
+        """End the pictures' process, and with it what it holds of a document that
+        was deleted. It reads the file and writes nothing, so the answer does not
+        wait for a page that is being drawn."""
+        ending = asyncio.create_task(self.pictures.close())
+        self._ending.add(ending)
+        ending.add_done_callback(self._ending.discard)
 
     def _remove(self, key: str) -> None:
         claim = self.keep.claim(key)

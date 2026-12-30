@@ -371,16 +371,16 @@ def _of_table(
     if element.status is ElementStatus.FAILED or not (element.text or "").strip():
         return
     table = found.table
-    if seen is None:
+    if table is not None and (table.tables > 1 or _holds_a_further_table(table)):
+        # A picture shows them together, and what it shows of its columns is of
+        # none of them. Said first, so that whoever counts tables knows of it.
+        yield _not_looked_at(element, "further_table")
+    elif seen is None:
         yield _not_looked_at(element, "no_picture")
     elif isinstance(seen, NotSeen):
         yield _not_looked_at(element, seen.value)
     elif table is None:
         yield _not_looked_at(element, "no_grid")
-    elif table.tables > 1 or _holds_a_further_table(table):
-        # The picture shows them together, and what it shows of its columns is
-        # of none of them.
-        yield _not_looked_at(element, "further_table")
     elif _too_small(table):
         yield _not_looked_at(element, "small_table")
     elif may_have_lost_a_column(seen, table):

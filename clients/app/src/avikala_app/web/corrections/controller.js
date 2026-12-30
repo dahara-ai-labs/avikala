@@ -2,18 +2,25 @@
 // change does, and what the screen says of saving. The view keeps what is chosen
 // and draws; the changes and their saving are the session's.
 
+import { failureNotes, onFailure } from "../downloads/failed.js";
 import { REST_AS_READ } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { sinceChanged } from "../state.js";
 import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
-import { changedAny, changesOf, dealt, openCounts } from "./dealt.js";
+import { DONE } from "./actions.js";
+import { rechecks } from "./checked.js";
+import { allChecked, changedAny, changesOf, dealt, openCounts } from "./dealt.js";
 import { earlier } from "./earlier.js";
-import { forget, hold, noteOf, notSaved, setNote, take } from "./held.js";
+import { wentNotes } from "./gone.js";
+import { forget, hold, isOrdered, noteOf, notSaved, setNote, take } from "./held.js";
 import { about, addRow, changeRow, lookAt, put, removeRow, touches } from "./model.js";
 import { offers } from "./offers.js";
 import { session } from "./session.js";
+
+// For how long why something was not done is seen.
+const SEEN_FOR = 5000;
 
 /** @typedef {import("../types.js").DocumentShape} DocumentShape */
 /** @typedef {import("../types.js").Element} Element */
@@ -53,6 +60,8 @@ import { session } from "./session.js";
  * @property {(element: string) => { page: number, element: Element } | undefined} find
  * @property {() => void} lost The app did not answer a save.
  * @property {() => void} stay Drop a move that was asked for and has not arrived.
+ * @property {() => Promise<boolean> | null} going The move that is under way, which
+ *   resolves to whether the window got there; `null` where it is where it shows.
  */
 
 /**
@@ -76,18 +85,143 @@ export function correcting({ send, key, id, host }) {
   // What of a note was copied last.
   /** @type {Lost | undefined} */
   let copied;
+  // An act that a key asked for before it could be done: while what is kept was
+  // fetched, or the window was still on its way to a place. It is of one place,
+  // one reading and one fetching, and when those are through it is done, or let
+  // go of. `on` is what was chosen, `null` until the window has arrived.
+  /** @typedef {{ run: () => void, field: boolean, on: string | null,
+   *   result: string | undefined }} Wish */
+  /** @type {Wish | null} */
+  let wished = null;
+  // Why what was asked for was not done, while it is still seen.
+  let why = "";
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let whyFor;
   // After a change, while the person is still at its place.
   let done = false;
   let announced = false;
-  /** @type {WeakMap<PageShape, { entries: Entry[], page: PageShape }>} */
+  /** @type {{ element: string, block: number, table: boolean } | undefined} The
+   *   part that was changed last, and whether it was a cell or a row. */
+  let last;
+  /** @type {WeakMap<PageShape, { entries: Entry[],
+   *   again: import("../types.js").Checked | undefined, page: PageShape }>} */
   const told = new WeakMap();
+  const again = rechecks({ send, key: () => key, id, changed: () => changed() });
+  // A file whose screen was closed before it failed is said on the page.
+  const unheard = onFailure(() => host.redraw());
 
   const now = () => new Date().toISOString();
   const entries = () => kept?.entries ?? [];
   // Nothing is offered until what is kept is known, so that none is saved over.
   const ready = () =>
     kept !== undefined &&
+    !kept.fetching &&
     !["loading", "unread", "none", "stale", "deleted"].includes(kept.state.status);
+
+  const chosenNow = () => JSON.stringify([host.chosen(), host.current()?.id]);
+
+  /** What a key asked for and still waits for; another choice takes it back. */
+  function asked() {
+    if (wished && wished.on !== null && chosenNow() !== wished.on) wished = null;
+    return wished;
+  }
+
+  /** Why nothing can be changed. */
+  function refused() {
+    if (kept?.state.status === "unread")
+      return "What you changed before could not be loaded, so nothing can be changed here yet.";
+    return kept
+      ? "Nothing can be changed here."
+      : "Nothing can be changed while the document is read.";
+  }
+
+  /** Take down why something was not done. */
+  function unsay() {
+    clearTimeout(whyFor);
+    why = "";
+  }
+
+  /** Say why something was not done: to a screen reader, and for a while where
+   * the waiting is seen. @param {string} words */
+  function explain(words) {
+    host.say(words);
+    unsay();
+    why = words;
+    whyFor = setTimeout(() => {
+      why = "";
+      host.redraw();
+    }, SEEN_FOR);
+    host.redraw();
+  }
+
+  /** Do it: an act that opens a field says where there is none to open.
+   * @param {() => void} run @param {boolean} field */
+  function act(run, field) {
+    run();
+    if (field && !editing) explain("There is nothing here to change.");
+  }
+
+  /** The move to the first place there is to act on, while nothing is shown yet:
+   * a key acts on what is shown, and a move to elsewhere does not hold it up. */
+  const arriving = () => (host.chosen() || host.current() ? null : host.going());
+
+  /**
+   * Do it now, or once what is kept is here and there is a place; where it
+   * cannot be done, that is said.
+   *
+   * @param {() => void} run @param {boolean} [field] Whether it opens a field.
+   */
+  function once(run, field = false) {
+    unsay();
+    // The fetching that is under way, whoever began it.
+    const loading =
+      kept?.fetching ?? (kept?.state.status === "loading" ? kept.load() : null);
+    const going = arriving();
+    if (!loading && !ready()) return explain(refused());
+    if (!loading && !going) return act(run, field);
+    const on = going ? null : chosenNow();
+    wished = { run, field, on, result: kept?.stamp()?.result };
+    host.redraw();
+    void hear(wished, loading, going);
+  }
+
+  /** Let go of what was asked for, with a word.
+   * @param {Wish} wish @param {string} words */
+  function drop(wish, words) {
+    if (wished !== wish) return;
+    wished = null;
+    explain(words);
+  }
+
+  /**
+   * Every wish comes through here, whatever began the fetching it waits for:
+   * the first one, another reading, or another try after one that failed.
+   *
+   * @param {Wish} wish @param {Promise<boolean> | null} loading
+   * @param {Promise<boolean> | null} going
+   */
+  async function hear(wish, loading, going) {
+    const loaded = (/** @type {unknown} */ another) => {
+      if (another === true)
+        return drop(wish, "Nothing was done, as the document was read again.");
+      if (!ready()) drop(wish, refused());
+    };
+    const arrived = (/** @type {boolean} */ there) => {
+      // Not where it was going, or off to another place since.
+      if (!there || host.going())
+        return drop(wish, "Nothing was done, as that place was not reached.");
+      wish.on = chosenNow();
+    };
+    await Promise.all([loading?.then(loaded, loaded), going?.then(arrived)]);
+    // Taken back, or another place chosen, which is told as it is chosen.
+    if (asked() !== wish) return;
+    wished = null;
+    host.redraw();
+    if (wish.result && kept?.stamp()?.result !== wish.result)
+      return explain("Nothing was done, as the document was read again.");
+    if (!ready()) return explain(refused());
+    act(wish.run, wish.field);
+  }
 
   /** The place that is chosen, with its element. */
   function place() {
@@ -111,9 +245,34 @@ export function correcting({ send, key, id, host }) {
     return (status === "saved" || status === "idle") && !kept?.state.unsaved;
   };
 
-  /** How far the change just made has got. @returns {"kept" | "saving" | "unsaved"} */
+  /** What the check of tables says of what is kept, once that is saved. */
+  const checkedNow = () => {
+    // Asked for each part that is drawn: of a document with no change, no work.
+    if (!entries().length) return undefined;
+    const stamp = saved() ? kept?.stamp() : undefined;
+    return stamp ? again.of(stamp, entries()) : undefined;
+  };
+
+  /** What became of the change just made, once it is kept.
+   * @returns {keyof typeof DONE} */
+  function outcome() {
+    const stamp = kept?.stamp();
+    if (!last?.table || !stamp) return "kept";
+    const found = checkedNow();
+    if (!found) return again.awaited(stamp) ? "checking" : "kept";
+    const here = (/** @type {{ element: string, block: number } | undefined} */ at) =>
+      at?.element === last?.element && at?.block === last?.block;
+    if (!found.tables.some(here)) return "kept";
+    const of = found.findings.filter((one) => here(one.table));
+    if (of.some((one) => one.finding && one.finding.kind !== "could_not_be_judged"))
+      return "fails";
+    if (of.some((one) => one.finding && one.outcome !== "kept")) return "unjudged";
+    return of.some((one) => one.outcome === "holds") ? "holds" : "checked";
+  }
+
+  /** How far the change just made has got. @returns {keyof typeof DONE} */
   const progress = () =>
-    saved() ? "kept" : kept?.state.status === "saving" ? "saving" : "unsaved";
+    saved() ? outcome() : kept?.state.status === "saving" ? "saving" : "unsaved";
 
   /**
    * What is typed has one owner at every moment: the open field, the changes, or
@@ -142,10 +301,13 @@ export function correcting({ send, key, id, host }) {
     const closed = loading && takeOver();
     // Where the app did not answer, it is looked for, and what failed tried again.
     if (kept?.state.silent) host.lost();
+    // Of what is saved, the tables that were changed are checked again.
+    const stamp = saved() ? kept?.stamp() : undefined;
+    if (stamp) again.follow(stamp, entries());
     // Said when it is true, and once.
-    if (done && saved() && !announced) {
+    if (done && saved() && !announced && outcome() !== "checking") {
       announced = true;
-      host.say("The change is kept. It was not checked.");
+      host.say(DONE[outcome()]);
     }
     host.redraw();
     if (closed) host.focus("place");
@@ -161,6 +323,8 @@ export function correcting({ send, key, id, host }) {
   /** Begin to type. @param {Pick<Typing, "block" | "cell" | "caption" | "row">} what
    * @param {string[]} values @param {string} [read] */
   function type(what, values, read = "") {
+    // A field opened by hand: what a key still waits for is not wanted.
+    wished = null;
     // One place is typed at a time, and another begun on keeps the first.
     commit(true);
     const spot = host.chosen();
@@ -234,6 +398,7 @@ export function correcting({ send, key, id, host }) {
     editing = null;
     const { element, block, cell, row, values, was } = made;
     let made_ = false;
+    last = { element, block, table: Boolean(row || cell) };
     if (row) {
       const texts = values.map((value) => value.trim());
       if (texts.some(Boolean)) {
@@ -276,6 +441,11 @@ export function correcting({ send, key, id, host }) {
   }
 
   function leave() {
+    // What was asked for and not yet done is taken back.
+    if (wished) {
+      wished = null;
+      host.redraw();
+    }
     if (!editing) return;
     editing = null;
     host.redraw();
@@ -285,7 +455,9 @@ export function correcting({ send, key, id, host }) {
   function right() {
     const finding = host.current();
     // While something is typed, it is that which is answered: Enter or Escape.
-    if (editing || !ready() || !finding || !offered().right) return;
+    if (editing || !ready()) return;
+    if (!finding || !offered().right)
+      return explain("There is nothing to answer here.");
     done = false;
     /** @type {import("./model.js").TableAt} */
     const tableAt = (element, block) => {
@@ -303,7 +475,10 @@ export function correcting({ send, key, id, host }) {
   /** @param {"undo" | "redo"} which */
   function back(which) {
     if (editing || !ready() || !kept) return;
-    if (!(which === "undo" ? kept.canUndo : kept.canRedo)) return;
+    if (!(which === "undo" ? kept.canUndo : kept.canRedo))
+      return explain(
+        which === "undo" ? "Nothing to take back." : "Nothing to make again.",
+      );
     done = false;
     void (which === "undo" ? kept.undo() : kept.redo());
     host.redraw();
@@ -318,6 +493,7 @@ export function correcting({ send, key, id, host }) {
     if (!ready() || !spot || added === undefined) return;
     done = false;
     make(removeRow(entries(), added));
+    last = undefined;
     host.redraw();
     host.focus("place");
   }
@@ -354,11 +530,18 @@ export function correcting({ send, key, id, host }) {
         }
       : undefined;
 
-  /** The word that changes are saved, as a person looks for it. */
+  /** The word that changes are saved, as a person looks for it, and over it for a
+   * while why what was asked for was not done, which is said already. */
   function saving() {
     const status = kept?.state.status;
-    const words = status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "";
-    return html`<p class="saving quiet" role="status">${words}</p>`;
+    const wish = asked();
+    const waiting = wish?.field ? "Opening the field…" : wish ? "Waiting…" : "";
+    const words =
+      waiting || (status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "");
+    return html`<div class="saving-place">
+      <p class="saving quiet" role="status">${words}</p>
+      ${why && !waiting ? html`<p class="why" aria-hidden="true">${why}</p>` : nothing}
+    </div>`;
   }
 
   /** Where a change that another window's stands over was, and what it was.
@@ -476,13 +659,18 @@ export function correcting({ send, key, id, host }) {
 
   /** See that what is loaded is of the reading that is shown. */
   async function look() {
-    if (await kept?.check()) host.redraw();
+    // Of another reading: the list of earlier ones is asked for with its loading.
+    if (await kept?.check()) return host.redraw();
+    // Asked for while it was read by another window, it had no answer.
+    before.lookAgain();
   }
 
   /** The document is read anew: what was changed is of the reading that goes,
    * and nothing is carried over to the new one. What is not saved is noted. */
   function reset() {
+    again.forget();
     takeOver();
+    if (wished) drop(wished, "Nothing can be changed while the document is read.");
     kept?.drop();
     kept = undefined;
     take(id)?.drop();
@@ -537,7 +725,13 @@ export function correcting({ send, key, id, host }) {
   /** What went wrong with saving, what an earlier reading has, and what can be
    * done. */
   function trouble() {
-    return [wrong(), noted(), before.view()];
+    return [
+      wrong(),
+      noted(),
+      before.view(),
+      wentNotes(() => host.redraw()),
+      failureNotes(() => host.redraw(), id),
+    ];
   }
 
   /** What is wrong now. */
@@ -578,7 +772,8 @@ export function correcting({ send, key, id, host }) {
         html`${message} ${lines()}`,
         button("Load again", () => location.reload()),
       );
-    if (state.status === "deleted")
+    // Not where it was this window that deleted it.
+    if (state.status === "deleted" && !isOrdered(id))
       return said(
         html`<bdi>${marked(host.name())}</bdi> was deleted in another window, so
           your change was not saved. ${lines()}`,
@@ -631,6 +826,8 @@ export function correcting({ send, key, id, host }) {
     },
     /** The document is deleted: nothing of it is held any more. */
     forget() {
+      unsay();
+      wished = null;
       editing = null;
       done = false;
       kept?.drop();
@@ -640,6 +837,9 @@ export function correcting({ send, key, id, host }) {
     },
     /** Leave the document: what is typed is kept, and what is not saved is held. */
     close() {
+      unheard();
+      unsay();
+      wished = null;
       commit(true);
       if (kept) hold(id, host.name(), key, kept);
     },
@@ -654,16 +854,17 @@ export function correcting({ send, key, id, host }) {
     page(read) {
       if (!read) return undefined;
       const all = entries();
+      const checked = checkedNow();
       let found = told.get(read);
-      if (!found || found.entries !== all) {
+      if (!found || found.entries !== all || found.again !== checked) {
         /** @type {import("./model.js").TableAt} */
         const tableAt = (element, block) => {
           const of = read.elements.find((one) => one.id === element)?.blocks[block - 1];
           return of?.kind === "table" ? of.table : undefined;
         };
-        const findings = dealt(read.findings, all, tableAt);
+        const findings = dealt(read.findings, all, tableAt, checked, read.number);
         const page = findings === read.findings ? read : { ...read, findings };
-        found = { entries: all, page };
+        found = { entries: all, again: checked, page };
         told.set(read, found);
       }
       return found.page;
@@ -672,15 +873,20 @@ export function correcting({ send, key, id, host }) {
      * check has run on.
      * @param {DocumentShape} document @param {Finding[]} findings */
     document(document, findings) {
-      const open = openCounts(document.findings, findings);
+      const checked = checkedNow();
+      const open = openCounts(document.findings, findings, checked);
       const since = changedAny(entries());
-      if (!open.changed && !open.left && !since) return document;
-      const { counts, changed, left } = open;
-      const checks = since ? sinceChanged(document.checks) : document.checks;
-      return { ...document, findings: counts, checks, dealt: { changed, left } };
+      const counted = JSON.stringify(open.counts) !== JSON.stringify(document.findings);
+      if (!open.changed && !open.left && !since && !counted) return document;
+      const { counts, changed, left, lost } = open;
+      const checks = since
+        ? sinceChanged(document.checks, allChecked(entries(), checked))
+        : document.checks;
+      const dealtWith = { changed, left, lost, ...(since ? { edited: true } : {}) };
+      return { ...document, findings: counts, checks, dealt: dealtWith };
     },
     /** @param {Element} element */
-    changes: (element) => changesOf(entries(), element.id),
+    changes: (element) => changesOf(entries(), element.id, checkedNow()),
     /** @param {Element} element */
     editing: (element) => (editing?.element === element.id ? editing : undefined),
     /** Whether something is being typed. */
@@ -702,20 +908,27 @@ export function correcting({ send, key, id, host }) {
       if (!editing) return;
       editing = null;
       host.redraw();
-      host.say("This place cannot be changed here.");
+      explain("This place cannot be changed here.");
     },
-    change,
-    addRow: () => addBefore(),
+    change: () => once(change, true),
+    addRow: () => once(addBefore, true),
     /** What "E" does: back to what is being typed, else the missing row where one
      * is, else a change. */
     edit() {
       if (editing) host.focus("field");
-      else if (ready() && offered().row?.missing) addBefore();
-      else change();
+      else once(() => (offered().row?.missing ? addBefore() : change()), true);
     },
-    right,
-    undo: () => back("undo"),
-    redo: () => back("redo"),
+    /** Whether an act that was asked for waits for what is kept. */
+    waiting: () => asked() !== null,
+    // It answers a mark that has been shown, never one that the window is still
+    // on its way to.
+    right: () => {
+      if (arriving())
+        return explain("That mark is not shown yet, so nothing was answered.");
+      once(right);
+    },
+    undo: () => once(() => back("undo")),
+    redo: () => once(() => back("redo")),
     forDesk,
     saving,
     trouble,

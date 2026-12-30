@@ -126,11 +126,13 @@ const HALF = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\ud
  * @param {string | null} key
  * @param {typeof fetch} send
  * @param {File} file
+ * @param {string[]} [unsaved] The IDs of the documents of which the page holds a
+ *   change that is not saved, which the app does not know of.
  * @returns {Promise<{ kind: "ok", id: string, held?: import("./types.js").HeldBack }
  *   | { kind: "refused", error: import("./types.js").DocumentError }
  *   | { kind: "no_key" | "gone" }>}
  */
-export async function upload(key, send, file) {
+export async function upload(key, send, file, unsaved = []) {
   if (!key) return { kind: "no_key" };
   const name = [...file.name.replace(HALF, "\ufffd")].slice(0, NAME).join("");
   const sent = asking(key);
@@ -142,6 +144,7 @@ export async function upload(key, send, file) {
         ...sent.headers,
         "Content-Type": "application/octet-stream",
         "X-Document-Name": encodeURIComponent(name),
+        ...(unsaved.length ? { "X-Document-Unsaved": unsaved.join(",") } : {}),
       },
       body: file,
     });

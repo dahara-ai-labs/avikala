@@ -376,6 +376,21 @@ def test_no_table_of_a_part_that_holds_several_passes_unsaid(
     not_judged(parse(DRAWN, answer), "further_table", SEVERAL)
 
 
+@pytest.mark.parametrize("seen", [None, NotSeen.SIDEWAYS, NotSeen.GRAINY])
+def test_several_tables_are_said_to_be_whatever_their_picture_shows(
+    monkeypatch: pytest.MonkeyPatch, seen: NotSeen | None
+) -> None:
+    def saw(image: Image.Image) -> NotSeen | None:
+        return seen
+
+    if seen is not None:
+        monkeypatch.setattr(parsing, "columns_seen", saw)
+
+    # That a part holds several is known from what was read, and is what a
+    # reader of the finding needs to count them by.
+    not_judged(parse(DRAWN, SHORT + SHORT), "further_table", SEVERAL)
+
+
 def test_a_table_inside_a_cell_is_no_further_table() -> None:
     nested = DRAWN.html().replace("<td>", "<td><table><tr><td>in</td></tr></table>", 1)
 
@@ -514,7 +529,8 @@ def test_an_export_lists_a_doubt_about_the_whole_document_first() -> None:
     rows = to_csv(result)["findings.csv"].decode("utf-8-sig").splitlines()
     sheets = read_xlsx(to_xlsx(result))
 
-    assert rows[1].split(",")[1:3] == ['""', '""']  # No page and no element.
+    # No element, and where a page stands, that it is of the whole document.
+    assert rows[1].split(",")[1:3] == ['"Whole document"', '""']
     assert "Said of the document." in rows[1]
     top = [cell.value for cell in sheets["Tables"].cells.values()]
     assert "The whole document: doubtful" in top

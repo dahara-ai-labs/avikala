@@ -29,11 +29,13 @@ from typing import Literal
 from avikala.pipeline.normalisation import SPACED_SPAN, TIGHT_SPAN
 from avikala.pipeline.table_grid import MAX_CHARACTERS, Table, read_table
 from avikala.pipeline.table_marks import in_plain_characters, may_hold_a_mark
+from avikala.pipeline.tables import heading_rows
 from avikala.result import Element as Read
 from avikala.result import ElementStatus, ElementType, Result, TextFormat
 from avikala_app.shapes import (
     Block,
     Cell,
+    CellPart,
     CodeBlock,
     Element,
     FormulaBlock,
@@ -347,22 +349,34 @@ def _holds_all(html: str, table: Table) -> bool:
 
 
 def _grid(table: Table) -> TableBlock:
-    """``table`` as the block the browser draws, counted from 1."""
+    """``table`` as the block the browser draws, counted from 1. Few readers mark
+    a heading, so its heading rows are those that core's ``heading_rows`` finds,
+    and none where it finds none."""
+    headings = heading_rows(table)
     return TableBlock(
         kind="table",
         table=Grid(
             rows=table.row_count,
             columns=table.column_count,
-            header_rows=table.header_rows,
+            header_rows=headings,
             caption=table.caption or None,
             cells=[
                 Cell(
                     row=cell.row + 1,
                     column=cell.column + 1,
                     text=cell.text,
-                    header=cell.header or None,
+                    header=cell.header or cell.row < headings or None,
                     row_span=cell.row_span if cell.row_span > 1 else None,
                     column_span=cell.column_span if cell.column_span > 1 else None,
+                    parts=[
+                        CellPart(
+                            text=part.text,
+                            position=part.position,
+                            struck=part.struck or None,
+                        )
+                        for part in cell.parts
+                    ]
+                    or None,
                 )
                 for cell in table.cells
             ],
@@ -438,6 +452,11 @@ def _table(text: str, text_format: TextFormat) -> list[_Drawn]:
             update={"table": grid.table.model_copy(update={"caption": caption})}
         )
     return [(grid, table), *(_part(part) for part in parts[at + 1 :])]
+
+
+def read_whole(element: Read) -> bool:
+    """Whether the element is a page read whole, which no check looks into."""
+    return _whole_page(element)
 
 
 def _whole_page(element: Read) -> bool:
@@ -628,3 +647,30 @@ def page_of(number: int, elements: Sequence[Read]) -> Page:
             elements=[_element(element) for element in elements],
             findings=[],
         )
+
+
+# --- What the files of a document and the check of its changed tables need ---
+
+
+def drawn(element: Read) -> list[_Drawn]:
+    """The blocks the app shows of an element that was read, each with the table
+    of one that is a grid."""
+    if element.status is ElementStatus.FAILED:
+        return []
+    return _blocks(element, _whole_page(element))
+
+
+def made_of(element: Read) -> Literal["parts", "table", "other"]:
+    """What ``_blocks`` makes an element's blocks of: the parts its text splits
+    into, a table with what stands after it, or one block of another kind."""
+    text = element.text or ""
+    if _whole_page(element):
+        return "parts"
+    if element.type is ElementType.TABLE or (
+        element.text_format is TextFormat.HTML and text.startswith("<table")
+    ):
+        return "table"
+    one_block = (ElementType.FORMULA, ElementType.CODE)
+    if element.text_format is TextFormat.MARKDOWN and element.type not in one_block:
+        return "parts"
+    return "other"

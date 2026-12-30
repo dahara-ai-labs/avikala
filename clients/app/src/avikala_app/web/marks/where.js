@@ -14,6 +14,7 @@ import { fillsPage, rowName } from "./model.js";
  * @param {PageShape | undefined} data
  */
 export function what(finding, data) {
+  if (finding.whole_document) return "the whole document";
   if (!data) return undefined;
   if (finding.element === undefined) return "the whole page";
   const element = data.elements.find((one) => one.id === finding.element);
@@ -28,4 +29,7 @@ export function what(finding, data) {
 
 /** @param {Finding} finding @param {PageShape | undefined} data */
 export const where = (finding, data) =>
-  [`page ${finding.page}`, what(finding, data)].filter(Boolean).join(", ");
+  // One about every page is not said to be on the page it is listed on.
+  finding.whole_document
+    ? "the whole document"
+    : [`page ${finding.page}`, what(finding, data)].filter(Boolean).join(", ");

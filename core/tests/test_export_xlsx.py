@@ -746,7 +746,7 @@ def test_two_corrections_of_a_cell_keep_what_was_first_read() -> None:
     assert table.rows() == [["a", 3.0]]
     assert table.comments == {"B1": "Corrected by a person. It was read as: 1"}
     assert [row["In the tables"] for row in listed(sheets["Corrections"])] == [
-        "yes",
+        "no: a later correction of this place stands in its place",
         "yes",
         "yes",
         "no: it is of no table",

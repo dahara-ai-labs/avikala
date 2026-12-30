@@ -36,10 +36,10 @@ function found(desk) {
   const kinds = READ_KINDS.filter(
     (kind) => kind !== "could_not_be_judged" && findings[kind] > 0,
   );
+  // Something is open where nothing needs a look: it is not the sign of a list.
+  const open = missed || findings.could_not_be_judged || findings.gathered;
   const shown =
-    kinds.length === 1
-      ? sign(kinds[0])
-      : icon(!count && (missed || findings.could_not_be_judged) ? "none" : "list");
+    kinds.length === 1 ? sign(kinds[0]) : icon(!count && open ? "none" : "list");
   const all = count && missed ? `${words}. Not everything was checked` : words;
   return html`<button class="button plain status" type="button" aria-label=${all}
     aria-expanded=${String(desk.listing)} @click=${() => desk.list(!desk.listing)}>

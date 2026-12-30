@@ -203,7 +203,7 @@ def test_the_places_of_later_tasks_are_there_and_hold_nothing(
     viewing: tuple[Tab, Page],
 ) -> None:
     _, page = viewing
-    names = ["remote", "search", "downloads", "overview", "progress"]
+    names = ["remote", "search", "overview", "progress"]
 
     for name in names:
         place = page.locator(f'[data-place="{name}"]')
@@ -214,7 +214,7 @@ def test_the_places_of_later_tasks_are_there_and_hold_nothing(
     expect(page.locator('[data-place="actions"]')).to_have_count(1)
     expect(page.get_by_role("button", name="Change it")).to_have_count(1)
     # So nothing is offered that does nothing.
-    for name in ("Download", "Find", "Right as read"):
+    for name in ("Find", "Right as read"):
         expect(page.get_by_role("button", name=name)).to_have_count(0)
 
 

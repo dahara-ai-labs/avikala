@@ -239,6 +239,7 @@ svg.icon {
 
   /* biome-ignore lint/style/noDescendingSpecificity: the refused one is above. */
   h1 {
+    font-family: var(--display);
     font-size: clamp(3.25rem, min(12.4vw, 22dvh), 13rem);
     line-height: 0.88;
     letter-spacing: -0.04em;

@@ -31,7 +31,7 @@ from avikala_app.shapes import (
     Listed,
     Page,
 )
-from avikala_app.sources import AsRead, Picture, PictureError, Wanted
+from avikala_app.sources import AsRead, Held, Picture, PictureError, Wanted
 
 # A limit is said as the round number it was chosen as, "100 MB", and is that
 # many MiB, a little more. A size is said in millions of bytes, rounded up, so
@@ -313,6 +313,16 @@ class Opened:
             for page in found.pages
         ]
         return AsRead(f"sha256:{found.document.sha256}", found.result, pages)
+
+    async def held(self) -> Held | None:
+        found = await self._found()
+        if not isinstance(found, _Ready):
+            return None
+        return Held(
+            self._files.result,
+            found.result.removeprefix("sha256:"),
+            _name(self._files.document),
+        )
 
     async def picture(
         self, number: int, width: int | None, wanted: Wanted, again: bool

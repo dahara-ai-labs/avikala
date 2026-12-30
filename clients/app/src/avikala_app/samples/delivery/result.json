@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0.0",
+  "pages": [{"number": 1, "width": 842, "height": 595, "unit": "point"}],
+  "markdown": "# DELIVERY NOTE 4471\n\nPellow Flour Mill, Mill Lane, Pellow PW4 9TR\n\nTo: Brindle Lane Bakery, Saltby. 26 March 2026, van 3.\n\n<table><tr><th>Goods</th><th>Sacks</th><th>kg each</th><th>kg</th></tr><tr><td>Strong white flour</td><td>14</td><td>25</td><td>350</td></tr><tr><td>Wholemeal, stoneground</td><td>6</td><td>25</td><td>150</td></tr><tr><td>Rye, light</td><td>3</td><td>16</td><td>43</td></tr><tr><td>Semolina</td><td>2</td><td>12</td><td>24</td></tr><tr><td>Total</td><td>25</td><td></td><td>572</td></tr></table>\n\n<!-- element p1-5 failed -->\n\nTaken in by\n\n[Seal p1-7 on page 1: content not read]\n",
+  "elements": [
+    {
+      "id": "p1-1",
+      "type": "title",
+      "page": 1,
+      "bounding_box": [0.0759, 0.1142, 0.3517, 0.1625],
+      "reading_order": 0,
+      "status": "succeeded",
+      "layout_label": "doc_title",
+      "text": "DELIVERY NOTE 4471"
+    },
+    {
+      "id": "p1-2",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.0766, 0.1736, 0.2969, 0.2332],
+      "reading_order": 1,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "Pellow Flour Mill, Mill Lane, Pellow PW4 9TR"
+    },
+    {
+      "id": "p1-3",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.5634, 0.1616, 0.835, 0.2223],
+      "reading_order": 2,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "To: Brindle Lane Bakery, Saltby. 26 March 2026, van 3."
+    },
+    {
+      "id": "p1-4",
+      "type": "table",
+      "page": 1,
+      "bounding_box": [0.0779, 0.2826, 0.9208, 0.6017],
+      "reading_order": 3,
+      "status": "succeeded",
+      "layout_label": "table",
+      "text_format": "html",
+      "text": "<table><tr><th>Goods</th><th>Sacks</th><th>kg each</th><th>kg</th></tr><tr><td>Strong white flour</td><td>14</td><td>25</td><td>350</td></tr><tr><td>Wholemeal, stoneground</td><td>6</td><td>25</td><td>150</td></tr><tr><td>Rye, light</td><td>3</td><td>16</td><td>43</td></tr><tr><td>Semolina</td><td>2</td><td>12</td><td>24</td></tr><tr><td>Total</td><td>25</td><td></td><td>572</td></tr></table>"
+    },
+    {
+      "id": "p1-5",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.082, 0.6603, 0.4819, 0.7272],
+      "reading_order": 4,
+      "status": "failed",
+      "layout_label": "text",
+      "error": {"message": "the recogniser answered with nothing for a region with ink"}
+    },
+    {
+      "id": "p1-6",
+      "type": "paragraph",
+      "page": 1,
+      "bounding_box": [0.0839, 0.8384, 0.1842, 0.8684],
+      "reading_order": 5,
+      "status": "succeeded",
+      "layout_label": "text",
+      "text": "Taken in by"
+    },
+    {
+      "id": "p1-7",
+      "type": "figure",
+      "page": 1,
+      "bounding_box": [0.2024, 0.8142, 0.3894, 0.8762],
+      "reading_order": 6,
+      "status": "succeeded",
+      "layout_label": "seal",
+      "text": ""
+    }
+  ]
+}

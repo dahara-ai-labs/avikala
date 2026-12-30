@@ -11,6 +11,7 @@ import {
   kindOf,
   NOT_CHECKED,
   REST_AS_READ,
+  sinceWords,
   wordOf,
 } from "./marks/model.js";
 import { place } from "./places.js";
@@ -38,7 +39,8 @@ import { html, nothing } from "./vendor/lit-html/lit-html.js";
  * @property {number} total How many places are stepped through.
  * @property {number} marksHere How many marks stand on the part chosen.
  * @property {boolean} larger Whether the page is shown larger than it fits.
- * @property {boolean} touched Whether what is chosen was changed by a person.
+ * @property {false | "checked" | "unchecked"} touched Whether what is chosen was
+ *   changed by a person, and whether its table was checked again with it.
  * @property {boolean} pictured Whether the pages' pictures can be shown.
  * @property {() => void} showLarger
  * @property {() => void} start To the first place of all.
@@ -153,7 +155,7 @@ function acts(told) {
 
 /** What is said where a mark stands less exactly than it names, or where no place on
  * the page is known. @param {Told} told */
-function notes({ chosen, target }) {
+function notes({ chosen, target, desk }) {
   const said = [];
   if (target?.why === "no_part")
     said.push("The part that this names is not among those of the page.");
@@ -163,7 +165,10 @@ function notes({ chosen, target }) {
     said.push(
       "The exact place that this names is not there, so the mark stands on more of the part.",
     );
-  else if (target?.level === "page") said.push("This is about the page as a whole.");
+  else if (target?.level === "page") {
+    const all = desk.current?.whole_document;
+    said.push(`This is about the ${all ? "document" : "page"} as a whole.`);
+  }
   if (chosen?.element.whole_page)
     said.push("This page was read in one go, so where this stands on it is not known.");
   return said.map((text) => html`<p class="note">${text}</p>`);
@@ -172,7 +177,10 @@ function notes({ chosen, target }) {
 /** The checks that did not run, said beside a mark too. @param {Told} told */
 function notRun({ desk }) {
   const names = unchecked(desk.document.checks).map(
-    ({ name }) => name.charAt(0).toLowerCase() + name.slice(1),
+    ({ name, state }) =>
+      name.charAt(0).toLowerCase() +
+      name.slice(1) +
+      (state === "incomplete" ? " (in part)" : ""),
   );
   return names.length
     ? html`<p class="note" dir="auto">Not everything was checked: ${markedUpTo(names.join("; "), 300)}.</p>`
@@ -227,7 +235,7 @@ function ofMark(told, finding) {
     ${"rest" in finding && finding.rest ? html`<p class="note">${REST_AS_READ}</p>` : nothing}
     ${"since" in finding && finding.since ? html`<p class="note since">${FROM_BEFORE}</p>` : nothing}
     ${kind === "could_not_be_judged" ? html`<p class="note">Nothing is claimed about this.</p>` : nothing}
-    ${kind === "corrected" ? html`<p class="note since">${NOT_CHECKED}</p>` : nothing}
+    ${sinceWords(finding) ? html`<p class="note since">${sinceWords(finding)}</p>` : nothing}
     ${dealt ? html`<p class="note">That is what was found in what was read.</p>` : nothing}
     ${notes(told)}
     ${notRun(told)}
@@ -238,7 +246,8 @@ function ofMark(told, finding) {
 
 /** What is said of a part that is chosen and has no mark at hand.
  * @param {Told} told @param {NonNullable<Told["chosen"]>} chosen */
-function saidOf({ desk, marksHere, touched }, { element, cell }) {
+function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
+  if (touched === "checked") return "Changed by you. Its table was checked again.";
   if (touched) return `Changed by you. ${NOT_CHECKED}`;
   if (element.status === "waiting")
     return live(desk.document.state)
@@ -257,6 +266,11 @@ function saidOf({ desk, marksHere, touched }, { element, cell }) {
   // Of a document that is still being read, or was stopped, more may come.
   if (desk.document.state !== "finished")
     return "Not marked. The document has not been read to its end.";
+  // One that a check could not judge has no mark, and says so where it is chosen.
+  const unjudged = desk.document.checks
+    .flatMap((check) => check.unjudged ?? [])
+    .find((place) => place.page === page && place.element === element.id);
+  if (unjudged) return `Not marked. ${unjudged.reason}`;
   return unchecked(desk.document.checks).length
     ? "Not marked. Not everything was checked."
     : "No problem found here.";
@@ -284,7 +298,7 @@ function ofElement(told, chosen) {
     ${
       failed && element.error && !isPrint(element)
         ? html`<p class="reason" dir="auto">This part could not be read: ${markedUpTo(element.error, 500)}</p>`
-        : html`<p class="quiet">${saidOf(told, chosen)}</p>`
+        : html`<p class="quiet" dir="auto">${marked(saidOf(told, chosen))}</p>`
     }
     ${(failed || unread) && pictured && !element.whole_page ? peek(element.box, failed) : nothing}
     ${acts(told)}`;

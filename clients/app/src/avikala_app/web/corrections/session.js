@@ -20,20 +20,36 @@ export function session({ send, key, id, changed }) {
   const kept = saver({ send, key, id, changed: () => tell() });
   let made = history([]);
 
-  /** @type {Promise<void> | undefined} */
+  /** @type {Promise<boolean> | undefined} */
   let loading;
+  // Whether a look was asked for while the file is fetched.
+  let look = false;
+
+  /** The file, fetched once more where what came may be of the reading before;
+   * whether it was of another. */
+  async function fetched() {
+    let another = false;
+    for (;;) {
+      look = false;
+      await kept.load();
+      // Asked for while the document was read: by now there may be something.
+      if (look && kept.state.status === "none") continue;
+      made = history(kept.state.entries);
+      tell();
+      if (!look || !(await kept.check())) return another;
+      made = history([]);
+      tell();
+      another = true;
+    }
+  }
 
   // One at a time: a second would put aside what was done since the first.
   function load() {
-    loading ??= kept
-      .load()
-      .then(() => {
-        made = history(kept.state.entries);
-        tell();
-      })
-      .finally(() => {
-        loading = undefined;
-      });
+    loading ??= fetched().finally(() => {
+      loading = undefined;
+      // What was held back while it was fetched can be offered now.
+      tell();
+    });
     return loading;
   }
 
@@ -51,6 +67,11 @@ export function session({ send, key, id, changed }) {
       return made.canRedo;
     },
     load,
+    /** The fetching that is under way, which resolves to whether it was found
+     * that another reading had ended meanwhile. */
+    get fetching() {
+      return loading;
+    },
     /** Shown again, after what showed it was left: who is told from now on, and
      * with which key. @param {string | null} key @param {() => void} changed */
     use(key, changed) {
@@ -60,6 +81,11 @@ export function session({ send, key, id, changed }) {
     /** See that what is kept is still of the reading these are of; whether it was
      * of another, and was loaded anew. */
     async check() {
+      // What is on its way may be of the reading before: looked at once here.
+      if (loading) {
+        look = true;
+        return loading;
+      }
       if (!(await kept.check())) return false;
       made = history([]);
       tell();
@@ -67,6 +93,7 @@ export function session({ send, key, id, changed }) {
       return true;
     },
     settled: () => kept.settled(),
+    stamp: () => kept.stamp(),
     maybe: () => kept.maybe(),
     drop: () => kept.drop(),
     onDisk: () => kept.onDisk(),
@@ -78,7 +105,8 @@ export function session({ send, key, id, changed }) {
     undo: () => kept.keep(made.undo()),
     redo: () => kept.keep(made.redo()),
     /** Try again what did not work: the fetching, or the saving. */
-    retry: () => (kept.state.status === "unread" ? load() : kept.retry()),
+    retry: () =>
+      kept.state.status === "unread" ? load().then(() => undefined) : kept.retry(),
     /**
      * Put mine into what the other window saved; where both changed one thing,
      * theirs stays and mine is given back, before anything is sent.
