@@ -238,7 +238,9 @@ def test_a_page_has_the_result_s_markdown_of_its_elements_and_counts_them() -> N
 
     first, second, third = of(result, "page")
 
-    assert first.page_content == ("# Statement\n\n## Account activity\n\nOne.\n")
+    assert first.page_content == (
+        "Bank of Examples\n\n# Statement\n\n## Account activity\n\nOne.\n"
+    )
     assert "<!-- element p2-2 failed -->" in second.page_content
     assert second.metadata["status"] == "partial"
     assert second.metadata["failed_elements"] == 1
@@ -352,18 +354,17 @@ def test_a_failed_element_and_one_with_no_text_say_so() -> None:
     ("elements", "types"),
     [
         ([], None),
-        ([element(1, 1, "page_header", "Head", label="header")], "page_header"),
+        ([element(1, 1, "page_number", "1", label="number")], "page_number"),
         (
             [
-                element(1, 1, "page_header", "Head", label="header"),
-                element(1, 2, "page_footer", "Foot", label="footer"),
-                element(1, 3, "page_footer", "More", label="footer"),
-                element(1, 4, "page_number", "1", label="number"),
+                element(1, 1, "figure", "Stamp", label="aside_text"),
+                element(1, 2, "page_number", "1", label="number"),
+                element(1, 3, "page_number", "one", label="number"),
             ],
-            "page_header, page_footer, page_number",
+            "side text, page_number",
         ),
     ],
-    ids=["blank", "header", "several"],
+    ids=["blank", "number", "several"],
 )
 def test_no_piece_is_empty_and_what_is_left_out_is_named(
     elements: list[dict[str, object]], types: str | None
@@ -384,8 +385,27 @@ def test_no_piece_is_empty_and_what_is_left_out_is_named(
     assert page.metadata["status"] == "succeeded"
 
 
+def test_a_repeated_header_is_once_in_a_document_and_on_each_of_its_pages() -> None:
+    result = result_of(
+        [
+            element(1, 1, "page_header", "Head", label="header"),
+            element(1, 2, "page_footer", "Foot", label="footer"),
+            element(2, 1, "page_header", "Head", label="header"),
+            element(2, 2, "page_footer", "Foot", label="footer"),
+        ],
+        pages=2,
+    )
+
+    (whole,) = of(result, "document")
+    pages = of(result, "page")
+
+    assert whole.page_content == "Head\n\nFoot\n"
+    assert [page.page_content for page in pages] == ["Head\n\nFoot\n"] * 2
+    assert not any("remarks" in piece.metadata for piece in (whole, *pages))
+
+
 @pytest.mark.parametrize("beside", [[], [element(1, 2, "paragraph", "Body.")]])
-def test_a_failed_page_header_is_said_though_the_text_has_no_line_for_it(
+def test_a_failed_page_header_is_marked_in_the_text_and_said(
     beside: list[dict[str, object]],
 ) -> None:
     header = element(1, 1, "page_header", label="header", failed="cut off")
@@ -397,7 +417,13 @@ def test_a_failed_page_header_is_said_though_the_text_has_no_line_for_it(
         assert piece.metadata["status"] == "partial"
         assert piece.metadata["failed_elements"] == 1
         assert piece.metadata["remarks"] == "page 1, p1-1: not read: cut off"
-        assert "p1-1" not in piece.page_content
+        assert (
+            piece.page_content
+            == "\n\n".join(
+                ["<!-- element p1-1 failed -->", *(["Body."] if beside else [])]
+            )
+            + "\n"
+        )
 
 
 def test_a_page_with_no_element_has_a_piece_in_element_mode() -> None:

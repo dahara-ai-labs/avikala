@@ -72,7 +72,7 @@ The `AVIKALA_*` settings of the `avikala` command, such as `AVIKALA_ENGINE_URL` 
 | --- | --- | --- |
 | `"document"` | each document | The result's Markdown. |
 | `"page"` | each page | The page's Markdown. |
-| `"element"` | each **element**: a paragraph, heading, table, figure and so on | The element's Markdown. An element that the Markdown of a page leaves out, such as a page header, is written as a paragraph would be, and its `type` lets you leave it out. A page with no element, or with a finding about the page itself, has one more piece, of type `page`. |
+| `"element"` | each **element**: a paragraph, heading, table, figure and so on | The element's Markdown. An element that the Markdown of a page leaves out, such as a page number, is written as a paragraph would be, and its `type` lets you leave it out. A page with no element, or with a finding about the page itself, has one more piece, of type `page`. |
 
 No piece is empty: a page with nothing in its Markdown says so in brackets. The text is written by the pipeline's own function, so it is [safe in the same ways](pipeline.md#what-the-markdown-is-safe-against) as the Markdown of `avikala parse`.
 
