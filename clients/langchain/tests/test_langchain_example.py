@@ -232,7 +232,8 @@ def test_it_runs_as_a_program_against_a_server(tmp_path: Path) -> None:
                 "none",
             ],
             capture_output=True,
-            text=True,
+            # What the example writes where the code page is not UTF-8.
+            encoding="utf-8",
             timeout=60,
             check=False,
         )
