@@ -6,6 +6,7 @@ import { failureNotes, onFailure } from "../downloads/failed.js";
 import { REST_AS_READ } from "../marks/model.js";
 import { sign } from "../signs.js";
 import { sinceChanged } from "../state.js";
+import { standsAt } from "../table/grid.js";
 import { marked } from "../text/marked.js";
 import { nameOf } from "../text/text.js";
 import { html, nothing } from "../vendor/lit-html/lit-html.js";
@@ -97,6 +98,12 @@ const madeAt = new WeakMap();
  * @property {() => Promise<boolean> | null} going The move that is under way, which
  *   resolves to whether the window got there; `null` where it is where it shows.
  */
+
+/** @param {Element | undefined} element @param {number | undefined} block */
+const tableOf = (element, block) => {
+  const held = element?.blocks[(block ?? 1) - 1];
+  return held?.kind === "table" ? held.table : undefined;
+};
 
 /**
  * @param {object} options
@@ -403,11 +410,11 @@ export function correcting({ send, key, id, host }) {
     done = false;
     const { cell, row, caption } = what;
     const part = row
-      ? `a new row before row ${row.before}`
+      ? `a new row ${standsAt(tableOf(found.element, what.block), row.before)}`
       : cell
         ? cell.added === undefined
           ? `row ${cell.row}, column ${cell.column}`
-          : `a row you added before row ${cell.row}, column ${cell.column}`
+          : `a row you added ${standsAt(tableOf(found.element, what.block), cell.row)}, column ${cell.column}`
         : caption
           ? "a caption"
           : nameOf(found.element).toLowerCase();
@@ -449,11 +456,13 @@ export function correcting({ send, key, id, host }) {
     type(what, [offer.now], offer.read);
   }
 
-  function addBefore() {
-    const offer = ready() ? offered().row : null;
+  /** @param {"row" | "below"} [side] Which of the rows offered. */
+  function addBefore(side = "row") {
+    const offer = ready() ? offered()[side] : null;
     if (!offer) return;
-    const { block, before, missing, columns } = offer;
-    type({ block, row: { before, missing } }, Array(columns).fill(""));
+    const { block, before, missing, columns, ahead, behind } = offer;
+    const row = { before, missing, ahead, behind };
+    type({ block, row }, Array(columns).fill(""));
   }
 
   /**
@@ -478,6 +487,7 @@ export function correcting({ send, key, id, host }) {
           { element, block, before: row.before },
           texts,
           now(),
+          row,
         );
         made_ = make(added.entries, { where: made.where });
         // Chosen once it is there, by a column that it has a cell in.
@@ -610,7 +620,8 @@ export function correcting({ send, key, id, host }) {
           ),
           done: done ? progress() : /** @type {const} */ (false),
           change,
-          addRow: addBefore,
+          addRow: () => addBefore(),
+          addBelow: () => addBefore("below"),
           right,
           undo: () => back("undo"),
           redo: () => back("redo"),
@@ -650,7 +661,8 @@ export function correcting({ send, key, id, host }) {
     const found = host.find(id);
     const page = found ? `Page ${found.page}` : "A page not loaded";
     if ("row_added" in entry) {
-      const where = `${page}, a row before row ${entry.row_added.before}`;
+      const { block, before } = entry.row_added;
+      const where = `${page}, a row ${standsAt(tableOf(found?.element, block), before)}`;
       const texts = entry.now.filter(Boolean).join(", ");
       return removed
         ? `${where}: you had taken it out.`
@@ -1053,7 +1065,7 @@ export function correcting({ send, key, id, host }) {
       explain("This place cannot be changed here.");
     },
     change: () => once(change, true),
-    addRow: () => once(addBefore, true),
+    addRow: () => once(() => addBefore(), true),
     /** What "E" does: back to what is being typed, else the missing row where one
      * is, else a change. */
     edit() {

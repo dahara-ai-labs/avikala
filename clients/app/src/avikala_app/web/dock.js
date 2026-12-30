@@ -292,7 +292,17 @@ function saidOf({ desk, marksHere, touched }, { element, page, cell }) {
 function ofElement(told, chosen) {
   const { desk, total, pictured } = told;
   const { element, page, cell } = chosen;
-  const named = cell ? `, row ${cell.row}, column ${cell.column}` : "";
+  const held = cell
+    ? element.blocks[
+        /** @type {{ block: number }} */ (/** @type {unknown} */ (cell)).block - 1
+      ]
+    : undefined;
+  const table = held?.kind === "table" ? held.table : undefined;
+  const row =
+    table && cell && cell.row > table.rows
+      ? "the row after the last"
+      : `row ${cell?.row}`;
+  const named = cell ? `, ${row}, column ${cell.column}` : "";
   // What a part is, is known once it is read.
   const waiting = element.status === "waiting";
   const kind = waiting ? "Part" : nameOf(element);

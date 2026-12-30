@@ -280,6 +280,12 @@ export function home(table, row, column) {
   return cell ? { row: cell.row, column: cell.column } : { row, column };
 }
 
+/** Where an added row stands, in words: by the row it is before, or, of one
+ * before no row, after the last.
+ * @param {Table | undefined} table @param {number} before */
+export const standsAt = (table, before) =>
+  table && before > table.rows ? "after the last row" : `before row ${before}`;
+
 /**
  * The columns that a row added before `before` has cells of its own in: all but
  * those that a cell which spans rows runs through.

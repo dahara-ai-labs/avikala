@@ -52,6 +52,7 @@
  *   After a change, while the person is at its place: how far it has got.
  * @property {() => void} change
  * @property {() => void} addRow
+ * @property {() => void} addBelow
  * @property {() => void} right Right as read.
  * @property {() => void} undo
  * @property {() => void} redo
