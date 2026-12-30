@@ -49,8 +49,10 @@ KIND_DEPENDENCIES = (
     "uv.lock",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
-    "clients/langchain/pyproject.toml",
     "targets/modal/pyproject.toml",
+    # The LangChain loader, which a test reads with through the gateway, its
+    # manifest among it.
+    "clients/langchain/",
     # The MCP tool, its manifest among it, which milestone 12's exit evidence
     # starts against the cluster: as a process, which no test need import.
     "clients/mcp/",
@@ -132,6 +134,7 @@ EVERY_JOB = (
     "core/tests/local_engine_support.py",
     "core/tests/xlsx_reader.py",
     "benchmarks/tests/hub_support.py",
+    "clients/langchain/tests/langchain_text_check.py",
     "clients/mcp/tests/mcp_calls.py",
     "clients/mcp/tests/mcp_perimeter.py",
     "clients/mcp/tests/mcp_targets.py",
@@ -144,7 +147,6 @@ KIND_UNRELATED = (
     # Packages that are in no image and that no test on kind imports.
     "benchmarks/",
     "clients/app/",
-    "clients/langchain/",
     "targets/",
 )
 
@@ -170,7 +172,8 @@ MCP_DEPENDENCIES = (
     # The tool, its tests and their coverage settings.
     "clients/mcp/",
     # The LangChain loader, whose tests of how the local engine ends the job
-    # runs on macOS.
+    # runs on macOS. On Windows, where it runs the loader's other tests, the job
+    # runs for every change.
     "clients/langchain/",
     # What its local mode starts and supervises an engine with, which each system
     # does its own way. The rest of the pipeline is left to the tool's job on
@@ -299,9 +302,9 @@ APP_UNRELATED = (
 )
 
 # What `contract-api` reads, builds or runs: `uv sync --locked`, the API in
-# release mode, the worker, the simulator and Valkey, the contract suite and
-# Schemathesis. Each of these runs it, though a directory of API_UNRELATED holds
-# it.
+# release mode, the worker, the simulator and Valkey, the contract suite,
+# Schemathesis and the LangChain loader's tests against them. Each of these runs
+# it, though a directory of API_UNRELATED holds it.
 API_DEPENDENCIES = (
     # The recipes, and the environment: the manifest of every workspace member.
     # The root manifest also holds pytest's settings.
@@ -310,9 +313,10 @@ API_DEPENDENCIES = (
     "pyproject.toml",
     "benchmarks/pyproject.toml",
     "clients/app/pyproject.toml",
-    "clients/langchain/pyproject.toml",
     "clients/mcp/pyproject.toml",
     "targets/modal/pyproject.toml",
+    # The loader, which reads against the API and the worker here.
+    "clients/langchain/",
     # The API and its toolchain, the worker, its pipeline, the suite and the
     # contract.
     "Cargo.toml",

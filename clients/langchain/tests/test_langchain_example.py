@@ -2,6 +2,8 @@
 and says what was not read or is in doubt there. The documents are read by
 stand-ins, and no model words an answer but langchain-core's own stand-in."""
 
+import io
+import os
 import runpy
 import subprocess
 import sys
@@ -18,6 +20,7 @@ from avikala.result import Result
 from langchain_avikala import _ways
 from langchain_support import Engines, element, finding, pdf, ran, result_of
 from mcp_targets import memory
+from pipeline_support import small_pdf
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "ask_a_pdf.py"
 ASKED = "How much notice ends the agreement?"
@@ -230,7 +233,8 @@ def test_it_runs_as_a_program_against_a_server(tmp_path: Path) -> None:
                 "none",
             ],
             capture_output=True,
-            text=True,
+            # What the example writes where the code page is not UTF-8.
+            encoding="utf-8",
             timeout=60,
             check=False,
         )
@@ -238,6 +242,81 @@ def test_it_runs_as_a_program_against_a_server(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert "--- page 1 of " in done.stdout
     assert "not read: " in done.stdout
+
+
+class _Terminal(io.TextIOWrapper):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize(
+    ("system", "kind", "encoding"),
+    [
+        ("win32", io.TextIOWrapper, "utf-8"),
+        ("win32", _Terminal, "latin-1"),
+        ("linux", io.TextIOWrapper, "latin-1"),
+        ("darwin", _Terminal, "latin-1"),
+    ],
+    ids=["redirected on Windows", "Windows terminal", "redirected", "terminal"],
+)
+def test_only_redirected_output_on_windows_is_made_utf_8(
+    system: str, kind: type[io.TextIOWrapper], encoding: str
+) -> None:
+    write = runpy.run_path(str(EXAMPLE))["write_any_script"]
+    out, err = (kind(io.BytesIO(), encoding="latin-1") for _ in range(2))
+    # The example's own `sys`, so that nothing else of this program's is changed.
+    write.__globals__["sys"] = types.SimpleNamespace(
+        platform=system, stdout=out, stderr=err
+    )
+
+    write()
+
+    assert [out.encoding, err.encoding] == [encoding] * 2
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="the example changes its output on Windows alone"
+)
+@pytest.mark.parametrize("name", ["नोटिस.pdf", "अनुबंध.pdf"], ids=["read", "missing"])
+def test_hindi_and_bengali_are_written_where_the_code_page_has_neither(
+    tmp_path: Path, name: str
+) -> None:
+    """Redirected on Windows, a program writes in the computer's code page, such
+    as cp1252, unless it says otherwise."""
+    hindi = "इस समझौते की नोटिस अवधि नब्बे दिन है।"
+    bengali = "এই চুক্তির নোটিশের মেয়াদ নব্বই দিন।"
+    (tmp_path / "नोटिस.pdf").write_bytes(small_pdf(["a notice"]))
+    result = result_of(
+        [element(1, 1, "paragraph", hindi), element(1, 2, "paragraph", bengali)]
+    )
+    with memory() as served:
+        served.app.state.results["succeeded"] = result.model_dump_json().encode()
+        done = subprocess.run(  # noqa: S603 - this interpreter, on the example
+            [
+                sys.executable,
+                str(EXAMPLE),
+                str(tmp_path / name),
+                "नोटिस की अवधि कितनी है?",
+                "--server",
+                served.url,
+                "--auth",
+                "none",
+            ],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+    if name == "अनुबंध.pdf":
+        assert done.returncode == 1
+        assert f"{name} was not read" in done.stderr.decode("utf-8")
+    else:
+        assert done.returncode == 0, done.stderr
+        said = done.stdout.decode("utf-8")
+        assert hindi in said
+        assert bengali in said
+        assert name in said
 
 
 def test_what_is_of_the_whole_document_is_said_where_no_page_matches(

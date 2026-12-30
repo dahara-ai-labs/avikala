@@ -90,7 +90,7 @@ The credentials come from the environment, such as `AVIKALA_LANGCHAIN_API_KEY`. 
 ## Limits
 
 - Reading on your computer works on a Mac with an Apple chip only. A document is at most 100 MiB there, and 10 MiB with a server.
-- The package does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine. Windows is not tested.
+- The package does not install on an Intel Mac, on a Mac before macOS 14, or on Linux with musl such as Alpine. On Windows it reads through a server only, which is tested there with stand-ins: reading on Windows itself is not there yet.
 - [Some print is missed without a mark](https://github.com/daharalabs/avikala/blob/main/docs/pipeline.md#print-that-no-region-covers), such as a short amount on its own, pale grey print or very large type.
 - Documents in Gujarati, Punjabi, Kannada, Odia, Santali and Manipuri are not usable yet.
 - [What Avikala cannot do yet](https://github.com/daharalabs/avikala/blob/main/README.md#03--what-it-cannot-do-yet), such as columns read in the wrong order, applies here too.
