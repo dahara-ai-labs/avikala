@@ -196,7 +196,11 @@ def routes(
         since = _count(request.query_params.get("since", "0"), 0, 15)
         if since is None:
             return JSONResponse({"error": "since is a revision"}, 400)
-        return _answer(await source.document(since))
+        found = await source.document(since)
+        if found.given_again and isinstance(source, Kept):
+            # Said once: opened again, it is a document like any other.
+            source.given_again = False
+        return _answer(found)
 
     async def page(request: Request) -> Response:
         source = sources.get(request.path_params["document"])

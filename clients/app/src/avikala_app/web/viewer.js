@@ -476,6 +476,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     },
     settled: () => fixes.settled(),
     anew: () => {
+      keptOf = undefined;
       fixes.reset();
       letGo();
     },
@@ -493,6 +494,16 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     shown?.pages[number - 1]?.state === "waiting" &&
     !data.get(number)?.elements.length;
 
+  /** Hold on to the word that the file was given again.
+   * @param {DocumentShape} next */
+  function noteKept(next) {
+    // What is read anew is not what was kept, though it may read to the letter.
+    if (live(next.state)) keptOf = undefined;
+    if (!next.given_again) return;
+    keptOf = next.reading;
+    againClosed = false;
+  }
+
   /** The document as the app has it now. @param {DocumentShape} next */
   function followed(next) {
     const before = shown;
@@ -502,6 +513,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     // is let go: nothing more of it is saved.
     if (live(next.state) && !live(before.state)) fixes.reset();
     shown = next;
+    noteKept(next);
     const said = readingAnnouncement(before, next);
     if (said) say(said);
     if (next.state === "waiting") own.whoIsRead();
@@ -849,6 +861,8 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     );
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return noKey();
+    // At once, as the app says it once and more may be asked for below.
+    if (found.kind === "ok") noteKept(found.value);
     // It may only have been slow to answer.
     if (found.kind === "gone") again = setTimeout(load, LOOK_AGAIN);
     if (found.kind !== "ok") {
@@ -954,8 +968,11 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
     keepAddress();
   }
 
-  // Closed, the line on a kept reading stays away while the document is looked at.
+  // The app says once that the file was given again: this view holds on to it, of
+  // the reading that it was said of, until it is closed.
   let againClosed = false;
+  /** @type {string | undefined} */
+  let keptOf;
 
   /** That the file was given again and this is the reading kept of it.
    * @param {DocumentShape} opened */
@@ -1008,7 +1025,7 @@ export function openViewer({ container, id, key, send, noKey, asked, reopen }) {
         <div class="place" data-place="remote">${place("remote", { document: opened, engine }, given)}</div>
         <div class="place" data-place="views">${place("views", opened, given)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost()}</p>` : nothing}
-        ${opened.given_again && !againClosed ? keptLine(opened) : nothing}
+        ${keptOf === opened.reading && keptOf && !againClosed ? keptLine(opened) : nothing}
         ${fixes.trouble()}
         <div class="rest">
           ${fixes.saving()}

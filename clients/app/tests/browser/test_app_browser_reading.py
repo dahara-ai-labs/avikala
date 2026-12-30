@@ -1779,10 +1779,15 @@ def test_a_file_given_again_says_that_its_kept_reading_was_opened(
         dialog.get_by_role("button", name="Keep it").click()
         assert _posted(tab) == []
 
-        # It can be closed, and is gone once the document is read anew.
+        # It can be closed, and it is told once: left and opened again, the
+        # document says nothing of it.
         line.get_by_role("button", name="Close").click()
         expect(line).to_have_count(0)
         page.reload()
+        expect(page.locator(".masthead .status")).to_contain_text(SOUND)
+        expect(line).to_have_count(0)
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        drop(page, ("letter.pdf", content))
         expect(line).to_contain_text(_KEPT_LINE)
         again.click()
         dialog.get_by_role("button", name="Read it again").click()

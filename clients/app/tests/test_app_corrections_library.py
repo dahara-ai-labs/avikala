@@ -757,6 +757,9 @@ def test_a_document_given_again_says_that_its_reading_was_kept(
             assert "given_again" not in read(app, id_)
             assert take(app, content).status == 201
             assert document(app, id_)["given_again"] is True
+            # It is told once: whoever opens it next is not told.
+            assert "given_again" not in document(app, id_)
+            assert take(app, content).status == 201
             # Read anew, it is not the kept one any more.
             gate.unlink()
             assert post(app, f"/api/documents/{id_}/read").status == 202
