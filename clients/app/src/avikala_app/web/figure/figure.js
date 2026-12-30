@@ -13,11 +13,10 @@ const copies = () =>
 
 /** @param {Event} event @param {"save" | "copy"} how @param {Part} element */
 function asked(event, how, element) {
-  const button = /** @type {HTMLElement} */ (event.currentTarget);
-  button.dispatchEvent(
+  event.currentTarget?.dispatchEvent(
     new CustomEvent("take-picture", {
       bubbles: true,
-      detail: { how, element: element.id, button },
+      detail: { how, element: element.id },
     }),
   );
 }
@@ -27,27 +26,40 @@ function asked(event, how, element) {
  * of its own to cut it from. A press on them is not a choice of the part.
  *
  * @param {Part} element @param {number} page
- * @param {{ picture: number, reached: boolean }} place Which of its page's
- *   pictures it is, and whether Tab reaches its part.
+ * @param {Place} place
  */
-function ways(element, page, { picture, reached }) {
+function ways(element, page, { picture, reached, told }) {
+  const said = told?.said;
   /** @param {"save" | "copy"} how @param {string} word */
-  const way = (how, word) =>
-    html`<button type="button" class="button plain" tabindex=${reached ? "0" : "-1"}
-      @click=${(/** @type {Event} */ event) => asked(event, how, element)}><span
-        class="word">${word}</span><span class="away"> (picture ${picture} of page ${page})</span></button>`;
+  const way = (how, word) => {
+    const making = told?.making(how) ?? false;
+    const done = how === "copy" && said?.how === how && !said.failed;
+    return html`<button type="button" class="button plain" tabindex=${reached ? "0" : "-1"}
+      aria-disabled=${making ? "true" : nothing}
+      @click=${(/** @type {Event} */ event) => asked(event, how, element)}>${
+        making ? "Making it…" : done ? "Copied" : word
+      }<span class="away"> (picture ${picture} of page ${page})</span></button>`;
+  };
   return html`<div class="ways" @click=${(/** @type {Event} */ event) => event.stopPropagation()}>
     ${way("save", "Save as PNG")}${copies() ? way("copy", "Copy") : nothing}
-    <span class="said" role="status"></span>
+    <span class=${said?.failed ? "said trouble" : "said away"} role="status">${
+      said?.words ?? ""
+    }</span>
   </div>`;
 }
+
+/**
+ * @typedef {object} Place Where one picture is, for the ways it is taken.
+ * @property {number} picture Which of its page's pictures it is, from 1.
+ * @property {boolean} reached Whether Tab reaches its part.
+ * @property {import("./take.js").Told} [told] What is being made of it, and said.
+ */
 
 /**
  * @param {Part} element
  * @param {number} page
  * @param {boolean} pictured Whether the page's picture can be shown.
- * @param {{ picture: number, reached: boolean }} [place] Where it can be taken by
- *   itself.
+ * @param {Place} [place] Where it can be taken by itself.
  */
 export const figureView = (element, page, pictured, place) => html`<div class="picture">
   ${

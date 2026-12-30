@@ -31,6 +31,22 @@ export async function refusal(answer) {
 export const SILENT = "The app does not answer.";
 const DELETED = "It was deleted in another window.";
 
+/**
+ * Why a file of a document, or what there is of them, was refused: that the
+ * document is not there may be that it was deleted, which the list of documents
+ * says.
+ *
+ * @param {Response} answer @param {string} id @param {typeof fetch} send
+ * @param {RequestInit} asking
+ */
+export async function whyRefused(answer, id, send, asking) {
+  if (answer.status !== 404) return refusal(answer);
+  const listed = await send("/api/documents", asking)
+    .then((found) => found.json())
+    .catch(() => ({}));
+  return listed.deleted?.includes(id) ? DELETED : refusal(answer);
+}
+
 /** @param {Line} line */
 const said = ({ kind, text }) =>
   html`<li>${kind === "none" ? html`<span class="sign"></span>` : sign(kind)}<span
@@ -72,23 +88,12 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     referrerPolicy: /** @type {const} */ ("no-referrer"),
   });
 
-  /** Why a file or what there is of them was refused: that the document is not
-   * there may be that it was deleted, which the list of documents says.
-   * @param {Response} answer */
-  async function whyRefused(answer) {
-    if (answer.status !== 404) return refusal(answer);
-    const listed = await send("/api/documents", asking())
-      .then((found) => found.json())
-      .catch(() => ({}));
-    return listed.deleted?.includes(id) ? DELETED : refusal(answer);
-  }
-
   async function load() {
     try {
       const how = { asRead: false, unsaved: unsaved() };
       const answer = await send(addressOf(id, undefined, how), asking());
       if (answer.ok) offer = await answer.json();
-      else trouble = await whyRefused(answer);
+      else trouble = await whyRefused(answer, id, send, asking());
     } catch {
       trouble = SILENT;
     }
@@ -107,7 +112,7 @@ export function openDownloads({ key, send, id, name, unsaved, left }) {
     try {
       const address = addressOf(id, kind, { asRead, unsaved: unsaved() });
       const answer = await send(address, asking());
-      if (!answer.ok) words = await whyRefused(answer);
+      if (!answer.ok) words = await whyRefused(answer, id, send, asking());
       else {
         const file = nameOf(answer.headers.get("content-disposition"), kind);
         keep(await answer.blob(), file);

@@ -198,7 +198,7 @@ def test_the_pictures_are_taken_away_from_the_download_screen(
         page.get_by_role("button", name="Download", exact=True).click()
         screen = page.get_by_role("dialog")
         row = screen.locator('li[data-format="pictures"]')
-        expect(row).to_contain_text("All 3 pictures, cut from the pages, in one zip.")
+        expect(row).to_contain_text("3 pictures, cut from the pages, in one zip.")
         names = [f"p1-{one}.png" for one in (1, 3, 5)]
 
         assert _take_away(page, "Pictures") == (
@@ -233,8 +233,8 @@ def test_the_screen_says_what_a_zip_of_pictures_leaves_out(
         saved = len(held) - 1
         assert 0 < saved < 12
         expect(page.get_by_role("dialog").locator(".saved")).to_have_text(
-            f"Downloaded certificate (pictures).zip. {saved} of 12 pictures; the "
-            "rest would make the file too large."
+            f"Downloaded certificate (pictures).zip. {saved} of 12 pictures. Not in "
+            f"it: {12 - saved} (the document's pictures would be over 2,000 bytes)."
         )
 
 
@@ -406,3 +406,125 @@ def test_the_buttons_at_a_picture_move_nothing_when_the_reading_ends(
         assert before
         assert after
         assert after["y"] == before["y"]
+
+
+def test_a_picture_that_waits_for_another_file_says_that_it_is_being_made(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(
+        opened=certificate(tmp_path, pages=2),
+        files_command=(sys.executable, "-P", STANDIN_FILES),
+        files_time_limit=8.0,
+    ) as app:
+        page = _open(tab, app)
+        page.get_by_role("button", name="Download", exact=True).click()
+        screen = page.get_by_role("dialog")
+        # The second page is never drawn: the process is busy until its limit.
+        screen.locator('li[data-format="pictures"] .button.main').click()
+        screen.get_by_role("button", name="Close").click()
+
+        save = page.locator('.texts .part[data-page="1"] .ways button').first
+        with page.expect_download(timeout=40_000) as taken:
+            save.click()
+            expect(save).to_have_text("Making it… (picture 1 of page 1)", timeout=1000)
+            expect(save).to_have_attribute("aria-disabled", "true")
+            save.click(force=True)
+            save.press("Enter")
+
+        assert taken.value.suggested_filename == "certificate (page 1, picture 1).png"
+        expect(save).to_have_text("Save as PNG (picture 1 of page 1)")
+        expect(save).not_to_have_attribute("aria-disabled", "true")
+        asked = [one.url for one in tab.requests if "/pictures/p1-1" in one.url]
+        assert len(asked) == 1
+
+
+def test_one_word_at_a_time_is_said_at_the_picture_that_it_is_of(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    tab = open_tab()
+    with running(opened=certificate(tmp_path)) as app:
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        _open(tab, app)
+        parts_ = page.locator('.texts .part[data-page="1"]')
+        first, second = parts_.nth(0), parts_.nth(2)
+        copied = page.locator(".texts .ways button", has_text="Copied")
+
+        first.locator(".ways button", has_text="Copy").click()
+        expect(copied).to_have_count(1)
+        second.locator(".ways button", has_text="Copy").click()
+        expect(second.locator(".ways button", has_text="Copied")).to_have_count(1)
+        expect(copied).to_have_count(1)
+        expect(first.get_by_role("status")).to_have_text("")
+
+        with page.expect_download():
+            first.locator(".ways button", has_text="Save").click()
+        expect(copied).to_have_count(0)
+        expect(second.get_by_role("status")).to_have_text("")
+
+
+def test_what_was_said_at_a_picture_is_gone_with_a_new_reading(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    pytest.importorskip("termios", reason="documents are read in POSIX processes")
+    steps = [{"open": True}, {"elements": parts()}, {"done": 1}, {"finish": True}]
+    tab = open_tab()
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path / "kept",
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        page = tab.page
+        page.add_init_script(_CAUGHT)
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        drop(page, ("certificate.pdf", scripted(steps, document())))
+        copy = page.get_by_role("button", name="Copy (picture 1 of page 1)")
+        copy.click()
+        copied = page.locator(".texts .ways button", has_text="Copied")
+        expect(copied).to_have_count(1)
+
+        page.get_by_role("button", name="Read it again").click()
+        dialog = page.get_by_role("dialog")
+        if dialog.count():
+            dialog.get_by_role("button", name="Read it again").click()
+
+        expect(copy).to_be_visible()
+        expect(copied).to_have_count(0)
+
+
+def test_a_picture_of_a_document_deleted_elsewhere_says_so(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    pytest.importorskip("termios", reason="documents are read in POSIX processes")
+    steps = [{"open": True}, {"elements": parts()}, {"done": 1}, {"finish": True}]
+    tab = open_tab()
+    with (
+        standin_engine() as engine,
+        running(
+            EngineAddress(engine.url),
+            folder=tmp_path / "kept",
+            command=[sys.executable, STANDIN_READING],
+        ) as app,
+    ):
+        page = tab.page
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        drop(page, ("certificate.pdf", scripted(steps, document())))
+        save = page.get_by_role("button", name="Save as PNG (picture 1 of page 1)")
+        expect(save).to_be_visible()
+        id_ = page.url.split("doc=")[1].split("&")[0]
+        app.call(
+            f"/api/documents/{id_}",
+            method="DELETE",
+            headers=[("Origin", app.origin)],
+        )
+
+        save.click()
+
+        first = page.locator('.texts .part[data-page="1"]').first
+        expect(first.get_by_role("status")).to_have_text(
+            "It was deleted in another window."
+        )
