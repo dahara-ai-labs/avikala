@@ -2,6 +2,7 @@
 and says what was not read or is in doubt there. The documents are read by
 stand-ins, and no model words an answer but langchain-core's own stand-in."""
 
+import io
 import os
 import runpy
 import subprocess
@@ -243,6 +244,39 @@ def test_it_runs_as_a_program_against_a_server(tmp_path: Path) -> None:
     assert "not read: " in done.stdout
 
 
+class _Terminal(io.TextIOWrapper):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize(
+    ("system", "kind", "encoding"),
+    [
+        ("win32", io.TextIOWrapper, "utf-8"),
+        ("win32", _Terminal, "latin-1"),
+        ("linux", io.TextIOWrapper, "latin-1"),
+        ("darwin", _Terminal, "latin-1"),
+    ],
+    ids=["redirected on Windows", "Windows terminal", "redirected", "terminal"],
+)
+def test_only_redirected_output_on_windows_is_made_utf_8(
+    system: str, kind: type[io.TextIOWrapper], encoding: str
+) -> None:
+    write = runpy.run_path(str(EXAMPLE))["write_any_script"]
+    out, err = (kind(io.BytesIO(), encoding="latin-1") for _ in range(2))
+    # The example's own `sys`, so that nothing else of this program's is changed.
+    write.__globals__["sys"] = types.SimpleNamespace(
+        platform=system, stdout=out, stderr=err
+    )
+
+    write()
+
+    assert [out.encoding, err.encoding] == [encoding] * 2
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="the example changes its output on Windows alone"
+)
 @pytest.mark.parametrize("name", ["नोटिस.pdf", "अनुबंध.pdf"], ids=["read", "missing"])
 def test_hindi_and_bengali_are_written_where_the_code_page_has_neither(
     tmp_path: Path, name: str

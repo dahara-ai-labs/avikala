@@ -44,9 +44,16 @@ HIDDEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
 def write_any_script() -> None:
     """Redirected on Windows, the output is in the computer's code page, which
-    may have no Hindi or Bengali: write UTF-8 there, rather than fail."""
+    may have no Hindi or Bengali: write UTF-8 there, rather than fail. A
+    terminal, and any other system, keep the encoding they have."""
+    if sys.platform != "win32":
+        return
     for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper) and stream.encoding.lower() != "utf-8":
+        if (
+            isinstance(stream, io.TextIOWrapper)
+            and stream.encoding.lower() != "utf-8"
+            and not stream.isatty()
+        ):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
