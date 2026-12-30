@@ -46,7 +46,7 @@ export const offerable = ({ state, pages }) => !live(state) && pages.length > 0;
  * @returns {Format[]}
  */
 export function formats(offer, asRead) {
-  const { changes, left, tables, no_excel, no_csv, pictures } = offer;
+  const { changes, left, tables, no_excel, no_csv, pictures, pictures_note } = offer;
   const whose = asRead || !changes ? "" : " and what you changed";
   /** @type {Format[]} */
   const made = [];
@@ -74,7 +74,11 @@ export function formats(offer, asRead) {
         name: "Markdown with pictures",
         words: "The Markdown and a folder of the pictures that it links, in one zip.",
       },
-      { kind: "pictures", name: "Pictures", words: holding(pictures) },
+      {
+        kind: "pictures",
+        name: "Pictures",
+        words: holding(pictures, Boolean(pictures_note)),
+      },
     );
   made.push({
     kind: "json",
@@ -95,11 +99,16 @@ export function formats(offer, asRead) {
 /** @param {number} count */
 const counted = (count) => count.toLocaleString("en-US");
 
-/** What the zip of the pictures holds. @param {number} count */
-const holding = (count) =>
+/**
+ * What the zip of the pictures holds.
+ *
+ * @param {number} count
+ * @param {boolean} noted Whether it may not take them all.
+ */
+const holding = (count, noted) =>
   count === 1
     ? "1 picture, cut from its page, in one zip."
-    : `${counted(count)} pictures, cut from the pages, in one zip.`;
+    : `${noted ? "Up to " : ""}${counted(count)} pictures, cut from the pages, in one zip.`;
 
 /**
  * What a zip of pictures leaves out, as the answer's header tells it: how many it
