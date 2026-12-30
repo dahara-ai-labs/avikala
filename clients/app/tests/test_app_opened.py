@@ -64,11 +64,7 @@ def test_an_opened_result_is_a_finished_document(tmp_path: Path) -> None:
         },
         "checks": [
             {"id": "reading", "name": "Every part found was read", "state": "done"},
-            {
-                "id": "tables",
-                "name": "Shape and stated totals of tables",
-                "state": "done",
-            },
+            {"id": "tables", "name": "Shape of tables", "state": "done"},
         ],
     }
     # The opened document stands before the samples.

@@ -50,9 +50,10 @@ export function rechecks({ send, key, id, changed }) {
       });
       const said = answer.status === 200 ? await answer.json() : undefined;
       const body = Array.isArray(said?.tables) ? said : undefined;
-      // Of another revision, another save has been made meanwhile.
+      // Of another revision, another save has been made meanwhile: not asked
+      // again until this window knows of it, or it would be asked without end.
       if (body?.revision === stamp.revision) answered = { of, value: body };
-      else if (!body) failed = of;
+      else failed = of;
     } catch {
       failed = of;
     }

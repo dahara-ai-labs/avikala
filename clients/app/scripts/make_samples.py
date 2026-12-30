@@ -1332,27 +1332,47 @@ def _check(identifier: str, name: str, why: str | None = None) -> Json:
 
 
 READING = _check("reading", "Every part found was read")
-TABLES = _check("tables", "Shape and stated totals of tables")
+# What the app's own check of tables says of each sample's tables, which a test
+# holds these to.
+SHAPE = _check("tables", "Shape of tables")
 BALANCES = _check("statement", "Balances of a statement")
+
+
+NO_TOTAL = _check(
+    "totals",
+    "Sums of stated totals",
+    "No stated total was recognised in its tables, so no sums were checked.",
+)
+
+
+def _totals(came_to: str) -> Json:
+    return _check("tables", f"Shape of tables and their stated totals ({came_to})")
 
 
 def samples() -> list[Sample]:
     return [
+        # Its balances are checked by a check of its own, made up with it, so that
+        # it is not said that no sums were.
         Sample(
-            "statement", "statement-march.pdf", statement(), (READING, TABLES, BALANCES)
+            "statement", "statement-march.pdf", statement(), (READING, SHAPE, BALANCES)
         ),
         Sample(
             "invoice",
             "invoice-2026-0318.pdf",
             invoice(),
-            (READING, TABLES, _check("invoice", "Sums of an invoice")),
+            (READING, _totals("1 adds up"), _check("invoice", "Sums of an invoice")),
         ),
-        Sample("report", "shrinkage-of-stoneware.pdf", report(), (READING, TABLES)),
+        Sample(
+            "report",
+            "shrinkage-of-stoneware.pdf",
+            report(),
+            (READING, SHAPE, NO_TOTAL),
+        ),
         Sample(
             "delivery",
             "delivery-note-4471.pdf",
             delivery(),
-            (READING, TABLES),
+            (READING, _totals("1 adds up and 1 is marked")),
             scanned=True,
         ),
         Sample(

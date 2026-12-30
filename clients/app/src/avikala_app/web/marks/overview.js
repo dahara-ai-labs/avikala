@@ -78,12 +78,13 @@ function tally(desk) {
  * with why.
  *
  * @param {import("../types.js").Check[]} checks
+ * @param {number} [level] Of its heading: 2 where it stands above the view's own.
  */
-export function notChecked(checks) {
+export function notChecked(checks, level = 3) {
   const missed = unchecked(checks);
   if (!missed.length) return nothing;
   return html`<div class="unchecked">
-    <h3>Not everything was checked</h3>
+    <h3 aria-level=${level}>Not everything was checked</h3>
     <ul>${missed.map(
       (check) => html`<li>${icon("none")}<span>${missedHead(check)}
         <span dir="auto">${marked(cutText(check.why ?? "", 500).text)}</span></span></li>`,

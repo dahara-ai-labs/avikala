@@ -334,6 +334,7 @@ class Downloads:
         if wanted.kept is None:
             raise _RefusedError(409, "The file of your changes cannot be read.")
         values = wanted.kept.corrections
+        stood = self._corrections.stands(wanted.read)
         # Only a cell or a row can change what the check of a table finds.
         if not any(
             isinstance(one, RowAdded)
@@ -346,6 +347,15 @@ class Downloads:
             found = Checked.model_validate(
                 {"revision": wanted.kept.revision, **answer.data["checked"]}
             )
+            new = {
+                one.finding.id: one.finding.page
+                for one in found.findings
+                if one.outcome == "new" and one.finding is not None
+            }
+            if new:
+                await asyncio.to_thread(
+                    self._corrections.place, wanted.read, new, stood
+                )
         return JSONResponse(found.model_dump(mode="json", exclude_none=True))
 
 

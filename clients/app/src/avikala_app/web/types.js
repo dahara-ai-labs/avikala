@@ -222,6 +222,12 @@
  *   500 and 507 for a file or a folder that cannot be read or written.
  * @property {string} error Why, in words the screen can show.
  * @property {CorrectionsFile} [current] The file as it is kept, with a 409.
+ * @property {Refused[]} [refused] Each entry that stands in the way, with a 422
+ *   where it is the entries that do: without them the rest can be kept.
+ *
+ * @typedef {object} Refused One entry of what was sent that is not kept.
+ * @property {number} at Its place among the entries that were sent, from 0.
+ * @property {string} why In words the screen can show.
  */
 
 /**

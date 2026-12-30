@@ -19,6 +19,12 @@ import { alike } from "./model.js";
  * `stale` where the document was read again, so that these are of a reading that
  * is no longer shown; `deleted` where the app says that the document was.
  *
+ * @typedef {object} Refused An entry that the app will not keep.
+ * @property {Entry} entry
+ * @property {string} why In words.
+ */
+
+/**
  * @typedef {object} State
  * @property {"loading" | "idle" | "saving" | "saved" | "failed" | "conflict" | "unread"
  *   | "none" | "stale" | "deleted"} status
@@ -52,8 +58,11 @@ const newToken = () =>
  * @param {string | null} options.key
  * @param {string} options.id
  * @param {() => void} options.changed Told when the state is another.
+ * @param {(refused: Refused[], base: Entry[]) => Entry[]} [options.aside] Take
+ *   what the app named as not kept out of what stands here, and give what
+ *   stands then.
  */
-export function saver({ send, key, id, changed }) {
+export function saver({ send, key, id, changed, aside }) {
   const path = `${documentPath(id)}/corrections`;
   let token = key;
   /** @type {CorrectionsFile | undefined} */
@@ -178,6 +187,29 @@ export function saver({ send, key, id, changed }) {
     }
   }
 
+  /**
+   * Set aside what the app named as not kept, so that the rest can be saved:
+   * only what it named. Whether that is out of the way, without which nothing
+   * more is sent.
+   *
+   * @param {Entry[]} sent @param {unknown} named What the answer names.
+   */
+  function setAside(sent, named) {
+    if (!aside || !Array.isArray(named)) return false;
+    const refused = named.flatMap((/** @type {{ at: number, why: string }} */ one) =>
+      sent[one.at] ? [{ entry: sent[one.at], why: one.why }] : [],
+    );
+    if (!refused.length) return false;
+    let entries = aside(refused, state.base);
+    // By what it says: nothing that is sent again may be what was refused.
+    const still = (/** @type {Refused} */ { entry }) =>
+      entries.some((one) => alike([one], [entry]));
+    if (refused.some(still)) return false;
+    if (alike(entries, state.base)) entries = state.base;
+    now({ entries });
+    return true;
+  }
+
   // Sends until what is kept is what stands here, or it cannot be.
   async function sendAll() {
     while (!dropped && file && (doubtful.length || state.entries !== state.base)) {
@@ -212,6 +244,8 @@ export function saver({ send, key, id, changed }) {
         if (!adopt(body.current, body.error)) return;
         continue;
       }
+      // Where entries stand in the way, the rest is sent at once without them.
+      if (status === 422 && setAside(sent.entries, body.refused)) continue;
       // A refusal leaves the file as it was. A fault of the app's own, or an
       // answer that cannot be read, says nothing about it.
       if (status === 500 || (status === 200 && typeof body.revision !== "number")) {

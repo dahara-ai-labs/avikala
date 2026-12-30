@@ -4,11 +4,11 @@
 // (C321). Choosing on either side shows the other at once, and never opens anything.
 // The view keeps what is chosen and which mark is at hand, for both views.
 
-import { appCommand, ask, documentPath, fetchPicture } from "./api.js";
+import { appCommand, ask, documentPath, fetchPicture, sameAgain } from "./api.js";
 import "./corrections/actions.js";
 import { correcting } from "./corrections/controller.js";
 import { elementChecked } from "./corrections/dealt.js";
-import { stillThere } from "./corrections/held.js";
+import { notSaved, stillThere } from "./corrections/held.js";
 import { addedRows } from "./corrections/model.js";
 import { dockContent, padded, placeCrop } from "./dock.js";
 import { openDownloads } from "./downloads/downloads.js";
@@ -186,6 +186,14 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
   /** @type {{ page: number, element: string | undefined } | null} */
   let unreached = null;
   let listing = false;
+  // The button that the app put the focus on after a change, so that Enter
+  // leads on. Until the person takes the focus elsewhere, the arrows go on from
+  // the place, as though it were still there.
+  /** @type {Element | null} */
+  let handedTo = null;
+  // Where one was as it was let go of, and the page then on the screen.
+  /** @type {{ spot: Spot, shown: number } | null} */
+  let lastAt = null;
   // Which entries of the long lists are drawn.
   const lists = nearList();
   // Where the parts of the list that are drawn start.
@@ -370,6 +378,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       (view === "one" ? root : one(".dock"))?.querySelector(".next")
     );
     if (to === "next" && next) {
+      handedTo = next;
       // Where the browser would scroll to is not the same in each: the panel is
       // placed here.
       next.focus({ preventScroll: view === "side" });
@@ -576,7 +585,8 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
 
   /** How many places are stepped through. */
   function total() {
-    const counts = shown?.findings;
+    // What the check found on the corrected figures is stepped through as well.
+    const counts = shown && fixes.places(shown.findings);
     // While it is read no page has a mark yet: the parts that have failed are
     // counted, and there is nothing to step to or to list.
     if (!counts || (shown && live(shown.state))) return 0;
@@ -820,7 +830,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     );
     if (leaving.signal.aborted) return;
     if (found.kind === "no_key") return noKey();
-    // It may come back, with the same key.
+    // It may only have been slow to answer.
     if (found.kind === "gone") again = setTimeout(load, LOOK_AGAIN);
     if (found.kind !== "ok") {
       cover(
@@ -828,7 +838,13 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
           ? html`<h1>Not here.</h1>
               <p class="lead">The app holds no such document. It may have been started again with another.</p>`
           : html`<h1>Stopped.</h1>
-              <p class="lead">The app does not answer. Run ${appCommand()} again, and open the address it prints.</p>`,
+              <p class="lead">The app does not answer. ${
+                notSaved().length
+                  ? html`What you changed is not saved yet, and is only in this tab.
+                      Start the app again with <code>${sameAgain()}</code> and paste
+                      the address it prints into this tab.`
+                  : html`Run ${appCommand()} again, and open the address it prints.`
+              }</p>`,
       );
       return;
     }
@@ -1162,18 +1178,28 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     else if (box.bottom > over.bottom) list.scrollTop += box.bottom - over.bottom;
   }
 
-  /** What is said of an app that no longer answers. @param {DocumentShape} opened */
+  /** What is said of an app that no longer answers. A start of the app has a
+   * key of its own, so this page does not go on by itself; what is not saved is
+   * only in this tab, and is saved once the new address is opened in it.
+   * @param {DocumentShape} opened */
   function saidLost(opened) {
+    const unsaved = fixes.unsaved();
     if (lost === "no_key") {
-      return "The app was started again, and this page's key is from before. Open the address it printed; what you see here is all this page can show.";
+      return unsaved
+        ? "The app was started again, and this page's key is from before. What you changed is not saved yet, and is only in this tab: paste the address that the app printed into this tab."
+        : "The app was started again, and this page's key is from before. Open the address it printed; what you see here is all this page can show.";
     }
     const command =
       opened.source === "opened"
         ? `${appCommand()} DOCUMENT --result RESULT.json`
         : appCommand();
-    return html`The app has stopped; what you see is kept. To go on, start it again in a
-      terminal with <code>${command}</code> and open the address it prints. If it comes
-      back with this page's key, the page carries on by itself.`;
+    return unsaved
+      ? html`The app has stopped. What you changed is not saved yet, and is only in this
+          tab. To save it, start the app again in a terminal with
+          <code>${sameAgain(command)}</code> and paste the address it prints into this
+          tab.`
+      : html`The app has stopped; what you see is kept. To go on, start it again in a
+          terminal with <code>${command}</code> and open the address it prints.`;
   }
 
   // --- When a call fails ---
@@ -1336,6 +1362,20 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     sizes.observe(one(".desk"));
     document.addEventListener("keydown", keys, listen);
     document.addEventListener("focusin", uncover, listen);
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (event.target !== handedTo) handedTo = null;
+      },
+      listen,
+    );
+    document.addEventListener(
+      "pointerdown",
+      () => {
+        handedTo = null;
+      },
+      { ...listen, capture: true },
+    );
     container.addEventListener("scroll", listScrolled, {
       ...listen,
       capture: true,
@@ -1780,7 +1820,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     const number = frame.number;
     steady(() => {
       render(
-        pageText(number, frames.length, data.get(number), {
+        pageText(number, frames.length, fixes.page(data.get(number)), {
           chosen: (at) => same(chosen, { page: number, at }),
           hovered: (at) => same(hovered, { page: number, at }),
           stop: chosen ? (chosen.page === number ? chosen.at : null) : 0,
@@ -2190,6 +2230,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     fixes.settle();
     turn += 1;
     const left = chosen?.page ?? current?.page;
+    if (chosen) lastAt = { spot: chosen, shown: pageShown() };
     chosen = null;
     current = null;
     if (left) settle(frames[left - 1]);
@@ -2370,8 +2411,10 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
    * @param {1 | -1} by */
   async function partBy(by) {
     const mine = turn;
-    let number = chosen?.page ?? pageShown();
-    let at = chosen ? chosen.at + by : by > 0 ? 0 : Number.POSITIVE_INFINITY;
+    // On from where one was, unless another page has been gone to since.
+    const from = chosen ?? (lastAt?.shown === pageShown() ? lastAt.spot : null);
+    let number = from?.page ?? pageShown();
+    let at = from ? from.at + by : by > 0 ? 0 : Number.POSITIVE_INFINITY;
     while (number >= 1 && number <= frames.length) {
       // As it is now: a page that has changed since it was held is asked for.
       const read = await ensure(number);
@@ -2931,6 +2974,35 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     return true;
   }
 
+  /**
+   * An arrow right after a change, with the focus still where the app put it, or
+   * on nothing since what held it was drawn anew: it is the place's.
+   *
+   * @param {KeyboardEvent} event @param {Element} target
+   * @returns {boolean} Whether it was dealt with.
+   */
+  function handedArrow(event, target) {
+    const { key } = event;
+    if (!handedTo || !key.startsWith("Arrow")) return false;
+    if (target !== handedTo && target !== document.body) return false;
+    handedTo = null;
+    if (chosen || current) {
+      focusAt("place");
+      const place = document.activeElement;
+      if (!place || place === target) return false;
+      event.preventDefault();
+      const again = { key, bubbles: true, cancelable: true };
+      place.dispatchEvent(new KeyboardEvent("keydown", again));
+      return true;
+    }
+    // Let go of meanwhile.
+    const by = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
+    if (!by || view === "one") return false;
+    event.preventDefault();
+    partBy(by);
+    return true;
+  }
+
   /** @param {KeyboardEvent} event */
   function keys(event) {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
@@ -2947,6 +3019,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       return;
     }
     if (fixes.typing() && typingKeys(event, target)) return;
+    if (handedArrow(event, target)) return;
     if (event.key === "Escape") {
       if (listing) list(false);
       // One at a time is always at a mark: there is nothing to let go.
