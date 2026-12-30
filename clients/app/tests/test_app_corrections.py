@@ -116,6 +116,14 @@ def statement() -> Generator[Running]:
         yield app
 
 
+def _refused(*entries: tuple[int, str]) -> dict[str, Any]:
+    """The answer that names these entries as not kept."""
+    return {
+        "error": "Some of what was sent is not of this document, so nothing was saved.",
+        "refused": [{"at": at, "why": why} for at, why in entries],
+    }
+
+
 def _saved_over(app: Running, *entries: Any) -> tuple[int, Any]:
     """Save these as the whole of the statement's corrections."""
     return put(
@@ -351,15 +359,15 @@ _NOT_THERE = {
     ),
     "not what was read in the cell": (
         change("p1-6", "1,000.00", "b", row=10, column=3),
-        "What was read there is not what this change says was read.",
+        "What was read there is not what you changed.",
     ),
     "not what was read": (
         change("p1-2", "Quillhaven", "b"),
-        "What was read there is not what this change says was read.",
+        "What was read there is not what you changed.",
     ),
     "something where nothing was read": (
         change("p3-5", "text", "b"),
-        "What was read there is not what this change says was read.",
+        "What was read there is not what you changed.",
     ),
     "a row of no table": (
         added("a1", "p1-2", 2, "a"),
@@ -383,23 +391,23 @@ _NOT_THERE = {
     ),
     "an added row oddly named": (
         added("a 1", "p1-6", 2, *"abcde"),
-        "The ID of an added row is letters, digits, - and _.",
+        "The added row is not named as the app names one.",
     ),
     "no such finding": (
         looked_at("p1-f9"),
-        "There is no such finding in this document.",
+        "The mark that it answers is not in this document.",
     ),
     "no time": (
         {**looked_at("p3-f2"), "at": "yesterday"},
-        "A time is written like 2027-01-05T10:12:00Z.",
+        "Its time is not written as the app writes it.",
     ),
     "a time that is none": (
         {**looked_at("p3-f2"), "at": "2027-13-45T10:12:00Z"},
-        "A time is written like 2027-01-05T10:12:00Z.",
+        "Its time is not written as the app writes it.",
     ),
     "a text too long": (
         change("p1-2", "Quillhaven Bank", "x" * 200_001),
-        "A text of more than 200,000 characters.",
+        "It is longer than 200,000 characters, which is the most one place can hold.",
     ),
 }
 
@@ -413,7 +421,7 @@ def test_a_correction_of_what_is_not_there_is_refused(
 
     status, said = _saved_over(statement, entry)
 
-    assert (status, said) == (422, {"error": f"Correction 1: {why}"})
+    assert (status, said) == (422, _refused((0, why)))
     assert kept(statement, "statement") == before
 
 
@@ -436,25 +444,21 @@ def test_the_file_has_one_entry_for_each_thing(
 
     assert (status, said) == (
         422,
-        {"error": "Correction 2: Two entries are about the same thing."},
+        _refused((1, "It is about the same thing as another change.")),
     )
 
 
 @pytest.mark.parametrize(
-    ("body", "said"),
+    "body",
     [
-        (b"not JSON", "at its top."),
-        (b"[]", "at its top."),
-        (b"[" * 100_000, "at its top."),
-        ({"revision": None}, "at its top."),
-        ({"schema_version": "2.0.0"}, "schema_version."),
-        ({"document": "statement"}, "document."),
-        ({"extra": 1}, "extra."),
-        ({"revision": "1"}, "revision."),
-        (
-            {"corrections": [{"finding": "p3-f2", "looked_at": False, "at": ""}]},
-            "corrections.0.",
-        ),
+        b"not JSON",
+        b"[]",
+        b"[" * 100_000,
+        {"revision": None},
+        {"schema_version": "2.0.0"},
+        {"document": "statement"},
+        {"extra": 1},
+        {"revision": "1"},
     ],
     ids=[
         "no JSON",
@@ -465,20 +469,23 @@ def test_the_file_has_one_entry_for_each_thing(
         "no hash",
         "a field more",
         "a revision in words",
-        "not looked at",
     ],
 )
 def test_what_is_not_a_corrections_file_is_refused(
-    statement: Running, body: bytes | dict[str, Any], said: str
+    statement: Running, body: bytes | dict[str, Any]
 ) -> None:
     if isinstance(body, dict):
         body = json.dumps({**kept(statement, "statement"), **body}).encode()
 
     status, answer = put(statement, body, "statement")
 
-    assert status == 422
-    assert answer["error"].startswith("What was sent is not a corrections file, at ")
-    assert said in answer["error"]
+    assert (status, answer) == (
+        422,
+        {
+            "error": "The app could not read what this page sent, so nothing of it "
+            "was saved."
+        },
+    )
 
 
 def test_half_a_character_is_refused(statement: Running) -> None:
@@ -498,7 +505,10 @@ def test_more_than_the_file_may_hold_is_not_read(statement: Running) -> None:
 
     assert (status, said) == (
         413,
-        {"error": "The corrections are too large to be saved."},
+        {
+            "error": "Your changes are larger than the app keeps for one document, "
+            "so the last of them are not saved. Take some back with U."
+        },
     )
 
 
@@ -507,7 +517,13 @@ def test_more_corrections_than_are_kept_are_refused(statement: Running) -> None:
 
     status, said = _saved_over(statement, *rows)
 
-    assert (status, said) == (413, {"error": "More than 20,000 corrections."})
+    assert (status, said) == (
+        413,
+        {
+            "error": "There are more changes than the app keeps for one document "
+            "(20,000), so the last of them are not saved. Take some back with U."
+        },
+    )
 
 
 @pytest.mark.parametrize("method", ["GET", "PUT"])

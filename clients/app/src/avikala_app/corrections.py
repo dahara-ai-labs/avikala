@@ -13,7 +13,12 @@ module.
 sender last saw: where another has saved since, nothing is written and the
 answer holds what is kept, so that neither is lost unseen. What is sent is held
 to the document, and each entry names a place that is there and what was read at
-it; an entry that is kept already is not judged again, so that a later version
+it. Where some do not, nothing is written and the answer names each of them, so
+that the sender can keep the rest. An answer to a mark that the check of tables
+gives on corrected figures is held to the mark's form alone: the mark is not one
+of what was read, and may be gone by the next change (see
+``corrected.may_be_found_again``). An entry that is kept already is not judged
+again, so that a later version
 of the app, which may show a page otherwise, cannot lock a person out of their
 corrections.
 
@@ -28,18 +33,20 @@ it (downloads, and the checks on corrected figures, task 14.9).
 
 import asyncio
 import contextlib
+import json
 import re
 from bisect import bisect_right
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from avikala_app.content import text_block
+from avikala_app.corrected import may_be_found_again
 from avikala_app.keep import Keep, NotKeptError
 from avikala_app.shapes import (
     AddedRow,
@@ -64,6 +71,7 @@ from avikala_app.shapes import (
     NotSaved,
     Page,
     Place,
+    Refused,
     RowAdded,
     Saved,
     Shape,
@@ -92,10 +100,17 @@ MAX_TEXT = 200_000
 as a table's text may be to be read as a grid."""
 
 type Entry = Correction | RowAdded | LookedAt
+_ENTRY: TypeAdapter[Entry] = TypeAdapter(Entry)
 
 _ADDED_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 _AT = re.compile(
     r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:\d\d)", re.ASCII
+)
+
+
+_TOO_LARGE = (
+    "Your changes are larger than the app keeps for one document, so the last of "
+    "them are not saved. Take some back with U."
 )
 
 
@@ -104,11 +119,16 @@ class RefusedError(Exception):
     words, and the file as it is kept where that helps."""
 
     def __init__(
-        self, status: int, message: str, current: CorrectionsFile | None = None
+        self,
+        status: int,
+        message: str,
+        current: CorrectionsFile | None = None,
+        refused: list[Refused] | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.current = current
+        self.refused = refused
 
 
 # --- What a place holds ---
@@ -279,17 +299,20 @@ def _fits(document: _Document, entry: Entry) -> None:
     match entry:
         case Correction():
             if _read_at(document, entry.place) != entry.read:
-                raise ValueError(
-                    "What was read there is not what this change says was read."
-                )
+                raise ValueError("What was read there is not what you changed.")
         case RowAdded():
             _row_fits(document, entry.row_added, entry.now)
         case LookedAt():
-            if entry.finding not in document.findings:
-                raise ValueError("There is no such finding in this document.")
+            if entry.finding not in document.findings and not may_be_found_again(
+                entry.finding
+            ):
+                raise ValueError("The mark that it answers is not in this document.")
 
 
 # --- Checking what is sent ---
+
+_NO_CHARACTER = "It holds what is no character."
+_UNFIT = "Some of what was sent is not of this document, so nothing was saved."
 
 
 def _well_formed(entry: Entry) -> None:
@@ -301,23 +324,26 @@ def _well_formed(entry: Entry) -> None:
             texts = [entry.place.element, entry.read, entry.now]
         case RowAdded():
             if not _ADDED_ID.fullmatch(entry.row_added.id):
-                raise ValueError("The ID of an added row is letters, digits, - and _.")
+                raise ValueError("The added row is not named as the app names one.")
             texts = [entry.row_added.element, *entry.now]
         case LookedAt():
             texts = [entry.finding]
     for text in texts:
         if len(text) > MAX_TEXT:
-            raise ValueError(f"A text of more than {MAX_TEXT:,} characters.")
+            raise ValueError(
+                f"It is longer than {MAX_TEXT:,} characters, which is the most one "
+                "place can hold."
+            )
         try:
             text.encode()
         except UnicodeEncodeError:
-            raise ValueError("A text holds what is no character.") from None
+            raise ValueError(_NO_CHARACTER) from None
     try:
         if not _AT.fullmatch(entry.at):
             raise ValueError
         datetime.fromisoformat(entry.at)
     except ValueError:
-        raise ValueError("A time is written like 2027-01-05T10:12:00Z.") from None
+        raise ValueError("Its time is not written as the app writes it.") from None
 
 
 def _what(entry: Entry) -> tuple[object, ...]:
@@ -333,25 +359,33 @@ def _what(entry: Entry) -> tuple[object, ...]:
 
 
 def check(sent: Sequence[Entry], read: AsRead, kept: Sequence[Entry]) -> None:
-    """Refuse (``RefusedError``) entries that are not of the document as read. An
-    entry that is among ``kept`` as it stands is taken as it is."""
+    """Refuse (``RefusedError``) entries that are not of the document as read,
+    naming each. An entry that is among ``kept`` as it stands is taken as it is."""
     if len(sent) > MAX_ENTRIES:
-        raise RefusedError(413, f"More than {MAX_ENTRIES:,} corrections.")
+        raise RefusedError(
+            413,
+            "There are more changes than the app keeps for one document "
+            f"({MAX_ENTRIES:,}), so the last of them are not saved. Take some back "
+            "with U.",
+        )
     document = _Document(read)
     kept_as = {_what(entry): entry for entry in kept}
     seen: set[tuple[object, ...]] = set()
-    for number, entry in enumerate(sent, 1):
+    refused: list[Refused] = []
+    for at, entry in enumerate(sent):
         what = _what(entry)
         try:
             if what in seen:
-                raise ValueError("Two entries are about the same thing.")
+                raise ValueError("It is about the same thing as another change.")
             seen.add(what)
             if kept_as.get(what) == entry:
                 continue
             _well_formed(entry)
             _fits(document, entry)
         except ValueError as error:
-            raise RefusedError(422, f"Correction {number}: {error}") from None
+            refused.append(Refused(at=at, why=str(error)))
+    if refused:
+        raise RefusedError(422, _UNFIT, refused=refused)
 
 
 # --- Where each change is ---
@@ -545,6 +579,23 @@ class Corrections:
         except NotKeptError as error:
             raise RefusedError(507, f"It could not be closed: {error}") from None
 
+    def place(self, read: AsRead, pages: Mapping[str, int], stood: int | None) -> None:
+        """Keep the page of each of these marks of the corrected figures, which
+        is on no page of what was read, so that an answer to one is listed with
+        its page once the reading is another. Where that cannot be done, it is
+        listed without one."""
+        with (
+            contextlib.suppress(RefusedError, NotKeptError),
+            self._keep.changing(),
+            self._still(read, stood),
+        ):
+            places = self._places_kept(read.document, read.result)
+            if pages.items() <= places.findings.items():
+                return
+            places.findings.update(pages)
+            content = places.model_dump_json().encode()
+            self._keep.write(read.document, read.result, _PLACES, content)
+
     def any_of(self, document: str) -> bool:
         """Whether anything was changed in any reading of the document."""
         return self._keep.holds(document, NAME)
@@ -608,9 +659,7 @@ class Corrections:
                 content = stored.model_dump_json(exclude_none=True, indent=1) + "\n"
                 data = content.encode()
                 if len(data) > MAX_BYTES:
-                    raise RefusedError(
-                        413, "The corrections are too large to be kept in one file."
-                    )
+                    raise RefusedError(413, _TOO_LARGE)
                 unflushed = self._keep.write(read.document, read.result, NAME, data)
                 if unflushed:
                     say(
@@ -896,14 +945,15 @@ def _answer(shape: Shape, status: int = 200) -> Response:
 
 
 def _refusal(refused: RefusedError) -> Response:
-    return _answer(
-        NotSaved(error=str(refused), current=refused.current), refused.status
+    said = NotSaved(
+        error=str(refused), current=refused.current, refused=refused.refused
     )
+    return _answer(said, refused.status)
 
 
 async def _body(request: Request) -> bytes:
     """What was sent, read no further than it may be long."""
-    too_large = RefusedError(413, "The corrections are too large to be saved.")
+    too_large = RefusedError(413, _TOO_LARGE)
     length = request.headers.get("content-length", "")
     if length.isdigit() and int(length) > MAX_BYTES:
         raise too_large
@@ -918,13 +968,35 @@ async def _body(request: Request) -> bytes:
 def _sent(data: bytes) -> CorrectionsFile:
     try:
         return CorrectionsFile.model_validate_json(data, strict=True)
-    except ValidationError as error:
-        # Where it is wrong, and no word of what it holds.
-        first = error.errors(include_url=False, include_input=False)[0]
-        where = ".".join(str(part) for part in first["loc"])
+    except ValidationError:
+        if unfit := _not_written(data):
+            raise RefusedError(422, _UNFIT, refused=unfit) from None
         raise RefusedError(
-            422, f"What was sent is not a corrections file, at {where or 'its top'}."
+            422,
+            "The app could not read what this page sent, so nothing of it was saved.",
         ) from None
+
+
+def _not_written(data: bytes) -> list[Refused]:
+    """The entries of what was sent that are not written as entries are; none
+    where the fault is not in an entry. Read once more by a parser that takes
+    half a character, so that the entry which holds it can be named."""
+    try:
+        entries: object = json.loads(data)["corrections"]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return []
+    refused: list[Refused] = []
+    for at, entry in enumerate(entries if isinstance(entries, list) else []):
+        try:
+            _ENTRY.validate_json(
+                json.dumps(entry, ensure_ascii=False).encode(), strict=True
+            )
+        except UnicodeEncodeError:
+            refused.append(Refused(at=at, why=_NO_CHARACTER))
+        except (ValueError, RecursionError):
+            why = "It is not written as the app writes a change."
+            refused.append(Refused(at=at, why=why))
+    return refused
 
 
 def routes(
