@@ -257,6 +257,9 @@
  * @property {number} tables
  * @property {string} [no_excel] Why there is no Excel file of them.
  * @property {string} [no_csv] Why there are no CSV files of them.
+ * @property {number} [pictures] How many pictures can be taken away.
+ * @property {string} [pictures_note] What is to be known before so many are taken.
+ * @property {string} [no_pictures] Why there are none to take.
  */
 
 export {};
