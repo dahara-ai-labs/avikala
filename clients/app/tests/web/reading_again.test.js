@@ -103,3 +103,14 @@ test("one who asked from a reading that was replaced is told so", () => {
     "It was read anew meanwhile: what stands now is shown.",
   );
 });
+
+test("what is not saved is not said to come back with the same reading", () => {
+  const said = beforeReading({ changes: 1, left: 0, unsaved: true }, "whole");
+  const short = beforeReading({ changes: 1, left: 0, unsaved: true });
+
+  assert.match(
+    said,
+    /Not all of this is saved.*not put back even where it reads the same/,
+  );
+  assert.doesNotMatch(short, /reads the same/);
+});

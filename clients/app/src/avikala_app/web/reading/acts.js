@@ -76,6 +76,10 @@ export async function askAgain(key, send, id, held, unsaved) {
 const REPLACES = "The new reading takes this one’s place.";
 const PART_WAY = "If it stops part way, only what it had read by then is there.";
 
+// After a whole reading the same result has its kept changes again, and no other.
+const NOT_BACK =
+  "what is not saved is not put back even where it reads the same, and is listed only until this page is closed or loaded again.";
+
 /**
  * What is asked before a document is read again; `undefined` where there is
  * nothing to ask about. A whole reading is not given up without a question.
@@ -113,7 +117,7 @@ function startsWithout({ changes, left, unsaved, unknown }, finished) {
     finished
       ? `Unless it reads exactly as this one does, it starts without ${what}, which ${all === 1 ? "is" : "are"} then listed for you beside it.`
       : `A new reading starts without ${what}. ${all === 1 ? "It is" : "They are"} listed for you afterwards.`,
-    unsaved ? `Not all of this is saved: ${UNTIL}` : "",
+    unsaved ? `Not all of this is saved: ${finished ? NOT_BACK : UNTIL}` : "",
   ]
     .filter(Boolean)
     .join(" ");
