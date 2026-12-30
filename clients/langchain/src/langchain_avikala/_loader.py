@@ -11,7 +11,8 @@ from typing import Literal, get_args
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
-from avikala.result import Result
+from avikala.pipeline.markdown import has_figure_line
+from avikala.result import CheckState, ElementStatus, ElementType, Result
 from langchain_avikala import _server, _sources
 from langchain_avikala._errors import (
     DocumentNotReadError,
@@ -20,7 +21,7 @@ from langchain_avikala._errors import (
     NotRead,
     WithheldError,
 )
-from langchain_avikala._pieces import Kind, Mode, counted, not_read, pieces
+from langchain_avikala._pieces import Mode, counted, not_read, pieces
 from langchain_avikala._server import Auth
 from langchain_avikala._sources import Given, Source
 from langchain_avikala._ways import Here, Through, Way
@@ -204,7 +205,7 @@ class _Load:
         if not isinstance(outcome, NotRead):
             assert sha is not None  # noqa: S101 - what was read has its hash
             found = pieces(outcome, source=source.name, sha=sha, mode=self._mode)
-            _warn(source.name, outcome, found)
+            _say(source.name, outcome)
             return found, finished
         # A fault of the reader may be of the program's end, and no later
         # document could be read.
@@ -277,22 +278,62 @@ def _error(
     return error
 
 
-def _warn(source: str, result: Result, found: list[Document]) -> None:
-    """One warning for a document with something that was not read or is in
-    doubt, with the numbers and none of its text."""
-
-    def total(key: str) -> int:
-        return sum(int(piece.metadata[key]) for piece in found)
-
-    # From the result: a finding of the whole document is counted in every piece.
+def _say(source: str, result: Result) -> None:
+    """One warning for a document with a part that was not read, a chart whose
+    numbers are missing or a doubt, with the numbers and none of its text.
+    Pictures are no fault of the reading, and most documents have some: they are
+    told a level below, which a notebook does not show by itself."""
+    failed = sum(e.status is ElementStatus.FAILED for e in result.elements)
+    empty = [
+        e
+        for e in result.elements
+        if e.status is ElementStatus.SUCCEEDED and not (e.text or "").strip()
+    ]
+    # With the pictures of page headers and footers, such as a logo.
+    figures = [e for e in empty if e.type is ElementType.FIGURE or has_figure_line(e)]
+    charts = sum(e.layout_label == "chart" for e in figures)
+    blank = len(empty) - len(figures)
     judged, not_judged = counted(result.findings)
-    known = {Kind.FINDING: judged, Kind.NOT_JUDGED: not_judged}
-    counts = {k: known[k] if k in known else total(k.key) for k in Kind}
-    checks = str(found[0].metadata["checks"])
-    unfinished = checks in ("incomplete", "could_not_run")
-    if not any(counts.values()) and not unfinished:
-        return
-    said = [kind.counted(number) for kind, number in counts.items() if number]
-    if unfinished:
-        said.append(f"checks: {checks}")
-    _log.warning("%r: %s (see the metadata)", source, ", ".join(said))
+    unfinished = any(check.state is not CheckState.DONE for check in result.checks)
+
+    said = [
+        _counted(failed, "part could not be read", "parts could not be read"),
+        _counted(
+            charts,
+            "chart was not read, so its numbers are missing",
+            "charts were not read, so their numbers are missing",
+        ),
+        _counted(
+            blank,
+            "part came back without text",
+            "parts came back without text",
+        ),
+        _counted(judged, "doubt about what was read", "doubts about what was read"),
+        _counted(
+            not_judged,
+            "place could not be judged by a check",
+            "places could not be judged by a check",
+        ),
+        "not every check could finish" if unfinished else "",
+    ]
+    if any(said):
+        _log.warning(
+            '%r: please compare with the page: %s. See "remarks" in the metadata, and '
+            "any lines in brackets in the text.",
+            source,
+            "; ".join(filter(None, said)),
+        )
+    if pictures := len(figures) - charts:
+        _log.info(
+            "%r: %s",
+            source,
+            _counted(
+                pictures,
+                "picture found; what it shows is not read",
+                "pictures found; what they show is not read",
+            ),
+        )
+
+
+def _counted(number: int, one: str, several: str) -> str:
+    return f"{number} {one if number == 1 else several}" if number else ""

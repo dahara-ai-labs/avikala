@@ -1035,7 +1035,7 @@ def test_a_credential_that_the_document_holds_is_taken_out_and_said(
             piece.metadata["remarks"]
         )
         assert piece.metadata["findings"] >= 1
-    assert "1 finding" in caplog.text
+    assert "1 doubt about what was read" in caplog.text
     assert "Quarterly" not in caplog.text
 
 
