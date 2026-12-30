@@ -165,8 +165,9 @@ export async function upload(key, send, file, unsaved = []) {
  * @param {typeof fetch} send
  * @param {"POST" | "DELETE"} method
  * @param {string} path
- * @returns {Promise<{ kind: "ok" | "no_key" | "missing" | "elsewhere" | "gone" }
- *   | { kind: "failed", message: string }>}
+ * @returns {Promise<{ kind: "ok" | "no_key" | "missing" | "elsewhere" | "stale" | "gone" }
+ *   | { kind: "failed", message: string }>} `stale`: what it was asked from does not
+ *   stand any more.
  */
 export async function act(key, send, method, path) {
   if (!key) return { kind: "no_key" };
@@ -176,6 +177,7 @@ export async function act(key, send, method, path) {
     if (answer.status === 401) return { kind: "no_key" };
     if (answer.status === 404) return { kind: "missing" };
     if (answer.status === 409) return { kind: "elsewhere" };
+    if (answer.status === 412) return { kind: "stale" };
     const said = await answer.json();
     return { kind: "failed", message: String(said.error ?? "") };
   } catch {

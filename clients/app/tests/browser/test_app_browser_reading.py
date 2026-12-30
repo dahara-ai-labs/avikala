@@ -15,6 +15,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
@@ -41,6 +42,7 @@ from document_support import (
     text_pages,
 )
 from engine_support import local_engine_set_up, standin_engine
+from library_support import page as page_of
 from library_support import read, taken, until
 from opened_support import element, files, plain_pages
 from webapp_support import TOKEN, Running, listening, nothing_listens, running
@@ -276,11 +278,11 @@ def test_what_was_asked_for_and_not_done_is_said_in_each_view(
         if route.request.method == "GET":
             route.continue_()
         else:
-            last = route.request.url.rsplit("/", 1)[1]
+            last = route.request.url.partition("?")[0].rsplit("/", 1)[1]
             asked = "delete" if route.request.method == "DELETE" else last
             route.fulfill(status=507, json={"error": f"Refused: {asked}."})
 
-    acts = re.compile(r".*/api/documents/[0-9a-f]{64}(/stop|/read)?$")
+    acts = re.compile(r".*/api/documents/[0-9a-f]{64}(/stop|/read)?(\?.*)?$")
     with app_with() as app:
         page = home(tab, app)
         drop(page, ("statement.pdf", replayed(gate)))
@@ -1497,7 +1499,8 @@ def _read_whole(tab: Tab, app: Running) -> Page:
 
 
 def _posted(tab: Tab) -> list[str]:
-    return [one.url for one in tab.requests if one.url.endswith("/read")]
+    posted = (one.url for one in tab.requests)
+    return [url for url in posted if urlsplit(url).path.endswith("/read")]
 
 
 _WHOLE = (
@@ -1539,7 +1542,7 @@ def test_a_whole_reading_can_be_read_again_after_a_question(
         assert _posted(tab) == []
 
         again.click()
-        with page.expect_response(re.compile(r"/read$")) as answer:
+        with page.expect_response(re.compile(r"/read(\?|$)")) as answer:
             dialog.get_by_role("button", name="Read it again").click()
         assert answer.value.status == 202
         # Read again to its end: nothing changed, and it is offered as before.
@@ -1560,7 +1563,7 @@ def test_a_refused_reading_of_a_whole_document_is_said(
         document = page.url.rsplit("doc=", 1)[1]
         page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
         page.route(
-            re.compile(r".*/read$"),
+            re.compile(r".*/read(\?.*)?$"),
             lambda route: route.fulfill(status=409, json={"error": "held"}),
         )
         page.get_by_role("button", name="Read it again", exact=True).click()
@@ -1675,5 +1678,113 @@ def test_a_second_press_that_is_answered_late_asks_nothing_more(open_tab: Open) 
         expect(dialog.get_by_role("button", name="Keep it")).to_be_visible()
         dialog.get_by_role("button", name="Keep it").click()
         expect(page.locator("dialog.ask")).to_have_count(0)
+    assert tab.errors == []
+    assert tab.violations() == []
+
+
+def test_a_window_that_missed_the_news_is_shown_what_stands(
+    open_tab: Open, tmp_path: Path
+) -> None:
+    gate = tmp_path / "go"
+    content = scripted(
+        [
+            {"open": True},
+            {"lay": 1, "parts": 2},
+            {"read": 1, "part": 1},
+            {"gate": str(gate)},
+            {"read": 1, "part": 2},
+            {"done": 1},
+            {"finish": True},
+        ]
+    )
+    gate.touch()
+    tab, other = open_tab(), open_tab()
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("letter.pdf", content))
+        expect(dock_heading(page)).to_have_text(SOUND)
+        document = page.url.rsplit("doc=", 1)[1]
+        behind = open_document(other, app, document)
+        expect(behind.locator(".dock h2")).to_have_text(SOUND)
+
+        # Read anew in the first window, and stopped with a part of it read.
+        gate.unlink()
+        page.get_by_role("button", name="Read it again", exact=True).click()
+        page.get_by_role("dialog").get_by_role("button", name="Read it again").click()
+        until(
+            app,
+            document,
+            lambda _: (
+                [one["status"] for one in page_of(app, document, 1)["elements"]]
+                == ["succeeded", "waiting"]
+            ),
+        )
+        page.get_by_role("button", name="Stop").first.click()
+        expect(dock_heading(page)).to_have_text("You stopped the reading")
+
+        # The other still shows the first reading, and asks from it.
+        behind.get_by_role("button", name="Read it again", exact=True).click()
+        dialog = behind.get_by_role("dialog")
+        dialog.get_by_role("button", name="Read it again").click()
+
+        expect(behind.get_by_role("alert")).to_have_text(
+            "It was read anew meanwhile: what stands now is shown."
+        )
+        expect(behind.locator(".dock h2")).to_have_text("You stopped the reading")
+        expect(dock_heading(page)).to_have_text("You stopped the reading")
+    assert [one for one in other.errors if "status of 412" not in one] == []
+    assert tab.errors == []
+    assert tab.violations() == other.violations() == []
+
+
+_KEPT_LINE = "This file was read before: this is the reading that was kept."
+
+
+@pytest.mark.parametrize(
+    ("width", "view"), [(1440, ""), (1440, "&view=one"), (390, ""), (390, "&view=one")]
+)
+def test_a_file_given_again_says_that_its_kept_reading_was_opened(
+    open_tab: Open, browser_name: str, width: int, view: str
+) -> None:
+    tab = open_tab(width=width, height=844 if width == 390 else 900)
+    content = scripted([{"open": True}, *a_page(1), {"finish": True}])
+    with app_with() as app:
+        page = home(tab, app)
+        drop(page, ("letter.pdf", content))
+        expect(page.locator(".masthead .status")).to_contain_text(SOUND)
+        expect(page.locator(".again")).to_have_count(0)
+        document = page.url.rsplit("doc=", 1)[1]
+        page.goto(f"{app.origin}/#token={TOKEN}")
+        drop(page, ("letter.pdf", content))
+        line = page.locator(".masthead .again")
+        expect(line).to_contain_text(_KEPT_LINE)
+        page.goto(f"{app.origin}/#token={TOKEN}&doc={document}{view}")
+        expect(line).to_contain_text(_KEPT_LINE)
+        again = line.get_by_role("button", name="Read it again")
+        box = again.bounding_box()
+        assert box is not None
+        assert box["x"] + box["width"] <= width
+        kind = "-one" if view else ""
+        shoot(tab, screenshots(browser_name, f"given-again-{width}{kind}"))
+        assert_no_finding_of_axe(tab)
+
+        again.click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.locator("p")).to_have_text(_WHOLE)
+        dialog.get_by_role("button", name="Keep it").click()
+        assert _posted(tab) == []
+
+        # It can be closed, and is gone once the document is read anew.
+        line.get_by_role("button", name="Close").click()
+        expect(line).to_have_count(0)
+        page.reload()
+        expect(line).to_contain_text(_KEPT_LINE)
+        again.click()
+        dialog.get_by_role("button", name="Read it again").click()
+        expect(line).to_have_count(0)
+        until(app, document, lambda found: found["state"] == "finished")
+        page.reload()
+        expect(page.locator(".desk, .one-view").first).to_be_attached()
+        expect(line).to_have_count(0)
     assert tab.errors == []
     assert tab.violations() == []

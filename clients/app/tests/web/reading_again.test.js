@@ -10,7 +10,9 @@ globalThis.document = /** @type {Document} */ (
     createComment: () => ({}),
   })
 );
-const { beforeReading } = await import("../../src/avikala_app/web/reading/acts.js");
+const { beforeReading, whyNot } = await import(
+  "../../src/avikala_app/web/reading/acts.js"
+);
 const { listedWords } = await import("../../src/avikala_app/web/state.js");
 
 const found = (more) => ({
@@ -92,5 +94,12 @@ test("the list calls no document clean while earlier changes are not shown", () 
   assert.equal(
     listedWords({ ...listed, earlier: true }),
     "Changes of an earlier reading are not on this one",
+  );
+});
+
+test("one who asked from a reading that was replaced is told so", () => {
+  assert.equal(
+    whyNot({ kind: "stale" }),
+    "It was read anew meanwhile: what stands now is shown.",
   );
 });

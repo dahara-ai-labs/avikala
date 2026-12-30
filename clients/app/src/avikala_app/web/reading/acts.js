@@ -21,6 +21,8 @@ export function whyNot(found) {
       return undefined;
     case "elsewhere":
       return "Another copy of the app on this computer is reading it.";
+    case "stale":
+      return "It was read anew meanwhile: what stands now is shown.";
     case "no_key":
       return "The app was started again, and this page's key is from before.";
     case "failed":
@@ -139,7 +141,9 @@ export const confirmDeleteAll = () =>
  * @param {() => void} options.draw Draws what is said here again.
  * @param {() => Promise<Changes>} options.settled Keeps what was typed, and says
  *   what a new reading would start without.
- * @param {() => void} options.anew It is to be read again.
+ * @param {() => void} options.anew It is to be read again, or was by another
+ *   window: what is at hand of the reading shown is let go of.
+ * @param {() => string | undefined} options.reading The name of the reading shown.
  * @param {() => void} options.forget It was deleted.
  */
 export function documentActs(options) {
@@ -161,6 +165,8 @@ export function documentActs(options) {
 
   /** @param {DocumentShape} [finished] Where its reading came to its end. */
   async function readAgain(finished) {
+    // The one that the person sees and asks from.
+    const seen = options.reading();
     // What was changed stays with the reading that goes: it is asked about.
     const found = await options.settled();
     // A whole result that a later reading left in place counts as whole.
@@ -168,10 +174,12 @@ export function documentActs(options) {
       finished?.findings.failed && !finished.kept_whole ? "in_part" : "whole";
     const asked = beforeReading(found, finished && ended);
     if (asked && !(await confirmReadAgain(asked))) return;
-    const answer = await act(key, send, "POST", `${documentPath(id)}/read`);
+    const from = seen ? `?reading=${encodeURIComponent(seen)}` : "";
+    const answer = await act(key, send, "POST", `${documentPath(id)}/read${from}`);
     said.notice = whyNot(answer);
     draw();
-    if (answer.kind !== "ok") return;
+    // Where another reading stands by now, the page shows that one.
+    if (answer.kind !== "ok" && answer.kind !== "stale") return;
     options.anew();
     changed();
   }

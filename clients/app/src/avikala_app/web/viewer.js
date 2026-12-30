@@ -458,11 +458,17 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
       location.hash = "";
     },
     draw: () => {
+      // The line on a kept reading says it too, where no panel does.
+      if (shown?.given_again) draw();
       drawDock();
       drawOne();
     },
     settled: () => fixes.settled(),
-    anew: () => fixes.reset(),
+    anew: () => {
+      fixes.reset();
+      letGo();
+    },
+    reading: () => shown?.reading,
     forget: () => fixes.forget(),
   });
 
@@ -933,6 +939,23 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
     keepAddress();
   }
 
+  // Closed, the line on a kept reading stays away while the document is looked at.
+  let againClosed = false;
+
+  /** That the file was given again and this is the reading kept of it.
+   * @param {DocumentShape} opened */
+  const keptLine = (opened) => html`<div class="again" role="status">
+    <p>This file was read before: this is the reading that was kept.</p>
+    <button class="button" type="button" @click=${() => own.acts.read(opened)}>
+      Read it again</button>
+    <button class="button plain icon" type="button" aria-label="Close"
+      @click=${() => {
+        againClosed = true;
+        draw();
+      }}>${icon("close")}</button>
+    ${own.said.notice ? html`<p role="alert">${own.said.notice}</p>` : nothing}
+  </div>`;
+
   /** Everything that says something of the marks, drawn anew. */
   function refresh() {
     draw();
@@ -970,6 +993,7 @@ export function openViewer({ container, id, key, send, noKey, asked }) {
         <div class="place" data-place="remote">${place("remote", { document: opened, engine }, given)}</div>
         <div class="place" data-place="views">${place("views", opened, given)}</div>
         ${lost ? html`<p class="lost" role="alert">${saidLost(opened)}</p>` : nothing}
+        ${opened.given_again && !againClosed ? keptLine(opened) : nothing}
         ${fixes.trouble()}
         <div class="rest">
           ${fixes.saving()}
