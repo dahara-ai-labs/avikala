@@ -4,9 +4,8 @@ uses none of the loader's code, so that a loader that wrote another text, none,
 or one twice does not pass.
 
 It compares letters, their marks and digits. It does not see punctuation, signs
-or the order of the blocks in a piece, and says nothing of the metadata, the
-remarks or the lines that name what was not read: the tests that use it look at
-those."""
+or the order of the blocks in a piece, and does not look at the metadata, the
+remarks or the lines that name what was not read."""
 
 import html
 import re
